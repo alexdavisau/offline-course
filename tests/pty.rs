@@ -43,7 +43,7 @@ fn pty_echo() {
             Err(_) => panic!("hi-pty not seen twice within 3 s; got {out:?}"),
         }
     }
-    let _ = pty.kill();
+    pty.kill();
     assert!(pty.wait().is_some());
 }
 
@@ -250,39 +250,57 @@ impl Ws {
     }
 
     fn recv(&mut self) -> Frame {
+        self.try_recv().unwrap()
+    }
+
+    fn try_recv(&mut self) -> std::io::Result<Frame> {
         let mut h = [0u8; 2];
-        self.0.read_exact(&mut h).unwrap();
+        self.0.read_exact(&mut h)?;
         let mut len = (h[1] & 0x7f) as usize;
         if len == 126 {
             let mut l = [0u8; 2];
-            self.0.read_exact(&mut l).unwrap();
+            self.0.read_exact(&mut l)?;
             len = u16::from_be_bytes(l) as usize;
         } else if len == 127 {
             let mut l = [0u8; 8];
-            self.0.read_exact(&mut l).unwrap();
+            self.0.read_exact(&mut l)?;
             len = u64::from_be_bytes(l) as usize;
         }
         let mut payload = vec![0u8; len];
-        self.0.read_exact(&mut payload).unwrap();
-        match h[0] & 0x0f {
+        self.0.read_exact(&mut payload)?;
+        Ok(match h[0] & 0x0f {
             1 => Frame::Text(String::from_utf8(payload).unwrap()),
             2 => Frame::Binary(payload),
             8 => Frame::Close,
             op => panic!("unexpected opcode {op}"),
-        }
+        })
     }
 
     /// Reads output until `done(output)` holds; panics on a text or close frame.
     fn read_until(&mut self, done: impl Fn(&str) -> bool) -> String {
         let mut out = String::new();
         while !done(&out) {
-            match self.recv() {
-                Frame::Binary(b) => out.push_str(&String::from_utf8_lossy(&b)),
-                Frame::Text(t) => panic!("unexpected text frame {t}; output so far {out:?}"),
-                Frame::Close => panic!("closed early; output so far {out:?}"),
+            match self.try_recv() {
+                Ok(Frame::Binary(b)) => out.push_str(&String::from_utf8_lossy(&b)),
+                Ok(Frame::Text(t)) => panic!("unexpected text frame {t}; output so far {out:?}"),
+                Ok(Frame::Close) => panic!("closed early; output so far {out:?}"),
+                Err(e) => panic!("{e}; output so far {out:?}"),
             }
         }
         out
+    }
+
+    /// Skips output until the text frame, which must arrive `within`; returns it.
+    fn exited_frame(&mut self, within: Duration) -> String {
+        let deadline = Instant::now() + within;
+        loop {
+            assert!(Instant::now() < deadline, "no exit frame within {within:?}");
+            match self.recv() {
+                Frame::Binary(_) => continue,
+                Frame::Text(t) => return t,
+                Frame::Close => panic!("closed before the exited frame"),
+            }
+        }
     }
 }
 
@@ -299,16 +317,7 @@ fn ws_terminal_round_trip() {
     ws.read_until(|o| o.contains("30 100"));
 
     ws.send(2, b"exit 7\n");
-    loop {
-        match ws.recv() {
-            Frame::Binary(_) => continue,
-            Frame::Text(t) => {
-                assert_eq!(t, r#"{"exited":7}"#);
-                break;
-            }
-            Frame::Close => panic!("closed before the exited frame"),
-        }
-    }
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":7}"#);
     assert!(matches!(ws.recv(), Frame::Close));
 }
 
@@ -322,34 +331,76 @@ fn alive(pid: &str) -> bool {
         .success()
 }
 
+impl Ws {
+    /// Echoes `$var` as `tag=<value> .` and returns the value once the shell prints it.
+    /// (The terminal's echo of the command line shows `tag=$var .`, never digits;
+    /// the space keeps bash history expansion away from `$!`.)
+    fn shell_number(&mut self, tag: &str, var: &str) -> String {
+        self.send(2, format!("echo {tag}={var} .\n").as_bytes());
+        let marker = format!("{tag}=");
+        let digits = |o: &str| -> Option<String> {
+            o.split(marker.as_str()).skip(1).find_map(|s| {
+                let d: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+                (!d.is_empty() && s[d.len()..].starts_with(" .")).then_some(d)
+            })
+        };
+        digits(&self.read_until(|o| digits(o).is_some())).unwrap()
+    }
+}
+
+fn assert_dies(pid: &str, within: Duration, what: &str) {
+    let deadline = Instant::now() + within;
+    while alive(pid) {
+        assert!(
+            Instant::now() < deadline,
+            "{what} {pid} still alive (or unreaped)"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn ws_close_kills_child() {
     let srv = start_server();
     let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
-    ws.send(2, b"echo pid=$$.\n");
-    let out = ws.read_until(|o| {
-        o.split("pid=")
-            .any(|s| s.chars().next().is_some_and(|c| c.is_ascii_digit()) && s.contains('.'))
-    });
-    let pid: String = out
-        .split("pid=")
-        .find(|s| s.starts_with(|c: char| c.is_ascii_digit()))
-        .unwrap()
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
+    let pid = ws.shell_number("pid", "$$");
     assert!(alive(&pid));
 
     ws.send(8, &[]);
     drop(ws);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while alive(&pid) {
-        assert!(
-            Instant::now() < deadline,
-            "shell {pid} still alive (or unreaped)"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    assert_dies(&pid, Duration::from_secs(3), "shell");
+}
+
+#[test]
+fn ws_close_kills_background_job() {
+    let srv = start_server();
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+    ws.send(2, b"sleep 600 &\n");
+    let bg = ws.shell_number("bg", "$!");
+    // A job that ignores SIGHUP survives the shell's own hang-up forwarding.
+    ws.send(2, b"sh -c 'trap \"\" HUP; exec sleep 600' &\n");
+    let deaf = ws.shell_number("deaf", "$!");
+    assert!(alive(&bg) && alive(&deaf));
+
+    ws.send(8, &[]);
+    drop(ws);
+    assert_dies(&bg, Duration::from_secs(3), "background job");
+    assert_dies(&deaf, Duration::from_secs(3), "HUP-ignoring background job");
+}
+
+#[test]
+fn exit_frame_sent_despite_chatty_background_job() {
+    let srv = start_server();
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+    ws.send(2, b"(while :; do echo x; sleep 0.01; done) &\n");
+    let bg = ws.shell_number("bg", "$!");
+
+    ws.send(2, b"exit 3\n");
+    let exited = ws.exited_frame(Duration::from_secs(2));
+    // Known gap (see task-9 report): a job that outlives a normal shell exit
+    // loses the terminal and is not found by `kill`, so clean it up here.
+    let _ = Command::new("kill").args(["-KILL", &bg]).status();
+    assert_eq!(exited, r#"{"exited":3}"#);
 }
 
 /// Needs `nvim` on PATH: `cargo test --test pty -- --ignored`.
@@ -361,14 +412,5 @@ fn ws_neovim_wq_exits_zero() {
     ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
     ws.read_until(|o| o.contains("notes.txt"));
     ws.send(2, b"ihello from nvim\x1b:wq\r");
-    loop {
-        match ws.recv() {
-            Frame::Binary(_) => continue,
-            Frame::Text(t) => {
-                assert_eq!(t, r#"{"exited":0}"#);
-                break;
-            }
-            Frame::Close => panic!("closed before the exited frame"),
-        }
-    }
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
 }

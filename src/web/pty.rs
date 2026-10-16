@@ -24,15 +24,16 @@ use super::{error, ApiError, AppState};
 use crate::module::{Lesson, WorkArea};
 use crate::pty::{default_shell, PtySession};
 
-/// How long to keep forwarding output after the child exits, per chunk.
-const DRAIN: Duration = Duration::from_millis(200);
+/// How long, in total, to keep forwarding output after the child exits. A
+/// background job may never stop writing; the exit frame must still go out.
+const DRAIN: Duration = Duration::from_millis(500);
 
 /// The command behind a lesson's work area; 400 for lessons without a PTY.
 fn command(l: &Lesson) -> Result<Vec<String>, ApiError> {
     match l.work_area {
         WorkArea::Terminal => Ok(vec![default_shell(), "-l".to_string()]),
         WorkArea::Neovim => match l.editable.first() {
-            Some(file) => Ok(vec!["nvim".to_string(), file.clone()]),
+            Some(file) => Ok(vec!["nvim".to_string(), "--".to_string(), file.clone()]),
             None => Err(error(
                 StatusCode::BAD_REQUEST,
                 "this Neovim lesson has no editable file",
@@ -142,26 +143,28 @@ async fn bridge(mut socket: WebSocket, pty: PtySession) {
         }
     };
 
-    match end {
-        End::Exited(code) => {
-            // Forward output still in flight, then report the exit.
-            while let Ok(Some(chunk)) = tokio::time::timeout(DRAIN, out_rx.recv()).await {
-                if socket.send(Message::Binary(chunk.into())).await.is_err() {
-                    break;
-                }
+    if let End::Exited(code) = end {
+        // Forward output still in flight (bounded overall), then report the exit.
+        let deadline = tokio::time::Instant::now() + DRAIN;
+        while let Ok(Some(chunk)) = tokio::time::timeout_at(deadline, out_rx.recv()).await {
+            if socket.send(Message::Binary(chunk.into())).await.is_err() {
+                break;
             }
-            let exited = json!({ "exited": code }).to_string();
-            let _ = socket.send(Message::Text(exited.into())).await;
-            let _ = socket.send(Message::Close(None)).await;
         }
-        End::SocketClosed => {
-            let killer = pty.clone();
-            let _ = tokio::task::spawn_blocking(move || killer.kill()).await;
-            let _ = waiter.await; // reaps the child: no zombie
-        }
+        let exited = json!({ "exited": code }).to_string();
+        let _ = socket.send(Message::Text(exited.into())).await;
+        let _ = socket.send(Message::Close(None)).await;
     }
 
-    // Stop the writer and wait for it; the reader thread ends at EOF now the child is gone.
+    // Kill the child (if still running) and any background jobs left on the
+    // terminal, then reap: no zombie, and the reader thread reaches EOF.
+    let killer = pty.clone();
+    let _ = tokio::task::spawn_blocking(move || killer.kill()).await;
+    if !waiter.is_finished() {
+        let _ = waiter.await;
+    }
+
+    // Stop the writer and wait for it.
     drop(in_tx);
     drop(out_rx);
     let _ = tokio::task::spawn_blocking(move || writer_thread.join()).await;
