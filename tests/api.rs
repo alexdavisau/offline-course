@@ -14,6 +14,7 @@ use trainer::workspace::Workspace;
 
 const PORT: u16 = 4747;
 const HOST: &str = "127.0.0.1:4747";
+const ORIGIN: &str = "http://127.0.0.1:4747";
 
 struct Fixture {
     app: Router,
@@ -22,8 +23,12 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_from(Path::new("tests/fixtures"))
+}
+
+fn fixture_from(modules_dir: &Path) -> Fixture {
     let data = tempfile::tempdir().unwrap();
-    let (modules, load_errors) = load_modules(Path::new("tests/fixtures"));
+    let (modules, load_errors) = load_modules(modules_dir);
     let state = AppState {
         modules: Arc::new(modules),
         load_errors: Arc::new(load_errors),
@@ -60,12 +65,19 @@ fn get(path: &str) -> Request<Body> {
         .unwrap()
 }
 
-fn with_json(method: &str, path: &str, body: Value) -> Request<Body> {
+/// A JSON request without an Origin header.
+fn bare_json(method: &str, path: &str) -> axum::http::request::Builder {
     Request::builder()
         .method(method)
         .uri(path)
         .header("host", HOST)
         .header("content-type", "application/json")
+}
+
+/// A same-origin JSON request, as the app's own frontend sends it.
+fn with_json(method: &str, path: &str, body: Value) -> Request<Body> {
+    bare_json(method, path)
+        .header("origin", ORIGIN)
         .body(Body::from(body.to_string()))
         .unwrap()
 }
@@ -319,4 +331,93 @@ async fn unknown_lesson_404_and_spa_fallback() {
 
     let (status, _) = send(&f.app, get("/api/load-errors")).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+fn check_hello(origin: Option<&str>) -> Request<Body> {
+    let mut b = bare_json("POST", "/api/lessons/mini/01-hello/check");
+    if let Some(o) = origin {
+        b = b.header("origin", o);
+    }
+    b.body(Body::from(json!({"answer": "hello"}).to_string()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn post_requires_allowed_origin() {
+    let f = with_learner();
+    let (status, _) = send(&f.app, check_hello(Some("https://evil.example"))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "foreign origin");
+    let (status, _) = send(&f.app, check_hello(None)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "missing origin");
+    let (status, _) = send(&f.app, check_hello(Some("null"))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "null origin");
+    let (status, v) = send(&f.app, check_hello(Some("http://localhost:4747"))).await;
+    assert_eq!(status, StatusCode::OK, "allowed origin: {v}");
+    assert_eq!(v["passed"], true);
+}
+
+#[tokio::test]
+async fn websocket_upgrade_requires_origin() {
+    let f = with_learner();
+    let req = Request::get("/api/modules")
+        .header("host", HOST)
+        .header("connection", "upgrade")
+        .header("upgrade", "websocket")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _) = send(&f.app, req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn store_failure_is_500_not_first_run() {
+    let f = with_learner();
+    let db = f._data.path().join("progress.db");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("DROP TABLE learners;")
+        .unwrap();
+    let (status, v) = send(&f.app, get("/api/learner")).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{v}");
+    assert!(v["error"].is_string(), "{v}");
+    let (status, _) = send(&f.app, get("/api/modules")).await;
+    assert_eq!(
+        status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "library done counts"
+    );
+    let (status, _) = send(&f.app, check_hello(Some(ORIGIN))).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "learner-scoped");
+}
+
+#[tokio::test]
+async fn lesson_raw_html_is_escaped() {
+    let root = tempfile::tempdir().unwrap();
+    let m = root.path().join("x");
+    let l = m.join("01-ch/01-l");
+    std::fs::create_dir_all(&l).unwrap();
+    std::fs::write(
+        m.join("module.toml"),
+        "id = \"x\"\nversion = \"1\"\ntitle = \"X\"\nkind = \"tech\"\n",
+    )
+    .unwrap();
+    std::fs::write(m.join("01-ch/_chapter.md"), "# Ch\n").unwrap();
+    std::fs::write(
+        l.join("lesson.md"),
+        "+++\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\nexpected = \"a\"\n+++\n\
+         # T\n\n<script>alert(1)</script>\n\nInline <b onclick=\"x()\">bold</b>.\n\n\
+         ## Assignment\n\nDo it.\n\n## Check\n\nChecked.\n",
+    )
+    .unwrap();
+    let f = fixture_from(root.path());
+    assert!(f.state.load_errors.is_empty(), "{:?}", f.state.load_errors);
+    let (status, v) = send(&f.app, get("/api/lessons/x/01-l")).await;
+    assert_eq!(status, StatusCode::OK);
+    let html = v["html"].as_str().unwrap();
+    assert!(
+        html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+        "{html}"
+    );
+    assert!(!html.contains("<script"), "{html}");
+    assert!(!html.contains("<b "), "{html}");
 }

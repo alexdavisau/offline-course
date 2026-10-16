@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use pulldown_cmark::{html, Options, Parser};
+use pulldown_cmark::{html, Event as Md, Options, Parser};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -59,7 +59,9 @@ fn ws_error(e: WorkspaceError) -> ApiError {
 }
 
 fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, ApiError> {
-    resolve_learner(state, headers).ok_or_else(|| error(StatusCode::UNAUTHORIZED, "no learner"))
+    resolve_learner(state, headers)
+        .map_err(internal)?
+        .ok_or_else(|| error(StatusCode::UNAUTHORIZED, "no learner"))
 }
 
 fn done_set(
@@ -67,7 +69,7 @@ fn done_set(
     headers: &HeaderMap,
     m: &Module,
 ) -> Result<HashSet<String>, ApiError> {
-    match resolve_learner(state, headers) {
+    match resolve_learner(state, headers).map_err(internal)? {
         Some(l) => state.store.done_lessons(&l.id, m).map_err(internal),
         None => Ok(HashSet::new()),
     }
@@ -115,7 +117,7 @@ impl Target {
 }
 
 async fn get_learner(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
-    match resolve_learner(&state, &headers) {
+    match resolve_learner(&state, &headers).map_err(internal)? {
         Some(l) => Ok(Json(l).into_response()),
         None => Err(error(StatusCode::NOT_FOUND, "no learner")),
     }
@@ -197,7 +199,12 @@ async fn lesson(
     let l = t.lesson();
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut out = String::new();
-    html::push_html(&mut out, Parser::new_ext(&l.body_md, opts));
+    // Modules are not fully trusted: raw HTML is shown as text, never run same-origin.
+    let events = Parser::new_ext(&l.body_md, opts).map(|e| match e {
+        Md::Html(s) | Md::InlineHtml(s) => Md::Text(s),
+        e => e,
+    });
+    html::push_html(&mut out, events);
     Ok(Json(json!({
         "title": l.title,
         "html": out,

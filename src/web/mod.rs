@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
@@ -33,12 +33,15 @@ pub struct AppState {
 struct Assets;
 
 /// The identity seam (design §3.5). In the local role there is one learner;
-/// a login-based role replaces only this function.
-pub fn resolve_learner(state: &AppState, _headers: &HeaderMap) -> Option<Learner> {
-    state.store.learners().ok()?.into_iter().next()
+/// a login-based role replaces only this function. `Ok(None)` means first run;
+/// a store failure is an error, never mistaken for "no learner".
+pub fn resolve_learner(state: &AppState, _headers: &HeaderMap) -> anyhow::Result<Option<Learner>> {
+    Ok(state.store.learners()?.into_iter().next())
 }
 
 /// All routes, API and assets alike, sit behind the Host/Origin guard.
+/// Every route (including Task 9's `/api/pty/{id}/{key}`) must be added before
+/// the `.layer(guard)` call below: routes added after it are not guarded.
 pub fn app(state: AppState) -> Router {
     api::routes()
         .fallback(assets)
@@ -78,10 +81,21 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     if !allowed(host, state.port, "") {
         return error(StatusCode::FORBIDDEN, "forbidden host").into_response();
     }
-    if let Some(origin) = headers.get(header::ORIGIN) {
-        if !allowed(origin.to_str().ok(), state.port, "http://") {
+    // Fail closed: state-changing methods and WebSocket upgrades must carry an
+    // allowed Origin; a missing one (or `null`) is rejected, not trusted.
+    let is_upgrade = headers
+        .get(header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    let needs_origin = !matches!(*req.method(), Method::GET | Method::HEAD) || is_upgrade;
+    match headers.get(header::ORIGIN) {
+        Some(origin) if !allowed(origin.to_str().ok(), state.port, "http://") => {
             return error(StatusCode::FORBIDDEN, "forbidden origin").into_response();
         }
+        None if needs_origin => {
+            return error(StatusCode::FORBIDDEN, "missing origin").into_response();
+        }
+        _ => {}
     }
     next.run(req).await
 }
