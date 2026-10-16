@@ -213,6 +213,28 @@ fn load_lesson(
         }
     }
 
+    if let Some(r) = &raw {
+        for e in &r.editable {
+            let p = Path::new(e);
+            let escapes = p.is_absolute()
+                || p.components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir));
+            if escapes {
+                let line = fm
+                    .toml
+                    .lines()
+                    .position(|l| l.contains(e.as_str()))
+                    .map(|i| fm.toml_first_line + i)
+                    .unwrap_or(fm.toml_first_line);
+                diags.push(diag(
+                    &file,
+                    Some(line),
+                    format!("editable entry \"{e}\" must be a plain path inside the lesson folder"),
+                ));
+            }
+        }
+    }
+
     if diags.len() > before {
         return None;
     }

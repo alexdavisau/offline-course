@@ -99,3 +99,52 @@ fn cli_exit_codes() {
     let none = Command::new(bin).arg("validate").output().unwrap();
     assert_eq!(none.status.code(), Some(2));
 }
+
+#[test]
+fn command_check_validates_via_relative_path() {
+    // A command check runs with cwd = work dir, so relative MODULE_DIR/LESSON_DIR would break.
+    let base = tempfile::Builder::new()
+        .prefix("tmp-rel-")
+        .tempdir_in("target")
+        .unwrap();
+    let root = base.path().join("mod");
+    let lesson = root.join("01-a/01-x");
+    let sol = root.join("solutions/01-a/01-x");
+    fs::create_dir_all(&lesson).unwrap();
+    fs::create_dir_all(&sol).unwrap();
+    fs::write(
+        root.join("module.toml"),
+        "id = \"rel\"\nversion = \"0.1.0\"\ntitle = \"Rel\"\nkind = \"tech\"\nsummary = \"s\"\n",
+    )
+    .unwrap();
+    fs::write(root.join("01-a/_chapter.md"), "# A\n").unwrap();
+    fs::write(
+        lesson.join("lesson.md"),
+        "+++\nwork_area = \"terminal\"\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"test -f \\\"$LESSON_DIR/lesson.md\\\" && test -d \\\"$MODULE_DIR\\\" && test -f \\\"$WORK_DIR/ok.txt\\\"\"]\n+++\n# X\n\n## Assignment\n\nDo it.\n\n## Check\n\nok.txt exists.\n",
+    )
+    .unwrap();
+    fs::write(sol.join("ok.txt"), "x\n").unwrap();
+    let rel = Path::new("target")
+        .join(base.path().file_name().unwrap())
+        .join("mod");
+    assert!(rel.is_relative());
+    let r = validate_module(&rel);
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.lessons_checked, 1);
+}
+
+#[test]
+fn escaping_editable_is_not_followed_even_if_loader_bypassed() {
+    use trainer::module::load_module;
+    use trainer::validate::run_against_starter;
+    let t = fixture_copy();
+    let mut m = load_module(t.path()).unwrap();
+    let outside = t.path().join("outside.txt");
+    fs::write(&outside, "secret").unwrap();
+    let mut l = m.lesson("02-file").unwrap().clone();
+    l.editable = vec!["../../outside.txt".into()];
+    m.chapters[0].lessons[1] = l.clone();
+    let o = run_against_starter(&m, &l);
+    assert!(!o.passed);
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "secret");
+}

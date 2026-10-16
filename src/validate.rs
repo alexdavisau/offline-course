@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{self, Path};
 
+use crate::check::files::safe_join;
 use crate::check::{run_check, CheckContext, CheckOutcome};
 use crate::diag::Diagnostic;
 use crate::module::{load_module, Lesson, Module};
@@ -24,11 +25,11 @@ fn io_failure(msg: String) -> CheckOutcome {
 /// Copies the lesson's editable files into `work`; missing ones are skipped.
 fn copy_starter(l: &Lesson, work: &Path) -> std::io::Result<()> {
     for name in &l.editable {
-        let src = l.dir.join(name);
+        let src = safe_join(&l.dir, name).map_err(std::io::Error::other)?;
         if !src.is_file() {
             continue;
         }
-        let dest = work.join(name);
+        let dest = safe_join(work, name).map_err(std::io::Error::other)?;
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -42,7 +43,7 @@ fn copy_tree(from: &Path, to: &Path, skip_answer: bool) -> std::io::Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
-        let dest = to.join(&name);
+        let dest = safe_join(to, &name.to_string_lossy()).map_err(std::io::Error::other)?;
         if entry.file_type()?.is_dir() {
             copy_tree(&entry.path(), &dest, false)?;
         } else if !(skip_answer && name == "answer.txt") {

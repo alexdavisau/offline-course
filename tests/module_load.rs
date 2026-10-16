@@ -109,3 +109,21 @@ fn dir_without_manifest_is_reported() {
         .iter()
         .any(|d| d.file.starts_with(tmp.path().join("typo")) && d.message.contains("module.toml")));
 }
+
+#[test]
+fn editable_escape_rejected() {
+    for bad in ["../x", "/etc/x"] {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("01-basics/02-file/lesson.md");
+        let s = fs::read_to_string(&p)
+            .unwrap()
+            .replace("[\"notes.txt\"]", &format!("[\"{bad}\"]"));
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(|d| d.to_string().contains("lesson.md:3:")
+                && d.message.contains("must be a plain path")),
+            "{bad}: {errs:?}"
+        );
+    }
+}
