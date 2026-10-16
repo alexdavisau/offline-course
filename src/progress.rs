@@ -1,0 +1,199 @@
+use crate::module::Module;
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+use std::sync::Mutex;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    Attempt,
+    Passed,
+    Criteria,
+    LearnerLinked,
+}
+
+impl EventKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            EventKind::Attempt => "attempt",
+            EventKind::Passed => "passed",
+            EventKind::Criteria => "criteria",
+            EventKind::LearnerLinked => "learner_linked",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "attempt" => Some(EventKind::Attempt),
+            "passed" => Some(EventKind::Passed),
+            "criteria" => Some(EventKind::Criteria),
+            "learner_linked" => Some(EventKind::LearnerLinked),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    pub event_id: String,
+    pub learner_id: String,
+    pub device_id: String,
+    pub module_id: String,
+    pub module_version: String,
+    pub lesson_id: String,
+    pub kind: EventKind,
+    pub detail: serde_json::Value,
+    /// Unix seconds.
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Learner {
+    pub id: String,
+    pub name: String,
+}
+
+pub struct ProgressStore {
+    conn: Mutex<Connection>,
+}
+
+impl ProgressStore {
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS learners (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS events (
+                 event_id TEXT PRIMARY KEY,
+                 learner_id TEXT NOT NULL,
+                 device_id TEXT NOT NULL,
+                 module_id TEXT NOT NULL,
+                 module_version TEXT NOT NULL,
+                 lesson_id TEXT NOT NULL,
+                 kind TEXT NOT NULL,
+                 detail TEXT NOT NULL,
+                 at INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS events_learner ON events (learner_id);",
+        )?;
+        Ok(ProgressStore {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn create_learner(&self, name: &str) -> anyhow::Result<Learner> {
+        let learner = Learner {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.to_string(),
+        };
+        self.conn().execute(
+            "INSERT INTO learners (id, name) VALUES (?1, ?2)",
+            params![learner.id, learner.name],
+        )?;
+        Ok(learner)
+    }
+
+    pub fn learners(&self) -> anyhow::Result<Vec<Learner>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT id, name FROM learners ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Learner {
+                id: r.get(0)?,
+                name: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Idempotent on `event_id`.
+    pub fn append(&self, e: &Event) -> anyhow::Result<()> {
+        self.conn().execute(
+            "INSERT OR IGNORE INTO events
+             (event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                e.event_id,
+                e.learner_id,
+                e.device_id,
+                e.module_id,
+                e.module_version,
+                e.lesson_id,
+                e.kind.as_str(),
+                serde_json::to_string(&e.detail)?,
+                e.at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn events_for(&self, learner_id: &str) -> anyhow::Result<Vec<Event>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at
+             FROM events WHERE learner_id = ?1 ORDER BY at, rowid",
+        )?;
+        let rows = stmt.query_map([learner_id], |r| {
+            let kind: String = r.get(6)?;
+            let detail: String = r.get(7)?;
+            Ok(Event {
+                event_id: r.get(0)?,
+                learner_id: r.get(1)?,
+                device_id: r.get(2)?,
+                module_id: r.get(3)?,
+                module_version: r.get(4)?,
+                lesson_id: r.get(5)?,
+                kind: EventKind::parse(&kind).unwrap_or(EventKind::Attempt),
+                detail: serde_json::from_str(&detail).unwrap_or(serde_json::Value::Null),
+                at: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Keys of lessons with a Passed event at a revision >= the lesson's current one.
+    pub fn done_lessons(&self, learner_id: &str, m: &Module) -> anyhow::Result<HashSet<String>> {
+        let passed: Vec<Event> = self
+            .events_for(learner_id)?
+            .into_iter()
+            .filter(|e| e.kind == EventKind::Passed && e.module_id == m.id)
+            .collect();
+        Ok(m.lessons()
+            .filter(|l| {
+                let id = m.lesson_id(l);
+                passed.iter().any(|e| {
+                    e.lesson_id == id
+                        && e.detail
+                            .get("revision")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0)
+                            >= u64::from(l.revision)
+                })
+            })
+            .map(|l| l.key.clone())
+            .collect())
+    }
+}
+
+/// Stable per-install UUID, persisted to `{data}/device_id`.
+pub fn device_id(data_dir: &Path) -> String {
+    let path = data_dir.join("device_id");
+    if let Ok(s) = fs::read_to_string(&path) {
+        let s = s.trim();
+        if !s.is_empty() {
+            return s.to_string();
+        }
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let _ = fs::create_dir_all(data_dir);
+    let _ = fs::write(&path, &id);
+    id
+}

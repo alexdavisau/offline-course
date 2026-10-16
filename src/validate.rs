@@ -23,7 +23,7 @@ fn io_failure(msg: String) -> CheckOutcome {
 }
 
 /// Copies the lesson's editable files into `work`; missing ones are skipped.
-fn copy_starter(l: &Lesson, work: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_starter(l: &Lesson, work: &Path) -> std::io::Result<()> {
     for name in &l.editable {
         let src = safe_join(&l.dir, name).map_err(std::io::Error::other)?;
         if !src.is_file() {
