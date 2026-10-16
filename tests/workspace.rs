@@ -66,3 +66,17 @@ fn answer_txt_always_writable() {
     ws.write("u1", &m, &l, "answer.txt", "hi").unwrap();
     assert_eq!(ws.read("u1", &m, &l, "answer.txt").unwrap(), "hi");
 }
+
+#[test]
+fn bad_learner_id_rejected() {
+    let (m, data) = (fixture(), tempfile::tempdir().unwrap());
+    let l = lesson(&m);
+    let ws = Workspace::new(data.path());
+    for bad in ["../evil", "/tmp/x", "", ".", "a/b"] {
+        assert!(ws.ensure(bad, &m, &l).is_err(), "{bad}");
+        assert!(ws.reset(bad, &m, &l).is_err(), "{bad}");
+    }
+    assert!(!data.path().join("evil").exists());
+    assert!(!data.path().parent().unwrap().join("evil").exists());
+    assert!(!data.path().join("work").exists());
+}

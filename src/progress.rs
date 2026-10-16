@@ -142,8 +142,18 @@ impl ProgressStore {
              FROM events WHERE learner_id = ?1 ORDER BY at, rowid",
         )?;
         let rows = stmt.query_map([learner_id], |r| {
+            let bad = |i: usize, msg: String| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    i,
+                    rusqlite::types::Type::Text,
+                    msg.into(),
+                )
+            };
             let kind: String = r.get(6)?;
             let detail: String = r.get(7)?;
+            let kind =
+                EventKind::parse(&kind).ok_or_else(|| bad(6, format!("unknown kind {kind:?}")))?;
+            let detail = serde_json::from_str(&detail).map_err(|e| bad(7, e.to_string()))?;
             Ok(Event {
                 event_id: r.get(0)?,
                 learner_id: r.get(1)?,
@@ -151,8 +161,8 @@ impl ProgressStore {
                 module_id: r.get(3)?,
                 module_version: r.get(4)?,
                 lesson_id: r.get(5)?,
-                kind: EventKind::parse(&kind).unwrap_or(EventKind::Attempt),
-                detail: serde_json::from_str(&detail).unwrap_or(serde_json::Value::Null),
+                kind,
+                detail,
                 at: r.get(8)?,
             })
         })?;
@@ -184,16 +194,16 @@ impl ProgressStore {
 }
 
 /// Stable per-install UUID, persisted to `{data}/device_id`.
-pub fn device_id(data_dir: &Path) -> String {
+pub fn device_id(data_dir: &Path) -> std::io::Result<String> {
     let path = data_dir.join("device_id");
     if let Ok(s) = fs::read_to_string(&path) {
         let s = s.trim();
         if !s.is_empty() {
-            return s.to_string();
+            return Ok(s.to_string());
         }
     }
     let id = uuid::Uuid::new_v4().to_string();
-    let _ = fs::create_dir_all(data_dir);
-    let _ = fs::write(&path, &id);
-    id
+    fs::create_dir_all(data_dir)?;
+    fs::write(&path, &id)?;
+    Ok(id)
 }

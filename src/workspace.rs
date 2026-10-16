@@ -41,13 +41,26 @@ impl Workspace {
         }
     }
 
-    pub fn dir(&self, learner_id: &str, m: &Module, l: &Lesson) -> PathBuf {
-        self.root.join(learner_id).join(&m.id).join(&l.key)
+    pub fn dir(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
+        for part in [learner_id, m.id.as_str(), l.key.as_str()] {
+            let mut comps = Path::new(part).components();
+            let single = matches!(
+                (comps.next(), comps.next()),
+                (Some(std::path::Component::Normal(_)), None)
+            );
+            if !single || part.contains(['/', '\\']) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("invalid path component {part:?}"),
+                ));
+            }
+        }
+        Ok(self.root.join(learner_id).join(&m.id).join(&l.key))
     }
 
     /// Creates the working folder with starter files if it does not exist yet.
     pub fn ensure(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
-        let dir = self.dir(learner_id, m, l);
+        let dir = self.dir(learner_id, m, l)?;
         if !dir.exists() {
             fs::create_dir_all(&dir)?;
             copy_starter(l, &dir)?;
@@ -57,7 +70,7 @@ impl Workspace {
 
     /// Discards the learner's edits and restores the starter files.
     pub fn reset(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
-        let dir = self.dir(learner_id, m, l);
+        let dir = self.dir(learner_id, m, l)?;
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
@@ -74,7 +87,7 @@ impl Workspace {
         if name != "answer.txt" && !l.editable.iter().any(|e| e == name) {
             return Err(WorkspaceError::NotEditable(name.to_string()));
         }
-        safe_join(&self.dir(learner_id, m, l), name)
+        safe_join(&self.dir(learner_id, m, l)?, name)
             .map_err(|_| WorkspaceError::NotEditable(name.to_string()))
     }
 

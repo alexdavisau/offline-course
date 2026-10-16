@@ -88,7 +88,32 @@ fn done_is_per_learner() {
 #[test]
 fn device_id_stable() {
     let d = tempfile::tempdir().unwrap();
-    let a = device_id(d.path());
+    let a = device_id(d.path()).unwrap();
     assert_eq!(a.len(), 36);
-    assert_eq!(a, device_id(d.path()));
+    assert_eq!(a, device_id(d.path()).unwrap());
+}
+
+#[test]
+fn device_id_unwritable_is_error() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("f");
+    std::fs::write(&file, "x").unwrap();
+    assert!(device_id(&file.join("sub")).is_err());
+}
+
+#[test]
+fn corrupt_event_row_is_an_error() {
+    let (m, d) = (fixture(), tempfile::tempdir().unwrap());
+    let s = store(&d);
+    let u = s.create_learner("Sam").unwrap();
+    drop(s);
+    let c = rusqlite::Connection::open(d.path().join("progress.db")).unwrap();
+    c.execute(
+        "INSERT INTO events VALUES ('x', ?1, 'd', 'mini', '1', 'mini/01-hello', 'bogus', '{}', 1)",
+        [&u.id],
+    )
+    .unwrap();
+    let s = store(&d);
+    assert!(s.events_for(&u.id).is_err());
+    assert!(s.done_lessons(&u.id, &m).is_err());
 }
