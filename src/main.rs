@@ -3,7 +3,11 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "trainer", version, about = "Offline browser-based training framework")]
+#[command(
+    name = "trainer",
+    version,
+    about = "Offline browser-based training framework"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,

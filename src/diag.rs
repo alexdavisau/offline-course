@@ -23,12 +23,20 @@ mod tests {
     use super::*;
     #[test]
     fn diag_display() {
-        let d = Diagnostic { file: "a/lesson.md".into(), line: Some(6), message: "expected value is empty".into() };
+        let d = Diagnostic {
+            file: "a/lesson.md".into(),
+            line: Some(6),
+            message: "expected value is empty".into(),
+        };
         assert_eq!(d.to_string(), "a/lesson.md:6: expected value is empty");
     }
     #[test]
     fn diag_display_without_line() {
-        let d = Diagnostic { file: "a/lesson.md".into(), line: None, message: "bad".into() };
+        let d = Diagnostic {
+            file: "a/lesson.md".into(),
+            line: None,
+            message: "bad".into(),
+        };
         assert_eq!(d.to_string(), "a/lesson.md: bad");
     }
 }

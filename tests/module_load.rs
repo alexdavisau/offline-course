@@ -1,0 +1,98 @@
+use std::fs;
+use std::path::Path;
+use trainer::module::{load_module, load_modules};
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+fn fixture_copy() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), tmp.path());
+    tmp
+}
+
+#[test]
+fn loads_fixture() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert_eq!(m.id, "mini");
+    assert_eq!(m.chapters[0].title, "Basics");
+    assert_eq!(
+        m.lessons().map(|l| l.key.as_str()).collect::<Vec<_>>(),
+        ["01-hello", "02-file"]
+    );
+    assert_eq!(m.lesson_id(m.lesson("01-hello").unwrap()), "mini/01-hello");
+    let l = m.lesson("02-file").unwrap();
+    assert_eq!(l.editable, ["notes.txt"]);
+    assert_eq!(l.revision, 1);
+    assert_eq!(l.check_line, 5);
+    assert_eq!(l.title, "Edit a file");
+}
+
+#[test]
+fn missing_assignment_heading_reported_with_file() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/01-hello/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("## Assignment", "## Task");
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(errs
+        .iter()
+        .any(|d| d.to_string().contains("lesson.md") && d.message.contains("## Assignment")));
+}
+
+#[test]
+fn bad_toml_reports_line() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/01-hello/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("work_area = \"answer\"", "work_area = ");
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(errs.iter().any(|d| d.line == Some(2)), "{errs:?}");
+}
+
+#[test]
+fn duplicate_keys_reported() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p).unwrap().replace(
+        "work_area = \"editor\"",
+        "key = \"01-hello\"\nwork_area = \"editor\"",
+    );
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(errs.iter().any(|d| d.message.contains("duplicate")));
+}
+
+#[test]
+fn broken_lesson_does_not_hide_module() {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("mini"));
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("other"));
+    let p = tmp.path().join("other/01-basics/01-hello/lesson.md");
+    fs::write(&p, "no front matter\n").unwrap();
+    let (mods, diags) = load_modules(tmp.path());
+    assert_eq!(mods.len(), 1);
+    assert_eq!(mods[0].id, "mini");
+    assert!(!diags.is_empty());
+}
+
+#[test]
+fn underscore_and_solutions_dirs_are_not_chapters() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert_eq!(m.chapters.len(), 1);
+    assert_eq!(m.chapters[0].dir, "01-basics");
+}

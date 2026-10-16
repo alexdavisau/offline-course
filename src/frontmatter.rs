@@ -32,13 +32,26 @@ pub fn split_front_matter(text: &str) -> Result<FrontMatter, (usize, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn splits_front_matter() {
+    #[test]
+    fn splits_front_matter() {
         let f = split_front_matter("+++\nwork_area = \"answer\"\n+++\n# T\n").unwrap();
         assert_eq!(f.toml.trim(), "work_area = \"answer\"");
         assert_eq!(f.toml_first_line, 2);
         assert!(f.body.starts_with("# T"));
     }
-    #[test] fn missing_opening_fence() { assert_eq!(split_front_matter("# T\n").unwrap_err().0, 1); }
-    #[test] fn unclosed_fence() { assert!(split_front_matter("+++\na=1\n").unwrap_err().1.contains("closing +++")); }
-    #[test] fn crlf_accepted() { assert!(split_front_matter("+++\r\na=1\r\n+++\r\n# T\r\n").is_ok()); }
+    #[test]
+    fn missing_opening_fence() {
+        assert_eq!(split_front_matter("# T\n").unwrap_err().0, 1);
+    }
+    #[test]
+    fn unclosed_fence() {
+        assert!(split_front_matter("+++\na=1\n")
+            .unwrap_err()
+            .1
+            .contains("closing +++"));
+    }
+    #[test]
+    fn crlf_accepted() {
+        assert!(split_front_matter("+++\r\na=1\r\n+++\r\n# T\r\n").is_ok());
+    }
 }

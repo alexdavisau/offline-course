@@ -1,0 +1,341 @@
+use crate::check::CheckSpec;
+use crate::diag::Diagnostic;
+use crate::frontmatter::split_front_matter;
+use serde::Deserialize;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkArea {
+    Answer,
+    Editor,
+    Terminal,
+    Neovim,
+    Web,
+}
+
+#[derive(Debug, Clone)]
+pub struct Lesson {
+    pub key: String,
+    pub dir: PathBuf,
+    pub file: PathBuf,
+    pub chapter_dir: String,
+    pub lesson_dir: String,
+    pub title: String,
+    pub body_md: String,
+    pub revision: u32,
+    pub work_area: WorkArea,
+    pub editable: Vec<String>,
+    pub check: CheckSpec,
+    pub check_line: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct Chapter {
+    pub dir: String,
+    pub title: String,
+    pub lessons: Vec<Lesson>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Module {
+    pub id: String,
+    pub version: String,
+    pub title: String,
+    pub kind: String,
+    pub summary: String,
+    pub requires: Vec<String>,
+    pub root: PathBuf,
+    pub chapters: Vec<Chapter>,
+}
+
+impl Module {
+    pub fn lessons(&self) -> impl Iterator<Item = &Lesson> {
+        self.chapters.iter().flat_map(|c| c.lessons.iter())
+    }
+
+    pub fn lesson(&self, key: &str) -> Option<&Lesson> {
+        self.lessons().find(|l| l.key == key)
+    }
+
+    pub fn lesson_id(&self, l: &Lesson) -> String {
+        format!("{}/{}", self.id, l.key)
+    }
+}
+
+#[derive(Deserialize)]
+struct RawModule {
+    id: String,
+    version: String,
+    title: String,
+    kind: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    requires: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct RawLesson {
+    key: Option<String>,
+    #[serde(default = "one")]
+    revision: u32,
+    work_area: WorkArea,
+    #[serde(default)]
+    editable: Vec<String>,
+    check: CheckSpec,
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn diag(file: &Path, line: Option<usize>, message: impl Into<String>) -> Diagnostic {
+    Diagnostic {
+        file: file.to_path_buf(),
+        line,
+        message: message.into(),
+    }
+}
+
+/// 1-based line of a byte offset within `text`.
+fn line_of(text: &str, offset: usize) -> usize {
+    let end = offset.min(text.len());
+    text.as_bytes()[..end]
+        .iter()
+        .filter(|b| **b == b'\n')
+        .count()
+        + 1
+}
+
+/// Sorted subdirectories that are candidates for chapters, lessons or modules.
+fn sorted_subdirs(dir: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        if !e.file_type()?.is_dir() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('_') || name.starts_with('.') {
+            continue;
+        }
+        out.push((name, e.path()));
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn first_heading(md: &str, prefix: &str) -> Option<String> {
+    let mut fenced = false;
+    for line in md.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        if !fenced {
+            if let Some(rest) = line.strip_prefix(prefix) {
+                return Some(rest.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn has_heading(md: &str, heading: &str) -> bool {
+    let mut fenced = false;
+    for line in md.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        if !fenced && line.trim_end() == heading {
+            return true;
+        }
+    }
+    false
+}
+
+fn load_lesson(
+    chapter_dir: &str,
+    lesson_dir: &str,
+    dir: &Path,
+    diags: &mut Vec<Diagnostic>,
+) -> Option<Lesson> {
+    let file = dir.join("lesson.md");
+    let text = match fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) => {
+            diags.push(diag(&file, None, format!("cannot read lesson.md: {e}")));
+            return None;
+        }
+    };
+    let fm = match split_front_matter(&text) {
+        Ok(f) => f,
+        Err((line, msg)) => {
+            diags.push(diag(&file, Some(line), msg));
+            return None;
+        }
+    };
+    let before = diags.len();
+
+    let raw: Option<RawLesson> = match toml::from_str(&fm.toml) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            let line = e
+                .span()
+                .map(|s| fm.toml_first_line + line_of(&fm.toml, s.start) - 1)
+                .unwrap_or(fm.toml_first_line);
+            diags.push(diag(&file, Some(line), e.message().to_string()));
+            None
+        }
+    };
+
+    let check_line = fm
+        .toml
+        .lines()
+        .position(|l| l.trim_end() == "[check]")
+        .map(|i| fm.toml_first_line + i)
+        .unwrap_or(fm.toml_first_line);
+
+    let body_line = fm.toml_first_line + fm.toml.lines().count() + 1;
+    let title = first_heading(&fm.body, "# ");
+    if title.is_none() {
+        diags.push(diag(&file, Some(body_line), "missing `# ` title heading"));
+    }
+    for h in ["## Assignment", "## Check"] {
+        if !has_heading(&fm.body, h) {
+            diags.push(diag(
+                &file,
+                Some(body_line),
+                format!("missing `{h}` heading"),
+            ));
+        }
+    }
+
+    if diags.len() > before {
+        return None;
+    }
+    let raw = raw?;
+    Some(Lesson {
+        key: raw.key.unwrap_or_else(|| lesson_dir.to_string()),
+        dir: dir.to_path_buf(),
+        file,
+        chapter_dir: chapter_dir.to_string(),
+        lesson_dir: lesson_dir.to_string(),
+        title: title?,
+        body_md: fm.body,
+        revision: raw.revision,
+        work_area: raw.work_area,
+        editable: raw.editable,
+        check: raw.check,
+        check_line,
+    })
+}
+
+pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
+    let mut diags = Vec::new();
+    let manifest = root.join("module.toml");
+    let raw = match fs::read_to_string(&manifest) {
+        Ok(t) => match toml::from_str::<RawModule>(&t) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                let line = e.span().map(|s| line_of(&t, s.start));
+                diags.push(diag(&manifest, line, e.message().to_string()));
+                None
+            }
+        },
+        Err(e) => {
+            diags.push(diag(
+                &manifest,
+                None,
+                format!("cannot read module.toml: {e}"),
+            ));
+            None
+        }
+    };
+
+    let mut chapters = Vec::new();
+    match sorted_subdirs(root) {
+        Ok(dirs) => {
+            for (cname, cpath) in dirs {
+                if cname == "solutions" {
+                    continue;
+                }
+                let cfile = cpath.join("_chapter.md");
+                let title = match fs::read_to_string(&cfile) {
+                    Ok(t) => first_heading(&t, "# ").unwrap_or_else(|| {
+                        diags.push(diag(&cfile, None, "missing `# ` chapter title"));
+                        cname.clone()
+                    }),
+                    Err(e) => {
+                        diags.push(diag(&cfile, None, format!("cannot read _chapter.md: {e}")));
+                        cname.clone()
+                    }
+                };
+                let mut lessons = Vec::new();
+                match sorted_subdirs(&cpath) {
+                    Ok(ldirs) => {
+                        for (lname, lpath) in ldirs {
+                            if let Some(l) = load_lesson(&cname, &lname, &lpath, &mut diags) {
+                                lessons.push(l);
+                            }
+                        }
+                    }
+                    Err(e) => diags.push(diag(&cpath, None, format!("cannot read chapter: {e}"))),
+                }
+                chapters.push(Chapter {
+                    dir: cname,
+                    title,
+                    lessons,
+                });
+            }
+        }
+        Err(e) => diags.push(diag(root, None, format!("cannot read module: {e}"))),
+    }
+
+    let mut seen = HashSet::new();
+    for l in chapters.iter().flat_map(|c| c.lessons.iter()) {
+        if !seen.insert(l.key.clone()) {
+            diags.push(diag(
+                &l.file,
+                None,
+                format!("duplicate lesson key `{}` in this module", l.key),
+            ));
+        }
+    }
+
+    match raw {
+        Some(r) if diags.is_empty() => Ok(Module {
+            id: r.id,
+            version: r.version,
+            title: r.title,
+            kind: r.kind,
+            summary: r.summary,
+            requires: r.requires,
+            root: root.to_path_buf(),
+            chapters,
+        }),
+        _ => Err(diags),
+    }
+}
+
+pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {
+    let mut mods = Vec::new();
+    let mut diags = Vec::new();
+    match sorted_subdirs(dir) {
+        Ok(dirs) => {
+            for (_, path) in dirs {
+                if !path.join("module.toml").exists() {
+                    continue;
+                }
+                match load_module(&path) {
+                    Ok(m) => mods.push(m),
+                    Err(mut d) => diags.append(&mut d),
+                }
+            }
+        }
+        Err(e) => diags.push(diag(dir, None, format!("cannot read modules dir: {e}"))),
+    }
+    (mods, diags)
+}

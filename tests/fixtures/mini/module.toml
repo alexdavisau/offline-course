@@ -1,0 +1,5 @@
+id = "mini"
+version = "0.1.0"
+title = "Mini"
+kind = "tech"
+summary = "A tiny fixture module."
