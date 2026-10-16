@@ -1,0 +1,122 @@
+//! Local HTTP app: router, identity seam, Host/Origin guard and embedded assets.
+
+use std::sync::Arc;
+
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::{Json, Router};
+use rust_embed::RustEmbed;
+use serde_json::json;
+
+use crate::diag::Diagnostic;
+use crate::module::Module;
+use crate::progress::{Learner, ProgressStore};
+use crate::workspace::Workspace;
+
+pub mod api;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub modules: Arc<Vec<Module>>,
+    pub load_errors: Arc<Vec<Diagnostic>>,
+    /// Locks internally; no outer Mutex needed.
+    pub store: Arc<ProgressStore>,
+    pub workspace: Arc<Workspace>,
+    pub device_id: String,
+    pub port: u16,
+}
+
+#[derive(RustEmbed)]
+#[folder = "web/"]
+struct Assets;
+
+/// The identity seam (design §3.5). In the local role there is one learner;
+/// a login-based role replaces only this function.
+pub fn resolve_learner(state: &AppState, _headers: &HeaderMap) -> Option<Learner> {
+    state.store.learners().ok()?.into_iter().next()
+}
+
+/// All routes, API and assets alike, sit behind the Host/Origin guard.
+pub fn app(state: AppState) -> Router {
+    api::routes()
+        .fallback(assets)
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .with_state(state)
+}
+
+/// An error rendered as JSON `{"error": ...}` with its status.
+pub(crate) struct ApiError {
+    status: StatusCode,
+    message: String,
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.status, Json(json!({ "error": self.message }))).into_response()
+    }
+}
+
+pub(crate) fn error(status: StatusCode, message: impl Into<String>) -> ApiError {
+    ApiError {
+        status,
+        message: message.into(),
+    }
+}
+
+fn allowed(value: Option<&str>, port: u16, scheme: &str) -> bool {
+    value.is_some_and(|v| {
+        v == format!("{scheme}127.0.0.1:{port}") || v == format!("{scheme}localhost:{port}")
+    })
+}
+
+/// Blocks DNS rebinding (foreign Host) and cross-site requests (foreign Origin).
+async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let headers = req.headers();
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+    if !allowed(host, state.port, "") {
+        return error(StatusCode::FORBIDDEN, "forbidden host").into_response();
+    }
+    if let Some(origin) = headers.get(header::ORIGIN) {
+        if !allowed(origin.to_str().ok(), state.port, "http://") {
+            return error(StatusCode::FORBIDDEN, "forbidden origin").into_response();
+        }
+    }
+    next.run(req).await
+}
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
+        Some("txt") => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Embedded `web/` files; unknown non-API paths get `index.html` (client-side routing).
+async fn assets(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    if path == "api" || path.starts_with("api/") {
+        return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
+    }
+    let (name, file) = match Assets::get(path).filter(|_| !path.is_empty()) {
+        Some(f) => (path, f),
+        None => match Assets::get("index.html") {
+            Some(f) => ("index.html", f),
+            None => return error(StatusCode::NOT_FOUND, "frontend not built").into_response(),
+        },
+    };
+    (
+        [(header::CONTENT_TYPE, content_type(name))],
+        file.data.into_owned(),
+    )
+        .into_response()
+}

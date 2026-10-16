@@ -54,7 +54,7 @@ fn copy_tree(from: &Path, to: &Path, skip_answer: bool) -> std::io::Result<()> {
 }
 
 /// Runs the lesson's check against `work` with absolute paths throughout.
-fn run_in(m: &Module, l: &Lesson, work: &Path, answer: Option<&str>) -> CheckOutcome {
+pub(crate) fn run_in(m: &Module, l: &Lesson, work: &Path, answer: Option<&str>) -> CheckOutcome {
     let (module_dir, lesson_dir) = match (path::absolute(&m.root), path::absolute(&l.dir)) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(e), _) | (_, Err(e)) => return io_failure(format!("cannot resolve path: {e}")),

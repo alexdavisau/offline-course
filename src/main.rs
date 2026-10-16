@@ -1,4 +1,7 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::Context;
 
 use clap::{Parser, Subcommand};
 
@@ -16,7 +19,17 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Run the local training app
-    Local,
+    Local {
+        #[arg(long, default_value_t = 4747)]
+        port: u16,
+        #[arg(long, default_value = "./modules")]
+        modules: PathBuf,
+        #[arg(long, default_value = "~/.offline-course")]
+        data_dir: String,
+        /// Open the app in the default browser
+        #[arg(long)]
+        open: bool,
+    },
     /// Validate one or more module paths
     Validate {
         #[arg(required = true)]
@@ -27,7 +40,17 @@ enum Command {
 fn main() {
     let cli = Cli::parse();
     match cli.command {
-        Command::Local => println!("not yet implemented"),
+        Command::Local {
+            port,
+            modules,
+            data_dir,
+            open,
+        } => {
+            if let Err(e) = run_local(port, &modules, &expand_home(&data_dir), open) {
+                eprintln!("error: {e:#}");
+                std::process::exit(1);
+            }
+        }
         Command::Validate { paths } => {
             let mut failed = false;
             for path in &paths {
@@ -48,4 +71,56 @@ fn main() {
             }
         }
     }
+}
+
+fn expand_home(p: &str) -> PathBuf {
+    match (p.strip_prefix("~"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+            PathBuf::from(home).join(rest.trim_start_matches('/'))
+        }
+        _ => PathBuf::from(p),
+    }
+}
+
+fn run_local(port: u16, modules_dir: &Path, data_dir: &Path, open: bool) -> anyhow::Result<()> {
+    use trainer::web::{app, AppState};
+
+    let (modules, load_errors) = trainer::module::load_modules(modules_dir);
+    for d in &load_errors {
+        println!("{d}");
+    }
+    println!(
+        "loaded {} modules from {} ({} problems)",
+        modules.len(),
+        modules_dir.display(),
+        load_errors.len()
+    );
+    let store = trainer::progress::ProgressStore::open(&data_dir.join("progress.db"))
+        .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
+    let device_id = trainer::progress::device_id(data_dir)
+        .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
+    let state = AppState {
+        modules: Arc::new(modules),
+        load_errors: Arc::new(load_errors),
+        store: Arc::new(store),
+        workspace: Arc::new(trainer::workspace::Workspace::new(data_dir)),
+        device_id,
+        port,
+    };
+
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
+        let url = format!("http://127.0.0.1:{port}/");
+        println!("Training is running at {url}");
+        if open {
+            if let Err(e) = std::process::Command::new("open").arg(&url).spawn() {
+                eprintln!("could not open a browser: {e}");
+            }
+        }
+        axum::serve(listener, app(state)).await?;
+        Ok(())
+    })
 }
