@@ -172,15 +172,6 @@ fn file_check_rejects_escape() {
 }
 
 #[test]
-fn unsupported_types_stub() {
-    let d = tempfile::tempdir().unwrap();
-    let spec: CheckSpec = toml::from_str("type = \"command\"\nrun = [\"true\"]").unwrap();
-    let out = run_check(&spec, &ctx(d.path(), None));
-    assert!(!out.passed);
-    assert_eq!(out.failures, vec!["check type not supported yet"]);
-}
-
-#[test]
 fn spec_parses_from_toml() {
     let a: CheckSpec = toml::from_str("type='answer'\nexpected='x'").unwrap();
     assert!(matches!(a, CheckSpec::Answer { .. }));

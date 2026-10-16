@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub mod answer;
+pub mod command;
 pub mod files;
 pub mod sql;
 
@@ -110,8 +111,31 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
             expected,
             ordered,
         } => sql::run_sql_rows(seed, query, expected, *ordered, ctx),
-        CheckSpec::Command { .. } | CheckSpec::Criteria { .. } => {
-            CheckOutcome::from_failures(vec!["check type not supported yet".to_string()])
-        }
+        CheckSpec::Command { run, timeout_secs } => command::run_command(run, *timeout_secs, ctx),
+        CheckSpec::Criteria { items } => run_criteria(items, ctx),
+    }
+}
+
+fn run_criteria(items: &[Criterion], ctx: &CheckContext) -> CheckOutcome {
+    let mut results = Vec::with_capacity(items.len());
+    let mut failures = Vec::new();
+    for item in items {
+        let outcome = run_check(&item.check, ctx);
+        failures.extend(
+            outcome
+                .failures
+                .iter()
+                .map(|f| format!("{}: {f}", item.name)),
+        );
+        results.push(CriterionResult {
+            name: item.name.clone(),
+            passed: outcome.passed,
+            failures: outcome.failures,
+        });
+    }
+    CheckOutcome {
+        passed: results.iter().all(|r| r.passed),
+        failures,
+        criteria: Some(results),
     }
 }
