@@ -1,4 +1,8 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub mod answer;
+pub mod files;
 
 fn five() -> u64 {
     5
@@ -53,4 +57,54 @@ pub enum MatchMode {
 pub struct Criterion {
     pub name: String,
     pub check: CheckSpec,
+}
+
+pub struct CheckContext<'a> {
+    pub module_dir: &'a Path,
+    pub lesson_dir: &'a Path,
+    pub work_dir: &'a Path,
+    pub answer: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckOutcome {
+    pub passed: bool,
+    pub failures: Vec<String>,
+    pub criteria: Option<Vec<CriterionResult>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CriterionResult {
+    pub name: String,
+    pub passed: bool,
+    pub failures: Vec<String>,
+}
+
+impl CheckOutcome {
+    pub fn from_failures(failures: Vec<String>) -> Self {
+        CheckOutcome {
+            passed: failures.is_empty(),
+            failures,
+            criteria: None,
+        }
+    }
+}
+
+pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
+    match spec {
+        CheckSpec::Answer {
+            expected,
+            mode,
+            hint,
+        } => answer::check_answer(expected, *mode, hint.as_deref(), ctx.answer),
+        CheckSpec::FileEquals { file, expected } => {
+            files::check_file_equals(ctx.work_dir, file, expected)
+        }
+        CheckSpec::FileContains { file, needles } => {
+            files::check_file_contains(ctx.work_dir, file, needles)
+        }
+        CheckSpec::SqlRows { .. } | CheckSpec::Command { .. } | CheckSpec::Criteria { .. } => {
+            CheckOutcome::from_failures(vec!["check type not supported yet".to_string()])
+        }
+    }
 }

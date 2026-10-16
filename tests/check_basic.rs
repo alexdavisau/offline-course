@@ -1,0 +1,207 @@
+use std::fs;
+use std::path::Path;
+use trainer::check::{run_check, CheckContext, CheckSpec};
+
+fn ctx<'a>(dir: &'a Path, answer: Option<&'a str>) -> CheckContext<'a> {
+    CheckContext {
+        module_dir: dir,
+        lesson_dir: dir,
+        work_dir: dir,
+        answer,
+    }
+}
+
+fn answer_spec(expected: &str, mode: &str, hint: Option<&str>) -> CheckSpec {
+    let mut s = format!("type = \"answer\"\nexpected = {expected:?}\nmatch = \"{mode}\"\n");
+    if let Some(h) = hint {
+        s.push_str(&format!("hint = {h:?}\n"));
+    }
+    toml::from_str(&s).unwrap()
+}
+
+fn file_equals(file: &str, expected: &str) -> CheckSpec {
+    CheckSpec::FileEquals {
+        file: file.into(),
+        expected: expected.into(),
+    }
+}
+
+#[test]
+fn answer_exact() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("Hello", "exact", None);
+    assert!(run_check(&spec, &ctx(d.path(), Some("  Hello \n"))).passed);
+    assert!(!run_check(&spec, &ctx(d.path(), Some("hello"))).passed);
+}
+
+#[test]
+fn answer_case_insensitive() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("Hello", "case_insensitive", None);
+    assert!(run_check(&spec, &ctx(d.path(), Some("hELLO"))).passed);
+    assert!(!run_check(&spec, &ctx(d.path(), Some("help"))).passed);
+}
+
+#[test]
+fn answer_regex_full_match_only() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("^a", "regex", None);
+    assert!(run_check(&spec, &ctx(d.path(), Some("a"))).passed);
+    assert!(!run_check(&spec, &ctx(d.path(), Some("ab"))).passed);
+    let alt = answer_spec("a|b", "regex", None);
+    assert!(!run_check(&alt, &ctx(d.path(), Some("ab"))).passed);
+}
+
+#[test]
+fn answer_number_tolerance() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("5", "number", None);
+    assert!(run_check(&spec, &ctx(d.path(), Some("5.0"))).passed);
+    assert!(!run_check(&spec, &ctx(d.path(), Some("5.1"))).passed);
+    assert!(!run_check(&spec, &ctx(d.path(), Some("five"))).passed);
+}
+
+#[test]
+fn answer_failure_copy_with_and_without_hint() {
+    let d = tempfile::tempdir().unwrap();
+    let with = answer_spec("a", "exact", Some("try again"));
+    let out = run_check(&with, &ctx(d.path(), Some("b")));
+    assert_eq!(
+        out.failures,
+        vec![r#"you answered "b", which isn't right — try again"#]
+    );
+    let without = answer_spec("a", "exact", None);
+    let out = run_check(&without, &ctx(d.path(), Some("b")));
+    assert_eq!(out.failures, vec![r#"you answered "b", which isn't right"#]);
+}
+
+#[test]
+fn empty_answer_message() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("a", "exact", None);
+    for a in [Some("   "), None] {
+        let out = run_check(&spec, &ctx(d.path(), a));
+        assert!(!out.passed);
+        assert_eq!(out.failures, vec!["type an answer first"]);
+    }
+}
+
+#[test]
+fn file_equals_normalises() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("a.txt"), "one  \r\ntwo\t\r\nthree\n\n\n").unwrap();
+    assert!(
+        run_check(
+            &file_equals("a.txt", "one\ntwo\nthree"),
+            &ctx(d.path(), None)
+        )
+        .passed
+    );
+    fs::write(d.path().join("b.txt"), "one\ntwo").unwrap();
+    assert!(run_check(&file_equals("b.txt", "one\ntwo\n"), &ctx(d.path(), None)).passed);
+}
+
+#[test]
+fn file_equals_reports_first_diff_line() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("a.txt"), "one\ntwx\nthree\n").unwrap();
+    let out = run_check(
+        &file_equals("a.txt", "one\ntwo\nthree"),
+        &ctx(d.path(), None),
+    );
+    assert!(!out.passed);
+    assert_eq!(
+        out.failures,
+        vec![r#"a.txt line 2 should be "two" but is "twx""#]
+    );
+
+    fs::write(d.path().join("b.txt"), "one\n").unwrap();
+    let out = run_check(&file_equals("b.txt", "one\ntwo"), &ctx(d.path(), None));
+    assert_eq!(out.failures, vec!["b.txt has 1 lines, expected 2"]);
+}
+
+#[test]
+fn file_contains_lists_each_missing_needle() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("a.txt"), "alpha beta").unwrap();
+    let spec = CheckSpec::FileContains {
+        file: "a.txt".into(),
+        needles: vec!["alpha".into(), "gamma".into(), "delta".into()],
+    };
+    let out = run_check(&spec, &ctx(d.path(), None));
+    assert!(!out.passed);
+    assert_eq!(
+        out.failures,
+        vec!["a.txt is missing: gamma", "a.txt is missing: delta"]
+    );
+}
+
+#[test]
+fn missing_file_message() {
+    let d = tempfile::tempdir().unwrap();
+    let out = run_check(&file_equals("nope.txt", "x"), &ctx(d.path(), None));
+    assert_eq!(out.failures, vec!["nope.txt doesn't exist yet"]);
+}
+
+#[test]
+fn non_utf8_is_readable_failure() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("a.bin"), [0xff, 0xfe, 0x00]).unwrap();
+    let out = run_check(&file_equals("a.bin", "x"), &ctx(d.path(), None));
+    assert_eq!(
+        out.failures,
+        vec!["a.bin isn't readable text (is it saved as UTF-8?)"]
+    );
+}
+
+#[test]
+fn file_check_rejects_escape() {
+    let d = tempfile::tempdir().unwrap();
+    let work = d.path().join("work");
+    fs::create_dir(&work).unwrap();
+    fs::write(d.path().join("x"), "secret").unwrap();
+    let out = run_check(&file_equals("../x", "secret"), &ctx(&work, None));
+    assert!(!out.passed);
+    assert!(!out.failures.is_empty());
+    let abs = d.path().join("x");
+    let out = run_check(
+        &file_equals(abs.to_str().unwrap(), "secret"),
+        &ctx(&work, None),
+    );
+    assert!(!out.passed);
+}
+
+#[test]
+fn unsupported_types_stub() {
+    let d = tempfile::tempdir().unwrap();
+    let spec: CheckSpec = toml::from_str("type = \"command\"\nrun = [\"true\"]").unwrap();
+    let out = run_check(&spec, &ctx(d.path(), None));
+    assert!(!out.passed);
+    assert_eq!(out.failures, vec!["check type not supported yet"]);
+}
+
+#[test]
+fn spec_parses_from_toml() {
+    let a: CheckSpec = toml::from_str("type='answer'\nexpected='x'").unwrap();
+    assert!(matches!(a, CheckSpec::Answer { .. }));
+    let f: CheckSpec = toml::from_str("type='file_equals'\nfile='f'\nexpected='x'").unwrap();
+    assert!(matches!(f, CheckSpec::FileEquals { .. }));
+    let c: CheckSpec = toml::from_str("type='file_contains'\nfile='f'\nneedles=['x']").unwrap();
+    assert!(matches!(c, CheckSpec::FileContains { .. }));
+    let s: CheckSpec =
+        toml::from_str("type='sql_rows'\nseed='s.sql'\nquery='select 1'\nexpected=[[1]]").unwrap();
+    assert!(matches!(s, CheckSpec::SqlRows { ordered: false, .. }));
+    let cmd: CheckSpec = toml::from_str("type='command'\nrun=['ls']").unwrap();
+    assert!(matches!(
+        cmd,
+        CheckSpec::Command {
+            timeout_secs: 5,
+            ..
+        }
+    ));
+    let cr: CheckSpec = toml::from_str(
+        "type='criteria'\n[[items]]\nname='n'\n[items.check]\ntype='answer'\nexpected='x'",
+    )
+    .unwrap();
+    assert!(matches!(cr, CheckSpec::Criteria { .. }));
+}
