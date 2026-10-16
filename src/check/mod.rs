@@ -3,6 +3,7 @@ use std::path::Path;
 
 pub mod answer;
 pub mod files;
+pub mod sql;
 
 fn five() -> u64 {
     5
@@ -103,7 +104,13 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
         CheckSpec::FileContains { file, needles } => {
             files::check_file_contains(ctx.work_dir, file, needles)
         }
-        CheckSpec::SqlRows { .. } | CheckSpec::Command { .. } | CheckSpec::Criteria { .. } => {
+        CheckSpec::SqlRows {
+            seed,
+            query,
+            expected,
+            ordered,
+        } => sql::run_sql_rows(seed, query, expected, *ordered, ctx),
+        CheckSpec::Command { .. } | CheckSpec::Criteria { .. } => {
             CheckOutcome::from_failures(vec!["check type not supported yet".to_string()])
         }
     }
