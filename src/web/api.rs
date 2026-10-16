@@ -39,11 +39,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/lessons/{id}/{key}/preview-check", post(preview_check))
 }
 
-fn internal(e: impl std::fmt::Display) -> ApiError {
+pub(super) fn internal(e: impl std::fmt::Display) -> ApiError {
     error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
-fn io_error(e: io::Error) -> ApiError {
+pub(super) fn io_error(e: io::Error) -> ApiError {
     match e.kind() {
         io::ErrorKind::NotFound => error(StatusCode::NOT_FOUND, e.to_string()),
         io::ErrorKind::InvalidInput => error(StatusCode::BAD_REQUEST, e.to_string()),
@@ -58,7 +58,7 @@ fn ws_error(e: WorkspaceError) -> ApiError {
     }
 }
 
-fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, ApiError> {
+pub(super) fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, ApiError> {
     resolve_learner(state, headers)
         .map_err(internal)?
         .ok_or_else(|| error(StatusCode::UNAUTHORIZED, "no learner"))
@@ -76,7 +76,7 @@ fn done_set(
 }
 
 /// A lesson located by index so it can move into blocking tasks without cloning.
-struct Target {
+pub(super) struct Target {
     modules: Arc<Vec<Module>>,
     mi: usize,
     ci: usize,
@@ -84,7 +84,7 @@ struct Target {
 }
 
 impl Target {
-    fn find(state: &AppState, id: &str, key: &str) -> Result<Self, ApiError> {
+    pub(super) fn find(state: &AppState, id: &str, key: &str) -> Result<Self, ApiError> {
         let mi = state
             .modules
             .iter()
@@ -107,11 +107,11 @@ impl Target {
         ))
     }
 
-    fn module(&self) -> &Module {
+    pub(super) fn module(&self) -> &Module {
         &self.modules[self.mi]
     }
 
-    fn lesson(&self) -> &Lesson {
+    pub(super) fn lesson(&self) -> &Lesson {
         &self.modules[self.mi].chapters[self.ci].lessons[self.li]
     }
 }

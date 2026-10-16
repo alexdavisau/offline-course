@@ -6,6 +6,7 @@ use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use axum::routing::get;
 use axum::{Json, Router};
 use rust_embed::RustEmbed;
 use serde_json::json;
@@ -16,6 +17,7 @@ use crate::progress::{Learner, ProgressStore};
 use crate::workspace::Workspace;
 
 pub mod api;
+mod pty;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -40,10 +42,11 @@ pub fn resolve_learner(state: &AppState, _headers: &HeaderMap) -> anyhow::Result
 }
 
 /// All routes, API and assets alike, sit behind the Host/Origin guard.
-/// Every route (including Task 9's `/api/pty/{id}/{key}`) must be added before
-/// the `.layer(guard)` call below: routes added after it are not guarded.
+/// Every route must be added before the `.layer(guard)` call below: routes
+/// added after it are not guarded.
 pub fn app(state: AppState) -> Router {
     api::routes()
+        .route("/api/pty/{id}/{key}", get(pty::session))
         .fallback(assets)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
