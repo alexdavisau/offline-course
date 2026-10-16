@@ -96,3 +96,16 @@ fn underscore_and_solutions_dirs_are_not_chapters() {
     assert_eq!(m.chapters.len(), 1);
     assert_eq!(m.chapters[0].dir, "01-basics");
 }
+
+#[test]
+fn dir_without_manifest_is_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("mini"));
+    fs::create_dir_all(tmp.path().join("typo")).unwrap();
+    fs::write(tmp.path().join("typo/module.tmol"), "id = \"x\"\n").unwrap();
+    let (mods, diags) = load_modules(tmp.path());
+    assert_eq!(mods.len(), 1);
+    assert!(diags
+        .iter()
+        .any(|d| d.file.starts_with(tmp.path().join("typo")) && d.message.contains("module.toml")));
+}

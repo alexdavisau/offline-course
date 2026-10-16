@@ -326,9 +326,6 @@ pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {
     match sorted_subdirs(dir) {
         Ok(dirs) => {
             for (_, path) in dirs {
-                if !path.join("module.toml").exists() {
-                    continue;
-                }
                 match load_module(&path) {
                     Ok(m) => mods.push(m),
                     Err(mut d) => diags.append(&mut d),
