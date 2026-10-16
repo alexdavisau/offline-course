@@ -14,9 +14,16 @@ pub fn check_answer(
     let ok = match mode {
         MatchMode::Exact => a == expected,
         MatchMode::CaseInsensitive => a.to_lowercase() == expected.to_lowercase(),
-        MatchMode::Regex => Regex::new(&format!("^(?:{expected})$"))
-            .map(|re| re.is_match(a))
-            .unwrap_or(false),
+        MatchMode::Regex => match Regex::new(&format!("^(?:{expected})$")) {
+            Ok(re) => re.is_match(a),
+            Err(e) => {
+                let first = e.to_string();
+                let first = first.lines().next().unwrap_or("").to_string();
+                return CheckOutcome::from_failures(vec![format!(
+                    "this lesson's check has an invalid pattern: {first}"
+                )]);
+            }
+        },
         MatchMode::Number => match (a.parse::<f64>(), expected.trim().parse::<f64>()) {
             (Ok(x), Ok(y)) => (x - y).abs() <= 1e-9,
             _ => false,

@@ -205,3 +205,17 @@ fn spec_parses_from_toml() {
     .unwrap();
     assert!(matches!(cr, CheckSpec::Criteria { .. }));
 }
+
+#[test]
+fn answer_invalid_regex_reports_lesson_fault() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("(", "regex", None);
+    let out = run_check(&spec, &ctx(d.path(), Some("x")));
+    assert!(!out.passed);
+    assert_eq!(out.failures.len(), 1);
+    assert!(
+        out.failures[0].starts_with("this lesson's check has an invalid pattern: "),
+        "{:?}",
+        out.failures
+    );
+}
