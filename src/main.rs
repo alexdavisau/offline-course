@@ -27,6 +27,25 @@ enum Command {
 fn main() {
     let cli = Cli::parse();
     match cli.command {
-        Command::Local | Command::Validate { .. } => println!("not yet implemented"),
+        Command::Local => println!("not yet implemented"),
+        Command::Validate { paths } => {
+            let mut failed = false;
+            for path in &paths {
+                let r = trainer::validate::validate_module(path);
+                for d in &r.diagnostics {
+                    println!("{d}");
+                }
+                if r.diagnostics.is_empty() {
+                    let id = r.module_id.as_deref().unwrap_or("?");
+                    println!("ok: {id} — {} lessons", r.lessons_checked);
+                } else {
+                    println!("{} problems", r.diagnostics.len());
+                    failed = true;
+                }
+            }
+            if failed {
+                std::process::exit(1);
+            }
+        }
     }
 }
