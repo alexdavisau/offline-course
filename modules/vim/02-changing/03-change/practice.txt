@@ -1,0 +1,3 @@
+pet: cat
+colour: red
+size: large, with a long tail

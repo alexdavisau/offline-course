@@ -1,0 +1,13 @@
+# photo app settings
+name = "Holiday snaps"
+owner = "sam"
+version = 1.0.0
+theme = "dark"
+size = [1280, 720]
+tags = []
+timeout = 30
+upload = off
+sync = off
+backup = off
+cache = off
+retries = 3
