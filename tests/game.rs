@@ -318,3 +318,25 @@ fn local_day_floors_before_the_epoch() {
         .iter()
         .any(|d| d.date == "1969-12-31" && d.count == 1));
 }
+
+#[test]
+fn potential_xp_is_what_a_pass_would_be_worth() {
+    use trainer::game::potential_xp;
+    let mods = mini();
+    let m = &mods[0];
+    let file = m.lesson("02-file").unwrap();
+    assert_eq!(potential_xp(m, file, &[]), 150);
+    let hinted = [ev(FILE, EventKind::Hinted, T, 1)];
+    assert_eq!(potential_xp(m, file, &hinted), 75);
+    let revealed = [ev(FILE, EventKind::Revealed, T, 1)];
+    assert_eq!(potential_xp(m, file, &revealed), 0);
+    // Aids for another lesson, or an older revision, don't count.
+    assert_eq!(
+        potential_xp(m, file, &[ev(HELLO, EventKind::Hinted, T, 1)]),
+        150
+    );
+    assert_eq!(
+        potential_xp(m, file, &[ev(FILE, EventKind::Hinted, T, 0)]),
+        150
+    );
+}

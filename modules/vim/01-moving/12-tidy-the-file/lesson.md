@@ -51,13 +51,6 @@ This is the chapter's project. There's no new idea in it. Instead, you'll use wh
 
 `practice.txt` is a packing list that someone left half-finished. It has lines that shouldn't be there, words doubled up, notes tacked on the end of lines, and a spelling mistake. Choosing the quickest motion for each fix is the skill you're practising.
 
-You'll draw on these lessons:
-
-- **Deleting lines** and **Counts**, to remove whole lines.
-- **Jumping to the top and bottom**, to reach the first and last lines.
-- **Moving by word**, **Jumping along a line** and **Finding a character on a line**, to reach a spot on a line and delete part of it.
-- **Typing, saving and quitting**, to type a missing letter and save.
-
 ## Example
 
 A smaller messy file, with the cursor on line 1:

@@ -7,9 +7,6 @@ import * as api from "../api.js";
 import { openTerminal } from "../terminal.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
 
-// A project's first pass is worth 150 XP (src/game.rs); halved after a hint.
-const PROJECT_XP = 150;
-
 /** Lesson links can only go to the web or within the page; no script URLs. */
 function neuterLinks(root) {
   for (const a of root.querySelectorAll("a[href]")) {
@@ -322,8 +319,16 @@ export async function lessonView({ id, key, preview }, ctx) {
     "div",
     { class: "title-row" },
     h("h1", {}, l.title),
-    l.project ? projectBadge(game ? PROJECT_XP : 0) : null,
+    // `xp` comes from the server: what a pass is worth now, after any hint.
+    l.project ? projectBadge(game ? l.xp : 0) : null,
   );
+  // After a hint the server's figure drops; show the new one.
+  const refreshBadge = async () => {
+    if (!l.project || !game) return;
+    const fresh = await api.lesson(id, key);
+    const old = titleRow.querySelector(".badge.project");
+    if (ctx.live() && old) old.replaceWith(projectBadge(fresh.xp));
+  };
 
   const uses = l.builds_on.length
     ? h(
@@ -369,12 +374,19 @@ export async function lessonView({ id, key, preview }, ctx) {
     hintBox.hidden = !hintBox.hidden;
     hintBtn.setAttribute("aria-expanded", String(!hintBox.hidden));
     hintLabel.textContent = hintBox.hidden ? "Show a hint" : "Hide hint";
-    if (!hintBox.hidden && !hintRecorded) {
+    // Preview is for authors checking a lesson: nothing is recorded.
+    if (!hintBox.hidden && !hintRecorded && !preview) {
       hintRecorded = true;
-      api.hint(id, key).catch((e) => {
-        hintRecorded = false; // try again next time it opens
-        showError(e);
-      });
+      api
+        .hint(id, key)
+        .then(
+          // Recorded; a failed badge refresh must not record the hint again.
+          () => refreshBadge().catch((e) => ctx.live() && showError(e)),
+          (e) => {
+            hintRecorded = false; // try again next time it opens
+            if (ctx.live()) showError(e);
+          },
+        );
     }
   };
 

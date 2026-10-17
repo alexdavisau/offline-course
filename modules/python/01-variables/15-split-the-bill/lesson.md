@@ -52,14 +52,6 @@ cmd = ["python3", "main.py"]
 
 This is the chapter's project. There's no new idea in it. Instead, you'll use the ideas from this chapter together to build something real: a receipt for a meal shared by four friends, and how much each of them pays.
 
-You'll draw on these lessons:
-
-- **Variables in Python**, to store each item.
-- **Numbers and text in Python**, to give each value the right type.
-- **Arithmetic in Python**, to work out the costs and the total.
-- **Whole division and remainders in Python**, to split the total.
-- **Putting variables into text**, to print the receipt.
-
 Every price is stored as a whole number of **cents**: $18.50 is `1850`. Whole numbers keep every sum exact, and `//` and `%` work neatly on them.
 
 This receipt is the start of a running project. Later chapters grow it into a full bill splitter that makes decisions, repeats steps for any number of items, and reads the bill from a file.

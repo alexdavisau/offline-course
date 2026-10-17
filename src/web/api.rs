@@ -239,6 +239,10 @@ async fn lesson(
     let t = Target::find(&state, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     let done = done_set(&state, &headers, m)?;
+    let events = match resolve_learner(&state, &headers).map_err(internal)? {
+        Some(who) => state.store.events_for(&who.id).map_err(internal)?,
+        None => vec![],
+    };
     // Learners never see `## Check`; the hint sits behind a button (design §3.7).
     let (shown, hint) = learner_sections(&l.body_md);
     let builds_on: Vec<Value> = l
@@ -270,6 +274,7 @@ async fn lesson(
         "builds_on": builds_on,
         "chapter": {"title": c.title, "index": t.ci + 1, "lessons": strip},
         "goals": goals,
+        "xp": game::potential_xp(m, l, &events),
     }))
     .into_response())
 }

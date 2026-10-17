@@ -511,6 +511,8 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .strip-star.done { color: var(--pass); }
 
+.strip-star.current { border-radius: 999px; outline: 2px solid var(--accent); outline-offset: 1px; }
+
 .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
 .title-row h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.01em; }
@@ -852,6 +854,9 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 }
 
 .action-bar button.check { padding: 0 26px; font-weight: 700; }
+
+/* Run: the filled secondary action beside Check. */
+button.secondary { background: var(--raised); border-color: var(--line); padding: 0 20px; }
 
 button.text-button { background: transparent; border-color: transparent; color: var(--muted); font-weight: 500; }
 

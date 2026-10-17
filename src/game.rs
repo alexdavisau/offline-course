@@ -147,6 +147,13 @@ pub fn xp_for_new_pass(events: &[Event], m: &Module, l: &Lesson) -> u32 {
     xp_with_aids(l, hinted, revealed)
 }
 
+/// What a pass of `l` would be worth (shown on the lesson screen): the base
+/// XP by kind, halved after a hint and 0 after a reveal at the current revision.
+pub fn potential_xp(m: &Module, l: &Lesson, events: &[Event]) -> u32 {
+    let (hinted, revealed) = aids_before(events, &m.lesson_id(l), l, events.len());
+    xp_with_aids(l, hinted, revealed)
+}
+
 fn local_day(at: i64, tz_min: i32) -> i64 {
     (at + i64::from(tz_min) * 60).div_euclid(DAY)
 }

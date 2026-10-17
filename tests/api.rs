@@ -1107,3 +1107,15 @@ async fn lesson_json_lists_criteria_goals() {
     assert_eq!(v["goals"].as_array().map(Vec::len), Some(5), "{v}");
     assert_eq!(v["chapter"]["lessons"][14]["project"], true, "{v}");
 }
+
+#[tokio::test]
+async fn lesson_json_has_potential_xp_halved_by_a_hint() {
+    let f = fixture_from(Path::new("modules"));
+    f.state.store.create_learner("Alex").unwrap();
+    let (_, v) = send(&f.app, get("/api/lessons/python/split-the-bill")).await;
+    assert_eq!(v["xp"], 150, "{v}");
+    let (status, _) = send(&f.app, reveal("/api/lessons/python/split-the-bill/hint")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, v) = send(&f.app, get("/api/lessons/python/split-the-bill")).await;
+    assert_eq!(v["xp"], 75, "{v}");
+}
