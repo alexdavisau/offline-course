@@ -343,13 +343,26 @@ function workArea(kind, id, key, l, ctx) {
       return none;
     }
     const state = h("span", { class: "muted save-state" });
+    // Tab indents; Escape then Tab leaves, so keyboard users are never trapped.
+    let leaving = false;
     const area = h("textarea", {
       class: "editor",
       spellcheck: false,
       "aria-label": file,
+      "aria-describedby": "editor-hint",
       disabled: true,
       oninput: () => (state.textContent = "Unsaved changes"),
+      onkeydown: (ev) => {
+        const wasLeaving = leaving;
+        leaving = ev.key === "Escape";
+        if (ev.key !== "Tab" || ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey || wasLeaving) return;
+        ev.preventDefault();
+        area.setRangeText("    ", area.selectionStart, area.selectionEnd, "end");
+        area.dispatchEvent(new Event("input"));
+      },
     });
+    const hint = h("p", { class: "muted editor-hint", id: "editor-hint" });
+    hint.textContent = "Tab inserts spaces · Esc then Tab to leave the editor";
     const load = async () => {
       area.disabled = true;
       const f = await api.readFile(id, key, file);
@@ -369,7 +382,7 @@ function workArea(kind, id, key, l, ctx) {
       }
     };
     document.addEventListener("keydown", onKey);
-    panel.append(h("div", { class: "work-head" }, h("code", {}, file), state), area);
+    panel.append(h("div", { class: "work-head" }, h("code", {}, file), state), area, hint);
     load().catch((e) => ctx.showError(e));
     return {
       ...none,
@@ -517,9 +530,10 @@ async function lessonView(id, key, preview, live) {
     content,
     h("div", { class: "actions" }, checkBtn, resetBtn, previewBtn),
     status,
-    result,
+    // Only check outcomes are announced; navigation is not.
+    h("div", { class: "outcome-region", "aria-live": "polite" }, result),
     nextBox,
-    previewResult,
+    h("div", { class: "outcome-region", "aria-live": "polite" }, previewResult),
   );
   return h("section", { class: `lesson work-${l.work_area}` }, left, wa.panel);
 }

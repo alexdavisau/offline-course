@@ -286,6 +286,8 @@ input, textarea {
   tab-size: 4;
 }
 
+.editor-hint { margin: 0; font-size: 0.85rem; }
+
 .term {
   flex: 1;
   min-height: 20rem;
