@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 import types
+from typing import NoReturn
 
 sys.dont_write_bytecode = True
 
@@ -22,7 +23,7 @@ def report(failures):
         print(json.dumps({"fail": str(message)}), flush=True)
 
 
-def _stop(message):
+def _stop(message) -> NoReturn:
     report([message])
     sys.exit(0)
 
