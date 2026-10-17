@@ -10,10 +10,11 @@ FROM items;
 
 -- Question 2: the price bands.
 -- For every item: item (its name), and band:
--- 'budget' under $5, 'standard' from $5 up to (not including) $10, 'premium' $10 or more.
+-- 'budget' under $5, 'standard' from $5 up to (not including) $12.50,
+-- 'premium' $12.50 or more.
 SELECT name AS item,
        CASE WHEN price < 5 THEN 'budget'
-            WHEN price < 10 THEN 'standard'
+            WHEN price < 12.5 THEN 'standard'
             ELSE 'premium'
        END AS band
 FROM items;
@@ -22,7 +23,7 @@ FROM items;
 -- Each different pair of category and band, once each.
 SELECT DISTINCT category,
        CASE WHEN price < 5 THEN 'budget'
-            WHEN price < 10 THEN 'standard'
+            WHEN price < 12.5 THEN 'standard'
             ELSE 'premium'
        END AS band
 FROM items;

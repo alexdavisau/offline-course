@@ -83,7 +83,7 @@ QUESTIONS = {
         "columns": ("name", "suburb", "joined"),
         "sources": ("SELECT name FROM customers", None, "SELECT joined FROM customers"),
         "ordered": False,
-        "too_many": "keep only the members who joined from 1 December 2025 to 28 February 2026",
+        "too_many": "keep only the members who joined from 6 December 2025 to 23 February 2026",
         "too_few": "both end days are included: check the edges of your date range",
         "wrong_rows": "show 'unknown' where the suburb isn't recorded",
         "aliases": ("suburb",),

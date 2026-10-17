@@ -63,7 +63,7 @@ QUESTIONS = {
         "ordered": False,
         "too_many": "show each item once, with no WHERE",
         "too_few": "every item gets a band, so leave out the WHERE",
-        "wrong_rows": "check the edges: $5 is standard and $10 would be premium, and the bands are in small letters",
+        "wrong_rows": "check the edges: $5 is standard and $12.50 is premium, and the bands are in small letters",
         "aliases": ("item", "band"),
     },
     "3": {

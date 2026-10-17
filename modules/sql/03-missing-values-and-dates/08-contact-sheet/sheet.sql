@@ -13,6 +13,7 @@
 
 
 -- Question 3: the summer members.
--- Everyone who joined from 1 December 2025 to 28 February 2026, both days included:
+-- The summer membership drive: everyone who joined from 6 December 2025
+-- to 23 February 2026, both days included:
 -- name, suburb ('unknown' where it isn't recorded) and joined.
 

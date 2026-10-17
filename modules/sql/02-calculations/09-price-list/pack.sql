@@ -9,7 +9,8 @@
 
 -- Question 2: the price bands.
 -- For every item: item (its name), and band:
--- 'budget' under $5, 'standard' from $5 up to (not including) $10, 'premium' $10 or more.
+-- 'budget' under $5, 'standard' from $5 up to (not including) $12.50,
+-- 'premium' $12.50 or more.
 
 
 -- Question 3: the bands in each category.
