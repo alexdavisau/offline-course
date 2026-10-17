@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/board-slide.png (case-0, lesson 01-the-case/01-reading-lineage).
+     Drawn by hand: a made-up board slide; Bellbird Energy is fictional.
+     Rebuild from the repository root with:
+     cairosvg modules/case-0/_art/board-slide.svg -o modules/case-0/assets/board-slide.png -s 2
+     Solid light background; every bar carries its own label and number. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="460" viewBox="0 0 720 460" font-family="Helvetica, Arial, sans-serif">
+  <rect width="720" height="460" fill="#FBFAF6"/>
+  <rect width="720" height="10" fill="#1E3A5F"/>
+  <text x="32" y="48" font-size="16" fill="#4B5563">Board pack, October 2026 · Slide 4</text>
+  <text x="32" y="86" font-size="30" font-weight="bold" fill="#111827">Active customers</text>
+
+  <text x="32" y="196" font-size="96" font-weight="bold" fill="#1E3A5F">63</text>
+  <text x="34" y="226" font-size="17" fill="#374151">active customers</text>
+
+  <g font-size="17" fill="#111827">
+    <text x="420" y="132" text-anchor="end">Central Coast</text>
+    <rect x="432" y="116" width="210" height="22" fill="#3B6EA5"/>
+    <text x="652" y="133" font-weight="bold">17</text>
+
+    <text x="420" y="172" text-anchor="end">Hunter</text>
+    <rect x="432" y="156" width="198" height="22" fill="#3B6EA5"/>
+    <text x="640" y="173" font-weight="bold">16</text>
+
+    <text x="420" y="212" text-anchor="end">Illawarra</text>
+    <rect x="432" y="196" width="173" height="22" fill="#3B6EA5"/>
+    <text x="615" y="213" font-weight="bold">14</text>
+
+    <text x="420" y="252" text-anchor="end">Blue Mountains</text>
+    <rect x="432" y="236" width="161" height="22" fill="#3B6EA5"/>
+    <text x="603" y="253" font-weight="bold">13</text>
+
+    <text x="420" y="292" text-anchor="end">Sydney</text>
+    <rect x="432" y="276" width="37" height="22" fill="#3B6EA5"/>
+    <text x="479" y="293" font-weight="bold">3</text>
+  </g>
+  <text x="432" y="330" font-size="15" fill="#4B5563">Active customers by region</text>
+
+  <line x1="32" y1="400" x2="688" y2="400" stroke="#D1D5DB" stroke-width="2"/>
+  <text x="32" y="430" font-size="15" fill="#4B5563">Source: board_pack_customers. Prepared by Finance reporting, 9 Oct 2026.</text>
+</svg>
