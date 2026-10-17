@@ -254,3 +254,56 @@ fn every_builtin_font_file_is_vendored() {
         }
     }
 }
+
+fn both_theme() -> String {
+    let dark = arcade().replace("mode = \"dark\"", "mode = \"both\"");
+    let light = std::fs::read_to_string("themes/studio/theme.toml")
+        .unwrap()
+        .replace("mode = \"light\"", "mode = \"both\"");
+    let colours = dark
+        .split("[code]")
+        .next()
+        .unwrap()
+        .split("[colours]")
+        .nth(1)
+        .unwrap()
+        .to_string();
+    format!("{light}\n[colours_dark]{colours}\n[code_dark]\nkeyword = \"#9C8CFF\"\n")
+}
+
+#[test]
+fn both_mode_contrast_checked_in_both_schemes() {
+    let ok = parse_theme("both", &both_theme()).unwrap();
+    assert_eq!(contrast_warnings(&ok), Vec::<String>::new());
+    // Light base uses light defaults, dark block uses [code_dark].
+    let css = trainer::theme::render_css(&ok);
+    let (root, media) = css
+        .split_once("@media (prefers-color-scheme: dark)")
+        .unwrap();
+    assert!(root.contains("--code-keyword: #6D28D9"));
+    assert!(media.contains("--code-keyword: #9C8CFF"));
+
+    let bad_light = both_theme().replace("string = \"#15803D\"", "string = \"#CCCCCC\"");
+    let w = contrast_warnings(&parse_theme("both", &bad_light).unwrap());
+    assert!(w.iter().any(|m| m.starts_with("code string")), "{w:?}");
+
+    let bad_dark = both_theme().replace("keyword = \"#9C8CFF\"\n", "keyword = \"#222222\"\n");
+    let w = contrast_warnings(&parse_theme("both", &bad_dark).unwrap());
+    assert!(
+        w.iter().any(|m| m.starts_with("dark code keyword")),
+        "{w:?}"
+    );
+}
+
+#[test]
+fn symlinked_fonts_dir_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("a.woff2"), b"wOF2").unwrap();
+    let t = dir.path().join("themes/mine");
+    std::fs::create_dir_all(&t).unwrap();
+    std::fs::write(t.join("theme.toml"), "name = \"Mine\"\n").unwrap();
+    std::os::unix::fs::symlink(outside.path(), t.join("fonts")).unwrap();
+    let store = ThemeStore::new(dir.path());
+    assert!(store.asset_path("mine", "fonts/a.woff2").is_none());
+}

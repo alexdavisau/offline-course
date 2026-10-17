@@ -80,6 +80,8 @@ pub struct Theme {
     pub colours: Colours,
     pub colours_dark: Option<Colours>,
     pub code: CodeColours,
+    /// Dark-scheme code colours; present only for `mode = "both"`.
+    pub code_dark: Option<CodeColours>,
     pub fonts: Fonts,
     pub radius: u8,
     pub game: bool,
@@ -108,6 +110,7 @@ struct RawTheme {
     colours: Option<RawColours>,
     colours_dark: Option<RawColours>,
     code: Option<RawCode>,
+    code_dark: Option<RawCode>,
     fonts: Option<RawFonts>,
 }
 
@@ -291,13 +294,13 @@ impl Ctx<'_> {
         (self.out.len() == before).then_some(c)
     }
 
-    fn code(&mut self, raw: &RawCode, defaults: CodeColours) -> CodeColours {
+    fn code(&mut self, section: &str, raw: &RawCode, defaults: CodeColours) -> CodeColours {
         let mut pick = |key: &str, v: &Option<String>, d: String| match v {
             None => d,
             Some(s) if is_hex(s) => s.clone(),
             Some(_) => {
-                let line = key_line(self.src, "code", key);
-                self.err(line, format!("code.{key} must be a #rrggbb colour"));
+                let line = key_line(self.src, section, key);
+                self.err(line, format!("{section}.{key} must be a #rrggbb colour"));
                 d
             }
         };
@@ -443,14 +446,26 @@ pub fn parse_theme(name: &str, src: &str) -> Result<Theme, Vec<Diagnostic>> {
         }
         (None, _) => None,
     };
-    let code_mode = if raw.mode == Mode::Light {
-        Mode::Light
-    } else {
+    let code_mode = if raw.mode == Mode::Dark {
         Mode::Dark
+    } else {
+        Mode::Light
     };
     let code = match &raw.code {
-        Some(c) => cx.code(c, default_code(code_mode)),
+        Some(c) => cx.code("code", c, default_code(code_mode)),
         None => default_code(code_mode),
+    };
+    let code_dark = match (&raw.code_dark, raw.mode) {
+        (Some(c), Mode::Both) => Some(cx.code("code_dark", c, default_code(Mode::Dark))),
+        (Some(_), _) => {
+            cx.err(
+                section_line(src, "code_dark"),
+                "[code_dark] only applies when mode = \"both\"",
+            );
+            None
+        }
+        (None, Mode::Both) => Some(default_code(Mode::Dark)),
+        (None, _) => None,
     };
     let fonts = match &raw.fonts {
         Some(f) => Fonts {
@@ -476,6 +491,7 @@ pub fn parse_theme(name: &str, src: &str) -> Result<Theme, Vec<Diagnostic>> {
             colours,
             colours_dark,
             code,
+            code_dark,
             fonts,
             radius,
             game: raw.game.unwrap_or(false),
@@ -523,19 +539,23 @@ pub fn contrast_warnings(t: &Theme) -> Vec<String> {
         check(set, "muted on surface", &c.muted, &c.surface, 4.5);
         check(set, "on_accent on accent", &c.on_accent, &c.accent, 4.5);
     }
-    let s = &t.colours.surface;
-    let k = &t.code;
-    for (n, v) in [
-        ("keyword", &k.keyword),
-        ("string", &k.string),
-        ("number", &k.number),
-        ("def", &k.def),
-        ("builtin", &k.builtin),
-        ("operator", &k.operator),
-    ] {
-        check("", &format!("code {n} on surface"), v, s, 4.5);
+    let mut code_check = |set: &str, k: &CodeColours, surface: &str| {
+        for (n, v) in [
+            ("keyword", &k.keyword),
+            ("string", &k.string),
+            ("number", &k.number),
+            ("comment", &k.comment),
+            ("def", &k.def),
+            ("builtin", &k.builtin),
+            ("operator", &k.operator),
+        ] {
+            check(set, &format!("code {n} on surface"), v, surface, 4.5);
+        }
+    };
+    code_check("", &t.code, &t.colours.surface);
+    if let (Some(k), Some(c)) = (&t.code_dark, &t.colours_dark) {
+        code_check("dark ", k, &c.surface);
     }
-    check("", "code comment on surface", &k.comment, s, 3.0);
     out
 }
 
@@ -576,6 +596,20 @@ fn colour_vars(c: &Colours, out: &mut String, indent: &str) {
         ("fail", &c.fail),
     ] {
         let _ = writeln!(out, "{indent}--{k}: {v};");
+    }
+}
+
+fn code_vars(k: &CodeColours, out: &mut String, indent: &str) {
+    for (n, v) in [
+        ("keyword", &k.keyword),
+        ("string", &k.string),
+        ("number", &k.number),
+        ("comment", &k.comment),
+        ("def", &k.def),
+        ("builtin", &k.builtin),
+        ("operator", &k.operator),
+    ] {
+        let _ = writeln!(out, "{indent}--code-{n}: {v};");
     }
 }
 
@@ -621,18 +655,7 @@ pub fn render_css(t: &Theme) -> String {
     };
     let _ = writeln!(css, "  color-scheme: {scheme};");
     colour_vars(&t.colours, &mut css, "  ");
-    let k = &t.code;
-    for (n, v) in [
-        ("keyword", &k.keyword),
-        ("string", &k.string),
-        ("number", &k.number),
-        ("comment", &k.comment),
-        ("def", &k.def),
-        ("builtin", &k.builtin),
-        ("operator", &k.operator),
-    ] {
-        let _ = writeln!(css, "  --code-{n}: {v};");
-    }
+    code_vars(&t.code, &mut css, "  ");
     let _ = writeln!(
         css,
         "  --font-display: {};",
@@ -653,17 +676,8 @@ pub fn render_css(t: &Theme) -> String {
     if let (Mode::Both, Some(d)) = (t.mode, &t.colours_dark) {
         css.push_str("@media (prefers-color-scheme: dark) {\n  :root {\n");
         colour_vars(d, &mut css, "    ");
-        let dc = default_code(Mode::Dark);
-        for (n, v) in [
-            ("keyword", dc.keyword),
-            ("string", dc.string),
-            ("number", dc.number),
-            ("comment", dc.comment),
-            ("def", dc.def),
-            ("builtin", dc.builtin),
-            ("operator", dc.operator),
-        ] {
-            let _ = writeln!(css, "    --code-{n}: {v};");
+        if let Some(k) = &t.code_dark {
+            code_vars(k, &mut css, "    ");
         }
         css.push_str("  }\n}\n");
     }
@@ -804,8 +818,14 @@ impl ThemeStore {
         if !valid_name(name) || Self::is_builtin(name) {
             return None;
         }
-        let p = self.user_dir(name).join(rel);
-        is_regular(&p).then_some(p)
+        let dir = self.user_dir(name).canonicalize().ok()?;
+        let p = dir.join(rel);
+        if !is_regular(&p) {
+            return None;
+        }
+        // Resolve every component: a symlinked `fonts/` must not escape the theme.
+        let real = p.canonicalize().ok()?;
+        real.starts_with(&dir).then_some(real)
     }
 }
 
