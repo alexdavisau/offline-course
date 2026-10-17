@@ -557,3 +557,30 @@ fn answers_check_needs_an_answer_work_area() {
         "{errs:?}"
     );
 }
+
+/// Final review: naming a lesson that exists but failed to load says so,
+/// rather than claiming there is no such lesson.
+#[test]
+fn builds_on_a_lesson_that_failed_to_load_says_so() {
+    for (key_line, name) in [("", "01-hello"), ("key = \"hello-key\"\n", "hello-key")] {
+        let tmp = with_builds_on("02-file", &format!("[\"{name}\"]"));
+        let p = tmp.path().join("01-basics/01-hello/lesson.md");
+        let s = fs::read_to_string(&p).unwrap().replacen(
+            "+++\n",
+            &format!("+++\n{key_line}bogus_field = 1\n"),
+            1,
+        );
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        let msgs: Vec<String> = errs.iter().map(|d| d.to_string()).collect();
+        assert!(
+            msgs.iter().any(|m| m.contains("02-file/lesson.md:2:")
+                && m.contains(&format!("names \"{name}\", which failed to load"))),
+            "{msgs:?}"
+        );
+        assert!(
+            !msgs.iter().any(|m| m.contains("there is no lesson")),
+            "{msgs:?}"
+        );
+    }
+}

@@ -578,6 +578,9 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
     };
 
     let mut chapters = Vec::new();
+    // Keys a lesson that failed to load would have had, so `builds_on`
+    // naming it can say so instead of "there is no lesson".
+    let mut failed: HashSet<String> = HashSet::new();
     match sorted_subdirs(root) {
         Ok(dirs) => {
             for (cname, cpath) in dirs {
@@ -599,8 +602,9 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                 match sorted_subdirs(&cpath) {
                     Ok(ldirs) => {
                         for (lname, lpath) in ldirs {
-                            if let Some(l) = load_lesson(&cname, &lname, &lpath, &mut diags) {
-                                lessons.push(l);
+                            match load_lesson(&cname, &lname, &lpath, &mut diags) {
+                                Some(l) => lessons.push(l),
+                                None => failed.extend(failed_lesson_keys(&lname, &lpath)),
                             }
                         }
                     }
@@ -627,7 +631,7 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
         }
     }
 
-    diags.extend(builds_on_errors(&chapters));
+    diags.extend(builds_on_errors(&chapters, &failed));
 
     match raw {
         Some(r) if diags.is_empty() => Ok(Module {
@@ -646,8 +650,27 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
     }
 }
 
+/// The keys a lesson that failed to load could have: its folder name (the
+/// default key) and any top-level `key = "…"` line in its front matter,
+/// read loosely because the front matter itself may be what's broken.
+fn failed_lesson_keys(lesson_dir: &str, dir: &Path) -> Vec<String> {
+    let mut keys = vec![lesson_dir.to_string()];
+    let Ok(text) = fs::read_to_string(dir.join("lesson.md")) else {
+        return keys;
+    };
+    let re = regex::Regex::new(r#"^\s*key\s*=\s*["']([^"']*)["']\s*$"#).expect("valid pattern");
+    let explicit = text
+        .lines()
+        .skip_while(|l| l.trim_end() != "+++")
+        .skip(1)
+        .take_while(|l| l.trim_end() != "+++" && !l.trim_start().starts_with('['))
+        .find_map(|l| re.captures(l).map(|c| c[1].to_string()));
+    keys.extend(explicit);
+    keys
+}
+
 /// `builds_on` may only name lessons that come earlier in this module.
-fn builds_on_errors(chapters: &[Chapter]) -> Vec<Diagnostic> {
+fn builds_on_errors(chapters: &[Chapter], failed: &HashSet<String>) -> Vec<Diagnostic> {
     let order: Vec<&Lesson> = chapters.iter().flat_map(|c| c.lessons.iter()).collect();
     let mut out = Vec::new();
     for (i, l) in order.iter().enumerate() {
@@ -659,6 +682,9 @@ fn builds_on_errors(chapters: &[Chapter]) -> Vec<Diagnostic> {
                     Some(at) if at < i => continue,
                     Some(_) => format!(
                         "`builds_on` names \"{k}\", which comes later in the module — name only earlier lessons"
+                    ),
+                    None if failed.contains(k) => format!(
+                        "`builds_on` names \"{k}\", which failed to load — fix that lesson's errors first"
                     ),
                     None => format!("`builds_on` names \"{k}\", but there is no lesson \"{k}\" in this module"),
                 }
