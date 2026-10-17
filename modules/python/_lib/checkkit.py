@@ -33,6 +33,23 @@ def _syntax_message(e):
     return f"main.py has a syntax error{where}: {e.msg}"
 
 
+def _parse(path):
+    """The learner's file as an ast tree. A missing file or a syntax error becomes one
+    readable fail line and the script stops, so every helper that reads the code is
+    fail-closed, whatever order a check calls them in."""
+    try:
+        with open(path, "rb") as f:
+            source = f.read()
+    except FileNotFoundError:
+        _stop(f"couldn't find {path} — has it been saved?")
+    try:
+        return ast.parse(source, filename=path)
+    except SyntaxError as e:
+        _stop(_syntax_message(e))
+    except ValueError as e:
+        _stop(f"main.py couldn't be read as Python: {e}")
+
+
 def load_module(path):
     """Import the learner's file. Any problem becomes one readable fail line.
 
@@ -119,17 +136,7 @@ def _exec_with(path, values, label):
     Any problem becomes one readable fail line that starts with `label`.
     """
     label = label or _describe(values)
-    try:
-        with open(path, "rb") as f:
-            source = f.read()
-    except FileNotFoundError:
-        _stop(f"couldn't find {path} — has it been saved?")
-    try:
-        tree = ast.parse(source, filename=path)
-    except SyntaxError as e:
-        _stop(_syntax_message(e))
-    except ValueError as e:
-        _stop(f"main.py couldn't be read as Python: {e}")
+    tree = _parse(path)
     todo = dict(values)
     for node in tree.body:
         if (
@@ -229,8 +236,7 @@ def computed_names(path):
 
     Plain, tuple and annotated assignments all count.
     """
-    with open(path, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
+    tree = _parse(path)
     names = set()
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -247,8 +253,7 @@ def computed_names(path):
 
 def prints_name(path, name):
     """True if some print(...) call in the file uses the variable `name`."""
-    with open(path, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
+    tree = _parse(path)
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Call)
@@ -270,15 +275,14 @@ _NODE_TYPES = ("For", "While", "Break", "Continue")
 def has_node(path, node_type):
     """True if the file has a statement of this kind anywhere: "For", "While", "Break" or "Continue".
 
-    Pass the name or the class (ast.For). A comprehension is not a `for` statement. Call it
-    after load_module, which has already stopped on a syntax error.
+    Pass the name or the class (ast.For). A comprehension is not a `for` statement. A missing
+    file or a syntax error stops the script with the same fail line as load_module.
     """
     if isinstance(node_type, str):
         if node_type not in _NODE_TYPES:
             raise ValueError(f"has_node knows {', '.join(_NODE_TYPES)}, not {node_type!r}")
         node_type = getattr(ast, node_type)
-    with open(path, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
+    tree = _parse(path)
     return any(isinstance(n, node_type) for n in ast.walk(tree))
 
 

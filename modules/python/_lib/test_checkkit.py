@@ -176,5 +176,50 @@ class HasNode(unittest.TestCase):
             self.check("x = 1\n", "Forr")
 
 
+class FailClosed(unittest.TestCase):
+    """has_node, prints_name and computed_names stop with a readable fail line on a
+    broken file, whatever order a check calls them in."""
+
+    def stops(self, source, want):
+        p = write(source)
+        try:
+            for fn, args in (
+                (checkkit.has_node, ("For",)),
+                (checkkit.prints_name, ("x",)),
+                (checkkit.computed_names, ()),
+            ):
+                self.assertEqual(stopped(fn, p, *args), [want], fn.__name__)
+        finally:
+            os.unlink(p)
+
+    def test_syntax_error(self):
+        self.stops("x = 1\nprint((x)\n", "main.py has a syntax error on line 2: '(' was never closed")
+
+    def test_indentation_error(self):
+        self.stops("for x in []:\nprint(x)\n", "main.py has a syntax error on line 2: expected an indented block after 'for' statement on line 1")
+
+    def test_same_message_as_load_module(self):
+        p = write("x = 1\nprint((x)\n")
+        try:
+            self.assertEqual(stopped(checkkit.has_node, p, "For"), stopped(checkkit.load_module, p))
+        finally:
+            os.unlink(p)
+
+    def test_missing_file(self):
+        for fn, args in ((checkkit.has_node, ("For",)), (checkkit.prints_name, ("x",)), (checkkit.computed_names, ())):
+            got = stopped(fn, "/nonexistent/main.py", *args)
+            self.assertEqual(got, ["couldn't find /nonexistent/main.py — has it been saved?"], fn.__name__)
+
+    def test_good_file_unchanged(self):
+        p = write("total = 1 + 2\nname = 'a'\nfor i in []:\n    pass\nprint(total)\n")
+        try:
+            self.assertTrue(checkkit.has_node(p, "For"))
+            self.assertTrue(checkkit.prints_name(p, "total"))
+            self.assertFalse(checkkit.prints_name(p, "name"))
+            self.assertEqual(checkkit.computed_names(p), {"total"})
+        finally:
+            os.unlink(p)
+
+
 if __name__ == "__main__":
     unittest.main()
