@@ -72,9 +72,14 @@ pub fn course_shell() -> CourseShell {
 
 /// The first executable `name` on the course PATH (see `clean_env`).
 fn find_program(name: &str) -> Option<String> {
-    course_path()
-        .split(':')
-        .filter(|d| !d.is_empty())
+    find_in(&course_path(), name)
+}
+
+/// The first file `name` in the absolute folders of `path`. A relative entry
+/// would resolve against the server's own working folder, so it is skipped.
+fn find_in(path: &str, name: &str) -> Option<String> {
+    path.split(':')
+        .filter(|d| Path::new(d).is_absolute())
         .map(|d| Path::new(d).join(name))
         .find(|p| p.is_file())
         .map(|p| p.to_string_lossy().into_owned())
@@ -84,34 +89,50 @@ fn find_program(name: &str) -> Option<String> {
 /// app's own PATH follows, so NixOS and Guix systems still find theirs.
 const MIN_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
+/// The minimal list, then the app's PATH without its relative entries (`.`
+/// or `bin` would resolve against whatever folder the shell is in).
 fn course_path() -> String {
-    match std::env::var("PATH") {
-        Ok(p) if !p.is_empty() => format!("{MIN_PATH}:{p}"),
-        _ => MIN_PATH.to_string(),
-    }
+    path_from(&std::env::var("PATH").unwrap_or_default())
 }
 
-/// The environment for a lesson's terminal or Neovim, built from an allowlist
-/// rather than inherited: HOME, USER, LOGNAME, LANG, LC_* and TMPDIR are kept,
-/// plus any variable starting with one of `keep_prefixes`; everything else
-/// (EDITOR and VISUAL, which put zsh in vi mode; ENV; CDPATH; PROMPT_COMMAND;
-/// CLICOLOR_FORCE; …) is dropped. TERM, SHELL, PATH and, for a shell, PS1 are
-/// set; readline's INPUTRC is emptied, macOS bash's zsh notice silenced, and
-/// HISTFILE points at /dev/null so the learner's real history is never written.
-pub fn clean_env(
-    shell: &CourseShell,
-    prompt: bool,
-    keep_prefixes: &[&str],
-) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = std::env::vars()
+fn path_from(app: &str) -> String {
+    std::iter::once(MIN_PATH)
+        .chain(app.split(':').filter(|d| Path::new(d).is_absolute()))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// The variables a lesson's processes keep from the app's environment: HOME,
+/// USER, LOGNAME, LANG, LC_* and TMPDIR, plus any starting with one of
+/// `keep_prefixes`. Everything else is dropped. Shared by `clean_env` (the
+/// terminal and Neovim) and `run_process` (checks and **Run**).
+pub fn allowlisted(keep_prefixes: &[&str]) -> Vec<(String, String)> {
+    std::env::vars()
         .filter(|(k, _)| {
             matches!(k.as_str(), "HOME" | "USER" | "LOGNAME" | "LANG" | "TMPDIR")
                 || k.starts_with("LC_")
                 || keep_prefixes.iter().any(|p| k.starts_with(p))
         })
-        .collect();
+        .collect()
+}
+
+/// The environment for a lesson's terminal or Neovim, built from an allowlist
+/// rather than inherited (see `allowlisted`): EDITOR and VISUAL, which put zsh
+/// in vi mode, ENV, CDPATH, PROMPT_COMMAND, CLICOLOR_FORCE and the rest are
+/// dropped. TERM, COLORTERM (xterm.js draws 24-bit colour, so Neovim's
+/// `termguicolors` detection is the same on every machine), SHELL, PATH and,
+/// for a shell, PS1 are set; readline's INPUTRC is emptied, macOS bash's zsh
+/// notice silenced, and HISTFILE points at /dev/null so the learner's real
+/// history is never written.
+pub fn clean_env(
+    shell: &CourseShell,
+    prompt: bool,
+    keep_prefixes: &[&str],
+) -> Vec<(String, String)> {
+    let mut env = allowlisted(keep_prefixes);
     let mut set = |k: &str, v: &str| env.push((k.to_string(), v.to_string()));
     set("TERM", "xterm-256color");
+    set("COLORTERM", "truecolor");
     set("SHELL", &shell.program);
     set("PATH", &course_path());
     set("INPUTRC", "/dev/null");
@@ -137,12 +158,18 @@ pub struct PtySession {
 
 impl PtySession {
     /// Spawns `cmd` (program then arguments) in `cwd` on a new `cols`×`rows`
-    /// terminal, with the app's own environment plus `TERM`.
-    pub fn spawn(cmd: &[String], cwd: &Path, cols: u16, rows: u16) -> anyhow::Result<Self> {
+    /// terminal, with the app's own environment plus `TERM`. For tests only:
+    /// lessons use `spawn_clean`, so nothing of the app's environment leaks.
+    pub fn spawn_inherit_env_for_tests(
+        cmd: &[String],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+    ) -> anyhow::Result<Self> {
         Self::spawn_inner(cmd, cwd, cols, rows, None)
     }
 
-    /// As `spawn`, but the child gets exactly `env` and nothing inherited
+    /// As `spawn_inherit_env_for_tests`, but the child gets exactly `env` and nothing inherited
     /// (see `clean_env`).
     pub fn spawn_clean(
         cmd: &[String],
@@ -360,5 +387,30 @@ impl Write for SharedWriter {
 
     fn flush(&mut self) -> io::Result<()> {
         lock(&self.0).flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{find_in, path_from, MIN_PATH};
+
+    #[test]
+    fn relative_path_entries_are_dropped() {
+        assert_eq!(path_from(""), MIN_PATH);
+        assert_eq!(
+            path_from("bin:.::/opt/tools/bin:./x"),
+            format!("{MIN_PATH}:/opt/tools/bin")
+        );
+    }
+
+    #[test]
+    fn programs_are_only_found_in_absolute_folders() {
+        // Tests run in the crate root, which holds Cargo.toml.
+        assert_eq!(find_in(".:", "Cargo.toml"), None);
+        let root = env!("CARGO_MANIFEST_DIR");
+        assert_eq!(
+            find_in(&format!(".:{root}"), "Cargo.toml"),
+            Some(format!("{root}/Cargo.toml"))
+        );
     }
 }

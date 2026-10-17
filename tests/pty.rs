@@ -19,7 +19,8 @@ use trainer::workspace::Workspace;
 #[test]
 fn pty_echo() {
     let dir = tempfile::tempdir().unwrap();
-    let pty = PtySession::spawn(&["/bin/sh".to_string()], dir.path(), 80, 24).unwrap();
+    let pty = PtySession::spawn_inherit_env_for_tests(&["/bin/sh".to_string()], dir.path(), 80, 24)
+        .unwrap();
     let mut reader = pty.reader();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -51,7 +52,7 @@ fn pty_echo() {
 fn pty_exit_code() {
     let dir = tempfile::tempdir().unwrap();
     let cmd: Vec<String> = ["/bin/sh", "-c", "exit 3"].map(String::from).to_vec();
-    let pty = PtySession::spawn(&cmd, dir.path(), 80, 24).unwrap();
+    let pty = PtySession::spawn_inherit_env_for_tests(&cmd, dir.path(), 80, 24).unwrap();
     assert_eq!(pty.wait(), Some(3));
 }
 
@@ -565,6 +566,12 @@ fn terminal_is_a_clean_course_shell() {
         "PROMPT_COMMAND, CLICOLOR_FORCE or another variable reached the shell"
     );
 
+    let colour = ws.ask(
+        "colour",
+        "echo colour=$(test \"$COLORTERM\" = truecolor && echo 4 || echo 3) .",
+    );
+    assert_eq!(colour, "4", "COLORTERM should be truecolor");
+
     let kept = ws.ask(
         "kept",
         "echo kept=$(( ${#HOME} > 0 && ${#PATH} > 0 && ${#TERM} > 0 )) .",
@@ -618,5 +625,47 @@ fn terminal_is_a_clean_course_shell() {
         h.join(".sh_history"),
     ] {
         assert!(!hist.exists(), "history written to {}", hist.display());
+    }
+}
+
+/// Every file called `name` under `dir`.
+fn find_files(dir: &Path, name: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            found.extend(find_files(&p, name));
+        } else if e.file_name() == name {
+            found.push(p);
+        }
+    }
+    found
+}
+
+/// Needs `nvim` on PATH. Neovim gets the same allowlisted environment as the
+/// terminal, COLORTERM for 24-bit colour, and the course shell for `:!` and
+/// `:terminal`.
+#[test]
+#[ignore]
+fn ws_neovim_environment_is_clean() {
+    let srv = start_server_env(&[
+        ("COURSE_TEST_SECRET", "1".as_ref()),
+        ("EDITOR", "vi".as_ref()),
+    ]);
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.read_until(|o| o.contains("notes.txt"));
+    ws.send(
+        2,
+        b":call writefile([$COURSE_TEST_SECRET, $EDITOR, $COLORTERM, &shell], 'env.txt')\r:wq\r",
+    );
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+    let files = find_files(srv._data.path(), "env.txt");
+    assert_eq!(files.len(), 1, "{files:?}");
+    let got = std::fs::read_to_string(&files[0]).unwrap();
+    let shell = trainer::pty::course_shell().command().join(" ");
+    assert_eq!(got, format!("\n\ntruecolor\n{shell}\n"));
+    if cfg!(target_os = "macos") {
+        assert_eq!(shell, "/bin/zsh -f");
     }
 }
