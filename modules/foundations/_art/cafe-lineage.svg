@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/cafe-lineage.png (foundations, chapter 04-lineage: lessons 01, 02, 05 and 06).
+     Drawn by hand: the café lineage map shared by the chapter. Tables are square boxes, reports are
+     rounded boxes with a small chart; arrows point from a source to what is built from it.
+     Rebuild from the repository root with:
+     cairosvg modules/foundations/_art/cafe-lineage.svg -o modules/foundations/assets/cafe-lineage.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="400" viewBox="0 0 860 400" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#334155"/>
+    </marker>
+    <g id="chart">
+      <rect x="0" y="12" width="5" height="10" fill="#7C3AED"/>
+      <rect x="8" y="6" width="5" height="16" fill="#7C3AED"/>
+      <rect x="16" y="0" width="5" height="22" fill="#7C3AED"/>
+    </g>
+  </defs>
+  <rect width="860" height="400" fill="#F8FAFC"/>
+  <!-- arrows -->
+  <g stroke="#334155" stroke-width="3" fill="none" marker-end="url(#arrow)">
+    <path d="M190 190 L226 190"/>
+    <path d="M400 176 L436 112"/>
+    <path d="M400 204 L636 300"/>
+    <path d="M600 92 L636 58"/>
+    <path d="M600 112 L636 160"/>
+  </g>
+  <!-- tables -->
+  <g stroke="#475569" stroke-width="2" fill="#FFFFFF">
+    <rect x="20" y="160" width="170" height="60" rx="4"/>
+    <rect x="230" y="160" width="170" height="60" rx="4"/>
+    <rect x="440" y="72" width="160" height="60" rx="4"/>
+  </g>
+  <g font-size="20" font-weight="bold" fill="#111827" text-anchor="middle">
+    <text x="105" y="197">orders_raw</text>
+    <text x="315" y="197">orders_clean</text>
+    <text x="520" y="109">pack_view</text>
+  </g>
+  <!-- reports -->
+  <g stroke="#6D28D9" stroke-width="2" fill="#F5F3FF">
+    <rect x="640" y="22" width="200" height="60" rx="22"/>
+    <rect x="640" y="132" width="200" height="60" rx="22"/>
+    <rect x="640" y="272" width="200" height="60" rx="22"/>
+  </g>
+  <use href="#chart" x="656" y="41"/>
+  <use href="#chart" x="656" y="151"/>
+  <use href="#chart" x="656" y="291"/>
+  <g font-size="20" font-weight="bold" fill="#111827">
+    <text x="686" y="59">board_pack</text>
+    <text x="686" y="169">ops_summary</text>
+    <text x="686" y="309">daily_dash</text>
+  </g>
+  <!-- legend -->
+  <rect x="20" y="352" width="34" height="26" rx="3" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <text x="64" y="371" font-size="17" fill="#374151">table</text>
+  <rect x="130" y="352" width="34" height="26" rx="12" fill="#F5F3FF" stroke="#6D28D9" stroke-width="2"/>
+  <text x="174" y="371" font-size="17" fill="#374151">report</text>
+  <path d="M250 365 L300 365" stroke="#334155" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <text x="310" y="371" font-size="17" fill="#374151">feeds</text>
+</svg>
