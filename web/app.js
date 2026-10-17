@@ -306,7 +306,9 @@ function renderOutcome(box, out, heading) {
       ),
     );
   }
-  if (out.failures && out.failures.length) {
+  // With criteria, each failure is already listed under its criterion; the
+  // top-level list repeats them (prefixed), so show it only without criteria.
+  if (!out.criteria && out.failures && out.failures.length) {
     box.append(h("ul", { class: "failures" }, out.failures.map((f) => h("li", {}, f))));
   }
 }
@@ -417,7 +419,7 @@ async function lessonView(id, key, preview, live) {
   const flat = m.chapters.flatMap((c) => c.lessons.map((x) => ({ ...x, chapter: c.title })));
   const idx = flat.findIndex((x) => x.key === key);
   const here = flat[idx];
-  const next = flat[idx + 1];
+  const next = idx >= 0 ? flat[idx + 1] : undefined;
 
   const content = h("div", { class: "lesson-body" });
   content.innerHTML = l.html; // server-rendered and escaped; see api.rs `lesson`
