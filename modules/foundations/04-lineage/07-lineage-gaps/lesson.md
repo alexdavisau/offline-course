@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(n|no(pe)?)(\s*[,;:–.-]?\s*((it\s+|that\s+|the\s+map\s+|impact\s+analysis\s+)?(does\s*n[o'’]?t|does\s+not|would\s*n[o'’]?t|would\s+not|won[’']?t|will\s+not|is\s*n[o'’]?t|is\s+not)(\s+(prove|proves|show|shows|mean|means|warn|warns|tell|tells|that|it|them|him|her|anyone|anything|so|at|all|the|user|person|ben|ops_summary|depends|depend|on|only|nothing|but|pack_view|budget_sheet|budget|sheet|its|their|owner|about|that's|true)){0,10}|it\s+proves\s+nothing|not\s+(necessarily|at\s+all|always)|there\s+(could|may|might)\s+be\s+(others|more|other\s+(dependencies|sources|inputs|steps))))?|not\s+(necessarily|at\s+all)'''
+expected = '''(?i)(n|no(pe)?)(\s*[,;:–.-]?\s*((it\s+|that\s+|the\s+map\s+|impact\s+analysis\s+)?(does\s*n[o'’]?t|does\s+not|would\s*n[o'’]?t|would\s+not|won[’']?t|will\s+not|is\s*n[o'’]?t|is\s+not)(\s+(prove|proves|show|shows|mean|means|warn|warns|tell|tells|that|it|them|him|her|anyone|anything|so|at|all|the|user|person|ben|ops_summary|depends|depend|on|only|nothing|but|pack_view|budget_sheet|budget|sheet|its|their|owner|about|that's|true)){0,10}|it\s+proves\s+nothing|there(\s+is|['’]s)\s+no\s+arrow(\s+(from\s+daily_sales\s+)?(to|into)\s+(it|budget_sheet))?|not\s+(necessarily|at\s+all|always)|there\s+(could|may|might)\s+be\s+(others|more|other\s+(dependencies|sources|inputs|steps))))?|not\s+(necessarily|at\s+all)'''
 match = "regex"
 hint = "the map only knows about the steps it could read."
 +++

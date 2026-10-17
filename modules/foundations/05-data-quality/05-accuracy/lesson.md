@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(the\s+)?(accuracy|inaccurate|not\s+accurate)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(accuracy|inaccuracy|inaccurate|not\s+accurate)(\s+(dimension|problem|issue|rule|failure))?'''
 match = "regex"
 hint = "the form is fine. Compare the value with the receipt."
 +++
@@ -22,7 +22,7 @@ At a gym, a member's phone number is stored as ten digits starting with 04, exac
 
 ## Try it
 
-Order 7004's `total` is $18.00 in the café's `orders` table. The till receipt for that order says $21.00, and the receipt is right. The stored total is positive and well formed.
+Suppose order 7004's `total` were stored as $18.00 in the café's `orders` table, while the till receipt for that order says $21.00, and the receipt is right. The stored total is positive and well formed.
 
 Which dimension has failed: validity or accuracy? Type one word.
 
@@ -30,4 +30,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be accuracy (also accepted: inaccurate, the accuracy dimension). Validity fails.
+The answer must be accuracy (also accepted: inaccuracy, inaccurate, the accuracy dimension). Validity fails.

@@ -26,7 +26,7 @@ One value, 3, appears more than once. That's **1** repeated member number, on 2 
 
 ## Try it
 
-A sample of `customer_id` values from a café table that should hold each customer once:
+Suppose a café table that should hold each customer once had these `customer_id` values:
 
 ```
 11, 12, 13, 12, 14, 15, 15, 16

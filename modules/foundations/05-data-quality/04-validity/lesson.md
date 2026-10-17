@@ -29,7 +29,7 @@ At a gym, `age` must be between 0 and 110.
 
 ## Try it
 
-A café rule: `total` must be **greater than 0**. Five totals:
+A café rule: `total` must be **greater than 0**. Suppose a load brought in these five totals:
 
 ```
 12.50, 8.00, -3.00, 0, 15.25

@@ -10,31 +10,31 @@ type = "answers"
 [[check.items]]
 label = "Symptom 1: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(completeness|incomplete|not\s+complete)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(completeness|incompleteness|incomplete|not\s+complete)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "a value that should be there is missing. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 2: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(uniqueness|not\s+unique|non[\s-]?unique)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(uniqueness|not\s+unique|non[\s-]?unique|duplicates?|duplicated|duplication)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "something meant to appear once appears more than once. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 3: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(validity|invalid|not\s+valid)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(validity|invalidity|invalid|not\s+valid)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "could a quantity ever be below zero? Ask whether the value is even possible. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 4: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(accuracy|inaccurate|not\s+accurate)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(accuracy|inaccuracy|inaccurate|not\s+accurate)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "we know which value is right, and the table doesn't match it. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 5: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(consistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(consistency|inconsistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "two values disagree, and nobody knows which is right yet. Choose one of the six dimension words."
 
 [[check.items]]
@@ -46,13 +46,13 @@ hint = "compare the data's age with what was promised. Choose one of the six dim
 [[check.items]]
 label = "Symptom 7: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(validity|invalid|not\s+valid)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(validity|invalidity|invalid|not\s+valid)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "is 20500 even a possible postcode here? Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 8: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(consistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(consistency|inconsistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "two places disagree, and nobody knows which is right yet. Choose one of the six dimension words."
 
 [[check.items]]
@@ -92,7 +92,7 @@ A bike-hire scheme's symptom: "Station 12 shows 400 bikes docked. It has room fo
 
 The six dimensions: **completeness**, **uniqueness**, **validity**, **accuracy**, **consistency** and **timeliness**.
 
-Eight symptoms in the café's data:
+Eight symptoms a café's data might show. Suppose each one turned up in the café's tables:
 
 1. 2 of the 20 customers have no suburb recorded, and the letterbox drop needs one for every customer.
 2. Order 7001 appears twice in the `orders` table.
@@ -132,7 +132,7 @@ For symptoms 4, 5 and 8, ask: do we know which value is right? If we do, it's ab
 
 ## Check
 
-Ten required boxes and one stretch, each matched on its own, ignoring capitals. Each dimension box takes the dimension's word or the failure's word (completeness, incomplete; uniqueness, not unique; validity, invalid; accuracy, inaccurate; consistency, inconsistent; timeliness, not timely, late). The bare positive adjectives (complete, valid and so on) fail, because they say the value is fine:
+Ten required boxes and one stretch, each matched on its own, ignoring capitals. Each dimension box takes the dimension's word or the failure's word (completeness, incompleteness, incomplete; uniqueness, not unique, duplicates, duplication; validity, invalidity, invalid; accuracy, inaccuracy, inaccurate; consistency, inconsistency, inconsistent; timeliness, not timely, late). The bare positive adjectives (complete, valid and so on) fail, because they say the value is fine:
 
 - symptom 1: completeness; 2: uniqueness; 3: validity; 4: accuracy; 5: consistency; 6: timeliness; 7: validity; 8: consistency. Any other dimension fails;
 - email rule: fail (also fails, failed, it fails): 17 of 20 is 85%. Pass fails;
