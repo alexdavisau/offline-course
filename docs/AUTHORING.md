@@ -583,7 +583,7 @@ Only a bare number or string counts as "typed in" (`total = -29` counts as calcu
 
 ### sqlcheck.py
 
-`modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Single-query lessons don't need it: `sql_rows` (§5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Standard library only, one copy in the SQL module's `_lib/` (the Case modules carry their own `casecheck.py`, adapted from the same code).
+`modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Single-query lessons don't need it: `sql_rows` (§5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Standard library only, one copy in the SQL module's `_lib/` (the case modules carry their own engine, `casecheck.py`: see below).
 
 A project's `check.py` is the question table plus one call:
 
@@ -613,6 +613,12 @@ It is run once per question, `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/che
 | `require` | Optional. `[(regex, message)]`: the query text, with comments removed, must match each, for example `(r"\bfrom\b", "count from the data, don't type the number in")`. |
 
 Limits: it reads the **first** query under each marker and fails if there are two; a `--` inside a string literal is treated as a comment by `require` (not by the query itself); and it grades the result of one `SELECT`, not the effect of statements that change the database. Fail lines go through `json.dumps`, so quotes in a message are safe.
+
+### casecheck.py (case modules)
+
+Each case module (`kind = "case"`) carries the case check engine, `_lib/casecheck.py`, adapted from the same code as `sqlcheck.py`. It has two modes: `casecheck.py rows <clue>` checks a clue's `query.sql` (rows in any order, columns in any order, found by their values), and `casecheck.py accuse <goal>` checks one goal of `accusation.sql` (the `-- label:` lines, the corrected count under `-- Corrected count`, a stretch query under `-- Stretch`). Like `sqlcheck.py`, a header that names one of the clue's columns must label that column, so swapped aliases fail.
+
+The engine is the **same file in every case module**: `tests/lib_copies.rs` fails if the copies differ, so change them all at once (decision 14: one copy per module, kept identical by a test). Everything that differs per case lives next to it in `_lib/clues.py`: `SEED` (the seed's name in `_data/`), `CLUES` (a table per clue, or a function), `LABELS` (each label's accepted pattern and nudges) and `GOALS` (goals that run a query). The engine's docstring and `rows_clue` list the keys. `tests/casecheck_helper.rs` runs each case's variants and wrong turns.
 
 ## 11. The lesson standard
 

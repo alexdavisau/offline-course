@@ -1,0 +1,7 @@
+id = "case-1"
+version = "0.1.0"
+title = "Case 1: The dashboard that never blinked"
+kind = "case"
+summary = "A data mystery: the ops dashboard has said 99% on time all week, while customers ring about late parcels. Find the real number, and why nothing warned anyone."
+requires = ["local"]
+glyph = "c1"
