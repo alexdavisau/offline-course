@@ -349,5 +349,45 @@ class MainQuery(unittest.TestCase):
             self.assertIn("unknown goal", self.goal(goal, "SELECT 1;", q), goal)
 
 
+class FromData(unittest.TestCase):
+    """from_data: a right answer must change when the seed is thinned (SEED has 3 rows in t)."""
+
+    def test_real_count_passes_typed_count_fails(self):
+        q = dict(COUNT, from_data=True)
+        self.assertIsNone(whole("SELECT COUNT(*) FROM t;", q))
+        for sql in ("SELECT 3;", "SELECT 3 FROM t LIMIT 1;", 'SELECT 3 AS "from";', "SELECT MAX(3, id) FROM t WHERE id = 1;"):
+            self.assertEqual(whole(sql, q), "your query: " + sqlcheck.FROM_DATA, sql)
+
+    def test_wrong_answers_keep_their_own_messages(self):
+        q = dict(COUNT, from_data=True)
+        self.assertEqual(whole("SELECT 4;", q), "your query shows the row (4), which isn't part of the answer")
+
+    def test_projects_say_the_question(self):
+        q = dict(COUNT, from_data=True)
+        text = "-- Question 1\nSELECT 3;\n"
+        self.assertEqual(sqlcheck.check_question("1", q, text, SEED, "r.sql", "1"), "Question 1: " + sqlcheck.FROM_DATA)
+
+    def test_each_row_with_a_chosen_thinning(self):
+        q = {"rows": [("all", 3), ("priced", 2)], "columns": ("label", "n"), "sources": (None, None), "ordered": False,
+             "too_many": "x", "too_few": "y", "from_data": {"thin": "id = 3", "each_row": True}}
+        good = "SELECT 'all', COUNT(*) FROM t UNION ALL SELECT 'priced', COUNT(price) FROM t;"
+        self.assertIsNone(whole(good, q))
+        half = "SELECT 'all', COUNT(*) FROM t UNION ALL SELECT 'priced', 2;"
+        self.assertEqual(whole(half, q), "your query: " + sqlcheck.FROM_DATA)
+        # The default thinning compares the whole result, so one typed row slips through:
+        self.assertIsNone(whole(half, dict(q, from_data={"thin": "id = 3"})))
+
+    def test_labels(self):
+        q = dict(LABELLED, from_data=True)
+        real = "SELECT 'completeness', COUNT(*) - 2 FROM t UNION ALL SELECT 'uniqueness', 0.5;"
+        self.assertIsNone(goal("completeness", real, q))
+        self.assertEqual(goal("uniqueness", real, q), "the uniqueness row: " + sqlcheck.FROM_DATA)
+        self.assertIsNone(goal("shape", real, q))
+
+    def test_label_goal_messages_can_be_replaced(self):
+        got = sqlcheck.label_goal(LABELLED, "shape", "SELECT 1; SELECT 2;", SEED, many="Question 1: one query")
+        self.assertEqual(got, "Question 1: one query")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -25,6 +25,14 @@ Each question is a dict:
               string for a one-cell row); "85.0" and "85" are the same key. When the rows are wrong and the result has that row,
               the message replaces wrong_rows
     labels    (main_query only) {label: (number, nudge)}: see below
+    from_data (optional) True: once the answer is right, the query is run again on a thinned
+              copy of the seed (every second row of every table deleted), and it fails with
+              FROM_DATA if its result doesn't change. A real count or rate changes; a typed-in
+              one doesn't, FROM or not (SELECT 15 FROM t LIMIT 1, SELECT 15 AS "from").
+              {"thin": "<condition>", "each_row": True} picks the rows to delete instead
+              (DELETE ... WHERE <condition>, in every table) and fails when any one row of the
+              result is unchanged, row by row in result order, so one typed-in row among
+              counted ones fails too. Choose a thinning that changes every right figure
 
 A single query that fills its whole file is graded with main_query instead of main:
 
@@ -56,6 +64,9 @@ sys.dont_write_bytecode = True
 
 # The label a whole-file query (main_query) is graded under, in place of "Question N".
 WHOLE = "your query"
+
+# The failure for a right answer that doesn't depend on the data (from_data).
+FROM_DATA = "count from the data, don't type the numbers in"
 
 
 def cell(v):
@@ -233,7 +244,7 @@ def grade(label, q, text, seed_sql, no_query, many):
     # column that holds the question's column i.
     fits = [p for p in perms if same([tuple(r[p[i]] for i in range(cols)) for r in actual], want, q["ordered"])]
     if fits:
-        return label_problem(label, names, q, fits) or alias_problem(label, names, q)
+        return label_problem(label, names, q, fits) or alias_problem(label, names, q) or data_problem(label, q, text, seed_sql)
     for p in perms:
         moved = [tuple(r[i] for i in p) for r in actual]
         if sorted(moved) == sorted(want):
@@ -254,12 +265,62 @@ def grade(label, q, text, seed_sql, no_query, many):
     return f"{label} doesn't show the right rows: check which columns you chose"
 
 
-def label_goal(q, which, text, seed_sql):
-    """The fail message for goal q1:<which> of a labelled query (which = "shape" or a label)."""
+def thinned(seed_sql, condition="rowid % 2 = 0"):
+    """A database holding the seed with the rows matching condition deleted from every table
+    (by default every second row, by rowid)."""
+    db = sqlite3.connect(":memory:")
+    db.executescript(seed_sql)
+    for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
+        db.execute(f'DELETE FROM "{t}" WHERE {condition}')
+    return db
+
+
+def same_when_thinned(sql, seed_sql, pick=sorted, condition="rowid % 2 = 0"):
+    """True when sql gives the same result (after pick) on the full seed and on the thinned seed.
+    A query that fails on the thinned data is taken as depending on it."""
+    full = sqlite3.connect(":memory:")
+    full.executescript(seed_sql)
+    try:
+        a = [tuple(cell(v) for v in r) for r in full.execute(sql).fetchall()]
+        b = [tuple(cell(v) for v in r) for r in thinned(seed_sql, condition).execute(sql).fetchall()]
+    except sqlite3.Error:
+        return False
+    return pick(a) == pick(b)
+
+
+def any_row_unchanged(sql, seed_sql, condition):
+    """True when some row of sql's result is the same, in the same place, on the thinned seed."""
+    full = sqlite3.connect(":memory:")
+    full.executescript(seed_sql)
+    try:
+        a = [tuple(cell(v) for v in r) for r in full.execute(sql).fetchall()]
+        b = [tuple(cell(v) for v in r) for r in thinned(seed_sql, condition).execute(sql).fetchall()]
+    except sqlite3.Error:
+        return False
+    return any(x == y for x, y in zip(a, b))
+
+
+def data_problem(label, q, text, seed_sql):
+    """FROM_DATA when q asks for from_data and the query's result ignores the data, else None."""
+    how = q.get("from_data")
+    if not how:
+        return None
+    sql = statements(text)[0]
+    if isinstance(how, dict):
+        condition = how.get("thin", "rowid % 2 = 0")
+        ignores = any_row_unchanged(sql, seed_sql, condition) if how.get("each_row") else same_when_thinned(sql, seed_sql, condition=condition)
+    else:
+        ignores = same_when_thinned(sql, seed_sql)
+    return f"{label}: {FROM_DATA}" if ignores else None
+
+
+def label_goal(q, which, text, seed_sql, no_query="write a query first", many="your query should be one query, but there's more than one"):
+    """The fail message for goal q1:<which> of a labelled query (which = "shape" or a label).
+    no_query and many replace the messages for an empty text and for more than one statement."""
     labels = q["labels"]
     if q.get("require") or q.get("forbid"):
         raise ValueError("a labels question can't use require or forbid: they would be ignored")
-    failure, _, names, rows = execute(WHOLE, text, seed_sql, "write a query first", "your query should be one query, but there's more than one")
+    failure, _, names, rows = execute(WHOLE, text, seed_sql, no_query, many)
     if failure:
         return failure
     if which == "shape":
@@ -286,6 +347,12 @@ def label_goal(q, which, text, seed_sql):
         return f"more than one row is labelled '{which}': each label should have one row"
     if norm(found[0][1]) != norm(cell(want)):
         return f"the {which} row should be a different number — {nudge}"
+    if q.get("from_data"):
+        def value(rows):
+            return [norm(r[1]) for r in rows if len(r) > 1 and r[0] == which]
+
+        if same_when_thinned(statements(text)[0], seed_sql, value):
+            return f"the {which} row: {FROM_DATA}"
     return None
 
 

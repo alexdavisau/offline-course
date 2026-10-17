@@ -62,8 +62,8 @@ Press **Run** to see the result, then press **Check**. Press **Reset** to go bac
 
 ## Hint
 
-The ends are inside the range: `'2000'` itself is a good postcode. `NOT BETWEEN` gets the ends right for you.
+The ends are inside the range: `'2000'` itself is a good postcode. `NOT BETWEEN` gets the ends right for you. If `20500` doesn't come back, that's right: compared as text, it sorts between `'2000'` and `'2999'`. Its problem is its shape, which is the next lesson's rule.
 
 ## Check
 
-The query's rows must be one row, address 9 with postcode `3000`, in either column order. `NOT BETWEEN '2000' AND '2999'`, `postcode < '2000' OR postcode > '2999'`, and both with unquoted numbers (SQLite compares them as text for a text column: the same row) pass. Mistakes: `BETWEEN` without `NOT` (13 rows), adding `OR postcode IS NULL` (2 rows: address 14 has no postcode, a completeness failure), and the boundary slip `postcode <= '2000' OR postcode >= '2999'` (2 rows: address 15's `2000` is flagged wrongly).
+The query's rows must be one row, address 9 with postcode `3000`, in either column order. `NOT BETWEEN '2000' AND '2999'`, `postcode < '2000' OR postcode > '2999'`, and both with unquoted numbers (SQLite compares them as text for a text column: the same row) pass. Mistakes: `BETWEEN` without `NOT` (13 rows), adding `OR postcode IS NULL` (2 rows: address 14 has no postcode, a completeness failure), and the boundary slip `postcode <= '2000' OR postcode >= '2999'` (2 rows: address 15's `2000` is flagged wrongly). Comparing as numbers, `CAST(postcode AS INTEGER) NOT BETWEEN 2000 AND 2999` (not taught), returns 9 and 12 and fails: the rule is the text range, and `20500` belongs to the shape rule of the next lesson; the Hint says so.

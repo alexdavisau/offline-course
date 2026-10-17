@@ -24,12 +24,13 @@ QUESTION = {
     "too_many": "the answer is one number for the whole table: leave out GROUP BY",
     "too_few": "the answer is one row: work it out over the whole addresses table",
     "wrong_rows": "take the number of rows and subtract the number of different customer-and-kind keys",
-    "require": [(r"\bfrom\b", "work it out from the data, don't type the number in")],
+    # A typed-in number fails: the answer must change when half the rows are gone.
+    "from_data": True,
     "nudges": {
-        "4": "customers may have several addresses of different kinds, so the customer alone isn't the key: " + KEY,
+        "4": "one column alone isn't the key, and + adds numbers rather than joining text: " + KEY,
         "15": "that's the number of rows: subtract the number of different keys",
         "14": "that's the number of different keys: subtract it from the number of rows",
-        "11": "that's the number of different customers, and the customer alone isn't the key: " + KEY,
+        "11": "one column alone isn't the key, and the surplus is all the rows minus the different keys: " + KEY,
         "0": "0 would mean no repeats at all. address_id is unique by design, so it can't show them: " + KEY,
     },
 }

@@ -23,13 +23,14 @@ QUESTION = {
     "too_many": "the answer is one number for the whole table: leave out GROUP BY",
     "too_few": "the answer is one row: work it out over the whole customers table",
     "wrong_rows": "divide the number of customers with no email by the number of customers, and multiply by 100.0",
-    "require": [(r"\bfrom\b", "work it out from the data, don't type the number in")],
+    # A typed-in number fails: the answer must change when half the rows are gone.
+    "from_data": True,
     "nudges": {
         "3": "that's how many customers have no email, a count: divide it by the number of customers and multiply by 100.0 for a percentage",
         "0.15": "that's a fraction of 1: multiply by 100.0 for a percentage",
         "0": "dividing one whole number by another drops the remainder: start with 100.0 so the sum keeps its decimals",
         "85": "that's the percentage of customers who do have an email: the rule's bad rows are the ones with none",
-        "100": "a WHERE keeps only the customers with no email, so COUNT(*) no longer counts every customer: count the missing ones inside the SELECT with SUM(email IS NULL)",
+        "100": "100 means every customer counted as missing. COUNT counts every value that isn't NULL, and a comparison is never NULL (false counts too), so COUNT(email IS NULL) counts every row; and a WHERE email IS NULL leaves COUNT(*) only the missing ones. Count the missing ones with SUM(email IS NULL), over the whole table",
         "17": "that's how many customers do have an email: the percentage needs the ones with none, divided by all of them",
         "20": "that's every customer: the percentage needs the ones with no email, divided by all of them",
     },

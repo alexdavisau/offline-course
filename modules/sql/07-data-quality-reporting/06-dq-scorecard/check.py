@@ -6,7 +6,8 @@ scorecard.sql holds two queries, each under its "-- Question N" comment line:
   q1:<label> (that dimension's row, once, with the right count) and q1:shape (two columns,
   each of the five labels once, nothing else). sqlcheck's labelled-row mode grades a whole
   file, so this script cuts out the Question 1 section first (sqlcheck.sections) and hands it
-  to sqlcheck.label_goal. A few wrong counts have their own nudge (VALUE_NUDGES), chosen by
+  to sqlcheck.label_goal, with from_data on (a typed-in count fails) and Question 1's own
+  messages for an empty section or more than one statement. A few wrong counts have their own nudge (VALUE_NUDGES), chosen by
   the learner's number, so the nudge points at the real mistake. No message prints a figure.
 - Question 2 (the stretch goal, q2) is one number, graded like any project question.
 
@@ -24,6 +25,8 @@ import sqlcheck  # noqa: E402
 SCORECARD = "scorecard.sql"
 SEED = "cafe.sql"
 MARKER = re.compile(r"^\s*--\s*question\s*([12])\b", re.IGNORECASE)
+NO_QUERY = 'Question 1 has no query yet: write it under the "-- Question 1" line'
+MANY = 'Question 1 should be one query, but there\'s more than one under it: put UNION ALL between the SELECTs, with one ; at the very end, and check the "-- Question 2" line is still there'
 
 # {dimension: (count, nudge)}. The counts are the rows of the address rule pack:
 # completeness 14; uniqueness 7/8 (one surplus row, and one repeated key: both 1);
@@ -54,7 +57,8 @@ QUESTION_2 = {
     "too_many": "the answer is one number for the whole table: leave out GROUP BY",
     "too_few": "the answer is one row: work it out over the whole addresses table",
     "wrong_rows": "divide the addresses with no postcode by all the addresses, multiply by 100.0, and round to one decimal place",
-    "require": [(r"\bfrom\b", "work it out from the data, don't type the number in")],
+    # A typed-in number fails: the answer must change when half the rows are gone.
+    "from_data": True,
     "nudges": {
         "1": "that's a count: divide it by the number of addresses and multiply by 100.0 for a percentage",
         "6.666666666666667": "round it to one decimal place with ROUND",
@@ -79,14 +83,16 @@ def scorecard_goal(which):
         return f'the "-- Question 1" line is missing from {SCORECARD}: put it back, with your query under it'
     query = parts["1"]
     if not sqlcheck.has_sql(query):
-        return 'Question 1 has no query yet: write it under the "-- Question 1" line'
+        return NO_QUERY
     seed = sqlcheck.read_seed(SEED)
     labels = dict(LABELS)
     if which in labels:
         nudge = VALUE_NUDGES.get((which, learner_count(query, which, seed)))
         if nudge:
             labels[which] = (labels[which][0], nudge)
-    return sqlcheck.label_goal({"labels": labels}, which, query, seed)
+    # from_data: each dimension's count must change when half the rows are gone (each one does:
+    # 1, 1, 3, 2, 4 become 0, 0, 1, 6, 3), so a typed-in count fails.
+    return sqlcheck.label_goal({"labels": labels, "from_data": True}, which, query, seed, NO_QUERY, MANY)
 
 
 def learner_count(query, which, seed):

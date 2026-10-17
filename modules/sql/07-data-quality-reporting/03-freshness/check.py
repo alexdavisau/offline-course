@@ -23,7 +23,8 @@ QUESTION = {
     "too_many": "the answer is one number for the whole table: leave out GROUP BY",
     "too_few": "the answer is one row: work it out over the whole customers table",
     "wrong_rows": "subtract the day number of the newest joined date from the day number of '2026-03-16'",
-    "require": [(r"\bfrom\b", "work it out from the data, don't type the number in")],
+    # A typed-in number fails: the answer must change when half the rows are gone.
+    "from_data": True,
     "forbid": [(r"\bnow\b", "your answer depends on today's real date, so it changes every day: use the fixed date '2026-03-16'")],
     "nudges": {
         "-15": "that's a negative age: subtract the newest date from '2026-03-16', not '2026-03-16' from the newest date",
