@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(the\s+)?(accuracy|accurate|inaccurate|not\s+accurate)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(accuracy|inaccurate|not\s+accurate)(\s+(dimension|problem|issue|rule|failure))?'''
 match = "regex"
 hint = "the form is fine. Compare the value with the receipt."
 +++
@@ -30,4 +30,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be accuracy (also accepted: accurate, inaccurate, the accuracy dimension). Validity fails.
+The answer must be accuracy (also accepted: inaccurate, the accuracy dimension). Validity fails.

@@ -12,7 +12,7 @@ hint = "work out the share as a percentage, then compare it with the threshold."
 
 ## Concept
 
-A **rule** turns a dimension into a test you can run, such as "`email` is not blank".
+A **rule** turns a dimension into a test you can run, such as "`phone` is not blank".
 
 A **threshold** says how much failure you'll tolerate before the rule counts as failed, such as "at least 95% of rows not blank". "At least" includes the number itself.
 
@@ -20,7 +20,7 @@ Write rules for real risks, the ones a use depends on, not for every column. (In
 
 ## Example
 
-A gym's rule: `email` is not blank. Threshold: at least 95%.
+A gym's rule: `phone` is not blank. Threshold: at least 95%.
 
 - Measured 95%: **passes**. 95 is at least 95.
 - Measured 92%: **fails**.

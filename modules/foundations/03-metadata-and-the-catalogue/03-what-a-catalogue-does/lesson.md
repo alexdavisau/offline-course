@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(to\s+)?(help\s+(them|people)\s+)?(understand(ing)?)(\s+(it|the\s+(data|column)))?'''
+expected = '''(?i)(to\s+)?(helps?\s+(them|people|her|him|you)\s+)?(understand(ing)?)(\s+(it|the\s+(data|column)))?'''
 match = "regex"
 hint = "they've already found the column. Are they learning what it means, or deciding whether to rely on it?"
 +++
@@ -44,4 +44,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be understand (also accepted: understanding, to understand, understand it). Find and trust fail.
+The answer must be understand (also accepted: understanding, to understand, understand it, help her understand). Find and trust fail.

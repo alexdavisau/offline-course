@@ -20,7 +20,7 @@ Three roles look after a set of data, each with its own job:
 | **Steward** | looks after its meaning and quality day to day, and answers questions about it |
 | **Custodian** | runs the technology that stores and moves it |
 
-One person can hold more than one role. What matters is that each job has a name next to it. (In Alation, the people who steward a table are listed in the *Stewards* field on its catalog page.)
+One person can hold more than one role. What matters is that each job has a name next to it. The owner of a metric in **Metrics and data products** is this accountable owner; the day-to-day questions go to the steward. (In Alation, the people who steward a table are listed in the *Stewards* field on its catalog page.)
 
 ## Example
 

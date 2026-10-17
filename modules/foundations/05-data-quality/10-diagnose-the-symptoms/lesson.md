@@ -10,49 +10,49 @@ type = "answers"
 [[check.items]]
 label = "Symptom 1: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(completeness|complete|incomplete|not\s+complete)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(completeness|incomplete|not\s+complete)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "a value that should be there is missing. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 2: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(uniqueness|unique|not\s+unique|non[\s-]?unique)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(uniqueness|not\s+unique|non[\s-]?unique)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "something meant to appear once appears more than once. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 3: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(validity|valid|invalid|not\s+valid)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(validity|invalid|not\s+valid)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "could a quantity ever be below zero? Ask whether the value is even possible. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 4: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(accuracy|accurate|inaccurate|not\s+accurate)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(accuracy|inaccurate|not\s+accurate)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "we know which value is right, and the table doesn't match it. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 5: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(consistency|consistent|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(consistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "two values disagree, and nobody knows which is right yet. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 6: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(timeliness|timely|untimely|not\s+timely)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(timeliness|untimely|not\s+timely|late)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "compare the data's age with what was promised. Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 7: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(validity|valid|invalid|not\s+valid)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(validity|invalid|not\s+valid)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "is 20500 even a possible postcode here? Choose one of the six dimension words."
 
 [[check.items]]
 label = "Symptom 8: dimension"
 match = "regex"
-expected = '''(?i)(the\s+)?(consistency|consistent|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(consistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
 hint = "two places disagree, and nobody knows which is right yet. Choose one of the six dimension words."
 
 [[check.items]]
@@ -68,11 +68,11 @@ expected = '''(?i)(the\s+)?(alert\s+)?(owner|routing|route|owner\s*(/|and|or)\s*
 hint = "the rule runs on time. Who hears about it?"
 
 [[check.items]]
-label = "Stretch: who should own the email rule"
+label = "Stretch: who should get the email rule's alerts"
 match = "regex"
 expected = '''(?i)(rosa(\s+delgado)?|(ms\.?\s+)?delgado)(\s*(,|\(|-|–)\s*(the\s+)?(office\s+manager|steward)\s*\)?)?'''
 optional = true
-hint = "who looks after the customer lists day to day?"
+hint = "who looks after the customer lists, and their quality, day to day?"
 +++
 # Project: diagnose the café's symptoms
 
@@ -101,7 +101,7 @@ Eight symptoms in the café's data:
 5. The loyalty app counts 19 customers. The sales system counts 20. Nobody knows which is right.
 6. `daily_sales` is promised to refresh every day. It was last refreshed 3 days ago.
 7. A customer's postcode is `20500`. Postcodes here are four digits.
-8. The `customers` table says one customer lives in Glebe. The `addresses` table says Redfern. Nobody knows which is right.
+8. The `customers` table says one customer lives in Camperdown. Their home address in the `addresses` table says Newtown. Nobody knows which is right.
 
 A rule: `email` is not blank, with a threshold of at least 90%. An email is present on 17 of the 20 customers.
 
@@ -122,7 +122,7 @@ Fill in the boxes:
 - **Email rule:** pass or fail.
 - **Monitor part that is broken:** rule, threshold, schedule or owner.
 
-**Stretch goal:** who from the contacts should own the email rule and get its alerts? Type a person's name. It's optional, and the project passes without it.
+**Stretch goal:** who from the contacts should get the email rule's alerts and act on them day to day? Type a person's name. It's optional, and the project passes without it.
 
 Press **Check** as often as you like; each box ticks off on its own. Press **Reset** to clear your answers.
 
@@ -132,11 +132,11 @@ For symptoms 4, 5 and 8, ask: do we know which value is right? If we do, it's ab
 
 ## Check
 
-Nine required boxes and one stretch, each matched on its own, ignoring capitals. Each dimension box takes the dimension's word, its adjective, or its opposite (completeness, complete, incomplete; uniqueness, unique, not unique; validity, valid, invalid; accuracy, accurate, inaccurate; consistency, consistent, inconsistent; timeliness, timely, not timely):
+Ten required boxes and one stretch, each matched on its own, ignoring capitals. Each dimension box takes the dimension's word or the failure's word (completeness, incomplete; uniqueness, not unique; validity, invalid; accuracy, inaccurate; consistency, inconsistent; timeliness, not timely, late). The bare positive adjectives (complete, valid and so on) fail, because they say the value is fine:
 
 - symptom 1: completeness; 2: uniqueness; 3: validity; 4: accuracy; 5: consistency; 6: timeliness; 7: validity; 8: consistency. Any other dimension fails;
 - email rule: fail (also fails, failed, it fails): 17 of 20 is 85%. Pass fails;
 - monitor: owner (also routing, the owner, owner/routing). Rule, threshold and schedule fail;
-- stretch: Rosa Delgado (also Rosa, Delgado). Ana Costa, Wei Zhang and data-team@ fail.
+- stretch: Rosa Delgado (also Rosa, Delgado), the steward who looks after the customer lists day to day. Ana Costa (the accountable owner), Wei Zhang and data-team@ fail.
 
 It draws on: Completeness; Uniqueness; Validity; Accuracy; Consistency; Timeliness; A rule and its threshold; and Monitors: rules, a schedule and an owner.

@@ -6,7 +6,7 @@ work_area = "answer"
 type = "answer"
 expected = '''(?i)(option\s+)?\(?b\)?'''
 match = "regex"
-hint = "which of the two jobs needs to know where each customer lives?"
+hint = "which of the two jobs needs to know who placed each order?"
 +++
 # Fit for the use
 
@@ -25,10 +25,10 @@ A vet clinic's `animals` table has no owner's phone number for 30% of the animal
 
 ## Try it
 
-In the café's data, 2 of the 20 customers have no suburb recorded. For which use is that a problem?
+In the café's data, 12 of the 124 orders have no `customer_id`: they were placed by walk-in customers who didn't give their details. For which use is that a problem?
 
 - **(a)** total sales per day;
-- **(b)** a letterbox drop of flyers, planned suburb by suburb.
+- **(b)** the number of orders each customer placed.
 
 Type the letter.
 

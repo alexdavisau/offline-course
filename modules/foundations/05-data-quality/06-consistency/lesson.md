@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(the\s+)?(consistency|consistent|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+)?(consistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
 match = "regex"
 hint = "neither number can be called wrong yet."
 +++
@@ -22,7 +22,7 @@ A library's loans system shows 1,200 members. Its finance system shows 1,193. No
 
 ## Try it
 
-The café's `customers` table counts 20 customers. Its mailing-list tool counts 19. Nobody knows which is right.
+The café's `items` table lists 19 menu items. The till's button layout has 18. Nobody knows which is right.
 
 Which dimension is that: consistency or accuracy? Type one word.
 
@@ -30,4 +30,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be consistency (also accepted: consistent, inconsistent, the consistency dimension). Accuracy fails.
+The answer must be consistency (also accepted: inconsistent, the consistency dimension). Accuracy fails.

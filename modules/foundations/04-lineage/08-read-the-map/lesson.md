@@ -40,7 +40,7 @@ hint = "it keeps some rows and drops others. Which of the four kinds of step doe
 [[check.items]]
 label = "Does the map warn budget_sheet's user? (yes or no)"
 match = "regex"
-expected = '''(?i)(n|no(pe)?)(\s*[,;:–-]?\s*((it\s+)?(does\s*n[o'’]?t|does\s+not)(\s+[a-z'’]+){0,5}|it\s+proves\s+nothing|not\s+at\s+all))?|not\s+at\s+all'''
+expected = '''(?i)(n|no(pe)?)(\s*[,;:–.-]?\s*((it\s+|that\s+|the\s+map\s+|impact\s+analysis\s+)?(does\s*n[o'’]?t|does\s+not|would\s*n[o'’]?t|would\s+not|won[’']?t|will\s+not|is\s*n[o'’]?t|is\s+not)(\s+(prove|proves|show|shows|mean|means|warn|warns|tell|tells|that|it|them|him|her|anyone|anything|so|at|all|the|user|person|ben|ops_summary|depends|depend|on|only|nothing|but|pack_view|budget_sheet|budget|sheet|its|their|owner|about|that's|true)){0,10}|it\s+proves\s+nothing|not\s+(necessarily|at\s+all|always)|there\s+(could|may|might)\s+be\s+(others|more|other\s+(dependencies|sources|inputs|steps))))?|not\s+(necessarily|at\s+all)'''
 hint = "is there an arrow from daily_sales to budget_sheet?"
 
 [[check.items]]
@@ -77,7 +77,7 @@ One box filled in:
 
 The café's sales map. Tap the image to enlarge it; the same map is written out below it.
 
-![The café's sales map: till_sales feeds sales_clean, then daily_sales; daily_sales feeds weekly_report and stock_view, which feeds reorder_dash; sales_2019_backup (deprecated) feeds margin_report; budget_sheet has no arrows.](assets/cafe-lineage-sales.png)
+![The café's sales map; the same arrows are listed below it.](assets/cafe-lineage-sales.png)
 
 ```
 till_sales -> sales_clean
@@ -128,7 +128,7 @@ Six required boxes and one stretch, each matched on its own, ignoring capitals:
 - Ben Ito (also Ben, Ito, "Ben Ito, barista"); Ana Costa and the Finance team fail;
 - stock_view (also stock view); reorder_dash (where it was noticed) and daily_sales fail;
 - filter (also a filter, filtering, filter step); aggregate, join and calculate fail;
-- no (also n, nope, "no, it doesn't"); yes fails;
+- no (also n, nope, "no, it doesn't", "No, it wouldn't", "no it won't", "No, not necessarily"); yes, and hedges that say both ("no, it wouldn't but it might"), fail;
 - stretch: margin_report (also margin report).
 
 It draws on: Trust flags; Upstream and downstream; Each arrow does something; Impact analysis; Tracing the root cause; and Gaps in the map.

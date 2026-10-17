@@ -33,7 +33,6 @@ The café's `customers` table has these columns:
 - `email`
 - `suburb`
 - `joined`
-- `favourite_item`
 
 How many of them are personal? Type a whole number.
 
@@ -41,4 +40,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be the number 2 (also accepted: two, 2 columns): `name` and `email`. 3 (suburb counted), 1, 0 and 5 fail.
+The answer must be the number 2 (also accepted: two, 2 columns): `name` and `email`. 3 (suburb counted), 1, 0 and 4 fail.

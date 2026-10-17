@@ -16,7 +16,7 @@ hint = "count the ids that repeat, not the rows they sit on."
 
 A primary key with repeats is the classic failure. It also does damage beyond itself: a repeated key makes a join match twice, so totals fan out (see **Fan-out: when a join repeats rows**).
 
-When you count a uniqueness problem, count the **values that repeat**, not every row involved.
+Here, count a uniqueness problem as the number of **values that repeat**, not every row involved. (Another common count is the surplus rows, the copies beyond the first; in this lesson the two agree.)
 
 ## Example
 
