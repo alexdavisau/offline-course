@@ -1211,8 +1211,8 @@ select:focus-visible { border-color: var(--accent); }
   .preview-col { position: static; }
 }
 
-/* Phones (<= 700px): one column everywhere, the lesson screen becomes two tabs. */
-@media (max-width: 700px) {
+/* Tablets and phones (<= 800px): compact one-row header, lesson screen as two tabs. */
+@media (max-width: 800px) {
   .topbar { padding: 4px 16px; gap: 0 4px; flex-wrap: nowrap; }
   .compact-chip { min-height: 36px; padding: 4px 10px; gap: 8px; }
   .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* logo only; the name stays for screen readers */
@@ -1230,22 +1230,12 @@ select:focus-visible { border-color: var(--accent); }
   .module-head h1 { font-size: 24px; }
   .title-row h1 { font-size: 26px; }
 
-  .module-card h2 a { display: flex; align-items: center; min-height: 44px; }
-
-  .switch input { height: 44px; }
-
-  .path { flex-direction: column; align-items: stretch; }
-  .step-arrow { display: none; }
-  .step-card { width: 100%; }
-
-  .cards, .stats, .theme-picker, .colour-grid, .font-grid { grid-template-columns: minmax(0, 1fr); }
-
   main { display: flex; flex-direction: column; min-height: auto; }
   .lesson { display: flex; flex-direction: column; flex: 1 0 auto; height: auto; }
   .lesson-tabs {
     display: flex;
     position: sticky;
-    top: 0;
+    top: env(safe-area-inset-top);
     z-index: 2;
     gap: 8px;
     padding: 8px 16px;
@@ -1258,6 +1248,8 @@ select:focus-visible { border-color: var(--accent); }
   .lesson-text { border-right: 0; padding: 20px 16px 24px; overflow: visible; }
   .work { flex: 1; padding: 16px 16px 0; overflow: visible; }
   .keyboard-note { display: block; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); font-size: 14px; }
+  /* The sticky action bar carries the bottom inset on lesson screens, so the body's is dropped. */
+  body:has(.lesson) { padding-bottom: 0; }
   .action-bar {
     bottom: 0;
     margin: auto -16px 0;
@@ -1266,6 +1258,17 @@ select:focus-visible { border-color: var(--accent); }
   }
   .lesson-body a, .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
   .page > .crumbs { margin-bottom: -20px; }
+  .module-card h2 a { display: flex; align-items: center; min-height: 44px; }
+  .switch input { height: 44px; }
+}
+
+/* Phones (<= 700px): one column everywhere else. */
+@media (max-width: 700px) {
+  .path { flex-direction: column; align-items: stretch; }
+  .step-arrow { display: none; }
+  .step-card { width: 100%; }
+
+  .cards, .stats, .theme-picker, .colour-grid, .font-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {

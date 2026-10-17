@@ -377,7 +377,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     hintBox.hidden = !hintBox.hidden;
     hintBtn.setAttribute("aria-expanded", String(!hintBox.hidden));
     hintLabel.textContent = hintBox.hidden ? "Show a hint" : "Hide hint";
-    if (!hintBox.hidden) hintBox.scrollIntoView({ block: "nearest" }); // on the Lesson tab, under its button
+    if (!hintBox.hidden && phone.matches) hintBox.scrollIntoView({ block: "nearest" }); // on the Lesson tab, under its button
     // Preview is for authors checking a lesson: nothing is recorded.
     if (!hintBox.hidden && !hintRecorded && !preview) {
       hintRecorded = true;
@@ -418,9 +418,9 @@ export async function lessonView({ id, key, preview }, ctx) {
     ? h("a", { class: "button primary", href: lessonHref(id, next.key) }, "Next lesson", icon("arrow"))
     : h("a", { class: "button primary", href: moduleHref(id) }, "Back to the module", icon("arrow"));
 
-  // ---- phone tabs (<= 700px): Lesson and Work share the screen ----
+  // ---- phone tabs (<= 800px): Lesson and Work share the screen ----
   // The selection lives in this view only; a new lesson starts on Lesson.
-  const phone = window.matchMedia("(max-width: 700px)");
+  const phone = window.matchMedia("(max-width: 800px)");
   const tabButtons = {};
   const root = h("section", { class: `lesson work-${l.work_area}`, "data-tab": "lesson" });
   function setTab(name) {
@@ -603,8 +603,11 @@ export async function lessonView({ id, key, preview }, ctx) {
     status,
     h("div", { class: "action-bar" }, runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), resetBtn),
   );
-  left.id = "panel-lesson";
-  right.id = "panel-work";
+  for (const [el, k] of [[left, "lesson"], [right, "work"]]) {
+    el.id = `panel-${k}`;
+    el.setAttribute("role", "tabpanel");
+    el.setAttribute("aria-labelledby", `tab-${k}`);
+  }
   tabButtons.lesson.setAttribute("aria-controls", "panel-lesson");
   tabButtons.work.setAttribute("aria-controls", "panel-work");
   root.append(tabBar, left, right);
