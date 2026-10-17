@@ -10,8 +10,8 @@
   --link-hover: color-mix(in srgb, var(--accent) 70%, var(--text));
   --pass-tint: color-mix(in srgb, var(--pass) 14%, var(--surface));
   --fail-tint: color-mix(in srgb, var(--fail) 14%, var(--surface));
-  --xp-tint: color-mix(in srgb, var(--xp) 16%, var(--surface));
-  --accent-tint: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --xp-tint: color-mix(in srgb, var(--xp) 14%, var(--surface));
+  --accent-tint: color-mix(in srgb, var(--accent) 14%, var(--surface));
   --r-sm: max(4px, calc(var(--radius) - 6px));
   --r-md: max(6px, calc(var(--radius) - 2px));
   --r-lg: calc(var(--radius) + 2px);
@@ -279,19 +279,23 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
   padding: 20px;
 }
 
+/* Labels are --text; the tint and border carry the status, so the text
+   meets 4.5:1 in every built-in (tests/theme.rs checks the rendered pairs). */
 .tag {
   font-size: 12px;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 3px 10px;
+  border: 1px solid transparent;
   border-radius: 999px;
+  color: var(--text);
   white-space: nowrap;
 }
 
-.tag-complete { background: var(--pass-tint); color: var(--pass); }
+.tag-complete { background: var(--pass-tint); border-color: var(--pass); }
 
-.tag-progress { background: var(--xp-tint); color: var(--xp); }
+.tag-progress { background: var(--xp-tint); border-color: var(--xp); }
 
-.tag-new { background: var(--accent-tint); color: var(--accent); }
+.tag-new { background: var(--accent-tint); border-color: var(--accent); }
 
 .tile {
   display: inline-flex;
@@ -350,7 +354,7 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
   gap: 24px;
   padding: 26px 28px;
   border-radius: var(--r-xl);
-  background: color-mix(in srgb, var(--xp) 14%, var(--surface));
+  background: var(--xp-tint);
   border: 1px solid color-mix(in srgb, var(--xp) 45%, var(--surface));
   color: var(--text);
   text-decoration: none;
@@ -360,7 +364,9 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .continue-text { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 
-.eyebrow { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--xp); font-weight: 600; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); font-weight: 600; }
+
+.eyebrow::before { content: ""; width: 18px; height: 3px; border-radius: 999px; background: var(--xp); }
 
 .continue-title { font-family: var(--font-display); font-size: 26px; font-weight: 700; line-height: 1.25; }
 
@@ -417,6 +423,8 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 .module-head h1 { font-size: 30px; }
 
 .module-head .summary { font-size: 15px; }
+
+.module-head .meta { margin: 0; }
 
 .module-head .card-foot { max-width: 32rem; margin-top: 4px; }
 
@@ -498,9 +506,9 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .outcome .verdict { margin: 0; font-weight: 700; }
 
-.outcome.pass .verdict { color: var(--pass); }
+.outcome.pass { border-left-width: 4px; }
 
-.outcome.fail .verdict { color: var(--fail); }
+.outcome.fail { border-left-width: 4px; }
 
 .failures { margin: 0.35rem 0 0; padding-left: 1.2rem; white-space: pre-wrap; }
 

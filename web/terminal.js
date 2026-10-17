@@ -11,20 +11,34 @@ const encoder = new TextEncoder();
  * `onExit(code)` runs when the program exits or the connection drops
  * (code is null for a drop). Returns `{ dispose }`.
  */
+/** The terminal sits on the theme's ground in its text colour. */
+function themeFromTokens() {
+  const styles = getComputedStyle(document.documentElement);
+  const token = (n) => styles.getPropertyValue(n).trim();
+  return {
+    background: token("--ground"),
+    foreground: token("--text"),
+    cursor: token("--text"),
+    cursorAccent: token("--ground"),
+    selectionBackground: token("--raised"),
+    selectionForeground: token("--text"),
+  };
+}
+
 export function openTerminal(container, url, onExit) {
   const styles = getComputedStyle(document.documentElement);
   const term = new Terminal({
     cursorBlink: true,
     fontFamily: styles.getPropertyValue("--font-mono").trim() || "monospace",
     fontSize: 14,
-    // The terminal sits on the theme's ground in its text colour.
-    theme: {
-      background: styles.getPropertyValue("--ground").trim(),
-      foreground: styles.getPropertyValue("--text").trim(),
-      cursor: styles.getPropertyValue("--text").trim(),
-      cursorAccent: styles.getPropertyValue("--ground").trim(),
-    },
+    theme: themeFromTokens(),
   });
+  // A "both" theme swaps tokens with the OS scheme: follow it live.
+  const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+  const rethemed = () => {
+    term.options.theme = themeFromTokens();
+  };
+  scheme.addEventListener("change", rethemed);
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(container);
@@ -89,6 +103,7 @@ export function openTerminal(container, url, onExit) {
   return {
     dispose() {
       finished = true;
+      scheme.removeEventListener("change", rethemed);
       observer.disconnect();
       input.dispose();
       binary.dispose();

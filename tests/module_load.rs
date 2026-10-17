@@ -356,6 +356,8 @@ fn module_glyph_and_accent_validated() {
         ("glyph = \"\"\n", "glyph"),
         ("glyph = \"abcd\"\n", "glyph"),
         ("glyph = \"  \"\n", "glyph"),
+        ("glyph = \"a\\u0007\"\n", "glyph"),
+        ("glyph = \"\\t\"\n", "glyph"),
         ("accent = \"blue\"\n", "accent"),
         ("accent = \"#fff\"\n", "accent"),
         ("accent = \"#12345g\"\n", "accent"),
@@ -365,7 +367,8 @@ fn module_glyph_and_accent_validated() {
         let errs = load_module(tmp.path()).unwrap_err();
         assert!(
             errs.iter().any(|d| d.to_string().contains("module.toml:6:")
-                && d.message.contains(&format!("`{field}`"))),
+                && d.message.contains(&format!("`{field}`"))
+                && (field != "glyph" || d.message.contains("1 to 3 visible characters"))),
             "{extra}: {errs:?}"
         );
     }

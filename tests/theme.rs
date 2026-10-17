@@ -307,3 +307,83 @@ fn symlinked_fonts_dir_is_refused() {
     let store = ThemeStore::new(dir.path());
     assert!(store.asset_path("mine", "fonts/a.woff2").is_none());
 }
+
+/// `color-mix(in srgb, a p%, b)`: each sRGB channel mixed linearly, as the
+/// browser does for the shades style.css derives from the tokens.
+fn mix(a: &str, p: f64, b: &str) -> String {
+    let ch = |h: &str, i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap() as f64;
+    let c = |i| (ch(a, i) * p + ch(b, i) * (1.0 - p)).round() as u8;
+    format!("#{:02X}{:02X}{:02X}", c(1), c(3), c(5))
+}
+
+/// Every text/background pair web/style.css renders, measured for each
+/// built-in theme. Keep this list in step with style.css.
+#[test]
+fn builtin_themes_pass_contrast_for_rendered_pairs() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ThemeStore::new(dir.path());
+    let mut bad = Vec::new();
+    for n in ["arcade", "studio", "playground"] {
+        let t = store.get(n).unwrap();
+        let c = &t.colours;
+        let k = &t.code;
+        // The 14% status tints behind tags, outcomes and the continue banner.
+        let tint = |x: &str| mix(x, 0.14, &c.surface);
+        let banner = tint(&c.xp);
+        let banner_meta = mix(&c.text, 0.75, &c.muted);
+        let text_pairs: Vec<(&str, String, String)> = vec![
+            ("text on ground", c.text.clone(), c.ground.clone()),
+            ("text on surface", c.text.clone(), c.surface.clone()),
+            ("text on raised", c.text.clone(), c.raised.clone()),
+            ("text on pass tint", c.text.clone(), tint(&c.pass)),
+            ("text on fail tint", c.text.clone(), tint(&c.fail)),
+            ("text on xp tint", c.text.clone(), tint(&c.xp)),
+            ("text on accent tint", c.text.clone(), tint(&c.accent)),
+            ("continue meta on banner", banner_meta, banner.clone()),
+            ("muted on ground", c.muted.clone(), c.ground.clone()),
+            ("muted on surface", c.muted.clone(), c.surface.clone()),
+            ("muted on raised", c.muted.clone(), c.raised.clone()),
+            ("accent link on ground", c.accent.clone(), c.ground.clone()),
+            (
+                "accent link on surface",
+                c.accent.clone(),
+                c.surface.clone(),
+            ),
+            ("accent badge on raised", c.accent.clone(), c.raised.clone()),
+            ("fail error on ground", c.fail.clone(), c.ground.clone()),
+            ("fail error on surface", c.fail.clone(), c.surface.clone()),
+            ("on-accent on accent", c.on_accent.clone(), c.accent.clone()),
+            ("ground on xp (level badge)", c.ground.clone(), c.xp.clone()),
+            ("ground on def tile", c.ground.clone(), k.def.clone()),
+            ("ground on string tile", c.ground.clone(), k.string.clone()),
+            ("ground on accent tile", c.ground.clone(), c.accent.clone()),
+            ("ground on xp tile", c.ground.clone(), c.xp.clone()),
+            ("ground on number tile", c.ground.clone(), k.number.clone()),
+        ];
+        for (what, fg, bg) in text_pairs {
+            let r = contrast(&fg, &bg);
+            if r < 4.5 {
+                bad.push(format!("{n}: {what} ({fg} on {bg}) is {r:.2}:1"));
+            }
+        }
+        // Icons and ticks are non-text graphics: 3:1 (WCAG 1.4.11).
+        for (what, fg, bg) in [
+            ("pass tick on pass tint", &c.pass, tint(&c.pass)),
+            ("fail tick on fail tint", &c.fail, tint(&c.fail)),
+            ("flame on raised", &c.fail, c.raised.clone()),
+            ("pass tick on surface", &c.pass, c.surface.clone()),
+        ] {
+            let r = contrast(fg, &bg);
+            if r < 3.0 {
+                bad.push(format!("{n}: {what} ({fg} on {bg}) is {r:.2}:1"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+#[test]
+fn mix_matches_color_mix() {
+    assert_eq!(mix("#FFFFFF", 0.5, "#000000"), "#808080");
+    assert_eq!(mix("#2563EB", 0.14, "#FFFFFF"), "#E0E9FC");
+}

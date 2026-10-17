@@ -443,7 +443,7 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                     diags.push(diag(
                         &manifest,
                         Some(key_line(&t, "glyph", 1)),
-                        format!("`glyph` \"{g}\" must be 1 to 3 characters"),
+                        format!("`glyph` \"{g}\" must be 1 to 3 visible characters"),
                     ));
                     ok = false;
                 }
