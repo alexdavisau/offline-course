@@ -181,11 +181,11 @@ fn process_missing_program_is_an_error() {
 
 #[test]
 fn process_drain_grace_is_shared_by_both_streams() {
-    // A background job keeps both pipes open after the child is killed.
+    // A background job keeps both pipes open after the child exits.
     let start = Instant::now();
-    let p = process("sleep 5 & exec sleep 10", 1);
+    let p = process("sleep 5 & echo hi", 5);
     let took = start.elapsed();
-    assert!(p.timed_out);
-    // 1 s timeout + one 500 ms grace (not one per stream) + slack.
-    assert!(took < Duration::from_millis(1800), "{took:?}");
+    assert_eq!(p.exit_code, Some(0));
+    // One 500 ms grace in total (not one per stream, ~1 s) plus slack.
+    assert!(took < Duration::from_millis(900), "{took:?}");
 }
