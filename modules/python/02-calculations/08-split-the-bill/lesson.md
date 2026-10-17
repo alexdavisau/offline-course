@@ -54,7 +54,7 @@ This is the chapter's project. There's no new idea in it. Instead, you'll use th
 
 Every price is stored as a whole number of **cents**: $18.50 is `1850`. Whole numbers keep every sum exact, and `//` and `%` work neatly on them.
 
-This receipt carries on from the café order you stored in the last chapter. Later chapters grow it into a full bill splitter that makes decisions, repeats steps for any number of items, and reads the bill from a file.
+Like the café order, this stores each item as a name, quantity and price in cents, but now the program does the sums. Later chapters grow it into a full bill splitter that makes decisions, repeats steps for any number of items, and reads the bill from a file.
 
 ## Example
 

@@ -16,7 +16,7 @@ Clue 4 found where the failing monitor's alerts go. Here is that inbox.
 
 ![An inbox for the closed CRM migration project, with 103 unread messages; the newest is a nightly monitor failure about 18 customer IDs appearing more than once.](assets/monitor-inbox.png)
 
-The inbox `crm-migration@bellbird.example`: **103 unread**, last opened 14 May 2026. Every night at 02:00 the same message arrives from `dq-monitor@bellbird.example`: "[FAIL] bp_feed_one_row_per_customer: 18 customer_ids appear more than once in board_pack_customers". The run log keeps only 30 nights, but the monitor last passed on 1 July: it has failed every night since.
+Tap the image to enlarge it. The inbox `crm-migration@bellbird.example`: **103 unread**, last opened 14 May 2026. Every night at 02:00 the same message arrives from `dq-monitor@bellbird.example`: "[FAIL] bp_feed_one_row_per_customer: 18 customer_ids appear more than once in board_pack_customers". The run log keeps only 30 nights, but the monitor last passed on 1 July: it has failed every night since.
 
 ## Concept
 

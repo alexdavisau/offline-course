@@ -26,7 +26,7 @@ Here are the two numbers.
 
 ![Board slide 4 showing 63 active customers, with bars for Central Coast 17, Hunter 16, Illawarra 14, Blue Mountains 13 and Sydney 3.](assets/board-slide.png)
 
-The slide says **63** active customers: Central Coast 17, Hunter 16, Illawarra 14, Blue Mountains 13 and Sydney 3. Its footer reads "Source: board_pack_customers".
+Tap an image to enlarge it; the details are also written out below each one. The slide says **63** active customers: Central Coast 17, Hunter 16, Illawarra 14, Blue Mountains 13 and Sydney 3. Its footer reads "Source: board_pack_customers".
 
 ![Billing system account summary at 1 am on 12 October: 40 active accounts, 8 closed, 48 in total.](assets/billing-summary.png)
 
