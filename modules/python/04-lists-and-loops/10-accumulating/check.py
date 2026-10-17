@@ -1,3 +1,4 @@
+import ast
 import os
 import sys
 
@@ -7,14 +8,21 @@ import checkkit  # noqa: E402
 
 path = os.path.join(os.environ["WORK_DIR"], "main.py")
 
-fails = []
-if not checkkit.has_node(path, "For"):
+def calls_sum():
     with open(path, encoding="utf-8") as f:
-        used_sum = "sum(" in f.read()
+        tree = ast.parse(f.read())
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "sum" for n in ast.walk(tree))
+
+
+fails = []
+has_for = checkkit.has_node(path, "For")  # also stops on a syntax error
+if calls_sum():
     fails = [
-        "add up the prices with a for loop: set total = 0 before the loop, then add each price inside it"
-        + (" (sum() gives the same answer, but this lesson is practice at writing the loop)" if used_sum else "")
+        "add up the prices with a for loop instead of sum(): sum() gives the same answer, "
+        "but this lesson is practice at writing the loop"
     ]
+elif not has_for:
+    fails = ["add up the prices with a for loop: set total = 0 before the loop, then add each price inside it"]
 else:
     for prices in [[8, 3, 12, 5], [1], [10, 20], [7, 7, 7, 7, 7], []]:
         label = f"with prices = {prices!r}"

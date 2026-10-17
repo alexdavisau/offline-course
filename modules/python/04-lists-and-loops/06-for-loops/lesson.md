@@ -18,13 +18,13 @@ cmd = ["python3", "main.py"]
 Python writes a loop over a list with `for`:
 
 ```python
-for tool in tools:
-    print(tool)
+for card in deck:
+    print(card)
 ```
 
 - The first line is `for`, a name of your choice, `in`, the list, and a colon `:`.
 - The steps to repeat are the **body**: the indented lines under it, just like the block under an `if`.
-- On each pass, the name (`tool` here) holds the current item: the first item on the first pass, the second on the next, and so on.
+- On each pass, the name (`card` here) holds the current item: the first item on the first pass, the second on the next, and so on.
 
 The first line after the body that isn't indented runs once, after the loop has finished.
 

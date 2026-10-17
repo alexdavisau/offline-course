@@ -18,8 +18,8 @@ cmd = ["python3", "main.py"]
 Python writes a while loop like an `if`:
 
 ```python
-while saved < goal:
-    saved = saved + weekly
+while fuel < tank:
+    fuel = fuel + pump
 ```
 
 - The first line is `while`, the condition, and a colon `:`.

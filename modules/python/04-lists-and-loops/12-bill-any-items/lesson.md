@@ -99,7 +99,7 @@ There's no need to copy this into `main.py`: your bill is already there, and **R
 Keep the same bill and the same receipt. Change the program so that:
 
 1. **The items live in three lists**, in the same order: `names` (`"Pizza"`, `"Garlic bread"`, `"Lemonade"`), `prices` (1850, 650, 425) and `quantities` (2, 1, 4). The nine item variables go.
-2. **One loop over the positions** prints a line for each item, `<qty> x <name>: <cost> cents`, adds the cost to `total` (start `total` at 0), and appends the cost to a list called `costs`.
+2. **One loop over the positions** prints a line for each item, `<qty> x <name>: <cost> cents`, adds the cost to `total` (start `total` at 0), and appends the cost to a list called `costs`, so that after the loop the program still has every line's cost, not only the last one.
 3. **Big quantities get a tag** after `cents`: ` (bulk)` for a quantity of 10 or more, ` (many)` for 5 to 9, and nothing otherwise. For example: `10 x Water: 1000 cents (bulk)`.
 4. **After the loop, everything works as before:** the `Total` line, 10% off from 5000 cents, `To pay`, `Free delivery` only when the total is over 8000 cents (before the discount), the split between 4 friends, and `Left over`.
 

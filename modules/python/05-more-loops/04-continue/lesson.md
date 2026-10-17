@@ -19,8 +19,6 @@ cmd = ["python3", "main.py"]
 
 Like `break`, it usually sits inside an `if`: "skip the ones that …". Everything below it in the body is skipped for that pass, so put the steps you still want for skipped items above it.
 
-In a `while` loop, the step that moves the loop on must come before `continue`, or it's skipped too and the loop never ends.
-
 ## Example
 
 ```python
@@ -59,7 +57,7 @@ Press **Run**, then press **Check**. Press **Reset** to go back to the starting 
 
 ## Hint
 
-If the output stops at the first `-1`, that's `break`, not `continue`. If `Rounds played` counts the missed rounds too, the line adding 1 is above the `continue`.
+If the output stops at the first `-1`, that's `break`, not `continue`. If `Rounds played` counts the missed rounds too, the line adding 1 is above the `continue`. In a `while` loop, the step that moves the loop on must come before `continue`, or it's skipped too and the loop never ends.
 
 ## Check
 

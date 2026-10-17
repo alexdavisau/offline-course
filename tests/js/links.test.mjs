@@ -23,6 +23,8 @@ test("script, data and other schemes are dropped", () => {
   }
 });
 
-test("relative paths resolve to the app's own origin and are kept as before", () => {
-  assert.equal(linkAction("notes.html", base), "keep");
+test("relative and scheme-less links are dropped: they would point into the app", () => {
+  for (const href of ["notes.html", "../x", "/api/modules", "//example.com/x", "", " https://x"]) {
+    assert.equal(linkAction(href, base), href === " https://x" ? "keep" : "drop", JSON.stringify(href));
+  }
 });

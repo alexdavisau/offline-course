@@ -15,9 +15,9 @@ cmd = ["python3", "main.py"]
 
 ## Concept
 
-Sometimes two lists line up: the first drink goes with the first price, the second with the second, and so on. To use both, loop over the **positions** instead of the items.
+Sometimes two lists line up: the first city goes with the first postcode, the second with the second, and so on. To use both, loop over the **positions** instead of the items.
 
-`range(len(drinks))` gives every position in `drinks`: 0, 1, 2 and so on, stopping before the length. Inside the loop, `drinks[i]` and `prices[i]` are a matching pair, because they share the same position `i`.
+`range(len(cities))` gives every position in `cities`: 0, 1, 2 and so on, stopping before the length. Inside the loop, `cities[i]` and `postcodes[i]` are a matching pair, because they share the same position `i`.
 
 ## Example
 

@@ -1,5 +1,5 @@
 # Project: a bill with a budget. The lesson has the brief.
-# This is your bill-with-any-items program, with two more items and a budget.
+# This is your bill-with-any-items program, with three more items and a budget.
 
 # 1. Store the items in three lists that line up: names, prices in cents, quantities.
 names = ["Pizza", "Tap water", "Garlic bread", "Lemonade", "Tiramisu", "Mints"]
@@ -18,7 +18,7 @@ for i in range(len(names)):
         continue
     cost = prices[i] * quantities[i]
     if total + cost > budget:
-        print(f"Over budget: {names[i]} and anything after it left off")
+        print(f"Over budget: {names[i]} and anything after it left off (items kept: {len(costs)})")
         break
     costs.append(cost)
     total = total + cost

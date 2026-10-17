@@ -17,11 +17,11 @@ cmd = ["python3", "main.py"]
 
 To add up a list in Python, write the running total in three parts:
 
-1. **Before** the loop, set the starting value: `total = 0`.
-2. **In** the loop body, add the current item: `total = total + price`.
+1. **Before** the loop, set the starting value: `result = 0`.
+2. **In** the loop body, add the current item: `result = result + number`.
 3. **After** the loop, unindented, use the result: it now holds the sum.
 
-This works for a list of any length. For an empty list the body never runs, so `total` stays 0.
+This works for a list of any length. For an empty list the body never runs, so `result` stays 0.
 
 ## Example
 
@@ -57,4 +57,4 @@ If Run prints only the last price, `total = 0` is inside the loop, so it's set b
 
 ## Check
 
-The check runs `main.py` with `prices` swapped for `[8, 3, 12, 5]`, `[1]`, `[10, 20]`, `[7, 7, 7, 7, 7]` and the empty list `[]`. Each time it must print one line: the sum. The file must add up the prices in a `for` loop: Python's `sum()` would give the same answer, but this lesson is practice at writing the loop.
+The check runs `main.py` with `prices` swapped for `[8, 3, 12, 5]`, `[1]`, `[10, 20]`, `[7, 7, 7, 7, 7]` and the empty list `[]`. Each time it must print one line: the sum. The file must add up the prices in a `for` loop and must not call `sum()` anywhere: it would give the same answer, but this lesson is practice at writing the loop.

@@ -385,7 +385,7 @@ timeout_secs = 5
 - The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed **Check**, a **Show answer** button appears; it asks first, then shows the solution read-only (§9), and the pass then earns no XP.
 - Any other `##` section (say `## Going further`) is shown to the learner as written.
 
-**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only for `http:`, `https:` and `mailto:`; any other link shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). Of the module folder, only images in `assets/` are served to the browser (below).
+**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only when they start with `http:`, `https:` or `mailto:`; any other link, including a relative one such as `notes.html`, shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). Of the module folder, only images in `assets/` are served to the browser (below).
 
 **Images.** Use one when a picture explains something faster than words: a diagram of modes, a screenshot of what the learner should see, a piece of evidence in a case. Don't use one for decoration.
 
@@ -616,6 +616,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Each idea has one home lesson.** It's taught in exactly one place, so later lessons can point back to it.
 - **Syntax counts as an idea.** A symbol the learner must type, such as the shell's `>` (save output to a file) or `..` (the folder above), needs a home lesson before any task uses it. Either give it its own lesson, or teach it in the Concept of the lesson whose idea it belongs to (`..` in the `cd` lesson). After that, any later lesson may use it, in any work area, without explaining it again. A Try it never needs syntax that no earlier lesson and not its own Concept has taught.
 - **Concept lessons come first.** An idea that isn't specific to the tool (what a variable is, what a mode is, what a folder is) gets its own `answer` lesson first, checked by **predicting the result**: "after `x = 3` then `x = x + 2`, what is `x`?". The applied lesson after it spends its Concept only on the tool's syntax.
+- **Concept snippets never use the Try it's names or data.** A code line in the Concept (`for card in deck:`) uses neutral names and values, as the Example does. If the Concept's snippet reads `while saved < goal:` and the Try it asks for exactly that loop over `saved` and `goal`, the Concept is the answer.
 - **The Example is close to the task but not its answer.** Show exactly what the learner will see: code and its output, keys and the resulting file, a command and what it prints.
 - **Try it says where, what, and how to know it's done** (press **Run**, save with `:wq`, then press **Check**) and mentions **Reset**.
 - **Hint:** one nudge for the most likely mistake, without giving the answer away.
@@ -1102,6 +1103,7 @@ Work through this list for each module.
 - [ ] Every fail message is escaped (§5.5). Run each check script by hand on a broken working copy: no failure may read "the check script printed a malformed fail line".
 - [ ] Every image is in `assets/`, has alt text that says what it shows, and reads well on a dark and a light theme (solid background, no transparent one) (§7).
 - [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons, `answers.toml` for answers lessons).
+- [ ] No Concept snippet uses the Try it's names or data: compare the identifiers and numbers in each Concept's code with the Try it and the starter, and rename any overlap.
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:
 

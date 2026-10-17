@@ -15,9 +15,9 @@ cmd = ["python3", "main.py"]
 
 ## Concept
 
-`len(guests)` gives the number of items in the list `guests`, as a whole number. An empty list has a length of `0`.
+`len(shelf)` gives the number of items in the list `shelf`, as a whole number. An empty list has a length of `0`.
 
-Because positions start at 0, the last item is always at position `len(guests) - 1`, one less than the length. Working it out from `len` means the code still finds the last item when the list grows or shrinks.
+Because positions start at 0, the last item is always at position `len(shelf) - 1`, one less than the length. Working it out from `len` means the code still finds the last item when the list grows or shrinks.
 
 ## Example
 

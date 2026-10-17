@@ -49,7 +49,7 @@ def work_out(items, budget):
             continue
         cost = price * qty
         if total + cost > budget:
-            lines.append(f"Over budget: {name} and anything after it left off")
+            lines.append(f"Over budget: {name} and anything after it left off (items kept: {len(costs)})")
             break
         costs.append(cost)
         total += cost
@@ -92,6 +92,24 @@ def q(line):
     return f'"{line}"'
 
 
+def friends_set_in_while():
+    """True if some while loop's body changes friends (friends = ... or friends += ...)."""
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    for loop in ast.walk(tree):
+        if isinstance(loop, ast.While):
+            for n in ast.walk(loop):
+                if isinstance(n, ast.Assign):
+                    targets = n.targets
+                elif isinstance(n, ast.AugAssign):
+                    targets = [n.target]
+                else:
+                    continue
+                if any(isinstance(t, ast.Name) and t.id == "friends" for t in targets):
+                    return True
+    return False
+
+
 def missing_names():
     with open(path, encoding="utf-8") as f:
         tree = ast.parse(f.read())
@@ -100,13 +118,19 @@ def missing_names():
 
 
 fails = []
-# A syntax error stops here with the usual message; then one plain run, so a loop
-# that never ends fails in 3 s rather than after the 15 s check timeout.
-checkkit.has_node(path, "While")
+# has_node stops here with the usual message on a syntax error, and its answer is used by
+# the while goal. Then one plain run, so a loop that never ends fails in 3 s, not 15.
+has_while = checkkit.has_node(path, "While")
 checkkit.run_script(path, timeout=3)
 missing = missing_names()
 if missing:
     fails = [f"main.py should set {' and '.join(missing)} near the top, as the starter did — put that line back"]
+elif goal == "while":
+    if not (has_while and friends_set_in_while()):
+        fails = [
+            "find friends with a while loop: start with friends = 1, then add 1 to friends "
+            "while to_pay is more than friends * max_share"
+        ]
 elif goal == "free":
     for items, budget in BILLS:
         got = printed(items, budget)

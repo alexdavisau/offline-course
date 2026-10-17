@@ -17,9 +17,9 @@ cmd = ["python3", "main.py"]
 
 Python writes a list between square brackets, `[` and `]`, with a comma between the items. Text items need quotes, as always, and numbers don't. `[]`, with nothing inside, is an **empty list**: the place to start when you'll add the items later.
 
-To add an item, use the list's `append` method: `basket.append("tea")` puts `"tea"` on the **end** of `basket`, so the list grows by one.
+To add an item, use the list's `append` method: `bag.append("pen")` puts `"pen"` on the **end** of `bag`, so the list grows by one.
 
-The text methods give back a new value. `append` is different: it changes the list itself and gives nothing back. So write it on a line of its own. `basket = basket.append("tea")` would throw the list away and leave `basket` holding `None`, Python's value for "nothing".
+The text methods give back a new value. `append` is different: it changes the list itself and gives nothing back. So write it on a line of its own. `bag = bag.append("pen")` would throw the list away and leave `bag` holding `None`, Python's value for "nothing".
 
 ## Example
 
