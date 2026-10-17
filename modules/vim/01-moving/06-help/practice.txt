@@ -1,0 +1,2 @@
+vim notes
+w moves by word

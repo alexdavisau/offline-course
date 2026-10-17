@@ -1,0 +1,6 @@
+id = "vim"
+version = "0.1.0"
+title = "Vim"
+kind = "tech"
+summary = "Move around and edit text with Vim motions, inside Neovim."
+requires = ["local"]

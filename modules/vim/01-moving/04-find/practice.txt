@@ -1,0 +1,3 @@
+[config]
+name: Ada, role: engineer, city: Sydney
+mode: quiet
