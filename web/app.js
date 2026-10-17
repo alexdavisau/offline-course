@@ -1,58 +1,25 @@
-// Hash router and views: first run, library, module, lesson, progress.
+// Hash router, learner bootstrap and the header. The library and module views
+// live in views/; the lesson and progress views stay here until they move.
 // Safety rule: only the server's lesson `html` and `hint_html` go through
 // innerHTML; every other string (titles, names, failures, file contents) is set as text.
 
 import * as api from "./api.js";
 import { openTerminal } from "./terminal.js";
+import { h, icon, progressBar, errorBox, projectBadge, xpChip, streakChip, lessonHref, moduleHref } from "./ui.js";
+import { libraryView } from "./views/library.js";
+import { moduleView } from "./views/module.js";
 
 const view = document.getElementById("view");
-const learnerLabel = document.getElementById("learner");
+const brand = document.getElementById("brand");
+const headerEnd = document.getElementById("topbar-end");
 
+let theme; // /api/theme, read once: switching themes reloads the page
 let learner; // undefined = not yet asked; null = first run
+let summary = null; // /api/progress for the header chips and the continue banner
 let seq = 0; // bumps on every navigation so slow views never render stale
 let leaveHooks = [];
 
-// ---------- DOM helpers ----------
-
-/** Builds an element. String children become text nodes, never markup. */
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "class") el.className = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of children.flat()) {
-    if (c === undefined || c === null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el;
-}
-
-const enc = encodeURIComponent;
-const lessonHref = (id, key) => `#/l/${enc(id)}/${enc(key)}`;
-const moduleHref = (id) => `#/m/${enc(id)}`;
-
-function progressBar(done, total) {
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  const fill = h("span");
-  fill.style.width = `${pct}%`;
-  return h(
-    "div",
-    { class: "bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": done },
-    fill,
-  );
-}
-
-/** Marks a chapter-ending project lesson (design §3.7). */
-function projectBadge() {
-  return h("span", { class: "badge project" }, "Project");
-}
-
-function errorBox(err) {
-  return h("p", { class: "error", role: "alert" }, err.message || String(err));
-}
+const DEFAULT_THEME = { name: "arcade", display_name: "Arcade", game: true, logo_url: null };
 
 /** Lesson links can only go to the web or within the page; no script URLs. */
 function neuterLinks(root) {
@@ -69,6 +36,46 @@ function neuterLinks(root) {
     if (!["http:", "https:", "mailto:"].includes(url.protocol)) a.removeAttribute("href");
     else a.setAttribute("rel", "noopener noreferrer");
   }
+}
+
+// ---------- header ----------
+
+async function loadTheme() {
+  try {
+    theme = await api.theme();
+  } catch {
+    theme = DEFAULT_THEME;
+  }
+  document.body.classList.toggle("game-on", !!theme.game);
+  document.body.classList.toggle("game-off", !theme.game);
+  const logo = theme.logo_url ? h("img", { class: "logo", src: theme.logo_url, alt: "", width: 28, height: 28 }) : icon("mark", 28);
+  brand.replaceChildren(logo, h("span", {}, "Training"));
+}
+
+async function loadSummary() {
+  try {
+    summary = await api.progress(-new Date().getTimezoneOffset());
+  } catch (e) {
+    if (e.status === 401) throw e;
+    summary = null; // the header and banner do without; the page still works
+  }
+}
+
+function renderHeader() {
+  const end = [];
+  if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary));
+  if (learner) end.push(h("span", { class: "learner" }, learner.name));
+  headerEnd.replaceChildren(...end);
+}
+
+/** Re-reads progress after a pass so the XP and streak chips keep up. */
+async function refreshHeader() {
+  try {
+    await loadSummary();
+  } catch {
+    return;
+  }
+  renderHeader();
 }
 
 // ---------- routing ----------
@@ -88,7 +95,10 @@ function parseHash() {
 
 function setNav(name) {
   for (const a of document.querySelectorAll("[data-nav]")) {
-    a.classList.toggle("active", a.dataset.nav === name);
+    const on = a.dataset.nav === name;
+    a.classList.toggle("active", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
   }
 }
 
@@ -101,6 +111,7 @@ async function route() {
   };
 
   try {
+    if (theme === undefined) await loadTheme();
     if (learner === undefined) {
       try {
         learner = await api.getLearner();
@@ -109,19 +120,24 @@ async function route() {
         learner = null;
       }
     }
-    learnerLabel.textContent = learner ? `Learner: ${learner.name}` : "";
     if (!learner) {
+      summary = null;
+      renderHeader();
       setNav(null);
       return show(firstRun());
     }
+    await loadSummary();
+    if (!live()) return;
+    renderHeader();
+    const ctx = { theme, learner, summary, live };
 
     const { parts, params } = parseHash();
     if (parts.length === 0) {
       setNav("library");
-      show(await library());
+      show(await libraryView({}, ctx));
     } else if (parts[0] === "m" && parts.length === 2) {
       setNav("library");
-      show(await moduleView(parts[1]));
+      show(await moduleView({ id: parts[1] }, ctx));
     } else if (parts[0] === "l" && parts.length === 3) {
       setNav("library");
       const node = await lessonView(parts[1], parts[2], params.get("preview") === "1", live);
@@ -183,90 +199,6 @@ function firstRun() {
   return h("section", { class: "page narrow" }, form);
 }
 
-// ---------- library ----------
-
-async function library() {
-  const [mods, errors] = await Promise.all([api.modules(), api.loadErrors()]);
-  const page = h("section", { class: "page" }, h("h1", {}, "Library"));
-
-  if (errors.length) {
-    page.append(
-      h(
-        "div",
-        { class: "banner", role: "status" },
-        h("strong", {}, errors.length === 1 ? "1 problem loading modules:" : `${errors.length} problems loading modules:`),
-        h("ul", {}, errors.map((e) => h("li", {}, h("code", {}, e)))),
-      ),
-    );
-  }
-  if (!mods.length) {
-    page.append(h("p", { class: "muted" }, "No modules installed yet."));
-    return page;
-  }
-
-  const cards = h("div", { class: "cards" });
-  for (const m of mods) {
-    const started = m.done > 0;
-    const finished = m.total > 0 && m.done >= m.total;
-    const go = h(
-      "button",
-      {
-        class: "primary",
-        onclick: async () => {
-          go.disabled = true;
-          try {
-            const detail = await api.moduleDetail(m.id);
-            const next = detail.chapters.flatMap((c) => c.lessons).find((l) => !l.done);
-            location.hash = next ? lessonHref(m.id, next.key) : moduleHref(m.id);
-          } catch (e) {
-            card.append(errorBox(e));
-            go.disabled = false;
-          }
-        },
-      },
-      finished ? "Review" : started ? "Continue" : "Start",
-    );
-    const card = h(
-      "article",
-      { class: "card", "data-module": m.id },
-      h("h2", {}, h("a", { href: moduleHref(m.id) }, m.title)),
-      h("p", { class: "meta" }, `${m.kind} · ${m.total} ${m.total === 1 ? "lesson" : "lessons"}`),
-      m.summary ? h("p", {}, m.summary) : null,
-      m.requires && m.requires.length ? h("p", { class: "meta" }, `Needs: ${m.requires.join(", ")}`) : null,
-      h("div", { class: "card-foot" }, progressBar(m.done, m.total), h("span", { class: "count" }, `${m.done}/${m.total}`), go),
-    );
-    cards.append(card);
-  }
-  page.append(cards);
-  return page;
-}
-
-// ---------- module ----------
-
-async function moduleView(id) {
-  const m = await api.moduleDetail(id);
-  const page = h("section", { class: "page" }, h("p", { class: "crumbs" }, h("a", { href: "#/" }, "Library"), " › ", m.title), h("h1", {}, m.title));
-  for (const c of m.chapters) {
-    page.append(
-      h("h2", {}, c.title),
-      h(
-        "ol",
-        { class: "lessons" },
-        c.lessons.map((l) =>
-          h(
-            "li",
-            { class: l.done ? "done" : "" },
-            h("span", { class: "tick", "aria-label": l.done ? "done" : "not done" }, l.done ? "✓" : ""),
-            h("a", { href: lessonHref(id, l.key) }, l.title),
-            l.project ? projectBadge() : null,
-          ),
-        ),
-      ),
-    );
-  }
-  return page;
-}
-
 // ---------- progress ----------
 
 async function progressView() {
@@ -279,8 +211,8 @@ async function progressView() {
         "li",
         {},
         h("a", { href: moduleHref(m.id) }, m.title),
-        progressBar(m.done, m.total),
-        h("span", { class: "count" }, `${m.done}/${m.total}`),
+        progressBar(m.done, m.total, `${m.title}: ${m.done} of ${m.total} lessons done`),
+        h("span", { class: "count" }, `${m.done} / ${m.total}`),
       ),
     );
   }
@@ -495,9 +427,16 @@ function workArea(kind, id, key, l, ctx) {
         notice.hidden = false;
       });
     };
-    // Open once the panel is in the document so fit() can measure it.
+    // Open once the panel is in the document so fit() can measure it, and
+    // once the theme's mono font is in, so xterm measures the right cells.
+    const mono = getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace";
     requestAnimationFrame(() => {
-      if (ctx.live()) open();
+      document.fonts
+        .load(`14px ${mono}`)
+        .catch(() => {})
+        .then(() => {
+          if (ctx.live()) open();
+        });
     });
     return {
       ...none,
@@ -588,6 +527,7 @@ async function lessonView(id, key, preview, live) {
       status.textContent = "";
       renderOutcome(result, out);
       nextBox.hidden = !out.passed;
+      if (out.passed) refreshHeader();
       if (!out.passed && !revealed) answerBtn.hidden = false;
     } catch (e) {
       showError(e);

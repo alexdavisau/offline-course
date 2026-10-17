@@ -66,6 +66,9 @@ pub struct Module {
     pub kind: String,
     pub summary: String,
     pub requires: Vec<String>,
+    /// Optional card tile overrides (design §3.9): 1–3 characters and `#rrggbb`.
+    pub glyph: Option<String>,
+    pub accent: Option<String>,
     pub root: PathBuf,
     pub chapters: Vec<Chapter>,
 }
@@ -94,6 +97,21 @@ struct RawModule {
     summary: String,
     #[serde(default)]
     requires: Vec<String>,
+    #[serde(default)]
+    glyph: Option<String>,
+    #[serde(default)]
+    accent: Option<String>,
+}
+
+/// A card glyph is 1–3 visible characters.
+fn valid_glyph(g: &str) -> bool {
+    let n = g.chars().count();
+    (1..=3).contains(&n) && !g.trim().is_empty() && !g.chars().any(char::is_control)
+}
+
+/// A module accent is `#rrggbb`.
+fn valid_accent(a: &str) -> bool {
+    a.len() == 7 && a.starts_with('#') && a[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 #[derive(Deserialize)]
@@ -419,7 +437,26 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                 ));
                 None
             }
-            Ok(r) => Some(r),
+            Ok(r) => {
+                let mut ok = true;
+                if let Some(g) = r.glyph.as_deref().filter(|g| !valid_glyph(g)) {
+                    diags.push(diag(
+                        &manifest,
+                        Some(key_line(&t, "glyph", 1)),
+                        format!("`glyph` \"{g}\" must be 1 to 3 characters"),
+                    ));
+                    ok = false;
+                }
+                if let Some(a) = r.accent.as_deref().filter(|a| !valid_accent(a)) {
+                    diags.push(diag(
+                        &manifest,
+                        Some(key_line(&t, "accent", 1)),
+                        format!("`accent` \"{a}\" must be a colour like #7DCFFF"),
+                    ));
+                    ok = false;
+                }
+                ok.then_some(r)
+            }
             Err(e) => {
                 let line = e.span().map(|s| line_of(&t, s.start));
                 diags.push(diag(&manifest, line, e.message().to_string()));
@@ -494,6 +531,8 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
             kind: r.kind,
             summary: r.summary,
             requires: r.requires,
+            glyph: r.glyph,
+            accent: r.accent,
             root: root.to_path_buf(),
             chapters,
         }),

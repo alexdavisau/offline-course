@@ -4,3 +4,4 @@ title = "Vim"
 kind = "tech"
 summary = "Move around and edit text with Vim motions, inside Neovim."
 requires = ["local"]
+glyph = "vi"

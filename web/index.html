@@ -8,6 +8,7 @@
   <title>Training</title>
   <link rel="stylesheet" href="/vendor/xterm.css">
   <link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css">
+  <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/style.css">
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/addon-fit.js"></script>
@@ -26,12 +27,12 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#/">Training</a>
-    <nav>
+    <a class="brand" id="brand" href="#/">Training</a>
+    <nav aria-label="Main">
       <a href="#/" data-nav="library">Library</a>
       <a href="#/progress" data-nav="progress">My progress</a>
     </nav>
-    <span class="learner" id="learner"></span>
+    <div class="topbar-end" id="topbar-end"></div>
   </header>
   <main id="view"></main>
 </body>

@@ -97,6 +97,8 @@ async fn library_lists_fixture() {
     assert_eq!(mini["kind"], "tech");
     assert_eq!(mini["summary"], "A tiny fixture module.");
     assert_eq!(mini["requires"], json!([]));
+    assert_eq!(mini["glyph"], Value::Null);
+    assert_eq!(mini["accent"], Value::Null);
     assert_eq!(mini["total"], 2);
     assert_eq!(mini["done"], 0);
 }

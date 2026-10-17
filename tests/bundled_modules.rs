@@ -50,3 +50,12 @@ fn bundled_lessons_have_stable_keys() {
         }
     }
 }
+
+/// Design §3.9: bundled modules name their card glyph.
+#[test]
+fn bundled_modules_set_their_glyph() {
+    for (dir, glyph) in [("modules/python", "py"), ("modules/vim", "vi")] {
+        let m = trainer::module::load_module(Path::new(dir)).unwrap();
+        assert_eq!(m.glyph.as_deref(), Some(glyph), "{dir}");
+    }
+}

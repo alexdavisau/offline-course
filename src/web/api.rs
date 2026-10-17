@@ -163,6 +163,8 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "kind": m.kind,
             "summary": m.summary,
             "requires": m.requires,
+            "glyph": m.glyph,
+            "accent": m.accent,
             "total": m.lessons().count(),
             "done": done.len(),
         }));

@@ -327,3 +327,46 @@ fn loading_does_not_require_a_project() {
     let m = load_module(tmp.path()).unwrap();
     assert!(!m.lesson("02-file").unwrap().project);
 }
+
+#[test]
+fn module_glyph_and_accent_validated() {
+    // Absent: both optional.
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert_eq!(m.glyph, None);
+    assert_eq!(m.accent, None);
+
+    let manifest = |extra: &str| {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("module.toml");
+        let s = fs::read_to_string(&p).unwrap();
+        fs::write(&p, format!("{s}{extra}")).unwrap();
+        tmp
+    };
+
+    // Valid: 1–3 characters (counted as characters, not bytes) and #rrggbb.
+    for (glyph, accent) in [("py", "#7DCFFF"), ("v", "#a8e6a1"), ("λ→x", "#000000")] {
+        let tmp = manifest(&format!("glyph = \"{glyph}\"\naccent = \"{accent}\"\n"));
+        let m = load_module(tmp.path()).unwrap();
+        assert_eq!(m.glyph.as_deref(), Some(glyph));
+        assert_eq!(m.accent.as_deref(), Some(accent));
+    }
+
+    // The fixture manifest has 5 lines, so an appended key lands on line 6.
+    for (extra, field) in [
+        ("glyph = \"\"\n", "glyph"),
+        ("glyph = \"abcd\"\n", "glyph"),
+        ("glyph = \"  \"\n", "glyph"),
+        ("accent = \"blue\"\n", "accent"),
+        ("accent = \"#fff\"\n", "accent"),
+        ("accent = \"#12345g\"\n", "accent"),
+        ("accent = \"7DCFFF\"\n", "accent"),
+    ] {
+        let tmp = manifest(extra);
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(|d| d.to_string().contains("module.toml:6:")
+                && d.message.contains(&format!("`{field}`"))),
+            "{extra}: {errs:?}"
+        );
+    }
+}

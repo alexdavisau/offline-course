@@ -17,10 +17,12 @@ export function openTerminal(container, url, onExit) {
     cursorBlink: true,
     fontFamily: styles.getPropertyValue("--font-mono").trim() || "monospace",
     fontSize: 14,
+    // The terminal sits on the theme's ground in its text colour.
     theme: {
-      background: styles.getPropertyValue("--term-bg").trim(),
-      foreground: styles.getPropertyValue("--term-fg").trim(),
-      cursor: styles.getPropertyValue("--term-fg").trim(),
+      background: styles.getPropertyValue("--ground").trim(),
+      foreground: styles.getPropertyValue("--text").trim(),
+      cursor: styles.getPropertyValue("--text").trim(),
+      cursorAccent: styles.getPropertyValue("--ground").trim(),
     },
   });
   const fit = new FitAddon.FitAddon();

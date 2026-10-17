@@ -34,6 +34,9 @@ async function request(method, path, body) {
 const seg = encodeURIComponent;
 const lessonPath = (id, key) => `/api/lessons/${seg(id)}/${seg(key)}`;
 
+export const theme = () => request("GET", "/api/theme");
+// `tz` is minutes east of UTC, so streaks count the learner's own days.
+export const progress = (tz) => request("GET", `/api/progress?tz=${encodeURIComponent(tz)}`);
 export const getLearner = () => request("GET", "/api/learner");
 export const createLearner = (name) => request("POST", "/api/learner", { name });
 export const modules = () => request("GET", "/api/modules");
