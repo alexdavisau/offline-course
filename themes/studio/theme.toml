@@ -1,0 +1,31 @@
+name = "Studio"
+mode = "light"
+radius = 10
+game = true
+
+[colours]
+ground = "#F6F5F1"
+surface = "#FFFFFF"
+raised = "#EFEDE8"
+line = "#E3E1DA"
+text = "#1C1D21"
+muted = "#5A5F6B"
+accent = "#0E6E66"
+on_accent = "#FFFFFF"
+xp = "#6B4FBB"
+pass = "#0E6E66"
+fail = "#B4471F"
+
+[code]
+keyword = "#6D28D9"
+string = "#15803D"
+number = "#B45309"
+comment = "#6B7280"
+def = "#1D4ED8"
+builtin = "#0E7490"
+operator = "#6D28D9"
+
+[fonts]
+display = "Newsreader"
+body = "Public Sans"
+mono = "JetBrains Mono"

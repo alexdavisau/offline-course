@@ -4,6 +4,7 @@ pub mod frontmatter;
 pub mod module;
 pub mod progress;
 pub mod pty;
+pub mod theme;
 pub mod validate;
 pub mod watch;
 pub mod web;

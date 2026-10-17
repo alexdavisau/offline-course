@@ -126,6 +126,7 @@ fn run_local(
             workspace: Arc::new(workspace),
             device_id,
             port,
+            data_dir: data_dir.to_path_buf(),
         };
         if watch {
             trainer::watch::spawn(

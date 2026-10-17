@@ -68,6 +68,7 @@ fn state(modules_dir: &Path, data: &Path, port: u16) -> AppState {
         workspace: Arc::new(Workspace::new(data)),
         device_id: "dev-test".into(),
         port,
+        data_dir: data.to_path_buf(),
     }
 }
 

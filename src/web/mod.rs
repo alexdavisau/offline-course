@@ -18,6 +18,7 @@ use crate::workspace::Workspace;
 
 pub mod api;
 mod pty;
+mod theme;
 
 /// One load of the modules directory: what loaded and what did not.
 pub struct ModuleSet {
@@ -60,6 +61,8 @@ pub struct AppState {
     pub workspace: Arc<Workspace>,
     pub device_id: String,
     pub port: u16,
+    /// Where progress, workspaces, `config.toml` and user themes live.
+    pub data_dir: std::path::PathBuf,
 }
 
 #[derive(RustEmbed)]
@@ -78,6 +81,7 @@ pub fn resolve_learner(state: &AppState, _headers: &HeaderMap) -> anyhow::Result
 /// added after it are not guarded.
 pub fn app(state: AppState) -> Router {
     api::routes()
+        .merge(theme::routes())
         .route("/api/pty/{id}/{key}", get(pty::session))
         .fallback(assets)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -174,6 +178,10 @@ fn content_type(path: &str) -> &'static str {
 /// Embedded `web/` files; unknown non-API paths get `index.html` (client-side routing).
 async fn assets(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
+    // Unmatched theme-asset paths are 404s, never the SPA shell.
+    if path.starts_with("theme-assets/") {
+        return theme::not_found();
+    }
     if path == "api" || path.starts_with("api/") {
         return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
     }

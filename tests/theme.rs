@@ -1,0 +1,256 @@
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+use trainer::module::load_modules;
+use trainer::progress::ProgressStore;
+use trainer::theme::{contrast, contrast_warnings, parse_theme, ThemeStore};
+use trainer::web::{app, AppState, SharedModules};
+use trainer::workspace::Workspace;
+
+const HOST: &str = "127.0.0.1:4747";
+
+fn arcade() -> String {
+    std::fs::read_to_string("themes/arcade/theme.toml").unwrap()
+}
+
+fn errors(src: &str) -> Vec<String> {
+    parse_theme("t", src)
+        .unwrap_err()
+        .iter()
+        .map(|d| d.to_string())
+        .collect()
+}
+
+#[test]
+fn builtin_themes_parse_and_pass_contrast() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ThemeStore::new(dir.path());
+    let list = store.list();
+    let names: Vec<_> = list.iter().map(|s| s.name.as_str()).collect();
+    for n in ["arcade", "studio", "playground"] {
+        assert!(names.contains(&n), "missing built-in {n}");
+        let t = store.get(n).unwrap();
+        assert_eq!(contrast_warnings(&t), Vec::<String>::new(), "{n}");
+    }
+}
+
+#[test]
+fn contrast_matches_wcag() {
+    assert!((contrast("#FFFFFF", "#000000") - 21.0).abs() < 0.01);
+    assert!((contrast("#777777", "#FFFFFF") - 4.48).abs() < 0.05);
+}
+
+#[test]
+fn bad_hex_is_reported_with_line() {
+    let src = arcade().replace("#F2B544", "#F2B54");
+    let line = src.lines().position(|l| l.starts_with("accent")).unwrap() + 1;
+    let errs = errors(&src);
+    assert!(
+        errs.iter()
+            .any(|e| e.contains(&format!("theme.toml:{line}:"))
+                && e.contains("must be a #rrggbb colour")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn missing_token_is_reported() {
+    let src = arcade().replace("fail = \"#FF7A59\"\n", "");
+    let errs = errors(&src);
+    assert!(errs.iter().any(|e| e.contains("fail")), "{errs:?}");
+}
+
+#[test]
+fn unknown_key_is_reported() {
+    let src = arcade().replace("[fonts]", "sparkle = true\n\n[fonts]");
+    let errs = errors(&src);
+    assert!(errs.iter().any(|e| e.contains("sparkle")), "{errs:?}");
+}
+
+#[test]
+fn font_path_traversal_rejected() {
+    let src = arcade().replace("display = \"Sora\"", "display = \"fonts/../../x.woff2\"");
+    let errs = errors(&src);
+    assert!(errs.iter().any(|e| e.contains("display")), "{errs:?}");
+}
+
+#[test]
+fn oversized_theme_rejected() {
+    let src = format!("{}\n# {}\n", arcade(), "x".repeat(70_000));
+    let errs = errors(&src);
+    assert!(errs.iter().any(|e| e.contains("64 KB")), "{errs:?}");
+}
+
+#[test]
+fn active_falls_back_to_arcade_when_config_names_a_broken_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let broken = dir.path().join("themes/broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("theme.toml"), "name = \"Broken\"\n").unwrap();
+    std::fs::write(dir.path().join("config.toml"), "theme = \"broken\"\n").unwrap();
+    let store = ThemeStore::new(dir.path());
+    assert_eq!(store.active().name, "arcade");
+    assert!(store.get("broken").is_err());
+}
+
+#[test]
+fn set_active_persists_and_rejects_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ThemeStore::new(dir.path());
+    store.set_active("studio").unwrap();
+    assert_eq!(ThemeStore::new(dir.path()).active().name, "studio");
+    assert!(store.set_active("nope").is_err());
+    assert!(store.set_active("../x").is_err());
+}
+
+#[test]
+fn user_theme_may_not_reuse_a_builtin_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().join("themes/arcade");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("theme.toml"), "name = \"Evil\"\n").unwrap();
+    let store = ThemeStore::new(dir.path());
+    assert_eq!(store.get("arcade").unwrap().display_name, "Arcade");
+}
+
+fn router(data: &Path) -> axum::Router {
+    let (modules, load_errors) = load_modules(Path::new("tests/fixtures"));
+    app(AppState {
+        modules: Arc::new(SharedModules::new(modules, load_errors)),
+        store: Arc::new(ProgressStore::open(&data.join("progress.db")).unwrap()),
+        workspace: Arc::new(Workspace::new(data)),
+        device_id: "dev-test".into(),
+        port: 4747,
+        data_dir: data.to_path_buf(),
+    })
+}
+
+async fn fetch(app: &axum::Router, path: &str) -> (StatusCode, String, String) {
+    let req = Request::get(path)
+        .header("host", HOST)
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let ct = res
+        .headers()
+        .get("content-type")
+        .map(|v| v.to_str().unwrap().to_string())
+        .unwrap_or_default();
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    (status, ct, String::from_utf8_lossy(&body).into_owned())
+}
+
+#[tokio::test]
+async fn theme_css_route_serves_active_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = router(dir.path());
+    let req = Request::get("/theme.css")
+        .header("host", HOST)
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let h = res.headers();
+    assert!(h["content-type"].to_str().unwrap().starts_with("text/css"));
+    assert_eq!(h["cache-control"], "no-store");
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(body.contains("--accent: #F2B544"), "{body}");
+    assert!(body.contains("/vendor/fonts/sora-latin-600-normal.woff2"));
+}
+
+#[tokio::test]
+async fn theme_api_describes_active_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = router(dir.path());
+    let (s, _, body) = fetch(&app, "/api/theme").await;
+    assert_eq!(s, StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["name"], "arcade");
+    assert_eq!(v["display_name"], "Arcade");
+    assert_eq!(v["game"], true);
+    assert!(v["logo_url"].is_null());
+}
+
+#[tokio::test]
+async fn theme_assets_only_serve_allow_listed_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = dir.path().join("themes/mine");
+    std::fs::create_dir_all(t.join("fonts")).unwrap();
+    std::fs::write(t.join("theme.toml"), "name = \"Mine\"\n").unwrap();
+    std::fs::write(t.join("logo.png"), b"\x89PNG").unwrap();
+    std::fs::write(t.join("fonts/a.woff2"), b"wOF2").unwrap();
+    std::fs::write(dir.path().join("config.toml"), "secret = 1\n").unwrap();
+    let app = router(dir.path());
+
+    let (s, ct, _) = fetch(&app, "/theme-assets/mine/logo").await;
+    assert_eq!((s, ct.as_str()), (StatusCode::OK, "image/png"));
+    let (s, ct, _) = fetch(&app, "/theme-assets/mine/fonts/a.woff2").await;
+    assert_eq!((s, ct.as_str()), (StatusCode::OK, "font/woff2"));
+
+    for bad in [
+        "/theme-assets/mine/theme.toml",
+        "/theme-assets/mine/fonts/theme.toml",
+        "/theme-assets/mine/fonts/missing.woff2",
+        "/theme-assets/mine/%2E%2E/config.toml",
+        "/theme-assets/../config.toml",
+        "/theme-assets/mine/fonts/..%2Fa.woff2",
+        "/theme-assets/arcade/logo",
+    ] {
+        let (s, _, body) = fetch(&app, bad).await;
+        assert!(
+            s == StatusCode::NOT_FOUND || s == StatusCode::BAD_REQUEST,
+            "{bad} gave {s}"
+        );
+        assert!(!body.contains("secret"), "{bad}");
+    }
+}
+
+#[test]
+fn both_mode_puts_dark_set_in_media_query() {
+    let dark = arcade().replace("mode = \"dark\"", "mode = \"both\"");
+    let light = std::fs::read_to_string("themes/studio/theme.toml")
+        .unwrap()
+        .replace("mode = \"light\"", "mode = \"both\"");
+    let colours_of = |s: &str| {
+        s.split("[code]")
+            .next()
+            .unwrap()
+            .split("[colours]")
+            .nth(1)
+            .unwrap()
+            .to_string()
+    };
+    let src = format!("{}\n[colours_dark]{}", light, colours_of(&dark));
+    let t = parse_theme("both", &src).unwrap();
+    let css = trainer::theme::render_css(&t);
+    let (root, media) = css
+        .split_once("@media (prefers-color-scheme: dark)")
+        .unwrap();
+    assert!(root.contains("--accent: #0E6E66"));
+    assert!(media.contains("--accent: #F2B544"));
+    assert!(errors(&src.replace("[colours_dark]", "[colours_x]")).len() == 1);
+}
+
+#[test]
+fn every_builtin_font_file_is_vendored() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ThemeStore::new(dir.path());
+    for s in store.list() {
+        let css = trainer::theme::render_css(&store.get(&s.name).unwrap());
+        for url in css.split("url(").skip(1) {
+            let path = url.split(')').next().unwrap();
+            assert!(
+                Path::new("web")
+                    .join(path.trim_start_matches('/'))
+                    .is_file(),
+                "{path}"
+            );
+        }
+    }
+}

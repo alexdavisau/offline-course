@@ -36,3 +36,59 @@ codemirror@5.65.21
   sha256 dd9b098c185312ea1110f9ebd2379b097eac7145288117e44e5c9fc5f26a55b5  codemirror/mode/lua/lua.min.js
   https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/mode/toml/toml.min.js
   sha256 57dc0f103ea81b9e3cb9f46746bda096657619b2c65855f3b2da1630b8699d9e  codemirror/mode/toml/toml.min.js
+
+Vendored once from jsdelivr on 2026-10-17 (@fontsource 5.3.0, published 2026-07-19, latin subset); served offline from web/vendor/fonts/. Files are byte-for-byte upstream. Each family's OFL 1.1 licence is the LICENSE-<family>.txt beside it.
+
+@fontsource/sora@5.3.0
+  https://cdn.jsdelivr.net/npm/@fontsource/sora@5.3.0/files/sora-latin-600-normal.woff2
+  sha256 fa9ab76f30510ad92153c6d6d72d0508884b85e9f0148abdfa963231b2a4845a  fonts/sora-latin-600-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/sora@5.3.0/files/sora-latin-700-normal.woff2
+  sha256 c3337a673c9bbbfe433091d3831714dd9a257951f16f41eb3fc650ec593cfac2  fonts/sora-latin-700-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/sora@5.3.0/LICENSE
+  sha256 1ec9623d38c445eb4dfe5fcc783e0f0ee728cc97ca157ce1f8cb2b3bf9d9b0d9  fonts/LICENSE-sora.txt
+
+@fontsource/ibm-plex-sans@5.3.0
+  https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5.3.0/files/ibm-plex-sans-latin-400-normal.woff2
+  sha256 3b646991d30055a93a4ecc499713d4347953a74a947ecab435ab72070cbdab0e  fonts/ibm-plex-sans-latin-400-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5.3.0/files/ibm-plex-sans-latin-500-normal.woff2
+  sha256 0717336fb31fcdcde4b8deb3675bb4a0f7f6d484864afcd6751ac29975962203  fonts/ibm-plex-sans-latin-500-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5.3.0/files/ibm-plex-sans-latin-600-normal.woff2
+  sha256 8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f  fonts/ibm-plex-sans-latin-600-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5.3.0/LICENSE
+  sha256 d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd  fonts/LICENSE-ibm-plex-sans.txt
+
+@fontsource/jetbrains-mono@5.3.0
+  https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/files/jetbrains-mono-latin-400-normal.woff2
+  sha256 14425ba9c695763c1547f48a206b7aa60350a33ae23de09f0407877f3fcd89eb  fonts/jetbrains-mono-latin-400-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/files/jetbrains-mono-latin-600-normal.woff2
+  sha256 400c6bfda18d5d14acad1c15d6dcb9f8e13c015e7286317e0b9a482539bef147  fonts/jetbrains-mono-latin-600-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/LICENSE
+  sha256 403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b  fonts/LICENSE-jetbrains-mono.txt
+
+@fontsource/newsreader@5.3.0
+  https://cdn.jsdelivr.net/npm/@fontsource/newsreader@5.3.0/files/newsreader-latin-600-normal.woff2
+  sha256 05c91a26d19a61eafe7ce8e0b77eff3fd279ce994dc89f432f4cd06784935e84  fonts/newsreader-latin-600-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/newsreader@5.3.0/LICENSE
+  sha256 26028ec4e13b650065fa525a09532176f8a668b76ff849ea01c564a7480f91e7  fonts/LICENSE-newsreader.txt
+
+@fontsource/public-sans@5.3.0
+  https://cdn.jsdelivr.net/npm/@fontsource/public-sans@5.3.0/files/public-sans-latin-400-normal.woff2
+  sha256 36274b5787b4f03b27e65ae971d6c808a96838ccd60c9dabaee154889b6bba82  fonts/public-sans-latin-400-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/public-sans@5.3.0/files/public-sans-latin-600-normal.woff2
+  sha256 c7842f97346df1b3b470e9d71acde90f132dd858508ec5ae6606401e5d0938f7  fonts/public-sans-latin-600-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/public-sans@5.3.0/LICENSE
+  sha256 705a497c781f6463ff819abb513bb495f3fb05256f1d20321e3275813c0bafa5  fonts/LICENSE-public-sans.txt
+
+@fontsource/fredoka@5.3.0
+  https://cdn.jsdelivr.net/npm/@fontsource/fredoka@5.3.0/files/fredoka-latin-600-normal.woff2
+  sha256 b62f2898de150f019961f4884a49f83dcd2ce74375be5e0992c594ebb8f30294  fonts/fredoka-latin-600-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/fredoka@5.3.0/LICENSE
+  sha256 9bbd4f5f107895d5a213579b73821fadd05105241cf4360e86050199fcfd6034  fonts/LICENSE-fredoka.txt
+
+@fontsource/nunito-sans@5.3.0
+  https://cdn.jsdelivr.net/npm/@fontsource/nunito-sans@5.3.0/files/nunito-sans-latin-400-normal.woff2
+  sha256 d9976dd1dc9c0d65046b52810e7cc69cfc229ee9939628ffe637e17efe4ef1ed  fonts/nunito-sans-latin-400-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/nunito-sans@5.3.0/files/nunito-sans-latin-700-normal.woff2
+  sha256 cb84238e7b852f2d22b91a598289f13b31cbc7a2d618fd2c0628ecb69459fbeb  fonts/nunito-sans-latin-700-normal.woff2
+  https://cdn.jsdelivr.net/npm/@fontsource/nunito-sans@5.3.0/LICENSE
+  sha256 6632e6c45fcc18cc03909a0a53d84e9775185e06203ff80d6367cf93959b91a8  fonts/LICENSE-nunito-sans.txt

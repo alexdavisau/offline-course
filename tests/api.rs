@@ -35,6 +35,7 @@ fn fixture_from(modules_dir: &Path) -> Fixture {
         workspace: Arc::new(Workspace::new(data.path())),
         device_id: "dev-test".into(),
         port: PORT,
+        data_dir: data.path().to_path_buf(),
     };
     Fixture {
         app: app(state.clone()),
@@ -789,6 +790,7 @@ async fn run_output_names_files_relative_to_the_working_copy() {
         workspace: Arc::new(Workspace::new(&link)),
         device_id: "dev-test".into(),
         port: PORT,
+        data_dir: link.clone(),
     };
     state.store.create_learner("Alex").unwrap();
     let app = app(state);

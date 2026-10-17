@@ -1,0 +1,31 @@
+name = "Playground"
+mode = "light"
+radius = 18
+game = true
+
+[colours]
+ground = "#FFF8EE"
+surface = "#FFFFFF"
+raised = "#FFF1E3"
+line = "#EDE6DA"
+text = "#23262F"
+muted = "#6B6255"
+accent = "#2563EB"
+on_accent = "#FFFFFF"
+xp = "#2563EB"
+pass = "#2563EB"
+fail = "#C2410C"
+
+[code]
+keyword = "#7C3AED"
+string = "#15803D"
+number = "#B45309"
+comment = "#6B7280"
+def = "#1D4ED8"
+builtin = "#0E7490"
+operator = "#7C3AED"
+
+[fonts]
+display = "Fredoka"
+body = "Nunito Sans"
+mono = "JetBrains Mono"
