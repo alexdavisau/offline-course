@@ -1,5 +1,5 @@
 +++
-revision = 2
+key = "division"
 work_area = "editor"
 editable = ["main.py"]
 
@@ -37,6 +37,8 @@ Output:
 4
 3
 ```
+
+Copy it into `main.py` and press **Run** to see it for yourself.
 
 ## Try it
 

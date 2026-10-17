@@ -1,4 +1,5 @@
 +++
+key = "what-is-a-motion"
 work_area = "answer"
 
 [check]
@@ -18,13 +19,13 @@ An **operator** is a command that changes text. `d` (for *delete*) is the first 
 - `dj`: the motion `j` goes from this line to the line below, so `dj` deletes **both** lines.
 - `dl`: the motion `l` goes one letter right, so `dl` deletes the letter under the cursor.
 
-Pressing the operator twice acts on the whole current line. So `dd` deletes the line the cursor is on.
+While `d` waits for its motion, nothing appears on screen. Just press the motion key next.
 
 This pairing is what makes Vim fast to use: every new motion you learn works with every operator.
 
 ## Example
 
-A file holds four lines, and the cursor is on line 1:
+A file holds four lines, and the cursor is on the `a` of line 1:
 
 ```
 apples
@@ -35,8 +36,8 @@ figs
 
 | You press | The file afterwards |
 |---|---|
-| `dd` | `pears`, `plums`, `figs` (line 1 gone) |
-| then `dj` | `figs` (`pears` and `plums` gone) |
+| `dl` | `pples`, `pears`, `plums`, `figs` (the `a` gone) |
+| then `dj` | `plums`, `figs` (`pples` and `pears` gone) |
 
 ## Try it
 

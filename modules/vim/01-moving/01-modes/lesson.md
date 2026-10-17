@@ -1,11 +1,12 @@
 +++
+key = "modes"
 work_area = "answer"
 
 [check]
 type = "answer"
-expected = "(?i)normal( mode)?"
-match = "regex"
-hint = "think about what the last key pressed does."
+expected = "2"
+match = "number"
+hint = "after i, keys type letters instead of running commands."
 +++
 # What a mode is
 
@@ -34,10 +35,10 @@ While you're in Insert mode, Neovim shows `-- INSERT --` at the bottom of the sc
 
 ## Try it
 
-Predict the result. You start in Normal mode. You press `i`, type the word `cat`, and then press `Esc`. Which mode are you in now?
+Predict the result. You open an empty file, so you're in Normal mode. You press `i`, then press `x` twice. How many *x*'s are now in the file?
 
-Type the mode's name in the answer box, then press Check. Press Reset to clear your answer.
+Type the number in the answer box, then press Check. Press Reset to clear your answer.
 
 ## Check
 
-The answer must be `Normal` (any capitals, with or without the word "mode").
+The answer must be the number 2: after `i` you're in Insert mode, so both presses of `x` type a letter.

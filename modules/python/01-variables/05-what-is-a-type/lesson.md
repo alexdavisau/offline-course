@@ -1,4 +1,5 @@
 +++
+key = "what-is-a-type"
 work_area = "answer"
 
 [check]

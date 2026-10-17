@@ -7,4 +7,4 @@ import checkkit  # noqa: E402
 
 path = os.path.join(os.environ["WORK_DIR"], "main.py")
 m = checkkit.load_module(path)
-checkkit.report(checkkit.expect_values(m, {"answer": "abc".upper()}))
+checkkit.report(checkkit.expect_values(m, {"answer": "42".zfill(5)}))

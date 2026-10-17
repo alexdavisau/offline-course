@@ -1,5 +1,5 @@
 +++
-revision = 2
+key = "fstrings"
 work_area = "editor"
 editable = ["main.py"]
 
@@ -36,6 +36,8 @@ Output:
 
 Without the `f`, Python prints the braces as they are: `{slices} slices of {food}`.
 
+Copy it into `main.py` and press **Run** to see both versions for yourself.
+
 ## Try it
 
 `main.py` sets `name` and `age`. Make a variable called `summary` with an f-string that uses both of them, so that Run prints exactly:
@@ -52,4 +54,4 @@ If Run shows the braces, the `f` is missing or sits inside the quotes. It goes j
 
 ## Check
 
-`summary` must equal `Sam is 17 years old.`, built by an f-string that uses the variables rather than typed out in full.
+`summary` must equal `Sam is 17 years old.`, built by an f-string with a `{}` slot for `name` and another for `age`.

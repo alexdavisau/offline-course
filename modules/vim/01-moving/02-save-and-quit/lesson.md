@@ -1,5 +1,5 @@
 +++
-revision = 2
+key = "save-and-quit"
 work_area = "neovim"
 editable = ["practice.txt"]
 

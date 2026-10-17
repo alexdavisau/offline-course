@@ -1,4 +1,5 @@
 +++
+key = "booleans"
 work_area = "editor"
 editable = ["main.py"]
 
@@ -32,6 +33,8 @@ Output:
 True
 <class 'bool'>
 ```
+
+Copy it into `main.py` and press **Run** to see it for yourself.
 
 ## Try it
 

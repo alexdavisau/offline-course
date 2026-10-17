@@ -1,5 +1,5 @@
 +++
-revision = 2
+key = "delete-lines"
 work_area = "neovim"
 editable = ["practice.txt"]
 
@@ -12,9 +12,9 @@ expected = "shopping list\nmilk\nbread\ntea\n"
 
 ## Concept
 
-In Neovim, type an operator and then a motion, both in Normal mode. Nothing appears at the bottom while `d` waits for its motion. That's normal: just press the motion key next.
+Pressing an operator twice makes it act on the whole line the cursor is on. So `dd` deletes the current line, wherever the cursor is on it, and the lines below move up to fill the gap.
 
-`dd` deletes the current line, and the lines below move up to fill the gap.
+It's the quickest way to delete one line: `dj` would take the line below as well.
 
 ## Example
 

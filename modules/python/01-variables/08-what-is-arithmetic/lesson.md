@@ -1,4 +1,5 @@
 +++
+key = "what-is-arithmetic"
 work_area = "answer"
 
 [check]
@@ -19,8 +20,6 @@ An **operator** is a symbol that does something to values. Programs use four for
 - `/` divide
 
 When a sum mixes them, `*` and `/` are done **before** `+` and `-`, just as in maths at school. Brackets change the order: whatever is in brackets is worked out first.
-
-Dividing with `/` always gives a decimal number, even when it divides evenly: `6 / 2` gives `3.0`.
 
 ## Example
 

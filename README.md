@@ -2,7 +2,7 @@
 
 A browser-first training framework. Self-contained modules slot in, and one Rust binary (`trainer`) serves them. Lessons are checked automatically: answers, files, SQL, commands, and multi-step criteria. Each lesson gets an embedded editor, terminal or Neovim. Phase 1 is the local app. The server role, sync and login come later.
 
-Bundled modules: `python` (13 lessons) and `vim` (11 lessons).
+Bundled modules: `python` (14 lessons) and `vim` (11 lessons).
 
 Every lesson follows the lesson standard in design §3.7 ("Lesson standard"): a `## Concept` section that assumes no knowledge beyond earlier lessons, a worked `## Example`, a `## Try it` task, an optional `## Hint`, and a `## Check` that says in plain words what is checked. The loader rejects a lesson that is missing a required heading. Ideas that aren't specific to the tool get their own short concept lesson first, checked by predicting a result.
 
@@ -26,7 +26,7 @@ Check that a module is well-formed. Every starter must fail its check and every 
 cargo run -- validate modules/python modules/vim
 ```
 
-Author preview: add `?preview=1` to a lesson route, e.g. `#/l/python/02-hello?preview=1`. This shows a button that runs the lesson's check against its stored solution.
+Author preview: add `?preview=1` to a lesson route, e.g. `#/l/python/hello?preview=1`. This shows a button that runs the lesson's check against its stored solution.
 
 ## Module layout
 

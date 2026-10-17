@@ -1,5 +1,5 @@
 +++
-revision = 2
+key = "arithmetic"
 work_area = "editor"
 editable = ["main.py"]
 
@@ -19,7 +19,7 @@ Python uses the same four operators, `+ - * /`, with the same order: `*` and `/`
 
 You can use variables in a calculation, and store the result in another variable. Python looks up each variable's value, works out the sum, then stores the answer.
 
-As before, `/` always gives a `float`: `6 / 2` is `3.0`, not `3`.
+In Python, `/` always gives a `float`, even when the division comes out even: `6 / 2` is `3.0`, not `3`.
 
 ## Example
 
@@ -38,6 +38,8 @@ Output:
 12
 6.0
 ```
+
+Copy it into `main.py` and press **Run** to see it for yourself.
 
 ## Try it
 

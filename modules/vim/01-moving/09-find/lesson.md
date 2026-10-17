@@ -1,5 +1,5 @@
 +++
-revision = 2
+key = "find"
 work_area = "neovim"
 editable = ["practice.txt"]
 
@@ -20,6 +20,8 @@ expected = "[config]\nname: Ada\nmode: quiet\n"
 
 They're motions, so `d` works with them too. `dt.` deletes up to the next full stop.
 
+`D` is a shortcut for `d$`: it deletes from the cursor to the end of the line.
+
 ## Example
 
 The line `a-b-c-d`, with the cursor on the `a`:
@@ -30,8 +32,6 @@ The line `a-b-c-d`, with the cursor on the `a`:
 | `;` | the second `-` |
 | `,` | back on the first `-` |
 | `tc` | the `-` just before `c` |
-
-Tip: `D` is a shortcut for `d$`, so it deletes to the end of the line.
 
 ## Try it
 

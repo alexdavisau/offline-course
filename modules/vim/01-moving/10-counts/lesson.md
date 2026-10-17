@@ -1,5 +1,5 @@
 +++
-revision = 2
+key = "counts"
 work_area = "neovim"
 editable = ["practice.txt"]
 

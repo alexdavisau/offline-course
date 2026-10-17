@@ -1,5 +1,5 @@
 +++
-revision = 1
+key = "line-ends"
 work_area = "neovim"
 editable = ["practice.txt"]
 

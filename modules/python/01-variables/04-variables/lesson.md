@@ -1,4 +1,5 @@
 +++
+key = "variables"
 work_area = "editor"
 editable = ["main.py"]
 

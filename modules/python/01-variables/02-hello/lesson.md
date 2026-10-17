@@ -1,5 +1,5 @@
 +++
-revision = 2
+key = "hello"
 work_area = "editor"
 editable = ["main.py"]
 
@@ -20,8 +20,6 @@ cmd = ["python3", "main.py"]
 `print(...)` is the instruction that shows something on the screen. Whatever you put between the brackets is printed.
 
 To print words, put them inside **quotes**: `"like this"`. The quotes tell Python "this is text, show it exactly as written". The quotes themselves are not printed.
-
-A line that starts with `#` is a **comment**: a note for people. Python ignores it.
 
 ## Example
 
