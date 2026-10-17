@@ -10,9 +10,6 @@ use std::time::{Duration, Instant};
 const OUTPUT_CAP: usize = 1024 * 1024;
 const POLL: Duration = Duration::from_millis(50);
 /// How long, in total across both pipes, to wait for them to close after the
-/// child has exited or been killed. A grandchild can hold the pipe open; we then stop waiting rather
-/// than hang, and use whatever was read up to that point.
-/// How long, in total across both pipes, to wait for them to close after the
 /// child was killed on timeout. A grandchild can hold the pipe open; we then
 /// stop waiting rather than hang, and report the output as lost.
 const READER_GRACE: Duration = Duration::from_millis(500);
