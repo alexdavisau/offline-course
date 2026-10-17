@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)\s*(0|zero|none|nobody|no[\s-]?one|neither)(\s+of\s+them)?(\s+(owners?|people))?\s*[.!]*\s*'''
+expected = '''(?i)\s*(0|zero|none|nobody|no[\s-]?one|neither)(\s+of\s+them)?(\s+(owners?|people))?\s*'''
 match = "regex"
 hint = "compare the subscriber_role column with the two owners, name by name."
 +++

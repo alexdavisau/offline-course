@@ -85,7 +85,7 @@ pub fn problems(items: &[AnswerItem]) -> Vec<String> {
             ));
         }
         if i.mode == MatchMode::Regex {
-            if let Err(e) = Regex::new(&format!("^(?:{})$", i.expected)) {
+            if let Err(e) = Regex::new(&answer_pattern(&i.expected)) {
                 out.push(format!(
                     "answer box \"{}\": `expected` is not a valid pattern: {}",
                     i.label,
@@ -147,6 +147,29 @@ pub fn check_answers(items: &[AnswerItem], ctx: &CheckContext) -> CheckOutcome {
     )
 }
 
+/// The full-match pattern a `regex` answer is tested against: the author's
+/// pattern, then any trailing sentence punctuation (`Two modes.`).
+fn answer_pattern(expected: &str) -> String {
+    format!("^(?:{expected})[.!?]*$")
+}
+
+/// Trailing sentence punctuation (`.`, `!`, `?`) and one pair of wrapping
+/// quotes removed, so `"True."` reads as `True`. Used by every mode except
+/// `exact` and `regex`.
+fn loosen(a: &str) -> &str {
+    fn strip(s: &str) -> &str {
+        s.trim_end_matches(['.', '!', '?']).trim()
+    }
+    let a = strip(a);
+    let unquoted = [('"', '"'), ('\'', '\''), ('`', '`'), ('“', '”'), ('‘', '’')]
+        .iter()
+        .find_map(|&(open, close)| a.strip_prefix(open).and_then(|r| r.strip_suffix(close)));
+    match unquoted {
+        Some(inner) => strip(inner),
+        None => a,
+    }
+}
+
 pub fn check_answer(
     expected: &str,
     mode: MatchMode,
@@ -159,8 +182,10 @@ pub fn check_answer(
     }
     let ok = match mode {
         MatchMode::Exact => a == expected,
-        MatchMode::CaseInsensitive => a.to_lowercase() == expected.to_lowercase(),
-        MatchMode::Regex => match Regex::new(&format!("^(?:{expected})$")) {
+        MatchMode::CaseInsensitive => {
+            loosen(a).to_lowercase() == loosen(expected.trim()).to_lowercase()
+        }
+        MatchMode::Regex => match Regex::new(&answer_pattern(expected)) {
             Ok(re) => re.is_match(a),
             Err(e) => {
                 return CheckOutcome::from_failures(vec![format!(
@@ -169,7 +194,7 @@ pub fn check_answer(
                 )]);
             }
         },
-        MatchMode::Number => match (number_answer(a), expected.trim().parse::<f64>()) {
+        MatchMode::Number => match (number_answer(loosen(a)), expected.trim().parse::<f64>()) {
             (Some(x), Ok(y)) => (x - y).abs() <= 1e-9,
             _ => false,
         },

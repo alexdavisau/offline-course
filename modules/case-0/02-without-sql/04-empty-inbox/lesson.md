@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)\s*((mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?(2026[-/.]0?5[-/.]14|14[ /.-]0?5[ /.-]2026|14(th)?[\s-]+may(,?[\s-]+2026)?|may\s+14(th)?(,?\s+2026)?|may,?\s+2026)\s*[.!]*\s*'''
+expected = '''(?i)\s*((mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?(2026[-/.]0?5[-/.]14|14[ /.-]0?5[ /.-]2026|14(th)?[\s-]+may(,?[\s-]+2026)?|may\s+14(th)?(,?\s+2026)?|may,?\s+2026)\s*'''
 match = "regex"
 hint = "find the failing monitor's notify_to address, then look that address up in the mailboxes table."
 +++

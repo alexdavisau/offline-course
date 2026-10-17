@@ -270,3 +270,112 @@ fn answer_invalid_regex_keeps_the_cause() {
     assert!(msg.contains("unclosed group"), "{msg}");
     assert!(!msg.ends_with("regex parse error:"), "{msg}");
 }
+
+/// Final review: trailing `.`, `!`, `?` and one pair of wrapping quotes are
+/// ignored in every mode except `exact` and `regex`.
+#[test]
+fn answer_case_insensitive_ignores_trailing_punctuation_and_quotes() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("Hello", "case_insensitive", None);
+    for a in [
+        "Hello.",
+        "hello!",
+        "HELLO?!",
+        "'hello'",
+        "\"Hello.\"",
+        "\"hello\".",
+        "“hello”",
+    ] {
+        assert!(run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+    for a in ["help.", "hello, world.", "''hello''"] {
+        assert!(!run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+    // An expected value with punctuation is normalised the same way.
+    let bang = answer_spec("Hi!", "case_insensitive", None);
+    assert!(run_check(&bang, &ctx(d.path(), Some("hi"))).passed);
+}
+
+#[test]
+fn answer_number_ignores_trailing_punctuation_and_quotes() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("5", "number", None);
+    for a in ["5.", "5!", "5?", "5 customers.", "\"5\"", "'five'.", "5.0."] {
+        assert!(run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+    for a in ["6.", "5 or 6.", "5,"] {
+        assert!(!run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+}
+
+#[test]
+fn answer_regex_accepts_trailing_sentence_punctuation() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("a|b", "regex", None);
+    for a in ["a", "a.", "b!", "a?!", "b..."] {
+        assert!(run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+    // Still a full match, and quotes are the author's business in regex mode.
+    for a in ["ab", "a.b", ".a", "'a'"] {
+        assert!(!run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+}
+
+#[test]
+fn answer_exact_keeps_punctuation() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("Hello", "exact", None);
+    for a in ["Hello.", "'Hello'", "Hello!"] {
+        assert!(!run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+}
+
+/// The bundled lessons the final review named, with sentence-style answers.
+#[test]
+fn bundled_answers_accept_sentence_punctuation() {
+    let cases = [
+        ("modules/vim", "modes", "Two modes."),
+        ("modules/vim", "modes", "2."),
+        ("modules/vim", "undo-redo", "green blue."),
+        ("modules/vim", "undo-redo", "Green Blue!"),
+        ("modules/python", "what-is-a-comparison", "True."),
+        ("modules/python", "what-is-a-comparison", "\"True\""),
+        ("modules/python", "combining-conditions", "False."),
+        ("modules/python", "what-is-a-type", "'73'."),
+        ("modules/case-0", "reading-lineage", "5 objects."),
+        ("modules/case-0", "fresh-but-frozen-no-sql", "5 customers."),
+        ("modules/case-0", "who-was-told-no-sql", "None of them."),
+        ("modules/case-0", "who-was-told-no-sql", "nobody?"),
+        ("modules/case-0", "empty-inbox-no-sql", "14 May 2026."),
+    ];
+    for (dir, key, answer) in cases {
+        let m = trainer::module::load_module(Path::new(dir)).unwrap();
+        let l = m
+            .lesson(key)
+            .unwrap_or_else(|| panic!("{dir} has no {key}"));
+        let d = tempfile::tempdir().unwrap();
+        let o = run_check(&l.check, &ctx(d.path(), Some(answer)));
+        assert!(o.passed, "{key} {answer:?}: {:?}", o.failures);
+    }
+}
+
+/// Typical wrong answers still fail once punctuation is ignored.
+#[test]
+fn bundled_answers_still_reject_wrong_sentences() {
+    let cases = [
+        ("modules/vim", "modes", "Three modes."),
+        ("modules/vim", "undo-redo", "blue green."),
+        ("modules/python", "what-is-a-comparison", "False."),
+        ("modules/python", "combining-conditions", "\"True\"!"),
+        ("modules/case-0", "fresh-but-frozen-no-sql", "5 or 6."),
+        ("modules/case-0", "who-was-told-no-sql", "Two of them."),
+        ("modules/case-0", "empty-inbox-no-sql", "15 May 2026."),
+    ];
+    for (dir, key, answer) in cases {
+        let m = trainer::module::load_module(Path::new(dir)).unwrap();
+        let l = m.lesson(key).unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let o = run_check(&l.check, &ctx(d.path(), Some(answer)));
+        assert!(!o.passed, "{key} {answer:?} passed");
+    }
+}

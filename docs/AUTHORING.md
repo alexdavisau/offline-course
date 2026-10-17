@@ -154,13 +154,13 @@ hint = "work out the right-hand side first, then store it."
 | `match` | no | `"exact"` (default), `"case_insensitive"`, `"regex"` or `"number"`. |
 | `hint` | no | Added after a failure: `you answered "7", which isn't right — <hint>`. Write it lowercase-first with a full stop, as above. |
 
-The learner's answer has surrounding spaces trimmed. An empty answer fails with "type an answer first" (and the UI doesn't count it as an attempt).
+The learner's answer has surrounding spaces trimmed. An empty answer fails with "type an answer first" (and the UI doesn't count it as an attempt). People answer in sentences, so in `case_insensitive` and `number` modes trailing `.`, `!` and `?` and one pair of wrapping quotes (`"…"`, `'…'`, `` `…` ``, `“…”`, `‘…’`) are ignored on both sides: `"True."` matches `true`, `5 customers.` matches `5`. `exact` keeps them.
 
 | `match` | Passes when |
 | --- | --- |
 | `exact` | the trimmed answer equals `expected` character for character. `expected` itself is not trimmed, so don't put spaces round it. |
 | `case_insensitive` | the same, ignoring upper and lower case. |
-| `regex` | the **whole** trimmed answer matches `expected` (it's wrapped as `^(?:expected)$`; Rust regex syntax). Use it to accept several forms, e.g. `expected = "[\"']?73[\"']?"` accepts `73`, `"73"` and `'73'`. Write regexes as TOML literal strings `'…'`: they need no escaping of backslashes or `"`. |
+| `regex` | the **whole** trimmed answer matches `expected` (it's wrapped as `^(?:expected)[.!?]*$`, so trailing sentence punctuation is always accepted and you never add it yourself; Rust regex syntax). Use it to accept several forms, e.g. `expected = "[\"']?73[\"']?"` accepts `73`, `"73"` and `'73'`. Write regexes as TOML literal strings `'…'`: they need no escaping of backslashes or `"`. |
 | `number` | both are numbers and differ by at most 1e-9, so `10`, `10.0` and ` 10 ` all match `"10"`. The answer may also be English number words from zero to one thousand (`ten`, `forty-five`, `forty five`, `one hundred and five`, any capitals), and may be followed by up to three words made only of letters (`10 customers`, `forty active customers`). Those trailing words can't be number words or `and`, so `5 or 6` and `five or six` fail. `1,000` doesn't parse. Use it for every numeric answer, and don't add regexes for units or number words: `number` already accepts them. |
 
 Answer lessons need `solutions/<chapter>/<lesson>/answer.txt` holding a right answer (§9).
