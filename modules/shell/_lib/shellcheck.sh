@@ -1,0 +1,159 @@
+# Shared helpers for the shell module's check scripts.
+# Source it with:  . "$MODULE_DIR/_lib/shellcheck.sh"
+# POSIX sh only (it runs under dash, bash and macOS sh); find's -maxdepth,
+# -mindepth and -iname are the only non-POSIX flags, and BSD and GNU find both have them.
+# Tests: test_shellcheck.sh, run by tests/shellcheck_helper.rs.
+#
+# Checks see only the working copy, never what was typed (AUTHORING §8.1), and
+# never compare absolute paths: a saved pwd is tested by its ending only.
+
+# fail MSG: prints one {"fail": "..."} line. Escapes \ and ", turns newlines, tabs
+# and carriage returns into spaces and drops other control characters, so the
+# line is always valid JSON. Messages never quote what is inside a learner's file.
+fail() {
+    printf '{"fail": "%s"}\n' "$(printf '%s' "$1" | tr '\n\t\r' '   ' | tr -d '\000-\010\013-\037\177' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+}
+
+# _entry DIR NAME TYPE: DIR holds an entry called exactly NAME (case included) of
+# TYPE (d or f). find compares the name as stored on disk, so this is case-exact
+# even on a case-insensitive disk, where [ -d Recipes ] is true for recipes.
+_entry() {
+    [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -type "$3" -name "$2" -print 2>/dev/null | head -n 1)" ]
+}
+
+# _walk PATH TYPE: every folder on the relative PATH exists with exactly that
+# name, and the last part is of TYPE.
+_walk() {
+    _p=$1
+    _d=.
+    while :; do
+        case $_p in
+        */*)
+            _entry "$_d" "${_p%%/*}" d || return 1
+            _d=$_d/${_p%%/*}
+            _p=${_p#*/}
+            ;;
+        *) break ;;
+        esac
+    done
+    _entry "$_d" "$_p" "$2"
+}
+
+# has_dir PATH / has_file PATH: a folder or regular file at the relative PATH,
+# with the exact names (has_dir trip/maps, has_file trip/maps/route.txt).
+has_dir() { _walk "$1" d; }
+has_file() { _walk "$1" f; }
+
+# has_any_case DIR NAME: DIR holds something called NAME in any mix of capitals.
+has_any_case() {
+    [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -iname "$2" -print 2>/dev/null | head -n 1)" ]
+}
+
+# is_blank FILE: the file has no character other than spaces, tabs and newlines.
+is_blank() { ! grep -q '[^[:space:]]' "$1"; }
+
+# norm FILE: the file with carriage returns and spaces at line ends removed and
+# blank lines at the end dropped. A missing final newline doesn't matter.
+norm() {
+    tr -d '\r' <"$1" | sed 's/[[:space:]]*$//' | awk '{ a[NR] = $0 } $0 != "" { last = NR } END { for (i = 1; i <= last; i++) print a[i] }'
+}
+
+# names_in FILE: the names in a saved listing, one per line, sorted, each once.
+# The learner's ls may be an alias (eza with icons, colours, -F marks), so:
+# colour codes are dropped; a long-listing line (ls -l, -la, eza -l) gives only
+# its last word; other lines are split into words, so columns work too; a word
+# with no letter or digit (an icon) is dropped; a trailing / * @ = | or , is
+# stripped; names starting with . (., .., .keep), a "total N" line and eza's
+# "Permissions ... Name" header (eza -h means --header) are dropped.
+# Every name in this module's tasks is one word, so splitting on spaces is safe.
+names_in() {
+    _esc=$(printf '\033')
+    tr -d '\r' <"$1" | sed "s/${_esc}\[[0-9;]*[A-Za-z]//g" | LC_ALL=C awk '
+        function emit(w) {
+            sub(/[\/*@=|,]+$/, "", w)
+            if (w == "" || w ~ /^\./ || w !~ /[A-Za-z0-9]/) return
+            print w
+        }
+        /^total [0-9]/ { next }
+        $1 == "Permissions" && $NF == "Name" { next }
+        NF >= 3 && length($1) >= 10 && substr($1, 2, 9) ~ /^[-rwxsStT]+$/ { emit($NF); next }
+        { for (i = 1; i <= NF; i++) emit($i) }
+    ' | LC_ALL=C sort -u
+}
+
+# names_count FILE: how many different names names_in finds.
+names_count() { names_in "$1" | wc -l | tr -d ' '; }
+
+# same_names FILE "a b c": the listing holds exactly these names.
+same_names() {
+    [ "$(names_in "$1")" = "$(printf '%s\n' $2 | LC_ALL=C sort -u)" ]
+}
+
+# missing_names FILE "a b c": the wanted names the listing lacks, space-separated,
+# in the order given.
+missing_names() {
+    _have=$(names_in "$1")
+    _out=
+    for _n in $2; do
+        printf '%s\n' "$_have" | grep -qxF -e "$_n" || _out="$_out $_n"
+    done
+    printf '%s' "${_out# }"
+}
+
+# extra_count FILE "a b c": how many names in the listing aren't wanted.
+extra_count() {
+    _c=0
+    for _n in $(names_in "$1"); do
+        case " $2 " in
+        *" $_n "*) ;;
+        *) _c=$((_c + 1)) ;;
+        esac
+    done
+    echo "$_c"
+}
+
+# line_count FILE: how many non-blank lines the file has.
+line_count() { grep -c '[^[:space:]]' "$1"; }
+
+# path_line FILE: the first non-blank line, without spaces or slashes at its end.
+path_line() {
+    grep '[^[:space:]]' "$1" | head -n 1 | sed 's/[[:space:]]*$//; s/^[[:space:]]*//; s#//*$##'
+}
+
+# ends_with FILE REL: FILE holds exactly one non-blank line, as saved from pwd:
+# it starts with / and ends with /REL (case-exact). The rest of the path differs
+# for every learner, so it is never compared.
+ends_with() {
+    [ "$(line_count "$1")" -eq 1 ] || return 1
+    _l=$(path_line "$1")
+    case $_l in
+    /*/"$2") return 0 ;;
+    esac
+    return 1
+}
+
+# ends_with_any_case FILE REL: as ends_with, ignoring capitals.
+ends_with_any_case() {
+    [ "$(line_count "$1")" -eq 1 ] || return 1
+    _l=$(path_line "$1" | tr '[:upper:]' '[:lower:]')
+    _r=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+    case $_l in
+    /*/"$_r") return 0 ;;
+    esac
+    return 1
+}
+
+# stray_count DIR "a b c": how many entries DIR holds whose exact names aren't
+# in the list. Names starting with . (such as .DS_Store) are ignored.
+stray_count() {
+    _c=0
+    for _e in "$1"/* ; do
+        [ -e "$_e" ] || [ -L "$_e" ] || continue
+        _n=${_e##*/}
+        case " $2 " in
+        *" $_n "*) ;;
+        *) _c=$((_c + 1)) ;;
+        esac
+    done
+    echo "$_c"
+}
