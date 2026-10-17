@@ -25,6 +25,8 @@ pub struct Lesson {
     pub lesson_dir: String,
     pub title: String,
     pub body_md: String,
+    /// Line of `lesson.md` that `body_md` starts on, for body diagnostics.
+    pub body_line: usize,
     pub revision: u32,
     pub work_area: WorkArea,
     pub editable: Vec<String>,
@@ -499,6 +501,7 @@ fn load_lesson(
         lesson_dir: lesson_dir.to_string(),
         title: title?,
         body_md: fm.body,
+        body_line,
         revision: raw.revision,
         work_area: raw.work_area,
         editable: raw.editable,
@@ -568,7 +571,7 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
     match sorted_subdirs(root) {
         Ok(dirs) => {
             for (cname, cpath) in dirs {
-                if cname == "solutions" {
+                if cname == "solutions" || cname == crate::image::ASSETS_DIR {
                     continue;
                 }
                 let cfile = cpath.join("_chapter.md");

@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use pulldown_cmark::{html, Event as Md, Options, Parser};
+use pulldown_cmark::{html, Event as Md, Options, Parser, Tag};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -19,6 +19,7 @@ use crate::check::command::run_process;
 use crate::check::files::safe_join;
 use crate::check::{CheckOutcome, CheckSpec};
 use crate::game;
+use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
 use crate::progress::{Event, EventKind, Learner};
 use crate::validate::{run_against_solution, run_in, with_context};
@@ -44,6 +45,41 @@ pub fn routes() -> Router<AppState> {
         .route("/api/lessons/{id}/{key}/run", post(run))
         .route("/api/lessons/{id}/{key}/solution", post(solution))
         .route("/api/lessons/{id}/{key}/preview-check", post(preview_check))
+        .route("/module-assets/{id}/{file}", get(module_asset))
+}
+
+/// 404 for any module asset that isn't served, whatever the reason.
+pub(super) fn no_asset() -> Response {
+    error(StatusCode::NOT_FOUND, "no such module asset").into_response()
+}
+
+/// A lesson image from the module's `assets/` (design §3.10): only a PNG,
+/// WebP or JPEG of at most 1 MB whose bytes match its name, inside the
+/// folder, served with the type its bytes prove.
+async fn module_asset(
+    State(state): State<AppState>,
+    Path((id, file)): Path<(String, String)>,
+) -> Response {
+    let set = state.modules.snapshot();
+    let Some(m) = set.modules.iter().find(|m| m.id == id) else {
+        return no_asset();
+    };
+    let Ok((path, kind)) = lesson_image(&m.root, &file) else {
+        return no_asset();
+    };
+    match std::fs::read(path) {
+        // Re-sniff what was read: the file may have changed since the check.
+        Ok(bytes) if ImageKind::sniff(&bytes) == Some(kind) => (
+            [
+                (header::CONTENT_TYPE, kind.mime()),
+                (header::CACHE_CONTROL, "no-cache"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        _ => no_asset(),
+    }
 }
 
 pub(super) fn internal(e: impl std::fmt::Display) -> ApiError {
@@ -219,15 +255,37 @@ async fn module_detail(
 }
 
 /// Lesson markdown to HTML. Modules are not fully trusted: raw HTML is shown
-/// as text, never run same-origin.
-fn render(md: &str) -> String {
+/// as text, never run same-origin. An image becomes an `<img>` only when it
+/// points into the module's `assets/` (served by `/module-assets/`); any other
+/// image shows its alt text as plain text.
+fn render(md: &str, module_id: &str) -> String {
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
-    let events = Parser::new_ext(md, opts).map(|e| match e {
+    let mut events = Parser::new_ext(md, opts).map(|e| match e {
         Md::Html(s) | Md::InlineHtml(s) => Md::Text(s),
         e => e,
     });
+    let mut out_events = Vec::new();
+    while let Some(e) = events.next() {
+        let Md::Start(Tag::Image { dest_url, .. }) = e else {
+            out_events.push(e);
+            continue;
+        };
+        let alt = alt_text(&mut events);
+        out_events.push(match image_ref(&dest_url) {
+            ImageRef::Asset(file) if ImageKind::from_file_name(file).is_some() => Md::Html(
+                format!(
+                    "<img src=\"/module-assets/{}/{}\" alt=\"{}\" loading=\"lazy\">",
+                    escape_html(module_id),
+                    escape_html(file),
+                    escape_html(&alt)
+                )
+                .into(),
+            ),
+            _ => Md::Text(alt.into()),
+        });
+    }
     let mut out = String::new();
-    html::push_html(&mut out, events);
+    html::push_html(&mut out, out_events.into_iter());
     out
 }
 
@@ -264,8 +322,8 @@ async fn lesson(
     };
     Ok(Json(json!({
         "title": l.title,
-        "html": render(&shown),
-        "hint_html": hint.as_deref().map(render),
+        "html": render(&shown, &m.id),
+        "hint_html": hint.as_deref().map(|h| render(h, &m.id)),
         "work_area": l.work_area,
         "editable": l.editable,
         "revision": l.revision,
@@ -576,5 +634,56 @@ async fn preview_check(
     match res {
         Ok(outcome) => Ok(Json(outcome).into_response()),
         Err(msg) => Err(error(StatusCode::NOT_FOUND, msg)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render;
+    use pulldown_cmark::{html, Event as Md, Options, Parser};
+
+    /// The renderer before lesson images existed.
+    fn render_without_images(md: &str) -> String {
+        let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+        let events = Parser::new_ext(md, opts).map(|e| match e {
+            Md::Html(s) | Md::InlineHtml(s) => Md::Text(s),
+            e => e,
+        });
+        let mut out = String::new();
+        html::push_html(&mut out, events);
+        out
+    }
+
+    #[test]
+    fn lessons_without_images_render_unchanged() {
+        let mut seen = 0;
+        for dir in ["modules", "tests/fixtures"] {
+            let (mods, _) = crate::module::load_modules(std::path::Path::new(dir));
+            for m in &mods {
+                for l in m.lessons().filter(|l| !l.body_md.contains("![")) {
+                    seen += 1;
+                    assert_eq!(
+                        render(&l.body_md, &m.id),
+                        render_without_images(&l.body_md),
+                        "{}",
+                        l.file.display()
+                    );
+                }
+            }
+        }
+        assert!(seen > 20, "only {seen} lessons compared");
+    }
+
+    #[test]
+    fn image_alt_with_markup_is_plain_escaped_text() {
+        let html = render("![a *big* `<dog>`](assets/d.png)", "m");
+        assert!(
+            html.contains(
+                "<img src=\"/module-assets/m/d.png\" alt=\"a big &lt;dog&gt;\" loading=\"lazy\">"
+            ),
+            "{html}"
+        );
+        let html = render("![a <b>bold</b> one](https://x/y.png)", "m");
+        assert_eq!(html, "<p>a &lt;b&gt;bold&lt;/b&gt; one</p>\n");
     }
 }

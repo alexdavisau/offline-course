@@ -21,6 +21,8 @@ Most editors type a letter whenever you press its key. Vim doesn't, because it h
 
 Press `i` in Normal mode to switch to Insert mode. Press `Esc` to go back to Normal mode. If you're ever unsure which mode you're in, press `Esc`: afterwards you're always in Normal mode.
 
+![Vim starts in Normal mode, where keys are commands. Press i to go to Insert mode, where keys type text. Press Esc to go back to Normal mode.](assets/vim-modes.png)
+
 ## Example
 
 You open a file and you're in Normal mode. Then:

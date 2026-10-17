@@ -1826,3 +1826,153 @@ async fn broken_theme_detail_lists_its_diagnostics() {
         "{v}"
     );
 }
+
+// ---- lesson images (module assets) ----
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest-of-png";
+const JPEG: &[u8] = b"\xff\xd8\xff\xe0rest-of-jpeg";
+const WEBP: &[u8] = b"RIFF\x00\x00\x00\x00WEBPVP8 rest";
+
+/// The fixtures with `mini/assets/` holding good and bad files, and the
+/// hello lesson's Concept showing `extra` (a line of Markdown).
+fn image_fixture(extra: &str) -> (Fixture, tempfile::TempDir) {
+    let t = fixture_copy();
+    let mini = t.path().join("mini");
+    let assets = mini.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("dog.png"), PNG).unwrap();
+    std::fs::write(assets.join("cat.jpg"), JPEG).unwrap();
+    std::fs::write(assets.join("owl.webp"), WEBP).unwrap();
+    std::fs::write(assets.join("evil.svg"), "<svg onload=\"x()\"/>").unwrap();
+    std::fs::write(assets.join("fake.png"), "not an image").unwrap();
+    std::fs::write(mini.join("secret.txt"), "secret").unwrap();
+    let lesson = mini.join("01-basics/01-hello/lesson.md");
+    let text = std::fs::read_to_string(&lesson).unwrap().replace(
+        "A first program traditionally greets the world.",
+        &format!("A first program traditionally greets the world.\n\n{extra}"),
+    );
+    std::fs::write(&lesson, text).unwrap();
+    let f = fixture_from(t.path());
+    assert!(
+        f.state.modules.snapshot().load_errors.is_empty(),
+        "{:?}",
+        f.state.modules.snapshot().load_errors
+    );
+    (f, t)
+}
+
+async fn fetch_raw(app: &Router, path: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let res = app.clone().oneshot(get(path)).await.unwrap();
+    let (status, headers) = (res.status(), res.headers().clone());
+    let body = res.into_body().collect().await.unwrap().to_bytes().to_vec();
+    (status, headers, body)
+}
+
+#[tokio::test]
+async fn module_assets_serve_images_with_a_fixed_type() {
+    let (f, _t) = image_fixture("");
+    for (path, ct, bytes) in [
+        ("/module-assets/mini/dog.png", "image/png", PNG),
+        ("/module-assets/mini/cat.jpg", "image/jpeg", JPEG),
+        ("/module-assets/mini/owl.webp", "image/webp", WEBP),
+    ] {
+        let (s, h, body) = fetch_raw(&f.app, path).await;
+        assert_eq!(s, StatusCode::OK, "{path}");
+        assert_eq!(h["content-type"], ct, "{path}");
+        assert_eq!(h["x-content-type-options"], "nosniff", "{path}");
+        assert_eq!(body, bytes, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn module_assets_reject_traversal_bad_types_and_missing_files() {
+    let (f, t) = image_fixture("");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        t.path().join("mini/secret.txt"),
+        t.path().join("mini/assets/link.png"),
+    )
+    .unwrap();
+    for bad in [
+        "/module-assets/mini/..%2Fsecret.txt",
+        "/module-assets/mini/%2E%2E%2Fsecret.txt",
+        "/module-assets/mini/../secret.txt",
+        "/module-assets/mini/assets/dog.png",
+        "/module-assets/mini/.hidden.png",
+        "/module-assets/mini/evil.svg",
+        "/module-assets/mini/fake.png",
+        "/module-assets/mini/missing.png",
+        "/module-assets/mini/link.png",
+        "/module-assets/nope/dog.png",
+        "/module-assets/mini/dog.png/x",
+    ] {
+        let (s, h, body) = fetch_raw(&f.app, bad).await;
+        assert!(
+            s == StatusCode::NOT_FOUND || s == StatusCode::BAD_REQUEST,
+            "{bad} gave {s}"
+        );
+        let body = String::from_utf8_lossy(&body);
+        assert!(!body.contains("secret"), "{bad}");
+        assert!(!body.contains("<svg"), "{bad}");
+        assert!(
+            !body.contains("<html"),
+            "{bad} fell through to the app shell"
+        );
+        assert_ne!(
+            h.get("content-type").map(|v| v.as_bytes()),
+            Some(&b"image/svg+xml"[..])
+        );
+    }
+}
+
+#[tokio::test]
+async fn lesson_image_renders_as_a_lazy_img_with_escaped_alt() {
+    let (f, _t) = image_fixture("![A \"good\" <dog> & co](assets/dog.png)");
+    let (status, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    assert_eq!(status, StatusCode::OK);
+    let html = v["html"].as_str().unwrap();
+    assert!(
+        html.contains(
+            "<img src=\"/module-assets/mini/dog.png\" alt=\"A &quot;good&quot; &lt;dog&gt; &amp; co\" loading=\"lazy\">"
+        ),
+        "{html}"
+    );
+}
+
+#[tokio::test]
+async fn lesson_images_outside_assets_never_become_img() {
+    for md in [
+        "![A remote dog](https://example.com/dog.png)",
+        "![A protocol-relative dog](//example.com/dog.png)",
+        "![A data dog](data:image/png;base64,AAAA)",
+        "![A climbing dog](../dog.png)",
+        "![A rooted dog](/module-assets/mini/dog.png)",
+        "![A nested dog](assets/sub/dog.png)",
+        "![A vector dog](assets/evil.svg)",
+        "![A script dog](javascript:alert(1))",
+    ] {
+        let (f, _t) = image_fixture(md);
+        let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+        let html = v["html"].as_str().unwrap();
+        assert!(!html.contains("<img"), "{md}: {html}");
+        assert!(html.contains(" dog"), "{md}: alt text is shown: {html}");
+    }
+}
+
+#[tokio::test]
+async fn hint_images_render_too() {
+    let t = fixture_copy();
+    let lesson = t.path().join("mini/01-basics/01-hello/lesson.md");
+    let text = std::fs::read_to_string(&lesson).unwrap().replace(
+        "It's a greeting.",
+        "It's a greeting.\n\n![A wave](assets/dog.png)",
+    );
+    std::fs::write(&lesson, text).unwrap();
+    let f = fixture_from(t.path());
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    let hint = v["hint_html"].as_str().unwrap();
+    assert!(
+        hint.contains("<img src=\"/module-assets/mini/dog.png\" alt=\"A wave\""),
+        "{hint}"
+    );
+}

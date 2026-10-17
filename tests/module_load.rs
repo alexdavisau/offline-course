@@ -505,3 +505,13 @@ fn unknown_key_line_is_the_offending_one_not_an_earlier_valid_one() {
         "{errs:?}"
     );
 }
+
+#[test]
+fn assets_dir_is_not_a_chapter() {
+    let tmp = fixture_copy();
+    fs::create_dir_all(tmp.path().join("assets")).unwrap();
+    fs::write(tmp.path().join("assets/dog.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    let m = load_module(tmp.path()).unwrap();
+    assert_eq!(m.chapters.len(), 1);
+    assert_eq!(m.chapters[0].dir, "01-basics");
+}

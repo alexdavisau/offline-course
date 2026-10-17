@@ -386,3 +386,12 @@ fn mix_matches_color_mix() {
     assert_eq!(mix("#FFFFFF", 0.5, "#000000"), "#808080");
     assert_eq!(mix("#2563EB", 0.14, "#FFFFFF"), "#E0E9FC");
 }
+
+#[test]
+fn logos_stay_png_or_webp_after_lesson_images_added_jpeg() {
+    use trainer::theme::check_logo;
+    assert_eq!(check_logo(b"\x89PNG\r\n\x1a\n").unwrap().1, "image/png");
+    assert_eq!(check_logo(b"RIFF\0\0\0\0WEBP").unwrap().1, "image/webp");
+    assert!(check_logo(b"\xff\xd8\xff\xe0jpeg").is_err());
+    assert!(check_logo(b"<svg/>").is_err());
+}

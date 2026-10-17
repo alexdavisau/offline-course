@@ -40,10 +40,11 @@ modules/<id>/
   solutions/
     01-<chapter>/01-<lesson>/          files overlaid on the starter, or answer.txt (§9)
   _lib/                                shared helpers, e.g. checkkit.py (§10)
+  assets/                              lesson images: PNG, WebP or JPEG (§7)
 ```
 
 - **Order comes from folder names.** Chapters and lessons are sorted by folder name, so number them with a zero-padded prefix (`01-`, `02-`, … `10-`). Nothing is hard-coded.
-- **Skipped folders.** Any folder whose name starts with `_` or `.` is never a chapter or a lesson. Use `_lib/` for shared code. The folder named `solutions` is never a chapter.
+- **Skipped folders.** Any folder whose name starts with `_` or `.` is never a chapter or a lesson. Use `_lib/` for shared code. The folders named `solutions` and `assets` are never chapters.
 - **Every other folder in a chapter is a lesson** and must contain `lesson.md`. Plain files in a chapter folder (a shared `seed.sql`, say) are ignored by the loader, so they're a good home for data that several lessons share.
 - The lesson ID is `<module id>/<key>` and the learner's working copy lives at `<data-dir>/work/<learner>/<module id>/<key>/`. Folder names can change; keys must not (§4).
 - A `README.md` in the module folder is not read by the app. Keep one if it helps reviewers.
@@ -339,7 +340,30 @@ timeout_secs = 5
 - The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed **Check**, a **Show answer** button appears; it asks first, then shows the solution read-only (§9), and the pass then earns no XP.
 - Any other `##` section (say `## Going further`) is shown to the learner as written.
 
-**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only for `http:`, `https:`, `mailto:` and `#…`. Nothing in the module folder is served to the browser, so don't use images.
+**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only for `http:`, `https:`, `mailto:` and `#…`. Of the module folder, only images in `assets/` are served to the browser (below).
+
+**Images.** Use one when a picture explains something faster than words: a diagram of modes, a screenshot of what the learner should see, a piece of evidence in a case. Don't use one for decoration.
+
+```markdown
+![Normal mode and Insert mode: i goes to Insert, Esc comes back](assets/vim-modes.png)
+```
+
+The rules, all checked by `trainer validate` at the image's `lesson.md:<line>`:
+
+| Rule | Detail |
+|---|---|
+| Location | The file sits directly in `assets/` at the module root (next to `module.toml`), and the lesson writes `assets/<file>`, whichever chapter it's in. No subfolders, no `./`, no `../`. |
+| File names | Letters, digits, `.`, `-` and `_`; not starting with `.`. No spaces. |
+| Formats | PNG, WebP or JPEG (`.png`, `.webp`, `.jpg`, `.jpeg`). The bytes are checked, not just the name, and must match the extension. SVG and GIF aren't allowed. |
+| Size | At most 1 MB per file. A screenshot that's too big usually fits as WebP or JPEG. |
+| Alt text | Required. `![](assets/x.png)` is an error. |
+| No remote URLs | `https://…`, `//…` and `data:` images are errors: lessons work offline. |
+
+An image that breaks a rule is never shown as an image, even when `validate` isn't run: the learner sees its alt text as plain text instead. Images can go in any section, including `## Hint`. On screen an image is never wider than the lesson text; tapping it opens it full size, and **Esc** or the close button closes it.
+
+*Writing alt text.* The alt text is what a screen reader says instead of the picture, and what shows if the picture can't load. Write what the picture *tells* the learner, not what it looks like: "Normal mode and Insert mode: `i` goes to Insert, `Esc` comes back" beats "a diagram with two boxes". One sentence, usually under 120 characters. Don't start with "Image of"; the screen reader already says it's an image. If the lesson text right next to it already says everything the image shows, a short label is enough ("Diagram of the two modes"). Alt text is plain text: Markdown inside the brackets loses its formatting.
+
+*Working in dark and light themes.* The app has dark and light themes, and the same image shows on both. Give every image its own solid background, light or dark, rather than a transparent one: black lines on a transparent background vanish on a dark theme, and white lines vanish on a light one. Use strong contrast between lines and background, text at least as large as the lesson text when shown at the width it's drawn at, and don't rely on colour alone to tell parts apart (label them). The app adds a thin border and rounded corners, so don't draw your own frame.
 
 **Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work**. Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**. (The bundled lessons aren't consistent yet: most bold **Run** and **Check** but write Reset and Reopen plainly, as in the examples in §12. New lessons bold every button.)
 
@@ -961,6 +985,7 @@ Work through this list for each module.
 - [ ] No "on the right" or "on the left"; Australian English. `grep -rn -i "on the right\|on the left" <module folder>` prints nothing (use the path to your module, wherever it is).
 - [ ] Top-level keys sit above `[check]`, and `[run]` comes last (`validate` reports an unknown or misplaced key; fix the file, don't rename the key to make it go away).
 - [ ] Every fail message is escaped (§5.5). Run each check script by hand on a broken working copy: no failure may read "the check script printed a malformed fail line".
+- [ ] Every image is in `assets/`, has alt text that says what it shows, and reads well on a dark and a light theme (solid background, no transparent one) (§7).
 - [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons).
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:

@@ -24,6 +24,60 @@ function neuterLinks(root) {
   }
 }
 
+/**
+ * The full-size image dialog: Esc, the close button or a tap outside the
+ * picture closes it, and focus goes back to the image that opened it.
+ */
+function imageViewer() {
+  const big = h("img", { class: "viewer-image", alt: "" });
+  const close = h("button", { type: "button", class: "viewer-close", "aria-label": "Close image" }, icon("close", 20));
+  const dialog = h("dialog", { class: "image-viewer", "aria-label": "Image" }, close, big);
+  let opener = null;
+  close.addEventListener("click", () => dialog.close());
+  // A click on the dialog itself (not the picture or button) is the backdrop.
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    big.removeAttribute("src");
+    if (opener && opener.isConnected) opener.focus();
+    opener = null;
+  });
+  return {
+    dialog,
+    open(img, from) {
+      big.src = img.getAttribute("src");
+      big.alt = img.alt;
+      dialog.setAttribute("aria-label", img.alt || "Image");
+      opener = from;
+      dialog.showModal();
+      close.focus();
+    },
+    dispose() {
+      if (dialog.open) dialog.close();
+    },
+  };
+}
+
+/**
+ * Lesson images: the server only writes `<img>` for the module's own
+ * `/module-assets/` files; anything else is dropped to its alt text. Each
+ * image becomes a button that opens it full size.
+ */
+function prepareImages(root, viewer) {
+  for (const img of root.querySelectorAll("img")) {
+    const src = img.getAttribute("src") || "";
+    if (!src.startsWith("/module-assets/")) {
+      img.replaceWith(document.createTextNode(img.alt));
+      continue;
+    }
+    const btn = h("button", { type: "button", class: "lesson-image", "aria-haspopup": "dialog", title: "Show full size" });
+    img.replaceWith(btn);
+    btn.append(img);
+    btn.addEventListener("click", () => viewer.open(img, btn));
+  }
+}
+
 /** "light" or "dark": what the page is drawn in right now. */
 function pageScheme(theme) {
   if (theme.mode === "light" || theme.mode === "dark") return theme.mode;
@@ -316,6 +370,9 @@ export async function lessonView({ id, key, preview }, ctx) {
   const content = h("div", { class: "lesson-body" });
   content.innerHTML = l.html; // server-rendered and escaped; see api.rs `lesson`
   neuterLinks(content);
+  const viewer = imageViewer();
+  ctx.onLeave(() => viewer.dispose());
+  prepareImages(content, viewer);
   const h1 = content.querySelector("h1");
   if (h1) h1.remove();
   const titleRow = h(
@@ -365,6 +422,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   if (l.hint_html) {
     hintBox.innerHTML = l.hint_html; // server-rendered and escaped, like `html`
     neuterLinks(hintBox);
+    prepareImages(hintBox, viewer);
     hintLabel = h("span", {}, "Show a hint");
     hintBtn = h(
       "button",
@@ -623,6 +681,6 @@ export async function lessonView({ id, key, preview }, ctx) {
   ctx.onLeave(() => phone.removeEventListener("change", tabRoles));
   tabButtons.lesson.setAttribute("aria-controls", "panel-lesson");
   tabButtons.work.setAttribute("aria-controls", "panel-work");
-  root.append(tabBar, left, right);
+  root.append(tabBar, left, right, viewer.dialog);
   return root;
 }

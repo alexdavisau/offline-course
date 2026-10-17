@@ -182,6 +182,9 @@ async fn assets(uri: Uri) -> Response {
     if path.starts_with("theme-assets/") {
         return theme::not_found();
     }
+    if path == "module-assets" || path.starts_with("module-assets/") {
+        return api::no_asset();
+    }
     if path == "api" || path.starts_with("api/") {
         return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
     }

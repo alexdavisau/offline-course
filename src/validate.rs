@@ -6,6 +6,7 @@ use std::path::{self, Path};
 use crate::check::files::safe_join;
 use crate::check::{run_check, CheckContext, CheckOutcome};
 use crate::diag::Diagnostic;
+use crate::image::{alt_text, image_ref, lesson_image, AssetProblem, ImageRef};
 use crate::module::{load_module, Lesson, Module, WorkArea};
 
 pub struct ValidationReport {
@@ -147,6 +148,58 @@ fn missing_projects(m: &Module) -> Vec<Diagnostic> {
         .collect()
 }
 
+/// Problems with the lesson's Markdown images (design §3.10): each must have
+/// alt text and be a PNG, WebP or JPEG of at most 1 MB in the module's
+/// `assets/` folder. Reported at the image's line in `lesson.md`.
+fn image_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    let md = &l.body_md;
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let mut events = Parser::new_ext(md, opts).into_offset_iter();
+    let mut out = Vec::new();
+    while let Some((e, range)) = events.next() {
+        let Event::Start(Tag::Image { dest_url, .. }) = e else {
+            continue;
+        };
+        let alt = alt_text(&mut events.by_ref().map(|(e, _)| e));
+        let line = l.body_line + md[..range.start].matches('\n').count();
+        let mut push = |message: String| {
+            out.push(Diagnostic {
+                file: l.file.clone(),
+                line: Some(line),
+                message,
+            })
+        };
+        if alt.trim().is_empty() {
+            push(format!(
+                "image `{dest_url}` has no alt text — describe it in the brackets: ![what it shows]({dest_url})"
+            ));
+        }
+        match image_ref(&dest_url) {
+            ImageRef::Remote => push(format!(
+                "image `{dest_url}` is a URL — lessons work offline, so put the file in the module's assets/ folder and write assets/<file>"
+            )),
+            ImageRef::Outside => push(format!(
+                "image `{dest_url}` must be a file directly in the module's assets/ folder, written assets/<file>"
+            )),
+            ImageRef::BadName(name) => push(format!(
+                "image file name `{name}` must use only letters, digits, `.`, `-` and `_` (and not start with `.`)"
+            )),
+            ImageRef::Asset(name) => match lesson_image(&m.root, name) {
+                Ok(_) => {}
+                Err(AssetProblem::Missing) => {
+                    push(format!("image assets/{name} doesn't exist in the module's assets/ folder"))
+                }
+                Err(AssetProblem::Disallowed(msg)) => push(format!("image {msg}")),
+                Err(AssetProblem::TooLarge) => push(format!(
+                    "image assets/{name} is bigger than 1 MB — shrink it or save it as WebP or JPEG"
+                )),
+            },
+        }
+    }
+    out
+}
+
 pub fn validate_module(root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,
@@ -173,6 +226,7 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 format!("editable file \"{name}\" has no starter file in the lesson folder"),
             ));
         }
+        diagnostics.extend(image_problems(&m, l));
         for msg in l.check.problems() {
             diagnostics.push(diag(Some(l.check_line), msg));
         }
