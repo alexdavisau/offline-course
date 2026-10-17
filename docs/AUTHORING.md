@@ -483,7 +483,7 @@ Put code that several check scripts share in the module's `_lib/` folder, in any
 - shell: `. "$MODULE_DIR/_lib/pathcheck.sh"`
 - Python: `sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")`, then `import checkkit`
 
-`_lib/` is never copied into the working copy, and the learner never sees it.
+`_lib/` is never copied into the working copy, and the learner never sees it. A helper's own `test_*.py` lives beside it (stdlib `unittest`) and a Rust test under `tests/` runs it as part of `cargo test`.
 
 ### checkkit.py
 
@@ -512,8 +512,9 @@ and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` an
 | `expect_computed(module, path, expected)` | a list of messages | Like `expect_values`, and each variable must also be calculated (its top-level assignment isn't a bare number or string), so a typed-in `total = 29` fails with "typed in by hand". Use it whenever the lesson says "let Python work it out". |
 | `computed_names(path)` | a set of names | Names assigned from an expression at the top level. `expect_computed` uses it. |
 | `prints_name(path, name)` | `True`/`False` | The file has a `print(...)` call that uses the variable `name`. |
-| `load_with(path, values, label=None)` | the learner's file, imported with some values swapped in (its prints are swallowed) | You need to try the learner's code on several inputs. `values` is `{"age": 18}`: the file's first top-level `age = …` line gets 18 instead, and the rest runs as written. A crash becomes one fail line starting `with age = 18, …` (or `label`), and the script stops. If the line is missing: "main.py should set age near the top". |
+| `load_with(path, values, label=None)` | the learner's file, imported with some values swapped in (its prints are swallowed) | You need to try the learner's code on several inputs. `values` is `{"age": 18}`: the file's first top-level `age = …` line gets 18 instead, and the rest runs as written. A value can also be a list, tuple or dict of numbers, strings, `True`/`False` and `None`, nested if you like: `{"prices": [4, 7, 9]}`. A crash becomes one fail line starting `with age = 18, …` (or `label`), and the script stops. If the line is missing: "main.py should set age near the top" (for a list, "…the list prices…"). |
 | `run_with(path, values, label=None)` | what the file printed, with those values swapped in | You check printed output on several inputs, e.g. both sides of an `if`. Runs in the check's own process, so it never touches the working copy. |
+| `has_node(path, "For")` | `True`/`False` | The file has that kind of statement anywhere: `"For"`, `"While"`, `"Break"` or `"Continue"` (or the class, `ast.For`). A list comprehension is not a `for` statement. Pairs with list swaps: swap in a new list to test the values, and require `For` so the learner can't hard-code the sum. Call it after `load_module`, which stops on a syntax error. |
 | `expect_output(printed, expected_lines, label)` | a message, or `None` | Comparing printed output with a list of lines. Spaces at line ends and blank lines at the end are ignored. The message reads `with age = 15, main.py should print "A" then "B" but it printed nothing`. |
 
 Typical checks:
@@ -546,13 +547,63 @@ Report the first failing value only, and say which value it was, so the learner 
 
 Limits of `load_with` and `run_with`:
 
+- **Only constants can be swapped in**: numbers, strings, `True`/`False`, `None`, and lists, tuples and dicts of them. Sets and objects raise a `TypeError` in the check, so test them before you ship. Each run gets a fresh copy, so a learner's `prices.append(...)` never changes the list in your check.
 - **Only plain `name = value` lines are swapped**: the first top-level assignment with a single name on the left. `age: int = 15`, `age = height = 15`, `a, age = 1, 15` and assignments inside an `if` or a function aren't, and a missing line fails with "main.py should set age near the top". Keep each input as its own plain line at the top of the starter.
 - **The learner's code runs as `__name__ == "learner_code"`**, as with `load_module`, so an `if __name__ == "__main__":` block doesn't run. Use `run_script` if a lesson teaches that idiom.
 - **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs.
 
+Swapping a list works the same way, and `has_node` makes the learner use a loop while the values still come from the swap:
+
+```python
+fails = []
+if not checkkit.has_node(path, "For"):
+    fails.append("add a for loop that adds up the prices")
+else:
+    for prices in [[], [5], [2, 3, 4]]:
+        m = checkkit.load_with(path, {"prices": prices})
+        msg = checkkit.expect_equal(m.total, sum(prices), f"with prices = {prices!r}, total")
+        if msg:
+            fails = [msg]
+            break
+checkkit.report(fails)
+```
+
 Write the expected values as plain values or simple expressions in the check script (`29 / 3`), never by importing the solution.
 
 Only a bare number or string counts as "typed in" (`total = -29` counts as calculated, because `-29` is an expression). checkkit's fail messages also hardcode the name `main.py`. If you copy it into another module, keep the learner's file called `main.py` or change the messages.
+
+### sqlcheck.py
+
+`modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Single-query lessons don't need it: `sql_rows` (§5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Standard library only, one copy in the SQL module's `_lib/` (the Case modules carry their own `casecheck.py`, adapted from the same code).
+
+A project's `check.py` is the question table plus one call:
+
+```python
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")
+import sqlcheck  # noqa: E402
+
+QUESTIONS = {"1": {"rows": [...], "columns": ("name", "price"), "sources": (...), ...}}
+sqlcheck.main("report.sql", "cafe.sql", QUESTIONS)
+```
+
+It is run once per question, `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1"]` (then `q2`, …), and the seed is read from `$MODULE_DIR/_data/<seed file>`. Question numbers are single digits.
+
+| Key | Meaning |
+| --- | --- |
+| `rows` | The expected rows. Cells are compared as text: NULL is `NULL`, and `16.0` matches `16`. |
+| `columns` | The expected column names, used only in the message "should show name and price". |
+| `sources` | One `SELECT` per column. The learner's column must draw its values from it, in any column order, so an alias never fails correct work. Use `None` for a column that can hold anything, such as a count. |
+| `ordered` | `True` if the row order is part of the answer. Right rows in the wrong order then say `order` (for example "cheapest first"). |
+| `too_many`, `too_few` | The nudge after "returned 7 rows, expected 6". Say what to look at, never the answer. |
+| `wrong_rows` | Optional. Added after "shows the row (…), which isn't part of the answer". |
+| `aliases` | Optional. Column names the query must use, in any case and order. Only mentioned once the rows are right. |
+| `require` | Optional. `[(regex, message)]`: the query text, with comments removed, must match each, for example `(r"\bfrom\b", "count from the data, don't type the number in")`. |
+
+Limits: it reads the **first** query under each marker and fails if there are two; a `--` inside a string literal is treated as a comment by `require` (not by the query itself); and it grades the result of one `SELECT`, not the effect of statements that change the database. Fail lines go through `json.dumps`, so quotes in a message are safe.
 
 ## 11. The lesson standard
 
