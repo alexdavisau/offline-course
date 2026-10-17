@@ -120,7 +120,7 @@ cmd = ["python3", "main.py"]
 | Key | Required | Syntax | Meaning |
 | --- | --- | --- | --- |
 | `key` | write it always | `key = "arithmetic"` | The lesson's stable ID. Letters, digits, `_`, `-`. **No number prefix** (`"arithmetic"`, not `"09-arithmetic"`). Unique in the module. Never rename a key once a module is in use: progress is stored against it. If omitted it defaults to the folder name, which is why it must always be written. |
-| `revision` | no | `revision = 1` | Defaults to `1`. Leave it at `1` for new lessons. Bump it only when you change what passes, so that learners who passed the old version see "updated, redo". |
+| `revision` | no | `revision = 1` | Defaults to `1`. Leave it at `1` for new lessons. Bump it only when you change what passes. A pass recorded at a lower revision then stops counting: the lesson shows as not done again, and its XP can be earned again. |
 | `work_area` | yes | `work_area = "editor"` | One of `"answer"`, `"editor"`, `"terminal"`, `"neovim"` (§8). `"web"` parses but isn't available in this version: don't use it. |
 | `editable` | editor and neovim: yes; terminal: when it needs files; answer: no | `editable = ["main.py"]` | The starter files copied into the learner's working copy, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a file of that name in the lesson folder (§9). The editor and Neovim open the **first** one, so order matters there; for terminal lessons order doesn't matter (§8.1). Leave it out for answer lessons. |
 | `project` | last lesson of each chapter | `project = true` | Marks the chapter's project. Defaults to `false`. |
@@ -173,7 +173,7 @@ file = "practice.txt"
 expected = "shopping list\nmilk\nbread\ntea\n"
 ```
 
-`file` is a path in the learner's working copy. Before comparing, both sides have `\r\n` turned into `\n`, spaces at the end of each line removed, and blank lines at the end dropped. Everything else must match exactly. The failure names the first wrong line (`practice.txt line 3 should be "bread" but is "eggs"`) or the line count.
+`file` is a path in the learner's working copy. Before comparing, both sides have `\r\n` turned into `\n`, trailing whitespace (spaces and tabs) at the end of each line removed, and blank lines at the end dropped. Everything else must match exactly. The failure names the first wrong line (`practice.txt line 3 should be "bread" but is "eggs"`) or the line count.
 
 For several lines, a TOML multi-line string reads better. A newline straight after the opening `"""` is dropped:
 
@@ -360,7 +360,7 @@ One per lesson.
 
 - An empty folder can't be a starter. Give each folder at least one file; `editable = ["docs/notes.txt"]` creates `docs/`.
 - Order doesn't matter: the terminal opens in the working copy whatever the list says.
-- `editable` can be left out; the working copy then starts empty.
+- `editable` can be left out; the working copy then starts empty, and **Show answer** has nothing to show (the solution endpoint returns 404), so the Hint must carry the weight.
 - The terminal UI doesn't show the list. The learner finds the files with the commands you teach.
 - Files the learner creates don't need to be listed. If you do list one (with a starter, such as an empty placeholder), **Show answer** shows the solution's version of it, which is the only way to make Show answer useful in a terminal lesson. The placeholder must still fail the check.
 - **Show answer shows every `editable` file**, fixtures included. Keep the list short (two or three files) so the answer stays readable.
@@ -431,7 +431,7 @@ and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` an
 | `run_script(path, timeout=5)` | what the file printed (stdout) | You check printed output. A crash or a run over `timeout` seconds becomes a fail line and stops the script. |
 | `expect_equal(actual, expected, label)` | a message, or `None` | Comparing one value. The **type** must match too: `3` is not `3.0`, and `"3"` is not `3`. |
 | `expect_values(module, expected)` | a list of messages | Several variables, `{"name": value, …}`. Reports missing names and wrong values or types. |
-| `expect_computed(module, path, expected)` | a list of messages | Like `expect_values`, and each variable must also be calculated (its top-level assignment isn't a plain literal), so a typed-in `total = 29` fails with "typed in by hand". Use it whenever the lesson says "let Python work it out". |
+| `expect_computed(module, path, expected)` | a list of messages | Like `expect_values`, and each variable must also be calculated (its top-level assignment isn't a bare number or string), so a typed-in `total = 29` fails with "typed in by hand". Use it whenever the lesson says "let Python work it out". |
 | `computed_names(path)` | a set of names | Names assigned from an expression at the top level. `expect_computed` uses it. |
 | `prints_name(path, name)` | `True`/`False` | The file has a `print(...)` call that uses the variable `name`. |
 
@@ -449,6 +449,8 @@ checkkit.report(checkkit.expect_computed(m, path, {"total": 29, "average": 29 / 
 ```
 
 Write the expected values as plain values or simple expressions in the check script (`29 / 3`), never by importing the solution.
+
+Only a bare number or string counts as "typed in" (`total = -29` counts as calculated, because `-29` is an expression). checkkit's fail messages also hardcode the name `main.py`. If you copy it into another module, keep the learner's file called `main.py` or change the messages.
 
 ## 11. The lesson standard
 
