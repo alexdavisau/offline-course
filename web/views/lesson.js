@@ -134,6 +134,7 @@ function workArea(kind, id, key, l, ctx) {
     beforeCheck: async () => {},
     afterReset: async () => {},
     setBusy: () => {},
+    shown: () => {}, // the Work tab became visible (phones): re-measure
     dispose: () => {},
   };
 
@@ -242,6 +243,7 @@ function workArea(kind, id, key, l, ctx) {
     return {
       ...none,
       after: hint,
+      shown: () => cm.refresh(),
       beforeCheck: save,
       afterReset: load,
       setBusy: (on) => {
@@ -263,6 +265,7 @@ function workArea(kind, id, key, l, ctx) {
     const host = h("div", { class: "term" });
     const notice = h("div", { class: "notice", hidden: true });
     panel.classList.add("term-card");
+    none.before = h("p", { class: "keyboard-note" }, "This lesson works best on a computer with a keyboard.");
     panel.append(cardHead(kind === "neovim" ? l.editable[0] || "Neovim" : "Terminal"), host, notice);
     let session = null;
     const open = () => {
@@ -374,6 +377,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     hintBox.hidden = !hintBox.hidden;
     hintBtn.setAttribute("aria-expanded", String(!hintBox.hidden));
     hintLabel.textContent = hintBox.hidden ? "Show a hint" : "Hide hint";
+    if (!hintBox.hidden) hintBox.scrollIntoView({ block: "nearest" }); // on the Lesson tab, under its button
     // Preview is for authors checking a lesson: nothing is recorded.
     if (!hintBox.hidden && !hintRecorded && !preview) {
       hintRecorded = true;
@@ -399,6 +403,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const showError = (e) => {
     if (e.status === 401) return ctx.lostLearner();
     status.replaceChildren(errorBox(e));
+    showWork(status); // the status line lives on the Work tab
   };
   const wa = workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck() });
   const busy = (on) => {
@@ -412,6 +417,45 @@ export async function lessonView({ id, key, preview }, ctx) {
   const nextLink = next
     ? h("a", { class: "button primary", href: lessonHref(id, next.key) }, "Next lesson", icon("arrow"))
     : h("a", { class: "button primary", href: moduleHref(id) }, "Back to the module", icon("arrow"));
+
+  // ---- phone tabs (<= 700px): Lesson and Work share the screen ----
+  // The selection lives in this view only; a new lesson starts on Lesson.
+  const phone = window.matchMedia("(max-width: 700px)");
+  const tabButtons = {};
+  const root = h("section", { class: `lesson work-${l.work_area}`, "data-tab": "lesson" });
+  function setTab(name) {
+    root.dataset.tab = name;
+    for (const [k, b] of Object.entries(tabButtons)) {
+      b.setAttribute("aria-selected", String(k === name));
+      b.tabIndex = k === name ? 0 : -1;
+    }
+    if (name === "work") wa.shown(); // CodeMirror and xterm measure their box
+  }
+  /** Switches to Work on a phone and brings `node` (a result) into view. */
+  function showWork(node) {
+    if (!phone.matches) return;
+    setTab("work");
+    if (node) requestAnimationFrame(() => node.scrollIntoView({ block: "nearest" }));
+  }
+  const tabBar = h(
+    "div",
+    {
+      class: "lesson-tabs",
+      role: "tablist",
+      "aria-label": "Lesson sections",
+      onkeydown: (ev) => {
+        if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+        ev.preventDefault();
+        const to = root.dataset.tab === "lesson" ? "work" : "lesson";
+        setTab(to);
+        tabButtons[to].focus();
+      },
+    },
+    ...[
+      ["lesson", "Lesson"],
+      ["work", "Work"],
+    ].map(([k, label]) => (tabButtons[k] = h("button", { type: "button", role: "tab", id: `tab-${k}`, "aria-selected": String(k === "lesson"), tabindex: k === "lesson" ? 0 : -1, onclick: () => setTab(k) }, label))),
+  );
 
   async function runCheck() {
     if (checkBtn.disabled) return;
@@ -432,6 +476,7 @@ export async function lessonView({ id, key, preview }, ctx) {
       else goals.hidden = !l.goals.length; // a single check: the pass moment says it
       if (out.passed) {
         renderPass(passBox, out, ctx, nextLink);
+        showWork(passBox);
         const here = ch.lessons.find((x) => x.key === key);
         if (here && !here.done) {
           here.done = true;
@@ -440,6 +485,7 @@ export async function lessonView({ id, key, preview }, ctx) {
         ctx.refreshHeader();
       } else {
         passBox.hidden = true;
+        showWork(goals);
         if (!revealed) answerBtn.hidden = false;
       }
     } catch (e) {
@@ -458,6 +504,7 @@ export async function lessonView({ id, key, preview }, ctx) {
       const out = await api.run(id, key);
       status.textContent = "";
       renderRun(runOutput, out);
+      showWork(runOutput);
     } catch (e) {
       showError(e);
     } finally {
@@ -480,6 +527,7 @@ export async function lessonView({ id, key, preview }, ctx) {
       answerBox.hidden = false;
       answerBtn.hidden = true;
       revealed = true;
+      showWork(answerBox);
     } catch (e) {
       showError(e);
     } finally {
@@ -513,6 +561,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     try {
       const out = await api.previewCheck(id, key);
       renderGoals(previewResult, l.goals, out, out.passed ? "Solution passes" : "Solution fails");
+      showWork(previewResult);
     } catch (e) {
       showError(e);
     } finally {
@@ -544,6 +593,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const right = h(
     "div",
     { class: "work" },
+    wa.before,
     wa.panel,
     wa.after,
     answerBox,
@@ -553,5 +603,10 @@ export async function lessonView({ id, key, preview }, ctx) {
     status,
     h("div", { class: "action-bar" }, runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), resetBtn),
   );
-  return h("section", { class: `lesson work-${l.work_area}` }, left, right);
+  left.id = "panel-lesson";
+  right.id = "panel-work";
+  tabButtons.lesson.setAttribute("aria-controls", "panel-lesson");
+  tabButtons.work.setAttribute("aria-controls", "panel-work");
+  root.append(tabBar, left, right);
+  return root;
 }

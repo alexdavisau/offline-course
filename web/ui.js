@@ -114,6 +114,14 @@ export function streakChip(summary) {
   return h("span", { class: "chip streak-chip" }, icon("flame"), text);
 }
 
+/** The phone header's one chip: streak and XP together (the full chips hide there). */
+export function compactChip(summary) {
+  const n = summary.streak;
+  const streak = h("span", { class: "compact-part", "aria-label": n > 0 ? `${n}-day streak` : "No streak yet" }, icon("flame", 16), String(n));
+  const xp = h("span", { class: "compact-part", "aria-label": `Level ${summary.level}, ${number.format(summary.xp)} XP` }, `${number.format(summary.xp)} XP`);
+  return h("span", { class: "chip compact-chip" }, streak, xp);
+}
+
 export function xpChip(summary) {
   const span = Math.max(1, summary.next_level_at - summary.level_floor);
   const into = Math.max(0, summary.xp - summary.level_floor);

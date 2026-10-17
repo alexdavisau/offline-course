@@ -30,6 +30,8 @@ body {
   font: 16px/1.5 var(--font-body);
   display: flex;
   flex-direction: column;
+  /* Notches and home bars (needs viewport-fit=cover); zero elsewhere. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 h1, h2, h3 { font-family: var(--font-display); line-height: 1.25; }
@@ -152,6 +154,15 @@ pre {
 .xp-stack .bar > span { background: var(--xp); }
 
 .learner { color: var(--muted); font-size: 14px; padding: 0 4px; }
+
+/* Phone-only pieces: the one-chip header, the lesson tabs and the keyboard note. */
+.compact-chip, .lesson-tabs, .keyboard-note { display: none; }
+
+.compact-chip { gap: 12px; }
+
+.compact-part { display: inline-flex; align-items: center; gap: 4px; }
+
+.compact-chip .icon { color: var(--fail); }
 
 /* Without the game layer the header carries no score. */
 .game-off .chip { display: none; }
@@ -1200,26 +1211,61 @@ select:focus-visible { border-color: var(--accent); }
   .preview-col { position: static; }
 }
 
-/* Below ~800px the lesson screen stacks: text above, work area below. */
-@media (max-width: 800px) {
-  .lesson { grid-template-columns: minmax(0, 1fr); height: auto; }
-  .lesson-text { border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 16px 24px; overflow: visible; }
-  .work { padding: 16px; overflow: visible; }
-  .action-bar { position: static; margin-bottom: 0; padding: 4px 0 0; }
-  .title-row h1 { font-size: 26px; }
-  .topbar { padding: 8px 16px; gap: 4px 12px; }
-  .topbar-end { margin-left: 0; }
+/* Phones (<= 700px): one column everywhere, the lesson screen becomes two tabs. */
+@media (max-width: 700px) {
+  .topbar { padding: 4px 16px; gap: 0 4px; flex-wrap: nowrap; }
+  .compact-chip { min-height: 36px; padding: 4px 10px; gap: 8px; }
+  .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* logo only; the name stays for screen readers */
+  .brand { padding-right: 4px; }
+  .topbar nav { gap: 2px; font-size: 14px; }
+  .topbar nav a { padding: 0 8px; }
+  .topbar-end { margin-left: auto; }
+  .learner, .topbar-end .streak-chip, .topbar-end .xp-chip { display: none; }
+  .game-on .compact-chip { display: inline-flex; }
   .page { padding: 20px 16px 40px; gap: 20px; }
   .continue { padding: 20px; gap: 16px; }
   .continue-text { flex-basis: 100%; }
   .continue-title { font-size: 22px; }
   .module-head { gap: 14px; }
   .module-head h1 { font-size: 24px; }
-}
+  .title-row h1 { font-size: 26px; }
 
-/* On a phone the chips need the room more than the name does. */
-@media (max-width: 560px) {
-  .game-on .learner { display: none; }
+  .module-card h2 a { display: flex; align-items: center; min-height: 44px; }
+
+  .switch input { height: 44px; }
+
+  .path { flex-direction: column; align-items: stretch; }
+  .step-arrow { display: none; }
+  .step-card { width: 100%; }
+
+  .cards, .stats, .theme-picker, .colour-grid, .font-grid { grid-template-columns: minmax(0, 1fr); }
+
+  main { display: flex; flex-direction: column; min-height: auto; }
+  .lesson { display: flex; flex-direction: column; flex: 1 0 auto; height: auto; }
+  .lesson-tabs {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    gap: 8px;
+    padding: 8px 16px;
+    background: var(--ground);
+    border-bottom: 1px solid var(--line);
+  }
+  .lesson-tabs button { flex: 1; min-height: 44px; }
+  .lesson-tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .lesson[data-tab="lesson"] .work, .lesson[data-tab="work"] .lesson-text { display: none; }
+  .lesson-text { border-right: 0; padding: 20px 16px 24px; overflow: visible; }
+  .work { flex: 1; padding: 16px 16px 0; overflow: visible; }
+  .keyboard-note { display: block; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); font-size: 14px; }
+  .action-bar {
+    bottom: 0;
+    margin: auto -16px 0;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .lesson-body a, .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
+  .page > .crumbs { margin-bottom: -20px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

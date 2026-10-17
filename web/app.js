@@ -4,7 +4,7 @@
 // place server-rendered lesson HTML goes in.
 
 import * as api from "./api.js";
-import { h, icon, errorBox, xpChip, streakChip } from "./ui.js";
+import { h, icon, errorBox, xpChip, streakChip, compactChip } from "./ui.js";
 import { libraryView } from "./views/library.js";
 import { moduleView } from "./views/module.js";
 import { lessonView } from "./views/lesson.js";
@@ -69,7 +69,7 @@ async function loadSummary() {
 
 function renderHeader() {
   const end = [];
-  if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary));
+  if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
   if (learner) end.push(h("span", { class: "learner" }, learner.name));
   headerEnd.replaceChildren(...end);
 }
