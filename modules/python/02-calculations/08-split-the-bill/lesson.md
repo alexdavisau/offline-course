@@ -50,11 +50,11 @@ cmd = ["python3", "main.py"]
 
 ## Concept
 
-This is the chapter's project. There's no new idea in it. Instead, you'll use the ideas from this chapter together to build something real: a receipt for a meal shared by four friends, and how much each of them pays.
+This is the chapter's project. There's no new idea in it. Instead, you'll use the ideas from this chapter, and the last one, together to build something real: a receipt for a meal shared by four friends, and how much each of them pays.
 
 Every price is stored as a whole number of **cents**: $18.50 is `1850`. Whole numbers keep every sum exact, and `//` and `%` work neatly on them.
 
-This receipt is the start of a running project. Later chapters grow it into a full bill splitter that makes decisions, repeats steps for any number of items, and reads the bill from a file.
+This receipt carries on from the café order you stored in the last chapter. Later chapters grow it into a full bill splitter that makes decisions, repeats steps for any number of items, and reads the bill from a file.
 
 ## Example
 

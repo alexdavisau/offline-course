@@ -1110,7 +1110,7 @@ async fn lesson_json_lists_criteria_goals() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(v["goals"][0], "items stored with the right types", "{v}");
     assert_eq!(v["goals"].as_array().map(Vec::len), Some(5), "{v}");
-    assert_eq!(v["chapter"]["lessons"][14]["project"], true, "{v}");
+    assert_eq!(v["chapter"]["lessons"][7]["project"], true, "{v}");
 }
 
 #[tokio::test]

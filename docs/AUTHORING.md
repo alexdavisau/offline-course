@@ -455,7 +455,7 @@ Option 2 accepts a typed-in path with the right ending. That's the limit of what
 
 **Starters** are the files named in `editable`, kept in the lesson folder. They're copied into the learner's working copy the first time the lesson opens, and copied again on **Reset** (which first deletes the working copy). Only `editable` files are copied; check scripts stay in the lesson folder and are reached through `$LESSON_DIR`.
 
-**Solutions** live under `solutions/`, mirroring the **folder names** (not keys): `solutions/01-variables/09-arithmetic/`. Every lesson needs one, answer lessons included; a missing one is the error `no solution in solutions/<chapter>/<lesson>/`.
+**Solutions** live under `solutions/`, mirroring the **folder names** (not keys): `solutions/02-calculations/02-arithmetic/`. Every lesson needs one, answer lessons included; a missing one is the error `no solution in solutions/<chapter>/<lesson>/`.
 
 - **Answer lessons:** `solutions/<chapter>/<lesson>/answer.txt` holding one right answer (spaces round it are trimmed). Leave `editable` out: the app writes the learner's answer itself.
 - **Answers lessons** (§5.7): `solutions/<chapter>/<lesson>/answers.toml` with `answers = ["…", "…"]`, one string per box in order. The learner's boxes are kept in the same file in their working copy.
@@ -568,7 +568,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Every chapter ends in a project.** The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, §5.7, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
   - **The project's Example shows one step of the pattern on different data, never the whole flow.** The vim project shows one of each kind of fix on a different, smaller file; the Python project shows the receipt for a single different item, not the three items and the split. If copying the Example and changing the names would finish the task, it shows too much.
   - Goals should cover the whole task. A final "matches exactly" goal (as in the vim project) is good when the result is one exact file, but isn't required. It uses only ideas from its own and earlier chapters.
-- **A running project (recommended).** Each chapter's project extends the previous one, so the module builds one useful thing. The Python module's projects grow the "split the bill" receipt into a bill splitter.
+- **A running project (recommended).** Each chapter's project extends the previous one, so the module builds one useful thing. The Python module's projects start from a café order (chapter 1), then grow into the "split the bill" receipt and a full bill splitter.
 - **Course length.** Short enough to finish in one sitting, long enough to feel like progress. `validate` doesn't check these yet; you and the reviewer do.
 
   | Unit | Target | Hard limit | Notes |
@@ -589,7 +589,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 
 Four complete lessons from the bundled modules, one per kind. Each file is shown as it is in the repository; the notes follow.
 
-### 12.1 Concept lesson (`answer`): `python/01-variables/03-what-is-a-variable/lesson.md`
+### 12.1 Concept lesson (`answer`): `python/01-values/03-what-is-a-variable/lesson.md`
 
 ````markdown
 +++
@@ -647,7 +647,7 @@ Type the number in the answer box, then press Check. Press Reset to clear your a
 The answer must be the number 5.
 ````
 
-`solutions/01-variables/03-what-is-a-variable/answer.txt`:
+`solutions/01-values/03-what-is-a-variable/answer.txt`:
 
 ```
 5
@@ -661,7 +661,7 @@ Notes:
 - The Example uses `apples` and `+ 6`; the task uses `x` and `+ 2`: the same pattern, a different answer.
 - No `## Hint` here, so no **Hint** button. The bundled text writes "press Check" and "Press Reset" without bold; new lessons bold them (§7). The check's `hint` still appears in the failure message.
 
-### 12.2 Editor lesson with Run (`editor` + `command`): `python/01-variables/09-arithmetic/`
+### 12.2 Editor lesson with Run (`editor` + `command`): `python/02-calculations/02-arithmetic/`
 
 `lesson.md`:
 
@@ -759,7 +759,7 @@ m = checkkit.load_module(path)
 checkkit.report(checkkit.expect_computed(m, path, {"total": 29, "average": 29 / 3}))
 ```
 
-`solutions/01-variables/09-arithmetic/main.py`:
+`solutions/02-calculations/02-arithmetic/main.py`:
 
 ```python
 price_a = 7
@@ -1030,7 +1030,7 @@ Notes:
 - One script serves every goal, picked by its first argument. It runs in the working copy, so `practice.txt` needs no path. It always exits 0 and reports problems as fail lines.
 - The goals are partial steps towards the last, exact one, so the learner sees progress part-way through.
 - The Example tidies a different file, so it shows the moves without giving the answer.
-- The Python module's project (`python/01-variables/15-split-the-bill/`) has the same shape with a `check.py` that takes the goal name, uses checkkit, and adds `[run]` because it's an editor lesson.
+- The Python module's project (`python/02-calculations/08-split-the-bill/`) has the same shape with a `check.py` that takes the goal name, uses checkkit, and adds `[run]` because it's an editor lesson.
 
 ## 13. Before you hand it over
 
