@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/table-rows-columns.png (foundations, lesson 01-tables-keys-and-joins/01-what-is-a-table).
+     Drawn by hand: the library loans table from the lesson's Example.
+     Rebuild from the repository root with:
+     cairosvg modules/foundations/_art/table-rows-columns.svg -o modules/foundations/assets/table-rows-columns.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="320" viewBox="0 0 560 320" font-family="Helvetica, Arial, sans-serif">
+  <rect width="560" height="320" fill="#F8FAFC"/>
+  <!-- column label -->
+  <text x="290" y="30" font-size="20" font-weight="bold" fill="#9A3412" text-anchor="middle">a column</text>
+  <path d="M290 38 L290 56" stroke="#9A3412" stroke-width="3"/>
+  <path d="M282 50 L290 60 L298 50" fill="none" stroke="#9A3412" stroke-width="3"/>
+  <!-- header row -->
+  <rect x="20" y="64" width="420" height="44" fill="#DBEAFE"/>
+  <!-- grid -->
+  <g stroke="#475569" stroke-width="2" fill="none">
+    <rect x="20" y="64" width="420" height="176"/>
+    <line x1="20" y1="108" x2="440" y2="108"/>
+    <line x1="20" y1="152" x2="440" y2="152"/>
+    <line x1="20" y1="196" x2="440" y2="196"/>
+    <line x1="120" y1="64" x2="120" y2="240"/>
+    <line x1="230" y1="64" x2="230" y2="240"/>
+    <line x1="350" y1="64" x2="350" y2="240"/>
+  </g>
+  <g font-size="20" fill="#111827">
+    <text x="32" y="93" font-weight="bold">loan_id</text>
+    <text x="132" y="93" font-weight="bold">member</text>
+    <text x="242" y="93" font-weight="bold">book</text>
+    <text x="362" y="93" font-weight="bold">due</text>
+    <text x="32" y="137">501</text><text x="132" y="137">Ada</text><text x="242" y="137">Dune</text><text x="362" y="137">3 Nov</text>
+    <text x="32" y="181">502</text><text x="132" y="181">Ben</text><text x="242" y="181">Emma</text><text x="362" y="181">5 Nov</text>
+    <text x="32" y="225">503</text><text x="132" y="225">Ada</text><text x="242" y="225">Ulysses</text><text x="362" y="225">6 Nov</text>
+  </g>
+  <!-- highlighted column (book) and row (502) -->
+  <rect x="232" y="66" width="116" height="172" fill="none" stroke="#C2410C" stroke-width="4" stroke-dasharray="10 6"/>
+  <rect x="16" y="152" width="428" height="44" fill="none" stroke="#15803D" stroke-width="4"/>
+  <!-- labels on the side -->
+  <text x="456" y="93" font-size="20" font-weight="bold" fill="#1D4ED8">header</text>
+  <text x="456" y="181" font-size="20" font-weight="bold" fill="#15803D">a row</text>
+  <text x="20" y="282" font-size="20" fill="#111827">3 rows, 4 columns.</text>
+  <text x="20" y="308" font-size="20" fill="#111827">The header names the columns; it isn't a row.</text>
+</svg>

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/join-result.png (foundations, lesson 01-tables-keys-and-joins/07-join-result).
+     Drawn by hand: the library loans and members from the lesson's Example.
+     Rebuild from the repository root with:
+     cairosvg modules/foundations/_art/join-result.svg -o modules/foundations/assets/join-result.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="500" viewBox="0 0 600 500" font-family="Helvetica, Arial, sans-serif">
+  <rect width="600" height="500" fill="#F8FAFC"/>
+  <g font-size="20" font-weight="bold" fill="#111827">
+    <text x="20" y="36">loans</text>
+    <text x="380" y="36">members</text>
+  </g>
+  <!-- loans table -->
+  <rect x="20" y="50" width="200" height="40" fill="#DBEAFE"/>
+  <rect x="20" y="170" width="200" height="40" fill="#E2E8F0"/>
+  <g stroke="#475569" stroke-width="2" fill="none">
+    <rect x="20" y="50" width="200" height="200"/>
+    <line x1="20" y1="90" x2="220" y2="90"/><line x1="20" y1="130" x2="220" y2="130"/>
+    <line x1="20" y1="170" x2="220" y2="170"/><line x1="20" y1="210" x2="220" y2="210"/>
+    <line x1="90" y1="50" x2="90" y2="250"/>
+  </g>
+  <g font-size="20" fill="#111827">
+    <text x="30" y="77" font-weight="bold">loan</text><text x="100" y="77" font-weight="bold">member_no</text>
+    <text x="30" y="117">1</text><text x="100" y="117">7</text>
+    <text x="30" y="157">2</text><text x="100" y="157">9</text>
+    <text x="30" y="197" fill="#64748B">3</text><text x="100" y="197" fill="#64748B">5</text>
+    <text x="30" y="237">4</text><text x="100" y="237">7</text>
+  </g>
+  <!-- members table -->
+  <rect x="380" y="50" width="200" height="40" fill="#DBEAFE"/>
+  <g stroke="#475569" stroke-width="2" fill="none">
+    <rect x="380" y="50" width="200" height="120"/>
+    <line x1="380" y1="90" x2="580" y2="90"/><line x1="380" y1="130" x2="580" y2="130"/>
+    <line x1="510" y1="50" x2="510" y2="170"/>
+  </g>
+  <g font-size="20" fill="#111827">
+    <text x="390" y="77" font-weight="bold">member_no</text><text x="520" y="77" font-weight="bold">name</text>
+    <text x="390" y="117">7</text><text x="520" y="117">Sam</text>
+    <text x="390" y="157">9</text><text x="520" y="157">Jo</text>
+  </g>
+  <!-- match lines -->
+  <g stroke-width="3" fill="none">
+    <path d="M220 110 L380 110" stroke="#1D4ED8"/>
+    <path d="M220 230 L240 230 L240 110" stroke="#1D4ED8"/>
+    <path d="M220 150 L380 150" stroke="#15803D" stroke-dasharray="9 5"/>
+  </g>
+  <circle cx="220" cy="110" r="5" fill="#1D4ED8"/><circle cx="220" cy="230" r="5" fill="#1D4ED8"/><circle cx="220" cy="150" r="5" fill="#15803D"/>
+  <text x="252" y="197" font-size="18" font-weight="bold" fill="#B91C1C">no match: drops out</text>
+  <!-- arrow down -->
+  <path d="M120 262 L120 300" stroke="#111827" stroke-width="3"/>
+  <path d="M111 292 L120 304 L129 292" fill="none" stroke="#111827" stroke-width="3"/>
+  <text x="140" y="290" font-size="18" fill="#111827">join on member_no: one wider row per match</text>
+  <!-- result -->
+  <rect x="20" y="314" width="330" height="40" fill="#DBEAFE"/>
+  <g stroke="#475569" stroke-width="2" fill="none">
+    <rect x="20" y="314" width="330" height="160"/>
+    <line x1="20" y1="354" x2="350" y2="354"/><line x1="20" y1="394" x2="350" y2="394"/><line x1="20" y1="434" x2="350" y2="434"/>
+    <line x1="90" y1="314" x2="90" y2="474"/><line x1="220" y1="314" x2="220" y2="474"/>
+  </g>
+  <g font-size="20" fill="#111827">
+    <text x="30" y="341" font-weight="bold">loan</text><text x="100" y="341" font-weight="bold">member_no</text><text x="230" y="341" font-weight="bold">name</text>
+    <text x="30" y="381">1</text><text x="100" y="381">7</text><text x="230" y="381">Sam</text>
+    <text x="30" y="421">2</text><text x="100" y="421">9</text><text x="230" y="421">Jo</text>
+    <text x="30" y="461">4</text><text x="100" y="461">7</text><text x="230" y="461">Sam</text>
+  </g>
+  <text x="370" y="404" font-size="22" font-weight="bold" fill="#111827">3 rows</text>
+  <text x="370" y="432" font-size="18" fill="#111827">loan 3 is gone</text>
+</svg>

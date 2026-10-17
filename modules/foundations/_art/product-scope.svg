@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/product-scope.png (foundations, lesson 02-metrics-and-data-products/06-product-scope).
+     Drawn by hand: the gym product from the lesson's Example. A neutral illustration, not a product screenshot.
+     Rebuild from the repository root with:
+     cairosvg modules/foundations/_art/product-scope.svg -o modules/foundations/assets/product-scope.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="380" viewBox="0 0 560 380" font-family="Helvetica, Arial, sans-serif">
+  <rect width="560" height="380" fill="#F8FAFC"/>
+  <!-- the product -->
+  <rect x="20" y="16" width="520" height="176" rx="14" fill="#F0FDF4" stroke="#15803D" stroke-width="3"/>
+  <text x="40" y="50" font-size="20" font-weight="bold" fill="#14532D">In the product: which classes are fullest?</text>
+  <rect x="44" y="72" width="224" height="96" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <text x="62" y="108" font-size="20" font-weight="bold" fill="#111827">bookings</text>
+  <text x="62" y="140" font-size="18" fill="#374151">places taken</text>
+  <rect x="292" y="72" width="224" height="96" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <text x="310" y="108" font-size="20" font-weight="bold" fill="#111827">classes</text>
+  <text x="310" y="140" font-size="18" fill="#374151">size of each class</text>
+  <!-- left out -->
+  <text x="20" y="230" font-size="20" font-weight="bold" fill="#991B1B">Left out</text>
+  <rect x="20" y="246" width="250" height="110" rx="8" fill="#FEF2F2" stroke="#B91C1C" stroke-width="2" stroke-dasharray="9 5"/>
+  <text x="36" y="282" font-size="18" font-weight="bold" fill="#111827">members_email_list</text>
+  <text x="36" y="314" font-size="18" fill="#374151">personal details,</text>
+  <text x="36" y="338" font-size="18" fill="#374151">not needed</text>
+  <rect x="290" y="246" width="250" height="110" rx="8" fill="#FEF2F2" stroke="#B91C1C" stroke-width="2" stroke-dasharray="9 5"/>
+  <text x="306" y="282" font-size="18" font-weight="bold" fill="#111827">bookings_2019_backup</text>
+  <text x="306" y="314" font-size="18" fill="#374151">a retired copy,</text>
+  <text x="306" y="338" font-size="18" fill="#374151">no longer updated</text>
+  <!-- crosses -->
+  <g stroke="#B91C1C" stroke-width="4" stroke-linecap="round">
+    <path d="M238 300 L256 318 M256 300 L238 318"/>
+    <path d="M508 300 L526 318 M526 300 L508 318"/>
+  </g>
+</svg>
