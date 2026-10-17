@@ -463,3 +463,72 @@ pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {
     mods.retain(|m| !dupes.contains(&m.id));
     (mods, diags)
 }
+
+/// What the learner sees of a lesson body (design §3.7): the body without its
+/// `## Check` and `## Hint` sections, and the hint's text on its own. A
+/// section runs from its heading to the next `#` or `##` heading.
+pub fn learner_sections(body: &str) -> (String, Option<String>) {
+    enum In {
+        Shown,
+        Hidden,
+        Hint,
+    }
+    let (mut shown, mut hint) = (String::new(), None::<String>);
+    let mut at = In::Shown;
+    let mut fenced = false;
+    for line in body.split_inclusive('\n') {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        } else if !fenced {
+            let head = line.trim_end();
+            if head.starts_with("# ") || head.starts_with("## ") {
+                at = match head {
+                    "## Check" => In::Hidden,
+                    "## Hint" => {
+                        hint.get_or_insert_with(String::new);
+                        In::Hint
+                    }
+                    _ => In::Shown,
+                };
+                if !matches!(at, In::Shown) {
+                    continue;
+                }
+            }
+        }
+        match at {
+            In::Shown => shown.push_str(line),
+            In::Hidden => {}
+            In::Hint => hint.get_or_insert_with(String::new).push_str(line),
+        }
+    }
+    (shown, hint.filter(|h| !h.trim().is_empty()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::learner_sections;
+
+    #[test]
+    fn hides_check_and_lifts_hint() {
+        let body =
+            "# T\n\n## Concept\n\nC.\n\n## Hint\n\nH.\n\n## Check\n\nSecret.\n\n## After\n\nA.\n";
+        let (shown, hint) = learner_sections(body);
+        assert_eq!(shown, "# T\n\n## Concept\n\nC.\n\n## After\n\nA.\n");
+        assert_eq!(hint.as_deref(), Some("\nH.\n\n"));
+    }
+
+    #[test]
+    fn headings_inside_code_fences_are_text() {
+        let body = "## Concept\n\n```\n## Check\nnot a heading\n```\n\n## Check\n\nSecret.\n";
+        let (shown, hint) = learner_sections(body);
+        assert!(shown.contains("not a heading"), "{shown}");
+        assert!(!shown.contains("Secret"), "{shown}");
+        assert_eq!(hint, None);
+    }
+
+    #[test]
+    fn check_subheadings_stay_hidden() {
+        let (shown, _) = learner_sections("## Check\n\n### Detail\n\nSecret.\n");
+        assert_eq!(shown, "");
+    }
+}

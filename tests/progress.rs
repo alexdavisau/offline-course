@@ -117,3 +117,18 @@ fn corrupt_event_row_is_an_error() {
     assert!(s.events_for(&u.id).is_err());
     assert!(s.done_lessons(&u.id, &m).is_err());
 }
+
+#[test]
+fn revealed_events_round_trip_and_do_not_count_as_done() {
+    let (m, d) = (fixture(), tempfile::tempdir().unwrap());
+    let s = store(&d);
+    let u = s.create_learner("Sam").unwrap();
+    let mut e = passed("r1", &m, &u.id, 1);
+    e.kind = EventKind::Revealed;
+    e.detail = json!({});
+    s.append(&e).unwrap();
+    s.append(&e).unwrap();
+    let got = s.events_for(&u.id).unwrap();
+    assert_eq!(got, vec![e]);
+    assert!(s.done_lessons(&u.id, &m).unwrap().is_empty());
+}

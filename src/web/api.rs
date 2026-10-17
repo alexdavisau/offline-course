@@ -16,8 +16,9 @@ use serde_json::{json, Value};
 
 use super::{error, resolve_learner, ApiError, AppState};
 use crate::check::command::run_process;
+use crate::check::files::safe_join;
 use crate::check::CheckOutcome;
-use crate::module::{Lesson, Module};
+use crate::module::{learner_sections, Lesson, Module, WorkArea};
 use crate::progress::{Event, EventKind, Learner};
 use crate::validate::{run_against_solution, run_in, with_context};
 use crate::workspace::WorkspaceError;
@@ -38,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/lessons/{id}/{key}/check", post(check))
         .route("/api/lessons/{id}/{key}/reset", post(reset))
         .route("/api/lessons/{id}/{key}/run", post(run))
+        .route("/api/lessons/{id}/{key}/solution", post(solution))
         .route("/api/lessons/{id}/{key}/preview-check", post(preview_check))
 }
 
@@ -193,23 +195,31 @@ async fn module_detail(
     Ok(Json(json!({"id": m.id, "title": m.title, "chapters": chapters})).into_response())
 }
 
+/// Lesson markdown to HTML. Modules are not fully trusted: raw HTML is shown
+/// as text, never run same-origin.
+fn render(md: &str) -> String {
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let events = Parser::new_ext(md, opts).map(|e| match e {
+        Md::Html(s) | Md::InlineHtml(s) => Md::Text(s),
+        e => e,
+    });
+    let mut out = String::new();
+    html::push_html(&mut out, events);
+    out
+}
+
 async fn lesson(
     State(state): State<AppState>,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let t = Target::find(&state, &id, &key)?;
     let l = t.lesson();
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
-    let mut out = String::new();
-    // Modules are not fully trusted: raw HTML is shown as text, never run same-origin.
-    let events = Parser::new_ext(&l.body_md, opts).map(|e| match e {
-        Md::Html(s) | Md::InlineHtml(s) => Md::Text(s),
-        e => e,
-    });
-    html::push_html(&mut out, events);
+    // Learners never see `## Check`; the hint sits behind a button (design §3.7).
+    let (shown, hint) = learner_sections(&l.body_md);
     Ok(Json(json!({
         "title": l.title,
-        "html": out,
+        "html": render(&shown),
+        "hint_html": hint.as_deref().map(render),
         "work_area": l.work_area,
         "editable": l.editable,
         "revision": l.revision,
@@ -364,6 +374,62 @@ async fn run(
     .await
     .map_err(internal)??;
     Ok(Json(out).into_response())
+}
+
+/// The files Show answer reveals: `answer.txt` for answer lessons, else the
+/// editable files. A file the solution doesn't overlay is the starter, which
+/// is what the validator checks too.
+fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
+    let sol = m
+        .root
+        .join("solutions")
+        .join(&l.chapter_dir)
+        .join(&l.lesson_dir);
+    if !sol.is_dir() {
+        return Ok(vec![]);
+    }
+    let names: Vec<&str> = match l.work_area {
+        WorkArea::Answer => vec!["answer.txt"],
+        _ => l.editable.iter().map(String::as_str).collect(),
+    };
+    let mut files = Vec::new();
+    for name in names {
+        let bad = |e| io::Error::new(io::ErrorKind::InvalidInput, e);
+        let from_sol = safe_join(&sol, name).map_err(bad)?;
+        let path = if from_sol.is_file() {
+            from_sol
+        } else {
+            safe_join(&l.dir, name).map_err(bad)?
+        };
+        if path.is_file() {
+            let content = std::fs::read_to_string(&path)?;
+            files.push(json!({"name": name, "content": content}));
+        }
+    }
+    Ok(files)
+}
+
+/// Show answer (design §3.7): returns the lesson's solution read-only and
+/// records a `revealed` event. The working copy is never touched.
+async fn solution(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = Target::find(&state, &id, &key)?;
+    let files = solution_files(t.module(), t.lesson()).map_err(io_error)?;
+    if files.is_empty() {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "this lesson has no solution to show",
+        ));
+    }
+    state
+        .store
+        .append(&event(&state, &who, &t, EventKind::Revealed, json!({})))
+        .map_err(internal)?;
+    Ok(Json(json!({ "files": files })).into_response())
 }
 
 async fn reset(

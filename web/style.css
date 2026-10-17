@@ -117,6 +117,9 @@ h2 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; }
 
 /* ---------- buttons and inputs ---------- */
 
+/* Author `display` rules would otherwise beat the hidden attribute. */
+[hidden] { display: none !important; }
+
 button, .button {
   font: inherit;
   font-size: 0.95rem;
@@ -287,6 +290,27 @@ input, textarea {
 }
 
 .editor-hint { margin: 0; font-size: 0.85rem; }
+
+.hint-box {
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  padding: 0.25rem 0.9rem;
+  margin: 0.5rem 0;
+}
+
+.solution {
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.solution .solution-title { margin: 0 0 0.25rem; font-weight: 700; font-size: 0.85rem; color: var(--muted); }
+
+.solution .solution-name { margin: 0.5rem 0 0.2rem; font-size: 0.85rem; }
+
+.solution pre { margin: 0; font-family: var(--font-mono); font-size: 0.9rem; white-space: pre-wrap; word-break: break-word; }
 
 .run-output {
   border: 1px solid var(--border);

@@ -13,6 +13,8 @@ pub enum EventKind {
     Passed,
     Criteria,
     LearnerLinked,
+    /// The learner chose Show answer (design §3.7). Never counts as done.
+    Revealed,
 }
 
 impl EventKind {
@@ -22,6 +24,7 @@ impl EventKind {
             EventKind::Passed => "passed",
             EventKind::Criteria => "criteria",
             EventKind::LearnerLinked => "learner_linked",
+            EventKind::Revealed => "revealed",
         }
     }
 
@@ -31,6 +34,7 @@ impl EventKind {
             "passed" => Some(EventKind::Passed),
             "criteria" => Some(EventKind::Criteria),
             "learner_linked" => Some(EventKind::LearnerLinked),
+            "revealed" => Some(EventKind::Revealed),
             _ => None,
         }
     }

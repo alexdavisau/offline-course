@@ -645,3 +645,86 @@ async fn run_needs_learner_and_origin() {
     let (status, _) = send(&f.app, req).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn lesson_html_hides_check_and_serves_hint_separately() {
+    let f = with_learner();
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    let html = v["html"].as_str().unwrap();
+    assert!(html.contains("<h2>Concept</h2>"), "{html}");
+    assert!(html.contains("<h2>Try it</h2>"), "{html}");
+    assert!(!html.contains("Check</h2>"), "{html}");
+    assert!(!html.contains("must equal"), "{html}");
+    assert!(!html.contains("Hint"), "{html}");
+    assert!(!html.contains("a greeting"), "{html}");
+    let hint = v["hint_html"].as_str().expect("hint_html");
+    assert!(hint.contains("It's a greeting."), "{hint}");
+    assert!(!hint.contains("<h2>"), "{hint}");
+
+    let (_, v) = send(&f.app, get("/api/lessons/mini/02-file")).await;
+    assert_eq!(v["hint_html"], Value::Null, "{v}");
+    assert!(!v["html"].as_str().unwrap().contains("must contain exactly"));
+}
+
+fn reveal(path: &str) -> Request<Body> {
+    with_json("POST", path, json!({}))
+}
+
+#[tokio::test]
+async fn solution_for_answer_lesson_is_answer_txt_and_is_recorded() {
+    let f = with_learner();
+    let (status, v) = send(&f.app, reveal("/api/lessons/mini/01-hello/solution")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"files": [{"name": "answer.txt", "content": "hello\n"}]})
+    );
+    let who = f.state.store.learners().unwrap().remove(0);
+    let events = f.state.store.events_for(&who.id).unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].kind, trainer::progress::EventKind::Revealed);
+    assert_eq!(events[0].lesson_id, "mini/01-hello");
+}
+
+#[tokio::test]
+async fn solution_for_editor_lesson_leaves_working_copy_alone() {
+    let f = with_learner();
+    let (_, before) = send(&f.app, get("/api/lessons/mini/02-file/files/notes.txt")).await;
+    let (status, v) = send(&f.app, reveal("/api/lessons/mini/02-file/solution")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"files": [{"name": "notes.txt", "content": "done\n"}]})
+    );
+    let (_, after) = send(&f.app, get("/api/lessons/mini/02-file/files/notes.txt")).await;
+    assert_eq!(before, after);
+    assert_ne!(after["content"], "done\n");
+}
+
+#[tokio::test]
+async fn solution_missing_is_404_and_not_recorded() {
+    let modules = fixture_copy();
+    std::fs::remove_dir_all(modules.path().join("mini/solutions/01-basics/01-hello")).unwrap();
+    let f = fixture_from(modules.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (status, v) = send(&f.app, reveal("/api/lessons/mini/01-hello/solution")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{v}");
+    assert_eq!(v["error"], "this lesson has no solution to show", "{v}");
+    let who = f.state.store.learners().unwrap().remove(0);
+    assert!(f.state.store.events_for(&who.id).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn solution_needs_learner_and_origin() {
+    let f = fixture();
+    let (status, _) = send(&f.app, reveal("/api/lessons/mini/01-hello/solution")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let f = with_learner();
+    let req = bare_json("POST", "/api/lessons/mini/01-hello/solution")
+        .header("origin", "https://evil.example")
+        .body(Body::from("{}"))
+        .unwrap();
+    let (status, _) = send(&f.app, req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

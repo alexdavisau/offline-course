@@ -51,6 +51,8 @@ export const check = (id, key, answer) =>
   request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : { answer });
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
+// Show answer: returns {files: [{name, content}]} and records a `revealed` event.
+export const solution = (id, key) => request("POST", `${lessonPath(id, key)}/solution`);
 export const reset = (id, key) => request("POST", `${lessonPath(id, key)}/reset`);
 export const previewCheck = (id, key) => request("POST", `${lessonPath(id, key)}/preview-check`);
 

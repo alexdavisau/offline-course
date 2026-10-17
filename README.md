@@ -8,6 +8,8 @@ Every lesson follows the lesson standard in design §3.7 ("Lesson standard"): a 
 
 Editor lessons can declare a Run command in their front matter (`[run] cmd = ["python3", "main.py"]`, optional `timeout_secs`). The lesson then shows a **Run** button that saves the file, runs the command in the learner's working copy and shows its output. Run is practice: it records no progress.
 
+Learners never see the `## Check` section; it is for authors and reviewers. `## Hint` sits behind a **Hint** button. After a failed Check, a **Show answer** button asks for confirmation and then shows the solution read-only, without touching the learner's work. Revealing is recorded as a `revealed` progress event.
+
 ## Quickstart
 
 Needs Rust (stable). The bundled modules need `python3` and `nvim` on `PATH`.

@@ -1,6 +1,6 @@
 // Hash router and views: first run, library, module, lesson, progress.
-// Safety rule: only the server's lesson `html` goes through innerHTML; every
-// other string (titles, names, failures, file contents) is set as text.
+// Safety rule: only the server's lesson `html` and `hint_html` go through
+// innerHTML; every other string (titles, names, failures, file contents) is set as text.
 
 import * as api from "./api.js";
 import { openTerminal } from "./terminal.js";
@@ -464,6 +464,24 @@ async function lessonView(id, key, preview, live) {
   const canRun = l.run && l.work_area === "editor";
   const runBtn = canRun ? h("button", { class: "run", onclick: () => runRun() }, "Run") : null;
   const runOutput = h("div", { class: "run-output", "aria-live": "polite", hidden: true });
+
+  // Hint: only when the lesson has one; toggles into view below the text.
+  const hintBox = h("div", { class: "hint-box", id: "lesson-hint", hidden: true });
+  let hintBtn = null;
+  if (l.hint_html) {
+    hintBox.innerHTML = l.hint_html; // server-rendered and escaped, like `html`
+    neuterLinks(hintBox);
+    hintBtn = h("button", { class: "hint", "aria-expanded": "false", "aria-controls": "lesson-hint", onclick: () => toggleHint() }, "Hint");
+  }
+  const toggleHint = () => {
+    hintBox.hidden = !hintBox.hidden;
+    hintBtn.setAttribute("aria-expanded", String(!hintBox.hidden));
+    hintBtn.textContent = hintBox.hidden ? "Hint" : "Hide hint";
+  };
+
+  // Show answer: offered after the first failed Check; read-only, never touches the editor.
+  const answerBtn = h("button", { class: "show-answer", hidden: true, onclick: () => showAnswer() }, "Show answer");
+  const answerBox = h("div", { class: "solution", hidden: true });
   const previewBtn = preview ? h("button", { class: "preview", onclick: () => runPreview() }, "Run check against solution") : null;
 
   const showError = (e) => {
@@ -475,7 +493,7 @@ async function lessonView(id, key, preview, live) {
     status.replaceChildren(errorBox(e));
   };
   const busy = (on) => {
-    for (const b of [runBtn, checkBtn, resetBtn, previewBtn]) if (b) b.disabled = on;
+    for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
   };
 
   const ctx = { live, showError, runCheck: () => runCheck() };
@@ -492,6 +510,7 @@ async function lessonView(id, key, preview, live) {
       status.textContent = "";
       renderOutcome(result, out);
       nextBox.hidden = !out.passed;
+      if (!out.passed) answerBtn.hidden = false;
     } catch (e) {
       showError(e);
     } finally {
@@ -508,6 +527,26 @@ async function lessonView(id, key, preview, live) {
       const out = await api.run(id, key);
       status.textContent = "";
       renderRun(runOutput, out);
+    } catch (e) {
+      showError(e);
+    } finally {
+      busy(false);
+    }
+  }
+
+  async function showAnswer() {
+    const ask = hintBtn
+      ? "Try the hint first?\n\nPress OK to show the answer anyway, or Cancel to keep trying."
+      : "Show the answer?\n\nPress OK to show it, or Cancel to keep trying.";
+    if (!confirm(ask)) return;
+    busy(true);
+    try {
+      const sol = await api.solution(id, key);
+      answerBox.replaceChildren(
+        h("p", { class: "solution-title" }, "Answer (read-only — your work is unchanged)"),
+        ...sol.files.flatMap((f) => [h("p", { class: "solution-name" }, h("code", {}, f.name)), h("pre", {}, f.content)]),
+      );
+      answerBox.hidden = false;
     } catch (e) {
       showError(e);
     } finally {
@@ -565,7 +604,8 @@ async function lessonView(id, key, preview, live) {
     { class: "lesson-text" },
     crumbs,
     content,
-    h("div", { class: "actions" }, runBtn, checkBtn, resetBtn, previewBtn),
+    h("div", { class: "actions" }, runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn),
+    hintBox,
     status,
     // Only check outcomes are announced; navigation is not.
     h("div", { class: "outcome-region", "aria-live": "polite" }, result),
@@ -573,6 +613,7 @@ async function lessonView(id, key, preview, live) {
     h("div", { class: "outcome-region", "aria-live": "polite" }, previewResult),
   );
   if (canRun) wa.panel.append(runOutput);
+  wa.panel.append(answerBox);
   return h("section", { class: `lesson work-${l.work_area}` }, left, wa.panel);
 }
 
