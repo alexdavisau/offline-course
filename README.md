@@ -46,7 +46,7 @@ The folder name is the theme's name: `a-z`, `0-9` and `-`, 1 to 40 characters. `
 
 ### theme.toml reference
 
-`theme.toml` is at most 64 KB. Unknown keys are errors. Error messages carry the line number.
+`theme.toml` is at most 64 KB. Unknown keys are errors. Most error messages name the line.
 
 | Key | Values | Default |
 | --- | ------ | ------- |
@@ -108,8 +108,8 @@ mono = "JetBrains Mono"
 At `#/settings/theme`:
 
 - Pick a theme and **Use this theme** to make it active. The page restyles at once.
-- Built-ins are read-only. **Duplicate to edit** copies one (TOML, logo and fonts) to a new name, called "<old> copy".
-- For your own themes: colour pickers and hex fields, mode, fonts (built-in families or an uploaded WOFF2), corner radius, the game switch and a logo upload, with a live preview. **Save** writes `theme.toml`; invalid values are reported with the line and nothing is written.
+- Built-ins are read-only. **Duplicate to edit** copies one (TOML, logo and fonts) to a new folder name you choose (default `<name>-copy`); its display name becomes "<old> copy".
+- For your own themes: colour pickers and hex fields, mode, fonts (built-in families or an uploaded WOFF2), corner radius, the game switch and a logo upload, with a live preview. **Save** writes `theme.toml`; invalid values are reported (most with the line) and nothing is written.
 - Contrast warnings appear in the preview when a pair falls below WCAG AA 4.5:1: text on ground, text on surface, muted on surface, on_accent on accent, and each code colour on surface (dark set too in `both` mode). They warn and do not block saving. The built-ins are tested to pass.
 - **Export** downloads `<name>.theme.json`, one file holding the TOML, logo and fonts (base64). **Import…** reads one; if the name is taken or reserved it asks for another. An import is all or nothing.
 

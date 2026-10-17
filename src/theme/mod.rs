@@ -536,7 +536,7 @@ pub fn contrast(a: &str, b: &str) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// Pairs that fall below WCAG AA (4.5:1; comments need only 3:1).
+/// Pairs that fall below WCAG AA (4.5:1), code colours and comments included.
 pub fn contrast_warnings(t: &Theme) -> Vec<String> {
     let mut out = Vec::new();
     let mut check = |set: &str, what: &str, a: &str, b: &str, min: f64| {
