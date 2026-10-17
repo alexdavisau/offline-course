@@ -583,7 +583,7 @@ Only a bare number or string counts as "typed in" (`total = -29` counts as calcu
 
 ### sqlcheck.py
 
-`modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Single-query lessons don't need it: `sql_rows` (§5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Standard library only, one copy in the SQL module's `_lib/` (the case modules carry their own engine, `casecheck.py`: see below).
+`modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Most single-query lessons don't need it: `sql_rows` (§5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Use `main_query` (below) for one that needs a text test (`require`, `forbid`) or where `sql_rows` would print the answer as a missing row, as it does for a single-value result. Standard library only, one copy in the SQL module's `_lib/` (the case modules carry their own engine, `casecheck.py`: see below).
 
 A project's `check.py` is the question table plus one call:
 
@@ -611,6 +611,24 @@ It is run once per question, `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/che
 | `wrong_rows` | Optional. Added after "shows the row (…), which isn't part of the answer". |
 | `aliases` | Optional. Column names the query must use, in any case and order. Only mentioned once the rows are right. Whether or not it's set, a header that matches one of `columns` must label that column: `SUM(quantity) AS orders, COUNT(*) AS units` fails with "the column named orders holds units' values — check which column each AS names". |
 | `require` | Optional. `[(regex, message)]`: the query text, with comments removed, must match each, for example `(r"\bfrom\b", "count from the data, don't type the number in")`. |
+| `forbid` | Optional. The mirror of `require`: `[(regex, message)]`, and the query text, with comments removed, must match none, for example `(r"\bnow\b", "your answer depends on today's date: use the fixed date the question gives")`. Checked after `require`. |
+| `nudges` | Optional. `{row: message}`, keyed on a row of the learner's result as text cells, for example `{("0.15",): "that's a rate; the question asks for a count", "85.0": "..."}` (a bare string keys a one-cell row). When the rows are wrong and the result holds that row, the failure is "shows the row (0.15), which isn't part of the answer: <message>", with the message in place of `wrong_rows`. It applies only once the column and row counts are right; before that, `too_many` and `too_few` speak. It can tell `3` from `0.15` where one `wrong_rows` can't. |
+
+**`main_query`: a file that is one query.** For a lesson whose file holds a single query, with no `-- Question N` line, call `sqlcheck.main_query(query_file, seed, q)` with one question dict. It grades the whole file as that query, with the same dict and messages (`require`, `forbid`, `nudges`, aliases and so on), and says "your query" where a project says "Question 1". An empty file fails with "write a query first", as `sql_rows` does. The goal is `q1`:
+
+```python
+QUESTION = {"rows": [(15,)], "columns": ("the count",), "sources": (None,), "ordered": False,
+            "too_many": "count one thing, not each row", "too_few": "...",
+            "require": [(r"\bdistinct\b", "count the distinct values")]}
+sqlcheck.main_query("query.sql", "cafe.sql", QUESTION)
+```
+
+**`labels`: one query, one goal per row.** For a scorecard that is one `UNION ALL` query of `(label, number)` rows, give `main_query` a dict with `labels` (and no `rows`): `{"labels": {"completeness": ("1", "count the rows that have a value"), "uniqueness": ("0.5", "divide by the total")}}`. Each label is the first cell of its row, exact and case-sensitive; the number is the second cell, compared as text (`1.0` matches `1`). The goals, one `command` check each, are:
+
+- `q1:<label>` (for example `q1:completeness`): the query is run once and the row whose first cell is exactly that label is found. Fails: "no row labelled 'completeness': each row's first column is its label, spelt exactly", "more than one row is labelled 'completeness': …", or "the completeness row should be a different number — <the nudge>". The figure is never printed.
+- `q1:shape`: two columns, each label exactly once, and no other label. Values are not looked at.
+
+`run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:completeness"]`.
 
 Limits: it reads the **first** query under each marker and fails if there are two; a `--` inside a string literal is treated as a comment by `require` (not by the query itself); and it grades the result of one `SELECT`, not the effect of statements that change the database. Fail lines go through `json.dumps`, so quotes in a message are safe.
 

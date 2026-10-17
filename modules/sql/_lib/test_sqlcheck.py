@@ -4,9 +4,12 @@ Run from the repo root:  python3 -I -m unittest discover -s modules/sql/_lib -p 
 (tests/sqlcheck_helper.rs runs it as part of `cargo test`.)
 """
 
+import json
 import os
-import sys
+import subprocess
+import tempfile
 import unittest
+import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -154,6 +157,173 @@ class Check(unittest.TestCase):
         q = dict(Q, require=[(r"\bfrom\b", "your query needs a FROM")])
         self.assertEqual(run("SELECT 'bun', 2.5 UNION SELECT 'pie', 4 -- from t", q), "Question 1: your query needs a FROM")
         self.assertIsNone(run("SELECT name, price FROM t WHERE price > 0 ORDER BY price;", q))
+
+    def test_one_column_is_singular(self):
+        q = {"rows": [(3,)], "columns": ("a count",), "sources": (None,), "ordered": False, "too_many": "x", "too_few": "y"}
+        self.assertEqual(run("SELECT 1, 2;", q), "Question 1 should show 1 column, but your query shows 2")
+        self.assertEqual(run("SELECT name, price FROM t;", Q.copy() | {"rows": [("bun",)]}), "Question 1 should show 1 column, but your query shows 2")
+
+    def test_forbid_rejects_matching_query_text(self):
+        q = dict(Q, forbid=[(r"\bnull\b", "no NULL here")])
+        self.assertEqual(run("SELECT name, price FROM t WHERE price IS NOT NULL ORDER BY price;", q), "Question 1: no NULL here")
+        self.assertIsNone(run("SELECT name, price FROM t WHERE price > 0 ORDER BY price; -- null is skipped", q))
+
+    def test_nudges_replace_wrong_rows_for_a_keyed_row(self):
+        q = dict(Q, wrong_rows="generic", nudges={("loaf", "NULL"): "that row has no price", "pie": "a bare cell"})
+        self.assertEqual(
+            run("SELECT name, price FROM t WHERE id IN (1, 2);", q),
+            "Question 1 shows the row (loaf, NULL), which isn't part of the answer: that row has no price",
+        )
+        # A bare string keys a one-cell row; the keyed row is named even when it isn't the first extra row.
+        q1 = {"rows": [("bun",)], "columns": ("name",), "sources": (None,), "ordered": False, "too_many": "x", "too_few": "y",
+              "wrong_rows": "generic", "nudges": {"pie": "a bare cell"}}
+        self.assertEqual(
+            run("SELECT name FROM t WHERE id IN (2, 3) LIMIT 1 OFFSET 1;", q1),
+            "Question 1 shows the row (pie), which isn't part of the answer: a bare cell",
+        )
+
+    def test_unkeyed_wrong_row_keeps_wrong_rows(self):
+        q = dict(Q, wrong_rows="generic", nudges={("pie", "4"): "keyed"})
+        self.assertEqual(
+            run("SELECT name, price FROM t WHERE price IS NULL OR id = 1;", q),
+            "Question 1 shows the row (loaf, NULL), which isn't part of the answer: generic",
+        )
+
+    def test_nudges_do_not_change_a_correct_answer(self):
+        q = dict(Q, nudges={("bun", "2.5"): "keyed"})
+        self.assertIsNone(run("SELECT name, price FROM t WHERE price > 0 ORDER BY price;", q))
+
+
+COUNT = {"rows": [(3,)], "columns": ("the count",), "sources": (None,), "ordered": False, "too_many": "x", "too_few": "y"}
+
+
+def whole(sql, q=COUNT):
+    return sqlcheck.check_whole(q, sql, SEED)
+
+
+class WholeFile(unittest.TestCase):
+    def test_pass(self):
+        for sql in ("SELECT COUNT(*) FROM t;", "-- count them\nselect count(id) as n from t", "SELECT COUNT(*) FROM t;;"):
+            self.assertIsNone(whole(sql), sql)
+
+    def test_fail_messages_say_your_query(self):
+        self.assertEqual(whole("SELECT 1;"), "your query shows the row (1), which isn't part of the answer")
+        self.assertEqual(whole("SELECT 1, 2;"), "your query should show 1 column, but your query shows 2")
+        self.assertEqual(whole("SELECT id FROM t;"), "your query returned 3 rows, expected 1: x")
+        self.assertEqual(whole("SELECT nope FROM t;"), "your query: your query failed: no such column: nope")
+
+    def test_empty_and_comment_only_files(self):
+        for sql in ("", "  \n", "-- nothing yet\n/* still nothing */"):
+            self.assertEqual(whole(sql), "write a query first", repr(sql))
+
+    def test_more_than_one_statement(self):
+        self.assertEqual(whole("SELECT 1; SELECT 2;"), "your query should be one query, but there's more than one")
+
+    def test_require_and_forbid_apply(self):
+        q = dict(COUNT, require=[(r"\bfrom\b", "count from the data")], forbid=[(r"\bwhere\b", "no filter needed")])
+        self.assertEqual(whole("SELECT 3;", q), "your query: count from the data")
+        self.assertEqual(whole("SELECT COUNT(*) FROM t WHERE id > 0;", q), "your query: no filter needed")
+        self.assertIsNone(whole("SELECT COUNT(*) FROM t;", q))
+
+    def test_nudge_keyed_on_a_text_cell(self):
+        q = dict(COUNT, wrong_rows="generic", nudges={("0.5",): "that is a rate, not a count"})
+        self.assertEqual(
+            whole("SELECT 1.0 * COUNT(*) / 6 AS r FROM t;", q),
+            "your query shows the row (0.5), which isn't part of the answer: that is a rate, not a count",
+        )
+        self.assertEqual(whole("SELECT 4;", q), "your query shows the row (4), which isn't part of the answer: generic")
+
+
+LABELLED = {"labels": {"completeness": ("1", "count the rows that have a value"), "uniqueness": ("0.5", "divide by the total")}}
+SHAPE_SEED = SEED
+
+
+def goal(which, sql, q=LABELLED):
+    return sqlcheck.label_goal(q, which, sql, SHAPE_SEED)
+
+
+GOOD = "SELECT 'completeness', 1 UNION ALL SELECT 'uniqueness', 0.5;"
+
+
+class Labels(unittest.TestCase):
+    def test_right_rows_pass_in_any_order_and_numeric_form(self):
+        for sql in (
+            GOOD,
+            "SELECT 'uniqueness', 0.50 UNION ALL SELECT 'completeness', 1.0;",
+            "SELECT 'completeness' AS check_name, 2 / 2 AS score UNION ALL SELECT 'uniqueness', 1.0 / 2;",
+        ):
+            self.assertIsNone(goal("completeness", sql), sql)
+            self.assertIsNone(goal("uniqueness", sql), sql)
+            self.assertIsNone(goal("shape", sql), sql)
+
+    def test_wrong_value_gives_the_nudge_not_the_figure(self):
+        msg = goal("completeness", "SELECT 'completeness', 2 UNION ALL SELECT 'uniqueness', 0.5;")
+        self.assertEqual(msg, "the completeness row should be a different number — count the rows that have a value")
+        self.assertIsNone(goal("uniqueness", "SELECT 'completeness', 2 UNION ALL SELECT 'uniqueness', 0.5;"))
+
+    def test_missing_label_and_wrong_case(self):
+        want = "no row labelled 'completeness': each row's first column is its label, spelt exactly"
+        self.assertEqual(goal("completeness", "SELECT 'uniqueness', 0.5;"), want)
+        self.assertEqual(goal("completeness", "SELECT 'Completeness', 1;"), want)
+        self.assertEqual(goal("completeness", "SELECT 'completeness ', 1;"), want)
+
+    def test_label_twice(self):
+        sql = "SELECT 'completeness', 1 UNION ALL SELECT 'completeness', 1;"
+        self.assertEqual(goal("completeness", sql), "more than one row is labelled 'completeness': each label should have one row")
+        self.assertEqual(goal("shape", sql + ""), "the label 'completeness' appears 2 times: each label should have one row")
+
+    def test_one_column_cannot_hold_a_value(self):
+        self.assertEqual(goal("completeness", "SELECT 'completeness';"), "your query should show 2 columns (a label and its number), but it shows 1")
+
+    def test_shape_failures(self):
+        self.assertEqual(goal("shape", "SELECT 'completeness', 1, 9;"), "your query should show 2 columns (a label and its number), but it shows 3")
+        self.assertEqual(goal("shape", GOOD[:-1] + " UNION ALL SELECT 'extra', 3;"), "your query has a row labelled 'extra', which isn't one of the labels asked for")
+        self.assertEqual(goal("shape", "SELECT 'completeness', 1;"), "no row labelled 'uniqueness': each row's first column is its label, spelt exactly")
+
+    def test_shape_ignores_the_values(self):
+        self.assertIsNone(goal("shape", "SELECT 'completeness', 99 UNION ALL SELECT 'uniqueness', 98;"))
+
+    def test_shared_failures(self):
+        for which in ("completeness", "shape"):
+            self.assertEqual(goal(which, ""), "write a query first")
+            self.assertEqual(goal(which, "SELECT 1; SELECT 2;"), "your query should be one query, but there's more than one")
+            self.assertEqual(goal(which, "SELECT nope FROM t;"), "your query: your query failed: no such column: nope")
+
+
+class MainQuery(unittest.TestCase):
+    """main_query end to end: goal names, the learner's file and the seed, the way a check.py calls it."""
+
+    def goal(self, goal, text, q):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "mod", "_data"))
+            with open(os.path.join(tmp, "mod", "_data", "s.sql"), "w") as f:
+                f.write(SEED)
+            if text is not None:
+                with open(os.path.join(tmp, "q.sql"), "w") as f:
+                    f.write(text)
+            script = "import sys; sys.path.insert(0, %r); import sqlcheck; sqlcheck.main_query('q.sql', 's.sql', %r)" % (
+                os.path.dirname(os.path.abspath(__file__)),
+                q,
+            )
+            env = dict(os.environ, WORK_DIR=tmp, MODULE_DIR=os.path.join(tmp, "mod"))
+            r = subprocess.run([sys.executable, "-I", "-B", "-c", script, goal], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout.strip()
+
+    def test_rows_goal(self):
+        self.assertEqual(self.goal("q1", "SELECT COUNT(*) FROM t;", COUNT), "")
+        fail = lambda msg: json.dumps({"fail": msg})  # noqa: E731
+        self.assertEqual(self.goal("q1", "SELECT 4;", COUNT), fail("your query shows the row (4), which isn't part of the answer"))
+        self.assertEqual(self.goal("q1", None, COUNT), fail("q.sql doesn't exist yet"))
+
+    def test_label_goals(self):
+        self.assertEqual(self.goal("q1:shape", GOOD, LABELLED), "")
+        self.assertEqual(self.goal("q1:uniqueness", GOOD, LABELLED), "")
+        self.assertIn("different number", self.goal("q1:uniqueness", "SELECT 'uniqueness', 7;", LABELLED))
+
+    def test_unknown_goals(self):
+        for goal, q in (("q2", COUNT), ("q1:nope", LABELLED), ("q1:shape", COUNT), ("q1", LABELLED), ("", COUNT)):
+            self.assertIn("unknown goal", self.goal(goal, "SELECT 1;", q), goal)
 
 
 if __name__ == "__main__":
