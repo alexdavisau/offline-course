@@ -173,6 +173,10 @@ impl Drop for Server {
 }
 
 fn start_server() -> Server {
+    start_server_with(&[])
+}
+
+fn start_server_with(env: &[(&str, &Path)]) -> Server {
     let modules = smoke_modules(&[
         ("01-shell", "terminal", ""),
         ("02-vim", "neovim", "notes.txt"),
@@ -193,6 +197,7 @@ fn start_server() -> Server {
         .arg("--data-dir")
         .arg(data.path())
         .env("SHELL", "/bin/sh")
+        .envs(env.iter().copied())
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
@@ -413,4 +418,29 @@ fn ws_neovim_wq_exits_zero() {
     ws.read_until(|o| o.contains("notes.txt"));
     ws.send(2, b"ihello from nvim\x1b:wq\r");
     assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+}
+
+/// Needs `nvim` on PATH. A killed session must leave no swap file behind, or
+/// Reset and Reopen land on Neovim's E325 "ATTENTION" prompt.
+#[test]
+#[ignore]
+fn ws_neovim_creates_no_swap_file() {
+    // Hermetic: a user config may already set 'noswapfile'.
+    let (state, config) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let srv = start_server_with(&[
+        ("XDG_STATE_HOME", state.path()),
+        ("XDG_CONFIG_HOME", config.path()),
+    ]);
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.read_until(|o| o.contains("notes.txt"));
+    let swap = state.path().join("nvim/swap");
+    let files: Vec<_> = std::fs::read_dir(&swap)
+        .map(|d| d.map(|e| e.unwrap().file_name()).collect())
+        .unwrap_or_default();
+    assert!(
+        files.is_empty(),
+        "swap files in {}: {files:?}",
+        swap.display()
+    );
 }

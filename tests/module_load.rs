@@ -127,3 +127,58 @@ fn editable_escape_rejected() {
         );
     }
 }
+
+#[test]
+fn bad_lesson_key_reported() {
+    for bad in ["has space", "dot.dot", "a/b", ""] {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("01-basics/02-file/lesson.md");
+        let s = fs::read_to_string(&p).unwrap().replacen(
+            "+++\n",
+            &format!("+++\nkey = \"{bad}\"\n"),
+            1,
+        );
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(|d| d.to_string().contains("lesson.md:2:")
+                && d.message.contains("lesson key")),
+            "{bad:?}: {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn bad_module_id_reported() {
+    for bad in ["has space", "../up", "a.b", ""] {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("module.toml");
+        let s = fs::read_to_string(&p)
+            .unwrap()
+            .replace("id = \"mini\"", &format!("id = \"{bad}\""));
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(
+                |d| d.to_string().contains("module.toml:1:") && d.message.contains("module id")
+            ),
+            "{bad:?}: {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn duplicate_module_ids_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("a"));
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("b"));
+    let (mods, diags) = load_modules(tmp.path());
+    assert!(mods.is_empty(), "no folder silently wins");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.file.starts_with(tmp.path().join("b"))
+                && d.message.contains("duplicate module id `mini`")),
+        "{diags:?}"
+    );
+}

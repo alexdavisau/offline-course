@@ -100,6 +100,25 @@ fn diag(file: &Path, line: Option<usize>, message: impl Into<String>) -> Diagnos
     }
 }
 
+/// Lesson keys and module ids become URL segments and folder names.
+fn is_identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// 1-based line (offset by `first`) of the first line of `toml` assigning `name`.
+fn key_line(toml: &str, name: &str, first: usize) -> usize {
+    toml.lines()
+        .position(|l| {
+            l.trim_start()
+                .strip_prefix(name)
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        })
+        .map(|i| first + i)
+        .unwrap_or(first)
+}
+
 /// 1-based line of a byte offset within `text`.
 fn line_of(text: &str, offset: usize) -> usize {
     let end = offset.min(text.len());
@@ -235,12 +254,26 @@ fn load_lesson(
         }
     }
 
+    let key = raw.as_ref().map(|r| match &r.key {
+        Some(k) => (k.clone(), key_line(&fm.toml, "key", fm.toml_first_line)),
+        None => (lesson_dir.to_string(), fm.toml_first_line),
+    });
+    if let Some((k, line)) = &key {
+        if !is_identifier(k) {
+            diags.push(diag(
+                &file,
+                Some(*line),
+                format!("lesson key \"{k}\" must use only letters, digits, `_` and `-` (set `key` or rename the folder)"),
+            ));
+        }
+    }
+
     if diags.len() > before {
         return None;
     }
     let raw = raw?;
     Some(Lesson {
-        key: raw.key.unwrap_or_else(|| lesson_dir.to_string()),
+        key: key?.0,
         dir: dir.to_path_buf(),
         file,
         chapter_dir: chapter_dir.to_string(),
@@ -260,6 +293,17 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
     let manifest = root.join("module.toml");
     let raw = match fs::read_to_string(&manifest) {
         Ok(t) => match toml::from_str::<RawModule>(&t) {
+            Ok(r) if !is_identifier(&r.id) => {
+                diags.push(diag(
+                    &manifest,
+                    Some(key_line(&t, "id", 1)),
+                    format!(
+                        "module id \"{}\" must use only letters, digits, `_` and `-`",
+                        r.id
+                    ),
+                ));
+                None
+            }
             Ok(r) => Some(r),
             Err(e) => {
                 let line = e.span().map(|s| line_of(&t, s.start));
@@ -356,5 +400,22 @@ pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {
         }
         Err(e) => diags.push(diag(dir, None, format!("cannot read modules dir: {e}"))),
     }
+    // Two folders claiming one id would share progress and URLs; neither wins.
+    let mut dupes = HashSet::new();
+    for (i, m) in mods.iter().enumerate() {
+        if let Some(first) = mods[..i].iter().find(|o| o.id == m.id) {
+            dupes.insert(m.id.clone());
+            diags.push(diag(
+                &m.root.join("module.toml"),
+                None,
+                format!(
+                    "duplicate module id `{}` (also used by {})",
+                    m.id,
+                    first.root.display()
+                ),
+            ));
+        }
+    }
+    mods.retain(|m| !dupes.contains(&m.id));
     (mods, diags)
 }

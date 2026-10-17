@@ -210,3 +210,12 @@ fn answer_invalid_regex_reports_lesson_fault() {
         out.failures
     );
 }
+
+#[test]
+fn answer_invalid_regex_keeps_the_cause() {
+    let d = tempfile::tempdir().unwrap();
+    let out = run_check(&answer_spec("(", "regex", None), &ctx(d.path(), Some("x")));
+    let msg = &out.failures[0];
+    assert!(msg.contains("unclosed group"), "{msg}");
+    assert!(!msg.ends_with("regex parse error:"), "{msg}");
+}

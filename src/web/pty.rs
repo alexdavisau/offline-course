@@ -33,7 +33,13 @@ fn command(l: &Lesson) -> Result<Vec<String>, ApiError> {
     match l.work_area {
         WorkArea::Terminal => Ok(vec![default_shell(), "-l".to_string()]),
         WorkArea::Neovim => match l.editable.first() {
-            Some(file) => Ok(vec!["nvim".to_string(), "--".to_string(), file.clone()]),
+            // `-n`: no swap file, so Reset or Reopen never meets E325.
+            Some(file) => Ok(vec![
+                "nvim".to_string(),
+                "-n".to_string(),
+                "--".to_string(),
+                file.clone(),
+            ]),
             None => Err(error(
                 StatusCode::BAD_REQUEST,
                 "this Neovim lesson has no editable file",

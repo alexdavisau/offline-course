@@ -17,10 +17,12 @@ pub fn check_answer(
         MatchMode::Regex => match Regex::new(&format!("^(?:{expected})$")) {
             Ok(re) => re.is_match(a),
             Err(e) => {
-                let first = e.to_string();
-                let first = first.lines().next().unwrap_or("").to_string();
+                // The first line is only "regex parse error:"; the cause is last.
+                let text = e.to_string();
+                let cause = text.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("");
                 return CheckOutcome::from_failures(vec![format!(
-                    "this lesson's check has an invalid pattern: {first}"
+                    "this lesson's check has an invalid pattern: {}",
+                    cause.trim()
                 )]);
             }
         },
