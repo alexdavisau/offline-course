@@ -99,20 +99,23 @@ fn run_local(port: u16, modules_dir: &Path, data_dir: &Path, open: bool) -> anyh
         .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
     let device_id = trainer::progress::device_id(data_dir)
         .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
-    let state = AppState {
-        modules: Arc::new(modules),
-        load_errors: Arc::new(load_errors),
-        store: Arc::new(store),
-        workspace: Arc::new(trainer::workspace::Workspace::new(data_dir)),
-        device_id,
-        port,
-    };
+    let workspace = trainer::workspace::Workspace::new(data_dir);
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
             .await
             .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
+        // `--port 0` binds a free port; the Host/Origin guard needs the real one.
+        let port = listener.local_addr()?.port();
+        let state = AppState {
+            modules: Arc::new(modules),
+            load_errors: Arc::new(load_errors),
+            store: Arc::new(store),
+            workspace: Arc::new(workspace),
+            device_id,
+            port,
+        };
         let url = format!("http://127.0.0.1:{port}/");
         println!("Training is running at {url}");
         if open {

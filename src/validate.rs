@@ -6,7 +6,7 @@ use std::path::{self, Path};
 use crate::check::files::safe_join;
 use crate::check::{run_check, CheckContext, CheckOutcome};
 use crate::diag::Diagnostic;
-use crate::module::{load_module, Lesson, Module};
+use crate::module::{load_module, Lesson, Module, WorkArea};
 
 pub struct ValidationReport {
     pub module_id: Option<String>,
@@ -104,6 +104,29 @@ pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, Stri
     Ok(run_in(m, l, work.path(), Some(&answer)))
 }
 
+/// 1-based line of the `editable` assignment in the lesson file, if any.
+fn editable_line(l: &Lesson) -> Option<usize> {
+    let text = fs::read_to_string(&l.file).ok()?;
+    text.lines()
+        .position(|line| {
+            line.trim_start()
+                .strip_prefix("editable")
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        })
+        .map(|i| i + 1)
+}
+
+/// Editable files with no starter in the lesson folder. An answer lesson's
+/// `answer.txt` is written from the learner's answer, so it needs none.
+fn missing_starters(l: &Lesson) -> Vec<&str> {
+    l.editable
+        .iter()
+        .filter(|name| !(l.work_area == WorkArea::Answer && name.as_str() == "answer.txt"))
+        .filter(|name| !safe_join(&l.dir, name).is_ok_and(|p| p.is_file()))
+        .map(String::as_str)
+        .collect()
+}
+
 pub fn validate_module(root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,
@@ -124,6 +147,12 @@ pub fn validate_module(root: &Path) -> ValidationReport {
             line,
             message,
         };
+        for name in missing_starters(l) {
+            diagnostics.push(diag(
+                editable_line(l),
+                format!("editable file \"{name}\" has no starter file in the lesson folder"),
+            ));
+        }
         if run_against_starter(&m, l).passed {
             diagnostics.push(diag(
                 Some(l.check_line),

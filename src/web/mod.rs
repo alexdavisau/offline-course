@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -77,12 +77,33 @@ fn allowed(value: Option<&str>, port: u16, scheme: &str) -> bool {
     })
 }
 
-/// Blocks DNS rebinding (foreign Host) and cross-site requests (foreign Origin).
+/// Runs [`check_request`] and marks every response, rejections included,
+/// as never frameable (clickjacking) and never content-sniffed. Framing is
+/// forbidden by header because `frame-ancestors` is ignored in a meta CSP.
 async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let mut res = match check_request(&state, &req) {
+        Ok(()) => next.run(req).await,
+        Err(e) => e.into_response(),
+    };
+    let h = res.headers_mut();
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("frame-ancestors 'none'"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    res
+}
+
+/// Blocks DNS rebinding (foreign Host) and cross-site requests (foreign Origin).
+fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
     if !allowed(host, state.port, "") {
-        return error(StatusCode::FORBIDDEN, "forbidden host").into_response();
+        return Err(error(StatusCode::FORBIDDEN, "forbidden host"));
     }
     // Fail closed: state-changing methods and WebSocket upgrades must carry an
     // allowed Origin; a missing one (or `null`) is rejected, not trusted.
@@ -93,14 +114,14 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     let needs_origin = !matches!(*req.method(), Method::GET | Method::HEAD) || is_upgrade;
     match headers.get(header::ORIGIN) {
         Some(origin) if !allowed(origin.to_str().ok(), state.port, "http://") => {
-            return error(StatusCode::FORBIDDEN, "forbidden origin").into_response();
+            return Err(error(StatusCode::FORBIDDEN, "forbidden origin"));
         }
         None if needs_origin => {
-            return error(StatusCode::FORBIDDEN, "missing origin").into_response();
+            return Err(error(StatusCode::FORBIDDEN, "missing origin"));
         }
         _ => {}
     }
-    next.run(req).await
+    Ok(())
 }
 
 fn content_type(path: &str) -> &'static str {

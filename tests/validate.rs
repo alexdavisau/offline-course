@@ -148,3 +148,28 @@ fn escaping_editable_is_not_followed_even_if_loader_bypassed() {
     assert!(!o.passed);
     assert_eq!(fs::read_to_string(&outside).unwrap(), "secret");
 }
+
+#[test]
+fn editable_without_starter_flagged() {
+    let t = fixture_copy();
+    fs::remove_file(t.path().join("01-basics/02-file/notes.txt")).unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(msg.contains("02-file/lesson.md:3:"), "{msg}");
+    assert!(msg.contains("no starter file"), "{msg}");
+    assert!(msg.contains("notes.txt"), "{msg}");
+}
+
+#[test]
+fn answer_lesson_needs_no_answer_txt_starter() {
+    let t = fixture_copy();
+    let p = t.path().join("01-basics/01-hello/lesson.md");
+    let s =
+        fs::read_to_string(&p)
+            .unwrap()
+            .replacen("+++\n", "+++\neditable = [\"answer.txt\"]\n", 1);
+    fs::write(&p, s).unwrap();
+    let r = validate_module(t.path());
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+}

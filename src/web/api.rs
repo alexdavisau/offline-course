@@ -224,10 +224,11 @@ async fn read_file(
     let t = Target::find(&state, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
-    let content = state
-        .workspace
-        .read(&who.id, m, l, &name)
-        .map_err(ws_error)?;
+    // A permitted file with no starter does not exist yet: the learner creates it.
+    let content = match state.workspace.read(&who.id, m, l, &name) {
+        Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        r => r.map_err(ws_error)?,
+    };
     Ok(Json(json!({"name": name, "content": content})).into_response())
 }
 

@@ -421,3 +421,125 @@ async fn lesson_raw_html_is_escaped() {
     assert!(!html.contains("<script"), "{html}");
     assert!(!html.contains("<b "), "{html}");
 }
+
+#[tokio::test]
+async fn responses_forbid_framing() {
+    let f = with_learner();
+    let foreign_host = Request::get("/api/modules")
+        .header("host", "evil.example")
+        .body(Body::empty())
+        .unwrap();
+    let cases = [
+        ("api route", get("/api/modules")),
+        ("index", get("/")),
+        ("asset", get("/app.js")),
+        ("guard rejection", foreign_host),
+    ];
+    for (what, req) in cases {
+        let res = f.app.clone().oneshot(req).await.unwrap();
+        let h = res.headers();
+        assert_eq!(h["x-frame-options"], "DENY", "{what}");
+        assert_eq!(
+            h["content-security-policy"], "frame-ancestors 'none'",
+            "{what}"
+        );
+        assert_eq!(h["x-content-type-options"], "nosniff", "{what}");
+    }
+}
+
+/// The fixture modules copied to a temp dir, for tests that alter them.
+fn fixture_copy() -> tempfile::TempDir {
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let dest = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy_dir(&e.path(), &dest);
+            } else {
+                std::fs::copy(e.path(), dest).unwrap();
+            }
+        }
+    }
+    let t = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures"), t.path());
+    t
+}
+
+#[tokio::test]
+async fn missing_editable_file_reads_empty() {
+    let modules = fixture_copy();
+    std::fs::remove_file(modules.path().join("mini/01-basics/02-file/notes.txt")).unwrap();
+    let f = fixture_from(modules.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (status, v) = send(&f.app, get("/api/lessons/mini/02-file/files/notes.txt")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["content"], "", "{v}");
+}
+
+#[tokio::test]
+async fn unreadable_editable_file_still_errors() {
+    let f = with_learner();
+    let (status, _) = send(&f.app, get("/api/lessons/mini/02-file/files/notes.txt")).await;
+    assert_eq!(status, StatusCode::OK);
+    let who = f.state.store.learners().unwrap().remove(0);
+    let path = f
+        ._data
+        .path()
+        .join("work")
+        .join(&who.id)
+        .join("mini/02-file/notes.txt");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let (status, v) = send(&f.app, get("/api/lessons/mini/02-file/files/notes.txt")).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{v}");
+}
+
+/// `--port 0` asks the OS for a free port; the guard must compare against
+/// the port actually bound, not 0.
+#[test]
+fn port_zero_serves_on_the_bound_port() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::{Command, Stdio};
+
+    let data = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .args([
+            "local",
+            "--port",
+            "0",
+            "--modules",
+            "tests/fixtures",
+            "--data-dir",
+        ])
+        .arg(data.path())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let url = loop {
+        let line = lines.next().expect("server printed its url").unwrap();
+        if let Some(rest) = line.strip_prefix("Training is running at ") {
+            break rest.to_string();
+        }
+    };
+    let addr = url
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_string();
+    let result = std::net::TcpStream::connect(&addr).map(|mut s| {
+        write!(
+            s,
+            "GET / HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut resp = String::new();
+        let _ = s.read_to_string(&mut resp);
+        resp
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    let resp = result.unwrap_or_else(|e| panic!("connect to {addr}: {e}"));
+    assert!(addr != "127.0.0.1:0", "printed port 0");
+    assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+}
