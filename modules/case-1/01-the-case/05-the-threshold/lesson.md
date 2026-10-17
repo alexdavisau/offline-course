@@ -55,7 +55,7 @@ COUNT(*)
 First find when the alert first fired. Replace the starter with this, and press **Run**:
 
 ```sql
-SELECT * FROM alert_events;
+SELECT event_id, fired_at FROM alert_events;
 ```
 
 Then press **Reset** to get the starter back. Put the first alert's time where it says `YYYY-MM-DD HH:MM`, keeping the quotes, and press **Run** to see the count.

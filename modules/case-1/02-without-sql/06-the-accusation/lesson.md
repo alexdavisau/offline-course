@@ -10,7 +10,7 @@ type = "answers"
 [[check.items]]
 label = "Day the tile is really showing"
 match = "regex"
-expected = '(?i).*(\bmon(day)?\b|\b19(th)?\b).*'
+expected = '(?i)\W*(?:(?:(?:[a-su-z][a-z]*|t(?:[a-gi-z][a-z]*|h(?:[a-tv-z][a-z]*)?)?)|19(?:st|th)?|10|2026)\W+)*(?:mon(?:day)?|19(?:st|th)?)(?:\W+(?:(?:[a-su-z][a-z]*|t(?:[a-gi-z][a-z]*|h(?:[a-tv-z][a-z]*)?)?)|19(?:st|th)?|10|2026))*\W*'
 hint = "which day's row does the tile pick? (clue 1)"
 
 [[check.items]]
@@ -22,7 +22,7 @@ hint = "which job's runs gave up quietly this week? (clue 2)"
 [[check.items]]
 label = "What the freshness check measured"
 match = "regex"
-expected = '(?i).*(built|rebuil|load(ed)?[\s_-]*time|last[\s_-]*run|run[\s_-]*time|\bran\b).*'
+expected = '(?i).*(built|rebuil|build[\s_-]*time(stamp)?|load(ed)?[\s_-]*time|last[\s_-]*run|run[\s_-]*time|\bran\b).*'
 hint = "which column did the freshness check look at? (clue 3)"
 
 [[check.items]]
@@ -100,6 +100,6 @@ Each box matches one clue, in order. For the count, the scanners went down early
 
 ## Check
 
-Answers, six required boxes and one stretch, matched ignoring capitals and a trailing full stop. The five naming boxes use the same patterns as `LABELS` in `_lib/clues.py`: Monday 19 October (anything containing `19` as a number, `Monday` or `Mon`); `deliveries_load`, `deliveries load` or `the load job`; anything containing `built`, `rebuil`, `load time` or `last run`; anything containing `12`, `twelve` or `threshold`; anything containing `mut` (mute, muted), `suppress` or `snooze`. The count is the number 752 (`752 late deliveries`, `seven hundred and fifty-two` pass; 763 from Monday, 787 for the whole export, 2323 on time and 3075 every delivery fail). Stretch: `75.5`, `75.54`, `75.5%`, `75.5 per cent` or `0.755`.
+Answers, six required boxes and one stretch, matched ignoring capitals and a trailing full stop. The five naming boxes use the same patterns as `LABELS` in `_lib/clues.py`: Monday 19 October (words and the numbers 19, 10 and 2026, including `19` or `Monday`/`Mon`; naming the 15th, the 22nd or Thursday too, or a time like `19:00`, fails); `deliveries_load`, `deliveries load` or `the load job`; anything containing `built`, `rebuil`, `build time`, `load time` or `last run`; anything containing `12`, `twelve` or `threshold`; anything containing `mut` (mute, muted), `suppress` or `snooze`. The count is the number 752 (`752 late deliveries`, `seven hundred and fifty-two` pass; 763 from Monday, 787 for the whole export, 2323 on time and 3075 every delivery fail). Stretch: `75.5`, `75.54`, `75.5%`, `75.5 per cent` or `0.755`.
 
 It draws on: Stale travels downstream, Clue 1: What day is "today"?, Clue 2: The job that gave up politely, Clue 3: The wrong clock, Clue 4: The alarm that waited, and Clue 5: Hushed (this chapter's versions).

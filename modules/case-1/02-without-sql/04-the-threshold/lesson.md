@@ -4,8 +4,8 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)\s*(12(\.0+)?|twelve)(\s+[a-z'’-]+){0,5}\s*'''
-match = "regex"
+expected = "12"
+match = "number"
 hint = "find when the alert first fired, then count the give-ups at or before that time, including the one at that time."
 +++
 # Clue 4: The alarm that waited
@@ -80,4 +80,4 @@ The alert fired at the same moment as one of the give-ups. Count that one too.
 
 ## Check
 
-The answer must be the number 12 (`12 give-ups`, `twelve`, `Twelve.` pass, with up to five words after it; `12 or 13` fails, since a number is not a word): every give-up from Tuesday 02:00 to Wednesday 22:00. 11 (leaving out the one that set it off), 16 (every give-up) and 5 (the alerts) fail.
+The answer must be the number 12 (`12 give-ups`, `twelve`, `Twelve.` pass; `12 or 13` and `12 or thirteen` fail): every give-up from Tuesday 02:00 to Wednesday 22:00. 11 (leaving out the one that set it off), 16 (every give-up) and 5 (the alerts) fail.

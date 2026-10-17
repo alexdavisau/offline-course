@@ -10,31 +10,31 @@ type = "answers"
 [[check.items]]
 label = "Decision 1: give-ups logged quietly at INFO"
 match = "regex"
-expected = '(?i)\W*(control\s*)?c\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?c(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have made this decision visible?"
 
 [[check.items]]
 label = "Decision 2: freshness measured on built_at"
 match = "regex"
-expected = '(?i)\W*(control\s*)?e\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?e(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have made this decision visible?"
 
 [[check.items]]
 label = "Decision 3: timestamp removed, last good value shown"
 match = "regex"
-expected = '(?i)\W*(control\s*)?a\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?a(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have made this decision visible?"
 
 [[check.items]]
 label = "Decision 4: alert threshold raised to 12"
 match = "regex"
-expected = '(?i)\W*(control\s*)?d\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?d(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have made this decision visible?"
 
 [[check.items]]
 label = "Decision 5: alert muted for 72 hours"
 match = "regex"
-expected = '(?i)\W*(control\s*)?b\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?b(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have made this decision visible?"
 +++
 # Five decisions
@@ -91,6 +91,6 @@ Read each control and ask: which decision would this have made visible?
 
 ## Check
 
-Answers, five boxes, each one letter, any capitals, brackets or full stop ignored. `Control C` and `C - log it` pass; `AB`, `A or B` and `decision A` fail. The key: 1-C, 2-E, 3-A, 4-D, 5-B.
+Answers, five boxes, each one letter, any capitals, brackets or full stop ignored, with an optional `1-`, `1:` or `1)` in front and words after it. `Control C`, `C - log it`, `C. Log a give-up as a failure` and `1-C` pass; `AB`, `A or B`, `C, A`, `C and A` and `decision A` fail. The key: 1-C, 2-E, 3-A, 4-D, 5-B.
 
 It draws on: Stale travels downstream, all five clues, and The accusation (either chapter's versions).

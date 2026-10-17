@@ -10,6 +10,10 @@ fn module() -> trainer::module::Module {
     load_module(Path::new("modules/case-1")).unwrap()
 }
 
+fn case_0() -> trainer::module::Module {
+    load_module(Path::new("modules/case-0")).unwrap()
+}
+
 fn passes(key: &str, answer: &str) -> bool {
     let m = module();
     let l = m.lesson(key).unwrap_or_else(|| panic!("no lesson {key}"));
@@ -26,7 +30,10 @@ fn passes(key: &str, answer: &str) -> bool {
 
 /// Whether box `i` of an answers lesson passes when it holds `answer` (other boxes empty).
 fn box_passes(key: &str, i: usize, answer: &str) -> bool {
-    let m = module();
+    box_passes_in(&module(), key, i, answer)
+}
+
+fn box_passes_in(m: &trainer::module::Module, key: &str, i: usize, answer: &str) -> bool {
     let l = m.lesson(key).unwrap();
     let d = tempfile::tempdir().unwrap();
     let n = 7;
@@ -95,6 +102,7 @@ fn no_sql_clues() {
             "October 19th",
             "The 19th.",
             "Monday's",
+            "Monday, not Tuesday",
         ],
         &[
             "2026-10-22",
@@ -105,6 +113,10 @@ fn no_sql_clues() {
             "2026-10-20",
             "Tuesday",
             "99.1",
+            "Monday, not Thursday",
+            "19:00",
+            "2026-10-22 19:00",
+            "Mon 15 Oct",
         ],
     );
     table(
@@ -116,8 +128,19 @@ fn no_sql_clues() {
             "sixteen",
             "Sixteen runs gave up.",
             "16.0",
+            "sixteen give-ups",
         ],
-        &["22", "6", "4", "15", "17", "16 or 17", "160", "116"],
+        &[
+            "22",
+            "6",
+            "4",
+            "15",
+            "17",
+            "16 or 17",
+            "16 or seventeen",
+            "160",
+            "116",
+        ],
     );
     table(
         "wrong-clock-no-sql",
@@ -131,7 +154,8 @@ fn no_sql_clues() {
             "12 give-ups",
             "twelve",
             "Twelve.",
-            "12 give-ups in a row",
+            "twelve give-ups",
+            "12 give-ups in total",
         ],
         &[
             "11",
@@ -140,6 +164,7 @@ fn no_sql_clues() {
             "13",
             "1",
             "12 or 13",
+            "12 or thirteen",
             "112",
             "12.5 give-ups",
         ],
@@ -158,7 +183,14 @@ fn no_sql_accusation() {
         key,
         0,
         &["2026-10-19", "Monday 19 Oct", "19/10", "mon", "Monday."],
-        &["Thursday", "2026-10-22", "2026-10-15", "Tuesday 20 Oct"],
+        &[
+            "Thursday",
+            "2026-10-22",
+            "2026-10-15",
+            "Tuesday 20 Oct",
+            "19:00",
+            "Monday or Thursday",
+        ],
     );
     boxes(
         key,
@@ -237,26 +269,47 @@ fn no_sql_accusation() {
 
 #[test]
 fn five_decisions() {
-    let key = "five-decisions";
-    for (i, letter) in ["c", "e", "a", "d", "b"].iter().enumerate() {
-        let up = letter.to_uppercase();
-        let good = [
-            letter.to_string(),
-            up.clone(),
-            format!("{up}."),
-            format!("({up})"),
-            format!("Control {up}"),
-            format!("{up} - make it visible"),
-        ];
-        let good: Vec<&str> = good.iter().map(|s| s.as_str()).collect();
-        let other = if *letter == "a" { "B" } else { "A" };
-        let bad = [
-            format!("{up}{other}"),
-            format!("{up} or {other}"),
-            format!("decision {up}"),
-            other.to_string(),
-        ];
-        let bad: Vec<&str> = bad.iter().map(|s| s.as_str()).collect();
-        boxes(key, i, &good, &bad);
+    // Case 1's key, then Case 0's: the two reveals share the box pattern.
+    for (m, keys) in [
+        (module(), ["c", "e", "a", "d", "b"]),
+        (case_0(), ["b", "e", "c", "d", "a"]),
+    ] {
+        let mut wrong = Vec::new();
+        for (i, letter) in keys.iter().enumerate() {
+            let up = letter.to_uppercase();
+            let n = i + 1;
+            let other = if *letter == "a" { "B" } else { "A" };
+            let good = [
+                letter.to_string(),
+                up.clone(),
+                format!("{up}."),
+                format!("({up})"),
+                format!("Control {up}"),
+                format!("{up} - make it visible"),
+                format!("{up}. Log a give-up as a failure"),
+                format!("{n}-{up}"),
+                format!("{n}: {up}"),
+                format!("{n}) {up}"),
+            ];
+            let bad = [
+                format!("{up}{other}"),
+                format!("{up} or {other}"),
+                format!("{up} and {other}"),
+                format!("{up}, {other}"),
+                format!("decision {up}"),
+                other.to_string(),
+            ];
+            for a in &good {
+                if !box_passes_in(&m, "five-decisions", i, a) {
+                    wrong.push(format!("{} box {i}: {a:?} should pass", m.id));
+                }
+            }
+            for a in &bad {
+                if box_passes_in(&m, "five-decisions", i, a) {
+                    wrong.push(format!("{} box {i}: {a:?} should fail", m.id));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

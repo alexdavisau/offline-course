@@ -16,7 +16,7 @@ Clue 2 found that `deliveries_load` gave up 16 times in a row, from Tuesday 02:0
 
 ## Concept
 
-**Question:** when was `ontime_daily` last rebuilt, and what is the newest day it has numbers for?
+**Question:** the freshness check says `ontime_daily` is half an hour old. How many days old is its newest data?
 
 A table holding dated figures has two kinds of time:
 

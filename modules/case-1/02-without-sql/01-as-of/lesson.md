@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '(?i).*(\bmon(day)?\b|\b19(th)?\b).*'
+expected = '(?i)\W*(?:(?:(?:[a-su-z][a-z]*|t(?:[a-gi-z][a-z]*|h(?:[a-tv-z][a-z]*)?)?)|19(?:st|th)?|10|2026)\W+)*(?:mon(?:day)?|19(?:st|th)?)(?:\W+(?:(?:[a-su-z][a-z]*|t(?:[a-gi-z][a-z]*|h(?:[a-tv-z][a-z]*)?)?)|19(?:st|th)?|10|2026))*\W*'
 match = "regex"
 hint = "two days show 99.1. Which one does the tile's sorting put first?"
 +++
@@ -67,4 +67,4 @@ Sort the three rows the way the tile does, then look at the top one.
 
 ## Check
 
-The answer must name Monday 19 October: anything containing `19` as a number (`2026-10-19`, `19/10`, `19 Oct`, `October 19th`) or the word `Monday` or `Mon`, any capitals, a trailing full stop allowed. `2026-10-22` and `Thursday` (today), `2026-10-15` (the other 99.1) and `2026-10-20` (when the outage began) fail.
+The answer must name Monday 19 October: words and the numbers 19, 10 and 2026, including `19` (`2026-10-19`, `19/10`, `19 Oct`, `October 19th`) or the word `Monday` or `Mon`, any capitals, a trailing full stop allowed. The same pattern as `DAY` in `_lib/clues.py`. An answer that also names the 15th, the 22nd or Thursday (`Monday, not Thursday`), or a time such as `19:00`, fails. `2026-10-22` and `Thursday` (today), `2026-10-15` (the other 99.1) and `2026-10-20` (when the outage began) fail.

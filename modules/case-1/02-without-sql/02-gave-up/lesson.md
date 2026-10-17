@@ -4,8 +4,8 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)\s*(16(\.0+)?|sixteen)(\s+[a-z'’-]+){0,5}\s*'''
-match = "regex"
+expected = "16"
+match = "number"
 hint = "count only the runs whose status is gave_up."
 +++
 # Clue 2: The job that gave up politely
@@ -82,4 +82,4 @@ A run that gave up says so in its `status`.
 
 ## Check
 
-The answer must be the number 16 (`16 runs`, `16 give-ups`, `sixteen` pass, with up to five words after it; `16 or 17` fails, since a number is not a word): every run from Tuesday 02:00 on. 22 (every run), 6 (the ones that worked) and 4 (the attempts) fail.
+The answer must be the number 16 (`16 runs`, `16 give-ups`, `sixteen` pass; `16 or 17` and `16 or seventeen` fail): every run from Tuesday 02:00 on. 22 (every run), 6 (the ones that worked) and 4 (the attempts) fail.

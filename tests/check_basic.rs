@@ -89,6 +89,10 @@ fn answer_number_words_and_units() {
         ("1000", "one thousand"),
         ("2.5", "2.5 hours"),
         ("-3", "-3 degrees"),
+        ("16", "16 give-ups"),
+        ("16", "sixteen give-ups"),
+        ("36", "thirty-six check-ins"),
+        ("12", "12 give-ups in total"),
     ] {
         assert!(pass(exp, a), "{a:?} should match {exp}");
     }
@@ -107,6 +111,13 @@ fn answer_number_words_and_units() {
         ("5", "and"),
         ("50", "fifty-"),
         ("5", "six"),
+        ("16", "16 or seventeen"),
+        ("16", "16 to seventeen"),
+        ("12", "12 or thirteen"),
+        ("16", "16 give-ups-"),
+        ("16", "16 -ups"),
+        ("16", "16 forty-five"),
+        ("16", "16 give-ups in a row"),
     ] {
         assert!(!pass(exp, a), "{a:?} should not match {exp}");
     }

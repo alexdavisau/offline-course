@@ -212,8 +212,9 @@ pub fn check_answer(
 
 /// The value of a `number` answer: a number (`5`, `5.0`) or English number
 /// words up to one thousand (`five`, `forty-five`, `one hundred and five`),
-/// followed by at most three words of letters (`5 customers`). Trailing words
-/// may not be number words, so `5 or 6` and `five or six` have no value.
+/// followed by at most three words of letters (`5 customers`), which may be
+/// hyphenated (`16 give-ups`). Trailing words may not be number words, so
+/// `5 or 6` and `five or six` have no value.
 fn number_answer(a: &str) -> Option<f64> {
     let tokens: Vec<String> = a.split_whitespace().map(str::to_lowercase).collect();
     (1..=tokens.len()).rev().find_map(|k| {
@@ -221,7 +222,8 @@ fn number_answer(a: &str) -> Option<f64> {
         let rest_ok = rest.len() <= 3
             && rest.iter().all(|w| {
                 !w.is_empty()
-                    && w.chars().all(char::is_alphabetic)
+                    && w.split('-')
+                        .all(|part| !part.is_empty() && part.chars().all(char::is_alphabetic))
                     && number_words(std::slice::from_ref(w)).is_none()
                     && w != "and"
             });

@@ -23,7 +23,7 @@ Under the June setting, the alert would have gone at the first give-up, Tuesday 
 
 ## Concept
 
-**Question:** what happened to each alert after the rule fired?
+**Question:** how many minutes after the alert was sent was it muted, and what happened to the alerts after that?
 
 A **mute** (also called a suppression) stops a rule's alerts reaching anyone for a set time. The rule still fires, and each alert is still recorded, but nobody is told. A mute set during an incident hides the incident. A mute that lasts for days is a decision nobody else can see, unless it shows up somewhere the team looks.
 

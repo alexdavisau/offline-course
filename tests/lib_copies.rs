@@ -10,33 +10,55 @@ fn read(path: &str) -> Vec<u8> {
     fs::read(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
+/// Every module whose module.toml says kind = "case", as "modules/<dir>".
+fn case_modules() -> Vec<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let mut found: Vec<String> = fs::read_dir(&root)
+        .unwrap()
+        .filter_map(|e| {
+            let dir = e.ok()?.path();
+            let text = fs::read_to_string(dir.join("module.toml")).ok()?;
+            let manifest: toml::Value = toml::from_str(&text).ok()?;
+            let name = dir.file_name()?.to_str()?.to_string();
+            (manifest.get("kind")?.as_str()? == "case").then(|| format!("modules/{name}"))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
 #[test]
 fn casecheck_engine_is_identical_in_every_case() {
-    let copies = [
-        "modules/case-0/_lib/casecheck.py",
-        "modules/case-1/_lib/casecheck.py",
-    ];
-    let first = read(copies[0]);
-    for other in &copies[1..] {
+    let cases = case_modules();
+    assert!(
+        cases.len() >= 2,
+        "expected at least two case modules, found {cases:?}"
+    );
+    let first = read(&format!("{}/_lib/casecheck.py", cases[0]));
+    for other in &cases[1..] {
         assert!(
-            read(other) == first,
-            "{other} differs from {}: change the engine in both copies (case tables go in _lib/clues.py)",
-            copies[0]
+            read(&format!("{other}/_lib/casecheck.py")) == first,
+            "{other}/_lib/casecheck.py differs from {}/_lib/casecheck.py: change the engine in every copy (case tables go in _lib/clues.py)",
+            cases[0]
         );
     }
 }
 
 #[test]
 fn casecheck_engine_holds_no_case_tables() {
-    // The engine names no seed: each case's clues.py does.
-    let engine = String::from_utf8(read("modules/case-0/_lib/casecheck.py")).unwrap();
-    for seed in ["boardpack.sql", "dashboard.sql"] {
+    // The engine names no seed: each case's clues.py does, as SEED = "<file>".
+    let cases = case_modules();
+    let engine = String::from_utf8(read(&format!("{}/_lib/casecheck.py", cases[0]))).unwrap();
+    for module in &cases {
+        let clues = String::from_utf8(read(&format!("{module}/_lib/clues.py"))).unwrap();
+        let seed = clues
+            .lines()
+            .find_map(|l| l.strip_prefix("SEED = \""))
+            .and_then(|l| l.strip_suffix('"'))
+            .unwrap_or_else(|| panic!("{module}/_lib/clues.py has no SEED = \"…\" line"));
         assert!(
             !engine.contains(seed),
-            "casecheck.py mentions {seed}: move it to clues.py"
+            "casecheck.py mentions {seed}: move it to {module}/_lib/clues.py"
         );
-    }
-    for module in ["case-0", "case-1"] {
-        read(&format!("modules/{module}/_lib/clues.py"));
     }
 }

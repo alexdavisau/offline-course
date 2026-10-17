@@ -10,7 +10,9 @@ Lessons run the engine:
 Verified against _data/dashboard.sql with /usr/bin/sqlite3 3.54.0.
 """
 
-from casecheck import fail, stretch_result, corrected_count
+import re
+
+from casecheck import COUNT_MARKER, STRETCH_MARKER, corrected_count, fail, section, stretch_result
 
 SEED = "dashboard.sql"
 
@@ -97,16 +99,20 @@ CLUES = {
 # The accusation. The labels follow the clues, in order.
 
 # Monday 19 October, however it's written: 2026-10-19, 19/10, 19 Oct, October 19th, Mon.
-DAY = r"\bmon(day)?\b|\b19(th)?\b"
+# The whole answer is words and the numbers 19, 10 and 2026, with Monday or 19 among them:
+# so 19:00, and anything that also names the 15th, the 22nd or Thursday, fails. Words may
+# not start with "thu". The no-SQL boxes (02-without-sql) use the same pattern.
+DAY_WORD = r"(?:[a-su-z][a-z]*|t(?:[a-gi-z][a-z]*|h(?:[a-tv-z][a-z]*)?)?)"
+DAY = r"\W*(?:(?:" + DAY_WORD + r"|19(?:st|th)?|10|2026)\W+)*(?:mon(?:day)?|19(?:st|th)?)(?:\W+(?:" + DAY_WORD + r"|19(?:st|th)?|10|2026))*\W*"
 JOB = r"deliver\w*[\s_-]*load|\bload(ing)?\s+job"
-CLOCK = r"built|rebuil|load(ed)?[\s_-]*time|last[\s_-]*run|run[\s_-]*time|\bran\b"
+CLOCK = r"built|rebuil|build[\s_-]*time(stamp)?|load(ed)?[\s_-]*time|last[\s_-]*run|run[\s_-]*time|\bran\b"
 SETTING = r"\b12\b|twelve|threshold"
 SILENCE = r"mut|suppress|snooz"
 
 LABELS = {
     "day": (
         "day the tile is really showing",
-        DAY,
+        lambda v: re.fullmatch(DAY, v) is not None,
         [
             (r"22|thu|today|now", "that's today, which is what the tile wants you to think (clue 1)"),
             (r"15", "that day has 99.1% too, but it isn't the one the tile picks (clue 1)"),
@@ -153,7 +159,14 @@ LABELS = {
 }
 
 
+DAY_FIRST = re.compile(r"'\s*\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}")
+
+
 def accuse_count(text):
+    part = section(text, COUNT_MARKER, STRETCH_MARKER) or ""
+    if DAY_FIRST.search(part):
+        fail("write days the way depot_daily does, year first, like '2026-10-20'")
+        return
     v = corrected_count(text)
     if v is None:
         return
@@ -188,7 +201,7 @@ def accuse_rate(text):
         return
     v = rows[0][0]
     try:
-        x = float(v)
+        x = float(v.strip().rstrip("%").strip())
     except ValueError:
         fail(f"your rate is {v}, which isn't a number yet")
         return
