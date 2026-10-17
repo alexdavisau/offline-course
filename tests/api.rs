@@ -1119,3 +1119,483 @@ async fn lesson_json_has_potential_xp_halved_by_a_hint() {
     let (_, v) = send(&f.app, get("/api/lessons/python/split-the-bill")).await;
     assert_eq!(v["xp"], 75, "{v}");
 }
+
+// ---------- theme API (Task 6) ----------
+
+fn arcade_toml() -> String {
+    std::fs::read_to_string("themes/arcade/theme.toml").unwrap()
+}
+
+/// Arcade renamed so it can be saved as a user theme.
+fn mine_toml() -> String {
+    arcade_toml().replace("name = \"Arcade\"", "name = \"Mine\"")
+}
+
+/// A same-origin request with a raw body.
+fn with_bytes(method: &str, path: &str, body: Vec<u8>) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", HOST)
+        .header("origin", ORIGIN)
+        .header("content-type", "application/octet-stream")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+async fn save_mine(f: &Fixture) {
+    let (s, v) = send(
+        &f.app,
+        with_json("PUT", "/api/themes/mine", json!({ "toml": mine_toml() })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+fn png(len: usize) -> Vec<u8> {
+    let mut b = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    b.resize(len.max(8), 0);
+    b
+}
+
+#[tokio::test]
+async fn save_rejects_builtin_name() {
+    let f = fixture();
+    let (s, v) = send(
+        &f.app,
+        with_json(
+            "PUT",
+            "/api/themes/arcade",
+            json!({ "toml": arcade_toml() }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    let (s, list) = send(&f.app, get("/api/themes")).await;
+    assert_eq!(s, StatusCode::OK);
+    let arcade = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "arcade")
+        .unwrap();
+    assert_eq!(arcade["builtin"], true, "{list}");
+    assert_eq!(arcade["active"], true, "{list}");
+}
+
+#[tokio::test]
+async fn save_invalid_returns_diagnostics() {
+    let f = fixture();
+    let bad = mine_toml().replace("#F2B544", "orange");
+    let (s, v) = send(
+        &f.app,
+        with_json("PUT", "/api/themes/mine", json!({ "toml": bad })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    let d = v["diagnostics"].as_array().expect("diagnostics array");
+    assert!(
+        d.iter()
+            .any(|x| x.as_str().unwrap().contains("colours.accent")),
+        "{v}"
+    );
+    // Nothing was written.
+    let (s, _) = send(&f.app, get("/api/themes/mine")).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    save_mine(&f).await;
+    let (s, v) = send(&f.app, get("/api/themes/mine")).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["toml"], mine_toml());
+    assert_eq!(v["theme"]["display_name"], "Mine");
+    assert_eq!(v["theme"]["colours"]["accent"], "#F2B544");
+    assert_eq!(v["theme"]["fonts"]["display"], "Sora");
+}
+
+#[tokio::test]
+async fn preview_reports_low_contrast() {
+    let f = fixture();
+    let low = mine_toml().replace("muted = \"#9AA1B5\"", "muted = \"#555555\"");
+    let (s, v) = send(
+        &f.app,
+        with_json("POST", "/api/themes/mine/preview", json!({ "toml": low })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(
+        v["css"].as_str().unwrap().contains("--muted: #555555"),
+        "{v}"
+    );
+    let w: Vec<&str> = v["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_str().unwrap())
+        .collect();
+    assert!(
+        w.iter()
+            .any(|x| x.contains("muted") && x.contains("surface")),
+        "{w:?}"
+    );
+    // Preview never saves.
+    let (s, _) = send(&f.app, get("/api/themes/mine")).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let (s, v) = send(
+        &f.app,
+        with_json(
+            "POST",
+            "/api/themes/mine/preview",
+            json!({ "toml": "mode = 3" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["ok"], false, "{v}");
+    assert!(!v["diagnostics"].as_array().unwrap().is_empty(), "{v}");
+}
+
+#[tokio::test]
+async fn logo_upload_rejects_svg_and_fake_png_and_oversize() {
+    let f = fixture();
+    save_mine(&f).await;
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>".to_vec();
+    let fake_png = b"\x89PNGnot really".to_vec();
+    let cases = [
+        ("svg", svg, StatusCode::BAD_REQUEST),
+        ("fake png", fake_png, StatusCode::BAD_REQUEST),
+        (
+            "oversize",
+            png(512 * 1024 + 1),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (
+            "riff not webp",
+            b"RIFF\0\0\0\0WAVEfmt ".to_vec(),
+            StatusCode::BAD_REQUEST,
+        ),
+    ];
+    for (what, body, want) in cases {
+        let (s, v) = send(&f.app, with_bytes("PUT", "/api/themes/mine/logo", body)).await;
+        assert_eq!(s, want, "{what}: {v}");
+    }
+    let (s, _) = send(&f.app, get("/theme-assets/mine/logo")).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "nothing was stored");
+
+    // At the limit is fine, and so is WebP; built-ins cannot take a logo.
+    let (s, v) = send(
+        &f.app,
+        with_bytes("PUT", "/api/themes/mine/logo", png(512 * 1024)),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+    webp.resize(64, 0);
+    let (s, v) = send(&f.app, with_bytes("PUT", "/api/themes/mine/logo", webp)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, _) = send(
+        &f.app,
+        with_bytes("PUT", "/api/themes/arcade/logo", png(64)),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, _) = send(
+        &f.app,
+        with_bytes("PUT", "/api/themes/nobody/logo", png(64)),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn uploaded_logo_served_as_image_png_with_nosniff() {
+    let f = fixture();
+    save_mine(&f).await;
+    let (s, v) = send(&f.app, with_bytes("PUT", "/api/themes/mine/logo", png(100))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let res = f
+        .app
+        .clone()
+        .oneshot(get("/theme-assets/mine/logo"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "image/png");
+    assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(body.to_vec(), png(100));
+
+    // The theme now reports its logo; a WebP upload replaces the PNG.
+    let (_, v) = send(&f.app, get("/api/themes/mine")).await;
+    assert_eq!(v["logo_url"], "/theme-assets/mine/logo", "{v}");
+    let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+    webp.resize(64, 0);
+    send(&f.app, with_bytes("PUT", "/api/themes/mine/logo", webp)).await;
+    let res = f
+        .app
+        .clone()
+        .oneshot(get("/theme-assets/mine/logo"))
+        .await
+        .unwrap();
+    assert_eq!(res.headers()["content-type"], "image/webp");
+}
+
+#[tokio::test]
+async fn font_upload_rejects_bad_name_and_magic() {
+    let f = fixture();
+    save_mine(&f).await;
+    let mut font = b"wOF2".to_vec();
+    font.resize(200, 0);
+    let cases = [
+        (
+            "bad magic",
+            "/api/themes/mine/fonts/a.woff2",
+            b"wOFF....".to_vec(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "bad ext",
+            "/api/themes/mine/fonts/a.ttf",
+            font.clone(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "dot name",
+            "/api/themes/mine/fonts/a.b.woff2",
+            font.clone(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "traversal",
+            "/api/themes/mine/fonts/..%2Fa.woff2",
+            font.clone(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "oversize",
+            "/api/themes/mine/fonts/big.woff2",
+            {
+                let mut b = font.clone();
+                b.resize(1024 * 1024 + 1, 0);
+                b
+            },
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (
+            "built-in",
+            "/api/themes/arcade/fonts/a.woff2",
+            font.clone(),
+            StatusCode::CONFLICT,
+        ),
+    ];
+    for (what, path, body, want) in cases {
+        let (s, v) = send(&f.app, with_bytes("PUT", path, body)).await;
+        assert_eq!(s, want, "{what}: {v}");
+    }
+    let (s, v) = send(
+        &f.app,
+        with_bytes(
+            "PUT",
+            "/api/themes/mine/fonts/My_Font-1.woff2",
+            font.clone(),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let res = f
+        .app
+        .clone()
+        .oneshot(get("/theme-assets/mine/fonts/My_Font-1.woff2"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "font/woff2");
+
+    // A theme may now use it; a missing file is a save diagnostic.
+    let uses = mine_toml().replace("display = \"Sora\"", "display = \"fonts/My_Font-1.woff2\"");
+    let (s, v) = send(
+        &f.app,
+        with_json("PUT", "/api/themes/mine", json!({ "toml": uses })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let missing = mine_toml().replace("display = \"Sora\"", "display = \"fonts/nope.woff2\"");
+    let (s, v) = send(
+        &f.app,
+        with_json("PUT", "/api/themes/mine", json!({ "toml": missing })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(v["diagnostics"].to_string().contains("nope.woff2"), "{v}");
+}
+
+#[tokio::test]
+async fn export_import_round_trip() {
+    let f = fixture();
+    save_mine(&f).await;
+    let logo = png(300);
+    send(
+        &f.app,
+        with_bytes("PUT", "/api/themes/mine/logo", logo.clone()),
+    )
+    .await;
+    let mut font = b"wOF2".to_vec();
+    font.extend((0..=255u8).cycle().take(1000));
+    send(
+        &f.app,
+        with_bytes("PUT", "/api/themes/mine/fonts/body.woff2", font.clone()),
+    )
+    .await;
+    let uses = mine_toml().replace("body = \"IBM Plex Sans\"", "body = \"fonts/body.woff2\"");
+    let (s, v) = send(
+        &f.app,
+        with_json("PUT", "/api/themes/mine", json!({ "toml": uses })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    let (s, doc) = send(&f.app, get("/api/themes/mine/export")).await;
+    assert_eq!(s, StatusCode::OK, "{doc}");
+    assert_eq!(doc["name"], "mine");
+    assert_eq!(doc["toml"], uses);
+    assert_eq!(doc["logo"]["type"], "image/png");
+    assert_eq!(doc["fonts"][0]["file"], "body.woff2");
+
+    // Into a fresh data directory.
+    let g = fixture();
+    let (s, v) = send(&g.app, with_json("POST", "/api/themes/import", doc.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["name"], "mine");
+    let (_, v) = send(&g.app, get("/api/themes/mine")).await;
+    assert_eq!(v["toml"], uses, "{v}");
+    let res = g
+        .app
+        .clone()
+        .oneshot(get("/theme-assets/mine/logo"))
+        .await
+        .unwrap();
+    assert_eq!(
+        res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        logo
+    );
+    let res = g
+        .app
+        .clone()
+        .oneshot(get("/theme-assets/mine/fonts/body.woff2"))
+        .await
+        .unwrap();
+    assert_eq!(
+        res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        font
+    );
+
+    // A second import of the same name conflicts; a renamed one does not.
+    let (s, _) = send(&g.app, with_json("POST", "/api/themes/import", doc.clone())).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let mut renamed = doc.clone();
+    renamed["name"] = json!("mine-2");
+    let (s, v) = send(&g.app, with_json("POST", "/api/themes/import", renamed)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    // Imports are validated exactly as uploads are, and write nothing on failure.
+    let mut svg = doc.clone();
+    svg["name"] = json!("bad-logo");
+    svg["logo"] = json!({ "type": "image/svg+xml", "data": "PHN2Zz48L3N2Zz4=" });
+    let mut fake_font = doc.clone();
+    fake_font["name"] = json!("bad-font");
+    fake_font["fonts"][0]["data"] = json!("d09GRg==");
+    let mut bad_file = doc.clone();
+    bad_file["name"] = json!("bad-file");
+    bad_file["fonts"][0]["file"] = json!("../body.woff2");
+    let mut bad_b64 = doc.clone();
+    bad_b64["name"] = json!("bad-b64");
+    bad_b64["logo"]["data"] = json!("!!!!");
+    let mut builtin = doc.clone();
+    builtin["name"] = json!("arcade");
+    for (what, d, want) in [
+        ("svg logo", svg, StatusCode::BAD_REQUEST),
+        ("fake font", fake_font, StatusCode::BAD_REQUEST),
+        ("bad font file", bad_file, StatusCode::BAD_REQUEST),
+        ("bad base64", bad_b64, StatusCode::BAD_REQUEST),
+        ("built-in name", builtin, StatusCode::CONFLICT),
+    ] {
+        let name = d["name"].as_str().unwrap().to_string();
+        let (s, v) = send(&g.app, with_json("POST", "/api/themes/import", d)).await;
+        assert_eq!(s, want, "{what}: {v}");
+        if name != "arcade" {
+            let (s, _) = send(&g.app, get(&format!("/api/themes/{name}"))).await;
+            assert_eq!(s, StatusCode::NOT_FOUND, "{what} left a theme behind");
+        }
+    }
+    let names: Vec<String> = std::fs::read_dir(g.state.data_dir.join("themes"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["mine", "mine-2"], "no stray folders");
+}
+
+#[tokio::test]
+async fn theme_mutations_need_origin() {
+    let f = fixture();
+    save_mine(&f).await;
+    let body = json!({ "toml": mine_toml() }).to_string();
+    let cases: Vec<(&str, &str, Vec<u8>)> = vec![
+        ("PUT", "/api/themes/mine", body.clone().into_bytes()),
+        (
+            "POST",
+            "/api/themes/mine/preview",
+            body.clone().into_bytes(),
+        ),
+        (
+            "POST",
+            "/api/themes/active",
+            json!({ "name": "mine" }).to_string().into_bytes(),
+        ),
+        ("PUT", "/api/themes/mine/logo", png(64)),
+        (
+            "PUT",
+            "/api/themes/mine/fonts/a.woff2",
+            b"wOF2xxxx".to_vec(),
+        ),
+        (
+            "POST",
+            "/api/themes/import",
+            json!({ "name": "x", "toml": mine_toml() })
+                .to_string()
+                .into_bytes(),
+        ),
+    ];
+    for (method, path, b) in cases {
+        for origin in [None, Some("https://evil.example")] {
+            let mut r = bare_json(method, path);
+            if let Some(o) = origin {
+                r = r.header("origin", o);
+            }
+            let (s, _) = send(&f.app, r.body(Body::from(b.clone())).unwrap()).await;
+            assert_eq!(
+                s,
+                StatusCode::FORBIDDEN,
+                "{method} {path} origin {origin:?}"
+            );
+        }
+    }
+    // With an allowed origin, activation works and /api/theme follows it.
+    let (s, v) = send(
+        &f.app,
+        with_json("POST", "/api/themes/active", json!({ "name": "mine" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, v) = send(&f.app, get("/api/theme")).await;
+    assert_eq!(v["name"], "mine");
+    assert_eq!(v["builtin"], false);
+    let (s, _) = send(
+        &f.app,
+        with_json("POST", "/api/themes/active", json!({ "name": "nobody" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

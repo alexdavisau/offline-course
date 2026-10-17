@@ -1,3 +1,4 @@
+pub mod base64;
 pub mod check;
 pub mod diag;
 pub mod frontmatter;

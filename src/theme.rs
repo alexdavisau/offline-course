@@ -29,7 +29,7 @@ pub enum Mode {
     Both,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Colours {
     pub ground: String,
     pub surface: String,
@@ -44,7 +44,7 @@ pub struct Colours {
     pub fail: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CodeColours {
     pub keyword: String,
     pub string: String,
@@ -64,14 +64,14 @@ pub enum FontRef {
     File(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fonts {
     pub display: FontRef,
     pub body: FontRef,
     pub mono: FontRef,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Theme {
     /// The folder name: `[a-z0-9-]{1,40}`.
     pub name: String,
@@ -87,6 +87,17 @@ pub struct Theme {
     pub game: bool,
     /// File name of the logo inside the theme folder, if one exists.
     pub logo: Option<String>,
+}
+
+/// Serialised as it is written in theme.toml: `system`, a family name or
+/// `fonts/<file>.woff2`.
+impl Serialize for FontRef {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            FontRef::System => s.serialize_str("system"),
+            FontRef::Builtin(n) | FontRef::File(n) => s.serialize_str(n),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,6 +184,11 @@ const FAMILIES: &[(&str, &str, &[u16], Kind)] = &[
     ("Fredoka", "fredoka", &[600], Kind::Sans),
     ("Nunito Sans", "nunito-sans", &[400, 700], Kind::Sans),
 ];
+
+/// The vendored font families a theme may name.
+pub fn builtin_families() -> Vec<&'static str> {
+    FAMILIES.iter().map(|f| f.0).collect()
+}
 
 fn family(name: &str) -> Option<&'static (&'static str, &'static str, &'static [u16], Kind)> {
     FAMILIES.iter().find(|f| f.0 == name)
@@ -709,7 +725,8 @@ impl ThemeStore {
         v
     }
 
-    fn is_builtin(name: &str) -> bool {
+    /// Whether `name` is a built-in theme (and so cannot be saved over).
+    pub fn is_builtin(name: &str) -> bool {
         Builtins::get(&format!("{name}/theme.toml")).is_some()
     }
 
@@ -770,12 +787,8 @@ impl ThemeStore {
         let src = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?;
         let mut t = parse_theme(name, &src).map_err(join_diags)?;
-        for f in [&t.fonts.display, &t.fonts.body, &t.fonts.mono] {
-            if let FontRef::File(p) = f {
-                if !dir.join(p).is_file() {
-                    bail!("themes/{name}/{p} does not exist");
-                }
-            }
+        if let Some(p) = missing_font(&t, |p| dir.join(p).is_file()) {
+            bail!("themes/{name}/{p} does not exist");
         }
         t.logo = ["logo.png", "logo.webp"]
             .into_iter()
@@ -829,6 +842,16 @@ impl ThemeStore {
     }
 }
 
+/// The first `fonts/<file>.woff2` the theme names that `exists` rejects.
+fn missing_font(t: &Theme, exists: impl Fn(&str) -> bool) -> Option<String> {
+    [&t.fonts.display, &t.fonts.body, &t.fonts.mono]
+        .into_iter()
+        .find_map(|f| match f {
+            FontRef::File(p) if !exists(p) => Some(p.clone()),
+            _ => None,
+        })
+}
+
 /// A regular file, not a symlink: assets must live inside the theme folder.
 fn is_regular(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
@@ -840,4 +863,349 @@ fn join_diags(d: Vec<Diagnostic>) -> anyhow::Error {
         .map(|x| x.to_string())
         .collect::<Vec<_>>()
         .join("; "))
+}
+
+// ---- store: saving, uploads, export and import ----------------------------
+
+pub const MAX_LOGO_BYTES: usize = 512 * 1024;
+pub const MAX_FONT_BYTES: usize = 1024 * 1024;
+/// More fonts than a theme can name (three roles) leaves room for spares.
+const MAX_IMPORT_FONTS: usize = 6;
+
+/// Why a change to the store was refused.
+#[derive(Debug)]
+pub enum StoreError {
+    /// The name belongs to a built-in theme, which is read-only.
+    Builtin(String),
+    NotFound(String),
+    Exists(String),
+    /// The theme.toml did not validate; one message per problem.
+    Invalid(Vec<String>),
+    /// An upload or import that is the wrong kind of file or badly named.
+    Rejected(String),
+    TooLarge(String),
+    Io(anyhow::Error),
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoreError::Builtin(n) => write!(f, "{n} is a built-in theme and cannot be changed"),
+            StoreError::NotFound(n) => write!(f, "No user theme called {n}"),
+            StoreError::Exists(n) => write!(f, "A theme called {n} already exists"),
+            StoreError::Invalid(d) => write!(f, "{}", d.join("; ")),
+            StoreError::Rejected(m) | StoreError::TooLarge(m) => write!(f, "{m}"),
+            StoreError::Io(e) => write!(f, "{e:#}"),
+        }
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(e: std::io::Error) -> Self {
+        StoreError::Io(e.into())
+    }
+}
+
+/// One theme as a single JSON document: the TOML, plus its logo and the
+/// fonts it names as base64. Export writes it; import reads it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeExport {
+    pub name: String,
+    pub toml: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<ExportLogo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<ExportFont>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportLogo {
+    /// `image/png` or `image/webp`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub data: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportFont {
+    pub file: String,
+    pub data: String,
+}
+
+/// The logo's file name and media type, from its magic bytes. Only PNG and
+/// WebP are accepted: SVG can carry script.
+pub fn check_logo(bytes: &[u8]) -> Result<(&'static str, &'static str), StoreError> {
+    if bytes.len() > MAX_LOGO_BYTES {
+        return Err(StoreError::TooLarge("logos are limited to 512 KB".into()));
+    }
+    if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Ok(("logo.png", "image/png"));
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Ok(("logo.webp", "image/webp"));
+    }
+    Err(StoreError::Rejected(
+        "logos must be PNG or WebP images".into(),
+    ))
+}
+
+/// A font upload: a `[A-Za-z0-9_-]+.woff2` name and WOFF2 bytes.
+pub fn check_font(file: &str, bytes: &[u8]) -> Result<(), StoreError> {
+    if !valid_font_file(file) {
+        return Err(StoreError::Rejected(
+            "font files are named <letters, digits, - or _>.woff2".into(),
+        ));
+    }
+    if bytes.len() > MAX_FONT_BYTES {
+        return Err(StoreError::TooLarge("fonts are limited to 1 MB".into()));
+    }
+    if !bytes.starts_with(b"wOF2") {
+        return Err(StoreError::Rejected(format!("{file} is not a WOFF2 font")));
+    }
+    Ok(())
+}
+
+/// Writes through a fresh temporary file and a rename, so a reader never
+/// sees half a file and an existing symlink is replaced, never followed.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let tmp = path.with_file_name(format!(".tmp-{}", uuid::Uuid::new_v4()));
+    let result = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(bytes))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// A real `fonts/` folder inside `dir`: never a symlink out of the theme.
+fn fonts_dir(dir: &Path) -> Result<PathBuf, StoreError> {
+    let fonts = dir.join("fonts");
+    if !fonts.exists() {
+        std::fs::create_dir(&fonts)?;
+    }
+    if !std::fs::symlink_metadata(&fonts).is_ok_and(|m| m.is_dir()) {
+        return Err(StoreError::Rejected(
+            "the theme's fonts folder is not a plain folder".into(),
+        ));
+    }
+    Ok(fonts)
+}
+
+fn decode_field(what: &str, data: &str) -> Result<Vec<u8>, StoreError> {
+    crate::base64::decode(data)
+        .ok_or_else(|| StoreError::Rejected(format!("{what} is not valid base64")))
+}
+
+impl ThemeStore {
+    /// A name a user theme may take: valid and not a built-in.
+    fn writable_name(name: &str) -> Result<(), StoreError> {
+        if !valid_name(name) {
+            return Err(StoreError::Rejected(
+                "theme names use only a-z, 0-9 and - (1 to 40 characters)".into(),
+            ));
+        }
+        if Self::is_builtin(name) {
+            return Err(StoreError::Builtin(name.to_string()));
+        }
+        Ok(())
+    }
+
+    /// The folder of an existing user theme.
+    fn existing_user_dir(&self, name: &str) -> Result<PathBuf, StoreError> {
+        Self::writable_name(name)?;
+        let dir = self.user_dir(name);
+        if !dir.join("theme.toml").is_file() {
+            return Err(StoreError::NotFound(name.to_string()));
+        }
+        Ok(dir)
+    }
+
+    /// The theme.toml text of a built-in or user theme.
+    pub fn source(&self, name: &str) -> anyhow::Result<String> {
+        if !valid_name(name) {
+            bail!("invalid theme name");
+        }
+        if let Some(f) = Builtins::get(&format!("{name}/theme.toml")) {
+            return Ok(String::from_utf8(f.data.into_owned())?);
+        }
+        let path = self.user_dir(name).join("theme.toml");
+        let meta = std::fs::metadata(&path).map_err(|_| anyhow!("no theme called {name}"))?;
+        if meta.len() as usize > MAX_THEME_BYTES {
+            bail!("themes/{name}/theme.toml is larger than 64 KB");
+        }
+        Ok(std::fs::read_to_string(path)?)
+    }
+
+    /// Validates `src` as theme `name` without saving: the TOML rules, plus
+    /// every `fonts/<file>` it names must already be uploaded.
+    pub fn check(&self, name: &str, src: &str) -> Result<Theme, Vec<String>> {
+        let t = parse_theme(name, src)
+            .map_err(|d| d.iter().map(ToString::to_string).collect::<Vec<_>>())?;
+        let dir = self.user_dir(name);
+        match missing_font(&t, |p| is_regular(&dir.join(p))) {
+            Some(p) => Err(vec![format!(
+                "themes/{name}/theme.toml: {p} has not been uploaded"
+            )]),
+            None => Ok(t),
+        }
+    }
+
+    /// Creates or replaces a user theme's theme.toml.
+    pub fn save(&self, name: &str, src: &str) -> Result<Theme, StoreError> {
+        Self::writable_name(name)?;
+        self.check(name, src).map_err(StoreError::Invalid)?;
+        let dir = self.user_dir(name);
+        std::fs::create_dir_all(&dir)?;
+        write_atomic(&dir.join("theme.toml"), src.as_bytes())?;
+        self.get(name)
+            .map_err(|e| StoreError::Invalid(vec![e.to_string()]))
+    }
+
+    /// Stores a PNG or WebP logo, replacing any logo of the other kind.
+    pub fn upload_logo(&self, name: &str, bytes: &[u8]) -> Result<(), StoreError> {
+        let dir = self.existing_user_dir(name)?;
+        let (file, _) = check_logo(bytes)?;
+        write_atomic(&dir.join(file), bytes)?;
+        for other in ["logo.png", "logo.webp"] {
+            if other != file && is_regular(&dir.join(other)) {
+                std::fs::remove_file(dir.join(other))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores `fonts/<file>` in a user theme.
+    pub fn upload_font(&self, name: &str, file: &str, bytes: &[u8]) -> Result<(), StoreError> {
+        let dir = self.existing_user_dir(name)?;
+        check_font(file, bytes)?;
+        write_atomic(&fonts_dir(&dir)?.join(file), bytes)?;
+        Ok(())
+    }
+
+    /// The theme as one document: its TOML, logo and the fonts it names.
+    pub fn export(&self, name: &str) -> Result<ThemeExport, StoreError> {
+        let toml = self
+            .source(name)
+            .map_err(|_| StoreError::NotFound(name.to_string()))?;
+        let t = self
+            .get(name)
+            .map_err(|e| StoreError::Invalid(vec![e.to_string()]))?;
+        let read = |rel: &str| -> Result<Vec<u8>, StoreError> {
+            let p = self
+                .asset_path(name, rel)
+                .ok_or_else(|| StoreError::NotFound(format!("{name}/{rel}")))?;
+            Ok(std::fs::read(p)?)
+        };
+        let logo = match &t.logo {
+            Some(file) => {
+                let bytes = read(file)?;
+                let (_, kind) = check_logo(&bytes)?;
+                Some(ExportLogo {
+                    kind: kind.to_string(),
+                    data: crate::base64::encode(&bytes),
+                })
+            }
+            None => None,
+        };
+        let mut fonts: Vec<ExportFont> = Vec::new();
+        for f in [&t.fonts.display, &t.fonts.body, &t.fonts.mono] {
+            if let FontRef::File(rel) = f {
+                let file = rel.trim_start_matches("fonts/").to_string();
+                if fonts.iter().any(|x| x.file == file) {
+                    continue;
+                }
+                let data = crate::base64::encode(&read(rel)?);
+                fonts.push(ExportFont { file, data });
+            }
+        }
+        Ok(ThemeExport {
+            name: name.to_string(),
+            toml,
+            logo,
+            fonts,
+        })
+    }
+
+    /// Creates a new user theme from an export. Everything is checked as the
+    /// individual save and uploads check it, before anything is written.
+    pub fn import(&self, doc: &ThemeExport) -> Result<Theme, StoreError> {
+        let name = doc.name.as_str();
+        Self::writable_name(name)?;
+        if self.user_dir(name).exists() {
+            return Err(StoreError::Exists(name.to_string()));
+        }
+        let t = parse_theme(name, &doc.toml)
+            .map_err(|d| StoreError::Invalid(d.iter().map(ToString::to_string).collect()))?;
+        let logo = match &doc.logo {
+            Some(l) => {
+                let bytes = decode_field("the logo", &l.data)?;
+                let (file, kind) = check_logo(&bytes)?;
+                if kind != l.kind {
+                    return Err(StoreError::Rejected(format!(
+                        "the logo is {kind}, not {}",
+                        l.kind
+                    )));
+                }
+                Some((file, bytes))
+            }
+            None => None,
+        };
+        if doc.fonts.len() > MAX_IMPORT_FONTS {
+            return Err(StoreError::Rejected(format!(
+                "a theme carries at most {MAX_IMPORT_FONTS} fonts"
+            )));
+        }
+        let mut fonts: Vec<(&str, Vec<u8>)> = Vec::new();
+        for f in &doc.fonts {
+            let bytes = decode_field(&f.file, &f.data)?;
+            check_font(&f.file, &bytes)?;
+            if fonts.iter().any(|(n, _)| *n == f.file) {
+                return Err(StoreError::Rejected(format!("{} appears twice", f.file)));
+            }
+            fonts.push((&f.file, bytes));
+        }
+        let provided = |p: &str| fonts.iter().any(|(n, _)| format!("fonts/{n}") == p);
+        if let Some(p) = missing_font(&t, provided) {
+            return Err(StoreError::Invalid(vec![format!(
+                "themes/{name}/theme.toml: {p} is not in the import"
+            )]));
+        }
+
+        // Build the folder beside the store, then move it into place whole.
+        std::fs::create_dir_all(self.data_dir.join("themes"))?;
+        let staging = self
+            .data_dir
+            .join(format!(".theme-import-{}", uuid::Uuid::new_v4()));
+        let built = (|| -> std::io::Result<()> {
+            std::fs::create_dir(&staging)?;
+            std::fs::write(staging.join("theme.toml"), &doc.toml)?;
+            if let Some((file, bytes)) = &logo {
+                std::fs::write(staging.join(file), bytes)?;
+            }
+            if !fonts.is_empty() {
+                std::fs::create_dir(staging.join("fonts"))?;
+            }
+            for (file, bytes) in &fonts {
+                std::fs::write(staging.join("fonts").join(file), bytes)?;
+            }
+            std::fs::rename(&staging, self.user_dir(name))
+        })();
+        if let Err(e) = built {
+            let _ = std::fs::remove_dir_all(&staging);
+            if self.user_dir(name).exists() {
+                return Err(StoreError::Exists(name.to_string()));
+            }
+            return Err(e.into());
+        }
+        self.get(name)
+            .map_err(|e| StoreError::Invalid(vec![e.to_string()]))
+    }
 }

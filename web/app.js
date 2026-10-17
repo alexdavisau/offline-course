@@ -9,6 +9,7 @@ import { libraryView } from "./views/library.js";
 import { moduleView } from "./views/module.js";
 import { lessonView } from "./views/lesson.js";
 import { progressView } from "./views/progress.js";
+import { settingsView } from "./views/settings.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -32,8 +33,29 @@ async function loadTheme() {
   }
   document.body.classList.toggle("game-on", !!theme.game);
   document.body.classList.toggle("game-off", !theme.game);
-  const logo = theme.logo_url ? h("img", { class: "logo", src: theme.logo_url, alt: "", width: 28, height: 28 }) : icon("mark", 28);
-  brand.replaceChildren(logo, h("span", {}, "Training"));
+  const logo = theme.logo_url ? h("img", { class: "logo", src: `${theme.logo_url}?v=${Date.now()}`, alt: "", width: 28, height: 28 }) : icon("mark", 28);
+  // Built-in themes are skins; a user theme is a brand, so its name leads.
+  const name = theme.builtin === false && theme.display_name ? theme.display_name : "Training";
+  brand.replaceChildren(logo, h("span", {}, name));
+}
+
+/** Swaps in a fresh /theme.css, keeping the old sheet until the new one loads. */
+function refreshThemeCss() {
+  const old = document.querySelector('link[rel="stylesheet"][href^="/theme.css"]');
+  if (!old) return;
+  const fresh = h("link", { rel: "stylesheet", href: `/theme.css?v=${Date.now()}` });
+  const done = () => old.remove();
+  fresh.addEventListener("load", done);
+  fresh.addEventListener("error", done);
+  old.after(fresh);
+}
+
+/** After the configurator saves or switches the theme: re-skin without a reload. */
+async function reloadTheme() {
+  refreshThemeCss();
+  await loadTheme();
+  renderHeader();
+  route();
 }
 
 async function loadSummary() {
@@ -119,7 +141,7 @@ async function route() {
     await loadSummary();
     if (!live()) return;
     renderHeader();
-    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner };
+    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme };
 
     const { parts, params } = parseHash();
     if (parts.length === 0) {
@@ -134,6 +156,9 @@ async function route() {
     } else if (parts[0] === "progress" && parts.length === 1) {
       setNav("progress");
       show(await progressView({}, ctx));
+    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2) {
+      setNav("theme");
+      show(await settingsView({ name: params.get("name") }, ctx));
     } else {
       setNav(null);
       show(h("section", { class: "page" }, h("h1", {}, "Page not found"), h("p", {}, h("a", { href: "#/" }, "Back to the library"))));

@@ -7,9 +7,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, raw) {
   const init = { method, headers: {} };
-  if (body !== undefined) {
+  if (raw !== undefined) {
+    init.headers["content-type"] = "application/octet-stream";
+    init.body = raw;
+  } else if (body !== undefined) {
     init.headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
   }
@@ -26,7 +29,9 @@ async function request(method, path, body) {
     // Non-JSON body; fall through with null.
   }
   if (!res.ok) {
-    throw new ApiError(res.status, (data && data.error) || `request failed (${res.status})`);
+    const err = new ApiError(res.status, (data && data.error) || `request failed (${res.status})`);
+    err.diagnostics = (data && data.diagnostics) || [];
+    throw err;
   }
   return data;
 }
@@ -35,6 +40,18 @@ const seg = encodeURIComponent;
 const lessonPath = (id, key) => `/api/lessons/${seg(id)}/${seg(key)}`;
 
 export const theme = () => request("GET", "/api/theme");
+
+// The theme configurator. Uploads send the file's raw bytes.
+const themePath = (name) => `/api/themes/${seg(name)}`;
+export const themes = () => request("GET", "/api/themes");
+export const themeDetail = (name) => request("GET", themePath(name));
+export const previewTheme = (name, toml) => request("POST", `${themePath(name)}/preview`, { toml });
+export const saveTheme = (name, toml) => request("PUT", themePath(name), { toml });
+export const useTheme = (name) => request("POST", "/api/themes/active", { name });
+export const uploadLogo = (name, file) => request("PUT", `${themePath(name)}/logo`, undefined, file);
+export const uploadFont = (name, fileName, file) => request("PUT", `${themePath(name)}/fonts/${seg(fileName)}`, undefined, file);
+export const exportThemeUrl = (name) => `${themePath(name)}/export`;
+export const importTheme = (doc) => request("POST", "/api/themes/import", doc);
 // `tz` is minutes east of UTC, so streaks count the learner's own days.
 export const progress = (tz) => request("GET", `/api/progress?tz=${encodeURIComponent(tz)}`);
 export const getLearner = () => request("GET", "/api/learner");
