@@ -254,6 +254,7 @@ It runs with:
 - No fail lines and exit code 0: the check passes. A **fail line** is any stdout line that starts with `{"fail"` (spaces before it are allowed); every other line is ignored, including learner output such as `{'a': 1}` or other JSON like `{"a": 1}`.
 - No fail lines and a non-zero exit code: it fails with `the check script crashed: <last line of stderr>`. So a script should report problems as fail lines and exit 0, never crash on the learner's mistake.
 - The program can't be started: `couldn't run <program> — is it installed?`.
+- Its output can't be read to the end (for example a background process it started still holds stdout open after the timeout): `the check script's output couldn't be read`. A check never passes on output it didn't see, so don't leave background jobs running.
 
 **A fail line must be exactly `{"fail": "<string>"}`.** One that doesn't parse, whose `fail` isn't a string, or that has extra keys fails the check with `the check script printed a malformed fail line: <the line, cut to 120 characters>`. That stops a broken script from passing, but the learner then sees a confusing message, so get the escaping right. A misspelt key (`{"fial": …}`) isn't a fail line at all and is ignored, so spell `fail` exactly. The same goes for spacing: a line must start with `{"fail"` exactly, so `{ "fail": "…"}` (a space after the brace) or `{'fail': …}` isn't a fail line and is ignored. Write fail lines exactly as `{"fail": "…"}`, ideally with `print(json.dumps({"fail": msg}))`, which always produces that shape. So:
 
@@ -349,7 +350,7 @@ timeout_secs = 5
 
 - **Editor lessons only.** `[run]` on any other work area is a validation error.
 - `cmd` is required and not empty: the program and its arguments, run directly (not through a shell). `timeout_secs` defaults to `5`.
-- Run saves the file, then runs `cmd` in the learner's working copy with the same environment as a `command` check (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`, empty stdin, 1 MiB per stream). Its output is shown to the learner. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
+- Run saves the file, then runs `cmd` in the learner's working copy with the same environment as a `command` check (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`, empty stdin, 1 MiB per stream). Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.
 - Give every editor lesson a Run when the code produces output, and tell the learner to press **Run** in the Example section.
 - SQL editor lessons: load the module's shared data, then run the learner's query through the `sqlite3` CLI (POSIX `sh`), as the bundled lessons do: `cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]`. `-nullvalue NULL` shows a missing value as `NULL`, matching how `sql_rows` writes it.
