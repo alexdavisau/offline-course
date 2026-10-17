@@ -3,6 +3,7 @@ import ast
 import os
 import sys
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")
 import checkkit  # noqa: E402
 
@@ -20,6 +21,13 @@ else:
     else:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
-        if not any(isinstance(n, ast.JoinedStr) for n in ast.walk(tree)):
-            fails.append("summary has the right text, but it isn't built with an f-string")
+        ok = any(
+            isinstance(n, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "summary" for t in n.targets)
+            and isinstance(n.value, ast.JoinedStr)
+            and any(isinstance(v, ast.FormattedValue) for v in n.value.values)
+            for n in ast.walk(tree)
+        )
+        if not ok:
+            fails.append("summary has the right text, but it isn't built by an f-string that uses the variables")
 checkkit.report(fails)

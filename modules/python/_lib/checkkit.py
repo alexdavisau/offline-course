@@ -11,6 +11,8 @@ import json
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+
 
 def report(failures):
     """Print one fail line per message."""
@@ -24,24 +26,31 @@ def _stop(message):
 
 
 def load_module(path):
-    """Import the learner's file. Any problem becomes one readable fail line."""
-    name = "learner_code"
+    """Import the learner's file. Any problem becomes one readable fail line.
+
+    Infinite loops at import time are stopped by the check's timeout_secs, not here.
+    """
+    problem = None
+    module = None
     try:
-        spec = importlib.util.spec_from_file_location(name, path)
+        spec = importlib.util.spec_from_file_location("learner_code", path)
         if spec is None or spec.loader is None:
-            _stop(f"couldn't load {path}")
-        module = importlib.util.module_from_spec(spec)
-        with contextlib.redirect_stdout(io.StringIO()):
-            spec.loader.exec_module(module)
-        return module
-    except SystemExit:
-        raise
+            problem = f"couldn't load {path}"
+        else:
+            module = importlib.util.module_from_spec(spec)
+            with contextlib.redirect_stdout(io.StringIO()):
+                spec.loader.exec_module(module)
     except FileNotFoundError:
-        _stop(f"couldn't find {path} — has it been saved?")
+        problem = f"couldn't find {path} — has it been saved?"
     except SyntaxError as e:
-        _stop(f"main.py has a syntax error on line {e.lineno}: {e.msg}")
+        problem = f"main.py has a syntax error on line {e.lineno}: {e.msg}"
+    except SystemExit:
+        problem = "main.py called exit() while loading — remove it"
     except BaseException as e:
-        _stop(f"main.py failed when it was loaded: {type(e).__name__}: {e}")
+        problem = f"main.py failed when it was loaded: {type(e).__name__}: {e}"
+    if problem is not None:
+        _stop(problem)
+    return module
 
 
 def run_script(path, timeout=5):
