@@ -160,6 +160,9 @@ def clue_counted_twice():
     got = run(sql, "query.sql")
     if got is None:
         return
+    if not re.search(r"\bfrom\b", strip_comments(sql), re.IGNORECASE):
+        fail("count from the data, don't type the numbers in: your query needs FROM board_pack_customers")
+        return
     rows, ncols = got
     if len(rows) != 1:
         fail(f"your query returns {len(rows)} rows; the answer is one row of counts for the whole feed (no GROUP BY)")
@@ -269,7 +272,7 @@ LABELS = {
     ),
     "inbox": (
         "inbox the alerts went to",
-        lambda v: re.search(r"crm[\s_-]*migration", v),
+        lambda v: "crm" in v,
         [
             (r"data[\s_-]*alerts", "that inbox is read, and it gets the healthy monitor's alerts"),
         ],
@@ -277,7 +280,7 @@ LABELS = {
     ),
     "owner": (
         "owner who was never told",
-        lambda v: re.search(r"reporting|pack owner|slide owner", v),
+        lambda v: re.search(OWNER, v),
         [
             (r"data engineer", "the data engineer got both notices"),
             (r"billing", "the billing systems analyst sent the addresses notice, and got it"),
@@ -287,6 +290,10 @@ LABELS = {
         "who owns the board pack slide, and are they on the notices list? (clue 5)",
     ),
 }
+
+# Who owns the board pack: either pack-side role, or the owner named by what they own.
+# The no-SQL accusation (02-without-sql/06-the-accusation) uses the same pattern.
+OWNER = r"reporting|finance\s+lead|(pack|slide)('s|\u2019s)?\s+owner|owner\s+of\s+the\s+(board\s+)?(pack|slide)"
 
 COUNT_MARKER = re.compile(r"^\s*--\s*corrected\s+count\b", re.IGNORECASE)
 STRETCH_MARKER = re.compile(r"^\s*--\s*stretch\b", re.IGNORECASE)
@@ -363,6 +370,7 @@ def accuse_count(text):
         "45": "the doubles are gone, but five closed accounts still count (clue 2)",
         "54": "right table, but the join to addresses still doubles some customers (clue 3)",
         "48": "that includes closed accounts. Count only the active ones",
+        "0": "nothing matched. Status values are in small letters: 'active' and 'closed'",
     }
     if v in nudges:
         if nudges[v]:
@@ -391,11 +399,11 @@ def accuse_region(text):
     if same_rows(rows, want):
         return
     flat = {c for r in rows for c in r}
-    if "Sydney" in flat:
-        fail("Sydney comes from postal addresses, and Bellbird doesn't supply it: count supply addresses only")
-    elif same_rows(rows, [("Central Coast", "17"), ("Hunter", "16"), ("Illawarra", "14"),
-                          ("Blue Mountains", "13"), ("Sydney", "3")]):
+    if same_rows(rows, [("Central Coast", "17"), ("Hunter", "16"), ("Illawarra", "14"),
+                        ("Blue Mountains", "13"), ("Sydney", "3")]):
         fail("those are the board pack's numbers")
+    elif "Sydney" in flat:
+        fail("Sydney comes from postal addresses, and Bellbird doesn't supply it: count supply addresses only")
     else:
         fail("not yet: count only the customers billing says are active, once each, by their supply address")
 

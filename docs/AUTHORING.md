@@ -161,7 +161,7 @@ The learner's answer has surrounding spaces trimmed. An empty answer fails with 
 | `exact` | the trimmed answer equals `expected` character for character. `expected` itself is not trimmed, so don't put spaces round it. |
 | `case_insensitive` | the same, ignoring upper and lower case. |
 | `regex` | the **whole** trimmed answer matches `expected` (it's wrapped as `^(?:expected)$`; Rust regex syntax). Use it to accept several forms, e.g. `expected = "[\"']?73[\"']?"` accepts `73`, `"73"` and `'73'`. Write regexes as TOML literal strings `'…'`: they need no escaping of backslashes or `"`. |
-| `number` | both parse as numbers and differ by at most 1e-9, so `10`, `10.0` and ` 10 ` all match `"10"`. `1,000` doesn't parse. Use it for every numeric answer. |
+| `number` | both are numbers and differ by at most 1e-9, so `10`, `10.0` and ` 10 ` all match `"10"`. The answer may also be English number words from zero to one thousand (`ten`, `forty-five`, `forty five`, `one hundred and five`, any capitals), and may be followed by up to three words made only of letters (`10 customers`, `forty active customers`). Those trailing words can't be number words or `and`, so `5 or 6` and `five or six` fail. `1,000` doesn't parse. Use it for every numeric answer, and don't add regexes for units or number words: `number` already accepts them. |
 
 Answer lessons need `solutions/<chapter>/<lesson>/answer.txt` holding a right answer (§9).
 
@@ -583,6 +583,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Language: Alation courses use Alation's terms.** The Alation track uses the product's own words, exactly as the product UI names them: "data quality rule" or "check", "steward", "trust flags", "domains", "data products" in Alation's sense. Foundations stays platform-neutral, because other catalogues may follow, but each foundations lesson names the Alation term once, e.g. "(in Alation, this is a *trust flag*)", so the two tracks connect.
 - **Keys:** written explicitly, no number prefix, unique in the module, `revision = 1` for new lessons. Never rename an existing key.
 - **Vim and Neovim tasks** must be solvable with the motions taught so far. Prove it with a headless key replay (§13).
+- **Cases (`kind = "case"`) may hand learners scaffolded SQL.** A case is an applied event, not a course, and its audience may never have written SQL. So a clue's starter may use syntax no lesson has taught (a `JOIN`, `GROUP BY`, `COUNT(DISTINCT …)`), provided the clue's Concept explains in plain words what the query does ("Reading the query"). The edit the learner is asked to make must use only skills from SQL chapter 1 (`SELECT`, `WHERE`, comparisons, `AND`/`OR`, `ORDER BY`, `LIMIT`) or syntax spelled out in that case's own Concept. A case may also offer a no-SQL route: a sibling chapter of `answer` lessons over printed query output, which works on a phone.
 
 ## 12. Annotated examples
 

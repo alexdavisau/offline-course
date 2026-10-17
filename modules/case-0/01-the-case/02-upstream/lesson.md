@@ -56,18 +56,6 @@ Go one more hop up. Change the name in the `WHERE` so the query lists what feeds
 
 Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 
-## Evidence
-
-When your query is done, here is the catalogue page of the deprecated table you found.
-
-![Catalogue page for customers_v1, marked deprecated and replaced by customers, last refreshed at 1 am today, with an unanswered question from a junior analyst.](assets/catalogue-v1.png)
-
-The page says: **customers_v1**, *Deprecated*, replaced by `customers`, last refreshed 12 Oct 2026 01:00 (healthy). Two comments:
-
-> **Data engineer**, 31 Mar 2026, 16:05: "Deprecated: please move to customers. This table keeps refreshing for the hardship letters job until that job moves." (2 replies)
->
-> **Junior analyst, Finance**, 18 Sep 2026, 10:42: "Is customers_v1 still OK for the board pack? It says deprecated, and the pack's total looks a lot higher than billing's. Happy to be told I'm wrong!" (No replies)
-
 ## Hint
 
 Your first run tells you the name of the next object up. Put that name in the `WHERE`.

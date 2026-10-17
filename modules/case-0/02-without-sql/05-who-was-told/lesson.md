@@ -4,11 +4,19 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '(?i)\s*(0|none|zero|no(body| one|-one)?)\s*'
+expected = '''(?i)\s*(0|zero|none|nobody|no[\s-]?one|neither)(\s+of\s+them)?(\s+(owners?|people))?\s*[.!]*\s*'''
 match = "regex"
 hint = "compare the subscriber_role column with the two owners, name by name."
 +++
 # Clue 5: Who was told
+
+## What you found
+
+Clue 4 found where the failing monitor's alerts go. Here is that inbox.
+
+![An inbox for the closed CRM migration project, with 103 unread messages; the newest is a nightly monitor failure about 18 customer IDs appearing more than once.](assets/monitor-inbox.png)
+
+The inbox `crm-migration@bellbird.example`: **103 unread**, last opened 14 May 2026. Every night at 02:00 the same message arrives from `dq-monitor@bellbird.example`: "[FAIL] bp_feed_one_row_per_customer: 18 customer_ids appear more than once in board_pack_customers". The run log keeps only 30 nights, but the monitor last passed on 1 July: it has failed every night since.
 
 ## Concept
 
@@ -42,10 +50,10 @@ The notices said: for `customers_v1`, "Deprecated: use customers. Still refreshe
 
 The catalogue says who owns the board pack:
 
-| name | kind | steward_role |
-|---|---|---|
-| board_pack_customers | view | Reporting analyst |
-| board_pack_slide | report | Finance reporting lead |
+| name | steward_role |
+|---|---|
+| board_pack_customers | Reporting analyst |
+| board_pack_slide | Finance reporting lead |
 
 How many of the board pack's two owners received either notice?
 
@@ -55,10 +63,13 @@ Type the number in the answer box, then press **Check**. Press **Reset** to clea
 
 Comments nobody has answered:
 
-| object_name | posted_at | author_role | body |
-|---|---|---|---|
-| addresses | 2026-07-01 09:30 | Billing systems analyst | addresses now holds postal addresses too. Filter on address_type = 'supply' for one row per customer. |
-| customers_v1 | 2026-09-18 10:42 | Junior analyst, Finance | Is customers_v1 still OK for the board pack? It says deprecated, and the pack's total looks a lot higher than billing's. Happy to be told I'm wrong! |
+> **addresses** · 2026-07-01 09:30 · Billing systems analyst
+>
+> addresses now holds postal addresses too. Filter on address_type = 'supply' for one row per customer.
+
+> **customers_v1** · 2026-09-18 10:42 · Junior analyst, Finance
+>
+> Is customers_v1 still OK for the board pack? It says deprecated, and the pack's total looks a lot higher than billing's. Happy to be told I'm wrong!
 
 ## Hint
 
@@ -66,4 +77,4 @@ Look for "Reporting analyst" and "Finance reporting lead" in the `subscriber_rol
 
 ## Check
 
-The answer must be 0 (`0`, `none`, `zero`, `nobody`, `no one` pass, any capitals). Neither the Reporting analyst nor the Finance reporting lead is subscribed. 1 and 2 fail.
+The answer must be 0: `0`, `zero`, `none`, `nobody`, `no one`, `neither`, optionally followed by `of them` and/or `owners`, with a trailing full stop or `!` allowed, any capitals (`Nobody.`, `none of them`, `0 owners` pass). Neither the Reporting analyst nor the Finance reporting lead is subscribed. 1 and 2 fail.

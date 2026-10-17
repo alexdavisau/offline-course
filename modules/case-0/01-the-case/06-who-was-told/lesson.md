@@ -21,6 +21,14 @@ cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$
 +++
 # Clue 5: Who was told
 
+## What you found
+
+Clue 4 found where the failing monitor's alerts go. Here is that inbox.
+
+![An inbox for the closed CRM migration project, with 103 unread messages; the newest is a nightly monitor failure about 18 customer IDs appearing more than once.](assets/monitor-inbox.png)
+
+The inbox `crm-migration@bellbird.example`: **103 unread**, last opened 14 May 2026. Every night at 02:00 the same message arrives from `dq-monitor@bellbird.example`: "[FAIL] bp_feed_one_row_per_customer: 18 customer_ids appear more than once in board_pack_customers". The run log keeps only 30 nights, but `monitors.last_passed_on` says the monitor last passed on 1 July: it has failed every night since.
+
 ## Concept
 
 **Question:** both tables under the board pack changed this year, and both changes were announced. Who heard about them?
@@ -39,12 +47,15 @@ FROM catalog_comments
 WHERE replies = 0;
 ```
 
-Output (shown as a table, because the comments are long):
+Output (one block per row, because the comments are long):
 
-| object_name | posted_at | author_role | body |
-|---|---|---|---|
-| addresses | 2026-07-01 09:30 | Billing systems analyst | addresses now holds postal addresses too. Filter on address_type = 'supply' for one row per customer. |
-| customers_v1 | 2026-09-18 10:42 | Junior analyst, Finance | Is customers_v1 still OK for the board pack? It says deprecated, and the pack's total looks a lot higher than billing's. Happy to be told I'm wrong! |
+> **addresses** · 2026-07-01 09:30 · Billing systems analyst
+>
+> addresses now holds postal addresses too. Filter on address_type = 'supply' for one row per customer.
+
+> **customers_v1** · 2026-09-18 10:42 · Junior analyst, Finance
+>
+> Is customers_v1 still OK for the board pack? It says deprecated, and the pack's total looks a lot higher than billing's. Happy to be told I'm wrong!
 
 Two warnings, both posted where someone could have seen them, and both unanswered.
 

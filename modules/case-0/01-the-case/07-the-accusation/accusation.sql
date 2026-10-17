@@ -14,5 +14,7 @@
 
 -- Stretch (optional): under these lines, write one query that shows the
 -- corrected slide: active customers by region, one row per region.
+-- Outline: start from your corrected count, join addresses as the feed
+-- does, keep only supply addresses, and group by region (clue 4).
 
 

@@ -6,7 +6,7 @@ work_area = "answer"
 type = "answer"
 expected = "45"
 match = "number"
-hint = "each customer in the second table has two rows among the 63. Count each of them once."
+hint = "some customers appear more than once among the 63 rows."
 +++
 # Clue 3: Counted twice
 
@@ -60,20 +60,9 @@ How many **different** customers are in the feed?
 
 Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
-## Going further
-
-Once you've answered, here's where the extra rows came from. The `addresses` table, counted by `address_type`:
-
-| address_type | rows |
-|---|---|
-| postal | 18 |
-| supply | 48 |
-
-The billing systems analyst commented on `addresses` on 1 July 2026: "addresses now holds postal addresses too. Filter on address_type = 'supply' for one row per customer." It has no replies.
-
 ## Hint
 
-The table lists 18 customers with 2 rows each. Of the 63 rows, how many are second copies?
+A customer with two rows in the feed is still one customer. What does that do to the 63?
 
 ## Check
 

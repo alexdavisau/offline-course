@@ -2,7 +2,7 @@
 key = "five-decisions"
 work_area = "answer"
 project = true
-builds_on = ["reading-lineage", "upstream", "fresh-but-frozen", "counted-twice", "empty-inbox", "who-was-told", "accusation"]
+builds_on = ["reading-lineage", "upstream", "fresh-but-frozen", "counted-twice", "empty-inbox", "who-was-told", "accusation", "upstream-no-sql", "fresh-but-frozen-no-sql", "counted-twice-no-sql", "empty-inbox-no-sql", "who-was-told-no-sql", "accusation-no-sql"]
 
 [check]
 type = "answers"
@@ -10,32 +10,32 @@ type = "answers"
 [[check.items]]
 label = "Decision 1: monitor alerts sent to the project inbox"
 match = "regex"
-expected = '(?i)\W*b\W*'
-hint = "which control is about where alerts go?"
+expected = '(?i)\W*(control\s*)?b\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 
 [[check.items]]
 label = "Decision 2: table deprecated, kept refreshing, status left unmaintained"
 match = "regex"
-expected = '(?i)\W*e\W*'
-hint = "which control is about what to do when you deprecate a table?"
+expected = '(?i)\W*(control\s*)?e\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 
 [[check.items]]
 label = "Decision 3: postal addresses added to addresses"
 match = "regex"
-expected = '(?i)\W*c\W*'
-hint = "which control is about changing what a row means?"
+expected = '(?i)\W*(control\s*)?c\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 
 [[check.items]]
 label = "Decision 4: same query reused each month"
 match = "regex"
-expected = '(?i)\W*d\W*'
-hint = "which control would have warned the person running the query?"
+expected = '(?i)\W*(control\s*)?d\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 
 [[check.items]]
 label = "Decision 5: slide owner not subscribed"
 match = "regex"
-expected = '(?i)\W*a\W*'
-hint = "which control is about who gets change notices?"
+expected = '(?i)\W*(control\s*)?a\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 +++
 # Five decisions
 
@@ -51,7 +51,7 @@ In February, a project manager pointed a new monitor at the project's inbox, bec
 
 Five reasonable decisions. Each was announced somewhere. None of them could see the others.
 
-The monitor saw the problem on its first night, 2 July, and said so 103 times, to an inbox nobody had opened since May. A junior analyst saw it on 18 September and asked politely, on a page nobody was watching. And a number that was out by more than half went to the board four times.
+The monitor saw the problem on its first night, 2 July, and said so 103 times, to an inbox nobody had opened since May. A junior analyst saw it on 18 September and asked politely, on a page nobody was watching. And a number that was inflated every month from July, and by October was out by more than half, went to the board four times.
 
 The fix isn't finding someone to blame. It's making decisions visible to each other: lineage that shows a deprecated badge where the table is used, alerts routed to people rather than projects, and change notices that follow lineage to the people downstream.
 
@@ -89,6 +89,6 @@ Read each control and ask: which decision would this have made visible?
 
 ## Check
 
-Answers, five boxes, each one letter, any capitals, brackets or full stop ignored. The key: 1-B, 2-E, 3-C, 4-D, 5-A.
+Answers, five boxes, each one letter, any capitals, brackets or full stop ignored. `Control B` and `B - alerts` pass; `AB`, `A or B` and `decision A` fail. The key: 1-B, 2-E, 3-C, 4-D, 5-A.
 
 It draws on: Reading lineage, all five clues, and The accusation (either chapter's versions).

@@ -52,7 +52,7 @@ Press **Run** to see the results, then press **Check**. Press **Reset** to go ba
 
 ## Going further
 
-Once you've passed, find out which table brought the extra rows. Try this in the editor and press **Run**:
+Which table brought the extra rows? Try this in the editor and press **Run**:
 
 ```sql
 SELECT address_type, COUNT(*)
@@ -60,7 +60,7 @@ FROM addresses
 GROUP BY address_type;
 ```
 
-`GROUP BY` puts the rows into groups, one per `address_type`, and counts each group. Then read the billing systems analyst's comment on `addresses`, posted 1 July 2026: "addresses now holds postal addresses too. Filter on address_type = 'supply' for one row per customer." It has no replies.
+It counts the rows of each `address_type` (clue 4 explains `GROUP BY`). Then read the billing systems analyst's comment on `addresses`, posted 1 July 2026: "addresses now holds postal addresses too. Filter on address_type = 'supply' for one row per customer." It has no replies.
 
 ## Hint
 
@@ -68,4 +68,4 @@ GROUP BY address_type;
 
 ## Check
 
-`casecheck.py rows counted-twice` runs the query on a fresh seed. It passes one row holding 63 and 45, in either column order (`COUNT(DISTINCT customer_id)` or `COUNT(DISTINCT name)`, since names are unique). Nudges: `(63, 5)` "counts regions, not customers"; one column of 63 "add a second column"; one column of 45 "keep COUNT(*) as well"; 48 "count the feed, as the slide does"; several rows "no GROUP BY".
+`casecheck.py rows counted-twice` runs the query on a fresh seed. It passes one row holding 63 and 45, in either column order (`COUNT(DISTINCT customer_id)` or `COUNT(DISTINCT name)`, since names are unique). Nudges: `(63, 5)` "counts regions, not customers"; one column of 63 "add a second column"; one column of 45 "keep COUNT(*) as well"; 48 "count the feed, as the slide does"; several rows "no GROUP BY". The query must read from a table: `SELECT 63, 45;` fails with "count from the data".

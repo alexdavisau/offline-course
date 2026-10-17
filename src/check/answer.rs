@@ -169,8 +169,8 @@ pub fn check_answer(
                 )]);
             }
         },
-        MatchMode::Number => match (a.parse::<f64>(), expected.trim().parse::<f64>()) {
-            (Ok(x), Ok(y)) => (x - y).abs() <= 1e-9,
+        MatchMode::Number => match (number_answer(a), expected.trim().parse::<f64>()) {
+            (Some(x), Ok(y)) => (x - y).abs() <= 1e-9,
             _ => false,
         },
     };
@@ -183,4 +183,128 @@ pub fn check_answer(
         msg.push_str(h);
     }
     CheckOutcome::from_failures(vec![msg])
+}
+
+/// The value of a `number` answer: a number (`5`, `5.0`) or English number
+/// words up to one thousand (`five`, `forty-five`, `one hundred and five`),
+/// followed by at most three words of letters (`5 customers`). Trailing words
+/// may not be number words, so `5 or 6` and `five or six` have no value.
+fn number_answer(a: &str) -> Option<f64> {
+    let tokens: Vec<String> = a.split_whitespace().map(str::to_lowercase).collect();
+    (1..=tokens.len()).rev().find_map(|k| {
+        let (num, rest) = tokens.split_at(k);
+        let rest_ok = rest.len() <= 3
+            && rest.iter().all(|w| {
+                !w.is_empty()
+                    && w.chars().all(char::is_alphabetic)
+                    && number_words(std::slice::from_ref(w)).is_none()
+                    && w != "and"
+            });
+        if !rest_ok {
+            return None;
+        }
+        if k == 1 {
+            if let Ok(x) = num[0].parse::<f64>() {
+                return x.is_finite().then_some(x);
+            }
+        }
+        number_words(num).map(f64::from)
+    })
+}
+
+fn small_word(w: &str) -> Option<u32> {
+    const ONES: [&str; 20] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    ONES.iter().position(|o| *o == w).map(|n| n as u32)
+}
+
+fn tens_word(w: &str) -> Option<u32> {
+    const TENS: [&str; 8] = [
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+    TENS.iter()
+        .position(|t| *t == w)
+        .map(|n| 20 + 10 * n as u32)
+}
+
+/// English number words from zero to one thousand, as whitespace tokens
+/// (hyphens split too: `forty-five`). `None` for anything else.
+fn number_words(tokens: &[String]) -> Option<u32> {
+    let mut words = Vec::new();
+    for t in tokens {
+        for w in t.split('-') {
+            if w.is_empty() {
+                return None;
+            }
+            words.push(w);
+        }
+    }
+    // below 100: a word under 20, or a tens word with an optional unit 1-9
+    fn below_100(w: &[&str], i: &mut usize) -> Option<u32> {
+        let first = *w.get(*i)?;
+        if let Some(v) = small_word(first) {
+            *i += 1;
+            return Some(v);
+        }
+        let t = tens_word(first)?;
+        *i += 1;
+        if let Some(u) = w
+            .get(*i)
+            .and_then(|x| small_word(x))
+            .filter(|u| (1..=9).contains(u))
+        {
+            *i += 1;
+            return Some(t + u);
+        }
+        Some(t)
+    }
+    let mut i = 0;
+    let mut v = below_100(&words, &mut i)?;
+    if words.get(i) == Some(&"hundred") {
+        if v == 0 || v > 9 {
+            return None;
+        }
+        v *= 100;
+        i += 1;
+        let had_and = words.get(i) == Some(&"and");
+        if had_and {
+            i += 1;
+        }
+        if i < words.len() && words[i] != "thousand" {
+            let rest = below_100(&words, &mut i)?;
+            if rest == 0 {
+                return None;
+            }
+            v += rest;
+        } else if had_and {
+            return None;
+        }
+    } else if words.get(i) == Some(&"thousand") {
+        if v != 1 {
+            return None;
+        }
+        v = 1000;
+        i += 1;
+    }
+    (i == words.len()).then_some(v)
 }

@@ -28,13 +28,13 @@ hint = "the feed is where the doubling shows. Which table brought the extra rows
 [[check.items]]
 label = "Inbox the alerts went to"
 match = "regex"
-expected = '(?i).*crm[\s_-]*migration.*'
+expected = '(?i).*crm.*'
 hint = "where does the failing monitor send its alerts? (clue 4)"
 
 [[check.items]]
 label = "Owner who was never told"
 match = "regex"
-expected = '(?i).*(reporting|pack owner|slide owner).*'
+expected = '''(?i).*(reporting|finance\s+lead|(pack|slide)('s|’s)?\s+owner|owner\s+of\s+the\s+(board\s+)?(pack|slide)).*'''
 hint = "who owns the board pack slide, and are they on the notices list? (clue 5)"
 
 [[check.items]]
@@ -46,7 +46,7 @@ hint = "the slide counts some customers twice and some closed accounts too. Whic
 [[check.items]]
 label = "Region on the slide Bellbird doesn't supply"
 match = "regex"
-expected = '(?i)\W*sydney\W*'
+expected = '(?i)\W*sydney\b.*'
 optional = true
 hint = "Bellbird supplies four regions. Look at the slide's bars again."
 +++
@@ -87,6 +87,6 @@ Each box matches one clue, in order. Clues 2 and 3 explain why the slide says mo
 
 ## Check
 
-Answers, six required boxes and one stretch, matched ignoring capitals: `customers_v1` (or `customers v1`); anything containing `status`; anything containing `address`; anything containing `crm-migration`; anything containing `reporting`, `pack owner` or `slide owner` (Finance reporting lead or Reporting analyst); the number 40; stretch, `Sydney`.
+Answers, six required boxes and one stretch, matched ignoring capitals: `customers_v1` (or `customers v1`); anything containing `status`; anything containing `address`; anything containing `crm` (as in `crm-migration`); anything containing `reporting` or `finance lead` (Finance reporting lead or Reporting analyst) or naming the owner by what they own (`slide owner`, `the slide's owner`, `board pack's owner`, `owner of the board pack`); the same pattern as `OWNER` in `_lib/casecheck.py`; the number 40; stretch, starting with `Sydney`.
 
 It draws on: Reading lineage, Clue 1: Upstream, Clue 2: Fresh but frozen, Clue 3: Counted twice, Clue 4: The alarm in an empty room, and Clue 5: Who was told (this chapter's versions).

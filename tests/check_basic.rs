@@ -59,7 +59,57 @@ fn answer_number_tolerance() {
     let spec = answer_spec("5", "number", None);
     assert!(run_check(&spec, &ctx(d.path(), Some("5.0"))).passed);
     assert!(!run_check(&spec, &ctx(d.path(), Some("5.1"))).passed);
-    assert!(!run_check(&spec, &ctx(d.path(), Some("five"))).passed);
+    assert!(!run_check(&spec, &ctx(d.path(), Some("six"))).passed);
+}
+
+/// Ruling (Case 0 review): number answers accept English number words up to
+/// one thousand and up to three trailing words of letters ("5 customers").
+#[test]
+fn answer_number_words_and_units() {
+    let d = tempfile::tempdir().unwrap();
+    let pass = |exp: &str, a: &str| {
+        run_check(&answer_spec(exp, "number", None), &ctx(d.path(), Some(a))).passed
+    };
+    for (exp, a) in [
+        ("5", "five"),
+        ("5", "Five"),
+        ("5", "5 customers"),
+        ("5", "five objects"),
+        ("0", "zero"),
+        ("13", "thirteen"),
+        ("45", "forty-five"),
+        ("45", "forty five"),
+        ("45", "Forty-Five customers"),
+        ("40", "40 active customers"),
+        ("40", "forty active customers"),
+        ("40", "40 active customers today"),
+        ("100", "one hundred"),
+        ("105", "one hundred and five"),
+        ("999", "nine hundred and ninety-nine"),
+        ("1000", "one thousand"),
+        ("2.5", "2.5 hours"),
+        ("-3", "-3 degrees"),
+    ] {
+        assert!(pass(exp, a), "{a:?} should match {exp}");
+    }
+    for (exp, a) in [
+        ("5", "5 or 6"),
+        ("5", "five or six"),
+        ("5", "5 or six"),
+        ("5", "five five"),
+        ("5", "5 customers in total now"),
+        ("5", "5 customers2"),
+        ("5", "customers 5"),
+        ("45", "forty-fivee"),
+        ("45", "fourty-five"),
+        ("1000", "1,000"),
+        ("2000", "two thousand"),
+        ("5", "and"),
+        ("50", "fifty-"),
+        ("5", "six"),
+    ] {
+        assert!(!pass(exp, a), "{a:?} should not match {exp}");
+    }
 }
 
 #[test]

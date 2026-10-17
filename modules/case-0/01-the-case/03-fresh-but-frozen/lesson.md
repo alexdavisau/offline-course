@@ -22,6 +22,18 @@ cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$
 +++
 # Clue 2: Fresh but frozen
 
+## What you found
+
+Clue 1 led to `customers_v1`, a deprecated table still feeding the board pack. Here is its catalogue page.
+
+![Catalogue page for customers_v1, marked deprecated and replaced by customers, last refreshed at 1 am today, with an unanswered question from a junior analyst.](assets/catalogue-v1.png)
+
+The page says: **customers_v1**, *Deprecated*, replaced by `customers`, last refreshed 12 Oct 2026 01:00 (healthy). Two comments:
+
+> **Data engineer**, 31 Mar 2026, 16:05: "Deprecated: please move to customers. This table keeps refreshing for the hardship letters job until that job moves." (2 replies)
+>
+> **Junior analyst, Finance**, 18 Sep 2026, 10:42: "Is customers_v1 still OK for the board pack? It says deprecated, and the pack's total looks a lot higher than billing's. Happy to be told I'm wrong!" (No replies)
+
 ## Concept
 
 **Question:** which customers does `customers_v1` still call active, although billing has closed them?
