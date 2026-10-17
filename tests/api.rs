@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::module::load_modules;
 use trainer::progress::ProgressStore;
-use trainer::web::{app, AppState};
+use trainer::web::{app, AppState, SharedModules};
 use trainer::workspace::Workspace;
 
 const PORT: u16 = 4747;
@@ -30,8 +30,7 @@ fn fixture_from(modules_dir: &Path) -> Fixture {
     let data = tempfile::tempdir().unwrap();
     let (modules, load_errors) = load_modules(modules_dir);
     let state = AppState {
-        modules: Arc::new(modules),
-        load_errors: Arc::new(load_errors),
+        modules: Arc::new(SharedModules::new(modules, load_errors)),
         store: Arc::new(ProgressStore::open(&data.path().join("progress.db")).unwrap()),
         workspace: Arc::new(Workspace::new(data.path())),
         device_id: "dev-test".into(),
@@ -410,7 +409,11 @@ async fn lesson_raw_html_is_escaped() {
     )
     .unwrap();
     let f = fixture_from(root.path());
-    assert!(f.state.load_errors.is_empty(), "{:?}", f.state.load_errors);
+    assert!(
+        f.state.modules.snapshot().load_errors.is_empty(),
+        "{:?}",
+        f.state.modules.snapshot().load_errors
+    );
     let (status, v) = send(&f.app, get("/api/lessons/x/01-l")).await;
     assert_eq!(status, StatusCode::OK);
     let html = v["html"].as_str().unwrap();
@@ -601,7 +604,11 @@ async fn run_reports_timeout() {
     )
     .unwrap();
     let f = fixture_from(root.path());
-    assert!(f.state.load_errors.is_empty(), "{:?}", f.state.load_errors);
+    assert!(
+        f.state.modules.snapshot().load_errors.is_empty(),
+        "{:?}",
+        f.state.modules.snapshot().load_errors
+    );
     f.state.store.create_learner("Alex").unwrap();
     let start = std::time::Instant::now();
     let (status, v) = send(
@@ -759,8 +766,7 @@ async fn run_output_names_files_relative_to_the_working_copy() {
     let (modules, load_errors) = load_modules(root.path());
     assert!(load_errors.is_empty(), "{load_errors:?}");
     let state = AppState {
-        modules: Arc::new(modules),
-        load_errors: Arc::new(load_errors),
+        modules: Arc::new(SharedModules::new(modules, load_errors)),
         store: Arc::new(ProgressStore::open(&link.join("progress.db")).unwrap()),
         workspace: Arc::new(Workspace::new(&link)),
         device_id: "dev-test".into(),
@@ -785,4 +791,133 @@ async fn run_output_names_files_relative_to_the_working_copy() {
     }
     assert_eq!(v["stdout"], "hi\n");
     assert_eq!(v["exit_code"], 1);
+}
+
+// --- --watch ------------------------------------------------------------
+
+use std::time::{Duration, Instant};
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+/// A temp copy of the fixture modules, served with a learner.
+fn watch_fixture(watch: bool) -> (Fixture, tempfile::TempDir) {
+    let root = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures"), root.path());
+    let f = fixture_from(root.path());
+    f.state.store.create_learner("Alex").unwrap();
+    if watch {
+        trainer::watch::spawn(
+            f.state.modules.clone(),
+            root.path().to_path_buf(),
+            trainer::watch::WatchConfig {
+                poll: Duration::from_millis(50),
+                settle: Duration::from_millis(100),
+            },
+        );
+    }
+    (f, root)
+}
+
+/// Polls `path` until `pred` holds on its JSON, or panics after 10 seconds.
+async fn eventually(app: &Router, path: &str, pred: impl Fn(StatusCode, &Value) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (status, v) = send(app, get(path)).await;
+        if pred(status, &v) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out on {path}: {status} {v}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn hello(root: &Path) -> std::path::PathBuf {
+    root.join("mini/01-basics/01-hello/lesson.md")
+}
+
+#[tokio::test]
+async fn watch_picks_up_an_edited_title() {
+    let (f, root) = watch_fixture(true);
+    let p = hello(root.path());
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replace("# Say hello", "# Say goodbye")).unwrap();
+    eventually(&f.app, "/api/lessons/mini/01-hello", |s, v| {
+        s == StatusCode::OK && v["title"] == "Say goodbye"
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn watch_picks_up_a_new_lesson() {
+    let (f, root) = watch_fixture(true);
+    let (status, _) = send(&f.app, get("/api/lessons/mini/03-new")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let src = root.path().join("mini/01-basics/01-hello");
+    copy_dir(&src, &root.path().join("mini/01-basics/03-new"));
+    eventually(&f.app, "/api/lessons/mini/03-new", |s, _| {
+        s == StatusCode::OK
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn watch_surfaces_a_broken_lesson_as_a_load_error() {
+    let (f, root) = watch_fixture(true);
+    let (_, v) = send(&f.app, get("/api/load-errors")).await;
+    assert_eq!(v, json!([]));
+    std::fs::write(hello(root.path()), "no front matter here\n").unwrap();
+    eventually(&f.app, "/api/load-errors", |_, v| {
+        v.as_array().is_some_and(|a| !a.is_empty())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn watch_keeps_recorded_progress() {
+    let (f, root) = watch_fixture(true);
+    let (_, v) = send(
+        &f.app,
+        with_json(
+            "POST",
+            "/api/lessons/mini/01-hello/check",
+            json!({"answer": "hello"}),
+        ),
+    )
+    .await;
+    assert_eq!(v["passed"], true, "{v}");
+    let p = hello(root.path());
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replace("# Say hello", "# Say goodbye")).unwrap();
+    eventually(&f.app, "/api/modules/mini", |_, v| {
+        v["chapters"][0]["lessons"][0]["title"] == "Say goodbye"
+    })
+    .await;
+    let (_, v) = send(&f.app, get("/api/modules/mini")).await;
+    assert_eq!(v["chapters"][0]["lessons"][0]["done"], true, "{v}");
+}
+
+#[tokio::test]
+async fn without_watch_nothing_reloads() {
+    let (f, root) = watch_fixture(false);
+    let p = hello(root.path());
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replace("# Say hello", "# Say goodbye")).unwrap();
+    // A negative cannot be polled for: wait several poll+settle periods.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    assert_eq!(v["title"], "Say hello");
 }

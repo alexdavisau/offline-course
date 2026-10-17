@@ -5,5 +5,6 @@ pub mod module;
 pub mod progress;
 pub mod pty;
 pub mod validate;
+pub mod watch;
 pub mod web;
 pub mod workspace;

@@ -29,6 +29,9 @@ enum Command {
         /// Open the app in the default browser
         #[arg(long)]
         open: bool,
+        /// Reload modules from disk when they change, without a restart
+        #[arg(long)]
+        watch: bool,
     },
     /// Validate one or more module paths
     Validate {
@@ -45,8 +48,9 @@ fn main() {
             modules,
             data_dir,
             open,
+            watch,
         } => {
-            if let Err(e) = run_local(port, &modules, &expand_home(&data_dir), open) {
+            if let Err(e) = run_local(port, &modules, &expand_home(&data_dir), open, watch) {
                 eprintln!("error: {e:#}");
                 std::process::exit(1);
             }
@@ -82,19 +86,26 @@ fn expand_home(p: &str) -> PathBuf {
     }
 }
 
-fn run_local(port: u16, modules_dir: &Path, data_dir: &Path, open: bool) -> anyhow::Result<()> {
-    use trainer::web::{app, AppState};
+fn run_local(
+    port: u16,
+    modules_dir: &Path,
+    data_dir: &Path,
+    open: bool,
+    watch: bool,
+) -> anyhow::Result<()> {
+    use trainer::web::{app, AppState, SharedModules};
 
-    let (modules, load_errors) = trainer::module::load_modules(modules_dir);
+    let (loaded, load_errors) = trainer::module::load_modules(modules_dir);
     for d in &load_errors {
         println!("{d}");
     }
     println!(
         "loaded {} modules from {} ({} problems)",
-        modules.len(),
+        loaded.len(),
         modules_dir.display(),
         load_errors.len()
     );
+    let modules = Arc::new(SharedModules::new(loaded, load_errors));
     let store = trainer::progress::ProgressStore::open(&data_dir.join("progress.db"))
         .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
     let device_id = trainer::progress::device_id(data_dir)
@@ -102,6 +113,7 @@ fn run_local(port: u16, modules_dir: &Path, data_dir: &Path, open: bool) -> anyh
     let workspace = trainer::workspace::Workspace::new(data_dir);
 
     let rt = tokio::runtime::Runtime::new()?;
+    let modules_dir = modules_dir.to_path_buf();
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
             .await
@@ -109,13 +121,19 @@ fn run_local(port: u16, modules_dir: &Path, data_dir: &Path, open: bool) -> anyh
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
         let state = AppState {
-            modules: Arc::new(modules),
-            load_errors: Arc::new(load_errors),
+            modules: modules.clone(),
             store: Arc::new(store),
             workspace: Arc::new(workspace),
             device_id,
             port,
         };
+        if watch {
+            trainer::watch::spawn(
+                modules,
+                modules_dir.to_path_buf(),
+                trainer::watch::WatchConfig::default(),
+            );
+        }
         let url = format!("http://127.0.0.1:{port}/");
         println!("Training is running at {url}");
         if open {

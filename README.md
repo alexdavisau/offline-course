@@ -18,7 +18,7 @@ Needs Rust (stable). The bundled modules need `python3` and `nvim` on `PATH`.
 cargo run -- local --open
 ```
 
-This serves `./modules` at <http://127.0.0.1:4747> and opens the browser. Progress and working copies are stored in `~/.offline-course`. Flags: `--port`, `--modules <dir>`, `--data-dir <dir>`.
+This serves `./modules` at <http://127.0.0.1:4747> and opens the browser. Progress and working copies are stored in `~/.offline-course`. Flags: `--port`, `--modules <dir>`, `--data-dir <dir>`, `--watch` (reload modules from disk when they change, so edits and new lessons appear on a browser refresh without a restart; progress is kept).
 
 Check that a module is well-formed. Every starter must fail its check and every solution must pass:
 

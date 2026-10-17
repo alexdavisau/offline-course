@@ -1,6 +1,6 @@
 //! Local HTTP app: router, identity seam, Host/Origin guard and embedded assets.
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -19,10 +19,42 @@ use crate::workspace::Workspace;
 pub mod api;
 mod pty;
 
+/// One load of the modules directory: what loaded and what did not.
+pub struct ModuleSet {
+    pub modules: Vec<Module>,
+    pub load_errors: Vec<Diagnostic>,
+}
+
+/// The swappable module set. A request takes one [`snapshot`](Self::snapshot)
+/// and uses it throughout, so a reload never changes a request midway.
+pub struct SharedModules(RwLock<Arc<ModuleSet>>);
+
+impl SharedModules {
+    pub fn new(modules: Vec<Module>, load_errors: Vec<Diagnostic>) -> Self {
+        Self(RwLock::new(Arc::new(ModuleSet {
+            modules,
+            load_errors,
+        })))
+    }
+
+    /// A cheap clone of the current set.
+    pub fn snapshot(&self) -> Arc<ModuleSet> {
+        // The lock guards a single pointer; a poisoned lock still holds a valid one.
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn swap(&self, modules: Vec<Module>, load_errors: Vec<Diagnostic>) {
+        let new = Arc::new(ModuleSet {
+            modules,
+            load_errors,
+        });
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = new;
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
-    pub modules: Arc<Vec<Module>>,
-    pub load_errors: Arc<Vec<Diagnostic>>,
+    pub modules: Arc<SharedModules>,
     /// Locks internally; no outer Mutex needed.
     pub store: Arc<ProgressStore>,
     pub workspace: Arc<Workspace>,

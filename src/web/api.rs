@@ -14,7 +14,7 @@ use pulldown_cmark::{html, Event as Md, Options, Parser};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{error, resolve_learner, ApiError, AppState};
+use super::{error, resolve_learner, ApiError, AppState, ModuleSet};
 use crate::check::command::run_process;
 use crate::check::files::safe_join;
 use crate::check::CheckOutcome;
@@ -81,7 +81,7 @@ fn done_set(
 
 /// A lesson located by index so it can move into blocking tasks without cloning.
 pub(super) struct Target {
-    modules: Arc<Vec<Module>>,
+    set: Arc<ModuleSet>,
     mi: usize,
     ci: usize,
     li: usize,
@@ -89,16 +89,17 @@ pub(super) struct Target {
 
 impl Target {
     pub(super) fn find(state: &AppState, id: &str, key: &str) -> Result<Self, ApiError> {
-        let mi = state
+        let set = state.modules.snapshot();
+        let mi = set
             .modules
             .iter()
             .position(|m| m.id == id)
             .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("no module {id:?}")))?;
-        let m = &state.modules[mi];
+        let m = &set.modules[mi];
         for (ci, c) in m.chapters.iter().enumerate() {
             if let Some(li) = c.lessons.iter().position(|l| l.key == key) {
                 return Ok(Target {
-                    modules: state.modules.clone(),
+                    set: set.clone(),
                     mi,
                     ci,
                     li,
@@ -112,11 +113,11 @@ impl Target {
     }
 
     pub(super) fn module(&self) -> &Module {
-        &self.modules[self.mi]
+        &self.set.modules[self.mi]
     }
 
     pub(super) fn lesson(&self) -> &Lesson {
-        &self.modules[self.mi].chapters[self.ci].lessons[self.li]
+        &self.set.modules[self.mi].chapters[self.ci].lessons[self.li]
     }
 }
 
@@ -149,8 +150,9 @@ async fn create_learner(State(state): State<AppState>, Json(body): Json<NewLearn
 }
 
 async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
+    let set = state.modules.snapshot();
     let mut out = Vec::new();
-    for m in state.modules.iter() {
+    for m in set.modules.iter() {
         let done = done_set(&state, &headers, m)?;
         out.push(json!({
             "id": m.id,
@@ -166,7 +168,15 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
 }
 
 async fn load_errors(State(state): State<AppState>) -> Json<Vec<String>> {
-    Json(state.load_errors.iter().map(|d| d.to_string()).collect())
+    Json(
+        state
+            .modules
+            .snapshot()
+            .load_errors
+            .iter()
+            .map(|d| d.to_string())
+            .collect(),
+    )
 }
 
 async fn module_detail(
@@ -174,7 +184,8 @@ async fn module_detail(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult {
-    let m = state
+    let set = state.modules.snapshot();
+    let m = set
         .modules
         .iter()
         .find(|m| m.id == id)
