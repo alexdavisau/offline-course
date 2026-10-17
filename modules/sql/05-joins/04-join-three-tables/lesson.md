@@ -35,7 +35,7 @@ JOIN books AS b ON l.book_id = b.book_id;
 
 Here `loans` sits in the middle: it holds two foreign keys, one pointing at `members` and one at `books`. Each `ON` matches one of them with the key it points at.
 
-When two of the tables have a column with the same name, a bare column name is ambiguous and the query fails. Put the alias in front (`m.name`), and name the output columns with `AS` so the result says which is which.
+As in **Joining two tables**, a column name that two of the tables share needs its table in front (`m.name`). With two `name` columns in the result, name them with `AS` so the result says which is which.
 
 ## Example
 
@@ -50,11 +50,11 @@ WHERE o.order_id >= 8 AND o.order_id <= 10;
 Output:
 
 ```
-order_id     customer          item
+order_id     customer             item
 --------  ---------------  ------------------
-8         Ethan Brown      English breakfast
-9         Priya Natarajan  Bacon and egg roll
-10        Ethan Brown      Latte
+       8  Ethan Brown      English breakfast
+       9  Priya Natarajan  Bacon and egg roll
+      10  Ethan Brown      Latte
 ```
 
 ## Try it

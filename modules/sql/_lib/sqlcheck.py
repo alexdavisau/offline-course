@@ -54,6 +54,10 @@ import sys
 sys.dont_write_bytecode = True
 
 
+# The label a whole-file query (main_query) is graded under, in place of "Question N".
+WHOLE = "your query"
+
+
 def cell(v):
     if v is None:
         return "NULL"
@@ -151,13 +155,19 @@ def execute(label, text, seed_sql, no_query, too_many):
     except sqlite3.ProgrammingError as e:
         if "one statement" in str(e):
             return too_many, None, None, None
-        return f"{label}: your query failed: {e}", None, None, None
+        return f"{failed_prefix(label)}: {e}", None, None, None
     except sqlite3.Error as e:
-        return f"{label}: your query failed: {error_message(e, sql)}", None, None, None
+        return f"{failed_prefix(label)}: {error_message(e, sql)}", None, None, None
     if cur.description is None:
         return no_query, None, None, None
     names = [d[0] for d in cur.description]
     return None, db, names, [tuple(cell(v) for v in r) for r in cur.fetchall()]
+
+
+def failed_prefix(label):
+    """The start of a failed-query message: "Question 1: your query failed", or just "your query
+    failed" for a whole-file query, whose label is already "your query"."""
+    return "your query failed" if label == WHOLE else f"{label}: your query failed"
 
 
 def text_problem(label, q, sql):
@@ -189,7 +199,7 @@ def check_question(n, q, text, seed_sql, report, keys):
 
 def check_whole(q, text, seed_sql):
     """The fail message for a file that is one query, or None when it passes."""
-    return grade("your query", q, text, seed_sql, "write a query first", "your query should be one query, but there's more than one")
+    return grade(WHOLE, q, text, seed_sql, "write a query first", "your query should be one query, but there's more than one")
 
 
 def grade(label, q, text, seed_sql, no_query, many):
@@ -205,7 +215,8 @@ def grade(label, q, text, seed_sql, no_query, many):
 
     cols = len(want[0])
     if len(names) != cols:
-        return f"{label} should show {cols} {column_word(cols)}, but your query shows {len(names)}"
+        shows = "it shows" if label == WHOLE else "your query shows"
+        return f"{label} should show {cols} {column_word(cols)}, but {shows} {len(names)}"
     # Columns before rows, judged by values (headers may be aliased): each of the learner's
     # columns must draw its values from the table column the question asks for, in some
     # column order. An empty result fits trivially and falls through to the row advice.
@@ -248,7 +259,7 @@ def label_goal(q, which, text, seed_sql):
     labels = q["labels"]
     if q.get("require") or q.get("forbid"):
         raise ValueError("a labels question can't use require or forbid: they would be ignored")
-    failure, _, names, rows = execute("your query", text, seed_sql, "write a query first", "your query should be one query, but there's more than one")
+    failure, _, names, rows = execute(WHOLE, text, seed_sql, "write a query first", "your query should be one query, but there's more than one")
     if failure:
         return failure
     if which == "shape":

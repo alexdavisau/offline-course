@@ -51,9 +51,9 @@ Output:
 ```
 order_id       name
 --------  ---------------
-1         Hamish Campbell
-2         Mateo Garcia
-3         Lucas Rossi
+       1  Hamish Campbell
+       2  Mateo Garcia
+       3  Lucas Rossi
 ```
 
 Nothing errors, but each order's item number was matched against customer numbers, so these names have nothing to do with the orders.

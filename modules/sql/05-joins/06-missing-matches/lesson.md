@@ -44,21 +44,21 @@ Test a column of the second table that is never empty in a real row, normally it
 
 ## Example
 
-Customers who have never ordered:
+Menu items that have never been ordered:
 
 ```sql
-SELECT c.customer_id, c.name
-FROM customers AS c
-LEFT JOIN orders AS o ON o.customer_id = c.customer_id
+SELECT i.item_id, i.name
+FROM items AS i
+LEFT JOIN orders AS o ON o.item_id = i.item_id
 WHERE o.order_id IS NULL;
 ```
 
 Output:
 
 ```
-customer_id     name
------------  ----------
-20           Tom Davies
+item_id      name
+-------  ------------
+     19  Matcha latte
 ```
 
 ## Try it

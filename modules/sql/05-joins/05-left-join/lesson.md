@@ -71,10 +71,10 @@ Output:
 ```
       name         times_ordered
 -----------------  -------------
-English breakfast  5
-Peppermint tea     5
-Chai latte         6
-Matcha latte       0
+English breakfast              5
+Peppermint tea                 5
+Chai latte                     6
+Matcha latte                   0
 ```
 
 With a plain `JOIN`, Matcha latte would be missing.

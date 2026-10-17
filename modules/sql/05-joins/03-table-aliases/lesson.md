@@ -43,9 +43,9 @@ Output:
 ```
 order_id     name
 --------  ----------
-4         Cappuccino
-5         Flat white
-6         Latte
+       4  Cappuccino
+       5  Flat white
+       6  Latte
 ```
 
 The café also keeps an `addresses` table, new in this chapter: `address_id`, `customer_id`, `kind` (`home`, `work` or `postal`), `suburb`, `postcode` and `updated_at`. A customer can have several addresses, or none.

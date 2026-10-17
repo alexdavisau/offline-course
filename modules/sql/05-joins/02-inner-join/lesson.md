@@ -52,11 +52,11 @@ WHERE orders.order_id <= 3;
 Press **Run** to try queries like this one. Output:
 
 ```
-order_id         name          quantity
---------  -------------------  --------
-1         Bacon and egg roll   4
-2         Blueberry muffin     3
-3         English breakfast    1
+order_id         name         quantity
+--------  ------------------  --------
+       1  Bacon and egg roll         4
+       2  Blueberry muffin           3
+       3  English breakfast          1
 ```
 
 ## Try it

@@ -28,6 +28,7 @@ QUESTION = {
     "too_many": "count over the whole join, so the result is one row: leave out GROUP BY",
     "too_few": "the result should be one row holding the two counts",
     "wrong_rows": "the first number counts the rows the inner join returns, the second counts different customers by their key",
+    "require": [(r"\bfrom\b", "count from the data, don't type the numbers in")],
     "nudges": {
         **both("14", "14", "both numbers are the same, but the second should count each customer once, however many addresses they have: put DISTINCT inside COUNT"),
         **both("14", "9", "two of the customers with addresses are both called Sam Lee: count the key, not the name"),

@@ -22,14 +22,14 @@ def alias(table):
     return rf"\b{table}\s+(?:as\s+)?(?!{KEYWORDS})[a-z_][a-z0-9_]*"
 
 
-NO_ALIAS = "the rows may be right, but give both tables a short name: write customers AS c and addresses AS a, then use c. and a. in front of the columns"
+NO_ALIAS = "give both tables a short name: write customers AS c and addresses AS a, then use c. and a. in front of the columns"
 
 QUESTION = {
     "rows": [("Sam Lee", "home"), ("Leo Fischer", "home"), ("Oliver Nguyen", "home")],
     "columns": ("name", "kind"),
     "sources": ("SELECT name FROM customers", "SELECT kind FROM addresses"),
     "ordered": False,
-    "too_many": "the task is about addresses in Glebe: check which table's suburb you're filtering on",
+    "too_many": "the task is about addresses in Glebe: check which table's suburb you're filtering on, and that ON matches each address to its customer",
     "too_few": "keep every address whose suburb is Glebe, spelt with a capital G, and join each one to its customer",
     "wrong_rows": "match each address to its customer on the customer's key",
     "require": [(alias("customers"), NO_ALIAS), (alias("addresses"), NO_ALIAS)],

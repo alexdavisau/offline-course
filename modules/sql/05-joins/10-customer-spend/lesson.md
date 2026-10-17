@@ -57,12 +57,12 @@ GROUP BY i.category;
 **Run** shows each query, then its result:
 
 ```
-  category    cash_units
+ category    cash_units
 -----------  ----------
-coffee       16
-cold drinks  1
-food         12
-tea          3
+coffee               16
+cold drinks           1
+food                 12
+tea                   3
 ```
 
 ## Try it

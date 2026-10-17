@@ -208,9 +208,9 @@ class WholeFile(unittest.TestCase):
 
     def test_fail_messages_say_your_query(self):
         self.assertEqual(whole("SELECT 1;"), "your query shows the row (1), which isn't part of the answer")
-        self.assertEqual(whole("SELECT 1, 2;"), "your query should show 1 column, but your query shows 2")
+        self.assertEqual(whole("SELECT 1, 2;"), "your query should show 1 column, but it shows 2")
         self.assertEqual(whole("SELECT id FROM t;"), "your query returned 3 rows, expected 1: x")
-        self.assertEqual(whole("SELECT nope FROM t;"), "your query: your query failed: no such column: nope")
+        self.assertEqual(whole("SELECT nope FROM t;"), "your query failed: no such column: nope")
 
     def test_empty_and_comment_only_files(self):
         for sql in ("", "  \n", "-- nothing yet\n/* still nothing */"):
@@ -287,7 +287,7 @@ class Labels(unittest.TestCase):
         for which in ("completeness", "shape"):
             self.assertEqual(goal(which, ""), "write a query first")
             self.assertEqual(goal(which, "SELECT 1; SELECT 2;"), "your query should be one query, but there's more than one")
-            self.assertEqual(goal(which, "SELECT nope FROM t;"), "your query: your query failed: no such column: nope")
+            self.assertEqual(goal(which, "SELECT nope FROM t;"), "your query failed: no such column: nope")
 
 
 class FixRound1(unittest.TestCase):

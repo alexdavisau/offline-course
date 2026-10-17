@@ -51,9 +51,9 @@ QUESTIONS = {
         # NULL is allowed in the name column so a walk-in row reaches the row-count nudge.
         "sources": ("SELECT name FROM customers UNION ALL SELECT NULL", None),
         "ordered": False,
-        "too_many": "one row per customer who has ordered: " + WALK_INS + ", and group by the customer",
+        "too_many": "one row per customer who has ordered: leave out walk-in orders (no customer) and customers with no orders, so an inner join from orders is enough",
         "too_few": "every customer who has ordered needs a row: two customers share a name, so group by the key, and this question doesn't need addresses",
-        "wrong_rows": "a line's cost is quantity times price, and this question doesn't need addresses",
+        "wrong_rows": "a line's cost is quantity times price: check each JOIN has an ON matching its key, and leave addresses out",
         "nudges": {("NULL", "182.5"): WALK_INS, ("182.5", "NULL"): WALK_INS},
         "aliases": ("name", "spend"),
     },
@@ -78,7 +78,7 @@ QUESTIONS = {
         "columns": ("suburb", "members"),
         "sources": ("SELECT suburb FROM addresses", None),
         "ordered": False,
-        "too_many": "only home addresses count, and only customers who exist in customers",
+        "too_many": "only home addresses count, and only customers who exist in customers, and every JOIN needs an ON",
         "too_few": "every suburb with a home address of a real customer needs a row: kind is spelt 'home', in lower case",
         "wrong_rows": "count the different customers in each suburb, taking the suburb from the home address",
         "nudges": {
