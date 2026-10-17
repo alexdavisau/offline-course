@@ -12,7 +12,7 @@ expected = "hello world\n"
 
 ## Concept
 
-The panel on the right is Neovim, with `practice.txt` open. The block on the first letter is the **cursor**. It marks where you are in the file.
+The Neovim panel has `practice.txt` open. (On a phone or tablet, it's under the Work tab.) The block on the first letter is the **cursor**. It marks where you are in the file.
 
 Commands that start with `:` are typed at the bottom of the screen. Press `:` in Normal mode, type the command, then press `Enter`.
 

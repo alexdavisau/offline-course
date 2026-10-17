@@ -1,0 +1,894 @@
+# Authoring modules
+
+This is the format reference for writing a course module, for people and for AI. With only this file and a topic, you should be able to write a module that passes `trainer validate`.
+
+Everything here is checked against the code (`src/module.rs`, `src/frontmatter.rs`, `src/check/`, `src/validate.rs`, `src/web/`) and the bundled modules in `modules/`. The design behind it is §3.1, §3.2, §3.3 and §3.7 of `Framework_Design.md` in the Nexus (`12_Personal_Projects/Offline_Course/`).
+
+Contents:
+
+1. [Module layout](#1-module-layout)
+2. [`module.toml`](#2-moduletoml)
+3. [Chapters and `_chapter.md`](#3-chapters-and-_chaptermd)
+4. [`lesson.md`: front matter](#4-lessonmd-front-matter)
+5. [Check types](#5-check-types)
+6. [`[run]`: the Run button](#6-run-the-run-button)
+7. [`lesson.md`: the body](#7-lessonmd-the-body)
+8. [Work areas](#8-work-areas)
+9. [Starters and solutions](#9-starters-and-solutions)
+10. [`checkkit.py` (Python lessons)](#10-checkkitpy-python-lessons)
+11. [The lesson standard](#11-the-lesson-standard)
+12. [Annotated examples](#12-annotated-examples)
+13. [Before you hand it over](#13-before-you-hand-it-over)
+
+---
+
+## 1. Module layout
+
+```
+modules/<id>/
+  module.toml                          the module's manifest (§2)
+  01-<chapter>/
+    _chapter.md                        the chapter title (§3)
+    01-<lesson>/
+      lesson.md                        front matter + body (§4–§7)
+      main.py, practice.txt, …         starter files: what the learner starts with (§9)
+      check.py, check.sh, …            check scripts (not editable, never shown)
+    02-<lesson>/
+      …
+  02-<chapter>/
+    …
+  solutions/
+    01-<chapter>/01-<lesson>/          files overlaid on the starter, or answer.txt (§9)
+  _lib/                                shared helpers, e.g. checkkit.py (§10)
+```
+
+- **Order comes from folder names.** Chapters and lessons are sorted by folder name, so number them with a zero-padded prefix (`01-`, `02-`, … `10-`). Nothing is hard-coded.
+- **Skipped folders.** Any folder whose name starts with `_` or `.` is never a chapter or a lesson. Use `_lib/` for shared code. The folder named `solutions` is never a chapter.
+- **Every other folder in a chapter is a lesson** and must contain `lesson.md`. Plain files in a chapter folder (a shared `seed.sql`, say) are ignored by the loader, so they're a good home for data that several lessons share.
+- The lesson ID is `<module id>/<key>` and the learner's working copy lives at `<data-dir>/work/<learner>/<module id>/<key>/`. Folder names can change; keys must not (§4).
+- A `README.md` in the module folder is not read by the app. Keep one if it helps reviewers.
+
+## 2. `module.toml`
+
+The bundled Python module's manifest:
+
+```toml
+id = "python"
+version = "0.1.0"
+title = "Python"
+kind = "tech"
+summary = "Python fundamentals: variables, types and the built-in docs."
+requires = ["local"]
+glyph = "py"
+```
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). |
+| `version` | yes | A string, semver by convention (`"0.1.0"`). Recorded with each progress event. |
+| `title` | yes | Shown on the library card and module page. |
+| `kind` | yes | A string. Use `"tech"` for technical modules. |
+| `summary` | no | One sentence for the library card and module page. Defaults to empty. |
+| `requires` | no | A list, e.g. `["local"]`. Shown as "Needs: local" on the module page. Use `["local"]` for anything with an editor, terminal, Neovim or `command` check. |
+| `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
+| `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
+
+Unknown keys are **silently ignored**, so a misspelt optional key (`glyf`) just does nothing. Check the spelling.
+
+## 3. Chapters and `_chapter.md`
+
+Each chapter folder needs `_chapter.md`. The app reads only its first `# ` heading, which becomes the chapter title:
+
+```markdown
+# Variables
+```
+
+A missing file, or one without a `# ` heading, is a validation error. Anything below the heading is not shown.
+
+**Every chapter ends in a project:** its last lesson (by folder order) must have `project = true`. `validate` rejects a chapter that doesn't (§11).
+
+## 4. `lesson.md`: front matter
+
+A lesson is one file: TOML front matter between `+++` lines, then the Markdown body.
+
+```
++++
+key = "arithmetic"
+work_area = "editor"
+editable = ["main.py"]
+
+[check]
+type = "command"
+run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
+timeout_secs = 15
+
+[run]
+cmd = ["python3", "main.py"]
++++
+# Arithmetic in Python
+…
+```
+
+- The very first line of the file must be `+++`, and a later line must be exactly `+++`. Windows line endings are fine.
+- **Top-level keys go first, before any `[table]`.** In TOML a key written after `[check]` or `[run]` belongs to that table. A `project = true` or `builds_on = [...]` placed after `[run]` is silently ignored. Put `[check]` next, and `[run]` last.
+- Unknown keys are **silently ignored** (a typo like `builds-on` does nothing). Check spellings against this table.
+- `#` starts a TOML comment, so you can leave notes for reviewers.
+
+| Key | Required | Syntax | Meaning |
+| --- | --- | --- | --- |
+| `key` | write it always | `key = "arithmetic"` | The lesson's stable ID. Letters, digits, `_`, `-`. **No number prefix** (`"arithmetic"`, not `"09-arithmetic"`). Unique in the module. Never rename a key once a module is in use: progress is stored against it. If omitted it defaults to the folder name, which is why it must always be written. |
+| `revision` | no | `revision = 1` | Defaults to `1`. Leave it at `1` for new lessons. Bump it only when you change what passes, so that learners who passed the old version see "updated, redo". |
+| `work_area` | yes | `work_area = "editor"` | One of `"answer"`, `"editor"`, `"terminal"`, `"neovim"` (§8). `"web"` parses but isn't available in this version: don't use it. |
+| `editable` | for editor, neovim, terminal | `editable = ["main.py"]` | Files the learner works on, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a starter file of that name in the lesson folder (§9). The editor and Neovim open the **first** one. Leave it out for answer lessons. |
+| `project` | last lesson of each chapter | `project = true` | Marks the chapter's project. Defaults to `false`. |
+| `builds_on` | projects | `builds_on = ["variables", "arithmetic"]` | Keys of **earlier** lessons in this module that the lesson uses. The lesson screen lists their titles under "You'll use". Naming the lesson itself, a later lesson or a key that doesn't exist is an error. |
+| `nvim_config` | no | `nvim_config = "clean"` | Neovim lessons only. `"clean"` is the default and the only value accepted today (`"lesson"`, a per-lesson config, is planned). Usually leave it out. |
+| `[check]` | yes | a table | How the lesson is checked (§5). |
+| `[run]` | no | a table | The Run button (§6). Editor lessons only. |
+
+There is no top-level `hint` key. A lesson's hint is its `## Hint` section (§7). The answer check has its own `hint` field, a short line added to its failure message (§5.1).
+
+## 5. Check types
+
+`[check]` has a `type` and that type's fields. A check never runs learner-facing code from the lesson text: all pass values live in the front matter or a check script. The learner never sees `[check]` or the check scripts.
+
+Write every failure message for the learner: plain, friendly, specific, and never a giveaway.
+
+### 5.1 `answer`: a typed answer
+
+```toml
+[check]
+type = "answer"
+expected = "5"
+match = "number"
+hint = "work out the right-hand side first, then store it."
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `expected` | yes | The right answer. |
+| `match` | no | `"exact"` (default), `"case_insensitive"`, `"regex"` or `"number"`. |
+| `hint` | no | Added after a failure: `you answered "7", which isn't right — <hint>`. Write it lowercase-first with a full stop, as above. |
+
+The learner's answer has surrounding spaces trimmed. An empty answer fails with "type an answer first" (and the UI doesn't count it as an attempt).
+
+| `match` | Passes when |
+| --- | --- |
+| `exact` | the trimmed answer equals `expected` character for character. `expected` itself is not trimmed, so don't put spaces round it. |
+| `case_insensitive` | the same, ignoring upper and lower case. |
+| `regex` | the **whole** trimmed answer matches `expected` (it's wrapped as `^(?:expected)$`; Rust regex syntax). Use it to accept several forms, e.g. `expected = "[\"']?73[\"']?"` accepts `73`, `"73"` and `'73'`. In TOML, a literal string `'…'` saves escaping backslashes. |
+| `number` | both parse as numbers and differ by at most 1e-9, so `10`, `10.0` and ` 10 ` all match `"10"`. `1,000` doesn't parse. Use it for every numeric answer. |
+
+Answer lessons need `solutions/<chapter>/<lesson>/answer.txt` holding a right answer (§9).
+
+### 5.2 `file_equals`: the whole file
+
+```toml
+[check]
+type = "file_equals"
+file = "practice.txt"
+expected = "shopping list\nmilk\nbread\ntea\n"
+```
+
+`file` is a path in the learner's working copy. Before comparing, both sides have `\r\n` turned into `\n`, spaces at the end of each line removed, and blank lines at the end dropped. Everything else must match exactly. The failure names the first wrong line (`practice.txt line 3 should be "bread" but is "eggs"`) or the line count.
+
+For several lines, a TOML multi-line string reads better. A newline straight after the opening `"""` is dropped:
+
+```toml
+expected = """
+Packing list for the beach
+- towel
+"""
+```
+
+Use it for Neovim lessons, where the result is a file.
+
+### 5.3 `file_contains`: some text is in the file
+
+```toml
+[check]
+type = "file_contains"
+file = "notes.txt"
+needles = ["alpha", "beta"]
+```
+
+Passes when every needle appears somewhere in the file, as a plain substring of the raw text (no trimming, case-sensitive). Each missing needle is its own failure: `notes.txt is missing: beta`. A missing file fails with `notes.txt doesn't exist yet`. Weaker than `file_equals`: make sure a wrong answer can't contain every needle by accident.
+
+### 5.4 `sql_rows`: a query's result
+
+```toml
+[check]
+type = "sql_rows"
+seed = "../seed.sql"
+query = "query.sql"
+expected = [["Ada", 36], ["Grace", 45.5], ["Linus", "NULL"]]
+ordered = false
+```
+
+| Field | Meaning |
+| --- | --- |
+| `seed` | A file of SQL statements (`CREATE TABLE`, `INSERT`) run first into a fresh in-memory SQLite database. The path is **relative to the lesson folder** and must stay inside the module folder: `"seed.sql"` for one in the lesson folder, `"../seed.sql"` for one shared by the chapter. It's read from the module, not the working copy, and the learner can't edit it. |
+| `query` | The learner's file in the working copy, e.g. `"query.sql"` (also in `editable`). Empty or missing fails. |
+| `expected` | The rows, as a list of lists. Cells are compared as text: write a SQL `NULL` as `"NULL"`; numbers can be TOML numbers (`2` matches a stored `2.0`, `45.5` matches `45.5`). |
+| `ordered` | `false` (default) compares rows as a multiset, so any order passes. `true` requires this exact order: use it only when the lesson teaches `ORDER BY`. |
+
+Failures: `query returned 5 rows, expected 3 — did you forget the WHERE clause?` (the WHERE nudge appears when there are too many rows), `missing row (Ada, 36)`, `unexpected row (…)`, `row 2 is (…) but expected (…)`, or `your query failed: <SQLite's first error line>`. Column names aren't compared.
+
+### 5.5 `command`: a check script
+
+```toml
+[check]
+type = "command"
+run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
+timeout_secs = 15
+```
+
+| Field | Meaning |
+| --- | --- |
+| `run` | The program and its arguments, run directly, **not through a shell**. `$VARIABLES` are not expanded unless you wrap the command in `sh -c`, as above. |
+| `timeout_secs` | Defaults to `5`. The check is killed after this and fails with `the check took longer than 15 s — is there an infinite loop?`. Python checks use `15` to leave room for start-up and a script run. |
+
+It runs with:
+
+- **working directory:** the learner's working copy (in `validate`, a temporary copy);
+- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths, plus the app's own environment;
+- **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped.
+
+**The fail protocol.** The script prints one JSON line per problem on stdout, starting at the first character of the line:
+
+```
+{"fail": "total should be 29 but is 30"}
+```
+
+- Any `{"fail": "…"}` lines: the check fails, and each message is shown to the learner.
+- No fail lines and exit code 0: the check passes. Other output on stdout is ignored.
+- No fail lines and a non-zero exit code: it fails with `the check script crashed: <last line of stderr>`. So a script should report problems as fail lines and exit 0, never crash on the learner's mistake.
+- The program can't be started: `couldn't run <program> — is it installed?`.
+
+A script mustn't change the working copy. Python lessons use `checkkit.py` (§10). Shell scripts can print fail lines with `printf '{"fail": "%s"}\n' "$1"` (the message must not contain `"` or `\`).
+
+### 5.6 `criteria`: named goals, for projects
+
+```toml
+[check]
+type = "criteria"
+
+[[check.items]]
+name = "extra lines deleted"
+[check.items.check]
+type = "command"
+run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" extra-lines"]
+
+[[check.items]]
+name = "file matches the target exactly"
+[check.items.check]
+type = "file_equals"
+file = "practice.txt"
+expected = "…"
+```
+
+Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when all pass. The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11). Name goals as outcomes, in a few words: "total calculated (not typed in)".
+
+A common shape: one check script that takes the goal as its first argument, with one item per goal (§12.4).
+
+## 6. `[run]`: the Run button
+
+```toml
+[run]
+cmd = ["python3", "main.py"]
+timeout_secs = 5
+```
+
+- **Editor lessons only.** `[run]` on any other work area is a validation error.
+- `cmd` is required and not empty: the program and its arguments, run directly (not through a shell). `timeout_secs` defaults to `5`.
+- Run saves the file, then runs `cmd` in the learner's working copy with the same environment as a `command` check (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`, empty stdin, 1 MiB per stream). Its output is shown to the learner. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
+- Run is practice: it records no progress.
+- Give every editor lesson a Run when the code produces output, and tell the learner to press **Run** in the Example section.
+- SQL editor lessons: run the seed and the query through the `sqlite3` CLI (POSIX `sh`), e.g. `cmd = ["sh", "-c", "cat \"$LESSON_DIR/../seed.sql\" query.sql | sqlite3 -header -column"]`.
+
+## 7. `lesson.md`: the body
+
+```markdown
+# Arithmetic in Python
+
+## Concept
+
+## Example
+
+## Try it
+
+## Hint
+
+## Check
+```
+
+| Heading | Required | Learner sees it? | What goes in it |
+| --- | --- | --- | --- |
+| `# <Title>` | yes | yes | The lesson's name. The first `# ` heading becomes the title. |
+| `## Concept` | yes | yes | The one new idea (§11). |
+| `## Example` | yes | yes | A worked example, close to the task but not its answer. |
+| `## Try it` | yes | yes | The task, and how to know it's finished. |
+| `## Hint` | no | behind a **Hint** button | One nudge for the most likely mistake. |
+| `## Check` | yes | **never** | What the check tests, in plain words, for authors and reviewers. |
+
+- Headings must be written exactly like this: level 2 (`##`), this spelling and case. `## Example` is not `## Examples`. A missing one is a validation error (`lesson.md:11: missing `## Example` heading`). Headings inside code fences don't count.
+- A section runs from its heading to the next `#` or `##` heading. `###` sub-headings stay inside their section, so a `### …` under `## Check` stays hidden too.
+- The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed Check, a **Show answer** button appears; it asks first, then shows the solution read-only (§9), and the pass then earns no XP.
+- Any other `##` section (say `## Going further`) is shown to the learner as written.
+
+**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only for `http:`, `https:`, `mailto:` and `#…`. Nothing in the module folder is served to the browser, so don't use images.
+
+**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work**. Say "the editor", "the terminal" or "the Neovim panel". Name buttons in bold as they appear: **Run**, **Check**, **Reset**, **Reopen**, **Hint**.
+
+## 8. Work areas
+
+One per lesson.
+
+| `work_area` | The learner sees | Use for | Check with |
+| --- | --- | --- | --- |
+| `answer` | A text box; Enter or **Check** submits. | Concept lessons: predict the result. | `answer` |
+| `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
+| `terminal` | A real shell (`$SHELL -l`, else `/bin/zsh`) whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
+| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal. **Reopen** after quitting. | Vim motions and editing. | `file_equals`, or `criteria` for projects |
+
+- **Editor highlighting** comes from the file extension: `.py`, `.sql`, `.rs`, `.lua`, `.toml`, `.md`. Anything else is plain text.
+- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**.
+- **Terminal checks see only the working copy, not what was typed.** A task must leave its result in the working folder: a file created, moved or edited, or output saved to a file. The working copy keeps whatever the learner made until **Reset**. Don't compare absolute paths: the working copy is somewhere different for each learner, and in `validate` it's a temporary folder. Compare names relative to `$WORK_DIR` instead.
+- Starters can contain subfolders (`editable = ["docs/notes.txt"]` creates `docs/`). An empty folder can't be a starter: give it a file.
+- Terminal and Neovim open on phones with a notice that they work best on a computer with a keyboard.
+
+## 9. Starters and solutions
+
+**Starters** are the files named in `editable`, kept in the lesson folder. They're copied into the learner's working copy the first time the lesson opens, and copied again on **Reset** (which first deletes the working copy). Only `editable` files are copied; check scripts stay in the lesson folder and are reached through `$LESSON_DIR`.
+
+**Solutions** live under `solutions/`, mirroring the **folder names** (not keys): `solutions/01-variables/09-arithmetic/`. Every lesson needs one, answer lessons included; a missing one is the error `no solution in solutions/<chapter>/<lesson>/`.
+
+- **Answer lessons:** `solutions/<chapter>/<lesson>/answer.txt` holding one right answer (spaces round it are trimmed). Leave `editable` out: the app writes the learner's answer itself.
+- **Other lessons:** the files of a finished working copy. They're laid over a copy of the starter, so a file you don't include stays as the starter. Files that aren't in `editable` may be included too, e.g. a file a terminal task creates.
+
+**Show answer** shows `answer.txt` for answer lessons, or each `editable` file from the solution (else the starter) for the others. It never shows other files, so for terminal lessons make the Hint carry the weight.
+
+**What `validate` runs, for every lesson:**
+
+1. The lesson loads: front matter, keys, headings, `builds_on` and the rest. Load errors are reported first, and the checks below don't run until they're fixed.
+2. Every `editable` file has a starter (`editable file "main.py" has no starter file in the lesson folder`).
+3. **The starter must fail.** The check runs on a fresh copy of the starter, with an empty answer. If it passes: `starter already passes — the check can't tell done from not done`.
+4. **The solution must pass.** The check runs on the starter with the solution laid over it, and with `answer.txt` as the answer. If it fails: `solution fails: <first failure>`.
+5. **The last lesson of each chapter is a project** (`the last lesson in a chapter must be a project (set `project = true`)`).
+
+It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean.
+
+## 10. `checkkit.py` (Python lessons)
+
+`modules/python/_lib/checkkit.py` is the Python module's check library: standard library only. A new Python-based module copies it into its own `_lib/`. Every check script starts the same way:
+
+```python
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")
+import checkkit  # noqa: E402
+
+path = os.path.join(os.environ["WORK_DIR"], "main.py")
+```
+
+and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` and `timeout_secs = 15`.
+
+| Function | Returns | Use it when |
+| --- | --- | --- |
+| `report(failures)` | nothing; prints one `{"fail": …}` line per message | Last line of every check: `checkkit.report(fails)`. An empty list means pass. |
+| `load_module(path)` | the learner's file, imported (its prints are swallowed) | You need the values of variables. A missing file, syntax error, `exit()` or exception becomes one readable fail line and the script stops there. |
+| `run_script(path, timeout=5)` | what the file printed (stdout) | You check printed output. A crash or a run over `timeout` seconds becomes a fail line and stops the script. |
+| `expect_equal(actual, expected, label)` | a message, or `None` | Comparing one value. The **type** must match too: `3` is not `3.0`, and `"3"` is not `3`. |
+| `expect_values(module, expected)` | a list of messages | Several variables, `{"name": value, …}`. Reports missing names and wrong values or types. |
+| `expect_computed(module, path, expected)` | a list of messages | Like `expect_values`, and each variable must also be calculated (its top-level assignment isn't a plain literal), so a typed-in `total = 29` fails with "typed in by hand". Use it whenever the lesson says "let Python work it out". |
+| `computed_names(path)` | a set of names | Names assigned from an expression at the top level. `expect_computed` uses it. |
+| `prints_name(path, name)` | `True`/`False` | The file has a `print(...)` call that uses the variable `name`. |
+
+Typical checks:
+
+```python
+# printed output
+out = checkkit.run_script(path)
+msg = checkkit.expect_equal(out.strip(), "Hello, world", "printed output")
+checkkit.report([msg] if msg else [])
+
+# calculated values
+m = checkkit.load_module(path)
+checkkit.report(checkkit.expect_computed(m, path, {"total": 29, "average": 29 / 3}))
+```
+
+Write the expected values as plain values or simple expressions in the check script (`29 / 3`), never by importing the solution.
+
+## 11. The lesson standard
+
+The rules every lesson follows (design §3.7). The loader enforces the headings and `validate` enforces projects; the rest is for you and the reviewer.
+
+- **One new idea per lesson.** If it needs two Concept sections, split it.
+- **Assume no knowledge beyond earlier lessons.** Explain each new term the first time it appears. Anything an earlier lesson taught is assumed and not taught again. A lesson may use only ideas from earlier lessons in the module, or ideas its own Concept explains.
+- **Each idea has one home lesson.** It's taught in exactly one place, so later lessons can point back to it.
+- **Concept lessons come first.** An idea that isn't specific to the tool (what a variable is, what a mode is, what a folder is) gets its own `answer` lesson first, checked by **predicting the result**: "after `x = 3` then `x = x + 2`, what is `x`?". The applied lesson after it spends its Concept only on the tool's syntax.
+- **The Example is close to the task but not its answer.** Show exactly what the learner will see: code and its output, keys and the resulting file, a command and what it prints.
+- **Try it says where, what, and how to know it's done** (press **Run**, save with `:wq`, then press **Check**) and mentions **Reset**.
+- **Hint:** one nudge for the most likely mistake, without giving the answer away.
+- **Check:** says in plain words what is tested. A project's Check also names the lessons it draws on, by title.
+- **Checks never fail correct work.** Accept every reasonable right answer (spacing, quotes, `10` versus `10.0`, any order the task doesn't fix) and reject the typical mistakes. Before handing over, try your check against several correct variants and several typical mistakes, and record what you tried.
+- **Every chapter ends in a project.** The chapter's last lesson has `project = true`, a `criteria` check with named goals, and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea. It uses only ideas from its own and earlier chapters.
+- **A running project (recommended).** Each chapter's project extends the previous one, so the module builds one useful thing. The Python module's projects grow the "split the bill" receipt into a bill splitter.
+- **Keys:** written explicitly, no number prefix, unique in the module, `revision = 1` for new lessons. Never rename an existing key.
+- **Vim and Neovim tasks** must be solvable with the motions taught so far. Prove it with a headless key replay (§13).
+
+## 12. Annotated examples
+
+Four complete lessons from the bundled modules, one per kind. Each file is shown as it is in the repository; the notes follow.
+
+### 12.1 Concept lesson (`answer`): `python/01-variables/03-what-is-a-variable/lesson.md`
+
+````markdown
++++
+key = "what-is-a-variable"
+work_area = "answer"
+
+[check]
+type = "answer"
+expected = "5"
+match = "number"
+hint = "work out the right-hand side first, then store it."
++++
+# What a variable is
+
+## Concept
+
+A **variable** is a name that holds a value, like a labelled box. You put a value in the box, and later you use the name to get the value back.
+
+Programs write this with `=`:
+
+```
+x = 3
+```
+
+Read `=` as "store", not "equals". This line means "store 3 in the box called `x`".
+
+A box holds one value at a time. Storing a new value replaces the old one.
+
+The right-hand side of `=` is always worked out first, and then the result is stored. So `x = x + 1` makes sense: take what's in `x`, add 1, and put the result back in `x`.
+
+## Example
+
+```
+apples = 4
+apples = apples + 6
+```
+
+Line 1 stores 4 in `apples`. On line 2, the right-hand side is worked out first: `apples + 6` is 4 + 6 = 10. Then 10 is stored in `apples`, replacing the 4.
+
+At the end, `apples` holds **10**.
+
+## Try it
+
+Predict the result. After these two lines run, what number is in `x`?
+
+```
+x = 3
+x = x + 2
+```
+
+Type the number in the answer box, then press Check. Press Reset to clear your answer.
+
+## Check
+
+The answer must be the number 5.
+````
+
+`solutions/01-variables/03-what-is-a-variable/answer.txt`:
+
+```
+5
+```
+
+Notes:
+
+- No `editable`: answer lessons don't have starter files.
+- `match = "number"` accepts `5`, `5.0` and ` 5 `.
+- The idea (a variable) isn't Python-specific, so it comes before the Python lesson that uses it. The task is "predict the result", testing understanding, not recall.
+- The Example uses `apples` and `+ 6`; the task uses `x` and `+ 2`: the same pattern, a different answer.
+- No `## Hint` here, so no Hint button. The check's `hint` still appears in the failure message.
+
+### 12.2 Editor lesson with Run (`editor` + `command`): `python/01-variables/09-arithmetic/`
+
+`lesson.md`:
+
+````markdown
++++
+key = "arithmetic"
+work_area = "editor"
+editable = ["main.py"]
+
+[check]
+type = "command"
+run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
+timeout_secs = 15
+
+[run]
+cmd = ["python3", "main.py"]
++++
+# Arithmetic in Python
+
+## Concept
+
+Python uses the same four operators, `+ - * /`, with the same order: `*` and `/` before `+` and `-`, brackets first.
+
+You can use variables in a calculation, and store the result in another variable. Python looks up each variable's value, works out the sum, then stores the answer.
+
+In Python, `/` always gives a `float`, even when the division comes out even: `6 / 2` is `3.0`, not `3`.
+
+## Example
+
+```python
+width = 4
+height = 3
+area = width * height
+half = area / 2
+print(area)
+print(half)
+```
+
+Output:
+
+```
+12
+6.0
+```
+
+Copy it into `main.py` and press **Run** to see it for yourself.
+
+## Try it
+
+Three prices are set at the top of `main.py`. Below them, make two variables:
+
+- `total`: the three prices added together
+- `average`: `total` divided by 3
+
+Let Python do the sums: use the variable names, not numbers you've worked out yourself.
+
+Press **Run** to see the results, then press **Check**. Press Reset to go back to the starting file.
+
+## Hint
+
+`average` needs `total` to exist already, so make `total` first. Python runs from the top down.
+
+## Check
+
+`total` must be 29 and `average` must be 29 / 3 (a float). Both must be calculated, not typed in.
+````
+
+`main.py` (the starter):
+
+```python
+price_a = 7
+price_b = 12
+price_c = 10
+
+# total: the three prices added together
+
+# average: total divided by 3
+
+print(total)
+print(average)
+```
+
+`check.py`:
+
+```python
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")
+import checkkit  # noqa: E402
+
+path = os.path.join(os.environ["WORK_DIR"], "main.py")
+m = checkkit.load_module(path)
+checkkit.report(checkkit.expect_computed(m, path, {"total": 29, "average": 29 / 3}))
+```
+
+`solutions/01-variables/09-arithmetic/main.py`:
+
+```python
+price_a = 7
+price_b = 12
+price_c = 10
+
+total = price_a + price_b + price_c
+average = total / 3
+
+print(total)
+print(average)
+```
+
+Notes:
+
+- `run` goes through `sh -c` so that `$LESSON_DIR` is expanded; `exec` hands the process over to Python.
+- The starter fails: `total` isn't defined, so `load_module` reports the error as a fail line.
+- `expect_computed` rejects `total = 29` typed in by hand, and checks that `average` is a `float`.
+- The "what is arithmetic" concept lesson comes just before this one, so the Concept here covers only Python's syntax and the `float` result of `/`.
+
+### 12.3 Neovim lesson (`neovim` + `file_equals`): `vim/01-moving/05-delete-lines/`
+
+`lesson.md`:
+
+````markdown
++++
+key = "delete-lines"
+work_area = "neovim"
+editable = ["practice.txt"]
+
+[check]
+type = "file_equals"
+file = "practice.txt"
+expected = "shopping list\nmilk\nbread\ntea\n"
++++
+# Deleting lines
+
+## Concept
+
+Pressing an operator twice makes it act on the whole line the cursor is on. So `dd` deletes the current line, wherever the cursor is on it, and the lines below move up to fill the gap.
+
+It's the quickest way to delete one line: `dj` would take the line below as well.
+
+## Example
+
+A file holds three colours, and the cursor is on line 1:
+
+```
+red
+green
+blue
+```
+
+You press `j` to move to `green`, then `dd`. The file becomes:
+
+```
+red
+blue
+```
+
+## Try it
+
+Delete the `eggs` line from `practice.txt`. Move to it, delete it with `dd`, then save and quit with `:wq`.
+
+Press **Check** when Neovim has closed. Press Reset to start again.
+
+**Want more practice?** `:Tutor` lesson 2 is all about deleting. Leave it with `:q!`, then press Reopen.
+
+## Hint
+
+If you deleted the wrong line, press `:q!` and `Enter` to quit without saving, then Reopen and try again.
+
+## Check
+
+`practice.txt` must be unchanged apart from the `eggs` line being gone.
+````
+
+`practice.txt` (the starter):
+
+```
+shopping list
+milk
+eggs
+bread
+tea
+```
+
+`solutions/01-moving/05-delete-lines/practice.txt` is the file with `eggs` removed.
+
+Notes:
+
+- Neovim opens `editable[0]`, so the practice file is listed first.
+- `file_equals` ignores spaces at line ends and trailing blank lines, so an extra empty line left behind doesn't fail.
+- The task needs only `j` (taught earlier) and `dd` (this lesson). Its key replay: `jjdd:wq` (§13).
+
+### 12.4 Project (`criteria`): `vim/01-moving/12-tidy-the-file/`
+
+`lesson.md`:
+
+````markdown
++++
+key = "tidy-the-file"
+work_area = "neovim"
+editable = ["practice.txt"]
+project = true
+builds_on = ["save-and-quit", "delete-lines", "words", "file-ends", "line-ends", "find", "counts"]
+
+[check]
+type = "criteria"
+
+[[check.items]]
+name = "extra lines deleted"
+[check.items.check]
+type = "command"
+run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" extra-lines"]
+
+[[check.items]]
+name = "doubled and stray words trimmed"
+[check.items.check]
+type = "command"
+run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" trimmed"]
+
+[[check.items]]
+name = "typo fixed"
+[check.items.check]
+type = "command"
+run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" typo"]
+
+[[check.items]]
+name = "file matches the target exactly"
+[check.items.check]
+type = "file_equals"
+file = "practice.txt"
+expected = """
+Packing list for the beach
+- towel
+- sunscreen
+- hat
+- book
+- snacks
+- water bottle
+- umbrella
+- phone charger
+"""
++++
+# Project: tidy the file
+
+## Concept
+
+This is the chapter's project. There's no new idea in it. Instead, you'll use what this chapter taught, all together, to tidy up a messy file.
+
+`practice.txt` is a packing list that someone left half-finished. It has lines that shouldn't be there, words doubled up, notes tacked on the end of lines, and a spelling mistake. Choosing the quickest motion for each fix is the skill you're practising.
+
+## Example
+
+A smaller messy file, with the cursor on line 1:
+
+```
+REMOVE ME
+- apples apples
+- pears (ripe ones)
+```
+
+| You press | What happens |
+|---|---|
+| `dd` | `REMOVE ME` is gone |
+| `w` `w` then `D` | `- apples ` is left; Check ignores spaces at the end of a line |
+| `j` `0` `f(` `h` `D` | `- pears` is left |
+
+The file afterwards:
+
+```
+- apples
+- pears
+```
+
+There's more than one way to make each fix. Any keys are fine, as long as the file ends up right.
+
+## Try it
+
+Tidy `practice.txt` so that it reads exactly this:
+
+```
+Packing list for the beach
+- towel
+- sunscreen
+- hat
+- book
+- snacks
+- water bottle
+- umbrella
+- phone charger
+```
+
+That means:
+
+- delete the first and last lines, the second `- hat` and the three `junk line` lines;
+- trim `- sunscreen sunscreen`, `- book (the one …)` and `DRAFT DRAFT - water bottle` down to the words above;
+- fix the spelling of `umbrela`.
+
+Save and quit with `:wq`, then press **Check**. Each goal ticks off on its own, so you can check part-way: save with `:w`, press **Check**, and carry on. Press Reset to start again.
+
+## Hint
+
+Three lines in a row can go with one count and `dd`. For `DRAFT DRAFT - water bottle`, find the `-` and delete back to the start of the line.
+
+## Check
+
+Four named goals, each checked on its own:
+
+- **extra lines deleted:** no `XXX`, `junk line` or `end of draft` lines are left, and `- hat` appears once.
+- **doubled and stray words trimmed:** there are lines reading exactly `- sunscreen`, `- book` and `- water bottle`.
+- **typo fixed:** there's a line reading exactly `- umbrella`.
+- **file matches the target exactly:** `practice.txt` is the nine lines above. Spaces at the end of a line are ignored.
+
+It draws on: Typing, saving and quitting; Moving with h, j, k and l; Motions and operators; Deleting lines; Moving by word; Jumping to the top and bottom; Jumping along a line; Finding a character on a line; and Counts.
+````
+
+`check.sh`:
+
+```sh
+# Checks one goal of the tidy-the-file project, named by the first argument.
+# Prints one {"fail": "..."} line per problem; no fail lines means the goal is met.
+# Trailing spaces at the end of a line are allowed, as in a file_equals check.
+
+file=practice.txt
+fail() { printf '{"fail": "%s"}\n' "$1"; }
+
+if [ ! -f "$file" ]; then
+    fail "$file doesn't exist yet"
+    exit 0
+fi
+
+# Exactly one line matching the regular expression $1 (spaces allowed at the end).
+one_line() {
+    n=$(grep -c -e "^$1 *\$" "$file")
+    [ "$n" -eq 1 ]
+}
+
+case "$1" in
+extra-lines)
+    grep -q -e 'XXX' "$file" && fail "the 'XXX delete this line XXX' line is still there"
+    grep -q -e 'junk line' "$file" && fail "the 'junk line' lines are still there"
+    grep -q -e 'end of draft' "$file" && fail "the '---- end of draft ----' line is still there"
+    one_line '- hat' || fail "there should be exactly one '- hat' line"
+    ;;
+trimmed)
+    one_line '- sunscreen' || fail "no line reads exactly '- sunscreen'"
+    one_line '- book' || fail "no line reads exactly '- book'"
+    one_line '- water bottle' || fail "no line reads exactly '- water bottle'"
+    ;;
+typo)
+    one_line '- umbrella' || fail "no line reads exactly '- umbrella'"
+    ;;
+*)
+    fail "unknown goal '$1'"
+    ;;
+esac
+exit 0
+```
+
+The starter `practice.txt` is the messy packing list; `solutions/01-moving/12-tidy-the-file/practice.txt` is the nine target lines.
+
+Notes:
+
+- It's the chapter's last lesson, so `project = true`. All top-level keys, including `builds_on`, sit above `[check]`.
+- `builds_on` lists keys of earlier lessons; the lesson screen shows their titles under "You'll use", and `## Check` names them in words.
+- One script serves every goal, picked by its first argument. It runs in the working copy, so `practice.txt` needs no path. It always exits 0 and reports problems as fail lines.
+- The goals are partial steps towards the last, exact one, so the learner sees progress part-way through.
+- The Example tidies a different file, so it shows the moves without giving the answer.
+- The Python module's project (`python/01-variables/15-split-the-bill/`) has the same shape with a `check.py` that takes the goal name, uses checkkit, and adds `[run]` because it's an editor lesson.
+
+## 13. Before you hand it over
+
+Work through this list for each module.
+
+- [ ] `module.toml` has `id`, `version`, `title`, `kind`, plus `summary` and `requires = ["local"]`; `glyph` and `accent` if you want them.
+- [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` check and `builds_on`.
+- [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
+- [ ] Every lesson has `# Title`, `## Concept`, `## Example`, `## Try it` and `## Check`, and follows §11: one idea, nothing used before it's taught, the Example isn't the answer, Try it mentions Reset.
+- [ ] No "on the right" or "on the left"; Australian English. `grep -rn -i "on the right\|on the left" modules/<id>` prints nothing.
+- [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons).
+- [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
+- [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:
+
+  ```sh
+  mkdir -p /tmp/replay && cp modules/vim/01-moving/05-delete-lines/practice.txt /tmp/replay/ && cd /tmp/replay && nvim --clean -n --headless -c 'call feedkeys("jjdd:wq\r", "tx")' practice.txt && diff practice.txt <repo>/modules/vim/solutions/01-moving/05-delete-lines/practice.txt
+  ```
+
+  Use only keys taught by that lesson or earlier ones.
+- [ ] Preview a lesson in the app: `cargo run -- local --modules <dir> --port 4800`, open a lesson and add `?preview=1` to its route (e.g. `#/l/<id>/<key>?preview=1`) for a button that runs the check against the solution. Check that it reads well at phone width too.
+- [ ] Finally:
+
+  ```sh
+  trainer validate modules/<id>
+  ```
+
+  (or `cargo run -q -- validate modules/<id>` from the repository). It must print `ok: <id> — N lessons` and nothing else.

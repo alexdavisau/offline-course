@@ -15,7 +15,7 @@ cmd = ["python3", "main.py"]
 
 ## Concept
 
-**Python** is a language for writing programs. A Python program is a text file. Yours is called `main.py`, and it's open in the editor on the right. Each line is one instruction, and Python runs them from the top down.
+**Python** is a language for writing programs. A Python program is a text file. Yours is called `main.py`, and it's open in the editor panel (on a phone or tablet, under the Work tab). Each line is one instruction, and Python runs them from the top down.
 
 `print(...)` is the instruction that shows something on the screen. Whatever you put between the brackets is printed.
 
