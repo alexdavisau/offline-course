@@ -385,7 +385,7 @@ timeout_secs = 5
 - The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed **Check**, a **Show answer** button appears; it asks first, then shows the solution read-only (§9), and the pass then earns no XP.
 - Any other `##` section (say `## Going further`) is shown to the learner as written.
 
-**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only for `http:`, `https:`, `mailto:` and `#…`. Of the module folder, only images in `assets/` are served to the browser (below).
+**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only for `http:`, `https:` and `mailto:`; any other link shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). Of the module folder, only images in `assets/` are served to the browser (below).
 
 **Images.** Use one when a picture explains something faster than words: a diagram of modes, a screenshot of what the learner should see, a piece of evidence in a case. Don't use one for decoration.
 

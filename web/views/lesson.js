@@ -5,22 +5,18 @@
 
 import * as api from "../api.js";
 import { openTerminal } from "../terminal.js";
+import { linkAction } from "../links.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
 
-/** Lesson links can only go to the web or within the page; no script URLs. */
+/**
+ * Lesson links can only go to the web or to mail; no script URLs, and no
+ * `#…` links, which the hash router would open as "Page not found" (see
+ * links.js). A dropped link keeps its text.
+ */
 function neuterLinks(root) {
   for (const a of root.querySelectorAll("a[href]")) {
-    const href = a.getAttribute("href");
-    if (href.startsWith("#")) continue;
-    let url;
-    try {
-      url = new URL(href, location.href);
-    } catch {
-      a.removeAttribute("href");
-      continue;
-    }
-    if (!["http:", "https:", "mailto:"].includes(url.protocol)) a.removeAttribute("href");
-    else a.setAttribute("rel", "noopener noreferrer");
+    if (linkAction(a.getAttribute("href"), location.href) === "keep") a.setAttribute("rel", "noopener noreferrer");
+    else a.removeAttribute("href");
   }
 }
 
