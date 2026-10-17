@@ -173,6 +173,9 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 format!("editable file \"{name}\" has no starter file in the lesson folder"),
             ));
         }
+        for msg in l.check.problems() {
+            diagnostics.push(diag(Some(l.check_line), msg));
+        }
         if run_against_starter(&m, l).passed {
             diagnostics.push(diag(
                 Some(l.check_line),

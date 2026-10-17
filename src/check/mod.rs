@@ -107,6 +107,35 @@ impl CheckOutcome {
     }
 }
 
+impl CheckSpec {
+    /// Authoring mistakes visible without running anything (reported by `validate`).
+    pub fn problems(&self) -> Vec<String> {
+        match self {
+            CheckSpec::SqlRows {
+                expected,
+                columns: Some(cols),
+                ..
+            } => {
+                let mut out = Vec::new();
+                if let Some(w) = expected.first().map(Vec::len) {
+                    if cols.len() != w {
+                        out.push(format!(
+                            "sql_rows `columns` lists {} but each expected row has {}",
+                            cols.len(),
+                            w
+                        ));
+                    }
+                }
+                out
+            }
+            CheckSpec::Criteria { items } => {
+                items.iter().flat_map(|i| i.check.problems()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
     match spec {
         CheckSpec::Answer {

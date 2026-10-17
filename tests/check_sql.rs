@@ -350,3 +350,78 @@ fn columns_key_is_known() {
     assert!(toml::from_str::<CheckSpec>(&format!("{base}columns = [\"a\", \"b\"]\n")).is_ok());
     assert!(toml::from_str::<CheckSpec>(&format!("{base}colums = [\"a\"]\n")).is_err());
 }
+
+#[test]
+fn wide_any_match_is_fast_and_uncapped() {
+    // 200 rows x 10 columns, learner columns reversed; also checks no column cap.
+    let f = fx();
+    let mut seed = String::from("CREATE TABLE w(");
+    seed.push_str(
+        &(0..10)
+            .map(|c| format!("c{c} INTEGER"))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    seed.push_str(");\n");
+    let mut exp = Vec::new();
+    for r in 0..200 {
+        let vals: Vec<String> = (0..10).map(|c| ((r * 7 + c) % 5).to_string()).collect();
+        seed.push_str(&format!("INSERT INTO w VALUES ({});\n", vals.join(",")));
+        exp.push(format!("[{}]", vals.join(",")));
+    }
+    fs::write(f.module.join("_shared/w.sql"), seed).unwrap();
+    let expected = format!("[{}]", exp.join(","));
+    let rev = (0..10)
+        .rev()
+        .map(|c| format!("c{c}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let t = std::time::Instant::now();
+    let o = run_with(
+        &f,
+        "../../_shared/w.sql",
+        &format!("SELECT {rev} FROM w"),
+        &expected,
+        false,
+        "column_order = \"any\"",
+    );
+    assert!(o.passed, "{:?}", o.failures);
+    assert!(t.elapsed().as_secs() < 5, "took {:?}", t.elapsed());
+}
+
+#[test]
+fn wrong_order_in_exact_mode_is_named() {
+    let f = fx();
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t",
+        r#"[["bun",1],["loaf",2],["pie",3]]"#,
+        false,
+    );
+    assert_eq!(
+        o.failures,
+        vec![
+            "right values, columns in the wrong order — check the order in your SELECT".to_string()
+        ]
+    );
+}
+
+#[test]
+fn columns_longer_than_result_does_not_panic() {
+    let f = fx();
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t",
+        r#"[[1,"bun"]]"#,
+        false,
+        "columns = [\"id\", \"name\", \"extra\"]",
+    );
+    assert!(!o.passed);
+    let spec: CheckSpec = toml::from_str(
+        "type = \"sql_rows\"\nseed = \"s\"\nquery = \"q\"\nexpected = [[1,2]]\ncolumns = [\"a\"]\n",
+    )
+    .unwrap();
+    assert_eq!(spec.problems().len(), 1, "{:?}", spec.problems());
+}

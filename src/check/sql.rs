@@ -101,44 +101,69 @@ fn permute(rows: &[Vec<String>], perm: &[usize]) -> Rows {
 }
 
 /// Find an arrangement of the learner's columns under which the rows match.
+///
+/// Expected columns are filled left to right. A learner column is only tried
+/// where its sorted values equal the expected column's (cheap signature), and
+/// each step checks that the rows built so far still match the expected rows'
+/// same-width prefix, so wrong pairings die early instead of being enumerated.
 fn find_permutation(actual: &[Vec<String>], want: &[Vec<String>], ordered: bool) -> Option<Rows> {
     let n = want.first().map_or(0, Vec::len);
-    if n == 0 || n > 8 {
+    if n == 0 || actual.first().map_or(0, Vec::len) != n || want.iter().any(|r| r.len() != n) {
+        return None;
+    }
+    let sig = |rows: &[Vec<String>], c: usize| -> Vec<String> {
+        let mut v: Vec<String> = rows.iter().map(|r| r[c].clone()).collect();
+        v.sort();
+        v
+    };
+    let a_sig: Vec<Vec<String>> = (0..n).map(|c| sig(actual, c)).collect();
+    let w_sig: Vec<Vec<String>> = (0..n).map(|c| sig(want, c)).collect();
+    let cands: Vec<Vec<usize>> = (0..n)
+        .map(|j| (0..n).filter(|&i| a_sig[i] == w_sig[j]).collect())
+        .collect();
+    if cands.iter().any(Vec::is_empty) {
         return None;
     }
     fn go(
         perm: &mut Vec<usize>,
         used: &mut [bool],
-        n: usize,
+        cands: &[Vec<usize>],
         actual: &[Vec<String>],
         want: &[Vec<String>],
         ordered: bool,
-    ) -> Option<Rows> {
-        if perm.len() == n {
-            let p = permute(actual, perm);
-            return rows_match(&p, want, ordered).then_some(p);
+    ) -> bool {
+        let k = perm.len();
+        if k == cands.len() {
+            return true;
         }
-        for i in 0..n {
-            if !used[i] {
-                used[i] = true;
-                perm.push(i);
-                if let Some(r) = go(perm, used, n, actual, want, ordered) {
-                    return Some(r);
-                }
-                perm.pop();
-                used[i] = false;
+        for &i in &cands[k] {
+            if used[i] {
+                continue;
             }
+            used[i] = true;
+            perm.push(i);
+            let part = permute(actual, perm);
+            let want_part: Rows = want.iter().map(|r| r[..=k].to_vec()).collect();
+            if rows_match(&part, &want_part, ordered)
+                && go(perm, used, cands, actual, want, ordered)
+            {
+                return true;
+            }
+            perm.pop();
+            used[i] = false;
         }
-        None
+        false
     }
+    let mut perm = Vec::new();
     go(
-        &mut Vec::new(),
+        &mut perm,
         &mut vec![false; n],
-        n,
+        &cands,
         actual,
         want,
         ordered,
     )
+    .then(|| permute(actual, &perm))
 }
 
 fn run_query(conn: &Connection, sql: &str) -> Result<(Vec<String>, Rows), rusqlite::Error> {
@@ -239,6 +264,13 @@ pub fn run_sql_rows(spec: RowsSpec, ctx: &CheckContext) -> CheckOutcome {
     // With `columns`, headers must match by name; Any lets us reorder by name.
     let mut by_name = false;
     if let Some(cols) = columns {
+        if cols.len() != names.len() {
+            return fail(format!(
+                "this lesson's check lists {} for {}; the author needs to fix `columns`",
+                plural(cols.len(), "column name"),
+                plural(names.len(), "result column")
+            ));
+        }
         let lower = |s: &String| s.to_lowercase();
         let mut order = Vec::new();
         let mut used = vec![false; names.len()];
@@ -247,7 +279,7 @@ pub fn run_sql_rows(spec: RowsSpec, ctx: &CheckContext) -> CheckOutcome {
                 (0..names.len()).find(|&i| !used[i] && lower(&names[i]) == lower(c))
             } else {
                 let i = order.len();
-                (lower(&names[i]) == lower(c)).then_some(i)
+                names.get(i).filter(|n| lower(n) == lower(c)).map(|_| i)
             };
             pos.is_some_and(|i| {
                 used[i] = true;
@@ -320,6 +352,15 @@ pub fn run_sql_rows(spec: RowsSpec, ctx: &CheckContext) -> CheckOutcome {
         for a in unexpected {
             failures.push(format!("unexpected row {}", show(a)));
         }
+    }
+    if !failures.is_empty()
+        && column_order == ColumnOrder::Exact
+        && !by_name
+        && find_permutation(&actual, &want, ordered).is_some()
+    {
+        failures = vec![
+            "right values, columns in the wrong order — check the order in your SELECT".to_string(),
+        ];
     }
     CheckOutcome::from_failures(failures)
 }
