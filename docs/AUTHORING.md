@@ -57,7 +57,7 @@ id = "python"
 version = "0.1.0"
 title = "Python"
 kind = "tech"
-summary = "Python fundamentals: variables, types and the built-in docs."
+summary = "Python fundamentals: variables, types, decisions and the built-in docs."
 requires = ["local"]
 glyph = "py"
 ```
@@ -434,6 +434,9 @@ and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` an
 | `expect_computed(module, path, expected)` | a list of messages | Like `expect_values`, and each variable must also be calculated (its top-level assignment isn't a bare number or string), so a typed-in `total = 29` fails with "typed in by hand". Use it whenever the lesson says "let Python work it out". |
 | `computed_names(path)` | a set of names | Names assigned from an expression at the top level. `expect_computed` uses it. |
 | `prints_name(path, name)` | `True`/`False` | The file has a `print(...)` call that uses the variable `name`. |
+| `load_with(path, values, label=None)` | the learner's file, imported with some values swapped in (its prints are swallowed) | You need to try the learner's code on several inputs. `values` is `{"age": 18}`: the file's first top-level `age = …` line gets 18 instead, and the rest runs as written. A crash becomes one fail line starting `with age = 18, …` (or `label`), and the script stops. If the line is missing: "main.py should set age near the top". |
+| `run_with(path, values, label=None)` | what the file printed, with those values swapped in | You check printed output on several inputs, e.g. both sides of an `if`. Runs in the check's own process, so it never touches the working copy. |
+| `expect_output(printed, expected_lines, label)` | a message, or `None` | Comparing printed output with a list of lines. Spaces at line ends and blank lines at the end are ignored. The message reads `with age = 15, main.py should print "A" then "B" but it printed nothing`. |
 
 Typical checks:
 
@@ -447,6 +450,21 @@ checkkit.report([msg] if msg else [])
 m = checkkit.load_module(path)
 checkkit.report(checkkit.expect_computed(m, path, {"total": 29, "average": 29 / 3}))
 ```
+
+**Decisions need several runs.** One run of an `if` only tests one path. Give the starter an input variable at the top (`money = 20`) and have the check try values on both sides of every boundary, including the boundary itself, so `>` written for `>=` fails:
+
+```python
+fails = []
+for money in [9, 14, 15, 20]:
+    want = ["You can buy a ticket"] if money >= 15 else []
+    msg = checkkit.expect_output(checkkit.run_with(path, {"money": money}), want, f"with money = {money}")
+    if msg:
+        fails = [msg]
+        break
+checkkit.report(fails)
+```
+
+Report the first failing value only, and say which value it was, so the learner can try it with **Run**.
 
 Write the expected values as plain values or simple expressions in the check script (`29 / 3`), never by importing the solution.
 
