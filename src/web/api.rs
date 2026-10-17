@@ -270,7 +270,7 @@ fn render(md: &str, module_id: &str) -> String {
             out_events.push(e);
             continue;
         };
-        let alt = alt_text(&mut events);
+        let alt = alt_text(&mut events).text;
         out_events.push(match image_ref(&dest_url) {
             ImageRef::Asset(file) if ImageKind::from_file_name(file).is_some() => Md::Html(
                 format!(

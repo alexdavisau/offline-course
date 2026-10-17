@@ -170,6 +170,12 @@ fn image_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
                 message,
             })
         };
+        if alt.nested {
+            push(format!(
+                "image `{dest_url}`: images can't be nested in alt text — write the alt as plain words"
+            ));
+        }
+        let alt = alt.text;
         if alt.trim().is_empty() {
             push(format!(
                 "image `{dest_url}` has no alt text — describe it in the brackets: ![what it shows]({dest_url})"

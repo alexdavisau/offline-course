@@ -356,10 +356,10 @@ The rules, all checked by `trainer validate` at the image's `lesson.md:<line>`:
 | File names | Letters, digits, `.`, `-` and `_`; not starting with `.`. No spaces. |
 | Formats | PNG, WebP or JPEG (`.png`, `.webp`, `.jpg`, `.jpeg`). The bytes are checked, not just the name, and must match the extension. SVG and GIF aren't allowed. |
 | Size | At most 1 MB per file. A screenshot that's too big usually fits as WebP or JPEG. |
-| Alt text | Required. `![](assets/x.png)` is an error. |
+| Alt text | Required, in plain words. `![](assets/x.png)` is an error, and so is an image inside another image's brackets. |
 | No remote URLs | `https://…`, `//…` and `data:` images are errors: lessons work offline. |
 
-An image that breaks a rule is never shown as an image, even when `validate` isn't run: the learner sees its alt text as plain text instead. Images can go in any section, including `## Hint`. On screen an image is never wider than the lesson text; tapping it opens it full size, and **Esc** or the close button closes it.
+An image that breaks a rule is never shown as an image, even when `validate` isn't run: the learner sees its alt text as plain text instead. Images can go in any section, including `## Hint`. On screen an image is never wider than the lesson text; tapping it opens it full size, and **Esc** or the close button closes it. An image inside a link (`[![alt](assets/x.png)](https://…)`) stays a plain link and doesn't open full size.
 
 *Writing alt text.* The alt text is what a screen reader says instead of the picture, and what shows if the picture can't load. Write what the picture *tells* the learner, not what it looks like: "Normal mode and Insert mode: `i` goes to Insert, `Esc` comes back" beats "a diagram with two boxes". One sentence, usually under 120 characters. Don't start with "Image of"; the screen reader already says it's an image. If the lesson text right next to it already says everything the image shows, a short label is enough ("Diagram of the two modes"). Alt text is plain text: Markdown inside the brackets loses its formatting.
 

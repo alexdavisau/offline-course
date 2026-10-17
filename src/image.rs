@@ -69,7 +69,11 @@ pub fn is_regular(p: &Path) -> bool {
 
 /// `dir/rel` if it is a regular file whose real path stays inside `dir`.
 /// Every component is resolved, so a symlinked subfolder can't escape.
+/// `dir` itself must be a real folder, not a symlink, like the file.
 pub fn contained_file(dir: &Path, rel: &str) -> Option<PathBuf> {
+    if !std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+        return None;
+    }
     let dir = dir.canonicalize().ok()?;
     let p = dir.join(rel);
     if !is_regular(&p) {
@@ -117,14 +121,26 @@ pub fn image_ref(dest: &str) -> ImageRef<'_> {
     }
 }
 
+/// An image's alt text, and whether another image was nested inside it.
+pub struct Alt {
+    pub text: String,
+    pub nested: bool,
+}
+
 /// The alt text of an image whose `Start(Image)` was just read: the plain
 /// text of every event up to its matching `End(Image)`, which is consumed.
-pub fn alt_text<'a>(events: &mut impl Iterator<Item = Event<'a>>) -> String {
-    let mut alt = String::new();
+pub fn alt_text<'a>(events: &mut impl Iterator<Item = Event<'a>>) -> Alt {
+    let mut alt = Alt {
+        text: String::new(),
+        nested: false,
+    };
     let mut depth = 1;
     for e in events.by_ref() {
         match e {
-            Event::Start(Tag::Image { .. }) => depth += 1,
+            Event::Start(Tag::Image { .. }) => {
+                alt.nested = true;
+                depth += 1
+            }
             Event::End(TagEnd::Image) => {
                 depth -= 1;
                 if depth == 0 {
@@ -132,9 +148,9 @@ pub fn alt_text<'a>(events: &mut impl Iterator<Item = Event<'a>>) -> String {
                 }
             }
             Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => {
-                alt.push_str(&t)
+                alt.text.push_str(&t)
             }
-            Event::SoftBreak | Event::HardBreak => alt.push(' '),
+            Event::SoftBreak | Event::HardBreak => alt.text.push(' '),
             _ => {}
         }
     }

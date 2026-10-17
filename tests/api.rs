@@ -1976,3 +1976,17 @@ async fn hint_images_render_too() {
         "{hint}"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn symlinked_assets_folder_is_not_served() {
+    let t = fixture_copy();
+    let mini = t.path().join("mini");
+    let real = t.path().join("elsewhere");
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::write(real.join("dog.png"), PNG).unwrap();
+    std::os::unix::fs::symlink(&real, mini.join("assets")).unwrap();
+    let f = fixture_from(t.path());
+    let (s, _, _) = fetch_raw(&f.app, "/module-assets/mini/dog.png").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

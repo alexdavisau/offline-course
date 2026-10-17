@@ -390,3 +390,11 @@ fn image_diagnostics_report_every_problem() {
         "{d:?}"
     );
 }
+
+#[test]
+fn nested_image_in_alt_text_is_flagged() {
+    one_diag(
+        "![A dog ![and a cat](assets/dog.png)](assets/dog.png)",
+        "images can't be nested in alt text",
+    );
+}

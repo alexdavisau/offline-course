@@ -62,7 +62,7 @@ function imageViewer() {
 /**
  * Lesson images: the server only writes `<img>` for the module's own
  * `/module-assets/` files; anything else is dropped to its alt text. Each
- * image becomes a button that opens it full size.
+ * image not inside a link becomes a button that opens it full size.
  */
 function prepareImages(root, viewer) {
   for (const img of root.querySelectorAll("img")) {
@@ -71,6 +71,8 @@ function prepareImages(root, viewer) {
       img.replaceWith(document.createTextNode(img.alt));
       continue;
     }
+    // A linked image stays a plain link: a button can't sit inside an <a>.
+    if (img.closest("a")) continue;
     const btn = h("button", { type: "button", class: "lesson-image", "aria-haspopup": "dialog", title: "Show full size" });
     img.replaceWith(btn);
     btn.append(img);
