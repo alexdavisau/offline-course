@@ -603,7 +603,7 @@ async fn run_returns_stdout_and_records_nothing() {
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(
         v,
-        json!({"stdout": "hi there\n", "stderr": "", "exit_code": 0, "timed_out": false, "truncated": false})
+        json!({"stdout": "hi there\n", "stderr": "", "exit_code": 0, "timed_out": false, "truncated": false, "output_lost": false})
     );
     let who = f.state.store.learners().unwrap().remove(0);
     assert!(f.state.store.events_for(&who.id).unwrap().is_empty());

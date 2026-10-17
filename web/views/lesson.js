@@ -166,10 +166,11 @@ function renderRun(box, out) {
   box.replaceChildren();
   box.hidden = false;
   box.append(h("p", { class: "run-title" }, "Output"));
-  const quiet = !out.stdout && !out.stderr;
+  const quiet = !out.stdout && !out.stderr && !out.output_lost;
   if (out.stdout) box.append(h("pre", { class: "run-stdout" }, out.stdout));
   if (out.stderr) box.append(h("pre", { class: "run-stderr" }, out.stderr));
   if (quiet) box.append(h("p", { class: "muted run-empty" }, "(nothing was printed)"));
+  if (out.output_lost) box.append(h("p", { class: "run-exit" }, "The program's output couldn't be read."));
   if (out.truncated) box.append(h("p", { class: "run-exit" }, "Output was cut off after 1 MiB."));
   if (out.timed_out) box.append(h("p", { class: "run-exit" }, "Stopped: it ran for too long. Is there an infinite loop?"));
   else if (out.exit_code !== 0) {
