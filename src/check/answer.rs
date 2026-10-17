@@ -211,32 +211,98 @@ pub fn check_answer(
 }
 
 /// The value of a `number` answer: a number (`5`, `5.0`) or English number
-/// words up to one thousand (`five`, `forty-five`, `one hundred and five`),
-/// followed by at most three words of letters (`5 customers`), which may be
-/// hyphenated (`16 give-ups`). Trailing words may not be number words, so
-/// `5 or 6` and `five or six` have no value.
+/// words up to one thousand (`five`, `forty-five`, `one hundred and five`).
+///
+/// - It may start with one hedge word from `HEDGES` (`about 752`).
+/// - A number may carry one leading `$` and one trailing `%` (`$4.50`, `75.5%`),
+///   or a letter unit glued to its digits (`36h`, `3days`).
+/// - It may be followed by `of [the] <number>` (`752 of the 3075`): the first
+///   number is the value.
+/// - Then at most three words of letters (`5 customers`), which may be
+///   hyphenated (`16 give-ups`). No part of a trailing word may be a number
+///   word or one of `JOINERS`, so `5 or 6`, `five or six` and
+///   `752 and-a-half` have no value.
 fn number_answer(a: &str) -> Option<f64> {
-    let tokens: Vec<String> = a.split_whitespace().map(str::to_lowercase).collect();
+    let mut tokens: Vec<String> = a.split_whitespace().map(str::to_lowercase).collect();
+    if tokens.len() > 1 && HEDGES.contains(&tokens[0].as_str()) {
+        tokens.remove(0);
+    }
     (1..=tokens.len()).rev().find_map(|k| {
         let (num, rest) = tokens.split_at(k);
-        let rest_ok = rest.len() <= 3
-            && rest.iter().all(|w| {
-                !w.is_empty()
-                    && w.split('-')
-                        .all(|part| !part.is_empty() && part.chars().all(char::is_alphabetic))
-                    && number_words(std::slice::from_ref(w)).is_none()
-                    && w != "and"
-            });
-        if !rest_ok {
+        if !trailing_ok(rest) {
             return None;
         }
         if k == 1 {
-            if let Ok(x) = num[0].parse::<f64>() {
-                return x.is_finite().then_some(x);
+            if let Some(x) = numeral(&num[0]) {
+                return Some(x);
             }
         }
         number_words(num).map(f64::from)
     })
+}
+
+/// Words allowed once before the number. Not `almost` or `nearly`: they
+/// change the value.
+const HEDGES: [&str; 7] = [
+    "about",
+    "around",
+    "roughly",
+    "approximately",
+    "exactly",
+    "only",
+    "just",
+];
+
+/// Words that join or split a number, so they never count as a trailing word
+/// (or part of a hyphenated one): `752 and-a-half`, `752 give-or-take-ten`.
+const JOINERS: [&str; 4] = ["and", "or", "half", "quarter"];
+
+/// A number written in digits: `5`, `-3`, `2.5`, with one optional leading `$`
+/// and trailing `%`, or a letter unit glued on (`36h`, `44hrs`).
+fn numeral(t: &str) -> Option<f64> {
+    let finite = |s: &str| s.parse::<f64>().ok().filter(|x| x.is_finite());
+    let bare = t.strip_prefix('$').unwrap_or(t);
+    let bare = bare.strip_suffix('%').unwrap_or(bare);
+    if let Some(x) = finite(bare) {
+        return Some(x);
+    }
+    let split = t.find(|c: char| c.is_alphabetic())?;
+    let (digits, unit) = t.split_at(split);
+    let unit_ok = unit.chars().all(char::is_alphabetic) && !is_number_part(unit);
+    if unit_ok && digits.starts_with(|c: char| c.is_ascii_digit() || c == '-') {
+        finite(digits)
+    } else {
+        None
+    }
+}
+
+fn is_number_part(w: &str) -> bool {
+    JOINERS.contains(&w) || number_words(&[w.to_string()]).is_some()
+}
+
+/// What may follow the number: an optional `of [the] <number>`, then at most
+/// three words made of letters (hyphens allowed between them), none of whose
+/// parts is a number word or a joiner.
+fn trailing_ok(rest: &[String]) -> bool {
+    let mut rest = rest;
+    if rest.first().is_some_and(|w| w == "of") {
+        let after = if rest.get(1).is_some_and(|w| w == "the") {
+            2
+        } else {
+            1
+        };
+        if let Some(total) = rest.get(after) {
+            if numeral(total).is_some() || number_words(std::slice::from_ref(total)).is_some() {
+                rest = &rest[after + 1..];
+            }
+        }
+    }
+    rest.len() <= 3
+        && rest.iter().all(|w| {
+            w.split('-').all(|part| {
+                !part.is_empty() && part.chars().all(char::is_alphabetic) && !is_number_part(part)
+            })
+        })
 }
 
 fn small_word(w: &str) -> Option<u32> {

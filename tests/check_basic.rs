@@ -123,6 +123,82 @@ fn answer_number_words_and_units() {
     }
 }
 
+/// Final-wave number-mode limits (M6): a leading hedge word, a trailing "of
+/// the <total>" clause, a unit glued to the digits, and `$` / `%`. Number
+/// words hidden in hyphenated trailing words stay out (M7).
+#[test]
+fn answer_number_hedges_totals_units_and_symbols() {
+    let d = tempfile::tempdir().unwrap();
+    let pass = |exp: &str, a: &str| {
+        run_check(&answer_spec(exp, "number", None), &ctx(d.path(), Some(a))).passed
+    };
+    for (exp, a) in [
+        // (a) one leading hedge word
+        ("752", "about 752"),
+        ("752", "around 752 late deliveries"),
+        ("752", "Roughly 752"),
+        ("752", "approximately 752"),
+        ("752", "exactly 752"),
+        ("16", "only sixteen"),
+        ("16", "just 16 give-ups"),
+        // (b) a trailing "of [the] <number> [words]" clause
+        ("752", "752 of the 3075 deliveries"),
+        ("752", "752 of 3075"),
+        ("752", "about 752 of the 3075"),
+        ("5", "five of the 20 customers"),
+        ("5", "5 of them"),
+        // (c) a letter unit glued to the digits
+        ("36", "36h"),
+        ("44", "44hrs"),
+        ("3", "3days"),
+        ("2.5", "2.5h"),
+        ("3", "about 3days"),
+        // (d) one leading $ and one trailing %
+        ("5", "$5"),
+        ("4.5", "$4.50"),
+        ("75.5", "75.5%"),
+        ("75.5", "75.5% on time"),
+        ("5", "about $5"),
+        // hyphenated letter words still pass
+        ("16", "16 give-ups"),
+        ("36", "36 check-ins"),
+    ] {
+        assert!(pass(exp, a), "{a:?} should match {exp}");
+    }
+    for (exp, a) in [
+        // (a) not almost/nearly (they change the value), and only one hedge
+        ("752", "almost 752"),
+        ("752", "nearly 752"),
+        ("752", "about about 752"),
+        ("752", "about"),
+        // (b) the clause needs a number, and the first number is the value
+        ("3075", "752 of the 3075 deliveries"),
+        ("752", "752 of the many deliveries we had today"),
+        // (c) the glued suffix is letters only and not a number word
+        ("3", "3five"),
+        ("3", "3h2"),
+        ("3", "3-days"),
+        // (d) one of each, in their places
+        ("5", "$$5"),
+        ("5", "5$"),
+        ("75", "%75"),
+        ("75", "75%%"),
+        // M7: number words and joiners inside hyphenated trailing words
+        ("752", "752 and-a-half"),
+        ("752", "752 or-seven-hundred"),
+        ("752", "752 give-or-take-ten"),
+        ("752", "752 or so"),
+        ("752", "752 half"),
+        // (e) fractions in words aren't supported: ask in a fixed unit
+        ("15", "a quarter of an hour"),
+        // still rejected
+        ("5", "5 or 6"),
+        ("5", "five or six"),
+    ] {
+        assert!(!pass(exp, a), "{a:?} should not match {exp}");
+    }
+}
+
 #[test]
 fn answer_failure_copy_with_and_without_hint() {
     let d = tempfile::tempdir().unwrap();
