@@ -163,32 +163,60 @@ fn sorted_subdirs(dir: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
     Ok(out)
 }
 
-fn first_heading(md: &str, prefix: &str) -> Option<String> {
-    let mut fenced = false;
-    for line in md.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        }
-        if !fenced {
-            if let Some(rest) = line.strip_prefix(prefix) {
-                return Some(rest.trim().to_string());
-            }
-        }
-    }
-    None
+/// An `#` or `##` heading found by the Markdown parser, so headings inside
+/// any kind of code fence (```, ~~~, longer fences) are never mistaken for one.
+struct Heading {
+    level: u8,
+    text: String,
+    /// Byte range of the heading line(s) in the source.
+    start: usize,
+    end: usize,
 }
 
-fn has_heading(md: &str, heading: &str) -> bool {
-    let mut fenced = false;
-    for line in md.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        }
-        if !fenced && line.trim_end() == heading {
-            return true;
+fn headings(md: &str) -> Vec<Heading> {
+    use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
+    let mut out = Vec::new();
+    let mut open: Option<Heading> = None;
+    for (ev, range) in Parser::new(md).into_offset_iter() {
+        match ev {
+            Event::Start(Tag::Heading { level, .. })
+                if matches!(level, HeadingLevel::H1 | HeadingLevel::H2) =>
+            {
+                open = Some(Heading {
+                    level: if level == HeadingLevel::H1 { 1 } else { 2 },
+                    text: String::new(),
+                    start: range.start,
+                    end: range.end,
+                });
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some(mut h) = open.take() {
+                    h.text = h.text.trim().to_string();
+                    out.push(h);
+                }
+            }
+            Event::Text(t) | Event::Code(t) => {
+                if let Some(h) = open.as_mut() {
+                    h.text.push_str(&t);
+                }
+            }
+            _ => {}
         }
     }
-    false
+    out
+}
+
+/// Text of the first `#` heading.
+fn first_heading(md: &str) -> Option<String> {
+    headings(md)
+        .into_iter()
+        .find(|h| h.level == 1)
+        .map(|h| h.text)
+}
+
+/// Whether there is a `## <text>` heading.
+fn has_heading(md: &str, text: &str) -> bool {
+    headings(md).iter().any(|h| h.level == 2 && h.text == text)
 }
 
 fn load_lesson(
@@ -261,16 +289,16 @@ fn load_lesson(
     }
 
     let body_line = fm.toml_first_line + fm.toml.lines().count() + 1;
-    let title = first_heading(&fm.body, "# ");
+    let title = first_heading(&fm.body);
     if title.is_none() {
         diags.push(diag(&file, Some(body_line), "missing `# ` title heading"));
     }
-    for h in ["## Concept", "## Example", "## Try it", "## Check"] {
+    for h in ["Concept", "Example", "Try it", "Check"] {
         if !has_heading(&fm.body, h) {
             diags.push(diag(
                 &file,
                 Some(body_line),
-                format!("missing `{h}` heading"),
+                format!("missing `## {h}` heading"),
             ));
         }
     }
@@ -374,7 +402,7 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                 }
                 let cfile = cpath.join("_chapter.md");
                 let title = match fs::read_to_string(&cfile) {
-                    Ok(t) => first_heading(&t, "# ").unwrap_or_else(|| {
+                    Ok(t) => first_heading(&t).unwrap_or_else(|| {
                         diags.push(diag(&cfile, None, "missing `# ` chapter title"));
                         cname.clone()
                     }),
@@ -468,37 +496,19 @@ pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {
 /// `## Check` and `## Hint` sections, and the hint's text on its own. A
 /// section runs from its heading to the next `#` or `##` heading.
 pub fn learner_sections(body: &str) -> (String, Option<String>) {
-    enum In {
-        Shown,
-        Hidden,
-        Hint,
-    }
-    let (mut shown, mut hint) = (String::new(), None::<String>);
-    let mut at = In::Shown;
-    let mut fenced = false;
-    for line in body.split_inclusive('\n') {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        } else if !fenced {
-            let head = line.trim_end();
-            if head.starts_with("# ") || head.starts_with("## ") {
-                at = match head {
-                    "## Check" => In::Hidden,
-                    "## Hint" => {
-                        hint.get_or_insert_with(String::new);
-                        In::Hint
-                    }
-                    _ => In::Shown,
-                };
-                if !matches!(at, In::Shown) {
-                    continue;
-                }
-            }
-        }
-        match at {
-            In::Shown => shown.push_str(line),
-            In::Hidden => {}
-            In::Hint => hint.get_or_insert_with(String::new).push_str(line),
+    let hs = headings(body);
+    let mut shown = String::new();
+    let mut hint: Option<String> = None;
+    // Text before the first heading is always shown.
+    shown.push_str(&body[..hs.first().map_or(body.len(), |h| h.start)]);
+    for (i, h) in hs.iter().enumerate() {
+        let next = hs.get(i + 1).map_or(body.len(), |n| n.start);
+        match (h.level, h.text.as_str()) {
+            (2, "Check") => {}
+            (2, "Hint") => hint
+                .get_or_insert_with(String::new)
+                .push_str(&body[h.end..next]),
+            _ => shown.push_str(&body[h.start..next]),
         }
     }
     (shown, hint.filter(|h| !h.trim().is_empty()))
@@ -524,6 +534,30 @@ mod tests {
         assert!(shown.contains("not a heading"), "{shown}");
         assert!(!shown.contains("Secret"), "{shown}");
         assert_eq!(hint, None);
+    }
+
+    #[test]
+    fn tilde_fence_inside_check_does_not_leak() {
+        let body = "## Concept\n\nC.\n\n## Check\n\n~~~\n# comment\n~~~\n\nSecret.\n";
+        let (shown, _) = learner_sections(body);
+        assert_eq!(shown, "## Concept\n\nC.\n\n", "{shown}");
+    }
+
+    #[test]
+    fn four_backtick_fence_hides_inner_heading() {
+        let body = "## Concept\n\n````\n```\n## Check\n```\n````\n\nStill shown.\n";
+        let (shown, _) = learner_sections(body);
+        assert!(shown.contains("Still shown."), "{shown}");
+    }
+
+    #[test]
+    fn fenced_heading_does_not_count_as_present() {
+        assert!(!super::has_heading("~~~\n## Check\n~~~\n", "Check"));
+        assert!(super::has_heading("# T\n\n## Check\n\nx\n", "Check"));
+        assert_eq!(
+            super::first_heading("~~~\n# Not\n~~~\n\n# Real\n").as_deref(),
+            Some("Real")
+        );
     }
 
     #[test]
