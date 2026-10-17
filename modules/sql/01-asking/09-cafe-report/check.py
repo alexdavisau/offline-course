@@ -105,6 +105,8 @@ def sections(text):
 
 
 def has_sql(text):
+    """True when text holds something besides spaces, -- comments and /* */ comments."""
+    text = re.sub(r"/\*.*?(\*/|$)", " ", text, flags=re.DOTALL)
     for line in text.splitlines():
         s = line.strip()
         if s and not s.startswith("--"):
@@ -184,6 +186,19 @@ def check(n):
     if got_cols != cols:
         fail(f"{label} should show {cols} columns, but your query shows {got_cols}")
         return
+    # Columns before rows: when the column names differ from the question's, the columns
+    # are wrong unless some column order gives each expected column exactly its values
+    # (an alias such as price AS cost, with the right rows).
+    perms = list(itertools.permutations(range(cols)))
+    names = {d[0].lower() for d in cur.description}
+    if names != set(q["columns"]):
+        col_values = [sorted(r[i] for r in want) for i in range(cols)]
+        fits = len(actual) == len(want) and any(
+            all(sorted(r[p[i]] for r in actual) == col_values[i] for i in range(cols)) for p in perms
+        )
+        if not fits:
+            fail(f"{label} should show {' and '.join(q['columns'])}: check which columns you chose")
+            return
     if len(actual) != len(want):
         nudge = q["too_many"] if len(actual) > len(want) else q["too_few"]
         word = "row" if len(actual) == 1 else "rows"
@@ -191,17 +206,6 @@ def check(n):
         return
 
     # Any column order passes: try each order of the learner's columns.
-    perms = list(itertools.permutations(range(cols)))
-    # Columns first: if no column order gives each expected column its values, and the
-    # column names differ from the question's, the learner chose the wrong columns.
-    names = {d[0].lower() for d in cur.description}
-    col_values = [sorted(r[i] for r in want) for i in range(cols)]
-    fits = any(
-        all(sorted(r[p[i]] for r in actual) == col_values[i] for i in range(cols)) for p in perms
-    )
-    if not fits and names != set(q["columns"]):
-        fail(f"{label} should show {' and '.join(q['columns'])}: check which columns you chose")
-        return
     for p in perms:
         moved = [tuple(r[i] for i in p) for r in actual]
         if same(moved, want, q["ordered"]):
