@@ -46,6 +46,7 @@ pub struct Lesson {
 
 /// A lesson's `[run]` table: what the Run button executes in the working copy.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RunSpec {
     pub cmd: Vec<String>,
     #[serde(default = "five")]
@@ -93,6 +94,7 @@ impl Module {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawModule {
     id: String,
     version: String,
@@ -120,6 +122,7 @@ fn valid_accent(a: &str) -> bool {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawLesson {
     key: Option<String>,
     #[serde(default = "one")]
@@ -179,6 +182,61 @@ fn line_of(text: &str, offset: usize) -> usize {
         .filter(|b| **b == b'\n')
         .count()
         + 1
+}
+
+/// Top-level lesson keys: one of these inside a table was almost certainly
+/// meant for the top level and got swallowed by the table header above it.
+const LESSON_KEYS: [&str; 7] = [
+    "key",
+    "revision",
+    "work_area",
+    "editable",
+    "project",
+    "builds_on",
+    "nvim_config",
+];
+
+/// A TOML error as `(line, message)`. `toml` is the TOML text, whose first
+/// line is line `first`; `top` names its top level ("lesson front matter").
+/// Unknown keys get a plain message naming the table they landed in.
+fn toml_error(toml: &str, e: &toml::de::Error, first: usize, top: &str) -> (Option<usize>, String) {
+    let at = e.span().map(|s| line_of(toml, s.start));
+    let msg = e.message();
+    let Some(name) = msg
+        .strip_prefix("unknown field `")
+        .and_then(|r| r.split('`').next())
+    else {
+        return (at.map(|l| first + l - 1), msg.to_string());
+    };
+    // Spans inside tagged tables (`[check]`) can cover the whole table, so
+    // find the key's own line from there.
+    let lines: Vec<&str> = toml.lines().collect();
+    let assigns = |l: &str| {
+        l.trim_start()
+            .strip_prefix(name)
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    };
+    let from = at.unwrap_or(1).saturating_sub(1);
+    let idx = lines
+        .iter()
+        .enumerate()
+        .skip(from)
+        .find(|(_, l)| assigns(l))
+        .or_else(|| lines.iter().enumerate().find(|(_, l)| assigns(l)))
+        .map(|(i, _)| i)
+        .unwrap_or(from);
+    let table = lines[..idx.min(lines.len())]
+        .iter()
+        .rev()
+        .map(|l| l.trim())
+        .find(|l| l.starts_with('['));
+    let mut message = format!("unknown key `{name}` in {}", table.unwrap_or(top));
+    if table.is_some() && LESSON_KEYS.contains(&name) {
+        message.push_str(
+            " — keys after a [table] header belong to that table; move it above [check]/[run]",
+        );
+    }
+    (Some(first + idx), message)
 }
 
 /// Sorted subdirectories that are candidates for chapters, lessons or modules.
@@ -281,11 +339,9 @@ fn load_lesson(
     let raw: Option<RawLesson> = match toml::from_str(&fm.toml) {
         Ok(r) => Some(r),
         Err(e) => {
-            let line = e
-                .span()
-                .map(|s| fm.toml_first_line + line_of(&fm.toml, s.start) - 1)
-                .unwrap_or(fm.toml_first_line);
-            diags.push(diag(&file, Some(line), e.message().to_string()));
+            let (line, msg) = toml_error(&fm.toml, &e, fm.toml_first_line, "lesson front matter");
+            let line = line.unwrap_or(fm.toml_first_line);
+            diags.push(diag(&file, Some(line), msg));
             None
         }
     };
@@ -467,8 +523,8 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                 ok.then_some(r)
             }
             Err(e) => {
-                let line = e.span().map(|s| line_of(&t, s.start));
-                diags.push(diag(&manifest, line, e.message().to_string()));
+                let (line, msg) = toml_error(&t, &e, 1, "module.toml");
+                diags.push(diag(&manifest, line, msg));
                 None
             }
         },

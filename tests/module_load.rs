@@ -415,3 +415,74 @@ fn builds_on_must_name_earlier_lessons() {
         );
     }
 }
+
+/// Rewrites the fixture's file lesson, loads the module and returns its diagnostics as text.
+fn load_with_file_lesson(edit: impl Fn(&str) -> String) -> Vec<String> {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = edit(&fs::read_to_string(&p).unwrap());
+    fs::write(&p, s).unwrap();
+    load_module(tmp.path())
+        .unwrap_err()
+        .iter()
+        .map(|d| d.to_string())
+        .collect()
+}
+
+#[test]
+fn unknown_front_matter_key_is_an_error() {
+    let errs = load_with_file_lesson(|s| s.replace("editable =", "edtiable ="));
+    assert!(
+        errs.iter()
+            .any(|e| e
+                .ends_with("02-file/lesson.md:3: unknown key `edtiable` in lesson front matter")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn top_level_key_after_run_table_is_explained() {
+    let errs = load_with_file_lesson(|s| {
+        s.replace("project = true\n", "").replace(
+            "cmd = [\"cat\", \"notes.txt\"]\n",
+            "cmd = [\"cat\", \"notes.txt\"]\nproject = true\n",
+        )
+    });
+    let want = "02-file/lesson.md:12: unknown key `project` in [run] — keys after a [table] header belong to that table; move it above [check]/[run]";
+    assert!(errs.iter().any(|e| e.ends_with(want)), "{errs:?}");
+}
+
+#[test]
+fn unknown_check_key_is_an_error() {
+    let errs = load_with_file_lesson(|s| {
+        s.replace(
+            "file = \"notes.txt\"\n",
+            "file = \"notes.txt\"\nordred = true\n",
+        )
+    });
+    assert!(
+        errs.iter()
+            .any(|e| e.ends_with("02-file/lesson.md:9: unknown key `ordred` in [check]")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn unknown_module_key_is_an_error() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("module.toml");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("summary =", "sumary =");
+    fs::write(&p, s).unwrap();
+    let errs: Vec<String> = load_module(tmp.path())
+        .unwrap_err()
+        .iter()
+        .map(|d| d.to_string())
+        .collect();
+    assert!(
+        errs.iter()
+            .any(|e| e.ends_with("module.toml:5: unknown key `sumary` in module.toml")),
+        "{errs:?}"
+    );
+}

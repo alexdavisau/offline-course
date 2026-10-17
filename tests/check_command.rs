@@ -189,3 +189,29 @@ fn process_drain_grace_is_shared_by_both_streams() {
     // One 500 ms grace in total (not one per stream, ~1 s) plus slack.
     assert!(took < Duration::from_millis(900), "{took:?}");
 }
+
+#[test]
+fn malformed_fail_line_fails_loudly() {
+    let o = run("echo '{\"fail\": oops}'; exit 0", 5);
+    assert!(!o.passed);
+    assert_eq!(
+        o.failures,
+        vec!["the check script printed a malformed fail line: {\"fail\": oops}"]
+    );
+}
+
+#[test]
+fn fail_line_needs_a_string_message() {
+    let o = run("echo '{\"fail\": 3}'; exit 0", 5);
+    assert!(!o.passed, "{o:?}");
+    assert!(o.failures[0].starts_with("the check script printed a malformed fail line:"));
+}
+
+#[test]
+fn malformed_fail_line_is_truncated() {
+    let long = "x".repeat(300);
+    let o = run(&format!("echo '{{\"fail\": {long}'"), 5);
+    assert!(!o.passed);
+    assert!(o.failures[0].chars().count() < 200, "{}", o.failures[0]);
+    assert!(o.failures[0].ends_with('…'), "{}", o.failures[0]);
+}

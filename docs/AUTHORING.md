@@ -73,7 +73,7 @@ glyph = "py"
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
 | `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
 
-Unknown keys are **silently ignored**, so a misspelt optional key (`glyf`) just does nothing. Check the spelling.
+Unknown keys are errors: a misspelt key (`glyf`) is reported as `module.toml:7: unknown key `glyf` in module.toml`.
 
 ## 3. Chapters and `_chapter.md`
 
@@ -109,10 +109,10 @@ cmd = ["python3", "main.py"]
 …
 ```
 
-> **Two traps that `validate` does not catch**
+> **Unknown keys are errors, and so is a key in the wrong table.**
 >
-> 1. **Unknown keys are silently ignored**, in `lesson.md` and in `module.toml`. A typo such as `builds-on`, `projet` or `editables` does nothing at all, and the lesson loads without it. Copy key names from the table below.
-> 2. **A top-level key written after a `[table]` header belongs to that table.** `project = true` or `builds_on = [...]` placed below `[run]` or `[check]` becomes part of that table and is silently ignored. Always write the top-level keys first, then `[check]`, then `[run]` last.
+> 1. A key not in the table below (a typo such as `edtiable`) is reported with its line: `lesson.md:3: unknown key `edtiable` in lesson front matter`. The same goes for unknown keys inside `[check]`, `[[check.items]]` and `[run]` (`unknown key `ordred` in [check]`).
+> 2. **A top-level key written after a `[table]` header belongs to that table.** That's how TOML works: `project = true` placed below `[run]` is read as part of `[run]`. The loader reports it as `unknown key `project` in [run] — keys after a [table] header belong to that table; move it above [check]/[run]`. Always write the top-level keys first, then `[check]`, then `[run]` last.
 
 - The very first line of the file must be `+++`, and the closing fence must be a line that is exactly `+++` (no spaces after it). Windows line endings are fine. Blank lines inside the front matter, including one just before the closing `+++`, are fine.
 - `#` starts a TOML comment, so you can leave notes for reviewers.
@@ -244,11 +244,11 @@ It runs with:
 ```
 
 - Any `{"fail": "…"}` lines: the check fails, and each message is shown to the learner.
-- No fail lines and exit code 0: the check passes. Other output on stdout is ignored.
+- No fail lines and exit code 0: the check passes. Stdout lines that don't start with `{` are ignored.
 - No fail lines and a non-zero exit code: it fails with `the check script crashed: <last line of stderr>`. So a script should report problems as fail lines and exit 0, never crash on the learner's mistake.
 - The program can't be started: `couldn't run <program> — is it installed?`.
 
-**Each fail line must be valid JSON, or it is ignored.** A line that starts with `{` but doesn't parse, or whose `fail` isn't a string, is skipped without a word. If every fail line is broken and the script exits 0, **the check passes**. So:
+**Every stdout line that starts with `{` must be exactly `{"fail": "<string>"}`.** Anything else starting with `{` (JSON that doesn't parse, a `fail` that isn't a string, extra keys, or some other object) fails the check with `the check script printed a malformed fail line: <the line, cut to 120 characters>`. That protects against a broken script passing, but the learner then sees a confusing message, so get the escaping right. Never print other JSON on stdout. So:
 
 - one message per line, starting with `{` at the first character;
 - inside the message, write `"` as `\"` and `\` as `\\`, and no raw newlines or tabs;
@@ -929,8 +929,8 @@ Work through this list for each module.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
 - [ ] Every lesson has `# Title`, `## Concept`, `## Example`, `## Try it` and `## Check`, and follows §11: one idea, nothing used before it's taught, the Example isn't the answer, Try it mentions **Reset**, every button name is bold.
 - [ ] No "on the right" or "on the left"; Australian English. `grep -rn -i "on the right\|on the left" <module folder>` prints nothing (use the path to your module, wherever it is).
-- [ ] Every front-matter and `module.toml` key is spelt as in §2 and §4, and no top-level key sits below `[check]` or `[run]` (neither mistake is reported).
-- [ ] Every shell fail message is valid JSON (§5.5): run each check script by hand on a broken working copy and confirm each line parses, e.g. with `python3 -c 'import json,sys; [json.loads(l) for l in sys.stdin]'`.
+- [ ] Top-level keys sit above `[check]`, and `[run]` comes last (`validate` reports an unknown or misplaced key; fix the file, don't rename the key to make it go away).
+- [ ] Every fail message is escaped (§5.5). Run each check script by hand on a broken working copy: no failure may read "the check script printed a malformed fail line".
 - [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons).
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:

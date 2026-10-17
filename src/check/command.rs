@@ -113,6 +113,29 @@ pub fn run_process(
     })
 }
 
+/// How many characters of a malformed fail line the failure quotes.
+const MALFORMED_SHOWN: usize = 120;
+
+/// The message of a `{"fail": "<string>"}` line, or `None` if it isn't one.
+fn fail_message(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line.trim_end()).ok()?;
+    let obj = v.as_object()?;
+    (obj.len() == 1)
+        .then(|| obj.get("fail")?.as_str().map(str::to_string))
+        .flatten()
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    let s = s.trim_end();
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut t: String = s.chars().take(max).collect();
+        t.push('…');
+        t
+    }
+}
+
 pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> CheckOutcome {
     if run.is_empty() {
         return fail("this lesson's check has no command to run");
@@ -128,11 +151,18 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
     }
     let (stdout, stderr) = (p.stdout, p.stderr);
 
+    // Every line starting with `{` must be a fail object: a broken one is
+    // reported, never skipped, so a typo in a check can't make it pass.
     let failures: Vec<String> = stdout
         .lines()
         .filter(|l| l.starts_with('{'))
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter_map(|v| v.get("fail")?.as_str().map(str::to_string))
+        .map(|l| match fail_message(l) {
+            Some(m) => m,
+            None => format!(
+                "the check script printed a malformed fail line: {}",
+                truncate(l, MALFORMED_SHOWN)
+            ),
+        })
         .collect();
     if !failures.is_empty() {
         return CheckOutcome::from_failures(failures);

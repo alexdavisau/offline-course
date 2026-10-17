@@ -11,7 +11,7 @@ fn five() -> u64 {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CheckSpec {
     Answer {
         expected: String,
@@ -56,6 +56,7 @@ pub enum MatchMode {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Criterion {
     pub name: String,
     pub check: CheckSpec,
