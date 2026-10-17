@@ -50,11 +50,30 @@ const ICONS = {
     svg("path", { d: "M3 8h10M9 4l4 4-4 4", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }),
   ],
   circle: () => [svg("circle", { cx: 8, cy: 8, r: 5.5, fill: "none", stroke: "currentColor", "stroke-width": 1.5 })],
+  bulb: () => [
+    svg("path", { d: "M8 2a4 4 0 0 0-2.5 7.1V11h5V9.1A4 4 0 0 0 8 2zM6 13.5h4", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" }),
+  ],
+  info: () => [
+    svg("circle", { cx: 8, cy: 8, r: 6.5, fill: "none", stroke: "currentColor", "stroke-width": 1.6 }),
+    svg("path", { d: "M8 5v3.5M8 11h.01", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round" }),
+  ],
+  // Goal states (20-unit box): a filled disc with its mark cut in the ground colour.
+  "goal-pass": () => [
+    svg("circle", { cx: 10, cy: 10, r: 9, class: "goal-disc" }),
+    svg("path", { d: "M6 10.5l2.6 2.5L14 7.5", class: "goal-mark", fill: "none", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
+  "goal-fail": () => [
+    svg("circle", { cx: 10, cy: 10, r: 9, class: "goal-disc" }),
+    svg("path", { d: "M7 7l6 6M13 7l-6 6", class: "goal-mark", fill: "none", "stroke-width": 2, "stroke-linecap": "round" }),
+  ],
+  "goal-open": () => [svg("circle", { cx: 10, cy: 10, r: 8.2, fill: "none", stroke: "currentColor", "stroke-width": 1.6 })],
 };
+
+const BOXES = { mark: 28, "goal-pass": 20, "goal-fail": 20, "goal-open": 20 };
 
 /** An inline SVG icon, hidden from assistive technology (labels go on the parent). */
 export function icon(name, size = 16) {
-  const box = name === "mark" ? 28 : 16;
+  const box = BOXES[name] || 16;
   return svg(
     "svg",
     { class: `icon icon-${name}`, width: size, height: size, viewBox: `0 0 ${box} ${box}`, "aria-hidden": "true", focusable: "false" },
@@ -82,9 +101,9 @@ export function errorBox(err) {
   return h("p", { class: "error", role: "alert" }, err.message || String(err));
 }
 
-/** Marks a chapter-ending project lesson (design §3.7). */
-export function projectBadge() {
-  return h("span", { class: "badge project" }, icon("star", 12), "Project");
+/** Marks a chapter-ending project lesson (design §3.7); `xp` adds its reward. */
+export function projectBadge(xp) {
+  return h("span", { class: "badge project" }, icon("star", 12), xp ? `Project · +${xp} XP` : "Project");
 }
 
 const number = new Intl.NumberFormat("en-AU");

@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use super::{error, resolve_learner, ApiError, AppState, ModuleSet};
 use crate::check::command::run_process;
 use crate::check::files::safe_join;
-use crate::check::CheckOutcome;
+use crate::check::{CheckOutcome, CheckSpec};
 use crate::game;
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
 use crate::progress::{Event, EventKind, Learner};
@@ -233,12 +233,31 @@ fn render(md: &str) -> String {
 
 async fn lesson(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let t = Target::find(&state, &id, &key)?;
-    let l = t.lesson();
+    let (m, l) = (t.module(), t.lesson());
+    let done = done_set(&state, &headers, m)?;
     // Learners never see `## Check`; the hint sits behind a button (design §3.7).
     let (shown, hint) = learner_sections(&l.body_md);
+    let builds_on: Vec<Value> = l
+        .builds_on
+        .iter()
+        .filter_map(|k| m.lesson(k))
+        .map(|b| json!({"key": b.key, "title": b.title}))
+        .collect();
+    let c = &m.chapters[t.ci];
+    let strip: Vec<Value> = c
+        .lessons
+        .iter()
+        .map(|x| json!({"key": x.key, "done": done.contains(&x.key), "project": x.project}))
+        .collect();
+    // Criteria names, so the goals card lists them before the first Check.
+    let goals: Vec<&str> = match &l.check {
+        CheckSpec::Criteria { items } => items.iter().map(|i| i.name.as_str()).collect(),
+        _ => vec![],
+    };
     Ok(Json(json!({
         "title": l.title,
         "html": render(&shown),
@@ -248,6 +267,9 @@ async fn lesson(
         "revision": l.revision,
         "run": l.run.is_some(),
         "project": l.project,
+        "builds_on": builds_on,
+        "chapter": {"title": c.title, "index": t.ci + 1, "lessons": strip},
+        "goals": goals,
     }))
     .into_response())
 }

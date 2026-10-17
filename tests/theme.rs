@@ -175,6 +175,7 @@ async fn theme_api_describes_active_theme() {
     assert_eq!(v["display_name"], "Arcade");
     assert_eq!(v["game"], true);
     assert!(v["logo_url"].is_null());
+    assert_eq!(v["mode"], "dark");
 }
 
 #[tokio::test]
@@ -359,6 +360,16 @@ fn builtin_themes_pass_contrast_for_rendered_pairs() {
             ("ground on accent tile", c.ground.clone(), c.accent.clone()),
             ("ground on xp tile", c.ground.clone(), c.xp.clone()),
             ("ground on number tile", c.ground.clone(), k.number.clone()),
+            (
+                "you'll use label (xp) on surface",
+                c.xp.clone(),
+                c.surface.clone(),
+            ),
+            (
+                "ground on xp (pass moment XP)",
+                c.ground.clone(),
+                c.xp.clone(),
+            ),
         ];
         for (what, fg, bg) in text_pairs {
             let r = contrast(&fg, &bg);
@@ -372,6 +383,12 @@ fn builtin_themes_pass_contrast_for_rendered_pairs() {
             ("fail tick on fail tint", &c.fail, tint(&c.fail)),
             ("flame on raised", &c.fail, c.raised.clone()),
             ("pass tick on surface", &c.pass, c.surface.clone()),
+            ("goal mark on pass disc", &c.ground, c.pass.clone()),
+            ("goal mark on fail disc", &c.ground, c.fail.clone()),
+            ("fail disc on surface", &c.fail, c.surface.clone()),
+            ("pass tick on pass-moment tint", &c.pass, tint(&c.pass)),
+            ("strip star (accent) on ground", &c.accent, c.ground.clone()),
+            ("done strip segment on ground", &c.pass, c.ground.clone()),
         ] {
             let r = contrast(fg, &bg);
             if r < 3.0 {

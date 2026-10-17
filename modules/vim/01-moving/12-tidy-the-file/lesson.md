@@ -3,6 +3,7 @@ key = "tidy-the-file"
 work_area = "neovim"
 editable = ["practice.txt"]
 project = true
+builds_on = ["save-and-quit", "delete-lines", "words", "file-ends", "line-ends", "find", "counts"]
 
 [check]
 type = "criteria"

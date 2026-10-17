@@ -232,3 +232,22 @@ fn a_project_earlier_in_the_chapter_does_not_count() {
     assert!(msg.contains("02-file/lesson.md:"), "{msg}");
     assert!(msg.ends_with(PROJECT_RULE), "{msg}");
 }
+
+#[test]
+fn builds_on_errors_reach_validate() {
+    let t = fixture_copy();
+    let p = t.path().join("01-basics/02-file/lesson.md");
+    let s =
+        fs::read_to_string(&p)
+            .unwrap()
+            .replacen("+++\n", "+++\nbuilds_on = [\"99-nope\"]\n", 1);
+    fs::write(&p, s).unwrap();
+    let r = validate_module(t.path());
+    assert!(
+        r.diagnostics.iter().any(
+            |d| d.to_string().contains("02-file/lesson.md:2:") && d.message.contains("99-nope")
+        ),
+        "{:?}",
+        r.diagnostics
+    );
+}

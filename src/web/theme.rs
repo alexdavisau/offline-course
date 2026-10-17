@@ -40,6 +40,7 @@ async fn active(State(s): State<AppState>) -> Response {
         "name": t.name,
         "display_name": t.display_name,
         "game": t.game,
+        "mode": t.mode,
         "logo_url": logo_url,
     }))
     .into_response()

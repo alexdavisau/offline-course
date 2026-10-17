@@ -12,7 +12,7 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -28,20 +28,33 @@ use crate::pty::{default_shell, PtySession};
 /// background job may never stop writing; the exit frame must still go out.
 const DRAIN: Duration = Duration::from_millis(500);
 
+/// Neovim on `file`. `bg` is the page's scheme ("light" or "dark"): with it,
+/// Neovim picks its matching default colours and leaves the background to the
+/// terminal, which is painted in the theme's ground. Anything else is ignored.
+pub(super) fn nvim_command(file: &str, bg: Option<&str>) -> Vec<String> {
+    // `--clean`: the learner's own config can't remap what a lesson
+    // teaches. `-n`: no swap file, so Reset or Reopen never meets E325.
+    let mut cmd = vec!["nvim".to_string(), "--clean".to_string(), "-n".to_string()];
+    if let Some(bg) = bg.filter(|b| matches!(*b, "light" | "dark")) {
+        for c in [
+            format!("set background={bg}"),
+            "highlight Normal guibg=NONE ctermbg=NONE".to_string(),
+        ] {
+            cmd.push("-c".to_string());
+            cmd.push(c);
+        }
+    }
+    cmd.push("--".to_string());
+    cmd.push(file.to_string());
+    cmd
+}
+
 /// The command behind a lesson's work area; 400 for lessons without a PTY.
-fn command(l: &Lesson) -> Result<Vec<String>, ApiError> {
+fn command(l: &Lesson, bg: Option<&str>) -> Result<Vec<String>, ApiError> {
     match l.work_area {
         WorkArea::Terminal => Ok(vec![default_shell(), "-l".to_string()]),
         WorkArea::Neovim => match l.editable.first() {
-            // `--clean`: the learner's own config can't remap what a lesson
-            // teaches. `-n`: no swap file, so Reset or Reopen never meets E325.
-            Some(file) => Ok(vec![
-                "nvim".to_string(),
-                "--clean".to_string(),
-                "-n".to_string(),
-                "--".to_string(),
-                file.clone(),
-            ]),
+            Some(file) => Ok(nvim_command(file, bg)),
             None => Err(error(
                 StatusCode::BAD_REQUEST,
                 "this Neovim lesson has no editable file",
@@ -54,15 +67,21 @@ fn command(l: &Lesson) -> Result<Vec<String>, ApiError> {
     }
 }
 
+#[derive(Deserialize)]
+pub(super) struct SessionQuery {
+    bg: Option<String>,
+}
+
 pub(super) async fn session(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
+    Query(q): Query<SessionQuery>,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
-    let cmd = command(t.lesson())?;
+    let cmd = command(t.lesson(), q.bg.as_deref())?;
     let ws = match ws {
         Ok(ws) => ws,
         Err(rejection) => return Ok(rejection.into_response()),
@@ -176,4 +195,33 @@ async fn bridge(mut socket: WebSocket, pty: PtySession) {
     drop(in_tx);
     drop(out_rx);
     let _ = tokio::task::spawn_blocking(move || writer_thread.join()).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nvim_command;
+
+    #[test]
+    fn neovim_follows_the_page_background() {
+        for bg in ["light", "dark"] {
+            let cmd = nvim_command("notes.txt", Some(bg));
+            let set = format!("set background={bg}");
+            let at = cmd.iter().position(|a| *a == set).expect("background set");
+            assert_eq!(cmd[at - 1], "-c");
+            // The theme's own ground shows through, so the panel matches.
+            assert!(
+                cmd.iter().any(|a| a.contains("highlight Normal")),
+                "{cmd:?}"
+            );
+            assert_eq!(cmd[cmd.len() - 2..], ["--", "notes.txt"]);
+        }
+    }
+
+    #[test]
+    fn unknown_background_is_left_to_neovim() {
+        for bg in [None, Some("blue"), Some("light|set shell=x")] {
+            let cmd = nvim_command("notes.txt", bg);
+            assert_eq!(cmd, ["nvim", "--clean", "-n", "--", "notes.txt"], "{bg:?}");
+        }
+    }
 }

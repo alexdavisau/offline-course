@@ -56,6 +56,8 @@ export const check = (id, key, answer) =>
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.
 export const solution = (id, key) => request("POST", `${lessonPath(id, key)}/solution`);
+// The learner opened the hint: recorded so a later pass earns half XP.
+export const hint = (id, key) => request("POST", `${lessonPath(id, key)}/hint`);
 export const reset = (id, key) => request("POST", `${lessonPath(id, key)}/reset`);
 export const previewCheck = (id, key) => request("POST", `${lessonPath(id, key)}/preview-check`);
 

@@ -37,6 +37,11 @@ pub struct Lesson {
     pub project: bool,
     /// Line of the `project` key, or of the first front-matter line if absent.
     pub project_line: usize,
+    /// Keys of earlier lessons in this module that a project draws on; the
+    /// lesson screen lists them under "You'll use".
+    pub builds_on: Vec<String>,
+    /// Line of the `builds_on` key, or of the first front-matter line if absent.
+    pub builds_on_line: usize,
 }
 
 /// A lesson's `[run]` table: what the Run button executes in the working copy.
@@ -127,6 +132,8 @@ struct RawLesson {
     run: Option<RunSpec>,
     #[serde(default)]
     project: bool,
+    #[serde(default)]
+    builds_on: Vec<String>,
     /// Which Neovim config a `neovim` lesson starts with. Only "clean" for
     /// now; "lesson" (a config shipped with the lesson) is queued (§3.3).
     #[serde(default)]
@@ -418,6 +425,8 @@ fn load_lesson(
         run: raw.run,
         project: raw.project,
         project_line: key_line(&fm.toml, "project", fm.toml_first_line),
+        builds_on: raw.builds_on,
+        builds_on_line: key_line(&fm.toml, "builds_on", fm.toml_first_line),
     })
 }
 
@@ -523,6 +532,8 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
         }
     }
 
+    diags.extend(builds_on_errors(&chapters));
+
     match raw {
         Some(r) if diags.is_empty() => Ok(Module {
             id: r.id,
@@ -538,6 +549,29 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
         }),
         _ => Err(diags),
     }
+}
+
+/// `builds_on` may only name lessons that come earlier in this module.
+fn builds_on_errors(chapters: &[Chapter]) -> Vec<Diagnostic> {
+    let order: Vec<&Lesson> = chapters.iter().flat_map(|c| c.lessons.iter()).collect();
+    let mut out = Vec::new();
+    for (i, l) in order.iter().enumerate() {
+        for k in &l.builds_on {
+            let problem = if *k == l.key {
+                format!("`builds_on` names \"{k}\": a lesson can't build on itself")
+            } else {
+                match order.iter().position(|o| o.key == *k) {
+                    Some(at) if at < i => continue,
+                    Some(_) => format!(
+                        "`builds_on` names \"{k}\", which comes later in the module — name only earlier lessons"
+                    ),
+                    None => format!("`builds_on` names \"{k}\", but there is no lesson \"{k}\" in this module"),
+                }
+            };
+            out.push(diag(&l.file, Some(l.builds_on_line), problem));
+        }
+    }
+    out
 }
 
 pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {

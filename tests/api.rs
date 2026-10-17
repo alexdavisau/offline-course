@@ -1052,3 +1052,58 @@ async fn concurrent_passing_checks_award_xp_once() {
     assert_eq!(awarded.iter().filter(|&&x| x > 0).count(), 1, "{awarded:?}");
     assert_eq!(awarded.iter().sum::<u64>(), 20);
 }
+
+#[tokio::test]
+async fn lesson_json_has_chapter_strip_and_builds_on() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("mini/01-basics/02-file/lesson.md");
+    let s = std::fs::read_to_string(&p).unwrap().replacen(
+        "+++\n",
+        "+++\nbuilds_on = [\"01-hello\"]\n",
+        1,
+    );
+    std::fs::write(&p, s).unwrap();
+    let f = fixture_from(tmp.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let pass = with_json(
+        "POST",
+        "/api/lessons/mini/01-hello/check",
+        json!({"answer": "hello"}),
+    );
+    assert_eq!(send(&f.app, pass).await.0, StatusCode::OK);
+
+    let (status, v) = send(&f.app, get("/api/lessons/mini/02-file")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        v["builds_on"],
+        json!([{"key": "01-hello", "title": "Say hello"}]),
+        "{v}"
+    );
+    assert_eq!(
+        v["chapter"],
+        json!({
+            "title": "Basics",
+            "index": 1,
+            "lessons": [
+                {"key": "01-hello", "done": true, "project": false},
+                {"key": "02-file", "done": false, "project": true},
+            ],
+        }),
+        "{v}"
+    );
+    // Goal names, so the goals card shows before the first Check.
+    assert_eq!(v["goals"], json!([]), "{v}");
+
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    assert_eq!(v["builds_on"], json!([]), "{v}");
+}
+
+#[tokio::test]
+async fn lesson_json_lists_criteria_goals() {
+    let f = fixture_from(Path::new("modules"));
+    let (status, v) = send(&f.app, get("/api/lessons/python/split-the-bill")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["goals"][0], "items stored with the right types", "{v}");
+    assert_eq!(v["goals"].as_array().map(Vec::len), Some(5), "{v}");
+    assert_eq!(v["chapter"]["lessons"][14]["project"], true, "{v}");
+}

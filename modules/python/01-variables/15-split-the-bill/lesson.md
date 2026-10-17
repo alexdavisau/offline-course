@@ -3,6 +3,7 @@ key = "split-the-bill"
 work_area = "editor"
 editable = ["main.py"]
 project = true
+builds_on = ["variables", "numbers", "arithmetic", "division", "fstrings"]
 
 [check]
 type = "criteria"

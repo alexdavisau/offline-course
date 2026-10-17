@@ -373,3 +373,45 @@ fn module_glyph_and_accent_validated() {
         );
     }
 }
+
+/// Writes `builds_on = <list>` into a fixture lesson's front matter, after its
+/// first line, so the key sits on line 2 of lesson.md.
+fn with_builds_on(lesson: &str, list: &str) -> tempfile::TempDir {
+    let tmp = fixture_copy();
+    let p = tmp.path().join(format!("01-basics/{lesson}/lesson.md"));
+    let s =
+        fs::read_to_string(&p)
+            .unwrap()
+            .replacen("+++\n", &format!("+++\nbuilds_on = {list}\n"), 1);
+    fs::write(&p, s).unwrap();
+    tmp
+}
+
+#[test]
+fn builds_on_defaults_to_empty_and_names_earlier_lessons() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert!(m.lesson("02-file").unwrap().builds_on.is_empty());
+
+    let tmp = with_builds_on("02-file", "[\"01-hello\"]");
+    let m = load_module(tmp.path()).unwrap();
+    assert_eq!(m.lesson("02-file").unwrap().builds_on, ["01-hello"]);
+}
+
+#[test]
+fn builds_on_must_name_earlier_lessons() {
+    for (lesson, list, want) in [
+        ("01-hello", "[\"02-file\"]", "comes later"),
+        ("02-file", "[\"99-nope\"]", "no lesson \"99-nope\""),
+        ("02-file", "[\"02-file\"]", "can't build on itself"),
+    ] {
+        let tmp = with_builds_on(lesson, list);
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(
+                |d| d.to_string().contains(&format!("{lesson}/lesson.md:2:"))
+                    && d.message.contains(want)
+            ),
+            "{lesson} {list}: {errs:?}"
+        );
+    }
+}
