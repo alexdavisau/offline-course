@@ -398,3 +398,108 @@ fn nested_image_in_alt_text_is_flagged() {
         "images can't be nested in alt text",
     );
 }
+
+// ---------- multi-answer lessons ----------
+
+fn answers_copy() -> tempfile::TempDir {
+    let t = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures_answers/multi"), t.path());
+    t
+}
+
+const ANSWERS_SOLUTION: &str = "solutions/01-bill/01-receipt/answers.toml";
+
+#[test]
+fn answers_fixture_validates_clean() {
+    let r = validate_module(Path::new("tests/fixtures_answers/multi"));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.lessons_checked, 1);
+}
+
+#[test]
+fn answers_solution_that_misses_a_required_box_fails() {
+    let t = answers_copy();
+    fs::write(
+        t.path().join(ANSWERS_SOLUTION),
+        "answers = [\"84.50\", \"priya\"]\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(
+        msg.contains("lesson.md:6: solution fails: Table code: type an answer first"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn answers_solution_may_leave_the_stretch_box_out() {
+    let t = answers_copy();
+    fs::write(
+        t.path().join(ANSWERS_SOLUTION),
+        "answers = [\"84.50\", \"priya\", \"T12\"]\n",
+    )
+    .unwrap();
+    assert!(validate_module(t.path()).diagnostics.is_empty());
+}
+
+#[test]
+fn answers_solution_file_must_be_valid() {
+    let t = answers_copy();
+    fs::write(t.path().join(ANSWERS_SOLUTION), "answers = \"84.5\"\n").unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(msg.contains("solution fails: answers.toml"), "{msg}");
+
+    fs::remove_file(t.path().join(ANSWERS_SOLUTION)).unwrap();
+    fs::write(
+        t.path().join("solutions/01-bill/01-receipt/answer.txt"),
+        "84.5\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    assert!(
+        r.diagnostics[0]
+            .to_string()
+            .contains("solution fails: Total bill: type an answer first"),
+        "{:?}",
+        r.diagnostics
+    );
+}
+
+#[test]
+fn all_optional_answers_are_a_problem_and_the_starter_passes() {
+    // An empty box is never a right answer, so the empty starter fails any
+    // check with a required box. Only an all-optional check passes it.
+    let t = answers_copy();
+    let p = t.path().join("01-bill/01-receipt/lesson.md");
+    let s = fs::read_to_string(&p).unwrap();
+    let s = s
+        .replace(
+            "expected = \"Priya\"",
+            "expected = \"Priya\"\noptional = true",
+        )
+        .replace(
+            "label = \"Total bill\"",
+            "label = \"Total bill\"\noptional = true",
+        )
+        .replace(
+            "label = \"Table code\"",
+            "label = \"Table code\"\noptional = true",
+        );
+    fs::write(&p, s).unwrap();
+    let r = validate_module(t.path());
+    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    assert!(
+        msgs.iter()
+            .any(|m| m.contains("lesson.md:6: every answer box is optional")),
+        "{msgs:?}"
+    );
+    assert!(
+        msgs.iter().any(|m| m.contains("starter already passes")),
+        "{msgs:?}"
+    );
+}

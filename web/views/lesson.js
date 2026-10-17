@@ -101,39 +101,51 @@ function chapterStrip(chapter, key) {
   );
 }
 
-function goalRow(state, name, failures) {
-  const sr = { pass: "Done: ", fail: "Not yet: ", open: "Not checked: " }[state];
+function goalRow(state, name, failures, stretch = false) {
+  const sr = stretch
+    ? { pass: "Stretch goal, done: ", open: "Stretch goal, not yet: " }[state]
+    : { pass: "Done: ", fail: "Not yet: ", open: "Not checked: " }[state];
   return h(
     "li",
-    { class: `goal goal-${state}` },
+    { class: `goal goal-${state}${stretch ? " goal-stretch" : ""}` },
     icon(`goal-${state}`, 20),
     h(
       "span",
       { class: "goal-text" },
       h("span", { class: "visually-hidden" }, sr),
       name,
+      stretch ? h("span", { class: "stretch-tag", "aria-hidden": "true" }, "stretch") : null,
       failures && failures.length ? h("ul", { class: "goal-failures" }, failures.map((f) => h("li", {}, f))) : null,
     ),
   );
 }
 
+/** "3 of 4", plus "+ 1 stretch" once a stretch goal is met. */
+function goalCount(results) {
+  const required = results.filter((r) => !r.optional);
+  const met = required.filter((r) => r.passed).length;
+  const stretch = results.filter((r) => r.optional && r.passed).length;
+  return `${met} of ${required.length}` + (stretch ? ` + ${stretch} stretch` : "");
+}
+
 /**
  * The goals card. `out` is a check outcome or null (not checked yet). With
- * criteria, each failure shows under its goal and the top-level list (which
- * repeats them, prefixed) is not shown; without, the top-level list is.
+ * criteria (or answer boxes), each failure shows under its goal and the
+ * top-level list (which repeats them, prefixed) is not shown; without, the
+ * top-level list is. `stretch` marks the goals that are optional: they show
+ * done or open (never failed) and are counted apart.
  */
-function renderGoals(card, goals, out, title = "Goals") {
+function renderGoals(card, goals, stretch, out, title = "Goals") {
   const count = h("span", { class: "count" });
   const list = h("ul", { class: "goal-list" });
   if (out && out.criteria) {
-    const passed = out.criteria.filter((c) => c.passed).length;
-    count.textContent = `${passed} of ${out.criteria.length}`;
-    list.append(...out.criteria.map((c) => goalRow(c.passed ? "pass" : "fail", c.name, c.failures)));
+    count.textContent = goalCount(out.criteria);
+    list.append(...out.criteria.map((c) => goalRow(c.passed ? "pass" : c.optional ? "open" : "fail", c.name, c.failures, c.optional)));
   } else if (out) {
     list.append(goalRow(out.passed ? "pass" : "fail", out.passed ? "Passed" : "Not yet", out.passed ? [] : out.failures));
   } else {
-    count.textContent = `0 of ${goals.length}`;
-    list.append(...goals.map((g) => goalRow("open", g)));
+    count.textContent = goalCount(goals.map((_, i) => ({ optional: !!stretch[i], passed: false })));
+    list.append(...goals.map((g, i) => goalRow("open", g, [], !!stretch[i])));
   }
   card.replaceChildren(h("div", { class: "goals-head" }, h("h2", {}, title), count), list);
   card.hidden = false;
@@ -193,6 +205,8 @@ function workArea(kind, id, key, l, ctx) {
     shown: () => {}, // the Work tab became visible (phones): re-measure
     dispose: () => {},
   };
+
+  if (kind === "answer" && l.answer_boxes.length) return answerBoxes(panel, none, id, key, l, ctx);
 
   if (kind === "answer") {
     const input = h("input", {
@@ -357,6 +371,84 @@ function workArea(kind, id, key, l, ctx) {
   return none;
 }
 
+/**
+ * A multi-answer lesson: one labelled box per answer. What is typed is saved
+ * to the working copy as you go, so a reload keeps it; Enter moves to the
+ * next box, and on the last one it checks.
+ */
+function answerBoxes(panel, none, id, key, l, ctx) {
+  const inputs = [];
+  const fields = l.answer_boxes.map((b, i) => {
+    const input = h("input", {
+      id: `answer-${i}`,
+      class: "answer",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: false,
+      enterkeyhint: i === l.answer_boxes.length - 1 ? "done" : "next",
+      oninput: () => queueSave(),
+      onchange: () => save().catch((e) => ctx.live() && ctx.showError(e)),
+      onkeydown: (ev) => {
+        if (ev.key !== "Enter") return;
+        ev.preventDefault();
+        if (inputs[i + 1]) inputs[i + 1].focus();
+        else ctx.runCheck();
+      },
+    });
+    inputs.push(input);
+    const tag = b.optional ? h("span", { class: "stretch-tag" }, "stretch") : null;
+    return h("div", { class: "answer-field" }, h("label", { for: `answer-${i}` }, b.label, tag), input);
+  });
+  const state = h("span", { class: "save-state", role: "status" });
+  let timer = null;
+  let loading = true; // nothing to save until the saved answers are in
+  const values = () => inputs.map((x) => x.value);
+  const save = async () => {
+    clearTimeout(timer);
+    timer = null;
+    if (loading) return;
+    await api.writeAnswers(id, key, values());
+    if (ctx.live()) state.textContent = "· Saved";
+  };
+  const queueSave = () => {
+    state.textContent = "";
+    clearTimeout(timer);
+    timer = setTimeout(() => save().catch((e) => ctx.live() && ctx.showError(e)), 600);
+  };
+  const load = async () => {
+    loading = true;
+    const saved = await api.readAnswers(id, key);
+    inputs.forEach((x, i) => (x.value = saved.answers[i] || ""));
+    loading = false;
+  };
+  panel.classList.add("answer-card", "answer-boxes");
+  panel.append(...fields, h("p", { class: "muted" }, "Enter moves to the next box. Your answers are kept as you type. ", state));
+  load()
+    .then(() => {
+      const first = inputs.find((x) => !x.value) || inputs[0];
+      if (ctx.live() && first) first.focus({ preventScroll: true });
+    })
+    .catch((e) => ctx.live() && ctx.showError(e));
+  return {
+    ...none,
+    answer: values,
+    // Check sends and saves the boxes itself: drop a pending save.
+    beforeCheck: async () => {
+      clearTimeout(timer);
+      timer = null;
+    },
+    afterReset: async () => {
+      clearTimeout(timer);
+      inputs.forEach((x) => (x.value = ""));
+      state.textContent = "";
+    },
+    dispose: () => {
+      // Leaving the lesson saves what was typed since the last save.
+      if (timer) save().catch(() => {});
+    },
+  };
+}
+
 // ---------- the screen ----------
 
 export async function lessonView({ id, key, preview }, ctx) {
@@ -407,7 +499,7 @@ export async function lessonView({ id, key, preview }, ctx) {
 
   const status = h("p", { class: "status", role: "status" });
   const goals = h("section", { class: "goals", hidden: true });
-  if (l.goals.length) renderGoals(goals, l.goals, null);
+  if (l.goals.length) renderGoals(goals, l.goals, l.stretch, null);
   const passBox = h("div", { class: "pass-moment", hidden: true });
   const previewResult = h("section", { class: "goals preview-result", hidden: true });
   const checkBtn = h("button", { class: "primary check", onclick: () => runCheck() }, "Check");
@@ -522,7 +614,8 @@ export async function lessonView({ id, key, preview }, ctx) {
     // An empty answer isn't an attempt: say so here, so it never counts as
     // the failed Check that offers Show answer.
     const typed = wa.answer();
-    if (typed !== undefined && !typed.trim()) {
+    const blank = Array.isArray(typed) ? typed.every((a) => !a.trim()) : typed !== undefined && !typed.trim();
+    if (blank) {
       status.textContent = "Type an answer first.";
       return;
     }
@@ -532,7 +625,7 @@ export async function lessonView({ id, key, preview }, ctx) {
       await wa.beforeCheck();
       const out = await api.check(id, key, typed);
       status.textContent = "";
-      if (out.criteria || !out.passed) renderGoals(goals, l.goals, out);
+      if (out.criteria || !out.passed) renderGoals(goals, l.goals, l.stretch, out);
       else goals.hidden = !l.goals.length; // a single check: the pass moment says it
       if (out.passed) {
         renderPass(passBox, out, ctx, nextLink);
@@ -601,7 +694,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     try {
       await api.reset(id, key);
       await wa.afterReset();
-      if (l.goals.length) renderGoals(goals, l.goals, null);
+      if (l.goals.length) renderGoals(goals, l.goals, l.stretch, null);
       else goals.hidden = true;
       passBox.hidden = true;
       runOutput.hidden = true;
@@ -620,7 +713,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     busy(true);
     try {
       const out = await api.previewCheck(id, key);
-      renderGoals(previewResult, l.goals, out, out.passed ? "Solution passes" : "Solution fails");
+      renderGoals(previewResult, l.goals, l.stretch, out, out.passed ? "Solution passes" : "Solution fails");
       showWork(previewResult);
     } catch (e) {
       showError(e);

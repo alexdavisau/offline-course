@@ -438,6 +438,16 @@ fn load_lesson(
         }
     }
 
+    if raw.as_ref().is_some_and(|r| {
+        matches!(r.check, CheckSpec::Answers { .. }) && r.work_area != WorkArea::Answer
+    }) {
+        diags.push(diag(
+            &file,
+            Some(check_line),
+            "an answers check needs work_area = \"answer\"",
+        ));
+    }
+
     let body_line = fm.toml_first_line + fm.toml.lines().count() + 1;
     let title = first_heading(&fm.body);
     if title.is_none() {

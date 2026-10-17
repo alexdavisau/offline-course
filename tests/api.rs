@@ -1990,3 +1990,208 @@ async fn symlinked_assets_folder_is_not_served() {
     let (s, _, _) = fetch_raw(&f.app, "/module-assets/mini/dog.png").await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+// ---------- multi-answer lessons ----------
+
+fn answers_fixture() -> Fixture {
+    let f = fixture_from(Path::new("tests/fixtures_answers"));
+    f.state.store.create_learner("Alex").unwrap();
+    f
+}
+
+const RECEIPT: &str = "/api/lessons/multi/receipt";
+
+#[tokio::test]
+async fn answers_lesson_json_lists_boxes_and_stretch_goals() {
+    let f = answers_fixture();
+    let (status, v) = send(&f.app, get(RECEIPT)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        v["goals"],
+        json!([
+            "Total bill",
+            "Who paid",
+            "Table code",
+            "Stretch: the word for a tip"
+        ]),
+        "{v}"
+    );
+    assert_eq!(v["stretch"], json!([false, false, false, true]), "{v}");
+    assert_eq!(
+        v["answer_boxes"],
+        json!([
+            {"label": "Total bill", "optional": false},
+            {"label": "Who paid", "optional": false},
+            {"label": "Table code", "optional": false},
+            {"label": "Stretch: the word for a tip", "optional": true},
+        ]),
+        "{v}"
+    );
+    // A single-answer lesson has no boxes and no stretch goals.
+    let f = with_learner();
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    assert_eq!(v["answer_boxes"], json!([]), "{v}");
+    assert_eq!(v["stretch"], json!([]), "{v}");
+}
+
+#[tokio::test]
+async fn criteria_lesson_json_marks_stretch_goals() {
+    let f = fixture_from(Path::new("modules"));
+    let (_, v) = send(&f.app, get("/api/lessons/python/split-the-bill")).await;
+    assert_eq!(
+        v["stretch"],
+        json!([false, false, false, false, false]),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn check_with_answers_passes_saves_and_counts_the_stretch_goal() {
+    let f = answers_fixture();
+    let body = json!({"answers": ["84.5", "PRIYA", "T07", "gratuity"]});
+    let (status, v) = send(&f.app, with_json("POST", &format!("{RECEIPT}/check"), body)).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    assert_eq!(v["criteria"][3]["optional"], true, "{v}");
+    assert_eq!(v["criteria"][3]["passed"], true, "{v}");
+    assert_eq!(v["xp_awarded"], 150, "a project pass earns project XP: {v}");
+
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(
+        v["answers"],
+        json!(["84.5", "PRIYA", "T07", "gratuity"]),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn check_with_some_answers_wrong_reports_each_goal() {
+    let f = answers_fixture();
+    let body = json!({"answers": ["80", "Priya", ""]});
+    let (_, v) = send(&f.app, with_json("POST", &format!("{RECEIPT}/check"), body)).await;
+    assert_eq!(v["passed"], false, "{v}");
+    let goals = v["criteria"].as_array().unwrap();
+    assert_eq!(goals.len(), 4);
+    assert_eq!(goals[0]["name"], "Total bill");
+    assert_eq!(goals[0]["passed"], false);
+    assert_eq!(
+        goals[0]["failures"],
+        json!([r#"you answered "80", which isn't right — Add the three meals."#])
+    );
+    assert_eq!(goals[1]["passed"], true);
+    assert_eq!(goals[2]["failures"], json!(["type an answer first"]));
+    assert_eq!(
+        goals[3]["failures"],
+        json!([]),
+        "an empty stretch box is open, not wrong"
+    );
+}
+
+#[tokio::test]
+async fn stretch_goal_left_empty_still_passes() {
+    let f = answers_fixture();
+    let body = json!({"answers": ["84.5", "Priya", "T12", ""]});
+    let (_, v) = send(&f.app, with_json("POST", &format!("{RECEIPT}/check"), body)).await;
+    assert_eq!(v["passed"], true, "{v}");
+    assert_eq!(v["failures"], json!([]), "{v}");
+}
+
+#[tokio::test]
+async fn too_many_answers_is_a_bad_request() {
+    let f = answers_fixture();
+    let body = json!({"answers": ["1", "2", "3", "4", "5"]});
+    let (status, v) = send(&f.app, with_json("POST", &format!("{RECEIPT}/check"), body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+}
+
+#[tokio::test]
+async fn answer_drafts_survive_a_reload_and_reset_clears_them() {
+    let f = answers_fixture();
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(v["answers"], json!([]), "{v}");
+    let body = json!({"answers": ["84.5", "", "T \"12\""]});
+    let (status, _) = send(
+        &f.app,
+        with_json("PUT", &format!("{RECEIPT}/answers"), body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(v["answers"], json!(["84.5", "", "T \"12\""]), "{v}");
+
+    // Check with no body uses the saved draft, as Check after a reload would.
+    let (_, v) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/check"), json!({})),
+    )
+    .await;
+    assert_eq!(v["criteria"][0]["passed"], true, "{v}");
+    assert_eq!(v["criteria"][1]["passed"], false, "{v}");
+
+    send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/reset"), json!({})),
+    )
+    .await;
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(v["answers"], json!([]), "{v}");
+}
+
+#[tokio::test]
+async fn answer_drafts_only_for_answers_lessons() {
+    let f = with_learner();
+    let (status, _) = send(&f.app, get("/api/lessons/mini/01-hello/answers")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let body = json!({"answers": ["x"]});
+    let (status, _) = send(
+        &f.app,
+        with_json("PUT", "/api/lessons/mini/01-hello/answers", body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn show_answer_lists_each_box_with_its_answer() {
+    let f = answers_fixture();
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/solution"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["files"],
+        json!([{
+            "name": "Answers",
+            "content": "Total bill: 84.50\nWho paid: priya\nTable code: T-12\nStretch: the word for a tip: gratuity\n",
+        }]),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn preview_check_passes_on_the_answers_fixture() {
+    let f = answers_fixture();
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/preview-check"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+}
+
+#[tokio::test]
+async fn single_answer_body_still_works_and_ignores_answers() {
+    let f = with_learner();
+    let body = json!({"answer": "hello", "answers": ["nope"]});
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", "/api/lessons/mini/01-hello/check", body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["passed"], true, "{v}");
+    assert!(v["criteria"].is_null(), "{v}");
+}

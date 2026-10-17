@@ -8,6 +8,7 @@ fn ctx<'a>(dir: &'a Path, answer: Option<&'a str>) -> CheckContext<'a> {
         lesson_dir: dir,
         work_dir: dir,
         answer,
+        answers: None,
     }
 }
 

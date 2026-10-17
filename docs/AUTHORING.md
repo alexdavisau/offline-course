@@ -291,9 +291,53 @@ file = "practice.txt"
 expected = "…"
 ```
 
-Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when all pass. The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11). Name goals as outcomes, in a few words: "total calculated (not typed in)".
+Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11). Name goals as outcomes, in a few words: "total calculated (not typed in)".
 
 A common shape: one check script that takes the goal as its first argument, with one item per goal (§12.4).
+
+**Stretch goals.** Add `optional = true` to an item (next to its `name`, above `[check.items.check]`) to make it a stretch goal. The learner sees it marked *stretch*, with ✓ once it's met and ○ until then (never ✗). It never blocks a pass, and it's counted apart: "4 of 4 + 1 stretch". Its message still shows under it, but not in the top-level failures. At least one goal must be required (`validate` reports `every criteria goal is optional`). Use a stretch goal for an extra a keen learner can add, never for part of the task.
+
+### 5.7 `answers`: several answer boxes, for projects on any screen
+
+```toml
+work_area = "answer"
+project = true
+
+[check]
+type = "answers"
+
+[[check.items]]
+label = "Total bill"
+match = "number"
+expected = "84.5"
+hint = "add the three meals before the tip."
+
+[[check.items]]
+label = "Who paid"
+match = "case_insensitive"
+expected = "Priya"
+
+[[check.items]]
+label = "Stretch: the word for a tip"
+expected = "gratuity"
+optional = true
+```
+
+One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (§5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (§11, phones).
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `label` | yes | What the learner sees above the box and as the goal's name. Name the thing to type, in a few words: "Total bill". |
+| `expected` | yes | The right answer, as in §5.1. |
+| `match` | no | As in §5.1: `"exact"` (default), `"case_insensitive"`, `"regex"` or `"number"`. `mode` is accepted as another spelling. |
+| `hint` | no | As in §5.1, added after a wrong answer in this box. |
+| `optional` | no | `true` makes the box a stretch goal (§5.6): an empty or wrong answer never blocks a pass. An empty stretch box shows no message. |
+
+Each box is trimmed and matched exactly as a single `answer`. An empty required box fails with "type an answer first"; if every box is empty, the UI says so and doesn't count it as an attempt. What the learner types is saved in their working copy as they type, so a reload keeps it; **Reset** clears it. Write labels the learner can tell apart without the lesson text: the goals card repeats them.
+
+`validate` also reports an answers check with no items, a box with an empty `label`, a `regex` box whose pattern doesn't compile, and an answers check inside `criteria` (it must be the lesson's own check).
+
+Answers lessons need `solutions/<chapter>/<lesson>/answers.toml` holding one right answer per box, in order: `answers = ["84.50", "priya", "gratuity"]` (§9). Stretch boxes may be left out at the end.
 
 ## 6. `[run]`: the Run button
 
@@ -373,7 +417,7 @@ One per lesson.
 
 | `work_area` | The learner sees | Use for | Check with |
 | --- | --- | --- | --- |
-| `answer` | A text box; Enter or **Check** submits. | Concept lessons: predict the result. | `answer` |
+| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
 | `terminal` | A real shell (`$SHELL -l`, else `/bin/zsh`) whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
 | `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal. **Reopen** after quitting. | Vim motions and editing. | `file_equals`, or `criteria` for projects |
@@ -414,16 +458,17 @@ Option 2 accepts a typed-in path with the right ending. That's the limit of what
 **Solutions** live under `solutions/`, mirroring the **folder names** (not keys): `solutions/01-variables/09-arithmetic/`. Every lesson needs one, answer lessons included; a missing one is the error `no solution in solutions/<chapter>/<lesson>/`.
 
 - **Answer lessons:** `solutions/<chapter>/<lesson>/answer.txt` holding one right answer (spaces round it are trimmed). Leave `editable` out: the app writes the learner's answer itself.
+- **Answers lessons** (§5.7): `solutions/<chapter>/<lesson>/answers.toml` with `answers = ["…", "…"]`, one string per box in order. The learner's boxes are kept in the same file in their working copy.
 - **Other lessons:** the files of a finished working copy. They're laid over a copy of the starter, so a file you don't include stays as the starter. Files that aren't in `editable` may be included too, e.g. a file a terminal task creates.
 
-**Show answer** shows `answer.txt` for answer lessons, or each `editable` file from the solution (else the starter) for the others. It never shows other files (see §8.1 for terminal lessons).
+**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. It never shows other files (see §8.1 for terminal lessons).
 
 **What `validate` runs, for every lesson:**
 
 1. The lesson loads: front matter, keys, headings, `builds_on` and the rest. Load errors are reported first, and the checks below don't run until they're fixed.
 2. Every `editable` file has a starter (`editable file "main.py" has no starter file in the lesson folder`).
-3. **The starter must fail.** The check runs on a fresh copy of the starter, with an empty answer. If it passes: `starter already passes — the check can't tell done from not done`.
-4. **The solution must pass.** The check runs on the starter with the solution laid over it, and with `answer.txt` as the answer. If it fails: `solution fails: <first failure>`.
+3. **The starter must fail.** The check runs on a fresh copy of the starter, with an empty answer (every box empty, for an answers lesson). If it passes: `starter already passes — the check can't tell done from not done`.
+4. **The solution must pass.** The check runs on the starter with the solution laid over it, and with `answer.txt` as the answer (or `answers.toml` as the boxes). If it fails: `solution fails: <first failure>`.
 5. **The last lesson of each chapter is a project** (`the last lesson in a chapter must be a project (set `project = true`)`).
 
 It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean.
@@ -520,10 +565,22 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Hint:** one nudge for the most likely mistake, without giving the answer away.
 - **Check:** says in plain words what is tested. A project's Check also names the lessons it draws on, by title.
 - **Checks never fail correct work.** Accept every reasonable right answer (spacing, quotes, `10` versus `10.0`, any order the task doesn't fix) and reject the typical mistakes. Before handing over, try your check against several correct variants and several typical mistakes, and record what you tried.
-- **Every chapter ends in a project.** The chapter's last lesson has `project = true`, a `criteria` check with named goals, and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
+- **Every chapter ends in a project.** The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, §5.7, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
   - **The project's Example shows one step of the pattern on different data, never the whole flow.** The vim project shows one of each kind of fix on a different, smaller file; the Python project shows the receipt for a single different item, not the three items and the split. If copying the Example and changing the names would finish the task, it shows too much.
   - Goals should cover the whole task. A final "matches exactly" goal (as in the vim project) is good when the result is one exact file, but isn't required. It uses only ideas from its own and earlier chapters.
 - **A running project (recommended).** Each chapter's project extends the previous one, so the module builds one useful thing. The Python module's projects grow the "split the bill" receipt into a bill splitter.
+- **Course length.** Short enough to finish in one sitting, long enough to feel like progress. `validate` doesn't check these yet; you and the reviewer do.
+
+  | Unit | Target | Hard limit | Notes |
+  | --- | --- | --- | --- |
+  | Lesson | 3–8 minutes | — | Concept of 150 words or fewer. One idea. A concept (answer) lesson takes about 2–3 minutes |
+  | Chapter | 6–10 lessons including the project, about 45–60 minutes | 12 lessons | Over 12, split at an idea boundary. Each chapter still ends in a project |
+  | Chapter project | 15–30 minutes | — | Combines the chapter's main ideas |
+  | Module | 3–8 chapters | — | A module is a course you can name, such as "Python basics". A longer subject becomes a second module |
+  | Concept lessons | about 1 in 3 lessons | — | A guide, not a quota |
+  | Event case | 40 minutes as a breakout; 2–3 hours as a full-day case | — | |
+- **Phones: same requirements as desktop.** Every lesson and project must be completable on a phone. The exceptions are Vim/Neovim lessons and terminal lessons, which need keyboard shortcuts, Ctrl, Tab and arrow keys. So a project must not need an editor plus a script just to collect several answers: use an `answers` check (§5.7). Check each lesson at phone width before handing over (§13).
+- **Language: Alation courses use Alation's terms.** The Alation track uses the product's own words, exactly as the product UI names them: "data quality rule" or "check", "steward", "trust flags", "domains", "data products" in Alation's sense. Foundations stays platform-neutral, because other catalogues may follow, but each foundations lesson names the Alation term once, e.g. "(in Alation, this is a *trust flag*)", so the two tracks connect.
 - **Keys:** written explicitly, no number prefix, unique in the module, `revision = 1` for new lessons. Never rename an existing key.
 - **Vim and Neovim tasks** must be solvable with the motions taught so far. Prove it with a headless key replay (§13).
 
@@ -979,14 +1036,15 @@ Notes:
 Work through this list for each module.
 
 - [ ] `module.toml` has `id`, `version`, `title`, `kind`, plus `summary` and `requires = ["local"]`; `glyph` and `accent` if you want them.
-- [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` check and `builds_on`.
+- [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers`) check and `builds_on`.
+- [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
 - [ ] Every lesson has `# Title`, `## Concept`, `## Example`, `## Try it` and `## Check`, and follows §11: one idea, nothing used before it's taught, the Example isn't the answer, Try it mentions **Reset**, every button name is bold.
 - [ ] No "on the right" or "on the left"; Australian English. `grep -rn -i "on the right\|on the left" <module folder>` prints nothing (use the path to your module, wherever it is).
 - [ ] Top-level keys sit above `[check]`, and `[run]` comes last (`validate` reports an unknown or misplaced key; fix the file, don't rename the key to make it go away).
 - [ ] Every fail message is escaped (§5.5). Run each check script by hand on a broken working copy: no failure may read "the check script printed a malformed fail line".
 - [ ] Every image is in `assets/`, has alt text that says what it shows, and reads well on a dark and a light theme (solid background, no transparent one) (§7).
-- [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons).
+- [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons, `answers.toml` for answers lessons).
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:
 

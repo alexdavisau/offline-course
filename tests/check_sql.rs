@@ -59,6 +59,7 @@ fn run_with(
         lesson_dir: &f.lesson,
         work_dir: &f.work,
         answer: None,
+        answers: None,
     };
     run_check(&spec, &ctx)
 }
@@ -526,6 +527,7 @@ fn exhausted_budget_gives_the_stated_message() {
         lesson_dir: &f.lesson,
         work_dir: &f.work,
         answer: None,
+        answers: None,
     };
     let spec = |order| trainer::check::sql::RowsSpec {
         seed: SEED_REL,

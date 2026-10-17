@@ -60,6 +60,7 @@ pub(crate) fn with_context<R>(
     l: &Lesson,
     work: &Path,
     answer: Option<&str>,
+    answers: Option<&[String]>,
     f: impl FnOnce(&CheckContext) -> R,
 ) -> Result<R, String> {
     let abs = |p: &Path| path::absolute(p).map_err(|e| format!("cannot resolve path: {e}"));
@@ -69,12 +70,21 @@ pub(crate) fn with_context<R>(
         lesson_dir: &lesson_dir,
         work_dir: &work_dir,
         answer,
+        answers,
     }))
 }
 
 /// Runs the lesson's check against `work` with absolute paths throughout.
-pub(crate) fn run_in(m: &Module, l: &Lesson, work: &Path, answer: Option<&str>) -> CheckOutcome {
-    with_context(m, l, work, answer, |ctx| run_check(&l.check, ctx)).unwrap_or_else(io_failure)
+/// `answers` of `None` lets an `answers` check read the working copy's file.
+pub(crate) fn run_in(
+    m: &Module,
+    l: &Lesson,
+    work: &Path,
+    answer: Option<&str>,
+    answers: Option<&[String]>,
+) -> CheckOutcome {
+    with_context(m, l, work, answer, answers, |ctx| run_check(&l.check, ctx))
+        .unwrap_or_else(io_failure)
 }
 
 pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
@@ -85,7 +95,8 @@ pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
     if let Err(e) = copy_starter(l, work.path()) {
         return io_failure(format!("cannot copy starter: {e}"));
     }
-    run_in(m, l, work.path(), Some(""))
+    // The starter is every box left empty.
+    run_in(m, l, work.path(), Some(""), Some(&[]))
 }
 
 pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
@@ -106,7 +117,8 @@ pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, Stri
     let answer = fs::read_to_string(sol.join("answer.txt"))
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
-    Ok(run_in(m, l, work.path(), Some(&answer)))
+    // An `answers` lesson reads the copied `answers.toml` itself.
+    Ok(run_in(m, l, work.path(), Some(&answer), None))
 }
 
 /// 1-based line of the `editable` assignment in the lesson file, if any.

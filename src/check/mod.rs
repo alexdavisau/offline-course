@@ -49,6 +49,27 @@ pub enum CheckSpec {
     Criteria {
         items: Vec<Criterion>,
     },
+    /// Several labelled answer boxes in one `answer` lesson, each checked on
+    /// its own and shown as a goal (design §3.7, phones).
+    Answers {
+        items: Vec<AnswerItem>,
+    },
+}
+
+/// One box of an `answers` check: what the learner sees and what it accepts.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerItem {
+    pub label: String,
+    pub expected: String,
+    /// `match`, as on the single `answer` check; `mode` is accepted too.
+    #[serde(default, rename = "match", alias = "mode")]
+    pub mode: MatchMode,
+    #[serde(default)]
+    pub hint: Option<String>,
+    /// A stretch goal: shown and counted, but never blocks a pass.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -73,6 +94,9 @@ pub enum MatchMode {
 #[serde(deny_unknown_fields)]
 pub struct Criterion {
     pub name: String,
+    /// A stretch goal: shown and counted, but never blocks a pass.
+    #[serde(default)]
+    pub optional: bool,
     pub check: CheckSpec,
 }
 
@@ -81,6 +105,9 @@ pub struct CheckContext<'a> {
     pub lesson_dir: &'a Path,
     pub work_dir: &'a Path,
     pub answer: Option<&'a str>,
+    /// The boxes of an `answers` check, in item order. `None` reads them
+    /// from `answers.toml` in the working copy.
+    pub answers: Option<&'a [String]>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -95,6 +122,8 @@ pub struct CriterionResult {
     pub name: String,
     pub passed: bool,
     pub failures: Vec<String>,
+    /// A stretch goal: its result never affects `CheckOutcome::passed`.
+    pub optional: bool,
 }
 
 impl CheckOutcome {
@@ -105,6 +134,10 @@ impl CheckOutcome {
             criteria: None,
         }
     }
+}
+
+pub(crate) fn all_optional(what: &str) -> String {
+    format!("{what} — at least one must be required, or nothing can be checked")
 }
 
 impl CheckSpec {
@@ -129,8 +162,22 @@ impl CheckSpec {
                 out
             }
             CheckSpec::Criteria { items } => {
-                items.iter().flat_map(|i| i.check.problems()).collect()
+                let mut out = Vec::new();
+                if !items.is_empty() && items.iter().all(|i| i.optional) {
+                    out.push(all_optional("every criteria goal is optional"));
+                }
+                for i in items {
+                    if matches!(i.check, CheckSpec::Answers { .. }) {
+                        out.push(format!(
+                            "goal \"{}\": an answers check can't sit inside criteria — make it the lesson's own check",
+                            i.name
+                        ));
+                    }
+                    out.extend(i.check.problems());
+                }
+                out
             }
+            CheckSpec::Answers { items } => answer::problems(items),
             _ => Vec::new(),
         }
     }
@@ -171,28 +218,38 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
         ),
         CheckSpec::Command { run, timeout_secs } => command::run_command(run, *timeout_secs, ctx),
         CheckSpec::Criteria { items } => run_criteria(items, ctx),
+        CheckSpec::Answers { items } => answer::check_answers(items, ctx),
     }
 }
 
 fn run_criteria(items: &[Criterion], ctx: &CheckContext) -> CheckOutcome {
-    let mut results = Vec::with_capacity(items.len());
-    let mut failures = Vec::new();
-    for item in items {
-        let outcome = run_check(&item.check, ctx);
-        failures.extend(
-            outcome
-                .failures
-                .iter()
-                .map(|f| format!("{}: {f}", item.name)),
-        );
-        results.push(CriterionResult {
-            name: item.name.clone(),
-            passed: outcome.passed,
-            failures: outcome.failures,
-        });
-    }
+    goals_outcome(
+        items
+            .iter()
+            .map(|item| {
+                let outcome = run_check(&item.check, ctx);
+                CriterionResult {
+                    name: item.name.clone(),
+                    passed: outcome.passed,
+                    failures: outcome.failures,
+                    optional: item.optional,
+                }
+            })
+            .collect(),
+    )
+}
+
+/// A goals outcome: it passes when every required goal passes. Stretch goals
+/// keep their messages under their own row but stay out of the top-level
+/// `failures`, so `passed` is still "no failures".
+pub(crate) fn goals_outcome(results: Vec<CriterionResult>) -> CheckOutcome {
+    let failures = results
+        .iter()
+        .filter(|r| !r.optional)
+        .flat_map(|r| r.failures.iter().map(|f| format!("{}: {f}", r.name)))
+        .collect();
     CheckOutcome {
-        passed: results.iter().all(|r| r.passed),
+        passed: results.iter().all(|r| r.passed || r.optional),
         failures,
         criteria: Some(results),
     }

@@ -15,9 +15,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{error, resolve_learner, ApiError, AppState, ModuleSet};
+use crate::check::answer::{answers_file, parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
 use crate::check::files::safe_join;
-use crate::check::{CheckOutcome, CheckSpec};
+use crate::check::{AnswerItem, CheckOutcome, CheckSpec};
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
@@ -39,6 +40,10 @@ pub fn routes() -> Router<AppState> {
             get(read_file).put(write_file),
         )
         .route("/api/lessons/{id}/{key}/check", post(check))
+        .route(
+            "/api/lessons/{id}/{key}/answers",
+            get(read_answers).put(write_answers),
+        )
         .route("/api/lessons/{id}/{key}/hint", post(hint))
         .route("/api/progress", get(progress))
         .route("/api/lessons/{id}/{key}/reset", post(reset))
@@ -315,11 +320,22 @@ async fn lesson(
         .iter()
         .map(|x| json!({"key": x.key, "done": done.contains(&x.key), "project": x.project}))
         .collect();
-    // Criteria names, so the goals card lists them before the first Check.
-    let goals: Vec<&str> = match &l.check {
-        CheckSpec::Criteria { items } => items.iter().map(|i| i.name.as_str()).collect(),
-        _ => vec![],
+    // Goal names, so the goals card lists them before the first Check, and
+    // which of them are stretch goals.
+    let (goals, stretch): (Vec<&str>, Vec<bool>) = match &l.check {
+        CheckSpec::Criteria { items } => {
+            items.iter().map(|i| (i.name.as_str(), i.optional)).unzip()
+        }
+        CheckSpec::Answers { items } => {
+            items.iter().map(|i| (i.label.as_str(), i.optional)).unzip()
+        }
+        _ => (vec![], vec![]),
     };
+    let answer_boxes: Vec<Value> = answer_items(l)
+        .unwrap_or_default()
+        .iter()
+        .map(|i| json!({"label": i.label, "optional": i.optional}))
+        .collect();
     Ok(Json(json!({
         "title": l.title,
         "html": render(&shown, &m.id),
@@ -332,6 +348,8 @@ async fn lesson(
         "builds_on": builds_on,
         "chapter": {"title": c.title, "index": t.ci + 1, "lessons": strip},
         "goals": goals,
+        "stretch": stretch,
+        "answer_boxes": answer_boxes,
         "xp": game::potential_xp(m, l, &events),
     }))
     .into_response())
@@ -380,6 +398,32 @@ async fn write_file(
 struct CheckBody {
     #[serde(default)]
     answer: Option<String>,
+    /// The boxes of an `answers` lesson, in item order.
+    #[serde(default)]
+    answers: Option<Vec<String>>,
+}
+
+/// The boxes of an `answers` lesson; `None` for any other lesson.
+fn answer_items(l: &Lesson) -> Option<&[AnswerItem]> {
+    match &l.check {
+        CheckSpec::Answers { items } => Some(items),
+        _ => None,
+    }
+}
+
+/// An answers draft from the client: never more answers than boxes.
+fn checked_answers(l: &Lesson, answers: &[String]) -> Result<(), ApiError> {
+    let boxes = answer_items(l).map_or(0, <[AnswerItem]>::len);
+    if answers.len() > boxes {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "this lesson has {boxes} answer boxes, not {}",
+                answers.len()
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn now() -> i64 {
@@ -411,13 +455,27 @@ async fn check(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
-    let answer = body.map(|Json(b)| b).unwrap_or_default().answer;
+    let CheckBody { answer, answers } = body.map(|Json(b)| b).unwrap_or_default();
+    // `answers` belongs to answers lessons only; other lessons ignore it.
+    let answers = answers.filter(|_| answer_items(t.lesson()).is_some());
+    if let Some(a) = &answers {
+        checked_answers(t.lesson(), a)?;
+    }
 
     let (ws, lid) = (state.workspace.clone(), who.id.clone());
     let (t, outcome) = tokio::task::spawn_blocking(move || {
         let run = || -> Result<CheckOutcome, ApiError> {
             let (m, l) = (t.module(), t.lesson());
             let dir = ws.ensure(&lid, m, l).map_err(io_error)?;
+            if answer_items(l).is_some() {
+                // Saved first, so a reload shows what was checked. Without a
+                // body the check reads the saved draft itself.
+                if let Some(a) = &answers {
+                    ws.write(&lid, m, l, ANSWERS_FILE, &answers_file(a))
+                        .map_err(ws_error)?;
+                }
+                return Ok(run_in(m, l, &dir, None, answers.as_deref()));
+            }
             let answer = match answer {
                 Some(a) => {
                     ws.write(&lid, m, l, "answer.txt", &a).map_err(ws_error)?;
@@ -429,7 +487,7 @@ async fn check(
                     Err(e) => return Err(ws_error(e)),
                 },
             };
-            Ok(run_in(m, l, &dir, answer.as_deref()))
+            Ok(run_in(m, l, &dir, answer.as_deref(), None))
         };
         let outcome = run();
         (t, outcome)
@@ -457,6 +515,61 @@ async fn check(
     let mut body = serde_json::to_value(&outcome).map_err(internal)?;
     body["xp_awarded"] = json!(xp_awarded);
     Ok(Json(body).into_response())
+}
+
+#[derive(Deserialize)]
+struct AnswersBody {
+    answers: Vec<String>,
+}
+
+/// The lesson, if it is an answers lesson; otherwise 404.
+fn answers_lesson(state: &AppState, id: &str, key: &str) -> Result<Target, ApiError> {
+    let t = Target::find(state, id, key)?;
+    if answer_items(t.lesson()).is_none() {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "this lesson has no answer boxes",
+        ));
+    }
+    Ok(t)
+}
+
+/// The learner's saved answer boxes (design §3.7): kept in the working copy's
+/// `answers.toml`, so a reload never loses them. Empty before the first save.
+async fn read_answers(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = answers_lesson(&state, &id, &key)?;
+    let (m, l) = (t.module(), t.lesson());
+    state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
+    let answers = match state.workspace.read(&who.id, m, l, ANSWERS_FILE) {
+        Ok(text) => parse_answers_file(&text).unwrap_or_default(),
+        Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => vec![],
+        Err(e) => return Err(ws_error(e)),
+    };
+    Ok(Json(json!({ "answers": answers })).into_response())
+}
+
+/// Saves the answer boxes as typed; practice, so it records no progress event.
+async fn write_answers(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+    Json(body): Json<AnswersBody>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = answers_lesson(&state, &id, &key)?;
+    let (m, l) = (t.module(), t.lesson());
+    checked_answers(l, &body.answers)?;
+    state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
+    state
+        .workspace
+        .write(&who.id, m, l, ANSWERS_FILE, &answers_file(&body.answers))
+        .map_err(ws_error)?;
+    Ok(Json(json!({"ok": true})).into_response())
 }
 
 /// The learner opened the hint (design §3.9): recorded so the pass earns half XP.
@@ -521,7 +634,7 @@ async fn run(
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked above");
         let dir = ws.ensure(&who.id, m, l).map_err(io_error)?;
-        let mut out = with_context(m, l, &dir, None, |ctx| {
+        let mut out = with_context(m, l, &dir, None, None, |ctx| {
             run_process(&spec.cmd, spec.timeout_secs, ctx)
         })
         .map_err(internal)?
@@ -557,6 +670,26 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
         .join(&l.lesson_dir);
     if !sol.is_dir() {
         return Ok(vec![]);
+    }
+    // An answers lesson shows each box with its answer, not the raw file.
+    if let Some(items) = answer_items(l) {
+        let path = sol.join(ANSWERS_FILE);
+        if !path.is_file() {
+            return Ok(vec![]);
+        }
+        let answers = parse_answers_file(&std::fs::read_to_string(path)?)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let content: String = items
+            .iter()
+            .zip(
+                answers
+                    .iter()
+                    .map(String::as_str)
+                    .chain(std::iter::repeat("")),
+            )
+            .map(|(i, a)| format!("{}: {a}\n", i.label))
+            .collect();
+        return Ok(vec![json!({"name": "Answers", "content": content})]);
     }
     let names: Vec<&str> = match l.work_area {
         WorkArea::Answer => vec!["answer.txt"],

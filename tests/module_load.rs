@@ -515,3 +515,45 @@ fn assets_dir_is_not_a_chapter() {
     assert_eq!(m.chapters.len(), 1);
     assert_eq!(m.chapters[0].dir, "01-basics");
 }
+
+fn answers_lesson_diagnostics(edit: impl Fn(&str) -> String) -> Vec<String> {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures_answers/multi"), tmp.path());
+    let p = tmp.path().join("01-bill/01-receipt/lesson.md");
+    let s = edit(&fs::read_to_string(&p).unwrap());
+    fs::write(&p, s).unwrap();
+    match load_module(tmp.path()) {
+        Ok(_) => vec![],
+        Err(d) => d.iter().map(|d| d.to_string()).collect(),
+    }
+}
+
+#[test]
+fn answers_check_loads() {
+    let m = load_module(Path::new("tests/fixtures_answers/multi")).unwrap();
+    let l = m.lesson("receipt").unwrap();
+    assert!(matches!(l.check, trainer::check::CheckSpec::Answers { .. }));
+}
+
+#[test]
+fn unknown_answers_item_key_reports_its_line() {
+    let errs =
+        answers_lesson_diagnostics(|s| s.replace("label = \"Who paid\"", "labl = \"Who paid\""));
+    assert!(
+        errs.iter()
+            .any(|e| e.ends_with("01-receipt/lesson.md:16: unknown key `labl` in [[check.items]]")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn answers_check_needs_an_answer_work_area() {
+    let errs = answers_lesson_diagnostics(|s| {
+        s.replace("work_area = \"answer\"", "work_area = \"editor\"")
+    });
+    assert!(
+        errs.iter().any(|e| e
+            .ends_with("01-receipt/lesson.md:6: an answers check needs work_area = \"answer\"")),
+        "{errs:?}"
+    );
+}

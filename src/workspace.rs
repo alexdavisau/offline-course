@@ -84,7 +84,8 @@ impl Workspace {
         l: &Lesson,
         name: &str,
     ) -> Result<PathBuf, WorkspaceError> {
-        if name != "answer.txt" && !l.editable.iter().any(|e| e == name) {
+        let answer_file = name == "answer.txt" || name == crate::check::answer::ANSWERS_FILE;
+        if !answer_file && !l.editable.iter().any(|e| e == name) {
             return Err(WorkspaceError::NotEditable(name.to_string()));
         }
         safe_join(&self.dir(learner_id, m, l)?, name)

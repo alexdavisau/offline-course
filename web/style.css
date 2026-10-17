@@ -862,6 +862,26 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 
 .answer { font-family: var(--font-mono); font-size: 1.05rem; }
 
+/* A multi-answer lesson: one labelled box per answer, stacked (phones too). */
+.answer-boxes { gap: 14px; flex: 0 0 auto; }
+
+.answer-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+
+.answer-field .answer { width: 100%; }
+
+/* A stretch goal or box: optional, counted apart, never blocks a pass. */
+.stretch-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
 /* The editor fills the rest of the card; CodeMirror sits inside it. */
 .editor {
   flex: 1;

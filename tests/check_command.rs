@@ -8,6 +8,7 @@ fn ctx(dir: &Path) -> CheckContext<'_> {
         lesson_dir: dir,
         work_dir: dir,
         answer: None,
+        answers: None,
     }
 }
 
@@ -117,6 +118,7 @@ fn criteria_partial_progress() {
     let d = tempfile::tempdir().unwrap();
     let item = |name: &str, script: &str| Criterion {
         name: name.into(),
+        optional: false,
         check: sh(script, 5),
     };
     let spec = CheckSpec::Criteria {
