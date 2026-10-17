@@ -728,3 +728,60 @@ async fn solution_needs_learner_and_origin() {
     let (status, _) = send(&f.app, req).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn run_output_names_files_relative_to_the_working_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let m = root.path().join("x");
+    let l = m.join("01-ch/01-l");
+    std::fs::create_dir_all(&l).unwrap();
+    std::fs::write(
+        m.join("module.toml"),
+        "id = \"x\"\nversion = \"1\"\ntitle = \"X\"\nkind = \"tech\"\n",
+    )
+    .unwrap();
+    std::fs::write(m.join("01-ch/_chapter.md"), "# Ch\n").unwrap();
+    std::fs::write(l.join("main.py"), "print('hi')\nraise ValueError('boom')\n").unwrap();
+    std::fs::write(
+        l.join("lesson.md"),
+        "+++\nwork_area = \"editor\"\neditable = [\"main.py\"]\n\n[check]\ntype = \"answer\"\nexpected = \"a\"\n\n\
+         [run]\ncmd = [\"python3\", \"main.py\"]\n+++\n\
+         # T\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nChecked.\n",
+    )
+    .unwrap();
+    // The data dir is reached through a symlink, so the absolute and the
+    // canonical work paths differ (as /tmp and /private/tmp do on macOS).
+    let real = tempfile::tempdir().unwrap();
+    let link_parent = tempfile::tempdir().unwrap();
+    let link = link_parent.path().join("data");
+    std::os::unix::fs::symlink(real.path(), &link).unwrap();
+    let (modules, load_errors) = load_modules(root.path());
+    assert!(load_errors.is_empty(), "{load_errors:?}");
+    let state = AppState {
+        modules: Arc::new(modules),
+        load_errors: Arc::new(load_errors),
+        store: Arc::new(ProgressStore::open(&link.join("progress.db")).unwrap()),
+        workspace: Arc::new(Workspace::new(&link)),
+        device_id: "dev-test".into(),
+        port: PORT,
+    };
+    state.store.create_learner("Alex").unwrap();
+    let app = app(state);
+    let (status, v) = send(
+        &app,
+        with_json("POST", "/api/lessons/x/01-l/run", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let stderr = v["stderr"].as_str().unwrap();
+    assert!(stderr.contains("File \"main.py\""), "{stderr}");
+    assert!(stderr.contains("ValueError: boom"), "{stderr}");
+    for dir in [link.clone(), std::fs::canonicalize(real.path()).unwrap()] {
+        assert!(
+            !stderr.contains(&*dir.to_string_lossy()),
+            "{dir:?} in {stderr}"
+        );
+    }
+    assert_eq!(v["stdout"], "hi\n");
+    assert_eq!(v["exit_code"], 1);
+}

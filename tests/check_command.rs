@@ -178,3 +178,14 @@ fn process_missing_program_is_an_error() {
         "couldn't run definitely-not-a-real-program — is it installed?"
     );
 }
+
+#[test]
+fn process_drain_grace_is_shared_by_both_streams() {
+    // A background job keeps both pipes open after the child is killed.
+    let start = Instant::now();
+    let p = process("sleep 5 & exec sleep 10", 1);
+    let took = start.elapsed();
+    assert!(p.timed_out);
+    // 1 s timeout + one 500 ms grace (not one per stream) + slack.
+    assert!(took < Duration::from_millis(1800), "{took:?}");
+}

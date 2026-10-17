@@ -365,11 +365,25 @@ async fn run(
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked above");
         let dir = ws.ensure(&who.id, m, l).map_err(io_error)?;
-        with_context(m, l, &dir, None, |ctx| {
+        let mut out = with_context(m, l, &dir, None, |ctx| {
             run_process(&spec.cmd, spec.timeout_secs, ctx)
         })
         .map_err(internal)?
-        .map_err(internal)
+        .map_err(internal)?;
+        // Tracebacks name files by absolute path; show them relative to the
+        // working copy, as the learner knows them (`File "main.py"`).
+        let mut prefixes: Vec<String> = [std::path::absolute(&dir), std::fs::canonicalize(&dir)]
+            .into_iter()
+            .flatten()
+            .map(|p| format!("{}/", p.display()))
+            .collect();
+        // Longest first: `/var/x/` is a substring of `/private/var/x/`.
+        prefixes.sort_by_key(|p| std::cmp::Reverse(p.len()));
+        for p in &prefixes {
+            out.stdout = out.stdout.replace(p.as_str(), "");
+            out.stderr = out.stderr.replace(p.as_str(), "");
+        }
+        Ok::<_, ApiError>(out)
     })
     .await
     .map_err(internal)??;
