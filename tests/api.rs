@@ -1599,3 +1599,206 @@ async fn theme_mutations_need_origin() {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+// ---------- theme fix round 1 ----------
+
+#[tokio::test]
+async fn duplicate_copies_logo_and_fonts() {
+    let f = fixture();
+    save_mine(&f).await;
+    let logo = png(200);
+    send(
+        &f.app,
+        with_bytes("PUT", "/api/themes/mine/logo", logo.clone()),
+    )
+    .await;
+    let mut font = b"wOF2".to_vec();
+    font.resize(300, 7);
+    send(
+        &f.app,
+        with_bytes("PUT", "/api/themes/mine/fonts/head.woff2", font.clone()),
+    )
+    .await;
+    let uses = mine_toml().replace("display = \"Sora\"", "display = \"fonts/head.woff2\"");
+    let (s, v) = send(
+        &f.app,
+        with_json("PUT", "/api/themes/mine", json!({ "toml": uses })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    let (s, v) = send(
+        &f.app,
+        with_json(
+            "POST",
+            "/api/themes/mine/duplicate",
+            json!({ "new_name": "mine-2" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["name"], "mine-2");
+    let (_, v) = send(&f.app, get("/api/themes/mine-2")).await;
+    assert_eq!(v["theme"]["display_name"], "Mine copy", "{v}");
+    assert_eq!(v["theme"]["fonts"]["display"], "fonts/head.woff2", "{v}");
+    assert_eq!(v["logo_url"], "/theme-assets/mine-2/logo", "{v}");
+    for (path, want) in [
+        ("/theme-assets/mine-2/logo", logo),
+        ("/theme-assets/mine-2/fonts/head.woff2", font),
+    ] {
+        let res = f.app.clone().oneshot(get(path)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{path}");
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(body.to_vec(), want, "{path}");
+    }
+
+    // Onto an existing name, or a built-in name: conflict.
+    for target in ["mine", "mine-2", "arcade"] {
+        let (s, _) = send(
+            &f.app,
+            with_json(
+                "POST",
+                "/api/themes/mine/duplicate",
+                json!({ "new_name": target }),
+            ),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CONFLICT, "{target}");
+    }
+    // Built-ins duplicate too (their fonts are vendored).
+    let (s, v) = send(
+        &f.app,
+        with_json(
+            "POST",
+            "/api/themes/studio/duplicate",
+            json!({ "new_name": "my-studio" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, v) = send(&f.app, get("/api/themes/my-studio")).await;
+    assert_eq!(v["theme"]["display_name"], "Studio copy", "{v}");
+    assert_eq!(v["builtin"], false, "{v}");
+
+    // No Origin: refused before anything is copied.
+    let req = bare_json("POST", "/api/themes/mine/duplicate")
+        .body(Body::from(json!({ "new_name": "mine-3" }).to_string()))
+        .unwrap();
+    let (s, _) = send(&f.app, req).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = send(&f.app, get("/api/themes/mine-3")).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn radius_above_24_round_trips() {
+    let f = fixture();
+    let toml = mine_toml().replace("radius = 14", "radius = 28");
+    let (s, v) = send(
+        &f.app,
+        with_json("PUT", "/api/themes/mine", json!({ "toml": toml })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, v) = send(&f.app, get("/api/themes/mine")).await;
+    assert_eq!(v["theme"]["radius"], 28, "{v}");
+}
+
+#[tokio::test]
+async fn reserved_names_are_refused_and_listed_broken() {
+    let f = fixture();
+    for name in ["active", "import"] {
+        let dir = f.state.data_dir.join("themes").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("theme.toml"), mine_toml()).unwrap();
+    }
+    let (_, list) = send(&f.app, get("/api/themes")).await;
+    for name in ["active", "import"] {
+        let t = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap_or_else(|| panic!("{name} listed: {list}"));
+        assert!(
+            t["error"].as_str().is_some_and(|e| e.contains("reserved")),
+            "{t}"
+        );
+    }
+    let (s, v) = send(
+        &f.app,
+        with_json(
+            "POST",
+            "/api/themes/arcade/duplicate",
+            json!({ "new_name": "import" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+}
+
+#[tokio::test]
+async fn stale_import_staging_is_swept() {
+    let f = fixture();
+    let stale = f.state.data_dir.join(".theme-import-stale");
+    let fresh = f.state.data_dir.join(".theme-import-fresh");
+    for d in [&stale, &fresh] {
+        std::fs::create_dir_all(d).unwrap();
+        std::fs::write(d.join("theme.toml"), "x").unwrap();
+    }
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::open(&stale)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let _ = send(&f.app, get("/api/themes")).await;
+    assert!(!stale.exists(), "an hour-old staging folder is removed");
+    assert!(fresh.exists(), "an in-flight staging folder is left alone");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn failed_save_leaves_no_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture();
+    let themes = f.state.data_dir.join("themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    std::fs::set_permissions(&themes, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let (s, _) = send(
+        &f.app,
+        with_json("PUT", "/api/themes/mine", json!({ "toml": mine_toml() })),
+    )
+    .await;
+    std::fs::set_permissions(&themes, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(!themes.join("mine").exists());
+    let stray: Vec<_> = std::fs::read_dir(&f.state.data_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with(".theme-import-"))
+        .collect();
+    assert!(stray.is_empty(), "{stray:?}");
+}
+
+#[tokio::test]
+async fn theme_json_rejections_are_json_errors() {
+    let f = fixture();
+    for (method, path, body) in [
+        ("PUT", "/api/themes/mine", "{}"),
+        ("POST", "/api/themes/mine/preview", "not json"),
+        ("POST", "/api/themes/active", "{\"nam\": 1}"),
+        ("POST", "/api/themes/import", "[]"),
+        ("POST", "/api/themes/arcade/duplicate", "{}"),
+    ] {
+        let req = bare_json(method, path)
+            .header("origin", ORIGIN)
+            .body(Body::from(body))
+            .unwrap();
+        let (s, v) = send(&f.app, req).await;
+        assert!(s.is_client_error(), "{path}: {s}");
+        assert!(
+            v["error"].as_str().is_some_and(|e| !e.is_empty()),
+            "{path}: {v}"
+        );
+    }
+}

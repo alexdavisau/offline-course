@@ -3,11 +3,13 @@
 //! logo and font uploads, export and import).
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{DefaultBodyLimit, FromRequest, Path, Request, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -21,9 +23,6 @@ use crate::theme::{
 const TOML_BODY_LIMIT: usize = 128 * 1024;
 /// TOML, a 512 KB logo and six 1 MB fonts, base64-encoded (4/3), with slack.
 const IMPORT_BODY_LIMIT: usize = 9 * 1024 * 1024;
-
-/// Route words under `/api/themes/` that a theme can never be called.
-const RESERVED: &[&str] = &["active", "import"];
 
 pub fn routes() -> Router<AppState> {
     // server role: admin only (design §3.9) — every /api/themes mutation below.
@@ -57,6 +56,10 @@ pub fn routes() -> Router<AppState> {
             put(upload_font).layer(DefaultBodyLimit::max(MAX_FONT_BYTES)),
         )
         .route("/api/themes/{name}/export", get(export))
+        .route(
+            "/api/themes/{name}/duplicate",
+            post(duplicate).layer(toml_limit()),
+        )
 }
 
 async fn css(State(s): State<AppState>) -> Response {
@@ -157,14 +160,23 @@ fn store_response(e: StoreError) -> Response {
     }
 }
 
-fn not_reserved(name: &str) -> Result<(), ApiError> {
-    if RESERVED.contains(&name) {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            format!("{name} is reserved; choose another theme name"),
-        ));
+/// A JSON body whose rejections (bad JSON, missing fields, too large) come
+/// back as `{"error": ...}` like every other API error, not plain text.
+struct Body<T>(T);
+
+impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Body<T> {
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, ApiError> {
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(v)) => Ok(Body(v)),
+            Err(e) => Err(json_rejection(e)),
+        }
     }
-    Ok(())
+}
+
+fn json_rejection(e: JsonRejection) -> ApiError {
+    error(e.status(), e.body_text())
 }
 
 fn logo_url(store: &ThemeStore, name: &str) -> Option<String> {
@@ -221,7 +233,7 @@ struct TomlBody {
 async fn preview(
     State(s): State<AppState>,
     Path(name): Path<String>,
-    Json(b): Json<TomlBody>,
+    Body(b): Body<TomlBody>,
 ) -> Response {
     let body = match ThemeStore::new(&s.data_dir).check(&name, &b.toml) {
         Ok(t) => json!({
@@ -238,9 +250,8 @@ async fn preview(
 async fn save(
     State(s): State<AppState>,
     Path(name): Path<String>,
-    Json(b): Json<TomlBody>,
+    Body(b): Body<TomlBody>,
 ) -> ApiResult {
-    not_reserved(&name)?;
     Ok(match ThemeStore::new(&s.data_dir).save(&name, &b.toml) {
         Ok(t) => Json(json!({ "name": t.name, "warnings": contrast_warnings(&t) })).into_response(),
         Err(e) => store_response(e),
@@ -252,7 +263,7 @@ struct NameBody {
     name: String,
 }
 
-async fn activate(State(s): State<AppState>, Json(b): Json<NameBody>) -> ApiResult {
+async fn activate(State(s): State<AppState>, Body(b): Body<NameBody>) -> ApiResult {
     let store = ThemeStore::new(&s.data_dir);
     if !store.list().iter().any(|t| t.name == b.name) {
         return Err(error(
@@ -295,10 +306,27 @@ async fn export(State(s): State<AppState>, Path(name): Path<String>) -> ApiResul
     Ok(([(header::CONTENT_DISPOSITION, disposition)], Json(doc)).into_response())
 }
 
-async fn import(State(s): State<AppState>, Json(doc): Json<ThemeExport>) -> ApiResult {
-    not_reserved(&doc.name)?;
+async fn import(State(s): State<AppState>, Body(doc): Body<ThemeExport>) -> ApiResult {
     Ok(match ThemeStore::new(&s.data_dir).import(&doc) {
         Ok(t) => Json(json!({ "name": t.name })).into_response(),
         Err(e) => store_response(e),
     })
+}
+
+#[derive(Deserialize)]
+struct DuplicateBody {
+    new_name: String,
+}
+
+async fn duplicate(
+    State(s): State<AppState>,
+    Path(name): Path<String>,
+    Body(b): Body<DuplicateBody>,
+) -> ApiResult {
+    Ok(
+        match ThemeStore::new(&s.data_dir).duplicate(&name, &b.new_name) {
+            Ok(t) => Json(json!({ "name": t.name })).into_response(),
+            Err(e) => store_response(e),
+        },
+    )
 }

@@ -97,12 +97,12 @@ function applyPreview(panel, css) {
 }
 
 /** A mini library card, lesson header, goals card and buttons. */
-function previewContent(m, logoUrl) {
+function previewContent(m, logoUrl, builtin) {
   const goal = (state, text) =>
     h("li", { class: `goal goal-${state}` }, icon(`goal-${state}`, 20), h("span", { class: "goal-text" }, text));
   const brand = logoUrl ? h("img", { class: "logo", src: logoUrl, alt: "", width: 24, height: 24 }) : icon("mark", 24);
   return [
-    h("div", { class: "pv-bar" }, brand, h("span", { class: "pv-brand" }, m.display_name || "Training"), m.game ? h("span", { class: "chip" }, icon("flame"), "3-day streak") : null),
+    h("div", { class: "pv-bar" }, brand, h("span", { class: "pv-brand" }, builtin ? "Training" : m.display_name || "Training"), m.game ? h("span", { class: "chip" }, icon("flame"), "3-day streak") : null),
     h(
       "article",
       { class: "card module-card is-progress" },
@@ -239,7 +239,7 @@ export async function settingsView({ name: wanted }, ctx) {
   };
 
   // ----- duplicate -----
-  const dupName = h("input", { id: "dup-name", value: uniqueName(`${name}-copy`, taken), maxlength: 40, pattern: "[a-z0-9-]{1,40}", spellcheck: "false" });
+  const dupName = h("input", { id: "dup-name", value: uniqueName(`${name}-copy`, taken), maxlength: 40, pattern: "[a-z0-9\\-]{1,40}", spellcheck: "false" });
   const dupForm = h(
     "form",
     {
@@ -250,12 +250,9 @@ export async function settingsView({ name: wanted }, ctx) {
         const target = dupName.value.trim();
         if (!/^[a-z0-9-]{1,40}$/.test(target)) return say("Theme names use only a–z, 0–9 and - (1 to 40 characters).", true);
         if (taken.has(target)) return say(`A theme called ${target} already exists.`, true);
-        const copy = structuredClone(detail.theme);
-        copy.display_name = `${detail.theme.display_name} (copy)`;
-        // Uploaded font files stay with their theme; the copy starts on System.
-        for (const r of ROLES) if (copy.fonts[r].startsWith("fonts/")) copy.fonts[r] = "system";
         try {
-          await api.saveTheme(target, themeToml(copy));
+          // The server copies the TOML, logo and fonts, named "<old> copy".
+          await api.duplicateTheme(name, target);
           location.hash = `#/settings/theme?name=${encodeURIComponent(target)}`;
         } catch (e) {
           say(e.diagnostics.length ? e.diagnostics.join("\n") : e.message, true);
@@ -351,7 +348,7 @@ export async function settingsView({ name: wanted }, ctx) {
 
   // ----- preview panel -----
   const panel = h("div", { class: "theme-preview", role: "region", "aria-label": "Theme preview" });
-  const renderPanel = () => panel.replaceChildren(...previewContent(m, logoUrl));
+  const renderPanel = () => panel.replaceChildren(...previewContent(m, logoUrl, builtin));
   renderPanel();
 
   const warnings = h("div", { class: "warnings", role: "status", "aria-live": "polite" });
@@ -478,14 +475,13 @@ export async function settingsView({ name: wanted }, ctx) {
     });
     renderDark();
 
-    const radius = h("input", { type: "range", id: "radius", min: 0, max: 24, step: 1, value: Math.min(24, m.radius) });
+    const radius = h("input", { type: "range", id: "radius", min: 0, max: 32, step: 1, value: m.radius });
     const radiusOut = h("output", { for: "radius" }, `${radius.value}px`);
     radius.addEventListener("input", () => {
       m.radius = Number(radius.value);
       radiusOut.textContent = `${m.radius}px`;
       edited();
     });
-    if (m.radius > 24) m.radius = 24;
 
     const game = h("input", { type: "checkbox", id: "game", role: "switch", checked: m.game });
     game.addEventListener("change", () => {

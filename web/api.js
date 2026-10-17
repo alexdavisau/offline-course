@@ -50,6 +50,7 @@ export const saveTheme = (name, toml) => request("PUT", themePath(name), { toml 
 export const useTheme = (name) => request("POST", "/api/themes/active", { name });
 export const uploadLogo = (name, file) => request("PUT", `${themePath(name)}/logo`, undefined, file);
 export const uploadFont = (name, fileName, file) => request("PUT", `${themePath(name)}/fonts/${seg(fileName)}`, undefined, file);
+export const duplicateTheme = (name, newName) => request("POST", `${themePath(name)}/duplicate`, { new_name: newName });
 export const exportThemeUrl = (name) => `${themePath(name)}/export`;
 export const importTheme = (doc) => request("POST", "/api/themes/import", doc);
 // `tz` is minutes east of UTC, so streaks count the learner's own days.

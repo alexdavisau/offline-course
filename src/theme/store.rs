@@ -10,7 +10,8 @@ use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    parse_theme, valid_font_file, valid_name, FontRef, Theme, ThemeSummary, MAX_THEME_BYTES,
+    key_line, parse_theme, valid_font_file, valid_name, FontRef, Theme, ThemeSummary,
+    MAX_THEME_BYTES,
 };
 use crate::diag::Diagnostic;
 
@@ -20,6 +21,13 @@ struct Builtins;
 
 const DEFAULT_THEME: &str = "arcade";
 
+/// Words under `/api/themes/` that are routes, so no theme may take them.
+pub const RESERVED_NAMES: &[&str] = &["active", "import"];
+
+/// Staging folders older than this belong to an import that died midway.
+const STALE_STAGING: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+const STAGING_PREFIX: &str = ".theme-import-";
+
 // ---- store ----------------------------------------------------------------
 
 pub struct ThemeStore {
@@ -27,9 +35,33 @@ pub struct ThemeStore {
 }
 
 impl ThemeStore {
+    /// Opens the store, sweeping staging folders left by a crashed import.
     pub fn new(data_dir: &Path) -> Self {
-        Self {
+        let store = Self {
             data_dir: data_dir.to_path_buf(),
+        };
+        store.sweep_staging();
+        store
+    }
+
+    fn sweep_staging(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.data_dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let stale = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > STALE_STAGING);
+            let ours = e
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(STAGING_PREFIX));
+            if ours && stale && e.file_type().is_ok_and(|t| t.is_dir()) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
         }
     }
 
@@ -97,6 +129,9 @@ impl ThemeStore {
         if let Some(f) = Builtins::get(&format!("{name}/theme.toml")) {
             let src = std::str::from_utf8(&f.data)?;
             return parse_theme(name, src).map_err(join_diags);
+        }
+        if RESERVED_NAMES.contains(&name) {
+            bail!("{name} is a reserved name; rename the folder");
         }
         let dir = self.user_dir(name);
         let path = dir.join("theme.toml");
@@ -190,7 +225,7 @@ fn join_diags(d: Vec<Diagnostic>) -> anyhow::Error {
 pub const MAX_LOGO_BYTES: usize = 512 * 1024;
 pub const MAX_FONT_BYTES: usize = 1024 * 1024;
 /// More fonts than a theme can name (three roles) leaves room for spares.
-const MAX_IMPORT_FONTS: usize = 6;
+const MAX_FONTS: usize = 6;
 
 /// Why a change to the store was refused.
 #[derive(Debug)]
@@ -332,8 +367,41 @@ impl ThemeStore {
                 "theme names use only a-z, 0-9 and - (1 to 40 characters)".into(),
             ));
         }
+        if RESERVED_NAMES.contains(&name) {
+            return Err(StoreError::Rejected(format!(
+                "{name} is reserved; choose another theme name"
+            )));
+        }
         if Self::is_builtin(name) {
             return Err(StoreError::Builtin(name.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Builds a new theme folder beside the store with `build`, then moves it
+    /// into place whole: a failure leaves neither a theme nor a staging folder.
+    fn create_staged(
+        &self,
+        name: &str,
+        build: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> Result<(), StoreError> {
+        let target = self.user_dir(name);
+        if target.exists() {
+            return Err(StoreError::Exists(name.to_string()));
+        }
+        std::fs::create_dir_all(self.data_dir.join("themes"))?;
+        let staging = self
+            .data_dir
+            .join(format!("{STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
+        let built = std::fs::create_dir(&staging)
+            .and_then(|()| build(&staging))
+            .and_then(|()| std::fs::rename(&staging, &target));
+        if let Err(e) = built {
+            let _ = std::fs::remove_dir_all(&staging);
+            if target.join("theme.toml").exists() {
+                return Err(StoreError::Exists(name.to_string()));
+            }
+            return Err(e.into());
         }
         Ok(())
     }
@@ -383,8 +451,13 @@ impl ThemeStore {
         Self::writable_name(name)?;
         self.check(name, src).map_err(StoreError::Invalid)?;
         let dir = self.user_dir(name);
-        std::fs::create_dir_all(&dir)?;
-        write_atomic(&dir.join("theme.toml"), src.as_bytes())?;
+        // An existing folder (even one missing its theme.toml) is written in
+        // place; a new theme is staged, so a failure leaves no empty folder.
+        if dir.is_dir() {
+            write_atomic(&dir.join("theme.toml"), src.as_bytes())?;
+        } else {
+            self.create_staged(name, |d| std::fs::write(d.join("theme.toml"), src))?;
+        }
         self.get(name)
             .map_err(|e| StoreError::Invalid(vec![e.to_string()]))
     }
@@ -406,7 +479,14 @@ impl ThemeStore {
     pub fn upload_font(&self, name: &str, file: &str, bytes: &[u8]) -> Result<(), StoreError> {
         let dir = self.existing_user_dir(name)?;
         check_font(file, bytes)?;
-        write_atomic(&fonts_dir(&dir)?.join(file), bytes)?;
+        let fonts = fonts_dir(&dir)?;
+        let others = font_files(&fonts).into_iter().filter(|f| f != file).count();
+        if others >= MAX_FONTS {
+            return Err(StoreError::Rejected(format!(
+                "a theme holds at most {MAX_FONTS} fonts"
+            )));
+        }
+        write_atomic(&fonts.join(file), bytes)?;
         Ok(())
     }
 
@@ -478,9 +558,9 @@ impl ThemeStore {
             }
             None => None,
         };
-        if doc.fonts.len() > MAX_IMPORT_FONTS {
+        if doc.fonts.len() > MAX_FONTS {
             return Err(StoreError::Rejected(format!(
-                "a theme carries at most {MAX_IMPORT_FONTS} fonts"
+                "a theme carries at most {MAX_FONTS} fonts"
             )));
         }
         let mut fonts: Vec<(&str, Vec<u8>)> = Vec::new();
@@ -499,13 +579,7 @@ impl ThemeStore {
             )]));
         }
 
-        // Build the folder beside the store, then move it into place whole.
-        std::fs::create_dir_all(self.data_dir.join("themes"))?;
-        let staging = self
-            .data_dir
-            .join(format!(".theme-import-{}", uuid::Uuid::new_v4()));
-        let built = (|| -> std::io::Result<()> {
-            std::fs::create_dir(&staging)?;
+        self.create_staged(name, |staging| {
             std::fs::write(staging.join("theme.toml"), &doc.toml)?;
             if let Some((file, bytes)) = &logo {
                 std::fs::write(staging.join(file), bytes)?;
@@ -516,16 +590,68 @@ impl ThemeStore {
             for (file, bytes) in &fonts {
                 std::fs::write(staging.join("fonts").join(file), bytes)?;
             }
-            std::fs::rename(&staging, self.user_dir(name))
-        })();
-        if let Err(e) = built {
-            let _ = std::fs::remove_dir_all(&staging);
-            if self.user_dir(name).exists() {
-                return Err(StoreError::Exists(name.to_string()));
-            }
-            return Err(e.into());
-        }
+            Ok(())
+        })?;
         self.get(name)
             .map_err(|e| StoreError::Invalid(vec![e.to_string()]))
     }
+
+    /// Copies a built-in or user theme, with its logo and every uploaded
+    /// font, to `new_name`, named "<old> copy". It goes through [`import`]
+    /// (Self::import), so it is checked and staged exactly as an import is.
+    pub fn duplicate(&self, name: &str, new_name: &str) -> Result<Theme, StoreError> {
+        let mut doc = self.export(name)?;
+        let old = self
+            .get(name)
+            .map_err(|e| StoreError::Invalid(vec![e.to_string()]))?;
+        if !Self::is_builtin(name) {
+            let fonts = self.user_dir(name).join("fonts");
+            doc.fonts.clear();
+            for file in font_files(&fonts) {
+                let rel = format!("fonts/{file}");
+                if let Some(p) = self.asset_path(name, &rel) {
+                    let data = super::base64::encode(&std::fs::read(p)?);
+                    doc.fonts.push(ExportFont { file, data });
+                }
+            }
+        }
+        let short: String = old.display_name.chars().take(55).collect();
+        doc.toml = with_display_name(&doc.toml, &format!("{short} copy"));
+        doc.name = new_name.to_string();
+        self.import(&doc)
+    }
+}
+
+/// The valid font file names in a `fonts/` folder, sorted.
+fn font_files(fonts: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(fonts)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| valid_font_file(n))
+        .collect();
+    v.sort();
+    v
+}
+
+/// `src` with its top-level `name = ...` line replaced.
+fn with_display_name(src: &str, display: &str) -> String {
+    let value = toml::Value::String(display.to_string());
+    let Some(line) = key_line(src, "", "name") else {
+        return format!("name = {value}\n{src}");
+    };
+    src.lines()
+        .enumerate()
+        .map(|(i, l)| {
+            if i + 1 == line {
+                format!("name = {value}")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + if src.ends_with('\n') { "\n" } else { "" }
 }
