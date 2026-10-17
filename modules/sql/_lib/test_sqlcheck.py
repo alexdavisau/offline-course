@@ -290,6 +290,29 @@ class Labels(unittest.TestCase):
             self.assertEqual(goal(which, "SELECT nope FROM t;"), "your query: your query failed: no such column: nope")
 
 
+class FixRound1(unittest.TestCase):
+    def test_nudge_keys_match_integral_numbers_either_way(self):
+        q = {"rows": [(3,)], "columns": ("n",), "sources": (None,), "ordered": False, "too_many": "x", "too_few": "y"}
+        for key in ("85.0", "85", ("85.0",), ("85",)):
+            got = whole("SELECT 85.0;", dict(q, nudges={key: "keyed"}))
+            self.assertEqual(got, "your query shows the row (85), which isn't part of the answer: keyed", key)
+        got = whole("SELECT 0.15;", dict(q, nudges={"0.15": "rate"}))
+        self.assertEqual(got, "your query shows the row (0.15), which isn't part of the answer: rate")
+
+    def test_labels_with_require_or_forbid_is_an_author_error(self):
+        for key in ("require", "forbid"):
+            with self.assertRaises(ValueError):
+                goal("shape", GOOD, dict(LABELLED, **{key: [("x", "y")]}))
+
+    def test_label_values_compare_after_normalising(self):
+        q = {"labels": {"rate": ("85.0", "n")}}
+        self.assertIsNone(goal("rate", "SELECT 'rate', 85;", q))
+        self.assertIsNone(goal("rate", "SELECT 'rate', 85.0;", q))
+        self.assertIsNotNone(goal("rate", "SELECT 'rate', 84.99;", q))
+        q = {"labels": {"rate": ("0.67", "n")}}
+        self.assertIsNotNone(goal("rate", "SELECT 'rate', 2.0/3;", q))
+
+
 class MainQuery(unittest.TestCase):
     """main_query end to end: goal names, the learner's file and the seed, the way a check.py calls it."""
 

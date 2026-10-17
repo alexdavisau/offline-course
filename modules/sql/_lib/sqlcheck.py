@@ -22,7 +22,7 @@ Each question is a dict:
     require   (optional) [(regex, message)]: the query text (comments removed) must match each
     forbid    (optional) [(regex, message)]: the query text (comments removed) must match none
     nudges    (optional) {row: message}: row is a learner row as text cells, a tuple (or a bare
-              string for a one-cell row). When the rows are wrong and the result has that row,
+              string for a one-cell row); "85.0" and "85" are the same key. When the rows are wrong and the result has that row,
               the message replaces wrong_rows
     labels    (main_query only) {label: (number, nudge)}: see below
 
@@ -60,6 +60,15 @@ def cell(v):
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
     return str(v)
+
+
+def norm(text):
+    """A cell's text with an integral number written without ".0" ("85.0" -> "85"); anything else as is."""
+    try:
+        v = float(text)
+    except ValueError:
+        return text
+    return str(int(v)) if v.is_integer() else text
 
 
 def show(row):
@@ -222,7 +231,7 @@ def grade(label, q, text, seed_sql, no_query, many):
     # row listed in q["nudges"] is named first, with its own nudge instead of wrong_rows.
     wanted = {tuple(sorted(r)) for r in want}
     extra = [r for r in actual if tuple(sorted(r)) not in wanted]
-    nudges = {(k,) if isinstance(k, str) else tuple(k): v for k, v in q.get("nudges", {}).items()}
+    nudges = {tuple(norm(c) for c in ((k,) if isinstance(k, str) else k)): v for k, v in q.get("nudges", {}).items()}
     for r in extra:
         if r in nudges:
             return f"{label} shows the row {show(r)}, which isn't part of the answer: {nudges[r]}"
@@ -237,6 +246,8 @@ def grade(label, q, text, seed_sql, no_query, many):
 def label_goal(q, which, text, seed_sql):
     """The fail message for goal q1:<which> of a labelled query (which = "shape" or a label)."""
     labels = q["labels"]
+    if q.get("require") or q.get("forbid"):
+        raise ValueError("a labels question can't use require or forbid: they would be ignored")
     failure, _, names, rows = execute("your query", text, seed_sql, "write a query first", "your query should be one query, but there's more than one")
     if failure:
         return failure
@@ -262,7 +273,7 @@ def label_goal(q, which, text, seed_sql):
         return f"no row labelled '{which}': each row's first column is its label, spelt exactly"
     if len(found) > 1:
         return f"more than one row is labelled '{which}': each label should have one row"
-    if found[0][1] != cell(want):
+    if norm(found[0][1]) != norm(cell(want)):
         return f"the {which} row should be a different number — {nudge}"
     return None
 
