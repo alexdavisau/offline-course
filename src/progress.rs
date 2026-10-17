@@ -1,4 +1,4 @@
-use crate::module::Module;
+use crate::module::{Lesson, Module};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -15,6 +15,8 @@ pub enum EventKind {
     LearnerLinked,
     /// The learner chose Show answer (design §3.7). Never counts as done.
     Revealed,
+    /// The learner opened the hint (design §3.9). Halves the lesson's XP.
+    Hinted,
 }
 
 impl EventKind {
@@ -25,6 +27,7 @@ impl EventKind {
             EventKind::Criteria => "criteria",
             EventKind::LearnerLinked => "learner_linked",
             EventKind::Revealed => "revealed",
+            EventKind::Hinted => "hinted",
         }
     }
 
@@ -35,6 +38,7 @@ impl EventKind {
             "criteria" => Some(EventKind::Criteria),
             "learner_linked" => Some(EventKind::LearnerLinked),
             "revealed" => Some(EventKind::Revealed),
+            "hinted" => Some(EventKind::Hinted),
             _ => None,
         }
     }
@@ -179,26 +183,35 @@ impl ProgressStore {
 
     /// Keys of lessons with a Passed event at a revision >= the lesson's current one.
     pub fn done_lessons(&self, learner_id: &str, m: &Module) -> anyhow::Result<HashSet<String>> {
-        let passed: Vec<Event> = self
-            .events_for(learner_id)?
-            .into_iter()
-            .filter(|e| e.kind == EventKind::Passed && e.module_id == m.id)
-            .collect();
-        Ok(m.lessons()
-            .filter(|l| {
-                let id = m.lesson_id(l);
-                passed.iter().any(|e| {
-                    e.lesson_id == id
-                        && e.detail
-                            .get("revision")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0)
-                            >= u64::from(l.revision)
-                })
-            })
-            .map(|l| l.key.clone())
-            .collect())
+        Ok(done_keys(&self.events_for(learner_id)?, m))
     }
+}
+
+/// The `revision` an event was recorded against (0 when absent).
+pub fn event_revision(e: &Event) -> u64 {
+    e.detail
+        .get("revision")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+}
+
+/// Whether `e` is a pass of `l` at its current revision or later.
+/// The caller has already matched `e.lesson_id` to the lesson.
+pub fn is_current_pass(e: &Event, l: &Lesson) -> bool {
+    e.kind == EventKind::Passed && event_revision(e) >= u64::from(l.revision)
+}
+
+/// Keys of `m`'s lessons passed at their current revision, from a learner's events.
+pub fn done_keys(events: &[Event], m: &Module) -> HashSet<String> {
+    m.lessons()
+        .filter(|l| {
+            let id = m.lesson_id(l);
+            events
+                .iter()
+                .any(|e| e.lesson_id == id && is_current_pass(e, l))
+        })
+        .map(|l| l.key.clone())
+        .collect()
 }
 
 /// Stable per-install UUID, persisted to `{data}/device_id`.

@@ -5,7 +5,7 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -18,6 +18,7 @@ use super::{error, resolve_learner, ApiError, AppState, ModuleSet};
 use crate::check::command::run_process;
 use crate::check::files::safe_join;
 use crate::check::CheckOutcome;
+use crate::game;
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
 use crate::progress::{Event, EventKind, Learner};
 use crate::validate::{run_against_solution, run_in, with_context};
@@ -37,6 +38,8 @@ pub fn routes() -> Router<AppState> {
             get(read_file).put(write_file),
         )
         .route("/api/lessons/{id}/{key}/check", post(check))
+        .route("/api/lessons/{id}/{key}/hint", post(hint))
+        .route("/api/progress", get(progress))
         .route("/api/lessons/{id}/{key}/reset", post(reset))
         .route("/api/lessons/{id}/{key}/run", post(run))
         .route("/api/lessons/{id}/{key}/solution", post(solution))
@@ -353,14 +356,60 @@ async fn check(
         .store
         .append(&event(&state, &who, &t, EventKind::Attempt, attempt))
         .map_err(internal)?;
+    let mut xp_awarded = 0;
     if outcome.passed {
+        let history = state.store.events_for(&who.id).map_err(internal)?;
+        xp_awarded = game::xp_for_new_pass(&history, t.module(), t.lesson());
         let passed = json!({"revision": t.lesson().revision});
         state
             .store
             .append(&event(&state, &who, &t, EventKind::Passed, passed))
             .map_err(internal)?;
     }
-    Ok(Json(outcome).into_response())
+    let mut body = serde_json::to_value(&outcome).map_err(internal)?;
+    body["xp_awarded"] = json!(xp_awarded);
+    Ok(Json(body).into_response())
+}
+
+/// The learner opened the hint (design §3.9): recorded so the pass earns half XP.
+async fn hint(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = Target::find(&state, &id, &key)?;
+    let detail = json!({"revision": t.lesson().revision});
+    state
+        .store
+        .append(&event(&state, &who, &t, EventKind::Hinted, detail))
+        .map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The derived game state for the current learner (design §3.9).
+async fn progress(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let tz = match q.get("tz") {
+        None => 0,
+        Some(v) => v
+            .parse::<i32>()
+            .ok()
+            .filter(|n| (-840..=840).contains(n))
+            .ok_or_else(|| {
+                error(
+                    StatusCode::BAD_REQUEST,
+                    "tz must be whole minutes east of UTC, -840 to 840",
+                )
+            })?,
+    };
+    let events = state.store.events_for(&who.id).map_err(internal)?;
+    let set = state.modules.snapshot();
+    Ok(Json(game::summarise(&events, &set.modules, tz, now())).into_response())
 }
 
 /// The Run button (design §3.7): runs the lesson's `[run]` command in the

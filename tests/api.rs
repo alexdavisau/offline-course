@@ -941,3 +941,86 @@ async fn without_watch_nothing_reloads() {
     let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
     assert_eq!(v["title"], "Say hello");
 }
+
+#[tokio::test]
+async fn progress_needs_learner() {
+    let f = fixture();
+    let (status, _) = send(&f.app, get("/api/progress")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn progress_summarises_and_validates_tz() {
+    let f = with_learner();
+    let (status, v) = send(&f.app, get("/api/progress?tz=660")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["xp"], 0);
+    assert_eq!(v["level"], 1);
+    assert_eq!(v["heat"].as_array().unwrap().len(), 112);
+    assert_eq!(v["modules"][0]["total"], 2);
+    assert!(v["continue"].is_null());
+    let (status, _) = send(&f.app, get("/api/progress")).await;
+    assert_eq!(status, StatusCode::OK);
+    for bad in ["abc", "841", "-841", "1.5", ""] {
+        let (status, _) = send(&f.app, get(&format!("/api/progress?tz={bad}"))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "tz={bad:?}");
+    }
+    for ok in ["840", "-840"] {
+        let (status, _) = send(&f.app, get(&format!("/api/progress?tz={ok}"))).await;
+        assert_eq!(status, StatusCode::OK, "tz={ok}");
+    }
+}
+
+#[tokio::test]
+async fn hint_records_event() {
+    let f = with_learner();
+    let (status, _) = send(&f.app, reveal("/api/lessons/mini/01-hello/hint")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let who = f.state.store.learners().unwrap().remove(0);
+    let events = f.state.store.events_for(&who.id).unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].kind, trainer::progress::EventKind::Hinted);
+    assert_eq!(events[0].lesson_id, "mini/01-hello");
+    assert_eq!(events[0].detail, json!({"revision": 1}));
+}
+
+#[tokio::test]
+async fn hint_needs_learner_origin_and_lesson() {
+    let f = fixture();
+    let (status, _) = send(&f.app, reveal("/api/lessons/mini/01-hello/hint")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let f = with_learner();
+    let no_origin = bare_json("POST", "/api/lessons/mini/01-hello/hint")
+        .body(Body::from("{}"))
+        .unwrap();
+    let (status, _) = send(&f.app, no_origin).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(&f.app, reveal("/api/lessons/mini/99-nope/hint")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn check_reports_xp_awarded_once() {
+    let f = with_learner();
+    let check = |answer: &str| {
+        with_json(
+            "POST",
+            "/api/lessons/mini/01-hello/check",
+            json!({"answer": answer}),
+        )
+    };
+    let (_, v) = send(&f.app, check("wrong")).await;
+    assert_eq!(v["passed"], false);
+    assert_eq!(v["xp_awarded"], 0);
+    // A hint first halves the award.
+    send(&f.app, reveal("/api/lessons/mini/01-hello/hint")).await;
+    let (_, v) = send(&f.app, check("hello")).await;
+    assert_eq!(v["passed"], true, "{v}");
+    assert_eq!(v["xp_awarded"], 10);
+    let (_, v) = send(&f.app, check("hello")).await;
+    assert_eq!(v["passed"], true);
+    assert_eq!(v["xp_awarded"], 0);
+    let (_, v) = send(&f.app, get("/api/progress")).await;
+    assert_eq!(v["xp"], 10);
+    assert_eq!(v["mastery"]["learning"], 1);
+}
