@@ -102,6 +102,10 @@ struct RawLesson {
     check: CheckSpec,
     #[serde(default)]
     run: Option<RunSpec>,
+    /// Which Neovim config a `neovim` lesson starts with. Only "clean" for
+    /// now; "lesson" (a config shipped with the lesson) is queued (§3.3).
+    #[serde(default)]
+    nvim_config: Option<String>,
 }
 
 fn one() -> u32 {
@@ -261,6 +265,36 @@ fn load_lesson(
         .map(|i| fm.toml_first_line + i)
         .unwrap_or(fm.toml_first_line);
 
+    if let Some(cfg) = raw.as_ref().and_then(|r| r.nvim_config.as_deref()) {
+        if cfg != "clean" {
+            diags.push(diag(
+                &file,
+                Some(key_line(&fm.toml, "nvim_config", fm.toml_first_line)),
+                format!("nvim_config \"{cfg}\" is not supported yet — only \"clean\" is"),
+            ));
+        }
+    }
+    if let Some(r) = raw
+        .as_ref()
+        .filter(|r| r.run.is_some() && r.work_area != WorkArea::Editor)
+    {
+        let line = fm
+            .toml
+            .lines()
+            .position(|l| l.trim_end() == "[run]")
+            .map(|i| fm.toml_first_line + i);
+        diags.push(diag(
+            &file,
+            line,
+            format!(
+                "[run] is only for editor lessons; this lesson's work_area is \"{}\"",
+                serde_json::to_value(r.work_area)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_default()
+            ),
+        ));
+    }
     if let Some(r) = raw.as_ref().and_then(|r| r.run.as_ref()) {
         if r.cmd.is_empty() {
             let run_at = fm

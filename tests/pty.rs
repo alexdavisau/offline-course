@@ -444,3 +444,28 @@ fn ws_neovim_creates_no_swap_file() {
         swap.display()
     );
 }
+
+/// Needs `nvim` on PATH. Lessons start Neovim with `--clean`, so the
+/// learner's own config can't remap the keys a lesson teaches.
+#[test]
+#[ignore]
+fn ws_neovim_ignores_user_config() {
+    let config = tempfile::tempdir().unwrap();
+    let marker = config.path().join("config-was-loaded");
+    std::fs::create_dir_all(config.path().join("nvim")).unwrap();
+    std::fs::write(
+        config.path().join("nvim/init.lua"),
+        format!(
+            "vim.fn.writefile({{'yes'}}, {:?})\n",
+            marker.display().to_string()
+        ),
+    )
+    .unwrap();
+    let srv = start_server_with(&[("XDG_CONFIG_HOME", config.path())]);
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.read_until(|o| o.contains("notes.txt"));
+    ws.send(2, b":wq\r");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+    assert!(!marker.exists(), "user init.lua ran");
+}

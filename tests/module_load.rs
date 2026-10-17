@@ -238,3 +238,55 @@ fn empty_run_cmd_reported_with_line() {
         "{errs:?}"
     );
 }
+
+fn neovim_lesson(extra: &str) -> tempfile::TempDir {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace(
+            "work_area = \"editor\"",
+            &format!("work_area = \"neovim\"\n{extra}"),
+        )
+        .replace("\n[run]\ncmd = [\"cat\", \"notes.txt\"]\n", "\n");
+    fs::write(&p, s).unwrap();
+    tmp
+}
+
+#[test]
+fn nvim_config_clean_is_accepted() {
+    load_module(neovim_lesson("").path()).unwrap();
+    load_module(neovim_lesson("nvim_config = \"clean\"").path()).unwrap();
+}
+
+#[test]
+fn nvim_config_other_values_are_not_supported_yet() {
+    let tmp = neovim_lesson("nvim_config = \"lesson\"");
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("02-file/lesson.md:3:")
+                && d.message.contains("\"lesson\" is not supported yet")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn run_table_needs_an_editor_lesson() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/01-hello/lesson.md");
+    let s = fs::read_to_string(&p).unwrap().replacen(
+        "+++\n#",
+        "\n[run]\ncmd = [\"echo\", \"hi\"]\n+++\n#",
+        1,
+    );
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("01-hello/lesson.md:")
+                && d.message.contains("[run]")
+                && d.message.contains("editor")),
+        "{errs:?}"
+    );
+}

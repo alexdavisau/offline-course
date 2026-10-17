@@ -33,9 +33,11 @@ fn command(l: &Lesson) -> Result<Vec<String>, ApiError> {
     match l.work_area {
         WorkArea::Terminal => Ok(vec![default_shell(), "-l".to_string()]),
         WorkArea::Neovim => match l.editable.first() {
-            // `-n`: no swap file, so Reset or Reopen never meets E325.
+            // `--clean`: the learner's own config can't remap what a lesson
+            // teaches. `-n`: no swap file, so Reset or Reopen never meets E325.
             Some(file) => Ok(vec![
                 "nvim".to_string(),
+                "--clean".to_string(),
                 "-n".to_string(),
                 "--".to_string(),
                 file.clone(),
