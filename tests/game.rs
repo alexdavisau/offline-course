@@ -340,3 +340,37 @@ fn potential_xp_is_what_a_pass_would_be_worth() {
         150
     );
 }
+
+#[test]
+fn recent_carries_aid_and_project() {
+    let mut modules = mini();
+    let mut third = modules[0].chapters[0].lessons[0].clone();
+    third.key = "03-third".into();
+    modules[0].chapters[0].lessons.push(third);
+    let events = [
+        // Clean pass of a plain lesson; a hint from an old revision is ignored.
+        ev(HELLO, EventKind::Hinted, T - 1, 0),
+        pass(HELLO, T),
+        // Project passed after a hint.
+        ev(FILE, EventKind::Hinted, T + 1, 1),
+        pass(FILE, T + 2),
+        // Answer shown, then passed.
+        ev("mini/03-third", EventKind::Revealed, T + 4, 1),
+        pass("mini/03-third", T + 5),
+    ];
+    let s = summarise(&events, &modules, 0, T + 5);
+    let got: Vec<_> = s
+        .recent
+        .iter()
+        .map(|r| (r.key.as_str(), r.kind, r.aid, r.project))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("03-third", "passed", Some("reveal"), false),
+            ("03-third", "revealed", Some("reveal"), false),
+            ("02-file", "passed", Some("hint"), true),
+            ("01-hello", "passed", None, false),
+        ]
+    );
+}

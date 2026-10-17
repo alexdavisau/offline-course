@@ -32,6 +32,10 @@ pub struct Recent {
     pub key: String,
     pub title: String,
     pub kind: &'static str,
+    /// The strongest aid used before this event at the lesson's current
+    /// revision: "reveal", "hint" or none. A `revealed` event is "reveal".
+    pub aid: Option<&'static str>,
+    pub project: bool,
     pub xp: u32,
     pub at: i64,
 }
@@ -288,6 +292,14 @@ pub fn summarise(events: &[Event], modules: &[Module], tz_offset_min: i32, now: 
         .take(RECENT_MAX)
         .filter_map(|(i, e)| {
             let (m, l) = lookup(&e.lesson_id)?;
+            let (hinted, revealed) = aids_before(&events, &e.lesson_id, l, i);
+            let aid = if e.kind == EventKind::Revealed || revealed {
+                Some("reveal")
+            } else if hinted {
+                Some("hint")
+            } else {
+                None
+            };
             Some(Recent {
                 module_id: m.id.clone(),
                 key: l.key.clone(),
@@ -297,6 +309,8 @@ pub fn summarise(events: &[Event], modules: &[Module], tz_offset_min: i32, now: 
                 } else {
                     "revealed"
                 },
+                aid,
+                project: l.project,
                 xp: first_pass_xp.get(&i).copied().unwrap_or(0),
                 at: e.at,
             })

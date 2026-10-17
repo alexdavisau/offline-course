@@ -515,16 +515,28 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .mastery-bar .m-mastered { background: var(--pass); }
 
-.mastery-bar .m-learning { background: var(--accent); }
+/* Learning is striped so the bar reads without relying on hue. */
+.mastery-bar .m-learning, .swatch.m-learning {
+  background: repeating-linear-gradient(135deg, var(--pass) 0 3px, var(--raised) 3px 6px);
+}
 
 .mastery-bar .m-again { background: var(--fail); }
 
-/* Counts take their status colour: tests/theme.rs checks each on --surface. */
+/* Counts take their status colour (learning shares --pass; its swatch is
+   striped): tests/theme.rs checks each on --surface. */
 .mastery-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+
+.mastery-counts li { display: flex; align-items: center; gap: 8px; }
+
+.swatch { flex: none; width: 12px; height: 12px; border-radius: 3px; }
+
+.swatch.m-mastered { background: var(--pass); }
+
+.swatch.m-again { background: var(--fail); }
 
 .mastery-counts b.m-mastered { color: var(--pass); }
 
-.mastery-counts b.m-learning { color: var(--accent); }
+.mastery-counts b.m-learning { color: var(--pass); }
 
 .mastery-counts b.m-again { color: var(--fail); }
 

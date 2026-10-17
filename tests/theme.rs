@@ -370,16 +370,12 @@ fn builtin_themes_pass_contrast_for_rendered_pairs() {
                 c.ground.clone(),
                 c.xp.clone(),
             ),
-            // My progress: mastery counts take their status colour; recent
+            // My progress: mastery counts take their status colour (learning
+            // shares --pass, its swatch is striped, never text); recent
             // XP is accent; a finished chapter card sits on the pass tint.
             (
                 "mastered count (pass) on surface",
                 c.pass.clone(),
-                c.surface.clone(),
-            ),
-            (
-                "learning count (accent) on surface",
-                c.accent.clone(),
                 c.surface.clone(),
             ),
             (

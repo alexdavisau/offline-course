@@ -45,7 +45,7 @@ function levelCard(s) {
   if (into === 0) arc.setAttribute("visibility", "hidden");
   const ring = svg(
     "svg",
-    { class: "ring", width: 92, height: 92, viewBox: "0 0 92 92", role: "img", "aria-label": `Level ${s.level}, ${pct} percent of the way to level ${s.level + 1}` },
+    { class: "ring", width: 92, height: 92, viewBox: "0 0 92 92", role: "img", "aria-label": `Level ${s.level}, ${number.format(s.xp)} of ${number.format(s.next_level_at)} XP, ${pct} percent of the way to level ${s.level + 1}` },
     svg("circle", { class: "ring-track", cx: 46, cy: 46, r: RING_R }),
     arc,
     svg("text", { class: "ring-level", x: 46, y: 46, "text-anchor": "middle", "aria-hidden": "true" }, `L${s.level}`),
@@ -127,7 +127,14 @@ function masteryCard(m) {
     h(
       "ul",
       { class: "mastery-counts" },
-      MASTERY.map((x) => h("li", {}, h("b", { class: x.cls }, number.format(m[x.key])), ` ${x.label}`)),
+      MASTERY.map((x) =>
+        h(
+          "li",
+          {},
+          h("span", { class: `swatch ${x.cls}`, "aria-hidden": "true" }),
+          h("span", {}, h("b", { class: x.cls }, number.format(m[x.key])), ` ${x.label}`),
+        ),
+      ),
     ),
   );
 }
@@ -146,7 +153,7 @@ function chapterCard(c, i, state) {
       c.project ? h("span", { class: "step-project" }, c.project) : null,
       progressBar(c.done, c.total, `${c.title}: ${c.done} of ${c.total} lessons done`),
     ),
-    h("span", { class: "step-arrow" }, icon("arrow", 18)),
+    h("span", { class: "step-arrow", "aria-hidden": "true" }, icon("arrow", 18)),
   );
 }
 
@@ -214,6 +221,13 @@ function activityCard(heat) {
 
 // ---------- recent ----------
 
+/** "Passed project after a hint", "Passed after a hint", "Passed", "Answer shown". */
+function recentLabel(r) {
+  if (r.kind !== "passed") return "Answer shown";
+  const what = r.project ? "Passed project" : "Passed";
+  return r.aid === "hint" ? `${what} after a hint` : what;
+}
+
 function recentCard(recent, mods, game) {
   const names = new Map(mods.map((m) => [m.id, m.title]));
   const list = h("ul", { class: "recent-list" });
@@ -227,7 +241,7 @@ function recentCard(recent, mods, game) {
         h(
           "span",
           { class: "recent-text" },
-          passed ? "Passed: " : "Answer shown: ",
+          `${recentLabel(r)}: `,
           r.title,
           names.size > 1 && names.has(r.module_id) ? h("span", { class: "muted" }, ` · ${names.get(r.module_id)}`) : null,
         ),
