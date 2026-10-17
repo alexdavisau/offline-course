@@ -2,6 +2,6 @@ id = "sql"
 version = "0.1.0"
 title = "SQL"
 kind = "tech"
-summary = "Ask a database questions with SQL, using a small café's orders, menu and customers."
+summary = "Ask a database questions with SQL, using a small café's orders, menu, customers and addresses."
 requires = ["local"]
 glyph = "sq"

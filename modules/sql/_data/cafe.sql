@@ -5,6 +5,7 @@
 -- items      one row per thing on the menu; price in dollars
 -- orders     one row per line on a docket: who (NULL = walk-in, no card),
 --            which item, how many, when, and how it was paid for
+-- addresses  zero or more addresses per customer (home, work or postal)
 --
 -- Things later chapters lean on (chapter 1 lessons don't depend on them):
 -- - NULLs: two customers have no suburb, three have no email, walk-in orders
@@ -14,6 +15,11 @@
 -- - One email is in capitals; one item name has an apostrophe.
 -- - Within the food category every price is different, and no two orders share
 --   an ordered_at, so ORDER BY price (food) and ORDER BY ordered_at have no ties.
+-- - addresses is one-to-many with customers: customers 1, 10, 12 and 14 have two
+--   address rows (customer 12's home address is entered twice), and 10 customers
+--   have none. It deliberately holds one bad row of each kind for the data quality
+--   chapters. Address 15 is the only postal address and sits on the lower postcode
+--   boundary ('2000'). "Today" for timeliness exercises is fixed at 2026-03-16.
 
 CREATE TABLE customers (
   customer_id INTEGER PRIMARY KEY,
@@ -207,3 +213,38 @@ INSERT INTO orders (order_id, customer_id, item_id, quantity, ordered_at, paid_b
   (122, 15, 3, 1, '2026-03-15 12:41', 'card'),
   (123, 15, 4, 2, '2026-03-15 14:09', 'cash'),
   (124, NULL, 8, 2, '2026-03-15 14:48', 'card');
+
+-- addresses  zero or more addresses per customer: kind is home, work or postal.
+--            Deliberately messy (the data quality chapters): address 11 has no
+--            customer (25), 7 and 8 are the same home address twice, 10 has an
+--            unknown kind, 9 is out of range and 12 is the wrong shape for a
+--            postcode, 14 has no postcode, 6 disagrees with the customer's suburb,
+--            3, 7 and 8 are stale, 13 is dated in the future and 12 predates its
+--            customer. 15 is the only postal address, on the lower postcode
+--            boundary ('2000'), for a customer (14) who also has a home address.
+--            No REFERENCES clause: address 11 would break an enforced foreign key.
+CREATE TABLE addresses (
+  address_id  INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL,
+  kind        TEXT NOT NULL,   -- home, work or postal
+  suburb      TEXT NOT NULL,
+  postcode    TEXT,            -- 4 digits, NSW 2000-2999
+  updated_at  TEXT NOT NULL    -- YYYY-MM-DD
+);
+
+INSERT INTO addresses (address_id, customer_id, kind, suburb, postcode, updated_at) VALUES
+  (1, 1, 'home', 'Newtown', '2042', '2026-01-10'),
+  (2, 1, 'work', 'Surry Hills', '2010', '2026-02-02'),
+  (3, 3, 'home', 'Marrickville', '2204', '2025-11-05'),
+  (4, 10, 'home', 'Glebe', '2037', '2026-01-20'),
+  (5, 10, 'work', 'Redfern', '2016', '2026-02-14'),
+  (6, 7, 'home', 'Newtown', '2042', '2026-01-05'),
+  (7, 12, 'home', 'Marrickville', '2204', '2025-12-12'),
+  (8, 12, 'home', 'Marrickville', '2204', '2025-12-12'),
+  (9, 14, 'home', 'Glebe', '3000', '2026-02-20'),
+  (10, 16, 'holiday', 'Stanmore', '2048', '2026-02-11'),
+  (11, 25, 'home', 'Burwood', '2134', '2026-02-01'),
+  (12, 19, 'home', 'Camperdown', '20500', '2026-02-10'),
+  (13, 2, 'home', 'Glebe', '2037', '2027-01-05'),
+  (14, 13, 'home', 'Enmore', NULL, '2026-03-02'),
+  (15, 14, 'postal', 'Haymarket', '2000', '2026-03-01');
