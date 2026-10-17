@@ -406,7 +406,7 @@ async fn lesson_raw_html_is_escaped() {
         l.join("lesson.md"),
         "+++\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\nexpected = \"a\"\n+++\n\
          # T\n\n<script>alert(1)</script>\n\nInline <b onclick=\"x()\">bold</b>.\n\n\
-         ## Assignment\n\nDo it.\n\n## Check\n\nChecked.\n",
+         ## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\nChecked.\n",
     )
     .unwrap();
     let f = fixture_from(root.path());
@@ -597,7 +597,7 @@ async fn run_reports_timeout() {
         l.join("lesson.md"),
         "+++\nwork_area = \"editor\"\neditable = [\"main.sh\"]\n\n[check]\ntype = \"answer\"\nexpected = \"a\"\n\n\
          [run]\ncmd = [\"sh\", \"-c\", \"exec sleep 10\"]\ntimeout_secs = 1\n+++\n\
-         # T\n\n## Assignment\n\nT.\n\n## Check\n\nChecked.\n",
+         # T\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nChecked.\n",
     )
     .unwrap();
     let f = fixture_from(root.path());

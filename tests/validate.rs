@@ -120,7 +120,7 @@ fn command_check_validates_via_relative_path() {
     fs::write(root.join("01-a/_chapter.md"), "# A\n").unwrap();
     fs::write(
         lesson.join("lesson.md"),
-        "+++\nwork_area = \"terminal\"\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"test -f \\\"$LESSON_DIR/lesson.md\\\" && test -d \\\"$MODULE_DIR\\\" && test -f \\\"$WORK_DIR/ok.txt\\\"\"]\n+++\n# X\n\n## Assignment\n\nDo it.\n\n## Check\n\nok.txt exists.\n",
+        "+++\nwork_area = \"terminal\"\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"test -f \\\"$LESSON_DIR/lesson.md\\\" && test -d \\\"$MODULE_DIR\\\" && test -f \\\"$WORK_DIR/ok.txt\\\"\"]\n+++\n# X\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\nok.txt exists.\n",
     )
     .unwrap();
     fs::write(sol.join("ok.txt"), "x\n").unwrap();

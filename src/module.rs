@@ -265,7 +265,7 @@ fn load_lesson(
     if title.is_none() {
         diags.push(diag(&file, Some(body_line), "missing `# ` title heading"));
     }
-    for h in ["## Assignment", "## Check"] {
+    for h in ["## Concept", "## Example", "## Try it", "## Check"] {
         if !has_heading(&fm.body, h) {
             diags.push(diag(
                 &file,

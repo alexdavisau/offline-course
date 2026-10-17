@@ -150,7 +150,7 @@ fn smoke_modules(lessons: &[(&str, &str, &str)]) -> tempfile::TempDir {
         std::fs::write(
             dir.join("lesson.md"),
             format!(
-                "+++\nwork_area = \"{area}\"\n{editable_line}\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# Shell\n\n## Assignment\n\nUse the shell.\n\n## Check\n\nAnswer `x`.\n"
+                "+++\nwork_area = \"{area}\"\n{editable_line}\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# Shell\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nUse the shell.\n\n## Check\n\nAnswer `x`.\n"
             ),
         )
         .unwrap();

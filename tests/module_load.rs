@@ -39,17 +39,48 @@ fn loads_fixture() {
 }
 
 #[test]
-fn missing_assignment_heading_reported_with_file() {
+fn missing_required_headings_reported_with_file() {
+    for h in ["## Concept", "## Example", "## Try it", "## Check"] {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("01-basics/01-hello/lesson.md");
+        let s = fs::read_to_string(&p).unwrap().replace(h, "## Other");
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        let want = format!("missing `{h}` heading");
+        assert!(
+            errs.iter()
+                .any(|d| d.to_string().contains("01-hello/lesson.md:") && d.message == want),
+            "{h}: {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn hint_heading_is_optional() {
     let tmp = fixture_copy();
     let p = tmp.path().join("01-basics/01-hello/lesson.md");
-    let s = fs::read_to_string(&p)
-        .unwrap()
-        .replace("## Assignment", "## Task");
-    fs::write(&p, s).unwrap();
+    let s = fs::read_to_string(&p).unwrap();
+    let cut = s.replace("## Hint\n\nIt's a greeting.\n\n", "");
+    assert_ne!(s, cut);
+    fs::write(&p, cut).unwrap();
+    load_module(tmp.path()).unwrap();
+}
+
+#[test]
+fn old_assignment_heading_is_not_enough() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/01-hello/lesson.md");
+    fs::write(
+        &p,
+        "+++\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\nexpected = \"hello\"\n+++\n# T\n\n## Assignment\n\nDo it.\n\n## Check\n\nok.\n",
+    )
+    .unwrap();
     let errs = load_module(tmp.path()).unwrap_err();
-    assert!(errs
-        .iter()
-        .any(|d| d.to_string().contains("lesson.md") && d.message.contains("## Assignment")));
+    assert!(
+        errs.iter()
+            .any(|d| d.message == "missing `## Concept` heading"),
+        "{errs:?}"
+    );
 }
 
 #[test]
