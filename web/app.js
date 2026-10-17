@@ -482,6 +482,7 @@ async function lessonView(id, key, preview, live) {
   // Show answer: offered after the first failed Check; read-only, never touches the editor.
   const answerBtn = h("button", { class: "show-answer", hidden: true, onclick: () => showAnswer() }, "Show answer");
   const answerBox = h("div", { class: "solution", hidden: true });
+  let revealed = false; // the answer is on screen; don't offer it again until Reset
   const previewBtn = preview ? h("button", { class: "preview", onclick: () => runPreview() }, "Run check against solution") : null;
 
   const showError = (e) => {
@@ -502,15 +503,22 @@ async function lessonView(id, key, preview, live) {
 
   async function runCheck() {
     if (checkBtn.disabled) return;
+    // An empty answer isn't an attempt: say so here, so it never counts as
+    // the failed Check that offers Show answer.
+    const typed = wa.answer();
+    if (typed !== undefined && !typed.trim()) {
+      status.textContent = "Type an answer first.";
+      return;
+    }
     busy(true);
     status.textContent = "Checking…";
     try {
       await wa.beforeCheck();
-      const out = await api.check(id, key, wa.answer());
+      const out = await api.check(id, key, typed);
       status.textContent = "";
       renderOutcome(result, out);
       nextBox.hidden = !out.passed;
-      if (!out.passed) answerBtn.hidden = false;
+      if (!out.passed && !revealed) answerBtn.hidden = false;
     } catch (e) {
       showError(e);
     } finally {
@@ -547,6 +555,8 @@ async function lessonView(id, key, preview, live) {
         ...sol.files.flatMap((f) => [h("p", { class: "solution-name" }, h("code", {}, f.name)), h("pre", {}, f.content)]),
       );
       answerBox.hidden = false;
+      answerBtn.hidden = true;
+      revealed = true;
     } catch (e) {
       showError(e);
     } finally {
@@ -562,6 +572,9 @@ async function lessonView(id, key, preview, live) {
       await wa.afterReset();
       result.hidden = true;
       runOutput.hidden = true;
+      answerBox.hidden = true;
+      answerBox.replaceChildren();
+      revealed = false;
       nextBox.hidden = true;
       status.textContent = "Lesson reset.";
     } catch (e) {
