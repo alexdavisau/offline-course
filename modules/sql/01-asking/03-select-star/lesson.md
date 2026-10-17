@@ -41,7 +41,7 @@ To see every column of a table, you don't have to list them all. Write `*` (a st
 
 ```sql
 SELECT *
-FROM items;
+FROM orders;
 ```
 
 `*` means "all the columns", in the order the table keeps them. It's handy for a first look at a table you don't know yet.

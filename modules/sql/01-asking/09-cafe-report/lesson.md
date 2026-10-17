@@ -45,7 +45,7 @@ This is the chapter's project. There's no new idea in it. Instead, you'll use wh
 A different question: "Who are the Glebe members?"
 
 ```sql
--- Question: the Glebe members.
+-- Who are the Glebe members?
 SELECT name, joined
 FROM customers
 WHERE suburb = 'Glebe';
@@ -54,7 +54,7 @@ WHERE suburb = 'Glebe';
 **Run** shows each query, then its result:
 
 ```
--- Question: the Glebe members.
+-- Who are the Glebe members?
 SELECT name, joined
 FROM customers
 WHERE suburb = 'Glebe';

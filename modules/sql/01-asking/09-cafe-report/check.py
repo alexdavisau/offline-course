@@ -17,7 +17,7 @@ import sqlite3
 import sys
 
 REPORT = "report.sql"
-MARKER = re.compile(r"^\s*--\s*question\s+([1-3])\b", re.IGNORECASE)
+MARKER = re.compile(r"^\s*--\s*question\s*([1-3])\b", re.IGNORECASE)
 
 # For each question: the rows, whether their order matters, and nudges for wrong answers.
 QUESTIONS = {
@@ -30,6 +30,7 @@ QUESTIONS = {
             ("Bacon and egg roll", 12.5),
             ("Avocado toast", 16),
         ],
+        "columns": ("name", "price"),
         "ordered": True,
         "too_many": "keep only the food items with WHERE",
         "too_few": "there are 6 food items: check the text in your WHERE",
@@ -42,6 +43,7 @@ QUESTIONS = {
             ("Nan's banana bread", 6.5),
             ("Blueberry muffin", 5),
         ],
+        "columns": ("name", "price"),
         "ordered": False,
         "too_many": "\"less than $7\" leaves out $7 itself, and AND is worked out before OR, so brackets may help",
         "too_few": "check each condition in your WHERE, and that 'cold drinks' is spelt exactly",
@@ -54,6 +56,7 @@ QUESTIONS = {
             (121, "2026-03-15 11:26"),
             (120, "2026-03-15 10:24"),
         ],
+        "columns": ("order_id", "ordered_at"),
         "ordered": True,
         "too_many": "keep just five with LIMIT",
         "too_few": "the question asks for five",
@@ -109,6 +112,21 @@ def has_sql(text):
     return False
 
 
+def statements(text):
+    """The real statements in text: pieces ending in ; (or the end), skipping empty ones like ;;"""
+    out = []
+    buf = ""
+    for piece in text.split(";"):
+        buf += piece + ";"
+        if sqlite3.complete_statement(buf):
+            if has_sql(buf.replace(";", " ")):
+                out.append(buf)
+            buf = ""
+    if has_sql(buf.rstrip(";").replace(";", " ")):
+        out.append(buf.rstrip(";"))
+    return out
+
+
 def same(actual, want, ordered):
     return actual == want if ordered else sorted(actual) == sorted(want)
 
@@ -131,6 +149,15 @@ def check(n):
     if not has_sql(sql):
         fail(f"{label} has no query yet: write it under the \"-- {label}\" line")
         return
+
+    found = statements(sql)
+    if len(found) > 1:
+        fail(f"{label} should be one query, but there's more than one under it")
+        return
+    if not found:
+        fail(f"{label} has no query yet: write it under the \"-- {label}\" line")
+        return
+    sql = found[0]
 
     db = sqlite3.connect(":memory:")
     with open(os.path.join(os.environ["MODULE_DIR"], "_data", "cafe.sql"), encoding="utf-8") as f:
@@ -159,11 +186,22 @@ def check(n):
         return
     if len(actual) != len(want):
         nudge = q["too_many"] if len(actual) > len(want) else q["too_few"]
-        fail(f"{label} returned {len(actual)} rows, expected {len(want)}: {nudge}")
+        word = "row" if len(actual) == 1 else "rows"
+        fail(f"{label} returned {len(actual)} {word}, expected {len(want)}: {nudge}")
         return
 
     # Any column order passes: try each order of the learner's columns.
     perms = list(itertools.permutations(range(cols)))
+    # Columns first: if no column order gives each expected column its values, and the
+    # column names differ from the question's, the learner chose the wrong columns.
+    names = {d[0].lower() for d in cur.description}
+    col_values = [sorted(r[i] for r in want) for i in range(cols)]
+    fits = any(
+        all(sorted(r[p[i]] for r in actual) == col_values[i] for i in range(cols)) for p in perms
+    )
+    if not fits and names != set(q["columns"]):
+        fail(f"{label} should show {' and '.join(q['columns'])}: check which columns you chose")
+        return
     for p in perms:
         moved = [tuple(r[i] for i in p) for r in actual]
         if same(moved, want, q["ordered"]):

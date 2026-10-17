@@ -63,7 +63,7 @@ Press **Run** to see the results, then press **Check**. Press **Reset** to go ba
 
 ## Hint
 
-If you got the three cheapest, the sort is the wrong way round. Which word sorts largest first?
+If you got the three cheapest, the sort is the wrong way round. Which word sorts largest first? If the check says 19 rows, `LIMIT` is missing: keep only three.
 
 ## Check
 

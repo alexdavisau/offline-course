@@ -1,3 +1,3 @@
-SELECT order_id, quantity
+SELECT order_id, item_id
 FROM orders
-WHERE paid_by = 'cash' AND quantity >= 2;
+WHERE (item_id = 1 OR item_id = 4) AND paid_by = 'cash';
