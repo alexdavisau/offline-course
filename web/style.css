@@ -19,6 +19,20 @@
   --term-fg: #e6e6e6;
   --focus: #2357c6;
 
+  /* Editor syntax colours (CodeMirror theme "app"); each reads on --surface. */
+  --code-keyword: #8a2fb5;
+  --code-string: #2d7420;
+  --code-number: #0a7466;
+  --code-comment: #687079;
+  --code-def: #2357c6;
+  --code-variable-2: #0b6a85;
+  --code-builtin: #8a5300;
+  --code-operator: #4a4f57;
+  --code-gutter: #f3f2ee;
+  --code-line-number: #676c75;
+  --code-selection: #cfdcf7;
+  --code-bracket-bg: #dbe7d2;
+
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius: 8px;
@@ -45,6 +59,19 @@
     --term-bg: #0f1114;
     --term-fg: #e6e6e6;
     --focus: #7aa2ff;
+
+    --code-keyword: #d7a2ff;
+    --code-string: #9bd88a;
+    --code-number: #6fd6c2;
+    --code-comment: #8e96a1;
+    --code-def: #7aa2ff;
+    --code-variable-2: #6fd0e3;
+    --code-builtin: #f3b672;
+    --code-operator: #c3c8d1;
+    --code-gutter: #1a1d22;
+    --code-line-number: #7d8490;
+    --code-selection: #283d66;
+    --code-bracket-bg: #2c4a35;
   }
 }
 
@@ -279,15 +306,72 @@ input, textarea {
 
 .answer { font-family: var(--font-mono); font-size: 1.05rem; }
 
+/* The editor fills the rest of the work area; CodeMirror sits inside it. */
 .editor {
   flex: 1;
   min-height: 20rem;
-  resize: none;
+  position: relative;
+}
+
+.editor .CodeMirror {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: 0.95rem;
   line-height: 1.45;
-  tab-size: 4;
 }
+
+/* The ring goes on the whole editor, not on CodeMirror's inner editable div. */
+.editor .CodeMirror-focused { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.editor .CodeMirror-code:focus-visible { outline: none; }
+
+.editor .CodeMirror-gutters { background: var(--code-gutter); border-right: 1px solid var(--border); }
+
+.editor .CodeMirror-linenumber { color: var(--code-line-number); }
+
+.editor .CodeMirror-cursor { border-left: 2px solid var(--text); }
+
+.editor .CodeMirror-selected,
+.editor .CodeMirror-focused .CodeMirror-selected { background: var(--code-selection); }
+
+.editor .CodeMirror-line::selection,
+.editor .CodeMirror-line > span::selection,
+.editor .CodeMirror-line > span > span::selection { background: var(--code-selection); }
+
+.editor .CodeMirror span.CodeMirror-matchingbracket {
+  color: inherit;
+  background: var(--code-bracket-bg);
+  outline: 1px solid var(--pass);
+}
+
+.editor .CodeMirror span.CodeMirror-nonmatchingbracket { color: var(--fail); background: var(--fail-bg); }
+
+.cm-s-app .cm-keyword { color: var(--code-keyword); }
+.cm-s-app .cm-string,
+.cm-s-app .cm-string-2 { color: var(--code-string); }
+.cm-s-app .cm-number,
+.cm-s-app .cm-atom { color: var(--code-number); }
+.cm-s-app .cm-comment,
+.cm-s-app .cm-meta { color: var(--code-comment); font-style: italic; }
+.cm-s-app .cm-def,
+.cm-s-app .cm-header,
+.cm-s-app .cm-tag { color: var(--code-def); }
+.cm-s-app .cm-variable-2,
+.cm-s-app .cm-variable-3,
+.cm-s-app .cm-type,
+.cm-s-app .cm-property,
+.cm-s-app .cm-attribute { color: var(--code-variable-2); }
+.cm-s-app .cm-builtin { color: var(--code-builtin); }
+.cm-s-app .cm-operator { color: var(--code-operator); }
+.cm-s-app .cm-link { color: var(--accent); }
+.cm-s-app .cm-error { color: var(--fail); }
 
 .editor-hint { margin: 0; font-size: 0.85rem; }
 

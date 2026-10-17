@@ -9,3 +9,30 @@ Vendored once from jsdelivr on 2026-10-17; served offline from web/vendor/. File
 @xterm/addon-fit@0.10.0
   https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js
   sha256 bdaefa370b1bfc42ee88d46fe6072400902a4d4b2d45cd93438dda9b23c97089  addon-fit.js
+
+Vendored once from cdnjs on 2026-10-17; served offline from web/vendor/codemirror/. Files are byte-for-byte upstream.
+markdown needs xml (embedded HTML); rust needs addon/mode/simple.
+
+codemirror@5.65.21
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/codemirror.min.js
+  sha256 d649a8d6bd5d0ca9bb3bef8212c9de6fa5599af3e3fe2898f94861dfe87bea7d  codemirror/codemirror.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/codemirror.min.css
+  sha256 22f18b4dec95cc981a96f8e69f61f595314162fd102ba401abcd20b0674d9846  codemirror/codemirror.min.css
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/addon/mode/simple.min.js
+  sha256 cc4e091d53fe943388368929cbd74d68e5bb3883695c177ee91347d03d0f8e1a  codemirror/addon/mode/simple.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/addon/edit/matchbrackets.min.js
+  sha256 d0676055ec033a6f8f8f225b3fe47f8b6b2388e5beba4765d24152f106077806  codemirror/addon/edit/matchbrackets.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/mode/xml/xml.min.js
+  sha256 c0c38a5cf20549c4e20d90428edd830cbbf6a631245a1ac2fb8e88676d4c0b7a  codemirror/mode/xml/xml.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/mode/markdown/markdown.min.js
+  sha256 307fdd89d9abb32839d4931e17a00761bc448908dee19d35c9f9899d09fba0c9  codemirror/mode/markdown/markdown.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/mode/python/python.min.js
+  sha256 d545dba0fd28b288f13383440a8f763228bc38cbf987d28ee870e4baa1438b21  codemirror/mode/python/python.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/mode/sql/sql.min.js
+  sha256 4c89a2e950b4c627d7ace5642495f815d5c3cf26302eeaaa92882636d5026af6  codemirror/mode/sql/sql.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/mode/rust/rust.min.js
+  sha256 fcc31f417a2f4df247c238949143039f9c5bff1c976ab562a390ee44d654eb2e  codemirror/mode/rust/rust.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/mode/lua/lua.min.js
+  sha256 dd9b098c185312ea1110f9ebd2379b097eac7145288117e44e5c9fc5f26a55b5  codemirror/mode/lua/lua.min.js
+  https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.21/mode/toml/toml.min.js
+  sha256 57dc0f103ea81b9e3cb9f46746bda096657619b2c65855f3b2da1630b8699d9e  codemirror/mode/toml/toml.min.js

@@ -330,10 +330,27 @@ function renderRun(box, out) {
   }
 }
 
+// Editor highlighting comes from the editable file's extension alone; the
+// framework knows nothing about subjects beyond this map.
+const EDITOR_MODES = { py: "python", sql: "text/x-sql", rs: "rust", lua: "lua", toml: "toml", md: "markdown" };
+
+function editorMode(file) {
+  const dot = file.lastIndexOf(".");
+  const ext = dot > file.lastIndexOf("/") ? file.slice(dot + 1).toLowerCase() : "";
+  return EDITOR_MODES[ext] || "text/plain";
+}
+
 /** The right-hand panel. Each kind returns hooks the lesson screen drives. */
 function workArea(kind, id, key, l, ctx) {
   const panel = h("div", { class: "work" });
-  const none = { panel, answer: () => undefined, beforeCheck: async () => {}, afterReset: async () => {}, dispose: () => {} };
+  const none = {
+    panel,
+    answer: () => undefined,
+    beforeCheck: async () => {},
+    afterReset: async () => {},
+    setBusy: () => {},
+    dispose: () => {},
+  };
 
   if (kind === "answer") {
     const input = h("input", {
@@ -360,52 +377,93 @@ function workArea(kind, id, key, l, ctx) {
       return none;
     }
     const state = h("span", { class: "muted save-state" });
+    const host = h("div", { class: "editor" });
     // Tab indents; Escape then Tab leaves, so keyboard users are never trapped.
     let leaving = false;
-    const area = h("textarea", {
-      class: "editor",
+    let loading = true; // no content yet: nothing to save, nothing to edit
+    let busy = false; // a lesson request is in flight
+    const save = async () => {
+      if (loading) return;
+      await api.writeFile(id, key, file, cm.getValue());
+      state.textContent = "Saved";
+    };
+    const saveNow = () => save().catch((e) => ctx.showError(e));
+    const cm = CodeMirror(host, {
+      value: "",
+      mode: editorMode(file),
+      theme: "app",
+      lineNumbers: true,
+      indentUnit: 4,
+      tabSize: 4,
+      indentWithTabs: false,
+      smartIndent: true,
+      matchBrackets: true,
+      inputStyle: "contenteditable", // a real editable region for screen readers
       spellcheck: false,
-      "aria-label": file,
-      "aria-describedby": "editor-hint",
-      disabled: true,
-      oninput: () => (state.textContent = "Unsaved changes"),
-      onkeydown: (ev) => {
-        const wasLeaving = leaving;
-        leaving = ev.key === "Escape";
-        if (ev.key !== "Tab" || ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey || wasLeaving) return;
-        ev.preventDefault();
-        area.setRangeText("    ", area.selectionStart, area.selectionEnd, "end");
-        area.dispatchEvent(new Event("input"));
+      autocorrect: false,
+      autocapitalize: false,
+      readOnly: "nocursor",
+      extraKeys: {
+        Tab: (ed) => ed.execCommand(ed.somethingSelected() ? "indentMore" : "insertSoftTab"),
+        "Shift-Tab": "indentLess",
+        "Ctrl-S": saveNow,
+        "Cmd-S": saveNow,
       },
     });
+    const input = cm.getInputField();
+    input.setAttribute("aria-label", file);
+    input.setAttribute("aria-describedby", "editor-hint");
+    // Runs before CodeMirror's own key handling. After Escape, a Tab (or
+    // Shift-Tab) is left to the browser, which moves focus out of the editor.
+    cm.on("keydown", (_ed, ev) => {
+      if (["Shift", "Control", "Alt", "Meta"].includes(ev.key)) return; // Shift-Tab presses Shift first
+      const wasLeaving = leaving;
+      leaving = ev.key === "Escape";
+      if (ev.key === "Tab" && wasLeaving && !ev.ctrlKey && !ev.metaKey && !ev.altKey) ev.codemirrorIgnore = true;
+    });
+    cm.on("change", (_ed, change) => {
+      if (change.origin !== "setValue") state.textContent = "Unsaved changes";
+    });
+    const lock = () => cm.setOption("readOnly", loading || busy ? "nocursor" : false);
+    // CodeMirror measures its box: refresh once the panel is shown and on every resize.
+    const resized = new ResizeObserver(() => cm.refresh());
+    resized.observe(host);
     const hint = h("p", { class: "muted editor-hint", id: "editor-hint" });
     hint.textContent = "Tab inserts spaces · Esc then Tab to leave the editor";
     const load = async () => {
-      area.disabled = true;
+      loading = true;
+      lock();
       const f = await api.readFile(id, key, file);
-      area.value = f.content;
-      area.disabled = false;
+      cm.setValue(f.content);
+      cm.clearHistory(); // undo must not step back past the loaded file
+      loading = false;
+      lock();
       state.textContent = "";
     };
-    const save = async () => {
-      if (area.disabled) return;
-      await api.writeFile(id, key, file, area.value);
-      state.textContent = "Saved";
-    };
+    // Ctrl-S anywhere on the lesson page; inside the editor extraKeys handles
+    // it and prevents the default, so it is not saved twice.
     const onKey = (ev) => {
+      if (ev.defaultPrevented) return;
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
         ev.preventDefault();
-        save().catch((e) => ctx.showError(e));
+        saveNow();
       }
     };
     document.addEventListener("keydown", onKey);
-    panel.append(h("div", { class: "work-head" }, h("code", {}, file), state), area, hint);
+    panel.append(h("div", { class: "work-head" }, h("code", {}, file), state), host, hint);
     load().catch((e) => ctx.showError(e));
     return {
       ...none,
       beforeCheck: save,
       afterReset: load,
-      dispose: () => document.removeEventListener("keydown", onKey),
+      setBusy: (on) => {
+        busy = on;
+        lock();
+      },
+      dispose: () => {
+        document.removeEventListener("keydown", onKey);
+        resized.disconnect();
+      },
     };
   }
 
@@ -493,12 +551,12 @@ async function lessonView(id, key, preview, live) {
     }
     status.replaceChildren(errorBox(e));
   };
-  const busy = (on) => {
-    for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
-  };
-
   const ctx = { live, showError, runCheck: () => runCheck() };
   const wa = workArea(l.work_area, id, key, l, ctx);
+  const busy = (on) => {
+    for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
+    wa.setBusy(on);
+  };
   onLeave(() => wa.dispose());
 
   async function runCheck() {
