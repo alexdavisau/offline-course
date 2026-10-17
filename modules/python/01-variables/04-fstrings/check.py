@@ -22,8 +22,11 @@ else:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         ok = any(
-            isinstance(n, ast.Assign)
-            and any(isinstance(t, ast.Name) and t.id == "summary" for t in n.targets)
+            isinstance(n, (ast.Assign, ast.AnnAssign))
+            and any(
+                isinstance(t, ast.Name) and t.id == "summary"
+                for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
+            )
             and isinstance(n.value, ast.JoinedStr)
             and any(isinstance(v, ast.FormattedValue) for v in n.value.values)
             for n in ast.walk(tree)
