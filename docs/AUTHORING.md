@@ -466,6 +466,12 @@ checkkit.report(fails)
 
 Report the first failing value only, and say which value it was, so the learner can try it with **Run**.
 
+Limits of `load_with` and `run_with`:
+
+- **Only plain `name = value` lines are swapped**: the first top-level assignment with a single name on the left. `age: int = 15`, `age = height = 15`, `a, age = 1, 15` and assignments inside an `if` or a function aren't, and a missing line fails with "main.py should set age near the top". Keep each input as its own plain line at the top of the starter.
+- **The learner's code runs as `__name__ == "learner_code"`**, as with `load_module`, so an `if __name__ == "__main__":` block doesn't run. Use `run_script` if a lesson teaches that idiom.
+- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs.
+
 Write the expected values as plain values or simple expressions in the check script (`29 / 3`), never by importing the solution.
 
 Only a bare number or string counts as "typed in" (`total = -29` counts as calculated, because `-29` is an expression). checkkit's fail messages also hardcode the name `main.py`. If you copy it into another module, keep the learner's file called `main.py` or change the messages.

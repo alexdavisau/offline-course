@@ -30,7 +30,7 @@ A comparison gives a `bool`: `True` or `False`. You can print it, or store it in
 
 `==` has two equals signs. One `=` stores a value in a variable; two `==` asks whether two values are the same.
 
-`>=`, `<=`, `==` and `!=` are each typed as two keys, such as `>` then `=`, with no space between. Some code fonts draw the pair joined up, like `≥`, but it's still two characters.
+`>=`, `<=`, `==` and `!=` are each typed as two keys, such as `>` then `=`, with no space between.
 
 ## Example
 

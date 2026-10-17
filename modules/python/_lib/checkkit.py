@@ -28,6 +28,11 @@ def _stop(message) -> NoReturn:
     sys.exit(0)
 
 
+def _syntax_message(e):
+    where = f" on line {e.lineno}" if e.lineno else ""
+    return f"main.py has a syntax error{where}: {e.msg}"
+
+
 def load_module(path):
     """Import the learner's file. Any problem becomes one readable fail line.
 
@@ -46,7 +51,7 @@ def load_module(path):
     except FileNotFoundError:
         problem = f"couldn't find {path} — has it been saved?"
     except SyntaxError as e:
-        problem = f"main.py has a syntax error on line {e.lineno}: {e.msg}"
+        problem = _syntax_message(e)
     except SystemExit:
         problem = "main.py called exit() while loading — remove it"
     except BaseException as e:
@@ -89,14 +94,16 @@ def _exec_with(path, values, label):
     """
     label = label or _describe(values)
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, "rb") as f:
             source = f.read()
     except FileNotFoundError:
         _stop(f"couldn't find {path} — has it been saved?")
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError as e:
-        _stop(f"main.py has a syntax error on line {e.lineno}: {e.msg}")
+        _stop(_syntax_message(e))
+    except ValueError as e:
+        _stop(f"main.py couldn't be read as Python: {e}")
     todo = dict(values)
     for node in tree.body:
         if (

@@ -4,9 +4,9 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = "false"
+expected = "true"
 match = "case_insensitive"
-hint = "\"more than 10\" leaves out 10 itself."
+hint = "\"at most\" means less than, or the same."
 +++
 # What a comparison gives
 
@@ -36,12 +36,12 @@ If the rule were **more than** $40 instead, the $40 order would give false.
 
 ## Try it
 
-Predict the result. A café gives a free coffee to anyone with **more than** 10 stamps on their card. Sam has exactly 10 stamps.
+Predict the result. A kids' meal is for children aged **at most** 12. Sam is exactly 12.
 
-Is "Sam's stamps are more than 10" true or false?
+Is "Sam's age is at most 12" true or false?
 
 Type `true` or `false` in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be `false` (any capitals): 10 is not more than 10.
+The answer must be `true` (any capitals): 12 is at most 12, because the same counts.

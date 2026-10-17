@@ -102,8 +102,8 @@ elif goal == "delivery":
         n = printed_lines(bill, total).count("Free delivery")
         if total > 8000 and n != 1:
             fails = [
-                f'when the items add up to {total} cents (over $80), print one "Free delivery" line; '
-                "compare the total before the discount"
+                f'when the items add up to {total} cents, print one "Free delivery" line: over $80 means '
+                "total is more than 8000 cents, before the discount, so $80.10 counts"
             ]
             break
         if total <= 8000 and n != 0:

@@ -16,8 +16,6 @@ So far, every program has run all of its steps, from the top down. A **decision*
 
 A decision has a **condition**: a yes-or-no question, usually a comparison. If the condition is true, the program takes one path. If it's false, it takes another path, or simply skips the step. Either way, it then carries on with the steps after the decision.
 
-A decision can have more than two paths. Then the program asks the questions in order, from the top, and takes the **first** path whose answer is true. It ignores the rest, even if their answers are true too. So the order of the questions matters.
-
 ## Example
 
 A tiny program, in plain English:

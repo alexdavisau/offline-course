@@ -43,9 +43,7 @@ Output:
 Take a hat
 ```
 
-Change `temperature` to `20` and press **Run** again: nothing is printed, because 20 is not more than 30.
-
-Copy it into `main.py` and press **Run** to see it for yourself.
+Copy it into `main.py` and press **Run** to see it for yourself. Then change `temperature` to `20` and press **Run** again: nothing is printed, because 20 is not more than 30.
 
 ## Try it
 

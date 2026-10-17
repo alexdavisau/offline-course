@@ -26,7 +26,7 @@ else:
     ...
 ```
 
-Python asks the conditions in order, from the top, as in *What a decision is*. It runs the block of the **first** condition that's `True` and skips all the others. The `else` block runs only if none of them was `True`. You can have as many `elif`s as you need, and the `else` is optional.
+Python asks the conditions in order, from the top. It runs the block of the **first** condition that's `True` and skips all the others, even if their conditions are `True` too. So the order of the conditions matters. The `else` block runs only if none of them was `True`. You can have as many `elif`s as you need, and the `else` is optional.
 
 Because the first `True` wins, put the strictest condition first.
 
