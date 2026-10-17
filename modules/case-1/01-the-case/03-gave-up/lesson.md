@@ -9,7 +9,7 @@ run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" rows gave-up"
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/dashboard.sql'\" < query.sql"]
+cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/dashboard.sql'\" < query.sql"]
 +++
 # Clue 2: The job that gave up politely
 

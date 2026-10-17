@@ -58,7 +58,7 @@ id = "python"
 version = "0.1.0"
 title = "Python"
 kind = "tech"
-summary = "Python fundamentals: variables, types, decisions and the built-in docs."
+summary = "Python fundamentals: variables, types, decisions, lists and loops, and the built-in docs."
 requires = ["local"]
 glyph = "py"
 ```
@@ -353,7 +353,7 @@ timeout_secs = 5
 - Run saves the file, then runs `cmd` in the learner's working copy with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.
 - Give every editor lesson a Run when the code produces output, and tell the learner to press **Run** in the Example section.
-- SQL editor lessons: load the module's shared data, then run the learner's query through the `sqlite3` CLI (POSIX `sh`), as the bundled lessons do: `cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]`. `-nullvalue NULL` shows a missing value as `NULL`, matching how `sql_rows` writes it.
+- SQL editor lessons: load the module's shared data, then run the learner's query through the `sqlite3` CLI (POSIX `sh`), as the bundled lessons do: `cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]`. `-init /dev/null` stops `sqlite3` reading the learner's `~/.sqliterc` (a `.mode box` or `.headers off` there would change what **Run** shows). `-nullvalue NULL` shows a missing value as `NULL`, matching how `sql_rows` writes it.
 
 ## 7. `lesson.md`: the body
 
@@ -1106,7 +1106,7 @@ Notes:
 
 Work through this list for each module.
 
-- [ ] `module.toml` has `id`, `version`, `title`, `kind`, plus `summary` and `requires = ["local"]`; `glyph` and `accent` if you want them.
+- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs an editor, terminal, Neovim or a `command` check (§2); `glyph` and `accent` if you want them.
 - [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers`) check and `builds_on`.
 - [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.

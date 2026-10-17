@@ -11,7 +11,7 @@ ordered = false
 expected = [[20, 17, 3]]
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
+cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
 +++
 # Counting values with COUNT(column)
 

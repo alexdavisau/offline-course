@@ -88,7 +88,9 @@ class Check(unittest.TestCase):
             "Question 1 gives the right rows, but name the column Cost with AS",
         )
         # Wrong rows are still reported before the alias is mentioned.
-        self.assertIn("returned 3 rows", run("SELECT name, price FROM t;", q))
+        msg = run("SELECT name, price FROM t;", q)
+        assert msg is not None
+        self.assertIn("returned 3 rows", msg)
 
     def test_alias_must_name_its_own_column(self):
         q = dict(Q, columns=("item", "cost"), aliases=("item", "cost"))
@@ -137,6 +139,16 @@ class Check(unittest.TestCase):
             run("SELECT name, COUNT(*) FROM t WHERE COUNT(*) > 1 GROUP BY name;"),
             "Question 1: your query failed: misuse of aggregate: COUNT() — aggregates go in HAVING, not WHERE",
         )
+
+    def test_nested_aggregate_gets_no_having_nudge(self):
+        for sql in (
+            "SELECT SUM(COUNT(*)) FROM t GROUP BY name;",
+            "-- where does it go?\nSELECT SUM(COUNT(*)) FROM t GROUP BY name;",
+        ):
+            msg = run(sql)
+            assert msg is not None
+            self.assertIn("misuse of aggregate", msg)
+            self.assertNotIn("HAVING", msg)
 
     def test_require_matches_query_text_without_comments(self):
         q = dict(Q, require=[(r"\bfrom\b", "your query needs a FROM")])

@@ -12,7 +12,7 @@ run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\""]
 
 ## Concept
 
-Most commands print their reply on the screen, where it scrolls away. To keep it, put `>` and a file name at the end of the command. The reply then goes into that file instead of onto the screen.
+Most commands print their reply on the screen, where it scrolls away. To keep it, put `>` and a file name at the end of the line, after the command and its arguments. The reply then goes into that file instead of onto the screen.
 
 If the file doesn't exist, `>` creates it. If it does exist, `>` **replaces** everything in it.
 

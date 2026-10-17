@@ -138,7 +138,7 @@ def check_question(n, q, text, seed_sql, report, keys):
             return f"{label} should be one query, but there's more than one under it"
         return f"{label}: your query failed: {e}"
     except sqlite3.Error as e:
-        return f"{label}: your query failed: {error_message(e)}"
+        return f"{label}: your query failed: {error_message(e, sql)}"
     if cur.description is None:
         return no_query
     names = [d[0] for d in cur.description]
@@ -184,10 +184,12 @@ def check_question(n, q, text, seed_sql, report, keys):
     return f"{label} doesn't show the right rows: check which columns you chose"
 
 
-def error_message(e):
-    """SQLite's message, one line, with a nudge for an aggregate used in WHERE."""
+def error_message(e, sql):
+    """SQLite's message, one line, with a nudge for an aggregate used in WHERE. "misuse of
+    aggregate" also comes from a nested aggregate (SUM(COUNT(*))), so the nudge is only added
+    when the query has a WHERE."""
     msg = str(e).splitlines()[0]
-    if msg.startswith("misuse of aggregate"):
+    if msg.startswith("misuse of aggregate") and re.search(r"\bwhere\b", strip_comments(sql), re.IGNORECASE):
         msg += " — aggregates go in HAVING, not WHERE"
     return msg
 

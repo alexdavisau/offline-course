@@ -152,6 +152,20 @@ fn case_0_accusation() {
         "SELECT COUNT(*) FROM customers WHERE status = 'active';",
         "SELECT 40;",
     );
+    let typed_count = |sql: &str| {
+        ACCUSE_0.replace(
+            "SELECT COUNT(*) FROM customers WHERE status = 'active';",
+            sql,
+        )
+    };
+    let typed_from = typed_count("SELECT 40 FROM customers LIMIT 1;");
+    let typed_alias = typed_count("SELECT 40 AS \"from\";");
+    let typed_where = typed_count("SELECT 40 WHERE 'from' = 'from';");
+    let typed_regions = ACCUSE_0.replace(
+        "SELECT a.region, COUNT(*) FROM customers c JOIN addresses a ON a.customer_id = c.customer_id\nWHERE c.status = 'active' AND a.address_type = 'supply' GROUP BY a.region;",
+        "SELECT 'Central Coast', 13 FROM addresses UNION SELECT 'Hunter', 10 FROM addresses\nUNION SELECT 'Illawarra', 9 FROM addresses UNION SELECT 'Blue Mountains', 8 FROM addresses;",
+    );
+    assert_ne!(typed_regions, ACCUSE_0);
     let doubled = ACCUSE_0.replace(
         "SELECT COUNT(*) FROM customers WHERE status = 'active';",
         "SELECT COUNT(*) FROM board_pack_customers;",
@@ -186,6 +200,38 @@ fn case_0_accusation() {
             "accusation.sql",
             doubled.as_str(),
             "your count is 63",
+        ),
+        (
+            "case-0",
+            "accuse",
+            "count",
+            "accusation.sql",
+            typed_from.as_str(),
+            "calculate it from the data",
+        ),
+        (
+            "case-0",
+            "accuse",
+            "count",
+            "accusation.sql",
+            typed_alias.as_str(),
+            "calculate it from the data",
+        ),
+        (
+            "case-0",
+            "accuse",
+            "count",
+            "accusation.sql",
+            typed_where.as_str(),
+            "calculate it from the data",
+        ),
+        (
+            "case-0",
+            "accuse",
+            "region",
+            "accusation.sql",
+            typed_regions.as_str(),
+            "calculate it from the data",
         ),
         (
             "case-0",
@@ -471,6 +517,11 @@ fn case_1_accusation() {
         ("count", count("SELECT SUM(deliveries - on_time) FROM depot_daily WHERE day > '2026-10-19';"), ""),
         ("count", count("SELECT SUM(deliveries - on_time) FROM depot_daily WHERE day BETWEEN '2026-10-20' AND '2026-10-22';"), ""),
         ("count", count("SELECT 752;"), "calculate it from the data"),
+        // A FROM (or the word "from") doesn't make a typed-in number a calculation.
+        ("count", count("SELECT 752 FROM depot_daily LIMIT 1;"), "calculate it from the data"),
+        ("count", count("SELECT 752 AS \"from\";"), "calculate it from the data"),
+        ("count", count("SELECT 752 WHERE 'from' = 'from';"), "calculate it from the data"),
+        ("count", count("SELECT DISTINCT 752 FROM depot_daily;"), "calculate it from the data"),
         ("count", count("SELECT SUM(deliveries - on_time) FROM depot_daily WHERE day >= '20/10/2026';"), "year first"),
         ("count", count("SELECT SUM(deliveries - on_time) FROM depot_daily WHERE day >= '2026-10-19';"), "Monday was a normal day"),
         ("count", count("SELECT SUM(deliveries - on_time) FROM depot_daily;"), "that's the whole export"),
@@ -489,6 +540,8 @@ fn case_1_accusation() {
         ("rate", rate("SELECT ROUND(100.0 * SUM(on_time) / SUM(deliveries), 1) FROM depot_daily WHERE day >= '2026-10-19';"), "Monday was a normal day"),
         ("rate", rate("SELECT ROUND(100.0 * SUM(on_time) / SUM(deliveries), 1) FROM depot_daily;"), "the whole export"),
         ("rate", rate("SELECT 75.5;"), "calculate it from the data"),
+        ("rate", rate("SELECT 75.5 FROM depot_daily LIMIT 1;"), "calculate it from the data"),
+        ("rate", rate("SELECT '75.5%' AS \"from\";"), "calculate it from the data"),
         ("rate", rate("SELECT printf('%.1f%%', 100.0 * SUM(on_time) / SUM(deliveries)) FROM depot_daily WHERE day >= '2026-10-20';"), ""),
         ("rate", rate(""), "not tried yet"),
     ];
@@ -506,4 +559,31 @@ fn case_1_accusation() {
         })
         .collect();
     run_table(&rows);
+}
+
+/// SQLite says "misuse of aggregate" for a nested aggregate too: the HAVING
+/// nudge only belongs to a query with a WHERE.
+#[test]
+fn aggregate_nudge_needs_a_where() {
+    let got = fails(
+        "case-1",
+        "rows",
+        "the-mute",
+        "query.sql",
+        "SELECT outcome, COUNT(*) FROM alert_events WHERE COUNT(*) > 1 GROUP BY outcome;",
+    );
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        got[0].ends_with("aggregates go in HAVING, not WHERE"),
+        "{got:?}"
+    );
+    for sql in [
+        "SELECT outcome, SUM(COUNT(*)) FROM alert_events GROUP BY outcome;",
+        "-- where?\nSELECT outcome, SUM(COUNT(*)) FROM alert_events GROUP BY outcome;",
+    ] {
+        let got = fails("case-1", "rows", "the-mute", "query.sql", sql);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].contains("misuse of aggregate"), "{got:?}");
+        assert!(!got[0].contains("HAVING"), "{sql}: {got:?}");
+    }
 }

@@ -59,7 +59,7 @@ run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse region
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/boardpack.sql'\" < accusation.sql"]
+cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/boardpack.sql'\" < accusation.sql"]
 +++
 # The accusation
 

@@ -13,7 +13,7 @@ if [ "$text" = "ready" ]; then
 elif is_blank "$f"; then
     fail "status.txt is empty — the word to save goes between echo and >"
 elif [ "$text" = "draft" ]; then
-    fail "status.txt still holds the old text — add > status.txt to the end of the command to save into it"
+    fail "status.txt still holds the old text — add > status.txt to the end of the line to save into it"
 elif [ "$lower" = "ready" ]; then
     fail "status.txt should hold just the word ready, in lower case"
 elif [ "$(printf '%s\n' "$text" | head -n 1)" = "draft" ]; then

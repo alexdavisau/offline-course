@@ -12,7 +12,7 @@ Verified against _data/dashboard.sql with /usr/bin/sqlite3 3.54.0.
 
 import re
 
-from casecheck import COUNT_MARKER, STRETCH_MARKER, corrected_count, fail, section, stretch_result
+from casecheck import COUNT_MARKER, STRETCH_MARKER, corrected_count, fail, from_data, section, stretch_result
 
 SEED = "dashboard.sql"
 
@@ -184,6 +184,8 @@ def accuse_count(text):
     if v in nudges:
         if nudges[v]:
             fail(f"your count is {v}: {nudges[v]}")
+        else:
+            from_data(text, "count")
         return
     fail(f"your count is {v}, which isn't the number of late deliveries from Tuesday to Thursday yet")
 
@@ -207,6 +209,7 @@ def accuse_rate(text):
         return
     # Rounded or not, as a percentage (75.5) or as a fraction (0.755).
     if abs(x - TRUE_RATE) < 0.05 or abs(x - TRUE_RATE / 100) < 0.0005:
+        from_data(text, "stretch")
         return
     if x in (0, 75):
         fail(f"your rate is {v}: SQLite dropped the decimals, because a whole number divided by a whole number gives a whole number. Write 100.0, not 100")

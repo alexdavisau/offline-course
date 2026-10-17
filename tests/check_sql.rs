@@ -204,6 +204,26 @@ fn aggregate_in_where_says_use_having() {
     );
 }
 
+/// SQLite says "misuse of aggregate" for a nested aggregate too; with no
+/// WHERE in the query, the HAVING nudge would be wrong.
+#[test]
+fn nested_aggregate_gets_no_having_nudge() {
+    let f = fx();
+    for sql in [
+        "SELECT SUM(COUNT(*)) FROM t GROUP BY name",
+        "-- where does this go?\nSELECT SUM(COUNT(*)) FROM t GROUP BY name",
+    ] {
+        let o = run(&f, SEED_REL, sql, "[[1]]", false);
+        assert_eq!(o.failures.len(), 1, "{sql}");
+        let msg = &o.failures[0];
+        assert!(
+            msg.starts_with("your query failed: misuse of aggregate"),
+            "{msg}"
+        );
+        assert!(!msg.contains("HAVING"), "{sql}: {msg}");
+    }
+}
+
 #[test]
 fn empty_or_comment_only_query_says_write_one() {
     let f = fx();

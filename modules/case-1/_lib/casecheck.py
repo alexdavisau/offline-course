@@ -12,7 +12,9 @@ in clues.py:
     CLUES     {clue: a spec (a dict, see rows_clue) or a function that calls fail()}
     LABELS    {goal: (label as written in the starter, accepted pattern or function,
                       [(wrong pattern, nudge)], fallback nudge)}
-    GOALS     {goal: function(text of accusation.sql)}, for goals that run a query
+    GOALS     {goal: function(text of accusation.sql)}, for goals that run a query.
+              Just before one accepts a value, it calls from_data(), so a right number
+              typed in (SELECT 752 FROM t LIMIT 1) fails.
 
 Adapted from modules/sql/01-asking/09-cafe-report/check.py and kept in step with
 modules/sql/_lib/sqlcheck.py. Cells are compared as text, the way sql_rows does it: NULL is
@@ -115,6 +117,15 @@ def has_from(sql):
     return re.search(r"\bfrom\b", strip_comments(sql), re.IGNORECASE) is not None
 
 
+def error_text(e, sql):
+    """SQLite's message, one line. "misuse of aggregate" also comes from a nested aggregate
+    (SUM(COUNT(*))), so the HAVING nudge is only added when the query has a WHERE."""
+    msg = str(e).splitlines()[0]
+    if msg.startswith("misuse of aggregate") and re.search(r"\bwhere\b", strip_comments(sql), re.IGNORECASE):
+        msg += " — aggregates go in HAVING, not WHERE"
+    return msg
+
+
 def run(sql, what):
     """(rows as tuples of text, the column headers), or None after a fail line."""
     db = seed_db()
@@ -127,10 +138,7 @@ def run(sql, what):
             fail(f"{what}: your query failed: {e}")
         return None
     except sqlite3.Error as e:
-        msg = str(e).splitlines()[0]
-        if msg.startswith("misuse of aggregate"):
-            msg += " — aggregates go in HAVING, not WHERE"
-        fail(f"{what}: your query failed: {msg}")
+        fail(f"{what}: your query failed: {error_text(e, sql)}")
         return None
     if cur.description is None:
         fail(f"{what} doesn't show anything: start it with SELECT")
@@ -358,6 +366,43 @@ def stretch_result(text):
         fail("calculate it from the data, don't type it in: your query needs a FROM")
         return None
     return run(found[-1], "The stretch query")
+
+
+def thinned_db():
+    """The seed with every second row of every table deleted."""
+    db = seed_db()
+    tables = db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    for (t,) in tables.fetchall():
+        try:
+            db.execute(f'DELETE FROM "{t}" WHERE rowid % 2 = 0')
+        except sqlite3.Error:
+            pass  # a WITHOUT ROWID table: left whole
+    return db
+
+
+def from_data(text, which):
+    """True when the last query under '-- Corrected count' (which="count") or '-- Stretch'
+    (which="stretch") gives a different result once half the seed's rows are gone. A real
+    count or rate changes; a typed-in value doesn't, FROM or not (SELECT 752 FROM t LIMIT 1,
+    SELECT 752 AS "from"), so that fails here.
+
+    GOALS call this only just before they accept a value: thinning also leaves NULL, 0 and
+    some wrong rates (whole-number division) unchanged, and those keep their own nudges.
+    """
+    start, stop = (COUNT_MARKER, STRETCH_MARKER) if which == "count" else (STRETCH_MARKER, None)
+    found = statements(section(text, start, stop) or "")
+    if not found:
+        return True
+    sql = found[-1]
+    try:
+        full = sorted(tuple(cell(v) for v in r) for r in seed_db().execute(sql).fetchall())
+        thin = sorted(tuple(cell(v) for v in r) for r in thinned_db().execute(sql).fetchall())
+    except sqlite3.Error:
+        return True
+    if full != thin:
+        return True
+    fail("calculate it from the data, don't type it in: your query gives the same answer however many rows there are")
+    return False
 
 
 def accuse(goal):

@@ -14,6 +14,7 @@ from casecheck import (
     columns_fit,
     corrected_count,
     fail,
+    from_data,
     has_from,
     one_query,
     rows_pass,
@@ -188,6 +189,8 @@ def accuse_count(text):
     if v in nudges:
         if nudges[v]:
             fail(f"your count is {v}: {nudges[v]}")
+        else:
+            from_data(text, "count")
         return
     fail(f"your count is {v}, which isn't the true number of active customers yet")
 
@@ -205,6 +208,7 @@ def accuse_region(text):
         return
     want = [("Central Coast", "13"), ("Hunter", "10"), ("Illawarra", "9"), ("Blue Mountains", "8")]
     if rows_pass(rows, names, want, ("region", None)):
+        from_data(text, "stretch")
         return
     flat = {c for r in rows for c in r}
     if same_rows(rows, [("Central Coast", "17"), ("Hunter", "16"), ("Illawarra", "14"),
