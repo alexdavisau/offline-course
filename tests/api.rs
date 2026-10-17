@@ -543,3 +543,105 @@ fn port_zero_serves_on_the_bound_port() {
     assert!(addr != "127.0.0.1:0", "printed port 0");
     assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
 }
+
+#[tokio::test]
+async fn lesson_json_says_whether_it_runs() {
+    let f = with_learner();
+    let (_, v) = send(&f.app, get("/api/lessons/mini/02-file")).await;
+    assert_eq!(v["run"], true, "{v}");
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    assert_eq!(v["run"], false, "{v}");
+}
+
+#[tokio::test]
+async fn run_returns_stdout_and_records_nothing() {
+    let f = with_learner();
+    let (status, _) = send(
+        &f.app,
+        with_json(
+            "PUT",
+            "/api/lessons/mini/02-file/files/notes.txt",
+            json!({"content": "hi there\n"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", "/api/lessons/mini/02-file/run", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"stdout": "hi there\n", "stderr": "", "exit_code": 0, "timed_out": false, "truncated": false})
+    );
+    let who = f.state.store.learners().unwrap().remove(0);
+    assert!(f.state.store.events_for(&who.id).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn run_reports_timeout() {
+    let root = tempfile::tempdir().unwrap();
+    let m = root.path().join("x");
+    let l = m.join("01-ch/01-l");
+    std::fs::create_dir_all(&l).unwrap();
+    std::fs::write(
+        m.join("module.toml"),
+        "id = \"x\"\nversion = \"1\"\ntitle = \"X\"\nkind = \"tech\"\n",
+    )
+    .unwrap();
+    std::fs::write(m.join("01-ch/_chapter.md"), "# Ch\n").unwrap();
+    std::fs::write(l.join("main.sh"), "").unwrap();
+    std::fs::write(
+        l.join("lesson.md"),
+        "+++\nwork_area = \"editor\"\neditable = [\"main.sh\"]\n\n[check]\ntype = \"answer\"\nexpected = \"a\"\n\n\
+         [run]\ncmd = [\"sh\", \"-c\", \"exec sleep 10\"]\ntimeout_secs = 1\n+++\n\
+         # T\n\n## Assignment\n\nT.\n\n## Check\n\nChecked.\n",
+    )
+    .unwrap();
+    let f = fixture_from(root.path());
+    assert!(f.state.load_errors.is_empty(), "{:?}", f.state.load_errors);
+    f.state.store.create_learner("Alex").unwrap();
+    let start = std::time::Instant::now();
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", "/api/lessons/x/01-l/run", json!({})),
+    )
+    .await;
+    assert!(start.elapsed() < std::time::Duration::from_secs(4));
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["timed_out"], true, "{v}");
+    assert_eq!(v["exit_code"], Value::Null, "{v}");
+}
+
+#[tokio::test]
+async fn run_without_run_table_404() {
+    let f = with_learner();
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", "/api/lessons/mini/01-hello/run", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{v}");
+    assert_eq!(v["error"], "this lesson has nothing to run", "{v}");
+}
+
+#[tokio::test]
+async fn run_needs_learner_and_origin() {
+    let f = fixture();
+    let (status, _) = send(
+        &f.app,
+        with_json("POST", "/api/lessons/mini/02-file/run", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let f = with_learner();
+    let req = bare_json("POST", "/api/lessons/mini/02-file/run")
+        .header("origin", "https://evil.example")
+        .body(Body::from("{}"))
+        .unwrap();
+    let (status, _) = send(&f.app, req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

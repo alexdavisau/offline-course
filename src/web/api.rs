@@ -15,10 +15,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{error, resolve_learner, ApiError, AppState};
+use crate::check::command::run_process;
 use crate::check::CheckOutcome;
 use crate::module::{Lesson, Module};
 use crate::progress::{Event, EventKind, Learner};
-use crate::validate::{run_against_solution, run_in};
+use crate::validate::{run_against_solution, run_in, with_context};
 use crate::workspace::WorkspaceError;
 
 type ApiResult = Result<Response, ApiError>;
@@ -36,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/lessons/{id}/{key}/check", post(check))
         .route("/api/lessons/{id}/{key}/reset", post(reset))
+        .route("/api/lessons/{id}/{key}/run", post(run))
         .route("/api/lessons/{id}/{key}/preview-check", post(preview_check))
 }
 
@@ -211,6 +213,7 @@ async fn lesson(
         "work_area": l.work_area,
         "editable": l.editable,
         "revision": l.revision,
+        "run": l.run.is_some(),
     }))
     .into_response())
 }
@@ -329,6 +332,38 @@ async fn check(
             .map_err(internal)?;
     }
     Ok(Json(outcome).into_response())
+}
+
+/// The Run button (design §3.7): runs the lesson's `[run]` command in the
+/// learner's working copy and returns its output. It is practice, not an
+/// attempt, so it records no progress event.
+async fn run(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = Target::find(&state, &id, &key)?;
+    if t.lesson().run.is_none() {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "this lesson has nothing to run",
+        ));
+    }
+    let ws = state.workspace.clone();
+    let out = tokio::task::spawn_blocking(move || {
+        let (m, l) = (t.module(), t.lesson());
+        let spec = l.run.as_ref().expect("checked above");
+        let dir = ws.ensure(&who.id, m, l).map_err(io_error)?;
+        with_context(m, l, &dir, None, |ctx| {
+            run_process(&spec.cmd, spec.timeout_secs, ctx)
+        })
+        .map_err(internal)?
+        .map_err(internal)
+    })
+    .await
+    .map_err(internal)??;
+    Ok(Json(out).into_response())
 }
 
 async fn reset(

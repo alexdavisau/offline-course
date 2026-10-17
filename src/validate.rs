@@ -53,23 +53,27 @@ fn copy_tree(from: &Path, to: &Path, skip_answer: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Runs the lesson's check against `work` with absolute paths throughout.
-pub(crate) fn run_in(m: &Module, l: &Lesson, work: &Path, answer: Option<&str>) -> CheckOutcome {
-    let (module_dir, lesson_dir) = match (path::absolute(&m.root), path::absolute(&l.dir)) {
-        (Ok(a), Ok(b)) => (a, b),
-        (Err(e), _) | (_, Err(e)) => return io_failure(format!("cannot resolve path: {e}")),
-    };
-    let work_dir = match path::absolute(work) {
-        Ok(w) => w,
-        Err(e) => return io_failure(format!("cannot resolve path: {e}")),
-    };
-    let ctx = CheckContext {
+/// Calls `f` with a context of absolute paths for `work`, as checks and Run expect.
+pub(crate) fn with_context<R>(
+    m: &Module,
+    l: &Lesson,
+    work: &Path,
+    answer: Option<&str>,
+    f: impl FnOnce(&CheckContext) -> R,
+) -> Result<R, String> {
+    let abs = |p: &Path| path::absolute(p).map_err(|e| format!("cannot resolve path: {e}"));
+    let (module_dir, lesson_dir, work_dir) = (abs(&m.root)?, abs(&l.dir)?, abs(work)?);
+    Ok(f(&CheckContext {
         module_dir: &module_dir,
         lesson_dir: &lesson_dir,
         work_dir: &work_dir,
         answer,
-    };
-    run_check(&l.check, &ctx)
+    }))
+}
+
+/// Runs the lesson's check against `work` with absolute paths throughout.
+pub(crate) fn run_in(m: &Module, l: &Lesson, work: &Path, answer: Option<&str>) -> CheckOutcome {
+    with_context(m, l, work, answer, |ctx| run_check(&l.check, ctx)).unwrap_or_else(io_failure)
 }
 
 pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {

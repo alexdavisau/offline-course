@@ -6,6 +6,9 @@ editable = ["notes.txt"]
 type = "file_equals"
 file = "notes.txt"
 expected = "done\n"
+
+[run]
+cmd = ["cat", "notes.txt"]
 +++
 # Edit a file
 

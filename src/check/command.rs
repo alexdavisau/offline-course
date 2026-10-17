@@ -1,4 +1,5 @@
 use super::{CheckContext, CheckOutcome};
+use serde::Serialize;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -14,41 +15,63 @@ const READER_GRACE: Duration = Duration::from_millis(500);
 
 /// Reads a pipe to EOF on a thread, keeping at most `OUTPUT_CAP` bytes and
 /// discarding the rest (it must keep draining so the child never blocks).
-/// The buffer is sent through the channel once the pipe closes.
-fn spawn_reader<R: Read + Send + 'static>(mut pipe: R) -> Receiver<Vec<u8>> {
+/// The buffer, and whether anything was discarded, is sent once the pipe closes.
+fn spawn_reader<R: Read + Send + 'static>(mut pipe: R) -> Receiver<(Vec<u8>, bool)> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut kept = Vec::new();
+        let mut truncated = false;
         let mut chunk = [0u8; 8192];
         loop {
             match pipe.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
                     let room = OUTPUT_CAP.saturating_sub(kept.len());
+                    truncated |= n > room;
                     kept.extend_from_slice(&chunk[..n.min(room)]);
                 }
             }
         }
-        let _ = tx.send(kept);
+        let _ = tx.send((kept, truncated));
     });
     rx
 }
 
-fn collect(rx: Receiver<Vec<u8>>) -> String {
-    let bytes = rx.recv_timeout(READER_GRACE).unwrap_or_default();
-    String::from_utf8_lossy(&bytes).into_owned()
+fn collect(rx: Receiver<(Vec<u8>, bool)>) -> (String, bool) {
+    let (bytes, truncated) = rx.recv_timeout(READER_GRACE).unwrap_or_default();
+    (String::from_utf8_lossy(&bytes).into_owned(), truncated)
 }
 
 fn fail(msg: impl Into<String>) -> CheckOutcome {
     CheckOutcome::from_failures(vec![msg.into()])
 }
 
-pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> CheckOutcome {
-    let Some(program) = run.first() else {
-        return fail("this lesson's check has no command to run");
+/// What a finished (or stopped) process left behind. Each stream keeps at
+/// most 1 MiB; `truncated` says whether either lost anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProcessOutput {
+    pub stdout: String,
+    pub stderr: String,
+    /// `None` when the process was killed (timeout or signal).
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub truncated: bool,
+}
+
+/// Runs `cmd` in the working copy with `MODULE_DIR`, `LESSON_DIR` and
+/// `WORK_DIR` set, killing it after `timeout_secs`. Shared by the `command`
+/// check and the lesson Run button. The error is a learner-readable reason.
+pub fn run_process(
+    cmd: &[String],
+    timeout_secs: u64,
+    ctx: &CheckContext,
+) -> Result<ProcessOutput, String> {
+    let Some(program) = cmd.first() else {
+        return Err("there is no command to run".to_string());
     };
-    let mut child = match Command::new(program)
-        .args(&run[1..])
+    let not_installed = || format!("couldn't run {program} — is it installed?");
+    let mut child = Command::new(program)
+        .args(&cmd[1..])
         .current_dir(ctx.work_dir)
         .env("MODULE_DIR", ctx.module_dir)
         .env("LESSON_DIR", ctx.lesson_dir)
@@ -57,10 +80,7 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-    {
-        Ok(c) => c,
-        Err(_) => return fail(format!("couldn't run {program} — is it installed?")),
-    };
+        .map_err(|_| not_installed())?;
     let stdout_rx = child.stdout.take().map(spawn_reader);
     let stderr_rx = child.stderr.take().map(spawn_reader);
 
@@ -74,17 +94,35 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
                 break None;
             }
             Ok(None) => thread::sleep(POLL),
-            Err(_) => return fail(format!("couldn't run {program} — is it installed?")),
+            Err(_) => return Err(not_installed()),
         }
     };
-    let Some(status) = status else {
+
+    let (stdout, out_cut) = stdout_rx.map(collect).unwrap_or_default();
+    let (stderr, err_cut) = stderr_rx.map(collect).unwrap_or_default();
+    Ok(ProcessOutput {
+        stdout,
+        stderr,
+        exit_code: status.and_then(|s| s.code()),
+        timed_out: status.is_none(),
+        truncated: out_cut || err_cut,
+    })
+}
+
+pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> CheckOutcome {
+    if run.is_empty() {
+        return fail("this lesson's check has no command to run");
+    }
+    let p = match run_process(run, timeout_secs, ctx) {
+        Ok(p) => p,
+        Err(e) => return fail(e),
+    };
+    if p.timed_out {
         return fail(format!(
             "the check took longer than {timeout_secs} s — is there an infinite loop?"
         ));
-    };
-
-    let stdout = stdout_rx.map(collect).unwrap_or_default();
-    let stderr = stderr_rx.map(collect).unwrap_or_default();
+    }
+    let (stdout, stderr) = (p.stdout, p.stderr);
 
     let failures: Vec<String> = stdout
         .lines()
@@ -95,7 +133,7 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
     if !failures.is_empty() {
         return CheckOutcome::from_failures(failures);
     }
-    if !status.success() {
+    if p.exit_code != Some(0) {
         let last = stderr
             .lines()
             .map(str::trim)

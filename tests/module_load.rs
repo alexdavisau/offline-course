@@ -182,3 +182,28 @@ fn duplicate_module_ids_reported() {
         "{diags:?}"
     );
 }
+
+#[test]
+fn run_table_parsed() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    let run = m.lesson("02-file").unwrap().run.as_ref().expect("run");
+    assert_eq!(run.cmd, ["cat", "notes.txt"]);
+    assert_eq!(run.timeout_secs, 5);
+    assert!(m.lesson("01-hello").unwrap().run.is_none());
+}
+
+#[test]
+fn empty_run_cmd_reported_with_line() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("cmd = [\"cat\", \"notes.txt\"]", "cmd = []");
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("02-file/lesson.md:11:") && d.message.contains("cmd")),
+        "{errs:?}"
+    );
+}

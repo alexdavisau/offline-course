@@ -313,6 +313,23 @@ function renderOutcome(box, out, heading) {
   }
 }
 
+/** Shows a Run result. Output is set as text, never markup. */
+function renderRun(box, out) {
+  box.replaceChildren();
+  box.hidden = false;
+  box.append(h("p", { class: "run-title" }, "Output"));
+  const quiet = !out.stdout && !out.stderr;
+  if (out.stdout) box.append(h("pre", { class: "run-stdout" }, out.stdout));
+  if (out.stderr) box.append(h("pre", { class: "run-stderr" }, out.stderr));
+  if (quiet) box.append(h("p", { class: "muted run-empty" }, "(nothing was printed)"));
+  if (out.truncated) box.append(h("p", { class: "run-exit" }, "Output was cut off after 1 MiB."));
+  if (out.timed_out) box.append(h("p", { class: "run-exit" }, "Stopped: it ran for too long. Is there an infinite loop?"));
+  else if (out.exit_code !== 0) {
+    const code = out.exit_code === null ? "it was stopped" : `exit code ${out.exit_code}`;
+    box.append(h("p", { class: "run-exit" }, `The program ended with an error (${code}).`));
+  }
+}
+
 /** The right-hand panel. Each kind returns hooks the lesson screen drives. */
 function workArea(kind, id, key, l, ctx) {
   const panel = h("div", { class: "work" });
@@ -444,6 +461,9 @@ async function lessonView(id, key, preview, live) {
   const nextBox = h("div", { class: "next", hidden: true });
   const checkBtn = h("button", { class: "primary", onclick: () => runCheck() }, "Check");
   const resetBtn = h("button", { onclick: () => runReset() }, "Reset");
+  const canRun = l.run && l.work_area === "editor";
+  const runBtn = canRun ? h("button", { class: "run", onclick: () => runRun() }, "Run") : null;
+  const runOutput = h("div", { class: "run-output", "aria-live": "polite", hidden: true });
   const previewBtn = preview ? h("button", { class: "preview", onclick: () => runPreview() }, "Run check against solution") : null;
 
   const showError = (e) => {
@@ -455,7 +475,7 @@ async function lessonView(id, key, preview, live) {
     status.replaceChildren(errorBox(e));
   };
   const busy = (on) => {
-    for (const b of [checkBtn, resetBtn, previewBtn]) if (b) b.disabled = on;
+    for (const b of [runBtn, checkBtn, resetBtn, previewBtn]) if (b) b.disabled = on;
   };
 
   const ctx = { live, showError, runCheck: () => runCheck() };
@@ -479,6 +499,22 @@ async function lessonView(id, key, preview, live) {
     }
   }
 
+  async function runRun() {
+    if (!runBtn || runBtn.disabled) return;
+    busy(true);
+    status.textContent = "Running…";
+    try {
+      await wa.beforeCheck();
+      const out = await api.run(id, key);
+      status.textContent = "";
+      renderRun(runOutput, out);
+    } catch (e) {
+      showError(e);
+    } finally {
+      busy(false);
+    }
+  }
+
   async function runReset() {
     if (!confirm("Reset this lesson to its starting files? Your changes will be lost.")) return;
     busy(true);
@@ -486,6 +522,7 @@ async function lessonView(id, key, preview, live) {
       await api.reset(id, key);
       await wa.afterReset();
       result.hidden = true;
+      runOutput.hidden = true;
       nextBox.hidden = true;
       status.textContent = "Lesson reset.";
     } catch (e) {
@@ -528,13 +565,14 @@ async function lessonView(id, key, preview, live) {
     { class: "lesson-text" },
     crumbs,
     content,
-    h("div", { class: "actions" }, checkBtn, resetBtn, previewBtn),
+    h("div", { class: "actions" }, runBtn, checkBtn, resetBtn, previewBtn),
     status,
     // Only check outcomes are announced; navigation is not.
     h("div", { class: "outcome-region", "aria-live": "polite" }, result),
     nextBox,
     h("div", { class: "outcome-region", "aria-live": "polite" }, previewResult),
   );
+  if (canRun) wa.panel.append(runOutput);
   return h("section", { class: `lesson work-${l.work_area}` }, left, wa.panel);
 }
 

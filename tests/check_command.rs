@@ -136,3 +136,45 @@ fn criteria_partial_progress() {
     );
     assert_eq!(o.failures, vec!["two: nope"]);
 }
+
+fn process(script: &str, timeout_secs: u64) -> trainer::check::command::ProcessOutput {
+    let d = tempfile::tempdir().unwrap();
+    let cmd: Vec<String> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+    trainer::check::command::run_process(&cmd, timeout_secs, &ctx(d.path())).unwrap()
+}
+
+#[test]
+fn process_reports_output_and_exit_code() {
+    let p = process("echo out; echo err >&2; exit 3", 5);
+    assert_eq!(p.stdout, "out\n");
+    assert_eq!(p.stderr, "err\n");
+    assert_eq!(p.exit_code, Some(3));
+    assert!(!p.timed_out);
+    assert!(!p.truncated);
+}
+
+#[test]
+fn process_reports_truncation() {
+    let p = process("head -c 2097152 /dev/zero | tr '\\0' 'a'", 10);
+    assert!(p.truncated);
+    assert_eq!(p.stdout.len(), 1024 * 1024);
+    assert_eq!(p.exit_code, Some(0));
+}
+
+#[test]
+fn process_reports_timeout() {
+    let p = process("exec sleep 10", 1);
+    assert!(p.timed_out);
+    assert_eq!(p.exit_code, None);
+}
+
+#[test]
+fn process_missing_program_is_an_error() {
+    let d = tempfile::tempdir().unwrap();
+    let cmd = vec!["definitely-not-a-real-program".to_string()];
+    let e = trainer::check::command::run_process(&cmd, 5, &ctx(d.path())).unwrap_err();
+    assert_eq!(
+        e,
+        "couldn't run definitely-not-a-real-program — is it installed?"
+    );
+}

@@ -30,6 +30,20 @@ pub struct Lesson {
     pub editable: Vec<String>,
     pub check: CheckSpec,
     pub check_line: usize,
+    /// The Run button's command, if the lesson has one (design §3.7).
+    pub run: Option<RunSpec>,
+}
+
+/// A lesson's `[run]` table: what the Run button executes in the working copy.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RunSpec {
+    pub cmd: Vec<String>,
+    #[serde(default = "five")]
+    pub timeout_secs: u64,
+}
+
+fn five() -> u64 {
+    5
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +100,8 @@ struct RawLesson {
     #[serde(default)]
     editable: Vec<String>,
     check: CheckSpec,
+    #[serde(default)]
+    run: Option<RunSpec>,
 }
 
 fn one() -> u32 {
@@ -217,6 +233,33 @@ fn load_lesson(
         .map(|i| fm.toml_first_line + i)
         .unwrap_or(fm.toml_first_line);
 
+    if let Some(r) = raw.as_ref().and_then(|r| r.run.as_ref()) {
+        if r.cmd.is_empty() {
+            let run_at = fm
+                .toml
+                .lines()
+                .position(|l| l.trim_end() == "[run]")
+                .unwrap_or(0);
+            let line = fm
+                .toml
+                .lines()
+                .enumerate()
+                .skip(run_at)
+                .find(|(_, l)| {
+                    l.trim_start()
+                        .strip_prefix("cmd")
+                        .is_some_and(|rest| rest.trim_start().starts_with('='))
+                })
+                .map(|(i, _)| fm.toml_first_line + i)
+                .unwrap_or(fm.toml_first_line + run_at);
+            diags.push(diag(
+                &file,
+                Some(line),
+                "`[run] cmd` is empty — name the program to run, e.g. [\"python3\", \"main.py\"]",
+            ));
+        }
+    }
+
     let body_line = fm.toml_first_line + fm.toml.lines().count() + 1;
     let title = first_heading(&fm.body, "# ");
     if title.is_none() {
@@ -285,6 +328,7 @@ fn load_lesson(
         editable: raw.editable,
         check: raw.check,
         check_line,
+        run: raw.run,
     })
 }
 
