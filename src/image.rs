@@ -164,6 +164,9 @@ pub enum AssetProblem {
     /// The extension or the bytes are not PNG, WebP or JPEG; the message says which.
     Disallowed(String),
     TooLarge,
+    /// The file exists, but its real name differs in case (this is its real
+    /// name). Case-insensitive disks hide this; Linux doesn't.
+    WrongCase(String),
 }
 
 /// The lesson image `name` in `module_root/assets/`: its real path and kind.
@@ -177,7 +180,11 @@ pub fn lesson_image(module_root: &Path, name: &str) -> Result<(PathBuf, ImageKin
             "assets/{name} isn't allowed: lesson images must be PNG, WebP or JPEG files (.png, .webp, .jpg or .jpeg)"
         )));
     };
-    let path = contained_file(&module_root.join(ASSETS_DIR), name).ok_or(AssetProblem::Missing)?;
+    let assets = module_root.join(ASSETS_DIR);
+    if let Some(real) = differently_cased(&assets, name) {
+        return Err(AssetProblem::WrongCase(real));
+    }
+    let path = contained_file(&assets, name).ok_or(AssetProblem::Missing)?;
     let len = std::fs::metadata(&path)
         .map_err(|_| AssetProblem::Missing)?
         .len();
@@ -197,6 +204,19 @@ pub fn lesson_image(module_root: &Path, name: &str) -> Result<(PathBuf, ImageKin
             want.label()
         ))),
     }
+}
+
+/// The real name of the entry in `dir` that matches `name` only when case
+/// is ignored, or `None` when `name` itself is there (or nothing like it is).
+fn differently_cased(dir: &Path, name: &str) -> Option<String> {
+    let names: Vec<String> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
+    if names.iter().any(|n| n == name) {
+        return None;
+    }
+    names.into_iter().find(|n| n.eq_ignore_ascii_case(name))
 }
 
 /// The first bytes of a file: enough for [`ImageKind::sniff`].

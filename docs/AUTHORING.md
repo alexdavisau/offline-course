@@ -397,7 +397,7 @@ The rules, all checked by `trainer validate` at the image's `lesson.md:<line>`:
 | Rule | Detail |
 |---|---|
 | Location | The file sits directly in `assets/` at the module root (next to `module.toml`), and the lesson writes `assets/<file>`, whichever chapter it's in. No subfolders, no `./`, no `../`. |
-| File names | Letters, digits, `.`, `-` and `_`; not starting with `.`. No spaces. |
+| File names | Letters, digits, `.`, `-` and `_`; not starting with `.`. No spaces. The reference must match the file's name exactly, case included (`assets/Dog.png` for `dog.png` is an error even on a Mac, because Linux treats them as different files). |
 | Formats | PNG, WebP or JPEG (`.png`, `.webp`, `.jpg`, `.jpeg`). The bytes are checked, not just the name, and must match the extension. SVG and GIF aren't allowed. |
 | Size | At most 1 MB per file. A screenshot that's too big usually fits as WebP or JPEG. |
 | Alt text | Required, in plain words. `![](assets/x.png)` is an error, and so is an image inside another image's brackets. |

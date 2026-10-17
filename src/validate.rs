@@ -213,6 +213,9 @@ fn image_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
                 Err(AssetProblem::TooLarge) => push(format!(
                     "image assets/{name} is bigger than 1 MB — shrink it or save it as WebP or JPEG"
                 )),
+                Err(AssetProblem::WrongCase(real)) => push(format!(
+                    "image assets/{name} doesn't match the file's name, assets/{real} — names are case-sensitive on Linux, so write it exactly"
+                )),
             },
         }
     }

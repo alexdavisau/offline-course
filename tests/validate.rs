@@ -531,3 +531,17 @@ fn all_optional_answers_are_a_problem_and_the_starter_passes() {
         "{msgs:?}"
     );
 }
+
+/// Final review: file names are case-sensitive on Linux, so a reference whose
+/// case differs from the real file is an error even on a case-insensitive disk.
+#[test]
+fn image_name_case_must_match_the_file() {
+    one_diag(
+        "![A dog](assets/Dog.png)",
+        "assets/Dog.png doesn't match the file's name, assets/dog.png",
+    );
+    one_diag(
+        "![A dog](assets/DOG.PNG)",
+        "the file's name, assets/dog.png",
+    );
+}
