@@ -31,6 +31,7 @@ QUESTIONS = {
             ("Avocado toast", 16),
         ],
         "columns": ("name", "price"),
+        "sources": ("SELECT name FROM items", "SELECT price FROM items"),
         "ordered": True,
         "too_many": "keep only the food items with WHERE",
         "too_few": "there are 6 food items: check the text in your WHERE",
@@ -44,6 +45,7 @@ QUESTIONS = {
             ("Blueberry muffin", 5),
         ],
         "columns": ("name", "price"),
+        "sources": ("SELECT name FROM items", "SELECT price FROM items"),
         "ordered": False,
         "too_many": "\"less than $7\" leaves out $7 itself, and AND is worked out before OR, so brackets may help",
         "too_few": "check each condition in your WHERE, and that 'cold drinks' is spelt exactly",
@@ -57,6 +59,7 @@ QUESTIONS = {
             (120, "2026-03-15 10:24"),
         ],
         "columns": ("order_id", "ordered_at"),
+        "sources": ("SELECT order_id FROM orders", "SELECT ordered_at FROM orders"),
         "ordered": True,
         "too_many": "keep just five with LIMIT",
         "too_few": "the question asks for five",
@@ -186,19 +189,15 @@ def check(n):
     if got_cols != cols:
         fail(f"{label} should show {cols} columns, but your query shows {got_cols}")
         return
-    # Columns before rows: when the column names differ from the question's, the columns
-    # are wrong unless some column order gives each expected column exactly its values
-    # (an alias such as price AS cost, with the right rows).
+    # Columns before rows, judged by values (headers may be aliased): each of the learner's
+    # columns must draw its values from the table column the question asks for, in some
+    # column order. An empty result fits trivially and falls through to the row advice.
     perms = list(itertools.permutations(range(cols)))
-    names = {d[0].lower() for d in cur.description}
-    if names != set(q["columns"]):
-        col_values = [sorted(r[i] for r in want) for i in range(cols)]
-        fits = len(actual) == len(want) and any(
-            all(sorted(r[p[i]] for r in actual) == col_values[i] for i in range(cols)) for p in perms
-        )
-        if not fits:
-            fail(f"{label} should show {' and '.join(q['columns'])}: check which columns you chose")
-            return
+    sources = [{cell(r[0]) for r in db.execute(s)} for s in q["sources"]]
+    got = [{r[i] for r in actual} for i in range(cols)]
+    if not any(all(got[p[i]] <= sources[i] for i in range(cols)) for p in perms):
+        fail(f"{label} should show {' and '.join(q['columns'])}: check which columns you chose")
+        return
     if len(actual) != len(want):
         nudge = q["too_many"] if len(actual) > len(want) else q["too_few"]
         word = "row" if len(actual) == 1 else "rows"
