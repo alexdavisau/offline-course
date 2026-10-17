@@ -358,12 +358,13 @@ async fn check(
         .map_err(internal)?;
     let mut xp_awarded = 0;
     if outcome.passed {
-        let history = state.store.events_for(&who.id).map_err(internal)?;
-        xp_awarded = game::xp_for_new_pass(&history, t.module(), t.lesson());
         let passed = json!({"revision": t.lesson().revision});
-        state
+        let pass = event(&state, &who, &t, EventKind::Passed, passed);
+        xp_awarded = state
             .store
-            .append(&event(&state, &who, &t, EventKind::Passed, passed))
+            .append_after(&pass, |history| {
+                game::xp_for_new_pass(history, t.module(), t.lesson())
+            })
             .map_err(internal)?;
     }
     let mut body = serde_json::to_value(&outcome).map_err(internal)?;

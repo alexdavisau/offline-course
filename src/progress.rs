@@ -124,67 +124,84 @@ impl ProgressStore {
 
     /// Idempotent on `event_id`.
     pub fn append(&self, e: &Event) -> anyhow::Result<()> {
-        self.conn().execute(
-            "INSERT OR IGNORE INTO events
-             (event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                e.event_id,
-                e.learner_id,
-                e.device_id,
-                e.module_id,
-                e.module_version,
-                e.lesson_id,
-                e.kind.as_str(),
-                serde_json::to_string(&e.detail)?,
-                e.at
-            ],
-        )?;
-        Ok(())
+        insert_event(&self.conn(), e)
+    }
+
+    /// Reads the learner's history, lets `decide` look at it, then appends `e`,
+    /// all under one lock so overlapping requests cannot both see "first".
+    pub fn append_after<R>(
+        &self,
+        e: &Event,
+        decide: impl FnOnce(&[Event]) -> R,
+    ) -> anyhow::Result<R> {
+        let conn = self.conn();
+        let history = read_events(&conn, &e.learner_id)?;
+        let r = decide(&history);
+        insert_event(&conn, e)?;
+        Ok(r)
     }
 
     pub fn events_for(&self, learner_id: &str) -> anyhow::Result<Vec<Event>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at
-             FROM events WHERE learner_id = ?1 ORDER BY at, rowid",
-        )?;
-        let rows = stmt.query_map([learner_id], |r| {
-            let bad = |i: usize, msg: String| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    i,
-                    rusqlite::types::Type::Text,
-                    msg.into(),
-                )
-            };
-            let kind: String = r.get(6)?;
-            let detail: String = r.get(7)?;
-            // A kind from a newer binary sharing this data dir is skipped,
-            // not fatal: the event list only grows, so old readers must cope.
-            let Some(kind) = EventKind::parse(&kind) else {
-                return Ok(None);
-            };
-            let detail = serde_json::from_str(&detail).map_err(|e| bad(7, e.to_string()))?;
-            Ok(Some(Event {
-                event_id: r.get(0)?,
-                learner_id: r.get(1)?,
-                device_id: r.get(2)?,
-                module_id: r.get(3)?,
-                module_version: r.get(4)?,
-                lesson_id: r.get(5)?,
-                kind,
-                detail,
-                at: r.get(8)?,
-            }))
-        })?;
-        let rows: Vec<Option<Event>> = rows.collect::<Result<_, _>>()?;
-        Ok(rows.into_iter().flatten().collect())
+        read_events(&self.conn(), learner_id)
     }
 
     /// Keys of lessons with a Passed event at a revision >= the lesson's current one.
     pub fn done_lessons(&self, learner_id: &str, m: &Module) -> anyhow::Result<HashSet<String>> {
         Ok(done_keys(&self.events_for(learner_id)?, m))
     }
+}
+
+fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO events
+         (event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            e.event_id,
+            e.learner_id,
+            e.device_id,
+            e.module_id,
+            e.module_version,
+            e.lesson_id,
+            e.kind.as_str(),
+            serde_json::to_string(&e.detail)?,
+            e.at
+        ],
+    )?;
+    Ok(())
+}
+
+fn read_events(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<Event>> {
+    let mut stmt = conn.prepare(
+        "SELECT event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at
+         FROM events WHERE learner_id = ?1 ORDER BY at, rowid",
+    )?;
+    let rows = stmt.query_map([learner_id], |r| {
+        let bad = |i: usize, msg: String| {
+            rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, msg.into())
+        };
+        let kind: String = r.get(6)?;
+        let detail: String = r.get(7)?;
+        // A kind from a newer binary sharing this data dir is skipped,
+        // not fatal: the event list only grows, so old readers must cope.
+        let Some(kind) = EventKind::parse(&kind) else {
+            return Ok(None);
+        };
+        let detail = serde_json::from_str(&detail).map_err(|e| bad(7, e.to_string()))?;
+        Ok(Some(Event {
+            event_id: r.get(0)?,
+            learner_id: r.get(1)?,
+            device_id: r.get(2)?,
+            module_id: r.get(3)?,
+            module_version: r.get(4)?,
+            lesson_id: r.get(5)?,
+            kind,
+            detail,
+            at: r.get(8)?,
+        }))
+    })?;
+    let rows: Vec<Option<Event>> = rows.collect::<Result<_, _>>()?;
+    Ok(rows.into_iter().flatten().collect())
 }
 
 /// The `revision` an event was recorded against (0 when absent).

@@ -41,7 +41,7 @@ pub struct ChapterSummary {
     pub title: String,
     pub done: u32,
     pub total: u32,
-    /// Key of the chapter's project lesson, if it has one.
+    /// Title of the chapter's project lesson, if it has one.
     pub project: Option<String>,
 }
 
@@ -313,7 +313,11 @@ pub fn summarise(events: &[Event], modules: &[Module], tz_offset_min: i32, now: 
                         title: c.title.clone(),
                         done: count(&c.lessons),
                         total: c.lessons.len() as u32,
-                        project: c.lessons.iter().rfind(|l| l.project).map(|l| l.key.clone()),
+                        project: c
+                            .lessons
+                            .iter()
+                            .rfind(|l| l.project)
+                            .map(|l| l.title.clone()),
                     })
                     .collect(),
             }

@@ -222,7 +222,8 @@ fn empty_learner_summary() {
     let m = &s.modules[0];
     assert_eq!((m.id.as_str(), m.done, m.total), ("mini", 0, 2));
     assert_eq!(m.chapters[0].total, 2);
-    assert_eq!(m.chapters[0].project.as_deref(), Some("02-file"));
+    let title = &mini()[0].chapters[0].lessons[1].title;
+    assert_eq!(m.chapters[0].project.as_ref(), Some(title));
     let v = serde_json::to_value(&s).unwrap();
     assert!(v.get("continue").is_some() && v["continue"].is_null());
 }
@@ -270,4 +271,50 @@ fn recent_lists_newest_first_with_xp() {
             ("01-hello", "passed", 20),
         ]
     );
+}
+
+#[test]
+fn negative_timezone_puts_early_utc_pass_on_previous_local_day() {
+    // 2026-10-18T03:00Z is Saturday 17 Oct 22:00 at UTC-5.
+    let sun_0300z = T + 48_600;
+    let now = sun_0300z + 17 * 3600; // Sunday 20:00Z, 15:00 local
+    let s = summarise(&[pass(HELLO, sun_0300z)], &mini(), -300, now);
+    let day = s.heat.iter().find(|d| d.count > 0).unwrap();
+    assert_eq!(day.date, "2026-10-17");
+    // Week is Mon 12 .. Sun 18: Saturday is set, Sunday is not.
+    assert_eq!(s.week, [false, false, false, false, false, true, false]);
+    // Yesterday's pass keeps the streak alive.
+    assert_eq!(s.streak, 1);
+}
+
+#[test]
+fn week_is_right_for_sunday_now_and_monday_boundary() {
+    let sun_pass = T + 24 * 3600 + 3600; // Sun 18 Oct 14:30Z
+    let events = [pass(HELLO, sun_pass)];
+    // Sunday evening at UTC-5: the last slot of the week.
+    let sunday = summarise(&events, &mini(), -300, sun_pass + 3600);
+    assert_eq!(
+        sunday.week,
+        [false, false, false, false, false, false, true]
+    );
+    // Monday 19 Oct 03:00Z is still Sunday 22:00 at UTC-5: same week.
+    let mon_0300z = 1_792_378_800; // 2026-10-19T03:00:00Z
+    let still = summarise(&events, &mini(), -300, mon_0300z);
+    assert_eq!(still.week, [false, false, false, false, false, false, true]);
+    // In UTC it is already Monday: a fresh, empty week; the streak is alive.
+    let fresh = summarise(&events, &mini(), 0, mon_0300z);
+    assert_eq!(fresh.week, [false; 7]);
+    assert_eq!(fresh.streak, 1);
+}
+
+#[test]
+fn local_day_floors_before_the_epoch() {
+    // 01:00Z on 1 Jan 1970 at UTC-5 is 31 Dec 1969 20:00: day -1, not day 0.
+    let events = [pass(HELLO, 3600), pass(FILE, 90_000)];
+    let s = summarise(&events, &mini(), -300, 90_000);
+    assert_eq!((s.streak, s.best_streak), (2, 2));
+    assert!(s
+        .heat
+        .iter()
+        .any(|d| d.date == "1969-12-31" && d.count == 1));
 }

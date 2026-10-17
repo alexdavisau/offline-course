@@ -1024,3 +1024,29 @@ async fn check_reports_xp_awarded_once() {
     assert_eq!(v["xp"], 10);
     assert_eq!(v["mastery"]["learning"], 1);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_passing_checks_award_xp_once() {
+    let f = with_learner();
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            let app = f.app.clone();
+            tokio::spawn(async move {
+                let req = with_json(
+                    "POST",
+                    "/api/lessons/mini/01-hello/check",
+                    json!({"answer": "hello"}),
+                );
+                send(&app, req).await
+            })
+        })
+        .collect();
+    let mut awarded = Vec::new();
+    for h in handles {
+        let (status, v) = h.await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{v}");
+        awarded.push(v["xp_awarded"].as_u64().unwrap());
+    }
+    assert_eq!(awarded.iter().filter(|&&x| x > 0).count(), 1, "{awarded:?}");
+    assert_eq!(awarded.iter().sum::<u64>(), 20);
+}
