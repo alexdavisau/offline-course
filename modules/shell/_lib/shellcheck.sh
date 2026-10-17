@@ -7,6 +7,12 @@
 # Checks see only the working copy, never what was typed (AUTHORING §8.1), and
 # never compare absolute paths: a saved pwd is tested by its ending only.
 
+# No filename globbing: names and lists are split on spaces in loops such as
+# `for n in $list`, and a name must never expand into files.
+set -f
+# Checks run under sh, but behave the same if a script is run with zsh.
+if [ -n "${ZSH_VERSION-}" ]; then emulate sh; set -f; fi
+
 # fail MSG: prints one {"fail": "..."} line. Escapes \ and ", turns newlines, tabs
 # and carriage returns into spaces and drops other control characters, so the
 # line is always valid JSON. Messages never quote what is inside a learner's file.
@@ -59,23 +65,24 @@ norm() {
 }
 
 # names_in FILE: the names in a saved listing, one per line, sorted, each once.
-# The learner's ls may be an alias (eza with icons, colours, -F marks), so:
-# colour codes are dropped; a long-listing line (ls -l, -la, eza -l) gives only
-# its last word; other lines are split into words, so columns work too; a word
-# with no letter or digit (an icon) is dropped; a trailing / * @ = | or , is
-# stripped; names starting with . (., .., .keep), a "total N" line and eza's
-# "Permissions ... Name" header (eza -h means --header) are dropped.
-# Every name in this module's tasks is one word, so splitting on spaces is safe.
+# Terminal lessons run a clean course shell with no aliases (AUTHORING §8.1),
+# but the system's ls still differs (BSD or GNU, columns or not), so: colour
+# codes are dropped; a long-listing line (ls -l, -la) gives only its last word;
+# other lines are split into words, so columns work too; a trailing / * @ = | or
+# , is stripped, and so is a folder in front of a name (ls pantry/* prints
+# pantry/flour.txt); names starting with . (., .., .keep) and a "total N" line
+# are dropped. Every name in this module's tasks is one word, so splitting on
+# spaces is safe.
 names_in() {
     _esc=$(printf '\033')
     tr -d '\r' <"$1" | sed "s/${_esc}\[[0-9;]*[A-Za-z]//g" | LC_ALL=C awk '
         function emit(w) {
             sub(/[\/*@=|,]+$/, "", w)
-            if (w == "" || w ~ /^\./ || w !~ /[A-Za-z0-9]/) return
+            sub(/.*\//, "", w)
+            if (w == "" || w ~ /^\./) return
             print w
         }
         /^total [0-9]/ { next }
-        $1 == "Permissions" && $NF == "Name" { next }
         NF >= 3 && length($1) >= 10 && substr($1, 2, 9) ~ /^[-rwxsStT]+$/ { emit($NF); next }
         { for (i = 1; i <= NF; i++) emit($i) }
     ' | LC_ALL=C sort -u
@@ -144,16 +151,15 @@ ends_with_any_case() {
 }
 
 # stray_count DIR "a b c": how many entries DIR holds whose exact names aren't
-# in the list. Names starting with . (such as .DS_Store) are ignored.
+# in the list. Names starting with . (such as .DS_Store) are ignored. find does
+# the matching, so odd names (spaces, newlines, quotes) are each counted once.
+# The listed names are find -name patterns: keep them plain (no * ? [).
 stray_count() {
-    _c=0
-    for _e in "$1"/* ; do
-        [ -e "$_e" ] || [ -L "$_e" ] || continue
-        _n=${_e##*/}
-        case " $2 " in
-        *" $_n "*) ;;
-        *) _c=$((_c + 1)) ;;
-        esac
+    _dir=$1
+    _list=$2
+    set --
+    for _n in $_list; do
+        set -- "$@" ! -name "$_n"
     done
-    echo "$_c"
+    find "$_dir" -mindepth 1 -maxdepth 1 ! -name '.*' "$@" -exec printf . \; 2>/dev/null | wc -c | tr -d ' '
 }

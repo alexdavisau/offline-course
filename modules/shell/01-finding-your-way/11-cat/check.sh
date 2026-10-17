@@ -8,6 +8,8 @@ f=whole.txt
 if ! has_file "$f"; then
     if has_file poem/whole.txt; then
         fail "whole.txt should be next to the poem folder, not inside it — make it from the work folder"
+    elif has_any_case . whole.txt; then
+        fail "the new file's name has different capital letters — names are case-sensitive, so call it whole.txt in lower case"
     else
         fail "whole.txt doesn't exist yet — save cat's output in it with >"
     fi

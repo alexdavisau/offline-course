@@ -57,30 +57,28 @@ t "norm trailing" "$(norm a.txt)" "$(printf 'one\ntwo')"
 t "norm no newline" "$(norm b.txt)" "$(printf 'one\ntwo')"
 t "norm lines" "$(norm a.txt | wc -l | tr -d ' ')" "2"
 
-# names_in: plain, columns, -F marks, icons, colours, long listings, -a.
+# names_in: plain, columns, -F and -m marks, colours, long listings, -a, folder prefixes.
 want=$(printf 'flour.txt\nsalt.txt\nsugar.txt')
 printf 'flour.txt\nsalt.txt\nsugar.txt\n' > l1
 t "names plain" "$(names_in l1)" "$want"
 printf 'sugar.txt  flour.txt\tsalt.txt\n' > l2
 t "names columns" "$(names_in l2)" "$want"
-printf '\357\200\226 flour.txt\n\357\200\226 salt.txt\n\357\200\226 sugar.txt\n' > l3
-t "names icons" "$(names_in l3)" "$want"
 printf '\033[1;34mflour.txt\033[0m\nsalt.txt\nsugar.txt\n' > l4
 t "names colour" "$(names_in l4)" "$want"
 printf 'total 0\n-rw-r--r--  1 sam  staff  0 Oct 18 02:06 flour.txt\n-rw-r--r--@ 1 sam  staff  0 Oct 18 02:06 salt.txt\n-rw-r--r--+ 1 sam staff 0 Oct 18 2025 sugar.txt\n' > l5
 t "names long bsd" "$(names_in l5)" "$want"
-printf '.rw-r--r--@ 0 sam 18 Oct 02:06 \357\200\226 flour.txt\n.rw-r--r--@ 0 sam 18 Oct 02:06 \357\200\226 salt.txt\n.rw-r--r--@ 0 sam 18 Oct 02:06 \357\200\226 sugar.txt\n' > l6
-t "names long eza icons" "$(names_in l6)" "$want"
 printf 'total 8\ndrwxr-xr-x 2 sam sam 4096 Oct 18 02:06 .\ndrwxr-xr-x 3 sam sam 4096 Oct 18 02:06 ..\n-rw-r--r-- 1 sam sam 0 Oct 18 02:06 flour.txt\n-rw-r--r-- 1 sam sam 0 Oct 18 02:06 salt.txt\n-rw-r--r-- 1 sam sam 0 Oct 18 02:06 sugar.txt\n' > l7
 t "names long -a gnu" "$(names_in l7)" "$want"
 printf './\n../\n.keep\nmaps/\nnotes.txt\npacking/\n' > l8
 t "names -aF" "$(names_in l8)" "$(printf 'maps\nnotes.txt\npacking')"
 printf 'maps@\nrun*\npipe|\nsock=\n\n\n' > l9
 t "names marks" "$(names_in l9)" "$(printf 'maps\npipe\nrun\nsock')"
-printf 'Permissions Size User Date Modified Name\n.rw-r--r--@ 0 sam 18 Oct 02:06 \357\200\226 flour.txt\n.rw-r--r--@ 0 sam 18 Oct 02:06 salt.txt\n.rw-r--r--@ 0 sam 18 Oct 02:06 sugar.txt\n' > l12
-t "names eza header (ls -lh with eza)" "$(names_in l12)" "$want"
 printf 'flour.txt, salt.txt, sugar.txt\n' > l13
 t "names commas (ls -m)" "$(names_in l13)" "$want"
+printf 'pantry/flour.txt\npantry/salt.txt\n./pantry/sugar.txt\n' > l14
+t "names folder in front (ls pantry/*)" "$(names_in l14)" "$want"
+printf '*\n' > l15
+t "names star is not globbed" "$(names_in l15)" ""
 t "names dupes once" "$(printf 'a\na\nb\n' > l10; names_in l10)" "$(printf 'a\nb')"
 t "names_count" "$(names_count l8)" "3"
 : > l11
@@ -117,5 +115,10 @@ mkdir -p s1/Maps s2
 t "stray none" "$(stray_count s1 'Maps notes.txt odd')" "1"
 t "stray case" "$(stray_count s1 'maps notes.txt')" "2"
 t "stray empty" "$(stray_count s2 'x')" "0"
+mkdir -p s3
+: > "s3/two
+lines"
+: > s3/keep
+t "stray newline name" "$(stray_count s3 'keep')" "1"
 
 if [ "$bad" -eq 0 ]; then echo "ok: shellcheck.sh"; else echo "$bad failed"; exit 1; fi

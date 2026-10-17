@@ -16,12 +16,111 @@ const WAIT_POLL: Duration = Duration::from_millis(20);
 /// How long `kill` waits after SIGHUP before sending SIGKILL.
 const KILL_GRACE: Duration = Duration::from_millis(300);
 
-/// The learner's shell for `terminal` lessons: `$SHELL`, else `/bin/zsh`.
-pub fn default_shell() -> String {
-    std::env::var("SHELL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/bin/zsh".to_string())
+/// Which shell a terminal lesson runs. Lessons get a fixed course shell, never
+/// the learner's own `$SHELL` with its startup files, so prompts, aliases (an
+/// `ls` that adds icons) and key bindings are the same for everyone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellKind {
+    Zsh,
+    Bash,
+    Sh,
+}
+
+/// The course shell: its program, arguments and kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseShell {
+    pub kind: ShellKind,
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+impl CourseShell {
+    /// Program then arguments, as `PtySession::spawn_clean` takes them.
+    pub fn command(&self) -> Vec<String> {
+        std::iter::once(self.program.clone())
+            .chain(self.args.iter().cloned())
+            .collect()
+    }
+
+    /// The prompt: the working folder's name then `$ ` (sh can only show `$ `).
+    pub fn prompt(&self) -> &'static str {
+        match self.kind {
+            ShellKind::Zsh => "%1~ $ ",
+            ShellKind::Bash => "\\W $ ",
+            ShellKind::Sh => "$ ",
+        }
+    }
+}
+
+/// `/bin/zsh -f` on macOS (no startup files at all); elsewhere `bash
+/// --noprofile --norc` when bash is installed, else `/bin/sh` (which reads only
+/// `$ENV`, and that is never passed on).
+pub fn course_shell() -> CourseShell {
+    let shell = |kind, program: &str, args: &[&str]| CourseShell {
+        kind,
+        program: program.to_string(),
+        args: args.iter().map(|a| a.to_string()).collect(),
+    };
+    if cfg!(target_os = "macos") && Path::new("/bin/zsh").is_file() {
+        return shell(ShellKind::Zsh, "/bin/zsh", &["-f"]);
+    }
+    match find_program("bash") {
+        Some(bash) => shell(ShellKind::Bash, &bash, &["--noprofile", "--norc"]),
+        None => shell(ShellKind::Sh, "/bin/sh", &[]),
+    }
+}
+
+/// The first executable `name` on the course PATH (see `clean_env`).
+fn find_program(name: &str) -> Option<String> {
+    course_path()
+        .split(':')
+        .filter(|d| !d.is_empty())
+        .map(|d| Path::new(d).join(name))
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Searched first, so the course's tools come from the usual places; the
+/// app's own PATH follows, so NixOS and Guix systems still find theirs.
+const MIN_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+
+fn course_path() -> String {
+    match std::env::var("PATH") {
+        Ok(p) if !p.is_empty() => format!("{MIN_PATH}:{p}"),
+        _ => MIN_PATH.to_string(),
+    }
+}
+
+/// The environment for a lesson's terminal or Neovim, built from an allowlist
+/// rather than inherited: HOME, USER, LOGNAME, LANG, LC_* and TMPDIR are kept,
+/// plus any variable starting with one of `keep_prefixes`; everything else
+/// (EDITOR and VISUAL, which put zsh in vi mode; ENV; CDPATH; PROMPT_COMMAND;
+/// CLICOLOR_FORCE; …) is dropped. TERM, SHELL, PATH and, for a shell, PS1 are
+/// set; readline's INPUTRC is emptied, macOS bash's zsh notice silenced, and
+/// HISTFILE points at /dev/null so the learner's real history is never written.
+pub fn clean_env(
+    shell: &CourseShell,
+    prompt: bool,
+    keep_prefixes: &[&str],
+) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = std::env::vars()
+        .filter(|(k, _)| {
+            matches!(k.as_str(), "HOME" | "USER" | "LOGNAME" | "LANG" | "TMPDIR")
+                || k.starts_with("LC_")
+                || keep_prefixes.iter().any(|p| k.starts_with(p))
+        })
+        .collect();
+    let mut set = |k: &str, v: &str| env.push((k.to_string(), v.to_string()));
+    set("TERM", "xterm-256color");
+    set("SHELL", &shell.program);
+    set("PATH", &course_path());
+    set("INPUTRC", "/dev/null");
+    set("BASH_SILENCE_DEPRECATION_WARNING", "1");
+    set("HISTFILE", "/dev/null");
+    if prompt {
+        set("PS1", shell.prompt());
+    }
+    env
 }
 
 /// A child process attached to a pseudo-terminal. Shareable across threads:
@@ -37,8 +136,31 @@ pub struct PtySession {
 }
 
 impl PtySession {
-    /// Spawns `cmd` (program then arguments) in `cwd` on a new `cols`×`rows` terminal.
+    /// Spawns `cmd` (program then arguments) in `cwd` on a new `cols`×`rows`
+    /// terminal, with the app's own environment plus `TERM`.
     pub fn spawn(cmd: &[String], cwd: &Path, cols: u16, rows: u16) -> anyhow::Result<Self> {
+        Self::spawn_inner(cmd, cwd, cols, rows, None)
+    }
+
+    /// As `spawn`, but the child gets exactly `env` and nothing inherited
+    /// (see `clean_env`).
+    pub fn spawn_clean(
+        cmd: &[String],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        env: &[(String, String)],
+    ) -> anyhow::Result<Self> {
+        Self::spawn_inner(cmd, cwd, cols, rows, Some(env))
+    }
+
+    fn spawn_inner(
+        cmd: &[String],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        env: Option<&[(String, String)]>,
+    ) -> anyhow::Result<Self> {
         let (program, args) = cmd.split_first().ok_or_else(|| anyhow!("empty command"))?;
         // See `spawn_lock`: other children must not inherit this terminal's fds.
         let spawned = crate::check::command::spawn_lock();
@@ -48,7 +170,15 @@ impl PtySession {
         let mut builder = CommandBuilder::new(program);
         builder.args(args);
         builder.cwd(cwd);
-        builder.env("TERM", "xterm-256color");
+        match env {
+            Some(env) => {
+                builder.env_clear();
+                for (k, v) in env {
+                    builder.env(k, v);
+                }
+            }
+            None => builder.env("TERM", "xterm-256color"),
+        }
         let child = pair
             .slave
             .spawn_command(builder)

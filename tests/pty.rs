@@ -177,6 +177,11 @@ fn start_server() -> Server {
 }
 
 fn start_server_with(env: &[(&str, &Path)]) -> Server {
+    let env: Vec<(&str, &std::ffi::OsStr)> = env.iter().map(|(k, v)| (*k, v.as_os_str())).collect();
+    start_server_env(&env)
+}
+
+fn start_server_env(env: &[(&str, &std::ffi::OsStr)]) -> Server {
     let modules = smoke_modules(&[
         ("01-shell", "terminal", ""),
         ("02-vim", "neovim", "notes.txt"),
@@ -400,6 +405,9 @@ fn exit_frame_sent_despite_chatty_background_job() {
     ws.send(2, b"(while :; do echo x; sleep 0.01; done) &\n");
     let bg = ws.shell_number("bg", "$!");
 
+    // zsh (the course shell on macOS) refuses the first `exit` while a job
+    // runs and warns; the second one exits. bash and sh exit at the first.
+    ws.send(2, b"exit 3\n");
     ws.send(2, b"exit 3\n");
     let exited = ws.exited_frame(Duration::from_secs(2));
     // Known gap (see task-9 report): a job that outlives a normal shell exit
@@ -468,4 +476,147 @@ fn ws_neovim_ignores_user_config() {
     ws.send(2, b":wq\r");
     assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
     assert!(!marker.exists(), "user init.lua ran");
+}
+
+// --- The clean course shell ---------------------------------------------
+
+impl Ws {
+    /// Sends `cmd`, which must print `tag=<digits> .` with the digits computed
+    /// (never typed in `cmd`, whose echo would otherwise match); returns them.
+    fn ask(&mut self, tag: &str, cmd: &str) -> String {
+        self.send(2, format!("{cmd}\n").as_bytes());
+        let marker = format!("{tag}=");
+        let digits = |o: &str| -> Option<String> {
+            o.split(marker.as_str()).skip(1).find_map(|s| {
+                let d: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+                (!d.is_empty() && s[d.len()..].starts_with(" .")).then_some(d)
+            })
+        };
+        digits(&self.read_until(|o| digits(o).is_some())).unwrap()
+    }
+}
+
+/// Terminal lessons run a fixed course shell with an allowlisted environment:
+/// the learner's startup files, vi mode, CDPATH, ENV and history never apply.
+#[test]
+fn terminal_is_a_clean_course_shell() {
+    let shell = trainer::pty::course_shell();
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    for rc in [
+        ".zshrc",
+        ".zshenv",
+        ".zprofile",
+        ".zlogin",
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        "envfile",
+    ] {
+        std::fs::write(
+            h.join(rc),
+            format!(": > \"{}\"\n", h.join(format!("loaded{rc}")).display()),
+        )
+        .unwrap();
+    }
+    std::fs::create_dir_all(h.join("cdp/away")).unwrap();
+    let (env_file, cdpath, real_hist, pc) = (
+        h.join("envfile"),
+        h.join("cdp"),
+        h.join("real_history"),
+        h.join("prompt-command-ran"),
+    );
+    let pc_cmd = format!(": > {}", pc.display());
+    let srv = start_server_env(&[
+        ("HOME", h.as_os_str()),
+        ("ENV", env_file.as_os_str()),
+        ("BASH_ENV", env_file.as_os_str()),
+        ("CDPATH", cdpath.as_os_str()),
+        ("HISTFILE", real_hist.as_os_str()),
+        ("EDITOR", "nvim".as_ref()),
+        ("VISUAL", "vi".as_ref()),
+        ("PROMPT_COMMAND", pc_cmd.as_ref()),
+        ("CLICOLOR_FORCE", "1".as_ref()),
+        ("COURSE_TEST_SECRET", "1".as_ref()),
+    ]);
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+
+    // The course prompt: the folder's name then "$ " (just "$ " for sh).
+    let want = match shell.kind {
+        trainer::pty::ShellKind::Sh => "$ ".to_string(),
+        _ => "01-shell $ ".to_string(),
+    };
+    ws.read_until(|o| o.contains(&want));
+
+    let dropped = ws.ask(
+        "dropped",
+        "echo dropped=$((${#EDITOR}+${#VISUAL}+${#CDPATH}+${#ENV}+${#BASH_ENV})) .",
+    );
+    assert_eq!(
+        dropped, "0",
+        "EDITOR, VISUAL, CDPATH, ENV or BASH_ENV reached the shell"
+    );
+    let dropped = ws.ask(
+        "dropped2",
+        "echo dropped2=$((${#PROMPT_COMMAND}+${#CLICOLOR_FORCE}+${#COURSE_TEST_SECRET})) .",
+    );
+    assert_eq!(
+        dropped, "0",
+        "PROMPT_COMMAND, CLICOLOR_FORCE or another variable reached the shell"
+    );
+
+    let kept = ws.ask(
+        "kept",
+        "echo kept=$(( ${#HOME} > 0 && ${#PATH} > 0 && ${#TERM} > 0 )) .",
+    );
+    assert_eq!(kept, "1");
+    let path = ws.ask(
+        "path",
+        "echo path=$(case $PATH in /usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:*) echo 7;; *) echo 8;; esac) .",
+    );
+    assert_eq!(
+        path, "7",
+        "PATH should start with the course's minimal list"
+    );
+    let sh = ws.ask(
+        "shellvar",
+        &format!(
+            "echo shellvar=$(test \"$SHELL\" = {} && echo 5 || echo 6) .",
+            shell.program
+        ),
+    );
+    assert_eq!(sh, "5", "SHELL should name the course shell");
+
+    // CDPATH is gone, so `cd away` doesn't jump into $HOME/cdp/away.
+    let cd = ws.ask("cd", "cd away 2>/dev/null; echo cd=$? .");
+    assert_ne!(cd, "0", "cd followed CDPATH");
+
+    if shell.kind == trainer::pty::ShellKind::Zsh {
+        let vi = ws.ask("vi", "echo vi=$(bindkey -lL main | grep -c viins) .");
+        assert_eq!(vi, "0", "EDITOR=nvim put zsh in vi mode");
+    }
+
+    ws.send(2, b"echo some history; exit 0\n");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+    for rc in [
+        ".zshrc",
+        ".zshenv",
+        ".zprofile",
+        ".zlogin",
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        "envfile",
+    ] {
+        assert!(!h.join(format!("loaded{rc}")).exists(), "{rc} was read");
+    }
+    assert!(!pc.exists(), "PROMPT_COMMAND ran");
+    for hist in [
+        real_hist,
+        h.join(".zsh_history"),
+        h.join(".bash_history"),
+        h.join(".sh_history"),
+    ] {
+        assert!(!hist.exists(), "history written to {}", hist.display());
+    }
 }

@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use super::api::{internal, io_error, learner, Target};
 use super::{error, ApiError, AppState};
 use crate::module::{Lesson, WorkArea};
-use crate::pty::{default_shell, PtySession};
+use crate::pty::{clean_env, course_shell, PtySession};
 
 /// How long, in total, to keep forwarding output after the child exits. A
 /// background job may never stop writing; the exit frame must still go out.
@@ -49,10 +49,26 @@ pub(super) fn nvim_command(file: &str, bg: Option<&str>) -> Vec<String> {
     cmd
 }
 
+/// A terminal lesson's command: the course shell (never a login shell, never
+/// the learner's own `$SHELL`), so no startup file runs.
+pub(super) fn terminal_command() -> Vec<String> {
+    course_shell().command()
+}
+
+/// The child's environment: the allowlist from `clean_env`. A terminal gets
+/// the course prompt; Neovim also keeps XDG_* (where its state goes).
+fn environment(l: &Lesson) -> Vec<(String, String)> {
+    let shell = course_shell();
+    match l.work_area {
+        WorkArea::Terminal => clean_env(&shell, true, &[]),
+        _ => clean_env(&shell, false, &["XDG_"]),
+    }
+}
+
 /// The command behind a lesson's work area; 400 for lessons without a PTY.
 fn command(l: &Lesson, bg: Option<&str>) -> Result<Vec<String>, ApiError> {
     match l.work_area {
-        WorkArea::Terminal => Ok(vec![default_shell(), "-l".to_string()]),
+        WorkArea::Terminal => Ok(terminal_command()),
         WorkArea::Neovim => match l.editable.first() {
             Some(file) => Ok(nvim_command(file, bg)),
             None => Err(error(
@@ -91,7 +107,8 @@ pub(super) async fn session(
         .ensure(&who.id, t.module(), t.lesson())
         .map_err(io_error)?;
     // Spawn before upgrading so a missing program is a plain HTTP error.
-    let pty = PtySession::spawn(&cmd, &cwd, 80, 24).map_err(internal)?;
+    let env = environment(t.lesson());
+    let pty = PtySession::spawn_clean(&cmd, &cwd, 80, 24, &env).map_err(internal)?;
     Ok(ws.on_upgrade(move |socket| bridge(socket, pty)))
 }
 
@@ -199,7 +216,14 @@ async fn bridge(mut socket: WebSocket, pty: PtySession) {
 
 #[cfg(test)]
 mod tests {
-    use super::nvim_command;
+    use super::{nvim_command, terminal_command};
+
+    #[test]
+    fn terminal_runs_the_course_shell_not_a_login_shell() {
+        let cmd = terminal_command();
+        assert_eq!(cmd, crate::pty::course_shell().command());
+        assert!(!cmd.iter().any(|a| a == "-l"), "{cmd:?}");
+    }
 
     #[test]
     fn neovim_follows_the_page_background() {

@@ -148,23 +148,23 @@ tidy)
             list.txt) home=trip/packing ;;
             *) home=trip ;;
             esac
-            fail "$n is in the work folder — it belongs inside $home"
+            fail "$n is in the work folder — it belongs inside $home; press Reset to start again"
         fi
     done
     if has_dir trip/trip; then
-        fail "there is a trip folder inside trip"
+        fail "there is a trip folder inside trip — press Reset to start again"
     fi
     n=$(stray_count . "head.txt items.txt trip index.txt packing maps notes.txt route.txt list.txt")
-    [ "$n" -gt 0 ] && fail "the work folder has $(count_items "$n") in the plan — it should hold only head.txt, items.txt, trip and index.txt"
+    [ "$n" -gt 0 ] && fail "the work folder has $(count_items "$n") in the plan — it should hold only head.txt, items.txt, trip and index.txt; press Reset to start again"
     n=$(stray_count trip "notes.txt packing maps trip")
-    [ "$n" -gt 0 ] && fail "trip has $(count_items "$n") in the plan — it should hold only notes.txt, packing and maps"
+    [ "$n" -gt 0 ] && fail "trip has $(count_items "$n") in the plan — it should hold only notes.txt, packing and maps; press Reset to start again"
     if has_dir trip/packing; then
         n=$(stray_count trip/packing "list.txt")
-        [ "$n" -gt 0 ] && fail "trip/packing has $(count_items "$n") in the plan — it should hold only list.txt"
+        [ "$n" -gt 0 ] && fail "trip/packing has $(count_items "$n") in the plan — it should hold only list.txt; press Reset to start again"
     fi
     if has_dir trip/maps; then
         n=$(stray_count trip/maps "route.txt")
-        [ "$n" -gt 0 ] && fail "trip/maps has $(count_items "$n") in the plan — it should hold only route.txt"
+        [ "$n" -gt 0 ] && fail "trip/maps has $(count_items "$n") in the plan — it should hold only route.txt; press Reset to start again"
     fi
     has_file head.txt || fail "head.txt has gone from the work folder — press Reset to get it back"
     has_file items.txt || fail "items.txt has gone from the work folder — press Reset to get it back"

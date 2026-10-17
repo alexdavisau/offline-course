@@ -28,7 +28,7 @@ $ pwd
 /home/sam/photos
 ```
 
-Your prompt and paths will look different. The prompt may also change after a `cd`, to show the new folder.
+Your prompt and paths will look different. The prompt usually changes after a `cd` too, to show the new folder's name.
 
 ## Try it
 

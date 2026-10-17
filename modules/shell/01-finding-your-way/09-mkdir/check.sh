@@ -17,6 +17,8 @@ if has_dir recipes; then
     fi
 elif has_file recipes; then
     fail "recipes is a file, not a folder — press Reset, then make it with mkdir"
+elif has_dir soups/recipes; then
+    fail "recipes is inside soups — it's the other way round: make recipes first, then soups inside it. Press Reset to start again"
 elif has_any_case . recipes; then
     fail "there's a folder with different capital letters — names are case-sensitive, so use recipes in lower case"
 else

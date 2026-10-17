@@ -16,7 +16,7 @@ run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\""]
 
 On its own, with no arguments, it lists the working folder. Give it a path as an argument and it lists that folder instead, without moving you there.
 
-`ls` is often set up to add colours, icons or extra marks such as a `/` after folder names, so yours may look a little different from the examples. The names are what matter.
+Different computers lay the names out a little differently: in columns, or one per line. The names are what matter.
 
 Its reply can be saved with `>`, like any other command's.
 
@@ -50,4 +50,4 @@ You want the list of `pantry`, not of the folder you're in, so `pantry` is the a
 
 ## Check
 
-`listing.txt` must hold the names `flour.txt`, `salt.txt` and `sugar.txt`, and no others. Order, spacing, columns, icons, colours and marks such as a trailing `/` or `*` are ignored, and so are the extra details of a long listing (`ls -l`, `ls -la`), whose last word on each line is the name. Listing the work folder instead (`listing.txt` and `pantry`) gets its own message.
+`listing.txt` must hold the names `flour.txt`, `salt.txt` and `sugar.txt`, and no others. Order, spacing, columns, colours and marks such as a trailing `/` or `*` are ignored, and so are the extra details of a long listing (`ls -l`, `ls -la`), whose last word on each line is the name, and a folder in front of each name (`ls pantry/*`). Listing the work folder instead (`listing.txt` and `pantry`), and saving the list inside `pantry`, each get their own message.

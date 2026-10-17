@@ -422,7 +422,7 @@ One per lesson.
 | --- | --- | --- | --- |
 | `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
-| `terminal` | A real shell (`$SHELL -l`, else `/bin/zsh`) whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
+| `terminal` | A real shell, the clean **course shell** (§8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
 | `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal. **Reopen** after quitting. | Vim motions and editing. | `file_equals`, or `criteria` for projects |
 
 - **Editor highlighting** comes from the file extension: `.py`, `.sql`, `.rs`, `.lua`, `.toml`, `.md`. Anything else is plain text.
@@ -442,10 +442,17 @@ One per lesson.
 - Files the learner creates don't need to be listed. If you do list one (with a starter, such as an empty placeholder), **Show answer** shows the solution's version of it, which is the only way to make Show answer useful in a terminal lesson. The placeholder must still fail the check.
 - **Show answer shows every `editable` file**, fixtures included. Keep the list short (two or three files) so the answer stays readable.
 
-**The learner's own shell.** It's their `$SHELL` as a login shell, with their own prompt, aliases and settings. `ls` may be an alias with different formatting. So:
+**The course shell.** Terminal lessons never run the learner's own `$SHELL` or its startup files. Every learner gets the same clean shell:
 
-- write checks that compare names, not layout: for saved `ls` output, compare the set of words, ignoring order, spacing and extra columns where you can;
-- in each terminal Example, add a line such as "Your prompt and paths will look different."
+- **Program:** `/bin/zsh -f` on macOS; elsewhere `bash --noprofile --norc` if bash is installed, else `/bin/sh`. None of them reads a startup file (`~/.zshrc`, `~/.bashrc`, `~/.profile`, `$ENV`), so there are no aliases (`ls` is the system's own `ls`: no icons, no colours), no custom key bindings and no plugins. It's not a login shell.
+- **Environment:** built from an allowlist, not inherited: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept. `TERM` is `xterm-256color`, `SHELL` names the course shell, and `PATH` is `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin` followed by the app's own `PATH`. Everything else is dropped, including `EDITOR` and `VISUAL` (which would put zsh in vi mode), `CDPATH` (which would change where `cd` goes), `PROMPT_COMMAND` and `CLICOLOR_FORCE`. `INPUTRC` is `/dev/null`, macOS bash's "default shell is now zsh" notice is silenced, and `HISTFILE` is `/dev/null`, so the learner's real history is never written.
+- **Prompt:** the working folder's name then `$ ` (`apples $ `) in zsh and bash; just `$ ` in sh.
+- **Neovim lessons** get the same allowlist (plus `XDG_*`, where Neovim keeps its state), on top of `--clean`.
+
+So:
+
+- the shell itself is predictable, but the system tools differ (macOS's BSD `ls` versus GNU `ls` on Linux): write checks that compare names, not layout. For saved `ls` output, compare the set of words, ignoring order, spacing, columns, colour codes and long-listing details where you can;
+- in each terminal Example, add a line such as "Your prompt and paths will look different." Show the prompt in examples as `$ `.
 
 **Tasks whose result is an absolute path (`pwd`).** The working copy is somewhere different for each learner, and in `validate` it's a random temporary folder. The validator copies solution files byte for byte: it doesn't run commands and doesn't substitute `$WORK_DIR`. So a solution can never hold the real absolute path, and a check that compares a saved path with `$WORK_DIR` fails the solution. Use one of these instead:
 

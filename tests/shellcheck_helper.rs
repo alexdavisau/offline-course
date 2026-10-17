@@ -1,5 +1,5 @@
 //! Runs the POSIX sh tests that sit next to `modules/shell/_lib/shellcheck.sh`,
-//! under every shell that's installed: `sh` always, `bash` and `dash` when present.
+//! under every shell that's installed: `sh` always; `bash`, `dash` and `zsh` when present.
 
 use std::process::Command;
 
@@ -7,8 +7,15 @@ use std::process::Command;
 fn shellcheck_helper_tests_pass() {
     let root = env!("CARGO_MANIFEST_DIR");
     let mut ran = 0;
-    for shell in ["sh", "bash", "dash"] {
+    // zsh -f: no startup files, like the course shell.
+    for (shell, flags) in [
+        ("sh", &[][..]),
+        ("bash", &[]),
+        ("dash", &[]),
+        ("zsh", &["-f"]),
+    ] {
         let out = match Command::new(shell)
+            .args(flags)
             .arg("modules/shell/_lib/test_shellcheck.sh")
             .current_dir(root)
             .output()
