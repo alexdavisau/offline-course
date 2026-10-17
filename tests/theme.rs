@@ -370,6 +370,28 @@ fn builtin_themes_pass_contrast_for_rendered_pairs() {
                 c.ground.clone(),
                 c.xp.clone(),
             ),
+            // My progress: mastery counts take their status colour; recent
+            // XP is accent; a finished chapter card sits on the pass tint.
+            (
+                "mastered count (pass) on surface",
+                c.pass.clone(),
+                c.surface.clone(),
+            ),
+            (
+                "learning count (accent) on surface",
+                c.accent.clone(),
+                c.surface.clone(),
+            ),
+            (
+                "again count (fail) on surface",
+                c.fail.clone(),
+                c.surface.clone(),
+            ),
+            (
+                "chapter project (muted) on pass tint",
+                c.muted.clone(),
+                tint(&c.pass),
+            ),
         ];
         for (what, fg, bg) in text_pairs {
             let r = contrast(&fg, &bg);
@@ -389,6 +411,12 @@ fn builtin_themes_pass_contrast_for_rendered_pairs() {
             ("pass tick on pass-moment tint", &c.pass, tint(&c.pass)),
             ("strip star (accent) on ground", &c.accent, c.ground.clone()),
             ("done strip segment on ground", &c.pass, c.ground.clone()),
+            ("level ring (xp) on surface", &c.xp, c.surface.clone()),
+            (
+                "streak day dot (fail) on surface",
+                &c.fail,
+                c.surface.clone(),
+            ),
         ] {
             let r = contrast(fg, &bg);
             if r < 3.0 {

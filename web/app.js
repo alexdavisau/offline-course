@@ -1,13 +1,14 @@
-// Hash router, learner bootstrap and the header. The library, module and
-// lesson views live in views/; the progress view stays here until it moves.
+// Hash router, learner bootstrap and the header. The library, module,
+// lesson and progress views live in views/.
 // Strings are always set as text here; see views/lesson.js for the one
 // place server-rendered lesson HTML goes in.
 
 import * as api from "./api.js";
-import { h, icon, progressBar, errorBox, xpChip, streakChip, moduleHref } from "./ui.js";
+import { h, icon, errorBox, xpChip, streakChip } from "./ui.js";
 import { libraryView } from "./views/library.js";
 import { moduleView } from "./views/module.js";
 import { lessonView } from "./views/lesson.js";
+import { progressView } from "./views/progress.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -132,7 +133,7 @@ async function route() {
       show(await lessonView({ id: parts[1], key: parts[2], preview: params.get("preview") === "1" }, ctx));
     } else if (parts[0] === "progress" && parts.length === 1) {
       setNav("progress");
-      show(await progressView());
+      show(await progressView({}, ctx));
     } else {
       setNav(null);
       show(h("section", { class: "page" }, h("h1", {}, "Page not found"), h("p", {}, h("a", { href: "#/" }, "Back to the library"))));
@@ -185,27 +186,6 @@ function firstRun() {
   );
   queueMicrotask(() => input.focus());
   return h("section", { class: "page narrow" }, form);
-}
-
-// ---------- progress ----------
-
-async function progressView() {
-  const mods = await api.modules();
-  const page = h("section", { class: "page" }, h("h1", {}, "My progress"), h("p", { class: "muted" }, `Learner: ${learner.name}`));
-  const list = h("ul", { class: "progress-list" });
-  for (const m of mods) {
-    list.append(
-      h(
-        "li",
-        {},
-        h("a", { href: moduleHref(m.id) }, m.title),
-        progressBar(m.done, m.total, `${m.title}: ${m.done} of ${m.total} lessons done`),
-        h("span", { class: "count" }, `${m.done} / ${m.total}`),
-      ),
-    );
-  }
-  page.append(mods.length ? list : h("p", { class: "muted" }, "No modules installed yet."));
-  return page;
 }
 
 window.addEventListener("hashchange", route);

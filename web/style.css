@@ -461,18 +461,165 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .lessons .done .lesson-title { color: var(--muted); }
 
-/* ---------- progress (until the My progress screen lands) ---------- */
+/* ---------- my progress ---------- */
 
-.progress-list { list-style: none; padding: 0; margin: 0; max-width: 40rem; }
+.progress-page h1 { font-size: 30px; }
 
-.progress-list li {
-  display: grid;
-  grid-template-columns: minmax(8rem, 1fr) 2fr auto;
-  align-items: center;
-  gap: 1rem;
-  min-height: 48px;
-  border-bottom: 1px solid var(--line);
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+
+.stat-card { display: flex; flex-direction: column; gap: 12px; border-radius: var(--r-xl); }
+
+.stat-big { font-family: var(--font-display); font-size: 26px; font-weight: 700; line-height: 1.2; }
+
+.stat-text { display: flex; flex-direction: column; gap: 6px; }
+
+.stat-text .muted, .streak-head .muted { font-size: 14px; }
+
+.level-card { flex-direction: row; align-items: center; gap: 18px; }
+
+.ring { flex: none; }
+
+.ring circle { fill: none; stroke-width: 10; }
+
+.ring .ring-track { stroke: var(--track); }
+
+.ring .ring-fill { stroke: var(--xp); stroke-linecap: round; }
+
+.ring-level { fill: var(--text); font-family: var(--font-display); font-weight: 700; font-size: 22px; }
+
+.ring-label { fill: var(--muted); font-family: var(--font-body); font-size: 11px; letter-spacing: 0.06em; }
+
+.streak-card { gap: 14px; }
+
+.streak-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.streak-head .icon { color: var(--fail); }
+
+.week { display: flex; gap: 8px; }
+
+.week .day { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+
+.week .dot { width: 30px; height: 30px; border-radius: 999px; background: var(--raised); border: 1px solid var(--line); }
+
+.week .dot.on { background: var(--fail); border-color: var(--fail); }
+
+.week .dot.today { border: 2px solid color-mix(in srgb, var(--fail) 60%, var(--text)); }
+
+.card-label { font-family: var(--font-body); font-size: 13px; font-weight: 400; color: var(--muted); }
+
+.mastery-bar { display: flex; gap: 2px; height: 12px; border-radius: 999px; overflow: hidden; }
+
+.mastery-bar.empty { background: var(--track); }
+
+.mastery-bar > span { flex: 1 1 0; min-width: 6px; }
+
+.mastery-bar .m-mastered { background: var(--pass); }
+
+.mastery-bar .m-learning { background: var(--accent); }
+
+.mastery-bar .m-again { background: var(--fail); }
+
+/* Counts take their status colour: tests/theme.rs checks each on --surface. */
+.mastery-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+
+.mastery-counts b.m-mastered { color: var(--pass); }
+
+.mastery-counts b.m-learning { color: var(--accent); }
+
+.mastery-counts b.m-again { color: var(--fail); }
+
+.module-path { display: flex; flex-direction: column; gap: 8px; padding: 22px 24px; border-radius: var(--r-xl); }
+
+.path-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+.path-head h2 { font-size: 18px; }
+
+.path-head h2 a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); text-decoration: none; }
+
+.path-head h2 a:hover { color: var(--link-hover); text-decoration: underline; }
+
+.path-head .muted { font-size: 13px; }
+
+.path { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.step { display: flex; align-items: center; gap: 10px; }
+
+.step:last-child .step-arrow { display: none; }
+
+.step-arrow { color: color-mix(in srgb, var(--muted) 55%, var(--surface)); }
+
+.step-card {
+  width: 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--ground);
+  border: 1px solid var(--line);
 }
+
+.step-num { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+.step-title { font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--muted); }
+
+.step-project { font-size: 12px; color: var(--muted); }
+
+.step-card .bar { flex: none; height: 5px; min-width: 0; }
+
+.step.is-done .step-card { background: var(--pass-tint); border-color: var(--pass); }
+
+.step.is-done .step-num, .step.is-done .step-title { color: var(--text); }
+
+.step.is-done .step-num .icon { color: var(--pass); }
+
+.step.is-current .step-card { background: var(--surface); border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
+
+.step.is-current .step-title { color: var(--text); }
+
+.split { display: flex; flex-wrap: wrap; gap: 16px; }
+
+.split > .card { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border-radius: var(--r-xl); }
+
+.split h2 { font-size: 18px; }
+
+.activity { flex: 2 1 520px; }
+
+.recent { flex: 1 1 300px; }
+
+.heat-scroll { overflow-x: auto; }
+
+.heat { display: grid; grid-template-rows: repeat(7, 14px); grid-auto-flow: column; grid-auto-columns: 14px; gap: 4px; width: max-content; }
+
+.cell { display: block; width: 14px; height: 14px; border-radius: 3px; background: var(--raised); }
+
+.cell.s1 { background: color-mix(in srgb, var(--xp) 40%, var(--raised)); }
+
+.cell.s2 { background: color-mix(in srgb, var(--xp) 70%, var(--raised)); }
+
+.cell.s3 { background: var(--xp); }
+
+.cell.future { background: transparent; border: 1px dashed var(--line); }
+
+.cell.today { outline: 2px solid var(--text); outline-offset: 1px; }
+
+.legend { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+
+.legend .cell { width: 12px; height: 12px; }
+
+.recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+
+.recent-list li { display: flex; align-items: center; gap: 12px; }
+
+.recent-list .dot { flex: none; width: 8px; height: 8px; border-radius: 999px; }
+
+.recent-list .dot.passed { background: var(--pass); }
+
+.recent-list .dot.revealed { background: var(--fail); }
+
+.recent-text { flex: 1; min-width: 0; }
+
+.recent-xp { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
 
 /* ---------- lesson ---------- */
 
