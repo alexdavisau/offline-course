@@ -425,3 +425,134 @@ fn columns_longer_than_result_does_not_panic() {
     .unwrap();
     assert_eq!(spec.problems().len(), 1, "{:?}", spec.problems());
 }
+
+// ---- adversarial column matching (bounded search) ----
+
+fn wide(
+    cols: usize,
+    rows: usize,
+    mk: &dyn Fn(usize, usize) -> i64,
+    mk_exp: &dyn Fn(usize, usize) -> i64,
+    extra: &str,
+    ordered: bool,
+) -> (trainer::check::CheckOutcome, std::time::Duration) {
+    let f = fx();
+    let names = |c: usize| format!("c{c} INTEGER");
+    let mut seed = format!(
+        "CREATE TABLE w({});\n",
+        (0..cols).map(names).collect::<Vec<_>>().join(",")
+    );
+    for r in 0..rows {
+        let v: Vec<String> = (0..cols).map(|c| mk(r, c).to_string()).collect();
+        seed.push_str(&format!("INSERT INTO w VALUES ({});\n", v.join(",")));
+    }
+    fs::write(f.module.join("_shared/w.sql"), seed).unwrap();
+    let exp: Vec<String> = (0..rows)
+        .map(|r| {
+            let v: Vec<String> = (0..cols).map(|c| mk_exp(r, c).to_string()).collect();
+            format!("[{}]", v.join(","))
+        })
+        .collect();
+    let t = std::time::Instant::now();
+    let o = run_with(
+        &f,
+        "../../_shared/w.sql",
+        "SELECT * FROM w",
+        &format!("[{}]", exp.join(",")),
+        ordered,
+        extra,
+    );
+    (o, t.elapsed())
+}
+
+fn base(r: usize, _c: usize) -> i64 {
+    ((r * 7) % 13) as i64
+}
+
+#[test]
+fn adversarial_columns_never_hang() {
+    let any = "column_order = \"any\"";
+    let limit = std::time::Duration::from_secs(1);
+    for n in [8usize, 10, 11] {
+        // Interchangeable columns; the mismatch shows only in the last one.
+        let rot = move |r: usize, c: usize| {
+            if c == n - 1 {
+                (((r + 1) * 7) % 13) as i64
+            } else {
+                base(r, c)
+            }
+        };
+        for (extra, ordered) in [(any, false), ("", false), (any, true), ("", true)] {
+            let (o, t) = wide(n, 200, &rot, &base, extra, ordered);
+            assert!(!o.passed, "n={n} {extra} {ordered}");
+            assert!(t < limit, "n={n} {extra} {ordered}: {t:?}");
+        }
+        let cw = move |r: usize, c: usize| (c == n - 1 && r == 0) as i64;
+        for extra in [any, ""] {
+            let (o, t) = wide(n, 200, &cw, &|_, _| 0, extra, false);
+            assert!(!o.passed && t < limit, "const n={n} {extra}: {t:?}");
+        }
+    }
+}
+
+#[test]
+fn duplicate_columns_in_any_order_still_pass() {
+    let any = "column_order = \"any\"";
+    // Learner columns reversed, with repeated and near-repeated columns.
+    let col = |r: usize, c: usize| match c % 3 {
+        0 => base(r, c),
+        1 => (r % 4) as i64,
+        _ => base(r, c),
+    };
+    let rev = |r: usize, c: usize| col(r, 9 - c);
+    let (o, t) = wide(10, 200, &rev, &col, any, false);
+    assert!(o.passed, "{:?}", o.failures);
+    assert!(t < std::time::Duration::from_secs(1), "{t:?}");
+    let (o, _) = wide(10, 200, &rev, &col, any, true);
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+#[test]
+fn exhausted_budget_gives_the_stated_message() {
+    let f = fx();
+    fs::write(f.work.join("query.sql"), "SELECT id, name FROM t").unwrap();
+    let expected: Vec<Vec<toml::Value>> = vec![
+        vec!["bun".into(), 1.into()],
+        vec!["loaf".into(), 2.into()],
+        vec!["pie".into(), 3.into()],
+    ];
+    let ctx = CheckContext {
+        module_dir: &f.module,
+        lesson_dir: &f.lesson,
+        work_dir: &f.work,
+        answer: None,
+    };
+    let spec = |order| trainer::check::sql::RowsSpec {
+        seed: SEED_REL,
+        query: "query.sql",
+        expected: &expected,
+        ordered: false,
+        column_order: order,
+        where_hint: false,
+        columns: None,
+    };
+    use trainer::check::ColumnOrder;
+    let o = trainer::check::sql::run_sql_rows_budget(spec(ColumnOrder::Any), &ctx, 1);
+    assert_eq!(
+        o.failures,
+        vec![
+            "couldn't match your columns automatically — list them in the order the question gives"
+                .to_string()
+        ]
+    );
+    // Exact-mode probe skips the "wrong order" message and shows the row failures.
+    let o = trainer::check::sql::run_sql_rows_budget(spec(ColumnOrder::Exact), &ctx, 1);
+    assert!(!o.passed);
+    assert!(
+        o.failures
+            .iter()
+            .all(|m| m.starts_with("missing row") || m.starts_with("unexpected row")),
+        "{:?}",
+        o.failures
+    );
+}
