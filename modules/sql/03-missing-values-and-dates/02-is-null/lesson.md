@@ -40,12 +40,12 @@ To test for a missing value, SQL has its own words:
 - `column IS NULL` is true when the column has no value;
 - `column IS NOT NULL` is true when it has one.
 
-`column = NULL` looks right but never works: it's a comparison with an unknown, so it's never true and finds nothing.
+`column = NULL` looks right but finds nothing, as the last lesson showed.
 
 `IS NULL` is a condition like any other, so it joins others with `AND` and `OR`. To keep the rows where a column differs from something **and** the rows where it's missing, join two tests with `OR`:
 
 ```sql
-WHERE suburb <> 'Glebe' OR suburb IS NULL
+WHERE customer_id <> 3 OR customer_id IS NULL
 ```
 
 ## Example

@@ -979,7 +979,7 @@ button.outline { background: transparent; border-color: var(--line); font-weight
   color: var(--muted);
 }
 
-.run-output pre { margin: 0; padding: 0; background: none; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.run-output pre { margin: 0; padding: 0; background: none; font-size: 13px; white-space: pre; overflow-x: auto; }
 
 .run-output .run-stderr { color: var(--text); background: var(--fail-tint); border-left: 3px solid var(--fail); border-radius: var(--r-sm); padding: 0.25rem 0.5rem; margin-top: 0.25rem; }
 

@@ -43,6 +43,21 @@ fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or(s)
 }
 
+/// SQLite's own message, one line, without rusqlite's " in <sql> at offset N" tail (which
+/// echoes the learner's whole query), plus a nudge for the classic aggregate-in-WHERE slip.
+fn sqlite_message(e: &rusqlite::Error) -> String {
+    let msg = match e {
+        rusqlite::Error::SqlInputError { msg, .. } => msg.clone(),
+        other => other.to_string(),
+    };
+    let msg = first_line(&msg);
+    if msg.starts_with("misuse of aggregate") {
+        format!("{msg} — aggregates go in HAVING, not WHERE")
+    } else {
+        msg.to_string()
+    }
+}
+
 fn fail(msg: String) -> CheckOutcome {
     CheckOutcome::from_failures(vec![msg])
 }
@@ -327,7 +342,7 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
     }
     let (names, mut actual) = match run_query(&conn, &query_sql) {
         Ok(r) => r,
-        Err(e) => return fail(format!("your query failed: {}", first_line(&e.to_string()))),
+        Err(e) => return fail(format!("your query failed: {}", sqlite_message(&e))),
     };
 
     let want: Vec<Vec<String>> = expected

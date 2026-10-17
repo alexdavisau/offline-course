@@ -42,14 +42,14 @@ cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$
 `COALESCE` swaps a NULL for a stand-in value you choose:
 
 ```sql
-COALESCE(suburb, 'unknown')
+COALESCE(email, 'none')
 ```
 
-gives the row's `suburb` when it has one, and `'unknown'` when it's NULL. The stand-in can be text (in single quotes) or a number.
+gives the row's `email` when it has one, and `'none'` when it's NULL. The stand-in can be text (in single quotes) or a number.
 
 It changes only what the result shows, never the table. It's the usual cure for the blanking out in the last concept lesson: `COALESCE(returns, 0)` turns a missing number into 0 before it's used in a sum.
 
-You may also meet `IFNULL(suburb, 'unknown')`, which does the same job in SQLite. `COALESCE` works in every database, so these lessons use it.
+You may also meet `IFNULL(email, 'none')`, which does the same job in SQLite. `COALESCE` works in every database, so these lessons use it.
 
 ## Example
 

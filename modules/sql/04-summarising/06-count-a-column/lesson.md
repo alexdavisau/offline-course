@@ -17,15 +17,15 @@ cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$
 
 ## Concept
 
-Put a column name inside `COUNT` to count the values in it, not the rows: `COUNT(email)` counts the customers who have an email.
+Put a column name inside `COUNT` to count the values in it, not the rows: `COUNT(suburb)` counts the customers whose suburb is recorded.
 
 An aggregate is a value like any other, so it can go in a calculation. Taking one count from another counts the gaps:
 
 ```sql
-COUNT(*) - COUNT(email)
+COUNT(*) - COUNT(suburb)
 ```
 
-is the number of rows where `email` is NULL.
+is the number of rows where `suburb` is NULL.
 
 ## Example
 

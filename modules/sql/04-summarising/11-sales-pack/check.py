@@ -47,17 +47,6 @@ QUESTIONS = {
         "too_few": "you need one row per day, so group the orders by the day",
         "wrong_rows": "orders counts the orders (COUNT) and units adds up the quantity (SUM)",
         "aliases": ("day", "orders", "units"),
-        # The rows can't tell which alias sits on which count, so check the pairing.
-        "require": [
-            (
-                r"\bcount\s*\([^()]*\)\s*(as\s+)?[\"'`\[]?orders\b",
-                "orders is the number of orders, so name the COUNT column orders",
-            ),
-            (
-                r"\bsum\s*\(\s*quantity\s*\)\s*(as\s+)?[\"'`\[]?units\b",
-                "units is the total quantity, so name the SUM(quantity) column units",
-            ),
-        ],
     },
     "2": {
         "rows": [(d, u) for d, _, u in DAYS if u >= 16],
@@ -65,7 +54,7 @@ QUESTIONS = {
         "sources": (DAY, None),
         "ordered": False,
         "too_many": "keep only the days that reach 16 units, with HAVING",
-        "too_few": "a day with exactly 16 units counts, and units is the total quantity (SUM), not the number of orders",
+        "too_few": "a day with exactly 16 units counts, and units adds up the quantity",
         "wrong_rows": "units is the total quantity (SUM), not the number of orders",
         "aliases": ("day", "units"),
     },

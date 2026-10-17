@@ -22,9 +22,10 @@ Each question is a dict:
     require   (optional) [(regex, message)]: the query text (comments removed) must match each
 
 Cells are compared as text, the way sql_rows does it: NULL is "NULL", and 16.0 matches 16.
-Columns may come in any order and are found by their values, never their names, so an alias
-never fails correct work (unless the question asks for one with `aliases`). Nudges are keyed
-on the wrong result and never print the right answer.
+Columns may come in any order and are found by their values, so an alias never fails correct
+work (unless the question asks for one with `aliases`). A header that matches one of `columns`
+must label that column: "AS units" on the order count fails, whatever order the columns are in.
+Nudges are keyed on the wrong result and never print the right answer.
 
 Prints one {"fail": "..."} line per problem (none means pass) and always exits 0.
 """
@@ -137,7 +138,7 @@ def check_question(n, q, text, seed_sql, report, keys):
             return f"{label} should be one query, but there's more than one under it"
         return f"{label}: your query failed: {e}"
     except sqlite3.Error as e:
-        return f"{label}: your query failed: {str(e).splitlines()[0]}"
+        return f"{label}: your query failed: {error_message(e)}"
     if cur.description is None:
         return no_query
     names = [d[0] for d in cur.description]
@@ -163,9 +164,11 @@ def check_question(n, q, text, seed_sql, report, keys):
         word = "row" if len(actual) == 1 else "rows"
         return f"{label} returned {len(actual)} {word}, expected {len(want)}: {nudge}"
 
-    # Any column order passes: try each order of the learner's columns.
-    if any(same([tuple(r[i] for i in p) for r in actual], want, q["ordered"]) for p in perms):
-        return alias_problem(label, names, q)
+    # Any column order passes: try each order of the learner's columns. p[i] is the learner's
+    # column that holds the question's column i.
+    fits = [p for p in perms if same([tuple(r[p[i]] for i in range(cols)) for r in actual], want, q["ordered"])]
+    if fits:
+        return label_problem(label, names, q, fits) or alias_problem(label, names, q)
     for p in perms:
         moved = [tuple(r[i] for i in p) for r in actual]
         if sorted(moved) == sorted(want):
@@ -179,6 +182,37 @@ def check_question(n, q, text, seed_sql, report, keys):
                 msg += f": {q['wrong_rows']}"
             return msg
     return f"{label} doesn't show the right rows: check which columns you chose"
+
+
+def error_message(e):
+    """SQLite's message, one line, with a nudge for an aggregate used in WHERE."""
+    msg = str(e).splitlines()[0]
+    if msg.startswith("misuse of aggregate"):
+        msg += " — aggregates go in HAVING, not WHERE"
+    return msg
+
+
+def label_problem(label, names, q, fits):
+    """A fail message when a header names a question column but holds another column's values.
+
+    fits: the column orders under which the rows match (p[i] = the learner's column for the
+    question's column i). The query passes if one of them puts every such header on its own
+    column, so identical columns may take either name.
+    """
+    wanted = [c.lower() for c in q["columns"]]
+    have = [n.lower() for n in names]
+    first = None
+    for p in fits:
+        holder = {learner: i for i, learner in enumerate(p)}
+        wrong = [j for j, n in enumerate(have) if n in wanted and p[wanted.index(n)] != j]
+        if not wrong:
+            return None
+        if first is None:
+            j = wrong[0]
+            first = (names[j], q["columns"][holder[j]])
+    named, holds = first
+    owner = holds + ("'" if holds.endswith("s") else "'s")
+    return f"{label}: the column named {named} holds {owner} values — check which column each AS names"
 
 
 def alias_problem(label, names, q):

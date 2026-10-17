@@ -32,7 +32,7 @@ SQL calculates with four signs:
 
 Use them in the `SELECT` list, with column names and numbers: `price * 6`, `quantity + 1`.
 
-As in a sum on paper, `*` and `/` are worked out before `+` and `-`, and brackets go first of all. So `price * 6 - 2` is "price times 6, then take 2 away", while `price * (6 - 2)` is "price times 4".
+As in a sum on paper, `*` and `/` are worked out before `+` and `-`, and brackets go first of all. So `quantity * 2 + 1` is "quantity times 2, then add 1", while `quantity * (2 + 1)` is "quantity times 3".
 
 The new column's heading is the expression itself.
 

@@ -90,6 +90,54 @@ class Check(unittest.TestCase):
         # Wrong rows are still reported before the alias is mentioned.
         self.assertIn("returned 3 rows", run("SELECT name, price FROM t;", q))
 
+    def test_alias_must_name_its_own_column(self):
+        q = dict(Q, columns=("item", "cost"), aliases=("item", "cost"))
+        right = "SELECT name AS item, price AS cost FROM t WHERE price > 0 ORDER BY price;"
+        self.assertIsNone(run(right, q))
+        self.assertIsNone(run("SELECT price AS COST, name AS Item FROM t WHERE price > 0 ORDER BY price;", q))
+        self.assertEqual(
+            run("SELECT price AS item, name AS cost FROM t WHERE price > 0 ORDER BY price;", q),
+            "Question 1: the column named item holds cost's values — check which column each AS names",
+        )
+        # One alias on the wrong column is enough to fail.
+        self.assertEqual(
+            run("SELECT price AS item, name FROM t WHERE price > 0 ORDER BY price;", q),
+            "Question 1: the column named item holds cost's values — check which column each AS names",
+        )
+
+    def test_question_column_names_label_their_own_column(self):
+        # No aliases required, but a header that matches a question column must be that column.
+        self.assertIsNone(run("SELECT price, name FROM t WHERE price > 0 ORDER BY price;"))
+        self.assertEqual(
+            run("SELECT price AS name, name AS price FROM t WHERE price > 0 ORDER BY price;"),
+            "Question 1: the column named name holds price's values — check which column each AS names",
+        )
+
+    def test_possessive_of_a_name_ending_in_s(self):
+        q = dict(Q, columns=("name", "units"), aliases=("units",))
+        self.assertEqual(
+            run("SELECT price AS name, name AS units FROM t WHERE price > 0 ORDER BY price;", q),
+            "Question 1: the column named name holds units' values — check which column each AS names",
+        )
+
+    def test_identical_columns_take_either_name(self):
+        q = {
+            "rows": [(1, 1), (2, 2)],
+            "columns": ("a", "b"),
+            "sources": (None, None),
+            "ordered": False,
+            "too_many": "x",
+            "too_few": "y",
+            "aliases": ("a", "b"),
+        }
+        self.assertIsNone(run("SELECT id AS b, id AS a FROM t WHERE id < 3;", q))
+
+    def test_aggregate_in_where_says_use_having(self):
+        self.assertEqual(
+            run("SELECT name, COUNT(*) FROM t WHERE COUNT(*) > 1 GROUP BY name;"),
+            "Question 1: your query failed: misuse of aggregate: COUNT() — aggregates go in HAVING, not WHERE",
+        )
+
     def test_require_matches_query_text_without_comments(self):
         q = dict(Q, require=[(r"\bfrom\b", "your query needs a FROM")])
         self.assertEqual(run("SELECT 'bun', 2.5 UNION SELECT 'pie', 4 -- from t", q), "Question 1: your query needs a FROM")

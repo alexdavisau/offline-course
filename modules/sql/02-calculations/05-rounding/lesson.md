@@ -25,7 +25,7 @@ cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$
 
 ## Concept
 
-Calculations with decimals often end in a long tail of digits: a third of $6.50 is 2.1666666… `ROUND` tidies them:
+Calculations with decimals often end in a long tail of digits: a third of $5.50 is 1.8333333… `ROUND` tidies them:
 
 - `ROUND(value, 2)` rounds to 2 decimal places, as for money;
 - `ROUND(value)`, with no places, rounds to a whole number.
