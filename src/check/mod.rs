@@ -34,6 +34,12 @@ pub enum CheckSpec {
         expected: Vec<Vec<toml::Value>>,
         #[serde(default)]
         ordered: bool,
+        #[serde(default)]
+        column_order: ColumnOrder,
+        #[serde(default)]
+        where_hint: bool,
+        #[serde(default)]
+        columns: Option<Vec<String>>,
     },
     Command {
         run: Vec<String>,
@@ -43,6 +49,14 @@ pub enum CheckSpec {
     Criteria {
         items: Vec<Criterion>,
     },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColumnOrder {
+    #[default]
+    Exact,
+    Any,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -111,7 +125,21 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
             query,
             expected,
             ordered,
-        } => sql::run_sql_rows(seed, query, expected, *ordered, ctx),
+            column_order,
+            where_hint,
+            columns,
+        } => sql::run_sql_rows(
+            sql::RowsSpec {
+                seed,
+                query,
+                expected,
+                ordered: *ordered,
+                column_order: *column_order,
+                where_hint: *where_hint,
+                columns: columns.as_deref(),
+            },
+            ctx,
+        ),
         CheckSpec::Command { run, timeout_secs } => command::run_command(run, *timeout_secs, ctx),
         CheckSpec::Criteria { items } => run_criteria(items, ctx),
     }

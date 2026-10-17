@@ -8,6 +8,7 @@ type = "sql_rows"
 seed = "../../_data/cafe.sql"
 query = "query.sql"
 ordered = false
+where_hint = true
 expected = [
   [6, 4],
   [49, 4],

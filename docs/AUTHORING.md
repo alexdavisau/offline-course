@@ -206,6 +206,9 @@ seed = "../seed.sql"
 query = "query.sql"
 expected = [["Ada", 36], ["Grace", 45.5], ["Linus", "NULL"]]
 ordered = false
+column_order = "exact"   # optional: "any" accepts the columns in any order
+where_hint = false       # optional: true adds the WHERE nudge
+columns = ["name", "total_cents"]   # optional: required result headers
 ```
 
 | Field | Meaning |
@@ -214,8 +217,11 @@ ordered = false
 | `query` | The learner's file in the working copy, e.g. `"query.sql"` (also in `editable`). Empty or missing fails. |
 | `expected` | The rows, as a list of lists. Cells are compared as text: write a SQL `NULL` as `"NULL"`; numbers can be TOML numbers (`2` matches a stored `2.0`, `45.5` matches `45.5`). |
 | `ordered` | `false` (default) compares rows as a multiset, so any order passes. `true` requires this exact order: use it only when the lesson teaches `ORDER BY`. |
+| `column_order` | `"exact"` (default) needs the columns in the order of `expected`. `"any"` accepts the learner's columns in any order, by finding an arrangement under which the values match (`expected` carries no column names). Use `"any"` when the lesson doesn't say which order to list the columns in; leave it exact when the order is part of the task ("name, then price"). Any other value is rejected by `validate`. |
+| `columns` | Optional. The learner's result headers must match these names (case-insensitive), in this order, or in any order with `column_order = "any"`. Use it so alias lessons (`AS total_cents`) can be checked. Unset (default): headers are ignored. A mismatch fails with `your columns are named (a, b); the question asks for (c, d). Check your aliases (AS ...)`; a wrong column count also names the answer's columns. |
+| `where_hint` | `false` (default). `true` adds ` — did you forget the WHERE clause?` when the query returns more rows than expected. Set it only in lessons about filtering. |
 
-Failures: `query returned 5 rows, expected 3 — did you forget the WHERE clause?` (the WHERE nudge appears when there are too many rows), `missing row (Ada, 36)`, `unexpected row (…)`, `row 2 is (…) but expected (…)`, or `your query failed: <SQLite's first error line>`. Column names aren't compared.
+Failures: `write a query first` (the file is empty or only comments), `your query returns 3 columns (id, name, cost); the answer has 2 columns. Check which columns you chose` (the column count is wrong; shown once instead of every row, with the learner's real header names), `query returned 5 rows, expected 3` (plus ` — did you forget the WHERE clause?` when `where_hint = true` and there are too many), `missing row (Ada, 36)`, `unexpected row (…)`, `row 2 is (…) but expected (…)`, or `your query failed: <SQLite's first error line>`. Column names aren't compared.
 
 ### 5.5 `command`: a check script
 

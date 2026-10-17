@@ -738,7 +738,9 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 .lesson-body li { margin: 0.2rem 0; }
 
 /* A wide table scrolls on its own rather than widening the page. */
-.lesson-body table { display: block; max-width: 100%; overflow-x: auto; }
+.lesson-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 0.75rem 0; }
+.lesson-body th, .lesson-body td { border: 1px solid var(--line); padding: 0.35rem 0.75rem; text-align: left; }
+.lesson-body th { background: var(--raised); font-weight: 600; }
 
 .lesson-body code { color: var(--accent); }
 

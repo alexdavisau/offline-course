@@ -1,5 +1,5 @@
 use super::files::safe_join;
-use super::{CheckContext, CheckOutcome};
+use super::{CheckContext, CheckOutcome, ColumnOrder};
 use rusqlite::types::ValueRef;
 use rusqlite::Connection;
 use std::collections::HashMap;
@@ -47,9 +47,104 @@ fn fail(msg: String) -> CheckOutcome {
     CheckOutcome::from_failures(vec![msg])
 }
 
-fn run_query(conn: &Connection, sql: &str) -> Result<Vec<Vec<String>>, rusqlite::Error> {
+/// True when the text holds nothing but whitespace, `;` and SQL comments.
+fn is_blank_sql(sql: &str) -> bool {
+    let mut it = sql.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            c if c.is_whitespace() || c == ';' => {}
+            '-' if it.peek() == Some(&'-') => {
+                for n in it.by_ref() {
+                    if n == '\n' {
+                        break;
+                    }
+                }
+            }
+            '/' if it.peek() == Some(&'*') => {
+                it.next();
+                let mut prev = ' ';
+                for n in it.by_ref() {
+                    if prev == '*' && n == '/' {
+                        break;
+                    }
+                    prev = n;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+type Rows = Vec<Vec<String>>;
+
+/// Do `actual` and `want` agree, as an ordered list or as a multiset?
+fn rows_match(actual: &[Vec<String>], want: &[Vec<String>], ordered: bool) -> bool {
+    if ordered {
+        return actual == want;
+    }
+    let mut a: Vec<&Vec<String>> = actual.iter().collect();
+    let mut w: Vec<&Vec<String>> = want.iter().collect();
+    a.sort();
+    w.sort();
+    a == w
+}
+
+fn permute(rows: &[Vec<String>], perm: &[usize]) -> Rows {
+    rows.iter()
+        .map(|r| perm.iter().map(|&i| r[i].clone()).collect())
+        .collect()
+}
+
+/// Find an arrangement of the learner's columns under which the rows match.
+fn find_permutation(actual: &[Vec<String>], want: &[Vec<String>], ordered: bool) -> Option<Rows> {
+    let n = want.first().map_or(0, Vec::len);
+    if n == 0 || n > 8 {
+        return None;
+    }
+    fn go(
+        perm: &mut Vec<usize>,
+        used: &mut [bool],
+        n: usize,
+        actual: &[Vec<String>],
+        want: &[Vec<String>],
+        ordered: bool,
+    ) -> Option<Rows> {
+        if perm.len() == n {
+            let p = permute(actual, perm);
+            return rows_match(&p, want, ordered).then_some(p);
+        }
+        for i in 0..n {
+            if !used[i] {
+                used[i] = true;
+                perm.push(i);
+                if let Some(r) = go(perm, used, n, actual, want, ordered) {
+                    return Some(r);
+                }
+                perm.pop();
+                used[i] = false;
+            }
+        }
+        None
+    }
+    go(
+        &mut Vec::new(),
+        &mut vec![false; n],
+        n,
+        actual,
+        want,
+        ordered,
+    )
+}
+
+fn run_query(conn: &Connection, sql: &str) -> Result<(Vec<String>, Rows), rusqlite::Error> {
     let mut stmt = conn.prepare(sql)?;
     let cols = stmt.column_count();
+    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
     let mut rows = stmt.query([])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
@@ -59,16 +154,29 @@ fn run_query(conn: &Connection, sql: &str) -> Result<Vec<Vec<String>>, rusqlite:
         }
         out.push(r);
     }
-    Ok(out)
+    Ok((names, out))
 }
 
-pub fn run_sql_rows(
-    seed: &str,
-    query: &str,
-    expected: &[Vec<toml::Value>],
-    ordered: bool,
-    ctx: &CheckContext,
-) -> CheckOutcome {
+pub struct RowsSpec<'a> {
+    pub seed: &'a str,
+    pub query: &'a str,
+    pub expected: &'a [Vec<toml::Value>],
+    pub ordered: bool,
+    pub column_order: ColumnOrder,
+    pub where_hint: bool,
+    pub columns: Option<&'a [String]>,
+}
+
+pub fn run_sql_rows(spec: RowsSpec, ctx: &CheckContext) -> CheckOutcome {
+    let RowsSpec {
+        seed,
+        query,
+        expected,
+        ordered,
+        column_order,
+        where_hint,
+        columns,
+    } = spec;
     let seed_path = match resolve_seed(seed, ctx) {
         Ok(p) => p,
         Err(m) => return fail(m),
@@ -88,8 +196,8 @@ pub fn run_sql_rows(
         }
         Err(e) => return fail(format!("{query} couldn't be read: {e}")),
     };
-    if query_sql.trim().is_empty() {
-        return fail(format!("{query} is empty"));
+    if is_blank_sql(&query_sql) {
+        return fail("write a query first".to_string());
     }
 
     let conn = match Connection::open_in_memory() {
@@ -102,7 +210,7 @@ pub fn run_sql_rows(
             first_line(&e.to_string())
         ));
     }
-    let actual = match run_query(&conn, &query_sql) {
+    let (names, mut actual) = match run_query(&conn, &query_sql) {
         Ok(r) => r,
         Err(e) => return fail(format!("your query failed: {}", first_line(&e.to_string()))),
     };
@@ -112,16 +220,68 @@ pub fn run_sql_rows(
         .map(|r| r.iter().map(render_toml).collect())
         .collect();
 
+    // A different number of columns can't be fixed row by row: say so once.
+    let width = want.first().map(Vec::len).or(columns.map(<[String]>::len));
+    if let Some(w) = width {
+        if names.len() != w {
+            let named = columns
+                .map(|c| format!(" ({})", c.join(", ")))
+                .unwrap_or_default();
+            return fail(format!(
+                "your query returns {} ({}); the answer has {}{named}. Check which columns you chose",
+                plural(names.len(), "column"),
+                names.join(", "),
+                plural(w, "column")
+            ));
+        }
+    }
+
+    // With `columns`, headers must match by name; Any lets us reorder by name.
+    let mut by_name = false;
+    if let Some(cols) = columns {
+        let lower = |s: &String| s.to_lowercase();
+        let mut order = Vec::new();
+        let mut used = vec![false; names.len()];
+        let found = cols.iter().all(|c| {
+            let pos = if column_order == ColumnOrder::Any {
+                (0..names.len()).find(|&i| !used[i] && lower(&names[i]) == lower(c))
+            } else {
+                let i = order.len();
+                (lower(&names[i]) == lower(c)).then_some(i)
+            };
+            pos.is_some_and(|i| {
+                used[i] = true;
+                order.push(i);
+                true
+            })
+        });
+        if !found {
+            return fail(format!(
+                "your columns are named ({}); the question asks for ({}). Check your aliases (AS ...)",
+                names.join(", "),
+                cols.join(", ")
+            ));
+        }
+        actual = permute(&actual, &order);
+        by_name = true;
+    }
+
     if actual.len() != want.len() {
         let mut m = format!(
             "query returned {} rows, expected {}",
             actual.len(),
             want.len()
         );
-        if actual.len() > want.len() {
+        if where_hint && actual.len() > want.len() {
             m.push_str(" — did you forget the WHERE clause?");
         }
         return fail(m);
+    }
+
+    if column_order == ColumnOrder::Any && !by_name {
+        if let Some(p) = find_permutation(&actual, &want, ordered) {
+            actual = p;
+        }
     }
 
     let mut failures = Vec::new();

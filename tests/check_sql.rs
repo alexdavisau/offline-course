@@ -38,9 +38,20 @@ fn run(
     expected: &str,
     ordered: bool,
 ) -> trainer::check::CheckOutcome {
+    run_with(f, seed, sql, expected, ordered, "")
+}
+
+fn run_with(
+    f: &Fx,
+    seed: &str,
+    sql: &str,
+    expected: &str,
+    ordered: bool,
+    extra: &str,
+) -> trainer::check::CheckOutcome {
     fs::write(f.work.join("query.sql"), sql).unwrap();
     let spec: CheckSpec = toml::from_str(&format!(
-        "type = \"sql_rows\"\nseed = {seed:?}\nquery = \"query.sql\"\nexpected = {expected}\nordered = {ordered}\n"
+        "type = \"sql_rows\"\nseed = {seed:?}\nquery = \"query.sql\"\nexpected = {expected}\nordered = {ordered}\n{extra}\n"
     ))
     .unwrap();
     let ctx = CheckContext {
@@ -103,9 +114,21 @@ fn ordered_mismatch_reports_row() {
 }
 
 #[test]
-fn too_many_rows_hint() {
+fn too_many_rows_hint_only_when_opted_in() {
     let f = fx();
     let o = run(&f, SEED_REL, "SELECT id FROM t", "[[1]]", false);
+    assert_eq!(
+        o.failures,
+        vec!["query returned 3 rows, expected 1".to_string()]
+    );
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id FROM t",
+        "[[1]]",
+        false,
+        "where_hint = true",
+    );
     assert_eq!(
         o.failures,
         vec!["query returned 3 rows, expected 1 — did you forget the WHERE clause?".to_string()]
@@ -149,8 +172,108 @@ fn sql_error_is_one_line() {
         o.failures
     );
     assert!(!o.failures[0].contains('\n'));
-    let o = run(&f, SEED_REL, "  \n", "[[1]]", false);
-    assert_eq!(o.failures, vec!["query.sql is empty".to_string()]);
+}
+
+#[test]
+fn empty_or_comment_only_query_says_write_one() {
+    let f = fx();
+    for q in [
+        "  \n",
+        "",
+        "-- your query here\n",
+        "/* nothing\n yet */",
+        "-- a\n/* b */ ;\n",
+        "-- it's not a query\n",
+    ] {
+        let o = run(&f, SEED_REL, q, "[[1]]", false);
+        assert_eq!(o.failures, vec!["write a query first".to_string()], "{q:?}");
+    }
+    // A real query after a comment still runs.
+    let o = run(&f, SEED_REL, "-- go\nSELECT 1", "[[1]]", false);
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+#[test]
+fn column_order_any_matches_permutations() {
+    let f = fx();
+    let want = r#"[["bun",1],["loaf",2],["pie",3]]"#;
+    let q = "SELECT id, name FROM t";
+    // Default is exact: swapped columns fail.
+    let o = run(&f, SEED_REL, q, want, false);
+    assert!(!o.passed);
+    let o = run_with(&f, SEED_REL, q, want, false, "column_order = \"any\"");
+    assert!(o.passed, "{:?}", o.failures);
+    // Ordered still applies after permuting.
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t ORDER BY id",
+        want,
+        true,
+        "column_order = \"any\"",
+    );
+    assert!(o.passed, "{:?}", o.failures);
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t ORDER BY id DESC",
+        want,
+        true,
+        "column_order = \"any\"",
+    );
+    assert!(!o.passed);
+    // Wrong values are still wrong, even permuted.
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t WHERE id < 3",
+        want,
+        false,
+        "column_order = \"any\"",
+    );
+    assert!(!o.passed);
+}
+
+#[test]
+fn column_count_mismatch_is_one_readable_message() {
+    let f = fx();
+    for extra in ["", "column_order = \"any\""] {
+        let o = run_with(
+            &f,
+            SEED_REL,
+            "SELECT id, name, price AS cost FROM t",
+            r#"[["bun",1],["loaf",2],["pie",3]]"#,
+            false,
+            extra,
+        );
+        assert_eq!(
+            o.failures,
+            vec!["your query returns 3 columns (id, name, cost); the answer has 2 columns. Check which columns you chose".to_string()],
+            "{extra}"
+        );
+    }
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT id FROM t",
+        "[[1,2],[2,3],[3,4]]",
+        false,
+    );
+    assert_eq!(
+        o.failures,
+        vec!["your query returns 1 column (id); the answer has 2 columns. Check which columns you chose".to_string()]
+    );
+}
+
+#[test]
+fn new_keys_are_validated() {
+    let bad = "type = \"sql_rows\"\nseed = \"s.sql\"\nquery = \"q.sql\"\nexpected = []\n";
+    assert!(toml::from_str::<CheckSpec>(&format!(
+        "{bad}column_order = \"any\"\nwhere_hint = true\n"
+    ))
+    .is_ok());
+    assert!(toml::from_str::<CheckSpec>(&format!("{bad}column_ordr = \"any\"\n")).is_err());
+    assert!(toml::from_str::<CheckSpec>(&format!("{bad}column_order = \"sideways\"\n")).is_err());
 }
 
 #[test]
@@ -175,4 +298,55 @@ fn seed_never_modified() {
         SEED
     );
     let _ = Path::new("");
+}
+
+#[test]
+fn columns_check_header_names() {
+    let f = fx();
+    let want = r#"[["bun",1],["loaf",2],["pie",3]]"#;
+    let cols = "columns = [\"name\", \"ID\"]";
+    // Right names, right order, case-insensitive.
+    let o = run_with(&f, SEED_REL, "SELECT name, id FROM t", want, false, cols);
+    assert!(o.passed, "{:?}", o.failures);
+    // Right values but unaliased header names fail with the alias message.
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT name, id AS num FROM t",
+        want,
+        false,
+        cols,
+    );
+    assert_eq!(
+        o.failures,
+        vec!["your columns are named (name, num); the question asks for (name, ID). Check your aliases (AS ...)".to_string()]
+    );
+    // Swapped order fails when exact, passes with any.
+    let o = run_with(&f, SEED_REL, "SELECT id, name FROM t", want, false, cols);
+    assert!(!o.passed);
+    let any = format!("{cols}\ncolumn_order = \"any\"");
+    let o = run_with(&f, SEED_REL, "SELECT id, name FROM t", want, false, &any);
+    assert!(o.passed, "{:?}", o.failures);
+    // Wrong count names the answer's columns.
+    let o = run_with(&f, SEED_REL, "SELECT id FROM t", want, false, cols);
+    assert_eq!(
+        o.failures,
+        vec!["your query returns 1 column (id); the answer has 2 columns (name, ID). Check which columns you chose".to_string()]
+    );
+    // Unset: headers are ignored.
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT name AS x, id AS y FROM t",
+        want,
+        false,
+    );
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+#[test]
+fn columns_key_is_known() {
+    let base = "type = \"sql_rows\"\nseed = \"s.sql\"\nquery = \"q.sql\"\nexpected = []\n";
+    assert!(toml::from_str::<CheckSpec>(&format!("{base}columns = [\"a\", \"b\"]\n")).is_ok());
+    assert!(toml::from_str::<CheckSpec>(&format!("{base}colums = [\"a\"]\n")).is_err());
 }
