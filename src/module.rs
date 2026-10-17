@@ -208,22 +208,48 @@ fn toml_error(toml: &str, e: &toml::de::Error, first: usize, top: &str) -> (Opti
     else {
         return (at.map(|l| first + l - 1), msg.to_string());
     };
-    // Spans inside tagged tables (`[check]`) can cover the whole table, so
-    // find the key's own line from there.
+    // Spans inside tagged tables (`[check]`) cover only the table's start,
+    // and the same key can be valid in another table (`timeout_secs` on a
+    // command item, unknown on a file_contains one). The message lists the
+    // fields the failing table accepts, so pick the first `name = …` line
+    // whose table's other keys all fit that list.
     let lines: Vec<&str> = toml.lines().collect();
-    let assigns = |l: &str| {
-        l.trim_start()
-            .strip_prefix(name)
-            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    let key_of = |l: &str| -> Option<String> {
+        let (k, _) = l.split_once('=')?;
+        let k = k.trim();
+        (!k.is_empty() && is_identifier(k)).then(|| k.to_string())
     };
+    let expected: Vec<&str> = msg
+        .split_once("expected")
+        .map(|(_, rest)| rest.split('`').skip(1).step_by(2).collect())
+        .unwrap_or_default();
+    let is_header = |l: &str| l.trim_start().starts_with('[');
+    let fits = |i: usize| {
+        let top = lines[..i]
+            .iter()
+            .rposition(|l| is_header(l))
+            .map_or(0, |h| h + 1);
+        let bottom = lines[i..]
+            .iter()
+            .position(|l| is_header(l))
+            .map_or(lines.len(), |n| i + n);
+        lines[top..bottom]
+            .iter()
+            .filter_map(|l| key_of(l))
+            .all(|k| {
+                k == name || k == "type" || expected.is_empty() || expected.contains(&k.as_str())
+            })
+    };
+    let candidates: Vec<usize> = (0..lines.len())
+        .filter(|&i| key_of(lines[i]).as_deref() == Some(name))
+        .collect();
     let from = at.unwrap_or(1).saturating_sub(1);
-    let idx = lines
+    let idx = candidates
         .iter()
-        .enumerate()
-        .skip(from)
-        .find(|(_, l)| assigns(l))
-        .or_else(|| lines.iter().enumerate().find(|(_, l)| assigns(l)))
-        .map(|(i, _)| i)
+        .copied()
+        .find(|&i| i >= from && fits(i))
+        .or_else(|| candidates.iter().copied().find(|&i| fits(i)))
+        .or_else(|| candidates.first().copied())
         .unwrap_or(from);
     let table = lines[..idx.min(lines.len())]
         .iter()

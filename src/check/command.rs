@@ -151,11 +151,13 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
     }
     let (stdout, stderr) = (p.stdout, p.stderr);
 
-    // Every line starting with `{` must be a fail object: a broken one is
-    // reported, never skipped, so a typo in a check can't make it pass.
+    // A line starting `{"fail"` must be exactly `{"fail": "<string>"}`: a
+    // broken one is reported, never skipped, so it can't make a check pass.
+    // Every other line (learner output such as `{'a': 1}`) is ignored.
     let failures: Vec<String> = stdout
         .lines()
-        .filter(|l| l.starts_with('{'))
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("{\"fail\""))
         .map(|l| match fail_message(l) {
             Some(m) => m,
             None => format!(

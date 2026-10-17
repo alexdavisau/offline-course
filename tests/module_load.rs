@@ -486,3 +486,22 @@ fn unknown_module_key_is_an_error() {
         "{errs:?}"
     );
 }
+
+#[test]
+fn unknown_key_line_is_the_offending_one_not_an_earlier_valid_one() {
+    let errs = load_with_file_lesson(|s| {
+        let check =
+            "[check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"done\\n\"\n";
+        assert!(s.contains(check));
+        s.replace(
+            check,
+            "[check]\ntype = \"criteria\"\n\n[[check.items]]\nname = \"one\"\n[check.items.check]\ntype = \"command\"\nrun = [\"true\"]\ntimeout_secs = 5\n\n[[check.items]]\nname = \"two\"\n[check.items.check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"done\\n\"\n\n[[check.items]]\nname = \"three\"\n[check.items.check]\ntype = \"file_contains\"\nfile = \"notes.txt\"\nneedles = [\"done\"]\ntimeout_secs = 5\n",
+        )
+    });
+    // Line 1 is `+++`; the third item's `timeout_secs` is front-matter line 29.
+    assert!(
+        errs.iter().any(|e| e
+            .ends_with("02-file/lesson.md:29: unknown key `timeout_secs` in [check.items.check]")),
+        "{errs:?}"
+    );
+}

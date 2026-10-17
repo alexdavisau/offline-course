@@ -215,3 +215,31 @@ fn malformed_fail_line_is_truncated() {
     assert!(o.failures[0].chars().count() < 200, "{}", o.failures[0]);
     assert!(o.failures[0].ends_with('…'), "{}", o.failures[0]);
 }
+
+#[test]
+fn learner_style_brace_line_is_ignored() {
+    let o = run("echo \"{'a': 1}\"; exit 0", 5);
+    assert!(o.passed, "{o:?}");
+}
+
+#[test]
+fn other_json_object_is_ignored() {
+    let o = run("echo '{\"a\": 1}'; exit 0", 5);
+    assert!(o.passed, "{o:?}");
+}
+
+#[test]
+fn fail_line_with_extra_key_fails_loudly() {
+    let o = run("echo '{\"fail\": \"x\", \"extra\": 1}'; exit 0", 5);
+    assert!(!o.passed);
+    assert_eq!(
+        o.failures,
+        vec!["the check script printed a malformed fail line: {\"fail\": \"x\", \"extra\": 1}"]
+    );
+}
+
+#[test]
+fn indented_fail_line_counts() {
+    let o = run("echo '  {\"fail\": \"indented\"}'; exit 0", 5);
+    assert_eq!(o.failures, vec!["indented"]);
+}

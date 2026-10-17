@@ -237,20 +237,20 @@ It runs with:
 - **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths, plus the app's own environment;
 - **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped.
 
-**The fail protocol.** The script prints one JSON line per problem on stdout, starting at the first character of the line:
+**The fail protocol.** The script prints one JSON line per problem on stdout:
 
 ```
 {"fail": "total should be 29 but is 30"}
 ```
 
 - Any `{"fail": "…"}` lines: the check fails, and each message is shown to the learner.
-- No fail lines and exit code 0: the check passes. Stdout lines that don't start with `{` are ignored.
+- No fail lines and exit code 0: the check passes. A **fail line** is any stdout line that starts with `{"fail"` (spaces before it are allowed); every other line is ignored, including learner output such as `{'a': 1}` or other JSON like `{"a": 1}`.
 - No fail lines and a non-zero exit code: it fails with `the check script crashed: <last line of stderr>`. So a script should report problems as fail lines and exit 0, never crash on the learner's mistake.
 - The program can't be started: `couldn't run <program> — is it installed?`.
 
-**Every stdout line that starts with `{` must be exactly `{"fail": "<string>"}`.** Anything else starting with `{` (JSON that doesn't parse, a `fail` that isn't a string, extra keys, or some other object) fails the check with `the check script printed a malformed fail line: <the line, cut to 120 characters>`. That protects against a broken script passing, but the learner then sees a confusing message, so get the escaping right. Never print other JSON on stdout. So:
+**A fail line must be exactly `{"fail": "<string>"}`.** One that doesn't parse, whose `fail` isn't a string, or that has extra keys fails the check with `the check script printed a malformed fail line: <the line, cut to 120 characters>`. That stops a broken script from passing, but the learner then sees a confusing message, so get the escaping right. A misspelt key (`{"fial": …}`) isn't a fail line at all and is ignored, so spell `fail` exactly. So:
 
-- one message per line, starting with `{` at the first character;
+- one message per line, as `{"fail": "…"}` with `fail` spelt exactly;
 - inside the message, write `"` as `\"` and `\` as `\\`, and no raw newlines or tabs;
 - don't paste the learner's file contents into a message. Names you chose (file names, goal names) are fine once escaped.
 
