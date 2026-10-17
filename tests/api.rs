@@ -684,6 +684,7 @@ async fn solution_for_answer_lesson_is_answer_txt_and_is_recorded() {
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0].kind, trainer::progress::EventKind::Revealed);
     assert_eq!(events[0].lesson_id, "mini/01-hello");
+    assert_eq!(events[0].detail, json!({"revision": 1}));
 }
 
 #[tokio::test]

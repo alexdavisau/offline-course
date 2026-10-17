@@ -155,10 +155,13 @@ impl ProgressStore {
             };
             let kind: String = r.get(6)?;
             let detail: String = r.get(7)?;
-            let kind =
-                EventKind::parse(&kind).ok_or_else(|| bad(6, format!("unknown kind {kind:?}")))?;
+            // A kind from a newer binary sharing this data dir is skipped,
+            // not fatal: the event list only grows, so old readers must cope.
+            let Some(kind) = EventKind::parse(&kind) else {
+                return Ok(None);
+            };
             let detail = serde_json::from_str(&detail).map_err(|e| bad(7, e.to_string()))?;
-            Ok(Event {
+            Ok(Some(Event {
                 event_id: r.get(0)?,
                 learner_id: r.get(1)?,
                 device_id: r.get(2)?,
@@ -168,9 +171,10 @@ impl ProgressStore {
                 kind,
                 detail,
                 at: r.get(8)?,
-            })
+            }))
         })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let rows: Vec<Option<Event>> = rows.collect::<Result<_, _>>()?;
+        Ok(rows.into_iter().flatten().collect())
     }
 
     /// Keys of lessons with a Passed event at a revision >= the lesson's current one.

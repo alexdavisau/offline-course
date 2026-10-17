@@ -109,7 +109,8 @@ fn corrupt_event_row_is_an_error() {
     drop(s);
     let c = rusqlite::Connection::open(d.path().join("progress.db")).unwrap();
     c.execute(
-        "INSERT INTO events VALUES ('x', ?1, 'd', 'mini', '1', 'mini/01-hello', 'bogus', '{}', 1)",
+        // Unknown kinds are skipped (forward compatibility); bad JSON is corruption.
+        "INSERT INTO events VALUES ('x', ?1, 'd', 'mini', '1', 'mini/01-hello', 'passed', '{not json', 1)",
         [&u.id],
     )
     .unwrap();
@@ -131,4 +132,24 @@ fn revealed_events_round_trip_and_do_not_count_as_done() {
     let got = s.events_for(&u.id).unwrap();
     assert_eq!(got, vec![e]);
     assert!(s.done_lessons(&u.id, &m).unwrap().is_empty());
+}
+
+#[test]
+fn unknown_event_kinds_are_skipped_not_fatal() {
+    let (m, d) = (fixture(), tempfile::tempdir().unwrap());
+    let s = store(&d);
+    let u = s.create_learner("Sam").unwrap();
+    let e = passed("p1", &m, &u.id, 1);
+    s.append(&e).unwrap();
+    // A newer binary sharing this data dir wrote a kind this one doesn't know.
+    rusqlite::Connection::open(d.path().join("progress.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO events (event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at)
+             VALUES ('f1', ?1, 'd', 'mini', '0.1.0', 'mini/01-hello', 'from_the_future', '{}', 2)",
+            [&u.id],
+        )
+        .unwrap();
+    assert_eq!(s.events_for(&u.id).unwrap(), vec![e]);
+    assert_eq!(s.done_lessons(&u.id, &m).unwrap().len(), 1);
 }

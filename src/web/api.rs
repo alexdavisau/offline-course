@@ -441,7 +441,13 @@ async fn solution(
     }
     state
         .store
-        .append(&event(&state, &who, &t, EventKind::Revealed, json!({})))
+        .append(&event(
+            &state,
+            &who,
+            &t,
+            EventKind::Revealed,
+            json!({"revision": t.lesson().revision}),
+        ))
         .map_err(internal)?;
     Ok(Json(json!({ "files": files })).into_response())
 }
