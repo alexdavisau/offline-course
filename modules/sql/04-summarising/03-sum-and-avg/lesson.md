@@ -45,7 +45,7 @@ SUM(price)  ROUND(AVG(price), 2)
 
 ## Try it
 
-How many lattes does the café sell, and how many per order? In `query.sql`, for the orders of the latte (`item_id` 4), show the total `quantity` ordered and the average quantity per order, rounded to 2 decimal places.
+How many lattes does the café sell, and how many per order? In `query.sql`, for the orders of the latte (`item_id` 4), show the total `quantity` ordered (a whole number) and the average quantity per order, rounded to 2 decimal places.
 
 Press **Run** to see the result, then press **Check**. Press **Reset** to go back to the starting file.
 

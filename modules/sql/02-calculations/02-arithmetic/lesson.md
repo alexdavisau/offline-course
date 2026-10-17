@@ -60,7 +60,7 @@ Copy it into `query.sql` and press **Run** to see it for yourself.
 
 ## Try it
 
-The café sells cold drinks by the tray: 6 drinks, with $2 off the whole tray. In `query.sql`, show each cold drink's `name` and the price of its tray (`price` times 6, minus 2), for every item in the `cold drinks` category.
+The café sells cold drinks by the tray: 6 drinks, with $2 off the whole tray. In `query.sql`, show each cold drink's `name` and the price of its tray (`price` times 6, minus 2, in dollars as SQLite gives it; no rounding needed), for every item in the `cold drinks` category.
 
 Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 

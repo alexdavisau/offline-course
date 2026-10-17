@@ -51,7 +51,7 @@ Predict the result. Here's a table called `tickets`:
 
 The query is `SELECT kind, price * 3 FROM tickets;`. What number appears in the new column on the Child row?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

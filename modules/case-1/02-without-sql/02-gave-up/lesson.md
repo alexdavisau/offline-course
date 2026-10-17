@@ -72,7 +72,7 @@ The runs that worked logged "loaded depot totals". Every other run logged "depot
 
 How many runs gave up?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 Then look at the `log_level` column: which of these runs would someone watching for `ERROR` have seen?
 

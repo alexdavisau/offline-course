@@ -55,7 +55,7 @@ Predict the result. Here's the `snacks` table:
 
 Keep the rows where **price is less than 5**. How many rows are left?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

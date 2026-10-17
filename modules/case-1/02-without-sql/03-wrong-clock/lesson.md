@@ -56,7 +56,7 @@ All 22 checks this week passed. Here is `ontime_daily` again, with both of its t
 
 At 14:30 on Thursday 22 October, the check said the table was 0.5 hours old. Going by the `day` column instead, how many **days** old is its newest data?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 

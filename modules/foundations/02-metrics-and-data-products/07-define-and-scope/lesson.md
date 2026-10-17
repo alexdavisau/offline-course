@@ -126,9 +126,9 @@ Ana reads the numbers at 8:00 every Monday. The week's orders finish loading by 
 2. "Refreshed by 7:00 every Monday."
 3. "Refreshed by 10:00 every Monday."
 
-Fill in the boxes: the part of the draft left blank, the owner it should name, the metric's number for the week of Monday 2 to Sunday 8 March, Finance's count, the letters of the assets that belong in the product, and the number of the promise to make.
+Fill in the boxes: the part of the draft left blank, the owner it should name, the metric's number for the week of Monday 2 to Sunday 8 March and Finance's count (both whole numbers), the letters of the assets that belong in the product, and the number of the promise to make.
 
-**Stretch goal:** by how many customers do the two "active" counts differ? It's optional, and the project passes without it.
+**Stretch goal:** by how many customers do the two "active" counts differ? Type a whole number. It's optional, and the project passes without it.
 
 Press **Check** as often as you like; each box ticks off on its own. Press **Reset** to clear your answers.
 

@@ -37,7 +37,7 @@ Predict the result. What does this give?
 2 + 3 * 4
 ```
 
-Type the number in the answer box, then press Check. Press Reset to clear your answer.
+Type the number (a whole number) in the answer box, then press Check. Press Reset to clear your answer.
 
 ## Check
 

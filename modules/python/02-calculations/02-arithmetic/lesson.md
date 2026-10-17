@@ -46,7 +46,7 @@ Copy it into `main.py` and press **Run** to see it for yourself.
 Three prices are set at the top of `main.py`. Below them, make two variables:
 
 - `total`: the three prices added together
-- `average`: `total` divided by 3
+- `average`: `total` divided by 3, as a decimal (don't round it)
 
 Let Python do the sums: use the variable names, not numbers you've worked out yourself.
 

@@ -59,7 +59,7 @@ Here is every account that billing (`customers`, the current list) says is **clo
 
 How many closed customers does `customers_v1` still call **active**?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 Then look at the dates: what do those customers have in common?
 

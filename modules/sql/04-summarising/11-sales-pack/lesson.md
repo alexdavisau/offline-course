@@ -65,9 +65,9 @@ cash       32
 
 Answer the three questions in `sales.sql`, one query each:
 
-1. **Sales by day:** one row per day, with `day` (the date), `orders` (how many orders) and `units` (the total quantity).
+1. **Sales by day:** one row per day, with `day` (the date), `orders` (how many orders) and `units` (the total quantity), both whole numbers.
 2. **The busy days:** the days on which **16 or more** units were sold, with `day` and `units`.
-3. **The walk-in days:** the days with **2 or more** walk-in orders (orders with no customer), with `day` and `walk_ins`.
+3. **The walk-in days:** the days with **2 or more** walk-in orders (orders with no customer), with `day` and `walk_ins` (a whole number).
 
 Press **Run** to see all three results, then press **Check**. Each goal ticks off on its own, so you can check after each question. Press **Reset** to go back to the starting file.
 

@@ -70,7 +70,7 @@ Five alerts since Wednesday night, all to the on-call pager: the right place.
 
 The starter in `query.sql` lists the outcome of each alert. Press **Run** to see it.
 
-Change the query so it shows how many alerts had each outcome: one row per outcome, with its count.
+Change the query so it shows how many alerts had each outcome: one row per outcome, with its count (a whole number).
 
 Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 

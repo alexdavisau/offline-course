@@ -39,7 +39,7 @@ Predict the result. Work through this program:
 1. Start with `n = 1`.
 2. While `n` is less than 20: double `n`.
 
-What is `n` when the loop ends? Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+What is `n` when the loop ends? Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

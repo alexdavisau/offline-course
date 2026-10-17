@@ -58,7 +58,7 @@ Predict the result. Here's a table called `jars`:
 
 The query is `SELECT shelf, full + broken FROM jars;`. On how many rows is the new column a number, not NULL?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

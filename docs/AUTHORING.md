@@ -655,6 +655,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Try it says where, what, and how to know it's done** (press **Run**, save with `:wq`, then press **Check**) and mentions **Reset**.
 - **Hint:** one nudge for the most likely mistake, without giving the answer away.
 - **Check:** says in plain words what is tested. A project's Check also names the lessons it draws on, by title.
+- **Say the number's form.** Whenever an answer or a query result is a number the learner works out, the Try it (or the answers box's label) says what form is expected, as a slight hint: "a whole number", "to one decimal place", "as a percentage to one decimal place", "in minutes". It matters most where integer and float differ: SQLite's `7/2` gives `3`, and `AVG` gives a float. Never give the value, and choose a form that doesn't rule out the likely mistake: for an `AVG` that might be 6 or 3.6, say "to one decimal place", not "a whole number". A stored value shown unchanged (a column of prices) needs no hint. Checks still accept the equivalent forms where they can (`85` = `85.0`): `match = "number"`, `sql_rows` and `sqlcheck` already do, but a Python check comparing types does not, so there the hint must match what it tests. The hint is there so a learner who did the right thing is never failed for a form nobody asked for.
 - **Checks never fail correct work.** Accept every reasonable right answer (spacing, quotes, `10` versus `10.0`, any order the task doesn't fix) and reject the typical mistakes. Before handing over, try your check against several correct variants and several typical mistakes, and record what you tried.
 - **Every chapter ends in a project.** The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, §5.7, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
   - **The project's Example shows one step of the pattern on different data, never the whole flow.** The vim project shows one of each kind of fix on a different, smaller file; the Python project shows the receipt for a single different item, not the three items and the split. If copying the Example and changing the names would finish the task, it shows too much.
@@ -731,7 +732,7 @@ x = 3
 x = x + 2
 ```
 
-Type the number in the answer box, then press Check. Press Reset to clear your answer.
+Type the number (a whole number) in the answer box, then press Check. Press Reset to clear your answer.
 
 ## Check
 
@@ -805,7 +806,7 @@ Copy it into `main.py` and press **Run** to see it for yourself.
 Three prices are set at the top of `main.py`. Below them, make two variables:
 
 - `total`: the three prices added together
-- `average`: `total` divided by 3
+- `average`: `total` divided by 3, as a decimal (don't round it)
 
 Let Python do the sums: use the variable names, not numbers you've worked out yourself.
 
@@ -1138,6 +1139,7 @@ Work through this list for each module.
 - [ ] Every image is in `assets/`, has alt text that says what it shows, and reads well on a dark and a light theme (solid background, no transparent one) (§7).
 - [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons, `answers.toml` for answers lessons).
 - [ ] No Concept snippet uses the Try it's names or data: compare the identifiers and numbers in each Concept's code with the Try it and the starter, and rename any overlap.
+- [ ] Every numeric answer or result the learner works out names its form in the Try it or the box label ("a whole number", "to one decimal place", "in minutes"), without giving the value, and its check accepts the equivalent forms (`85` and `85.0`) (§11).
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
 - [ ] Every edge a task states (inclusive dates, `>=` thresholds) has a row on it in the seed, or the check can't fail the off-by-one. Look each edge up in the data before you write the question.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:

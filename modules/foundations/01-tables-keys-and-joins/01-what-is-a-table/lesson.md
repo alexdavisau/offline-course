@@ -47,7 +47,7 @@ Here's a sample from the café's menu table, `items`:
 
 How many rows does it have?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 

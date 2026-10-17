@@ -127,7 +127,7 @@ Fill in the boxes, using these tables.
 - **Grain of orders** and **of order_items: one row per…**: answer each with one of *customer*, *order* or *order line*.
 - **Primary keys:** type the column name. One table needs two columns together.
 - **Columns that point at another table:** type the column name.
-- **Rows after joining orders to order_items:** a number.
+- **Rows after joining orders to order_items:** a whole number.
 - **Sum of total after that join**, and the **true total** of the three orders: dollar amounts.
 
 **Stretch goal:** which order's total is counted the most times after the join? It's optional, and the project passes without it.

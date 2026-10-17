@@ -37,7 +37,7 @@ Here is a line someone typed. You don't need to know what it does.
 $ zip photos.txt notes.txt backup
 ```
 
-How many arguments does it have? Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+How many arguments does it have? Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

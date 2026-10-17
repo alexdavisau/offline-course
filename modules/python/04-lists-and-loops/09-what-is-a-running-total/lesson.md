@@ -37,7 +37,7 @@ Predict the result. Work through this program:
 1. Start with `left = 100`.
 2. For each amount 30, 15 and 5: `left = left - amount`.
 
-What is `left` at the end? Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+What is `left` at the end? Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

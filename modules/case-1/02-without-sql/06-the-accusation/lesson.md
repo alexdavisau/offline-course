@@ -88,7 +88,7 @@ Fill in the boxes:
 3. **What the freshness check measured:** the clock the check looked at.
 4. **Setting that delayed the alert:** what made the alert wait two days.
 5. **What silenced the alert:** what happened once it was sent.
-6. **Late deliveries, Tuesday to Thursday:** how many deliveries were late from Tuesday 20 to Thursday 22 October.
+6. **Late deliveries, Tuesday to Thursday:** how many deliveries were late from Tuesday 20 to Thursday 22 October (a whole number).
 
 **Stretch goal:** the on-time rate for the same three days, as a percentage to one decimal place: the number the COO should give the executive. It's optional, and the case passes without it.
 

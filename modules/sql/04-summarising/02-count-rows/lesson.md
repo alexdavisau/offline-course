@@ -48,7 +48,7 @@ COUNT(*)
 
 ## Try it
 
-How many orders were paid for in cash? In `query.sql`, write a query that shows that one number.
+How many orders were paid for in cash? In `query.sql`, write a query that shows that one number (a whole number).
 
 Press **Run** to see the result, then press **Check**. Press **Reset** to go back to the starting file.
 

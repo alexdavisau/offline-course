@@ -49,7 +49,7 @@ The candidates:
 
 How many of the candidates belong in the product?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

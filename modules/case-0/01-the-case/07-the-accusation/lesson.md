@@ -87,11 +87,11 @@ WHERE on_sale = 1;
 
 ## Try it
 
-Fill in the five lines in `accusation.sql`, then write the corrected count query: the true number of active customers, calculated from the data, not typed in.
+Fill in the five lines in `accusation.sql`, then write the corrected count query: the true number of active customers (a whole number), calculated from the data, not typed in.
 
 The goals tick off one by one when you press **Check**, so you can check as you go. Press **Run** to see your count. Press **Reset** to go back to the starting file.
 
-**Stretch goal:** under the "Stretch" lines, write a second query that shows the corrected slide: the number of active customers in each region. It's optional, and the case passes without it.
+**Stretch goal:** under the "Stretch" lines, write a second query that shows the corrected slide: the number of active customers in each region (whole numbers). It's optional, and the case passes without it.
 
 ## Hint
 

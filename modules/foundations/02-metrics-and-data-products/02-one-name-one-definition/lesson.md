@@ -44,7 +44,7 @@ A sample of five café customers:
 
 By how many customers do the two "active" counts differ?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

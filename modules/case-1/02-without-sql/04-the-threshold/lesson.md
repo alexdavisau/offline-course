@@ -72,7 +72,7 @@ And every run of `deliveries_load` that gave up:
 
 How many give-ups happened up to and including the moment the alert first fired?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 
