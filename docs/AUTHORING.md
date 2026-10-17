@@ -295,7 +295,7 @@ Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.it
 
 A common shape: one check script that takes the goal as its first argument, with one item per goal (§12.4).
 
-**Stretch goals.** Add `optional = true` to an item (next to its `name`, above `[check.items.check]`) to make it a stretch goal. The learner sees it marked *stretch*, with ✓ once it's met and ○ until then (never ✗). It never blocks a pass, and it's counted apart: "4 of 4 + 1 stretch". Its message still shows under it, but not in the top-level failures. At least one goal must be required (`validate` reports `every criteria goal is optional`). Use a stretch goal for an extra a keen learner can add, never for part of the task.
+**Stretch goals.** Add `optional = true` to an item (next to its `name`, above `[check.items.check]`) to make it a stretch goal. The learner sees it marked *stretch*, with ✓ once it's met and ○ until then (never ✗). It never blocks a pass, and it's counted apart, from before the first Check: "4 of 4 · stretch 1 of 1". Its message still shows under it, but not in the top-level failures. At least one goal must be required (`validate` reports `every criteria goal is optional`). Use a stretch goal for an extra a keen learner can add, never for part of the task.
 
 ### 5.7 `answers`: several answer boxes, for projects on any screen
 
@@ -337,7 +337,7 @@ Each box is trimmed and matched exactly as a single `answer`. An empty required 
 
 `validate` also reports an answers check with no items, a box with an empty `label`, a `regex` box whose pattern doesn't compile, and an answers check inside `criteria` (it must be the lesson's own check).
 
-Answers lessons need `solutions/<chapter>/<lesson>/answers.toml` holding one right answer per box, in order: `answers = ["84.50", "priya", "gratuity"]` (§9). Stretch boxes may be left out at the end.
+Answers lessons need `solutions/<chapter>/<lesson>/answers.toml` holding one right answer per box, in order: `answers = ["84.50", "priya", "gratuity"]` (§9). Stretch boxes may be left out at the end; **Show answer** skips a stretch box the solution leaves empty. `validate` reports a malformed file at its own line (`solutions/…/answers.toml:2: write `answers = ["…", "…"]`, one string per box (…)`), a missing one, and one with more answers than boxes.
 
 ## 6. `[run]`: the Run button
 

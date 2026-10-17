@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{error, resolve_learner, ApiError, AppState, ModuleSet};
-use crate::check::answer::{answers_file, parse_answers_file, ANSWERS_FILE};
+use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
 use crate::check::files::safe_join;
 use crate::check::{AnswerItem, CheckOutcome, CheckSpec};
@@ -395,6 +395,7 @@ async fn write_file(
 }
 
 #[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 struct CheckBody {
     #[serde(default)]
     answer: Option<String>,
@@ -471,8 +472,7 @@ async fn check(
                 // Saved first, so a reload shows what was checked. Without a
                 // body the check reads the saved draft itself.
                 if let Some(a) = &answers {
-                    ws.write(&lid, m, l, ANSWERS_FILE, &answers_file(a))
-                        .map_err(ws_error)?;
+                    ws.write_answers(&lid, m, l, a).map_err(ws_error)?;
                 }
                 return Ok(run_in(m, l, &dir, None, answers.as_deref()));
             }
@@ -518,6 +518,7 @@ async fn check(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AnswersBody {
     answers: Vec<String>,
 }
@@ -545,12 +546,17 @@ async fn read_answers(
     let t = answers_lesson(&state, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
-    let answers = match state.workspace.read(&who.id, m, l, ANSWERS_FILE) {
-        Ok(text) => parse_answers_file(&text).unwrap_or_default(),
-        Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => vec![],
+    // A file that can't be read is reported, so the page can say so before
+    // its next save replaces it.
+    let (answers, problem) = match state.workspace.read_answers(&who.id, m, l) {
+        Ok(text) => match parse_answers_file(&text) {
+            Ok(a) => (a, None),
+            Err(e) => (vec![], Some(e.to_string())),
+        },
+        Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => (vec![], None),
         Err(e) => return Err(ws_error(e)),
     };
-    Ok(Json(json!({ "answers": answers })).into_response())
+    Ok(Json(json!({ "answers": answers, "problem": problem })).into_response())
 }
 
 /// Saves the answer boxes as typed; practice, so it records no progress event.
@@ -567,7 +573,7 @@ async fn write_answers(
     state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
     state
         .workspace
-        .write(&who.id, m, l, ANSWERS_FILE, &answers_file(&body.answers))
+        .write_answers(&who.id, m, l, &body.answers)
         .map_err(ws_error)?;
     Ok(Json(json!({"ok": true})).into_response())
 }
@@ -678,7 +684,8 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
             return Ok(vec![]);
         }
         let answers = parse_answers_file(&std::fs::read_to_string(path)?)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        // A stretch box the solution leaves empty isn't shown.
         let content: String = items
             .iter()
             .zip(
@@ -687,6 +694,7 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
                     .map(String::as_str)
                     .chain(std::iter::repeat("")),
             )
+            .filter(|(i, a)| !(i.optional && a.trim().is_empty()))
             .map(|(i, a)| format!("{}: {a}\n", i.label))
             .collect();
         return Ok(vec![json!({"name": "Answers", "content": content})]);

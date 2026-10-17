@@ -22,15 +22,40 @@ pub fn answers_file(answers: &[String]) -> String {
     .expect("a list of strings always serialises")
 }
 
-/// Reads `answers.toml`. The message is plain words for a validator line.
-pub fn parse_answers_file(text: &str) -> Result<Vec<String>, String> {
+/// A malformed `answers.toml`: the 1-based line, if known, and a one-line reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswersFileError {
+    pub line: Option<usize>,
+    pub reason: String,
+}
+
+impl std::fmt::Display for AnswersFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.line {
+            Some(n) => write!(f, "{ANSWERS_FILE}:{n}: {}", self.reason),
+            None => write!(f, "{ANSWERS_FILE}: {}", self.reason),
+        }
+    }
+}
+
+/// Reads `answers.toml`.
+pub fn parse_answers_file(text: &str) -> Result<Vec<String>, AnswersFileError> {
     toml::from_str::<AnswersFile>(text)
         .map(|f| f.answers)
         .map_err(|e| {
-            format!(
-                "{ANSWERS_FILE} must be `answers = [\"…\", \"…\"]` (one string per box): {}",
-                e.message()
-            )
+            let line = e.span().map(|s| {
+                let end = s.start.min(text.len());
+                text.as_bytes()[..end]
+                    .iter()
+                    .filter(|b| **b == b'\n')
+                    .count()
+                    + 1
+            });
+            let cause = e.message().lines().next().unwrap_or("").trim().to_string();
+            AnswersFileError {
+                line,
+                reason: format!("write `answers = [\"…\", \"…\"]`, one string per box ({cause})"),
+            }
         })
 }
 
@@ -83,7 +108,7 @@ pub fn check_answers(items: &[AnswerItem], ctx: &CheckContext) -> CheckOutcome {
             from_file = match std::fs::read_to_string(&path) {
                 Ok(text) => match parse_answers_file(&text) {
                     Ok(v) => v,
-                    Err(msg) => return CheckOutcome::from_failures(vec![msg]),
+                    Err(e) => return CheckOutcome::from_failures(vec![e.to_string()]),
                 },
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
                 Err(e) => {

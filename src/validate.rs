@@ -3,8 +3,9 @@
 use std::fs;
 use std::path::{self, Path};
 
+use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::files::safe_join;
-use crate::check::{run_check, CheckContext, CheckOutcome};
+use crate::check::{run_check, CheckContext, CheckOutcome, CheckSpec};
 use crate::diag::Diagnostic;
 use crate::image::{alt_text, image_ref, lesson_image, AssetProblem, ImageRef};
 use crate::module::{load_module, Lesson, Module, WorkArea};
@@ -218,6 +219,72 @@ fn image_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
     out
 }
 
+/// Problems with an `answers` lesson's `solutions/…/answers.toml`, reported
+/// at that file's own line. The flag says whether running the solution is
+/// pointless (no file, or one that can't be read).
+fn answers_solution_problem(m: &Module, l: &Lesson) -> Option<(Diagnostic, bool)> {
+    let CheckSpec::Answers { items } = &l.check else {
+        return None;
+    };
+    let rel = format!(
+        "solutions/{}/{}/{ANSWERS_FILE}",
+        l.chapter_dir, l.lesson_dir
+    );
+    let sol_dir = m
+        .root
+        .join("solutions")
+        .join(&l.chapter_dir)
+        .join(&l.lesson_dir);
+    if !sol_dir.is_dir() {
+        return None; // reported as "no solution in …"
+    }
+    let file = m.root.join(&rel);
+    let text = match fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(_) => {
+            return Some((
+                Diagnostic {
+                    file: l.file.clone(),
+                    line: None,
+                    message: format!(
+                    "no {rel} — an answers lesson's solution is answers = [\"…\", …], one per box"
+                ),
+                },
+                true,
+            ))
+        }
+    };
+    match parse_answers_file(&text) {
+        Err(e) => Some((
+            Diagnostic {
+                file,
+                line: e.line,
+                message: e.reason,
+            },
+            true,
+        )),
+        Ok(a) if a.len() > items.len() => {
+            let line = text
+                .lines()
+                .position(|x| x.trim_start().starts_with("answers"))
+                .map(|i| i + 1);
+            Some((
+                Diagnostic {
+                    file,
+                    line,
+                    message: format!(
+                        "{} answers, but the lesson has {} boxes — one answer per box, in order",
+                        a.len(),
+                        items.len()
+                    ),
+                },
+                false,
+            ))
+        }
+        Ok(_) => None,
+    }
+}
+
 pub fn validate_module(root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,
@@ -253,6 +320,13 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 Some(l.check_line),
                 "starter already passes — the check can't tell done from not done".into(),
             ));
+        }
+        if let Some(d) = answers_solution_problem(&m, l) {
+            let fatal = d.1;
+            diagnostics.push(d.0);
+            if fatal {
+                continue;
+            }
         }
         match run_against_solution(&m, l) {
             Ok(o) if o.passed => {}

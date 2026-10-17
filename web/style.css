@@ -828,7 +828,8 @@ button.outline { background: transparent; border-color: var(--line); font-weight
   overflow-y: auto;
 }
 
-.work > * { margin: 0; }
+/* Nothing in the column is squashed to fit: the column scrolls instead. */
+.work > * { margin: 0; flex-shrink: 0; }
 
 .work-card {
   display: flex;
@@ -863,11 +864,15 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 .answer { font-family: var(--font-mono); font-size: 1.05rem; }
 
 /* A multi-answer lesson: one labelled box per answer, stacked (phones too). */
-.answer-boxes { gap: 14px; flex: 0 0 auto; }
+.answer-boxes { gap: 14px; }
 
 .answer-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 
 .answer-field .answer { width: 100%; }
+
+.answer-field .answer[aria-invalid="true"] { border-color: var(--fail); }
+
+.answer-problem { margin: 0; color: var(--fail); font-size: 14px; }
 
 /* A stretch goal or box: optional, counted apart, never blocks a pass. */
 .stretch-tag {

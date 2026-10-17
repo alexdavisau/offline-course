@@ -455,6 +455,11 @@ async fn responses_forbid_framing() {
 
 /// The fixture modules copied to a temp dir, for tests that alter them.
 fn fixture_copy() -> tempfile::TempDir {
+    fixture_copy_of("tests/fixtures")
+}
+
+/// A modules folder copied to a temp dir.
+fn fixture_copy_of(from: &str) -> tempfile::TempDir {
     fn copy_dir(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).unwrap();
         for e in std::fs::read_dir(from).unwrap() {
@@ -468,7 +473,7 @@ fn fixture_copy() -> tempfile::TempDir {
         }
     }
     let t = tempfile::tempdir().unwrap();
-    copy_dir(Path::new("tests/fixtures"), t.path());
+    copy_dir(Path::new(from), t.path());
     t
 }
 
@@ -2194,4 +2199,101 @@ async fn single_answer_body_still_works_and_ignores_answers() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(v["passed"], true, "{v}");
     assert!(v["criteria"].is_null(), "{v}");
+}
+
+#[tokio::test]
+async fn answers_file_is_not_writable_through_the_files_route() {
+    let f = answers_fixture();
+    let (status, _) = send(
+        &f.app,
+        with_json(
+            "PUT",
+            &format!("{RECEIPT}/files/answers.toml"),
+            json!({"content": "answers = [\"84.5\", \"Priya\", \"T12\"]"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(&f.app, get(&format!("{RECEIPT}/files/answers.toml"))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Nor on a lesson that isn't an answers lesson.
+    let f = with_learner();
+    let (status, _) = send(
+        &f.app,
+        with_json(
+            "PUT",
+            "/api/lessons/mini/02-file/files/answers.toml",
+            json!({"content": "x"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn unreadable_saved_answers_are_reported_not_hidden() {
+    let f = answers_fixture();
+    send(&f.app, get(RECEIPT)).await;
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert!(v["problem"].is_null(), "{v}");
+    let who = f.state.store.learners().unwrap().remove(0).id;
+    let dir = f
+        .state
+        .data_dir
+        .join("work")
+        .join(who)
+        .join("multi/receipt");
+    std::fs::write(dir.join("answers.toml"), "answers = 3\n").unwrap();
+    let (status, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["answers"], json!([]), "{v}");
+    assert!(
+        v["problem"]
+            .as_str()
+            .is_some_and(|p| p.starts_with("answers.toml")),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn check_and_answers_bodies_reject_unknown_fields() {
+    let f = answers_fixture();
+    let (status, _) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/check"), json!({"answr": ["1"]})),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+    let (status, _) = send(
+        &f.app,
+        with_json(
+            "PUT",
+            &format!("{RECEIPT}/answers"),
+            json!({"answers": [], "extra": 1}),
+        ),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+}
+
+#[tokio::test]
+async fn show_answer_skips_empty_stretch_boxes() {
+    let tmp = fixture_copy_of("tests/fixtures_answers");
+    std::fs::write(
+        tmp.path()
+            .join("multi/solutions/01-bill/01-receipt/answers.toml"),
+        "answers = [\"84.50\", \"priya\", \"T-12\"]\n",
+    )
+    .unwrap();
+    let f = fixture_from(tmp.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (_, v) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/solution"), json!({})),
+    )
+    .await;
+    assert_eq!(
+        v["files"][0]["content"], "Total bill: 84.50\nWho paid: priya\nTable code: T-12\n",
+        "{v}"
+    );
 }

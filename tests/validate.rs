@@ -445,14 +445,27 @@ fn answers_solution_may_leave_the_stretch_box_out() {
 }
 
 #[test]
-fn answers_solution_file_must_be_valid() {
+fn malformed_solution_answers_file_is_reported_at_its_own_line() {
     let t = answers_copy();
-    fs::write(t.path().join(ANSWERS_SOLUTION), "answers = \"84.5\"\n").unwrap();
+    fs::write(
+        t.path().join(ANSWERS_SOLUTION),
+        "# the right answers\nanswers = \"84.5\"\n",
+    )
+    .unwrap();
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
     let msg = r.diagnostics[0].to_string();
-    assert!(msg.contains("solution fails: answers.toml"), "{msg}");
+    assert!(
+        msg.contains("solutions/01-bill/01-receipt/answers.toml:2: "),
+        "{msg}"
+    );
+    assert!(!msg.contains('\n'), "one line: {msg:?}");
+    assert!(!msg.contains("lesson.md"), "{msg}");
+}
 
+#[test]
+fn missing_solution_answers_file_is_named() {
+    let t = answers_copy();
     fs::remove_file(t.path().join(ANSWERS_SOLUTION)).unwrap();
     fs::write(
         t.path().join("solutions/01-bill/01-receipt/answer.txt"),
@@ -461,12 +474,27 @@ fn answers_solution_file_must_be_valid() {
     .unwrap();
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
     assert!(
-        r.diagnostics[0]
-            .to_string()
-            .contains("solution fails: Total bill: type an answer first"),
-        "{:?}",
-        r.diagnostics
+        msg.contains("no solutions/01-bill/01-receipt/answers.toml — an answers lesson's solution is answers = [\"…\", …], one per box"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn solution_with_more_answers_than_boxes_is_flagged() {
+    let t = answers_copy();
+    fs::write(
+        t.path().join(ANSWERS_SOLUTION),
+        "answers = [\"84.5\", \"priya\", \"T12\", \"gratuity\", \"extra\"]\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(
+        msg.contains("answers.toml:1: 5 answers, but the lesson has 4 boxes"),
+        "{msg}"
     );
 }
 

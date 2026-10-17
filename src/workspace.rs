@@ -1,4 +1,6 @@
+use crate::check::answer::ANSWERS_FILE;
 use crate::check::files::safe_join;
+use crate::check::CheckSpec;
 use crate::module::{Lesson, Module};
 use crate::validate::copy_starter;
 use std::fmt;
@@ -84,8 +86,12 @@ impl Workspace {
         l: &Lesson,
         name: &str,
     ) -> Result<PathBuf, WorkspaceError> {
-        let answer_file = name == "answer.txt" || name == crate::check::answer::ANSWERS_FILE;
-        if !answer_file && !l.editable.iter().any(|e| e == name) {
+        // `answers.toml` is written only through `write_answers`, which the
+        // answers endpoint and Check use; never as a plain lesson file.
+        if name == ANSWERS_FILE {
+            return Err(WorkspaceError::NotEditable(name.to_string()));
+        }
+        if name != "answer.txt" && !l.editable.iter().any(|e| e == name) {
             return Err(WorkspaceError::NotEditable(name.to_string()));
         }
         safe_join(&self.dir(learner_id, m, l)?, name)
@@ -115,6 +121,46 @@ impl Workspace {
             fs::create_dir_all(parent)?;
         }
         fs::write(path, content)?;
+        Ok(())
+    }
+
+    /// `answers.toml` in the working copy of an `answers` lesson; any other
+    /// lesson has none.
+    fn answers_target(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<PathBuf, WorkspaceError> {
+        if !matches!(l.check, CheckSpec::Answers { .. }) {
+            return Err(WorkspaceError::NotEditable(ANSWERS_FILE.to_string()));
+        }
+        Ok(self.dir(learner_id, m, l)?.join(ANSWERS_FILE))
+    }
+
+    /// The saved boxes' file text; `NotFound` before the first save.
+    pub fn read_answers(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<String, WorkspaceError> {
+        Ok(fs::read_to_string(self.answers_target(learner_id, m, l)?)?)
+    }
+
+    /// Saves the boxes, in item order, as `answers.toml`.
+    pub fn write_answers(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+        answers: &[String],
+    ) -> Result<(), WorkspaceError> {
+        let path = self.answers_target(learner_id, m, l)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, crate::check::answer::answers_file(answers))?;
         Ok(())
     }
 }
