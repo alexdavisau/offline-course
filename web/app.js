@@ -382,6 +382,7 @@ function workArea(kind, id, key, l, ctx) {
     let leaving = false;
     let loading = true; // no content yet: nothing to save, nothing to edit
     let busy = false; // a lesson request is in flight
+    let refocus = false; // the editor had focus when the request started
     const save = async () => {
       if (loading) return;
       await api.writeFile(id, key, file, cm.getValue());
@@ -457,8 +458,11 @@ function workArea(kind, id, key, l, ctx) {
       beforeCheck: save,
       afterReset: load,
       setBusy: (on) => {
+        // Read-only "nocursor" drops focus; give it back when the request ends.
+        if (on) refocus = cm.hasFocus();
         busy = on;
         lock();
+        if (!on && refocus) cm.focus();
       },
       dispose: () => {
         document.removeEventListener("keydown", onKey);
