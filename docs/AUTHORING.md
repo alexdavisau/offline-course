@@ -412,7 +412,7 @@ An image that breaks a rule is never shown as an image, even when `validate` isn
 
 *Working in dark and light themes.* The app has dark and light themes, and the same image shows on both. Give every image its own solid background, light or dark, rather than a transparent one: black lines on a transparent background vanish on a dark theme, and white lines vanish on a light one. Use strong contrast between lines and background, text at least as large as the lesson text when shown at the width it's drawn at, and don't rely on colour alone to tell parts apart (label them). The app adds a thin border and rounded corners, so don't draw your own frame.
 
-**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work**. Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**. (The bundled lessons aren't consistent yet: most bold **Run** and **Check** but write Reset and Reopen plainly, as in the examples in §12. New lessons bold every button.)
+**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work** (answer lessons instead show the lesson text with the answer boxes below it, in one scrolling column). Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**. (The bundled lessons aren't consistent yet: most bold **Run** and **Check** but write Reset and Reopen plainly, as in the examples in §12. New lessons bold every button.)
 
 ## 8. Work areas
 
@@ -420,7 +420,7 @@ One per lesson.
 
 | `work_area` | The learner sees | Use for | Check with |
 | --- | --- | --- | --- |
-| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
+| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
 | `terminal` | A real shell (`$SHELL -l`, else `/bin/zsh`) whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
 | `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal. **Reopen** after quitting. | Vim motions and editing. | `file_equals`, or `criteria` for projects |

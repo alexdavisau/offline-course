@@ -27,11 +27,11 @@ A library's `members` table:
 
 | member_no | name | email |
 |---|---|---|
-| 7 | Sam Lee | sam@example.com |
-| 8 | Sam Lee | slee@example.net |
-| 9 | Jo Park | |
+| 7 | Ada Park | parks@example.com |
+| 8 | Ben Park | parks@example.com |
+| 9 | Jo Lee | |
 
-Two members are called Sam Lee, so `name` repeats. Jo has no email, and anyone can change theirs. `member_no` is different on every row and never blank: it's the primary key.
+Ada and Ben share a family email, so `email` repeats. Jo has no email at all. A name could repeat any day, too. `member_no` is different on every row and never blank: it's the primary key.
 
 ## Try it
 

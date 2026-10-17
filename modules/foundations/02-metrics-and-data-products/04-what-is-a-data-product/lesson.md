@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(option\s+)?\(?b\)?|(the\s+)?["“]?caf[eé]\s+sales["”]?'''
+expected = '''(?i)(option\s+)?\(?b\)?(\s*[-–:,.)]?\s*(the\s+)?["“]?caf[eé]\s+sales["”]?)?|(the\s+)?["“]?caf[eé]\s+sales["”]?'''
 match = "regex"
 hint = "look for a purpose, a named owner and a promise."
 +++
@@ -41,4 +41,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be b (also accepted: (b), option b, Café Sales). a and c fail.
+The answer must be b (also accepted: (b), option b, Café Sales, "b) Café Sales", "B - Café Sales"). a and c fail.

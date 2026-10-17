@@ -20,19 +20,20 @@ The fix is to add up at the right grain: total the "one" side on its own, before
 
 ## Example
 
-A bike-hire station, S1, has 20 docks. Three trips started there.
+A bike-hire station, S1, has 12 docks. Four trips started there.
 
-![Station S1 with 20 docks joined to its three trips gives three rows, each still showing 20 docks, so adding up docks gives 60.](assets/fan-out.png)
+![Station S1, with 12 docks, joined to its four trips gives four rows that each show 12, so the docks add up to 48.](assets/fan-out.png)
 
-Join `stations` to `trips`, and S1's row fans out into three:
+Join `stations` to `trips`, and S1's row fans out into four:
 
 | station | docks | trip |
 |---|---|---|
-| S1 | 20 | T1 |
-| S1 | 20 | T2 |
-| S1 | 20 | T3 |
+| S1 | 12 | T1 |
+| S1 | 12 | T2 |
+| S1 | 12 | T3 |
+| S1 | 12 | T4 |
 
-Add up `docks` and S1 shows **60**, not 20. The station didn't grow; the join repeated it.
+Add up `docks` and S1 shows **48**, not 12. The station didn't grow; the join repeated it.
 
 ## Try it
 

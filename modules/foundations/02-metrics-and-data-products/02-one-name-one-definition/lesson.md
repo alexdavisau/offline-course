@@ -4,8 +4,8 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = "1"
-match = "number"
+expected = '''(?i)((they|the\s+(two\s+)?counts?)\s+)?((differ|are\s+off|are\s+different)\s+)?(by\s+)?(1(\.0+)?|one)(\s+customers?)?'''
+match = "regex"
 hint = "work out each team's count first, then subtract the smaller from the bigger."
 +++
 # One name, one definition
@@ -48,4 +48,4 @@ Type the number in the answer box, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-The answer must be the number 1: Sales counts customers 1, 2 and 5 (3); Finance counts customers 1 to 4 (4). 3 and 4 (one team's count), 0 and 7 fail.
+The answer must be the number 1 (also accepted: one, 1 customer, by 1, they differ by 1): Sales counts customers 1, 2 and 5 (3); Finance counts customers 1 to 4 (4). 3 and 4 (one team's count), 0 and 7 fail.

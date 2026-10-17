@@ -20,18 +20,18 @@ So the number of rows a join gives back is the number of matches, not the size o
 
 ## Example
 
-A library joins `loans` to `members` on `member_no`. Loans 1, 2 and 4 each match a member. Loan 3 has a `member_no` that's no longer in `members`, so it has no match.
+A library joins `loans` to `members` on `member_no`. Loans 1 and 2 each match a member. Loans 3 and 4 have a `member_no` that's no longer in `members`, so they have no match.
 
-![Four loans matched to members by member number. Loans 1, 2 and 4 match and become three wider rows; loan 3 has no match and drops out.](assets/join-result.png)
+![Loans 1 and 2 match a member and become two wider rows; loans 3 and 4 have no match and drop out.](assets/join-result.png)
 
 | loan | member_no | match in members? |
 |---|---|---|
 | 1 | 7 | yes: Sam |
 | 2 | 9 | yes: Jo |
 | 3 | 5 | no |
-| 4 | 7 | yes: Sam |
+| 4 | 8 | no |
 
-The result has **3 rows**: loans 1, 2 and 4, each with its member's details alongside. Sam appears twice, once for each of his loans.
+The result has **2 rows**: loans 1 and 2, each with its member's details alongside. Four loans went in; only the matches come out.
 
 ## Try it
 

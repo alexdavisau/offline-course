@@ -4,9 +4,9 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(the\s+)?fresh(ness)?(\s+promise)?'''
+expected = '''(?i)(the\s+)?fresh(ness)?(\s+(promise|one))?'''
 match = "regex"
-hint = "this one is about when the data arrived, not what it says."
+hint = "the numbers are right and anyone can open them. Which promise is left?"
 +++
 # A product's promises
 
@@ -16,12 +16,12 @@ A data product's **contract** is what it promises the people who use it. Four pr
 
 | Promise | What it says |
 |---|---|
-| **Freshness** | when the data is updated, such as "by 7:00 each day" |
+| **Freshness** | how up to date the data is kept, such as "updated every hour" |
 | **Meaning** | what each column and metric means |
 | **Access** | who may use it |
 | **Owner** | who to contact about it |
 
-A broken promise is a defect, even when the data looks fine. Late data can look perfectly normal: it's just yesterday's. (Alation's word for the package is the same: *data product*.)
+A broken promise is a defect, even when the data looks fine. (Alation records the owner as the product's *contact*.)
 
 ## Example
 
@@ -39,4 +39,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be freshness (also accepted: fresh, the freshness promise). Meaning, access and owner fail.
+The answer must be freshness (also accepted: fresh, the freshness promise, the freshness one). Meaning, access and owner fail.

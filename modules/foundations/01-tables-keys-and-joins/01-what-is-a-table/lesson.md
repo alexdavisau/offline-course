@@ -19,7 +19,7 @@ Most business data is kept in **tables**. A table is a grid:
 
 The first line of a table is the **header**. It names the columns. It isn't a row of data, so it's never counted as one.
 
-![A small table of library loans. The header line names the four columns; each line below it is one row, one loan.](assets/table-rows-columns.png)
+![Library loans table: the header names the four columns, and each line below it is one row, one loan.](assets/table-rows-columns.png)
 
 ## Example
 

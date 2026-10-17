@@ -17,13 +17,13 @@ A data product should hold **only what its purpose needs**. Extra tables do harm
 - a **retired copy** of a table, no longer updated, gives wrong answers to anyone who picks it by mistake;
 - **personal details**, such as email lists, widen who can see private data, for no gain.
 
-So decide the purpose first, then include each table only if the purpose needs it. (In Alation, you choose what a *data product* includes when you build it.)
+So decide the purpose first, then include each table only if the purpose needs it. (In Alation, the tables a data product includes are its *record sets*.)
 
 ## Example
 
 A gym product's purpose: "**which classes are fullest?**" There are four candidate tables.
 
-![Inside the product: bookings and classes. Left outside: members_email_list (personal details) and bookings_2019_backup (a retired copy).](assets/product-scope.png)
+![Inside the product: bookings and classes; left out: members_email_list (personal) and bookings_2019_backup (retired).](assets/product-scope.png)
 
 | Candidate | In the product? |
 |---|---|
@@ -41,8 +41,8 @@ The café's product has one purpose: "**Which coffees sold the most this month?*
 The candidates:
 
 - `orders`: one row per order, with the date it was placed;
-- `order_items`: one row per order line, with the item and quantity;
-- `items`: the menu, with each item's name and category;
+- `order_items`: one row per order line, with the line's `item_id` and quantity;
+- `items`: the menu, with each item's `item_id`, name and category;
 - `customers`: one row per customer, with suburb and email;
 - `customer_email_list`: names and emails, for marketing;
 - `orders_2019_backup`: an old copy of `orders`, no longer updated.

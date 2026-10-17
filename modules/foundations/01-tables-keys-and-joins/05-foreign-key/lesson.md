@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(in\s+|they\s+live\s+in\s+)?["'“]?glebe["'”]?'''
+expected = '''(?i)(in\s+|they\s+live\s+in\s+)?["'“]?glebe["'”]?(,?\s*nsw)?(\s*\(customer(_id)?\s+10\))?'''
 match = "regex"
 hint = "find the row in customers whose customer_id is 10, and read across."
 +++
@@ -35,7 +35,7 @@ A sample from the café's `customers` table (the same rows as last lesson):
 | 10 | Sam Lee | Glebe | samlee88@example.net |
 | 11 | Chloe Martin | Newtown | |
 
-In the café's `orders` table, order 7002 has `customer_id` 10.
+Order 7002 points at the customer whose `customer_id` is 10.
 
 Which suburb does the customer who placed order 7002 live in? Type the suburb.
 
@@ -43,4 +43,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be Glebe, ignoring capitals (also accepted: in Glebe). Marrickville (the other Sam Lee), Sam Lee and 10 fail.
+The answer must be Glebe, ignoring capitals (also accepted: in Glebe, Glebe NSW). Marrickville (the other Sam Lee), Sam Lee and 10 fail.

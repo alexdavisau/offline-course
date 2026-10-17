@@ -10,13 +10,13 @@ type = "answers"
 [[check.items]]
 label = "Grain of orders: one row per…"
 match = "regex"
-expected = '''(?i)(one\s+row\s+per\s+)?(an?\s+|each\s+|one\s+)?orders?'''
+expected = '''(?i)((one\s+)?row\s+per\s+|per\s+)?(an?\s+|each\s+|one\s+|1\s+)?orders?'''
 hint = "choose customer, order or order line. How many rows does each order have in orders?"
 
 [[check.items]]
 label = "Grain of order_items: one row per…"
 match = "regex"
-expected = '''(?i)(one\s+row\s+per\s+)?(an?\s+|each\s+|one\s+)?(((order|item|product)\s+)?lines?(\s+(on|of|in)\s+(an?\s+|the\s+)?orders?)?|line\s+items?)'''
+expected = '''(?i)((one\s+)?row\s+per\s+|per\s+)?(an?\s+|each\s+|one\s+|1\s+)?(((order|item|product)[\s_-]+)?lines?([\s_-]+items?)?(\s+(on|of|in)\s+(an?\s+|the\s+)?orders?)?|line[\s_-]+items?)'''
 hint = "choose customer, order or order line. Order 7001 has three rows here: what does each one stand for?"
 
 [[check.items]]
@@ -28,7 +28,7 @@ hint = "which column has no repeats and no blanks? Names can repeat."
 [[check.items]]
 label = "Primary key of order_items (two columns)"
 match = "regex"
-expected = '''(?i)(the\s+)?\(?\s*([`"']?(order_items\.)?order[\s_-]?id[`"']?\s*(,\s*and|,|\+|&|/|;|and|plus)?\s*[`"']?(order_items\.)?line[\s_-]?(no|num|number)[`"']?|[`"']?(order_items\.)?line[\s_-]?(no|num|number)[`"']?\s*(,\s*and|,|\+|&|/|;|and|plus)?\s*[`"']?(order_items\.)?order[\s_-]?id[`"']?)\s*\)?(\s+(together|combined))?'''
+expected = '''(?i)(the\s+)?(both\s+)?\(?\s*([`"']?(order_items\.)?order[\s_-]?id[`"']?\s*(,\s*and|,|\+|&|/|;|and|plus|with)?\s*[`"']?(order_items\.)?line[\s_-]?(no|num|number)[`"']?|[`"']?(order_items\.)?line[\s_-]?(no|num|number)[`"']?\s*(,\s*and|,|\+|&|/|;|and|plus|with)?\s*[`"']?(order_items\.)?order[\s_-]?id[`"']?)\s*\)?(\s+(together|combined))?'''
 hint = "no single column is unique on its own here. Which two columns, taken together, never repeat?"
 
 [[check.items]]
@@ -86,7 +86,7 @@ Three of its boxes filled in:
 
 | Box | Answer |
 |---|---|
-| trips: one row per… | trip |
+| Grain of trips: one row per… | trip |
 | Primary key of trips | trip_id |
 | Column in trips that points at riders | rider_id |
 
@@ -142,10 +142,10 @@ Do the join on paper: write each `order_items` row out with its order's `total` 
 
 Nine required boxes and one stretch, each matched on its own, ignoring capitals:
 
-- orders: order (or "one row per order", "an order");
-- order_items: order line (also line, product line, item line, line item, "a line on an order"); item, product and order fail;
+- orders: order (or "one row per order", "per order", "an order");
+- order_items: order line (also line, order_line, order-line, product line, item line, line item, "per order line", "a line on an order"); item, product and order fail;
 - `customer_id` (also customer id, id);
-- `order_id` and `line_no` together, in either order, with `,`, `+`, `&` or `and` between (also line number); either one alone fails;
+- `order_id` and `line_no` together, in either order, with `,`, `+`, `&`, `and` or `with` between, optionally "both …" (also line number); either one alone fails;
 - `customer_id`; `order_id`;
 - the number 6;
 - 98 (also $98, 98.00, 98 dollars, ninety-eight), the fanned-out sum: 20 × 3 + 10 + 14 × 2;

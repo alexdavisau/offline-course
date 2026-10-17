@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(it('s|’s|\s+is|\s+should\s+be)\s+|should\s+be\s+)?(a\s+)?(text|string|varchar|char|characters|words?)(\s+(column|type|value))?'''
+expected = '''(?i)(it('s|’s|\s+is|\s+should\s+be)\s+|should\s+be\s+)?(a\s+)?(text|string|varchar|char|characters|words?|alphanumeric)(\s*\((text|string|varchar)\))?(\s+(column|type|value))?(,?\s+because\s+[^0-9]*)?'''
 match = "regex"
 hint = "would you ever add two postcodes together? And what would a number do to the 0 at the front?"
 +++
@@ -41,4 +41,4 @@ Type it in the answer box, then press **Check**. Press **Reset** to clear your a
 
 ## Check
 
-The answer must be text (also accepted: string, varchar, char, "a text column", "it's text", "should be text"). Number, integer, numeric and decimal fail.
+The answer must be text (also accepted: string, varchar, char, "a text column", "it's text", "should be text", alphanumeric, "text (string)", "text, because of the leading zero"). Number, integer, numeric and decimal fail.

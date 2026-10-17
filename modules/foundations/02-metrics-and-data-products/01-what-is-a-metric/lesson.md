@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(aud\s*)?\$?\s*20\.50*(\s*(dollars|aud))?|twenty\s+(dollars\s+)?(and\s+)?fifty(\s+cents)?'''
+expected = '''(?i)(aud\s*)?\$?\s*20\.50*(\s*(dollars|aud))?|\$?20\s+dollars(\s+and)?\s+50(\s+cents)?|twenty\s+(dollars\s+)?(and\s+)?fifty(\s+cents)?'''
 match = "regex"
 hint = "only orders placed inside this week count."
 +++
@@ -20,7 +20,7 @@ A metric only means something with its **recipe**:
 - **over which rows**;
 - **for which period** of time.
 
-Two people with the same recipe and the same data always get the same number. Two people with different recipes can both be careful and still disagree. (In Alation, a metric's recipe is written down as its *expression*.)
+Two people with the same recipe and the same data always get the same number. Two people with different recipes can both be careful and still disagree.
 
 ## Example
 
@@ -46,4 +46,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be 20.50 (also accepted: 20.5, $20.50, 20.50 dollars, twenty dollars fifty). 40.50 (all three), 12, 8.50 and 20 fail.
+The answer must be 20.50 (also accepted: 20.5, $20.50, 20.50 dollars, twenty dollars fifty, 20 dollars and 50 cents). 40.50 (all three), 12, 8.50 and 20 fail.
