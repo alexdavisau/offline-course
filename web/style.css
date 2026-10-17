@@ -238,6 +238,22 @@ input, textarea {
 
 .tick { width: 1.2rem; flex: none; color: var(--pass); font-weight: 700; }
 
+/* A chapter-ending project lesson, in the module list and the lesson title. */
+.badge {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.lessons .badge { align-self: center; }
+
 /* ---------- progress ---------- */
 
 .progress-list { list-style: none; padding: 0; margin: 0; max-width: 40rem; }

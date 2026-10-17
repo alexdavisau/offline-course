@@ -557,6 +557,24 @@ async fn lesson_json_says_whether_it_runs() {
 }
 
 #[tokio::test]
+async fn lesson_json_says_whether_it_is_a_project() {
+    let f = with_learner();
+    let (_, v) = send(&f.app, get("/api/lessons/mini/02-file")).await;
+    assert_eq!(v["project"], true, "{v}");
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    assert_eq!(v["project"], false, "{v}");
+}
+
+#[tokio::test]
+async fn module_detail_marks_project_lessons() {
+    let f = with_learner();
+    let (_, v) = send(&f.app, get("/api/modules/mini")).await;
+    let lessons = &v["chapters"][0]["lessons"];
+    assert_eq!(lessons[0]["project"], false, "{v}");
+    assert_eq!(lessons[1]["project"], true, "{v}");
+}
+
+#[tokio::test]
 async fn run_returns_stdout_and_records_nothing() {
     let f = with_learner();
     let (status, _) = send(

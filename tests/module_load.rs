@@ -34,7 +34,7 @@ fn loads_fixture() {
     let l = m.lesson("02-file").unwrap();
     assert_eq!(l.editable, ["notes.txt"]);
     assert_eq!(l.revision, 1);
-    assert_eq!(l.check_line, 5);
+    assert_eq!(l.check_line, 6);
     assert_eq!(l.title, "Edit a file");
 }
 
@@ -234,7 +234,7 @@ fn empty_run_cmd_reported_with_line() {
     let errs = load_module(tmp.path()).unwrap_err();
     assert!(
         errs.iter()
-            .any(|d| d.to_string().contains("02-file/lesson.md:11:") && d.message.contains("cmd")),
+            .any(|d| d.to_string().contains("02-file/lesson.md:12:") && d.message.contains("cmd")),
         "{errs:?}"
     );
 }
@@ -289,4 +289,41 @@ fn run_table_needs_an_editor_lesson() {
                 && d.message.contains("editor")),
         "{errs:?}"
     );
+}
+
+#[test]
+fn project_flag_defaults_to_false() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert!(!m.lesson("01-hello").unwrap().project);
+    assert!(m.lesson("02-file").unwrap().project);
+}
+
+#[test]
+fn project_flag_must_be_a_bool() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("project = true", "project = \"yes\"");
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("02-file/lesson.md:4:")),
+        "{errs:?}"
+    );
+}
+
+/// The project rule belongs to `validate`, not the loader: a chapter being
+/// written (or reloaded by --watch) still loads before its project exists.
+#[test]
+fn loading_does_not_require_a_project() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("project = true\n", "");
+    fs::write(&p, s).unwrap();
+    let m = load_module(tmp.path()).unwrap();
+    assert!(!m.lesson("02-file").unwrap().project);
 }

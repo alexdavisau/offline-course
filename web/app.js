@@ -45,6 +45,11 @@ function progressBar(done, total) {
   );
 }
 
+/** Marks a chapter-ending project lesson (design §3.7). */
+function projectBadge() {
+  return h("span", { class: "badge project" }, "Project");
+}
+
 function errorBox(err) {
   return h("p", { class: "error", role: "alert" }, err.message || String(err));
 }
@@ -253,6 +258,7 @@ async function moduleView(id) {
             { class: l.done ? "done" : "" },
             h("span", { class: "tick", "aria-label": l.done ? "done" : "not done" }, l.done ? "✓" : ""),
             h("a", { href: lessonHref(id, l.key) }, l.title),
+            l.project ? projectBadge() : null,
           ),
         ),
       ),
@@ -516,6 +522,8 @@ async function lessonView(id, key, preview, live) {
   const content = h("div", { class: "lesson-body" });
   content.innerHTML = l.html; // server-rendered and escaped; see api.rs `lesson`
   neuterLinks(content);
+  const title = content.querySelector("h1");
+  if (l.project && title) title.append(" ", projectBadge());
 
   const status = h("p", { class: "status", role: "status" });
   const result = h("div", { class: "outcome", hidden: true });

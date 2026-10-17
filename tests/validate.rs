@@ -120,7 +120,7 @@ fn command_check_validates_via_relative_path() {
     fs::write(root.join("01-a/_chapter.md"), "# A\n").unwrap();
     fs::write(
         lesson.join("lesson.md"),
-        "+++\nwork_area = \"terminal\"\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"test -f \\\"$LESSON_DIR/lesson.md\\\" && test -d \\\"$MODULE_DIR\\\" && test -f \\\"$WORK_DIR/ok.txt\\\"\"]\n+++\n# X\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\nok.txt exists.\n",
+        "+++\nwork_area = \"terminal\"\nproject = true\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"test -f \\\"$LESSON_DIR/lesson.md\\\" && test -d \\\"$MODULE_DIR\\\" && test -f \\\"$WORK_DIR/ok.txt\\\"\"]\n+++\n# X\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\nok.txt exists.\n",
     )
     .unwrap();
     fs::write(sol.join("ok.txt"), "x\n").unwrap();
@@ -172,4 +172,63 @@ fn answer_lesson_needs_no_answer_txt_starter() {
     fs::write(&p, s).unwrap();
     let r = validate_module(t.path());
     assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+}
+
+const PROJECT_RULE: &str = "the last lesson in a chapter must be a project (set `project = true`)";
+
+fn edit(path: &Path, from: &str, to: &str) {
+    let s = fs::read_to_string(path).unwrap();
+    assert!(s.contains(from), "{from:?} not in {}", path.display());
+    fs::write(path, s.replacen(from, to, 1)).unwrap();
+}
+
+#[test]
+fn chapter_without_a_project_is_flagged_on_its_last_lesson() {
+    let t = fixture_copy();
+    edit(
+        &t.path().join("01-basics/02-file/lesson.md"),
+        "project = true\n",
+        "",
+    );
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    // No `project` key: point at the first front-matter line.
+    assert!(msg.contains("02-file/lesson.md:2: "), "{msg}");
+    assert!(msg.ends_with(PROJECT_RULE), "{msg}");
+}
+
+#[test]
+fn project_false_is_flagged_at_its_line() {
+    let t = fixture_copy();
+    edit(
+        &t.path().join("01-basics/02-file/lesson.md"),
+        "project = true",
+        "project = false",
+    );
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(msg.contains("02-file/lesson.md:4: "), "{msg}");
+    assert!(msg.ends_with(PROJECT_RULE), "{msg}");
+}
+
+#[test]
+fn a_project_earlier_in_the_chapter_does_not_count() {
+    let t = fixture_copy();
+    edit(
+        &t.path().join("01-basics/02-file/lesson.md"),
+        "project = true\n",
+        "",
+    );
+    edit(
+        &t.path().join("01-basics/01-hello/lesson.md"),
+        "work_area = \"answer\"\n",
+        "work_area = \"answer\"\nproject = true\n",
+    );
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(msg.contains("02-file/lesson.md:"), "{msg}");
+    assert!(msg.ends_with(PROJECT_RULE), "{msg}");
 }

@@ -32,6 +32,11 @@ pub struct Lesson {
     pub check_line: usize,
     /// The Run button's command, if the lesson has one (design §3.7).
     pub run: Option<RunSpec>,
+    /// A chapter-ending project (design §3.7). `validate` requires one as
+    /// the last lesson of every chapter.
+    pub project: bool,
+    /// Line of the `project` key, or of the first front-matter line if absent.
+    pub project_line: usize,
 }
 
 /// A lesson's `[run]` table: what the Run button executes in the working copy.
@@ -102,6 +107,8 @@ struct RawLesson {
     check: CheckSpec,
     #[serde(default)]
     run: Option<RunSpec>,
+    #[serde(default)]
+    project: bool,
     /// Which Neovim config a `neovim` lesson starts with. Only "clean" for
     /// now; "lesson" (a config shipped with the lesson) is queued (§3.3).
     #[serde(default)]
@@ -391,6 +398,8 @@ fn load_lesson(
         check: raw.check,
         check_line,
         run: raw.run,
+        project: raw.project,
+        project_line: key_line(&fm.toml, "project", fm.toml_first_line),
     })
 }
 

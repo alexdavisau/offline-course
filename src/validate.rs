@@ -131,6 +131,22 @@ fn missing_starters(l: &Lesson) -> Vec<&str> {
         .collect()
 }
 
+/// Every chapter ends in a project (design §3.7). This is an authoring rule,
+/// so it lives here rather than in the loader: a chapter still being written,
+/// or reloaded by `--watch`, keeps loading before its project exists.
+fn missing_projects(m: &Module) -> Vec<Diagnostic> {
+    m.chapters
+        .iter()
+        .filter_map(|c| c.lessons.last())
+        .filter(|l| !l.project)
+        .map(|l| Diagnostic {
+            file: l.file.clone(),
+            line: Some(l.project_line),
+            message: "the last lesson in a chapter must be a project (set `project = true`)".into(),
+        })
+        .collect()
+}
+
 pub fn validate_module(root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,
@@ -172,6 +188,7 @@ pub fn validate_module(root: &Path) -> ValidationReport {
             Err(msg) => diagnostics.push(diag(None, msg)),
         }
     }
+    diagnostics.extend(missing_projects(&m));
     ValidationReport {
         module_id: Some(m.id.clone()),
         lessons_checked,

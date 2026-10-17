@@ -198,7 +198,14 @@ async fn module_detail(
             let lessons: Vec<Value> = c
                 .lessons
                 .iter()
-                .map(|l| json!({"key": l.key, "title": l.title, "done": done.contains(&l.key)}))
+                .map(|l| {
+                    json!({
+                        "key": l.key,
+                        "title": l.title,
+                        "done": done.contains(&l.key),
+                        "project": l.project,
+                    })
+                })
                 .collect();
             json!({"title": c.title, "lessons": lessons})
         })
@@ -235,6 +242,7 @@ async fn lesson(
         "editable": l.editable,
         "revision": l.revision,
         "run": l.run.is_some(),
+        "project": l.project,
     }))
     .into_response())
 }

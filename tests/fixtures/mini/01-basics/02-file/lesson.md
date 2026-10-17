@@ -1,6 +1,7 @@
 +++
 work_area = "editor"
 editable = ["notes.txt"]
+project = true
 
 [check]
 type = "file_equals"
