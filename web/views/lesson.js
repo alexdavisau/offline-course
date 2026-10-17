@@ -603,11 +603,24 @@ export async function lessonView({ id, key, preview }, ctx) {
     status,
     h("div", { class: "action-bar" }, runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), resetBtn),
   );
-  for (const [el, k] of [[left, "lesson"], [right, "work"]]) {
-    el.id = `panel-${k}`;
-    el.setAttribute("role", "tabpanel");
-    el.setAttribute("aria-labelledby", `tab-${k}`);
-  }
+  // The panels are tab panels only while the tabs show (phones); on wider
+  // screens both sit side by side and the hidden tabs must not label them.
+  const panels = [[left, "lesson"], [right, "work"]];
+  for (const [el, k] of panels) el.id = `panel-${k}`;
+  const tabRoles = () => {
+    for (const [el, k] of panels) {
+      if (phone.matches) {
+        el.setAttribute("role", "tabpanel");
+        el.setAttribute("aria-labelledby", `tab-${k}`);
+      } else {
+        el.removeAttribute("role");
+        el.removeAttribute("aria-labelledby");
+      }
+    }
+  };
+  tabRoles();
+  phone.addEventListener("change", tabRoles);
+  ctx.onLeave(() => phone.removeEventListener("change", tabRoles));
   tabButtons.lesson.setAttribute("aria-controls", "panel-lesson");
   tabButtons.work.setAttribute("aria-controls", "panel-work");
   root.append(tabBar, left, right);

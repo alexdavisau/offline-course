@@ -200,21 +200,9 @@ function messageList(cls, items) {
 
 // ---------- the screen ----------
 
-export async function settingsView({ name: wanted }, ctx) {
-  const list = await api.themes();
-  const active = list.find((t) => t.active) || list[0];
-  const name = wanted && list.some((t) => t.name === wanted) ? wanted : active.name;
-  const detail = await api.themeDetail(name);
-  const taken = new Set(list.map((t) => t.name));
-  const builtin = detail.builtin;
-  const m = structuredClone(detail.theme);
-  let logoUrl = detail.logo_url;
-
-  const page = h("section", { class: "page settings" });
-  page.append(h("div", { class: "page-head" }, h("h1", {}, "Theme"), h("p", { class: "meta" }, `In use: ${active.display_name}`)));
-
-  // ----- picker -----
-  const picker = h(
+/** The theme list, with `name` marked as the one being viewed. */
+function themePicker(list, name) {
+  return h(
     "ul",
     { class: "theme-picker", "aria-label": "Themes" },
     list.map((t) =>
@@ -231,6 +219,54 @@ export async function settingsView({ name: wanted }, ctx) {
       ),
     ),
   );
+}
+
+/** A theme that cannot be loaded: the picker stays, with its problems. */
+function brokenThemePage(list, active, name, err) {
+  const lines = err.diagnostics && err.diagnostics.length ? err.diagnostics : [err.message];
+  return h(
+    "section",
+    { class: "page settings" },
+    h("div", { class: "page-head" }, h("h1", {}, "Theme"), h("p", { class: "meta" }, `In use: ${active.display_name}`)),
+    h(
+      "div",
+      { class: "settings-grid" },
+      h(
+        "div",
+        { class: "settings-side" },
+        themePicker(list, name),
+        h(
+          "div",
+          { class: "card readonly-note" },
+          h("p", {}, `${name} cannot be used until its theme.toml is fixed. Edit themes/${name}/theme.toml in your data folder, then reload this page.`),
+          h("div", { class: "diagnostics", role: "alert" }, h("div", { class: "banner" }, h("strong", {}, "This theme can't be used yet:"), messageList("", lines))),
+        ),
+      ),
+    ),
+  );
+}
+
+export async function settingsView({ name: wanted }, ctx) {
+  const list = await api.themes();
+  const active = list.find((t) => t.active) || list[0];
+  const name = wanted && list.some((t) => t.name === wanted) ? wanted : active.name;
+  let detail;
+  try {
+    detail = await api.themeDetail(name);
+  } catch (e) {
+    if (e.status !== 422) throw e;
+    return brokenThemePage(list, active, name, e);
+  }
+  const taken = new Set(list.map((t) => t.name));
+  const builtin = detail.builtin;
+  const m = structuredClone(detail.theme);
+  let logoUrl = detail.logo_url;
+
+  const page = h("section", { class: "page settings" });
+  page.append(h("div", { class: "page-head" }, h("h1", {}, "Theme"), h("p", { class: "meta" }, `In use: ${active.display_name}`)));
+
+  // ----- picker -----
+  const picker = themePicker(list, name);
 
   const status = h("p", { class: "status-line", role: "status" });
   const say = (text, isError) => {
@@ -363,7 +399,7 @@ export async function settingsView({ name: wanted }, ctx) {
             "div",
             { class: "contrast-warnings" },
             h("strong", {}, r.warnings.length === 1 ? "1 contrast warning" : `${r.warnings.length} contrast warnings`),
-            h("p", { class: "meta" }, "Learner text should reach 4.5:1 against its background (WCAG AA)."),
+            h("p", { class: "meta" }, "Text should reach 4.5:1 against its background, and icons and ticks 3:1 (WCAG AA)."),
             messageList("", r.warnings),
           )
         : "",

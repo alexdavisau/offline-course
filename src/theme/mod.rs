@@ -427,7 +427,7 @@ pub fn parse_theme(name: &str, src: &str) -> Result<Theme, Vec<Diagnostic>> {
         }
     };
 
-    if raw.name.trim().is_empty() || raw.name.len() > 60 {
+    if raw.name.trim().is_empty() || raw.name.trim().chars().count() > 60 {
         cx.err(key_line(src, "", "name"), "name must be 1 to 60 characters");
     }
     let radius = raw.radius.unwrap_or(12);
@@ -529,6 +529,14 @@ fn luminance(hex: &str) -> f64 {
     0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5)
 }
 
+/// `color-mix(in srgb, a p, b)` for `p` in 0..=1: each sRGB channel mixed
+/// linearly, as the browser does for the shades style.css derives.
+pub fn mix(a: &str, p: f64, b: &str) -> String {
+    let ch = |h: &str, i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) as f64;
+    let c = |i| (ch(a, i) * p + ch(b, i) * (1.0 - p)).round() as u8;
+    format!("#{:02X}{:02X}{:02X}", c(1), c(3), c(5))
+}
+
 /// WCAG 2.x contrast ratio between two `#rrggbb` colours.
 pub fn contrast(a: &str, b: &str) -> f64 {
     let (x, y) = (luminance(a), luminance(b));
@@ -536,24 +544,156 @@ pub fn contrast(a: &str, b: &str) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// Pairs that fall below WCAG AA (4.5:1), code colours and comments included.
+/// Share of a status colour in the tints behind tags, outcomes and the
+/// continue banner (`--pass-tint` and friends in web/style.css).
+pub const STATUS_TINT: f64 = 0.14;
+/// Share of `--text` (over `--muted`) in the continue banner's meta line.
+pub const CONTINUE_META_TEXT: f64 = 0.75;
+
+/// WCAG AA for text (1.4.3).
+const TEXT_MIN: f64 = 4.5;
+/// WCAG AA for icons, ticks and other graphics (1.4.11).
+const GRAPHIC_MIN: f64 = 3.0;
+
+/// A foreground/background pair web/style.css renders.
+pub struct RenderedPair {
+    /// Names both tokens, then what the pair is used for.
+    pub what: String,
+    pub fg: String,
+    pub bg: String,
+    pub min: f64,
+}
+
+/// Every text and graphic pair web/style.css renders from one colour set and
+/// its code colours. Keep this list in step with style.css. A graphic pair
+/// already covered by the same text pair is listed once, at 4.5:1.
+pub fn rendered_pairs(c: &Colours, k: &CodeColours) -> Vec<RenderedPair> {
+    let tint = |x: &str| mix(x, STATUS_TINT, &c.surface);
+    let p = |what: &str, fg: &str, bg: &str, min: f64| RenderedPair {
+        what: what.to_string(),
+        fg: fg.to_string(),
+        bg: bg.to_string(),
+        min,
+    };
+    let meta = mix(&c.text, CONTINUE_META_TEXT, &c.muted);
+    let (t, g) = (TEXT_MIN, GRAPHIC_MIN);
+    vec![
+        p("text on ground", &c.text, &c.ground, t),
+        p("text on surface", &c.text, &c.surface, t),
+        p("text on raised", &c.text, &c.raised, t),
+        p(
+            "text on pass tint (outcomes, tags)",
+            &c.text,
+            &tint(&c.pass),
+            t,
+        ),
+        p(
+            "text on fail tint (outcomes, tags)",
+            &c.text,
+            &tint(&c.fail),
+            t,
+        ),
+        p(
+            "text on xp tint (continue banner)",
+            &c.text,
+            &tint(&c.xp),
+            t,
+        ),
+        p("text on accent tint (tags)", &c.text, &tint(&c.accent), t),
+        p(
+            "text/muted mix on xp tint (continue meta)",
+            &meta,
+            &tint(&c.xp),
+            t,
+        ),
+        p("muted on ground", &c.muted, &c.ground, t),
+        p("muted on surface", &c.muted, &c.surface, t),
+        p("muted on raised", &c.muted, &c.raised, t),
+        p(
+            "muted on pass tint (finished chapter project)",
+            &c.muted,
+            &tint(&c.pass),
+            t,
+        ),
+        p(
+            "accent on ground (links, strip star)",
+            &c.accent,
+            &c.ground,
+            t,
+        ),
+        p("accent on surface (links)", &c.accent, &c.surface, t),
+        p("accent on raised (badge)", &c.accent, &c.raised, t),
+        p("fail on ground (errors)", &c.fail, &c.ground, t),
+        p(
+            "fail on surface (errors, again count, fail disc, streak dot)",
+            &c.fail,
+            &c.surface,
+            t,
+        ),
+        p(
+            "pass on surface (mastered count, tick)",
+            &c.pass,
+            &c.surface,
+            t,
+        ),
+        p(
+            "xp on surface (you'll use label, level ring)",
+            &c.xp,
+            &c.surface,
+            t,
+        ),
+        p("on_accent on accent", &c.on_accent, &c.accent, t),
+        p(
+            "ground on xp (level badge, pass-moment XP, tile)",
+            &c.ground,
+            &c.xp,
+            t,
+        ),
+        p("ground on accent (module tile)", &c.ground, &c.accent, t),
+        p("ground on code def (module tile)", &c.ground, &k.def, t),
+        p(
+            "ground on code string (module tile)",
+            &c.ground,
+            &k.string,
+            t,
+        ),
+        p(
+            "ground on code number (module tile)",
+            &c.ground,
+            &k.number,
+            t,
+        ),
+        p("pass on pass tint (ticks)", &c.pass, &tint(&c.pass), g),
+        p("fail on fail tint (ticks)", &c.fail, &tint(&c.fail), g),
+        p("fail on raised (flame)", &c.fail, &c.raised, g),
+        p("ground on pass (goal mark)", &c.ground, &c.pass, g),
+        p("ground on fail (goal mark)", &c.ground, &c.fail, g),
+        p("pass on ground (done strip segment)", &c.pass, &c.ground, g),
+    ]
+}
+
+/// Every rendered pair below its threshold (4.5:1 for text, 3:1 for
+/// graphics), code colours and comments included, for the light set and,
+/// in `both` mode, the dark set (prefixed "dark ").
 pub fn contrast_warnings(t: &Theme) -> Vec<String> {
     let mut out = Vec::new();
     let mut check = |set: &str, what: &str, a: &str, b: &str, min: f64| {
         let r = contrast(a, b);
         if r < min {
-            out.push(format!("{set}{what} is {r:.2}:1, below {min}:1"));
+            out.push(format!(
+                "{set}{what}: {a} on {b} is {r:.2}:1, below {min}:1"
+            ));
         }
     };
-    let sets = [("", Some(&t.colours)), ("dark ", t.colours_dark.as_ref())];
-    for (set, c) in sets {
-        let Some(c) = c else { continue };
-        check(set, "text on ground", &c.text, &c.ground, 4.5);
-        check(set, "text on surface", &c.text, &c.surface, 4.5);
-        check(set, "muted on surface", &c.muted, &c.surface, 4.5);
-        check(set, "on_accent on accent", &c.on_accent, &c.accent, 4.5);
-    }
-    let mut code_check = |set: &str, k: &CodeColours, surface: &str| {
+    let sets = [
+        ("", Some(&t.colours), Some(&t.code)),
+        ("dark ", t.colours_dark.as_ref(), t.code_dark.as_ref()),
+    ];
+    for (set, c, k) in sets {
+        let (Some(c), Some(k)) = (c, k) else { continue };
+        for p in rendered_pairs(c, k) {
+            check(set, &p.what, &p.fg, &p.bg, p.min);
+        }
         for (n, v) in [
             ("keyword", &k.keyword),
             ("string", &k.string),
@@ -563,12 +703,14 @@ pub fn contrast_warnings(t: &Theme) -> Vec<String> {
             ("builtin", &k.builtin),
             ("operator", &k.operator),
         ] {
-            check(set, &format!("code {n} on surface"), v, surface, 4.5);
+            check(
+                set,
+                &format!("code {n} on surface"),
+                v,
+                &c.surface,
+                TEXT_MIN,
+            );
         }
-    };
-    code_check("", &t.code, &t.colours.surface);
-    if let (Some(k), Some(c)) = (&t.code_dark, &t.colours_dark) {
-        code_check("dark ", k, &c.surface);
     }
     out
 }

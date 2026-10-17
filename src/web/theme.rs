@@ -211,9 +211,19 @@ async fn theme(State(s): State<AppState>, Path(name): Path<String>) -> ApiResult
     let toml = store
         .source(&name)
         .map_err(|_| error(StatusCode::NOT_FOUND, format!("no theme called {name}")))?;
-    let t = store
-        .get(&name)
-        .map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    let t = match store.get(&name) {
+        Ok(t) => t,
+        // A broken theme still answers with its diagnostics, one per line,
+        // so the configurator can show them beside the picker.
+        Err(e) => {
+            let diagnostics = store
+                .check(&name, &toml)
+                .err()
+                .unwrap_or_else(|| vec![e.to_string()]);
+            let body = json!({ "error": e.to_string(), "diagnostics": diagnostics });
+            return Ok((StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response());
+        }
+    };
     Ok(Json(json!({
         "toml": toml,
         "theme": t,

@@ -1567,6 +1567,11 @@ async fn theme_mutations_need_origin() {
                 .to_string()
                 .into_bytes(),
         ),
+        (
+            "POST",
+            "/api/themes/mine/duplicate",
+            json!({ "new_name": "mine-2" }).to_string().into_bytes(),
+        ),
     ];
     for (method, path, b) in cases {
         for origin in [None, Some("https://evil.example")] {
@@ -1801,4 +1806,23 @@ async fn theme_json_rejections_are_json_errors() {
             "{path}: {v}"
         );
     }
+}
+
+#[tokio::test]
+async fn broken_theme_detail_lists_its_diagnostics() {
+    let f = fixture();
+    let dir = f.state.data_dir.join("themes/bad");
+    std::fs::create_dir_all(&dir).unwrap();
+    let toml = mine_toml().replace("radius = 14", "radius = 99");
+    std::fs::write(dir.join("theme.toml"), &toml).unwrap();
+    let (s, v) = send(&f.app, get("/api/themes/bad")).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let d = v["diagnostics"].as_array().expect("diagnostics array");
+    assert!(
+        d.iter().any(|m| m
+            .as_str()
+            .unwrap()
+            .contains("radius must be between 0 and 32")),
+        "{v}"
+    );
 }

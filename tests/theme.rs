@@ -7,7 +7,7 @@ use http_body_util::BodyExt;
 use tower::ServiceExt;
 use trainer::module::load_modules;
 use trainer::progress::ProgressStore;
-use trainer::theme::{contrast, contrast_warnings, parse_theme, ThemeStore};
+use trainer::theme::{contrast, contrast_warnings, mix, parse_theme, ThemeStore};
 use trainer::web::{app, AppState, SharedModules};
 use trainer::workspace::Workspace;
 
@@ -309,118 +309,76 @@ fn symlinked_fonts_dir_is_refused() {
     assert!(store.asset_path("mine", "fonts/a.woff2").is_none());
 }
 
-/// `color-mix(in srgb, a p%, b)`: each sRGB channel mixed linearly, as the
-/// browser does for the shades style.css derives from the tokens.
-fn mix(a: &str, p: f64, b: &str) -> String {
-    let ch = |h: &str, i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap() as f64;
-    let c = |i| (ch(a, i) * p + ch(b, i) * (1.0 - p)).round() as u8;
-    format!("#{:02X}{:02X}{:02X}", c(1), c(3), c(5))
-}
-
-/// Every text/background pair web/style.css renders, measured for each
-/// built-in theme. Keep this list in step with style.css.
+/// Every text/background pair web/style.css renders lives in
+/// `trainer::theme::rendered_pairs`, which the configurator's warnings use
+/// too; the built-ins must pass all of them.
 #[test]
 fn builtin_themes_pass_contrast_for_rendered_pairs() {
     let dir = tempfile::tempdir().unwrap();
     let store = ThemeStore::new(dir.path());
-    let mut bad = Vec::new();
     for n in ["arcade", "studio", "playground"] {
-        let t = store.get(n).unwrap();
-        let c = &t.colours;
-        let k = &t.code;
-        // The 14% status tints behind tags, outcomes and the continue banner.
-        let tint = |x: &str| mix(x, 0.14, &c.surface);
-        let banner = tint(&c.xp);
-        let banner_meta = mix(&c.text, 0.75, &c.muted);
-        let text_pairs: Vec<(&str, String, String)> = vec![
-            ("text on ground", c.text.clone(), c.ground.clone()),
-            ("text on surface", c.text.clone(), c.surface.clone()),
-            ("text on raised", c.text.clone(), c.raised.clone()),
-            ("text on pass tint", c.text.clone(), tint(&c.pass)),
-            ("text on fail tint", c.text.clone(), tint(&c.fail)),
-            ("text on xp tint", c.text.clone(), tint(&c.xp)),
-            ("text on accent tint", c.text.clone(), tint(&c.accent)),
-            ("continue meta on banner", banner_meta, banner.clone()),
-            ("muted on ground", c.muted.clone(), c.ground.clone()),
-            ("muted on surface", c.muted.clone(), c.surface.clone()),
-            ("muted on raised", c.muted.clone(), c.raised.clone()),
-            ("accent link on ground", c.accent.clone(), c.ground.clone()),
-            (
-                "accent link on surface",
-                c.accent.clone(),
-                c.surface.clone(),
-            ),
-            ("accent badge on raised", c.accent.clone(), c.raised.clone()),
-            ("fail error on ground", c.fail.clone(), c.ground.clone()),
-            ("fail error on surface", c.fail.clone(), c.surface.clone()),
-            ("on-accent on accent", c.on_accent.clone(), c.accent.clone()),
-            ("ground on xp (level badge)", c.ground.clone(), c.xp.clone()),
-            ("ground on def tile", c.ground.clone(), k.def.clone()),
-            ("ground on string tile", c.ground.clone(), k.string.clone()),
-            ("ground on accent tile", c.ground.clone(), c.accent.clone()),
-            ("ground on xp tile", c.ground.clone(), c.xp.clone()),
-            ("ground on number tile", c.ground.clone(), k.number.clone()),
-            (
-                "you'll use label (xp) on surface",
-                c.xp.clone(),
-                c.surface.clone(),
-            ),
-            (
-                "ground on xp (pass moment XP)",
-                c.ground.clone(),
-                c.xp.clone(),
-            ),
-            // My progress: mastery counts take their status colour (learning
-            // shares --pass, its swatch is striped, never text); recent
-            // XP is accent; a finished chapter card sits on the pass tint.
-            (
-                "mastered count (pass) on surface",
-                c.pass.clone(),
-                c.surface.clone(),
-            ),
-            (
-                "again count (fail) on surface",
-                c.fail.clone(),
-                c.surface.clone(),
-            ),
-            (
-                "chapter project (muted) on pass tint",
-                c.muted.clone(),
-                tint(&c.pass),
-            ),
-        ];
-        for (what, fg, bg) in text_pairs {
-            let r = contrast(&fg, &bg);
-            if r < 4.5 {
-                bad.push(format!("{n}: {what} ({fg} on {bg}) is {r:.2}:1"));
-            }
-        }
-        // Icons and ticks are non-text graphics: 3:1 (WCAG 1.4.11).
-        for (what, fg, bg) in [
-            ("pass tick on pass tint", &c.pass, tint(&c.pass)),
-            ("fail tick on fail tint", &c.fail, tint(&c.fail)),
-            ("flame on raised", &c.fail, c.raised.clone()),
-            ("pass tick on surface", &c.pass, c.surface.clone()),
-            ("goal mark on pass disc", &c.ground, c.pass.clone()),
-            ("goal mark on fail disc", &c.ground, c.fail.clone()),
-            ("fail disc on surface", &c.fail, c.surface.clone()),
-            ("pass tick on pass-moment tint", &c.pass, tint(&c.pass)),
-            ("strip star (accent) on ground", &c.accent, c.ground.clone()),
-            ("done strip segment on ground", &c.pass, c.ground.clone()),
-            ("level ring (xp) on surface", &c.xp, c.surface.clone()),
-            (
-                "streak day dot (fail) on surface",
-                &c.fail,
-                c.surface.clone(),
-            ),
-        ] {
-            let r = contrast(fg, &bg);
-            if r < 3.0 {
-                bad.push(format!("{n}: {what} ({fg} on {bg}) is {r:.2}:1"));
-            }
-        }
+        let w = contrast_warnings(&store.get(n).unwrap());
+        assert!(w.is_empty(), "{n}: {w:#?}");
     }
-    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+#[test]
+fn low_contrast_fail_colour_is_warned_with_both_thresholds() {
+    let src = arcade().replace("fail = \"#FF7A59\"", "fail = \"#3A2A30\"");
+    let w = contrast_warnings(&parse_theme("mine", &src).unwrap());
+    assert!(
+        w.iter()
+            .any(|m| m.starts_with("fail on surface") && m.ends_with("below 4.5:1")),
+        "{w:#?}"
+    );
+    assert!(
+        w.iter()
+            .any(|m| m.starts_with("fail on fail tint") && m.ends_with("below 3:1")),
+        "{w:#?}"
+    );
+    // The dark set of a both-mode theme gets the same pairs.
+    // Only the [colours_dark] block uses Arcade's fail colour.
+    let src = both_theme().replace("fail = \"#FF7A59\"", "fail = \"#3A2A30\"");
+    let w = contrast_warnings(&parse_theme("both", &src).unwrap());
+    assert!(
+        w.iter().any(|m| m.starts_with("dark fail on surface")),
+        "{w:#?}"
+    );
+    assert!(
+        !w.iter().any(|m| m.starts_with("fail on")),
+        "light set untouched: {w:#?}"
+    );
+}
+
+#[test]
+fn display_name_limit_counts_characters() {
+    let name: String = "漢".repeat(25);
+    let src = arcade().replace("name = \"Arcade\"", &format!("name = \"{name}\""));
+    let dir = tempfile::tempdir().unwrap();
+    let store = ThemeStore::new(dir.path());
+    let t = store.save("cjk", &src).unwrap();
+    assert_eq!(t.display_name, name);
+    let d = store.duplicate("cjk", "cjk-2").unwrap();
+    assert_eq!(d.display_name, format!("{name} copy"));
+    let long: String = "漢".repeat(61);
+    let src = arcade().replace("name = \"Arcade\"", &format!("name = \"{long}\""));
+    assert!(errors(&src)
+        .iter()
+        .any(|e| e.contains("name must be 1 to 60 characters")));
+}
+
+#[test]
+fn style_css_mixes_match_the_rust_constants() {
+    let css = std::fs::read_to_string("web/style.css").unwrap();
+    let tint = (trainer::theme::STATUS_TINT * 100.0).round();
+    for token in ["pass", "fail", "xp", "accent"] {
+        let want =
+            format!("--{token}-tint: color-mix(in srgb, var(--{token}) {tint}%, var(--surface));");
+        assert!(css.contains(&want), "{want}");
+    }
+    let meta = (trainer::theme::CONTINUE_META_TEXT * 100.0).round();
+    let want = format!("color-mix(in srgb, var(--text) {meta}%, var(--muted))");
+    assert!(css.contains(&want), "{want}");
 }
 
 #[test]
