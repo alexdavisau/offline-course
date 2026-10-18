@@ -521,10 +521,14 @@ and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` an
 | `prints_name(path, name)` | `True`/`False` | The file has a `print(...)` call that uses the variable `name`. |
 | `load_with(path, values, label=None)` | the learner's file, imported with some values swapped in (its prints are swallowed) | You need to try the learner's code on several inputs. `values` is `{"age": 18}`: the file's first top-level `age = …` line gets 18 instead, and the rest runs as written. A value can also be a list, tuple or dict of numbers, strings, `True`/`False` and `None`, nested if you like: `{"prices": [4, 7, 9]}`. A crash becomes one fail line starting `with age = 18, …` (or `label`), and the script stops. If the line is missing: "main.py should set age near the top" (for a list, "…the list prices…"). |
 | `run_with(path, values, label=None)` | what the file printed, with those values swapped in | You check printed output on several inputs, e.g. both sides of an `if`. Runs in the check's own process, so it never touches the working copy. |
-| `has_node(path, "For")` | `True`/`False` | The file has that kind of statement anywhere: `"For"`, `"While"`, `"Break"` or `"Continue"` (or the class, `ast.For`). A list comprehension is not a `for` statement. Pairs with list swaps: swap in a new list to test the values, and require `For` so the learner can't hard-code the sum. |
+| `has_node(path, "For")` | `True`/`False` | The file has that kind of statement anywhere: `"For"`, `"While"`, `"Break"`, `"Continue"`, `"FunctionDef"` (a `def`, at any depth) or `"Return"` (or the class, `ast.For`). A list comprehension is not a `for` statement. Pairs with list swaps: swap in a new list to test the values, and require `For` so the learner can't hard-code the sum. |
 | `expect_output(printed, expected_lines, label)` | a message, or `None` | Comparing printed output with a list of lines. Spaces at line ends and blank lines at the end are ignored. The message reads `with age = 15, main.py should print "A" then "B" but it printed nothing`. |
+| `call(module, name, args=(), kwargs=None, label=None)` | `(value, printed)` | You call the learner's function with your own arguments, on a module from `load_module` or `load_with`. Its prints are captured and returned, never shown. Each problem is one fail line, and the script stops: `main.py has no function called share — check the spelling after def`; `share is a value, not a function`; `share(5445) doesn't fit share's parameters: it takes to_pay, friends` (the learner's own parameter names, never an answer); `share(5445, 3) crashed: ZeroDivisionError: division by zero`. `label` replaces the call text at the start of those lines (`with 5445 and 3, share crashed: …`). **No per-call timeout**, as with `load_with`: an infinite loop inside the function is stopped only by the check's `timeout_secs`. |
+| `function_params(path, name)` | a list of `(parameter, default)` pairs, or `None` | You check a function's shape rather than its result: `[("to_pay", checkkit.NO_DEFAULT), ("friends", 4)]`. `NO_DEFAULT` marks a parameter with no default; `NOT_CONSTANT` marks a default that isn't a plain constant (`len(x)`). Positional-only, ordinary and keyword-only parameters are listed, not `*args`/`**kwargs`. `None` means there is no top-level `def` of that name (a `def` inside another `def` or a class doesn't count). Reads the AST, so it never runs the learner's code, and is fail-closed like `has_node`. |
+| `docstring_of(path, name)` | the docstring text, or `None` | You ask for a docstring on a top-level `def`. `None` if there is no docstring or no such `def`. Fail-closed like `has_node`. |
+| `calls_name(path, name)` | `True`/`False` | The file calls `name(...)` somewhere outside its own top-level `def name`, to prove the main code uses the function the learner wrote. A recursive call inside the `def` doesn't count; a call inside any other `def` does. Only a plain `name(...)` counts, not `obj.name(...)`. |
 
-Every helper that reads the learner's code is fail-closed: a missing file or a syntax error stops the script with the same readable line (`main.py has a syntax error on line 2: '(' was never closed`), so the order you call `has_node`, `prints_name`, `computed_names`, `load_module` and `load_with` in never changes the message. Only `run_script` reports a syntax error in its own words, as Python's last traceback line.
+Every helper that reads the learner's code is fail-closed: a missing file or a syntax error stops the script with the same readable line (`main.py has a syntax error on line 2: '(' was never closed`), so the order you call `has_node`, `function_params`, `docstring_of`, `calls_name`, `prints_name`, `computed_names`, `load_module` and `load_with` in never changes the message. Only `run_script` reports a syntax error in its own words, as Python's last traceback line.
 
 Typical checks:
 
@@ -537,6 +541,25 @@ checkkit.report([msg] if msg else [])
 # calculated values
 m = checkkit.load_module(path)
 checkkit.report(checkkit.expect_computed(m, path, {"total": 29, "average": 29 / 3}))
+
+# a function lesson: structure, then behaviour on new arguments
+fails = []
+params = checkkit.function_params(path, "share")
+if params is None:
+    fails.append("define share with def, at the top of main.py")
+elif [name for name, _ in params] != ["to_pay", "friends"]:
+    fails.append("share should take two parameters: to_pay, then friends")
+else:
+    m = checkkit.load_module(path)
+    for to_pay, friends in [(5445, 3), (100, 4), (0, 2)]:
+        value, printed = checkkit.call(m, "share", (to_pay, friends))
+        msg = checkkit.expect_equal(value, to_pay // friends, f"share({to_pay}, {friends})", exact_type=False)
+        if msg:
+            fails = [msg]
+            break
+    if not fails and not checkkit.calls_name(path, "share"):
+        fails.append("use share in the main part of main.py, not only define it")
+checkkit.report(fails)
 ```
 
 **Decisions need several runs.** One run of an `if` only tests one path. Give the starter an input variable at the top (`money = 20`) and have the check try values on both sides of every boundary, including the boundary itself, so `>` written for `>=` fails:

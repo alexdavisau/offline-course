@@ -4,6 +4,7 @@ Run from the repo root:  python3 -I -m unittest discover -s modules/python/_lib 
 (tests/checkkit_lists.rs runs it as part of `cargo test`.)
 """
 
+import ast
 import contextlib
 import io
 import json
@@ -221,10 +222,6 @@ class FailClosed(unittest.TestCase):
             os.unlink(p)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ExpectEqual(unittest.TestCase):
     CASES = [
         (7.0, 7), (8, 7), ("7", 7), (True, 1), (9.5, 29 / 3), (10, 29 / 3), ("Sam", "sam"),
@@ -275,3 +272,178 @@ class ExpectEqual(unittest.TestCase):
             self.assertEqual(len(checkkit.expect_computed(m, p, {"total": 6050})), 1)
         finally:
             os.unlink(p)
+
+
+class Functions(unittest.TestCase):
+    SRC = (
+        "def share(to_pay, friends=4):\n"
+        "    print('splitting', to_pay)\n"
+        "    return to_pay // friends\n"
+        "\n"
+        "def boom(a, b):\n"
+        "    return a / b\n"
+        "\n"
+        "limit = 10\n"
+        "print(share(100))\n"
+    )
+
+    def setUp(self):
+        self.path = write(self.SRC)
+        self.m = checkkit.load_module(self.path)
+
+    def tearDown(self):
+        os.unlink(self.path)
+
+    def test_call_returns_value_and_printed(self):
+        self.assertEqual(checkkit.call(self.m, "share", (100, 5)), (20, "splitting 100\n"))
+
+    def test_call_kwargs_and_defaults(self):
+        self.assertEqual(checkkit.call(self.m, "share", (100,))[0], 25)
+        self.assertEqual(checkkit.call(self.m, "share", (), {"to_pay": 90, "friends": 3})[0], 30)
+
+    def test_call_prints_are_captured_not_shown(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            checkkit.call(self.m, "share", (8,))
+        self.assertEqual(out.getvalue(), "")
+
+    def test_missing_name(self):
+        self.assertEqual(
+            stopped(checkkit.call, self.m, "split"),
+            ["main.py has no function called split — check the spelling after def"],
+        )
+
+    def test_not_callable(self):
+        self.assertEqual(stopped(checkkit.call, self.m, "limit"), ["limit is a value, not a function"])
+
+    def test_wrong_arity(self):
+        self.assertEqual(
+            stopped(checkkit.call, self.m, "share", (5445, 3, 1)),
+            ["share(5445, 3, 1) doesn't fit share's parameters: it takes to_pay, friends"],
+        )
+        self.assertEqual(
+            stopped(checkkit.call, self.m, "boom", (1,)),
+            ["boom(1) doesn't fit boom's parameters: it takes a, b"],
+        )
+        self.assertEqual(
+            stopped(checkkit.call, self.m, "share", (1,), {"cost": 2}),
+            ["share(1, cost=2) doesn't fit share's parameters: it takes to_pay, friends"],
+        )
+
+    def test_wrong_arity_with_no_parameters(self):
+        p = write("def hello():\n    return 1\n")
+        try:
+            m = checkkit.load_module(p)
+            self.assertEqual(
+                stopped(checkkit.call, m, "hello", (3,)),
+                ["hello(3) doesn't fit hello's parameters: it takes no parameters"],
+            )
+        finally:
+            os.unlink(p)
+
+    def test_crash_inside(self):
+        self.assertEqual(
+            stopped(checkkit.call, self.m, "boom", (5445, 0)),
+            ["boom(5445, 0) crashed: ZeroDivisionError: division by zero"],
+        )
+
+    def test_type_error_inside_is_a_crash_not_arity(self):
+        self.assertEqual(
+            stopped(checkkit.call, self.m, "boom", ("a", 2)),
+            ["boom('a', 2) crashed: TypeError: unsupported operand type(s) for /: 'str' and 'int'"],
+        )
+
+    def test_exit_inside(self):
+        p = write("def go():\n    exit()\n")
+        try:
+            m = checkkit.load_module(p)
+            self.assertEqual(stopped(checkkit.call, m, "go"), ["go() called exit() — remove it"])
+        finally:
+            os.unlink(p)
+
+    def test_label_replaces_the_call_text(self):
+        self.assertEqual(
+            stopped(checkkit.call, self.m, "boom", (1, 0), None, "with 1 and 0"),
+            ["with 1 and 0, boom crashed: ZeroDivisionError: division by zero"],
+        )
+
+    def test_function_params(self):
+        self.assertEqual(
+            checkkit.function_params(self.path, "share"), [("to_pay", checkkit.NO_DEFAULT), ("friends", 4)]
+        )
+        self.assertEqual(
+            checkkit.function_params(self.path, "boom"), [("a", checkkit.NO_DEFAULT), ("b", checkkit.NO_DEFAULT)]
+        )
+
+    def test_function_params_missing_and_nested_not_counted(self):
+        p = write("def outer(x):\n    def inner(y):\n        return y\n    return inner(x)\nclass K:\n    def meth(self):\n        pass\n")
+        try:
+            self.assertIsNone(checkkit.function_params(p, "inner"))
+            self.assertIsNone(checkkit.function_params(p, "meth"))
+            self.assertIsNone(checkkit.function_params(p, "nope"))
+            self.assertEqual(checkkit.function_params(p, "outer"), [("x", checkkit.NO_DEFAULT)])
+        finally:
+            os.unlink(p)
+
+    def test_function_params_keyword_only_and_non_constant_default(self):
+        p = write("def f(a, /, b=-1, *, c='x', d=[1, 2], e=len(a)):\n    pass\n")
+        try:
+            got = checkkit.function_params(p, "f")
+            self.assertEqual([n for n, _ in got], ["a", "b", "c", "d", "e"])
+            self.assertEqual(got[1][1], -1)
+            self.assertEqual(got[2][1], "x")
+            self.assertEqual(got[3][1], [1, 2])
+            self.assertIs(got[4][1], checkkit.NOT_CONSTANT)
+        finally:
+            os.unlink(p)
+
+    def test_function_params_same_stop_lines_as_load_module(self):
+        gone = os.path.join(tempfile.gettempdir(), "no_such_main_py.py")
+        self.assertEqual(stopped(checkkit.function_params, gone, "f"), stopped(checkkit.load_module, gone))
+        p = write("def f(:\n")
+        try:
+            self.assertEqual(stopped(checkkit.function_params, p, "f"), stopped(checkkit.load_module, p))
+            self.assertEqual(stopped(checkkit.docstring_of, p, "f"), stopped(checkkit.load_module, p))
+            self.assertEqual(stopped(checkkit.calls_name, p, "f"), stopped(checkkit.load_module, p))
+        finally:
+            os.unlink(p)
+
+    def test_docstring_of(self):
+        p = write('def a():\n    """Says hi."""\n    return 1\n\ndef b():\n    return 2\n')
+        try:
+            self.assertEqual(checkkit.docstring_of(p, "a"), "Says hi.")
+            self.assertIsNone(checkkit.docstring_of(p, "b"))
+            self.assertIsNone(checkkit.docstring_of(p, "c"))
+        finally:
+            os.unlink(p)
+
+    def test_has_node_function_and_return(self):
+        self.assertTrue(checkkit.has_node(self.path, "FunctionDef"))
+        self.assertTrue(checkkit.has_node(self.path, "Return"))
+        p = write("print(1)\n")
+        try:
+            self.assertFalse(checkkit.has_node(p, "FunctionDef"))
+            self.assertFalse(checkkit.has_node(p, "Return"))
+            self.assertTrue(checkkit.has_node(self.path, ast.FunctionDef))
+        finally:
+            os.unlink(p)
+
+    def test_calls_name(self):
+        self.assertTrue(checkkit.calls_name(self.path, "share"))
+        self.assertFalse(checkkit.calls_name(self.path, "boom"))
+
+    def test_calls_name_ignores_recursion_and_counts_other_defs(self):
+        p = write("def f(n):\n    return f(n - 1) if n else 0\n")
+        q = write("def f(n):\n    return n\n\ndef g():\n    return f(1)\n")
+        r = write("def f(n):\n    return n\n\nx = [f(i) for i in range(3)]\n")
+        try:
+            self.assertFalse(checkkit.calls_name(p, "f"))
+            self.assertTrue(checkkit.calls_name(q, "f"))
+            self.assertTrue(checkkit.calls_name(r, "f"))
+        finally:
+            for f in (p, q, r):
+                os.unlink(f)
+
+
+if __name__ == "__main__":
+    unittest.main()
