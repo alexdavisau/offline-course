@@ -403,3 +403,92 @@ fn run_output_scrolls_sideways_instead_of_wrapping() {
         "{rule}"
     );
 }
+
+// ---- symlink containment (issue #4) ----------------------------------------
+
+/// An outside folder holding a valid theme, a logo and a font, linked in as
+/// `{data}/themes/evil`.
+fn evil_theme(data: &Path) -> tempfile::TempDir {
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(outside.path().join("fonts")).unwrap();
+    std::fs::write(outside.path().join("theme.toml"), arcade()).unwrap();
+    std::fs::write(outside.path().join("logo.png"), b"\x89PNG").unwrap();
+    std::fs::write(outside.path().join("fonts/a.woff2"), b"wOF2").unwrap();
+    std::fs::create_dir_all(data.join("themes")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), data.join("themes/evil")).unwrap();
+    outside
+}
+
+async fn send(app: &axum::Router, method: &str, path: &str, body: &str) -> StatusCode {
+    let req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", HOST)
+        .header("origin", "http://127.0.0.1:4747")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn symlinked_theme_dir_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let _outside = evil_theme(dir.path());
+    let store = ThemeStore::new(dir.path());
+    let listed = store.list().into_iter().find(|t| t.name == "evil").unwrap();
+    assert!(listed.error.is_some(), "listed as broken: {listed:?}");
+    assert!(store.get("evil").is_err());
+    assert!(store.source("evil").is_err());
+    assert!(store.export("evil").is_err());
+    assert!(store.asset_path("evil", "logo.png").is_none());
+    assert!(store.asset_path("evil", "fonts/a.woff2").is_none());
+    assert!(store.set_active("evil").is_err());
+    assert!(store.duplicate("evil", "copy").is_err());
+    assert!(store.upload_logo("evil", b"\x89PNG\r\n\x1a\n").is_err());
+    assert!(!dir.path().join("themes/copy").exists());
+
+    let app = router(dir.path());
+    for p in [
+        "/theme-assets/evil/logo",
+        "/theme-assets/evil/fonts/a.woff2",
+    ] {
+        assert_eq!(fetch(&app, p).await.0, StatusCode::NOT_FOUND, "{p}");
+    }
+}
+
+#[tokio::test]
+async fn save_does_not_write_through_symlinked_theme_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = evil_theme(dir.path());
+    let before = std::fs::read_to_string(outside.path().join("theme.toml")).unwrap();
+    let app = router(dir.path());
+    let body = serde_json::json!({ "toml": arcade().replace("Arcade", "Pwned") }).to_string();
+    let status = send(&app, "PUT", "/api/themes/evil", &body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        std::fs::read_to_string(outside.path().join("theme.toml")).unwrap(),
+        before
+    );
+    let names: Vec<_> = std::fs::read_dir(outside.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect();
+    assert!(!names.iter().any(|n| n.starts_with(".tmp-")), "{names:?}");
+}
+
+#[test]
+fn symlinked_themes_root_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir(outside.path().join("mine")).unwrap();
+    std::fs::write(outside.path().join("mine/theme.toml"), arcade()).unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("themes")).unwrap();
+    let store = ThemeStore::new(dir.path());
+    assert!(store.get("mine").is_err());
+    assert!(store.list().iter().all(|t| t.builtin));
+    assert!(store.save("fresh", &arcade()).is_err());
+    assert!(store.asset_path("mine", "theme.toml").is_none());
+    assert!(!outside.path().join("fresh").exists());
+}

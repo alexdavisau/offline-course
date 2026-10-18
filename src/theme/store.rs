@@ -66,8 +66,24 @@ impl ThemeStore {
         }
     }
 
-    fn user_dir(&self, name: &str) -> PathBuf {
-        self.data_dir.join("themes").join(name)
+    /// The folder a user theme lives (or would live) in. Every access to
+    /// `themes/` goes through here: neither `themes/` nor the theme folder may
+    /// be a symlink (`symlink_metadata`, so the link is never followed), or a
+    /// theme could read or write outside the data folder.
+    fn user_dir_checked(&self, name: &str) -> Result<PathBuf, StoreError> {
+        let root = self.data_dir.join("themes");
+        let dir = root.join(name);
+        for (p, what) in [
+            (&root, "themes".to_string()),
+            (&dir, format!("themes/{name}")),
+        ] {
+            if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(StoreError::Rejected(format!(
+                    "{what} is a symbolic link, which themes may not use"
+                )));
+            }
+        }
+        Ok(dir)
     }
 
     fn builtin_names() -> Vec<String> {
@@ -90,11 +106,16 @@ impl ThemeStore {
         for n in Self::builtin_names() {
             out.push(self.summary(&n, true));
         }
-        let mut users: Vec<String> = std::fs::read_dir(self.data_dir.join("themes"))
+        let themes_root = self.data_dir.join("themes");
+        let root_is_link =
+            std::fs::symlink_metadata(&themes_root).is_ok_and(|m| m.file_type().is_symlink());
+        let mut users: Vec<String> = std::fs::read_dir(&themes_root)
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|e| e.path().is_dir())
+            .filter(|_| !root_is_link)
+            // A symlinked folder is listed (as broken) rather than hidden.
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_symlink()) || e.path().is_dir())
             .filter_map(|e| e.file_name().into_string().ok())
             .filter(|n| !Self::is_builtin(n))
             .collect();
@@ -134,7 +155,7 @@ impl ThemeStore {
         if RESERVED_NAMES.contains(&name) {
             bail!("{name} is a reserved name; rename the folder");
         }
-        let dir = self.user_dir(name);
+        let dir = self.user_dir_checked(name).map_err(|e| anyhow!("{e}"))?;
         let path = dir.join("theme.toml");
         let meta = std::fs::metadata(&path).map_err(|_| anyhow!("no theme called {name}"))?;
         if meta.len() as usize > MAX_THEME_BYTES {
@@ -188,7 +209,7 @@ impl ThemeStore {
             return None;
         }
         // Resolves every component: a symlinked `fonts/` must not escape the theme.
-        contained_file(&self.user_dir(name), rel)
+        contained_file(&self.user_dir_checked(name).ok()?, rel)
     }
 }
 
@@ -373,7 +394,7 @@ impl ThemeStore {
         name: &str,
         build: impl FnOnce(&Path) -> std::io::Result<()>,
     ) -> Result<(), StoreError> {
-        let target = self.user_dir(name);
+        let target = self.user_dir_checked(name)?;
         if target.exists() {
             return Err(StoreError::Exists(name.to_string()));
         }
@@ -397,7 +418,7 @@ impl ThemeStore {
     /// The folder of an existing user theme.
     fn existing_user_dir(&self, name: &str) -> Result<PathBuf, StoreError> {
         Self::writable_name(name)?;
-        let dir = self.user_dir(name);
+        let dir = self.user_dir_checked(name)?;
         if !dir.join("theme.toml").is_file() {
             return Err(StoreError::NotFound(name.to_string()));
         }
@@ -412,7 +433,10 @@ impl ThemeStore {
         if let Some(f) = Builtins::get(&format!("{name}/theme.toml")) {
             return Ok(String::from_utf8(f.data.into_owned())?);
         }
-        let path = self.user_dir(name).join("theme.toml");
+        let path = self
+            .user_dir_checked(name)
+            .map_err(|e| anyhow!("{e}"))?
+            .join("theme.toml");
         let meta = std::fs::metadata(&path).map_err(|_| anyhow!("no theme called {name}"))?;
         if meta.len() as usize > MAX_THEME_BYTES {
             bail!("themes/{name}/theme.toml is larger than 64 KB");
@@ -425,7 +449,9 @@ impl ThemeStore {
     pub fn check(&self, name: &str, src: &str) -> Result<Theme, Vec<String>> {
         let t = parse_theme(name, src)
             .map_err(|d| d.iter().map(ToString::to_string).collect::<Vec<_>>())?;
-        let dir = self.user_dir(name);
+        let dir = self
+            .user_dir_checked(name)
+            .map_err(|e| vec![e.to_string()])?;
         match missing_font(&t, |p| is_regular(&dir.join(p))) {
             Some(p) => Err(vec![format!(
                 "themes/{name}/theme.toml: {p} has not been uploaded"
@@ -437,8 +463,8 @@ impl ThemeStore {
     /// Creates or replaces a user theme's theme.toml.
     pub fn save(&self, name: &str, src: &str) -> Result<Theme, StoreError> {
         Self::writable_name(name)?;
+        let dir = self.user_dir_checked(name)?;
         self.check(name, src).map_err(StoreError::Invalid)?;
-        let dir = self.user_dir(name);
         // An existing folder (even one missing its theme.toml) is written in
         // place; a new theme is staged, so a failure leaves no empty folder.
         if dir.is_dir() {
@@ -527,7 +553,7 @@ impl ThemeStore {
     pub fn import(&self, doc: &ThemeExport) -> Result<Theme, StoreError> {
         let name = doc.name.as_str();
         Self::writable_name(name)?;
-        if self.user_dir(name).exists() {
+        if self.user_dir_checked(name)?.exists() {
             return Err(StoreError::Exists(name.to_string()));
         }
         let t = parse_theme(name, &doc.toml)
@@ -593,7 +619,7 @@ impl ThemeStore {
             .get(name)
             .map_err(|e| StoreError::Invalid(vec![e.to_string()]))?;
         if !Self::is_builtin(name) {
-            let fonts = self.user_dir(name).join("fonts");
+            let fonts = self.user_dir_checked(name)?.join("fonts");
             doc.fonts.clear();
             for file in font_files(&fonts) {
                 let rel = format!("fonts/{file}");
