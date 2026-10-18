@@ -1,0 +1,31 @@
+name = "Arcade"
+mode = "dark"
+radius = 14
+game = true
+
+[colours]
+ground = "#10131C"
+surface = "#171B27"
+raised = "#1F2433"
+line = "#262B3B"
+text = "#E8EAF2"
+muted = "#9AA1B5"
+accent = "#F2B544"
+on_accent = "#10131C"
+xp = "#9C8CFF"
+pass = "#3DD6B5"
+fail = "#FF7A59"
+
+[code]
+keyword = "#9C8CFF"
+string = "#A8E6A1"
+number = "#FF9E64"
+comment = "#8A92AD"
+def = "#7DCFFF"
+builtin = "#7DCFFF"
+operator = "#9C8CFF"
+
+[fonts]
+display = "Sora"
+body = "IBM Plex Sans"
+mono = "JetBrains Mono"

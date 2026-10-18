@@ -1,0 +1,119 @@
+use crate::check::files::safe_join;
+use crate::module::{Lesson, Module};
+use crate::validate::copy_starter;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug)]
+pub enum WorkspaceError {
+    NotEditable(String),
+    Io(io::Error),
+}
+
+impl fmt::Display for WorkspaceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WorkspaceError::NotEditable(n) => write!(f, "{n} is not editable in this lesson"),
+            WorkspaceError::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for WorkspaceError {}
+
+impl From<io::Error> for WorkspaceError {
+    fn from(e: io::Error) -> Self {
+        WorkspaceError::Io(e)
+    }
+}
+
+/// Per-learner working copies of lesson files under `{data}/work/`.
+pub struct Workspace {
+    root: PathBuf,
+}
+
+impl Workspace {
+    pub fn new(data_dir: &Path) -> Self {
+        Workspace {
+            root: data_dir.join("work"),
+        }
+    }
+
+    pub fn dir(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
+        for part in [learner_id, m.id.as_str(), l.key.as_str()] {
+            let mut comps = Path::new(part).components();
+            let single = matches!(
+                (comps.next(), comps.next()),
+                (Some(std::path::Component::Normal(_)), None)
+            );
+            if !single || part.contains(['/', '\\']) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("invalid path component {part:?}"),
+                ));
+            }
+        }
+        Ok(self.root.join(learner_id).join(&m.id).join(&l.key))
+    }
+
+    /// Creates the working folder with starter files if it does not exist yet.
+    pub fn ensure(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
+        let dir = self.dir(learner_id, m, l)?;
+        if !dir.exists() {
+            fs::create_dir_all(&dir)?;
+            copy_starter(l, &dir)?;
+        }
+        Ok(dir)
+    }
+
+    /// Discards the learner's edits and restores the starter files.
+    pub fn reset(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
+        let dir = self.dir(learner_id, m, l)?;
+        if dir.exists() {
+            fs::remove_dir_all(&dir)?;
+        }
+        self.ensure(learner_id, m, l)
+    }
+
+    fn target(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+        name: &str,
+    ) -> Result<PathBuf, WorkspaceError> {
+        if name != "answer.txt" && !l.editable.iter().any(|e| e == name) {
+            return Err(WorkspaceError::NotEditable(name.to_string()));
+        }
+        safe_join(&self.dir(learner_id, m, l)?, name)
+            .map_err(|_| WorkspaceError::NotEditable(name.to_string()))
+    }
+
+    pub fn read(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+        name: &str,
+    ) -> Result<String, WorkspaceError> {
+        Ok(fs::read_to_string(self.target(learner_id, m, l, name)?)?)
+    }
+
+    pub fn write(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+        name: &str,
+        content: &str,
+    ) -> Result<(), WorkspaceError> {
+        let path = self.target(learner_id, m, l, name)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, content)?;
+        Ok(())
+    }
+}

@@ -1,0 +1,217 @@
+// Hash router, learner bootstrap and the header. The library, module,
+// lesson and progress views live in views/.
+// Strings are always set as text here; see views/lesson.js for the one
+// place server-rendered lesson HTML goes in.
+
+import * as api from "./api.js";
+import { h, icon, errorBox, xpChip, streakChip, compactChip } from "./ui.js";
+import { libraryView } from "./views/library.js";
+import { moduleView } from "./views/module.js";
+import { lessonView } from "./views/lesson.js";
+import { progressView } from "./views/progress.js";
+import { settingsView } from "./views/settings.js";
+
+const view = document.getElementById("view");
+const brand = document.getElementById("brand");
+const headerEnd = document.getElementById("topbar-end");
+
+let theme; // /api/theme, read once: switching themes reloads the page
+let learner; // undefined = not yet asked; null = first run
+let summary = null; // /api/progress for the header chips and the continue banner
+let seq = 0; // bumps on every navigation so slow views never render stale
+let leaveHooks = [];
+
+const DEFAULT_THEME = { name: "arcade", display_name: "Arcade", game: true, mode: "dark", logo_url: null };
+
+// ---------- header ----------
+
+async function loadTheme() {
+  try {
+    theme = await api.theme();
+  } catch {
+    theme = DEFAULT_THEME;
+  }
+  document.body.classList.toggle("game-on", !!theme.game);
+  document.body.classList.toggle("game-off", !theme.game);
+  const logo = theme.logo_url ? h("img", { class: "logo", src: `${theme.logo_url}?v=${Date.now()}`, alt: "", width: 28, height: 28 }) : icon("mark", 28);
+  // Built-in themes are skins; a user theme is a brand, so its name leads.
+  const name = theme.builtin === false && theme.display_name ? theme.display_name : "Training";
+  brand.replaceChildren(logo, h("span", {}, name));
+}
+
+/** Swaps in a fresh /theme.css, keeping the old sheet until the new one loads. */
+function refreshThemeCss() {
+  const old = document.querySelector('link[rel="stylesheet"][href^="/theme.css"]');
+  if (!old) return;
+  const fresh = h("link", { rel: "stylesheet", href: `/theme.css?v=${Date.now()}` });
+  const done = () => old.remove();
+  fresh.addEventListener("load", done);
+  fresh.addEventListener("error", done);
+  old.after(fresh);
+}
+
+/** After the configurator saves or switches the theme: re-skin without a reload. */
+async function reloadTheme() {
+  refreshThemeCss();
+  await loadTheme();
+  renderHeader();
+  route();
+}
+
+async function loadSummary() {
+  try {
+    summary = await api.progress(-new Date().getTimezoneOffset());
+  } catch (e) {
+    if (e.status === 401) throw e;
+    summary = null; // the header and banner do without; the page still works
+  }
+}
+
+function renderHeader() {
+  const end = [];
+  if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
+  if (learner) end.push(h("span", { class: "learner" }, learner.name));
+  headerEnd.replaceChildren(...end);
+}
+
+/** Re-reads progress after a pass so the XP and streak chips keep up. */
+async function refreshHeader() {
+  try {
+    await loadSummary();
+  } catch {
+    return;
+  }
+  renderHeader();
+}
+
+/** The learner vanished mid-view (e.g. a fresh data dir): ask again. */
+function lostLearner() {
+  learner = undefined;
+  route();
+}
+
+// ---------- routing ----------
+
+function onLeave(fn) {
+  leaveHooks.push(fn);
+}
+
+function parseHash() {
+  const raw = location.hash.slice(1) || "/";
+  const q = raw.indexOf("?");
+  const path = q < 0 ? raw : raw.slice(0, q);
+  const params = new URLSearchParams(q < 0 ? "" : raw.slice(q + 1));
+  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  return { parts, params };
+}
+
+function setNav(name) {
+  for (const a of document.querySelectorAll("[data-nav]")) {
+    const on = a.dataset.nav === name;
+    a.classList.toggle("active", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
+
+async function route() {
+  for (const fn of leaveHooks.splice(0)) fn();
+  const token = ++seq;
+  const live = () => token === seq;
+  const show = (...nodes) => {
+    if (live()) view.replaceChildren(...nodes);
+  };
+
+  try {
+    if (theme === undefined) await loadTheme();
+    if (learner === undefined) {
+      try {
+        learner = await api.getLearner();
+      } catch (e) {
+        if (e.status !== 404) throw e;
+        learner = null;
+      }
+    }
+    if (!learner) {
+      summary = null;
+      renderHeader();
+      setNav(null);
+      return show(firstRun());
+    }
+    await loadSummary();
+    if (!live()) return;
+    renderHeader();
+    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme };
+
+    const { parts, params } = parseHash();
+    if (parts.length === 0) {
+      setNav("library");
+      show(await libraryView({}, ctx));
+    } else if (parts[0] === "m" && parts.length === 2) {
+      setNav("library");
+      show(await moduleView({ id: parts[1] }, ctx));
+    } else if (parts[0] === "l" && parts.length === 3) {
+      setNav("library");
+      show(await lessonView({ id: parts[1], key: parts[2], preview: params.get("preview") === "1" }, ctx));
+    } else if (parts[0] === "progress" && parts.length === 1) {
+      setNav("progress");
+      show(await progressView({}, ctx));
+    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2) {
+      setNav("theme");
+      show(await settingsView({ name: params.get("name") }, ctx));
+    } else {
+      setNav(null);
+      show(h("section", { class: "page" }, h("h1", {}, "Page not found"), h("p", {}, h("a", { href: "#/" }, "Back to the library"))));
+    }
+  } catch (e) {
+    if (e.status === 401) {
+      // The learner vanished (e.g. a fresh data dir): ask again.
+      learner = undefined;
+      if (live()) return route();
+      return;
+    }
+    show(h("section", { class: "page" }, errorBox(e)));
+  }
+}
+
+// ---------- first run ----------
+
+function firstRun() {
+  const input = h("input", { id: "name", name: "name", autocomplete: "name", required: true, maxlength: 80 });
+  const msg = h("p", { class: "error", role: "alert", hidden: true });
+  const button = h("button", { type: "submit", class: "primary" }, "Start learning");
+  const form = h(
+    "form",
+    {
+      class: "first-run",
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        const name = input.value.trim();
+        if (!name) return;
+        button.disabled = true;
+        try {
+          learner = await api.createLearner(name);
+          route(); // carry on to whatever page was asked for
+        } catch (e) {
+          if (e.status === 409) {
+            learner = undefined;
+            return route();
+          }
+          msg.textContent = e.message;
+          msg.hidden = false;
+          button.disabled = false;
+        }
+      },
+    },
+    h("h1", {}, "Welcome"),
+    h("label", { for: "name" }, "What's your name?"),
+    input,
+    button,
+    msg,
+  );
+  queueMicrotask(() => input.focus());
+  return h("section", { class: "page narrow" }, form);
+}
+
+window.addEventListener("hashchange", route);
+route();

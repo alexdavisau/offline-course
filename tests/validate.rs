@@ -1,0 +1,253 @@
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use trainer::validate::validate_module;
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+fn fixture_copy() -> tempfile::TempDir {
+    let t = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), t.path());
+    t
+}
+
+#[test]
+fn fixture_validates_clean() {
+    // Deliberately a relative path: checks must be given absolute paths.
+    let r = validate_module(Path::new("tests/fixtures/mini"));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.module_id.as_deref(), Some("mini"));
+    assert_eq!(r.lessons_checked, 2);
+}
+
+#[test]
+fn starter_that_passes_is_flagged() {
+    let t = fixture_copy();
+    fs::write(t.path().join("01-basics/02-file/notes.txt"), "done\n").unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(msg.contains("lesson.md:"), "{msg}");
+    assert!(msg.contains("starter already passes"), "{msg}");
+}
+
+#[test]
+fn missing_solution_flagged() {
+    let t = fixture_copy();
+    fs::remove_dir_all(t.path().join("solutions/01-basics/02-file")).unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    assert!(r.diagnostics[0]
+        .to_string()
+        .contains("no solution in solutions/01-basics/02-file/"));
+}
+
+#[test]
+fn reviewer_edit_breaks_then_restores() {
+    let t = fixture_copy();
+    let lesson = t.path().join("01-basics/01-hello/lesson.md");
+    let original = fs::read_to_string(&lesson).unwrap();
+    fs::write(
+        &lesson,
+        original.replace("expected = \"hello\"", "expected = \"goodbye\""),
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert!(
+        r.diagnostics.iter().any(
+            |d| d.to_string().contains("lesson.md:") && d.message.starts_with("solution fails")
+        ),
+        "{:?}",
+        r.diagnostics
+    );
+    fs::write(&lesson, original).unwrap();
+    assert!(validate_module(t.path()).diagnostics.is_empty());
+}
+
+#[test]
+fn cli_exit_codes() {
+    let bin = env!("CARGO_BIN_EXE_trainer");
+    let ok = Command::new(bin)
+        .args(["validate", "tests/fixtures/mini"])
+        .output()
+        .unwrap();
+    assert_eq!(ok.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&ok.stdout).contains("ok: mini — 2 lessons"));
+
+    let t = fixture_copy();
+    fs::remove_dir_all(t.path().join("solutions/01-basics/02-file")).unwrap();
+    let bad = Command::new(bin)
+        .arg("validate")
+        .arg(t.path())
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stdout).contains("1 problems"));
+
+    let none = Command::new(bin).arg("validate").output().unwrap();
+    assert_eq!(none.status.code(), Some(2));
+}
+
+#[test]
+fn command_check_validates_via_relative_path() {
+    // A command check runs with cwd = work dir, so relative MODULE_DIR/LESSON_DIR would break.
+    let base = tempfile::Builder::new()
+        .prefix("tmp-rel-")
+        .tempdir_in("target")
+        .unwrap();
+    let root = base.path().join("mod");
+    let lesson = root.join("01-a/01-x");
+    let sol = root.join("solutions/01-a/01-x");
+    fs::create_dir_all(&lesson).unwrap();
+    fs::create_dir_all(&sol).unwrap();
+    fs::write(
+        root.join("module.toml"),
+        "id = \"rel\"\nversion = \"0.1.0\"\ntitle = \"Rel\"\nkind = \"tech\"\nsummary = \"s\"\n",
+    )
+    .unwrap();
+    fs::write(root.join("01-a/_chapter.md"), "# A\n").unwrap();
+    fs::write(
+        lesson.join("lesson.md"),
+        "+++\nwork_area = \"terminal\"\nproject = true\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"test -f \\\"$LESSON_DIR/lesson.md\\\" && test -d \\\"$MODULE_DIR\\\" && test -f \\\"$WORK_DIR/ok.txt\\\"\"]\n+++\n# X\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\nok.txt exists.\n",
+    )
+    .unwrap();
+    fs::write(sol.join("ok.txt"), "x\n").unwrap();
+    let rel = Path::new("target")
+        .join(base.path().file_name().unwrap())
+        .join("mod");
+    assert!(rel.is_relative());
+    let r = validate_module(&rel);
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.lessons_checked, 1);
+}
+
+#[test]
+fn escaping_editable_is_not_followed_even_if_loader_bypassed() {
+    use trainer::module::load_module;
+    use trainer::validate::run_against_starter;
+    let t = fixture_copy();
+    let mut m = load_module(t.path()).unwrap();
+    let outside = t.path().join("outside.txt");
+    fs::write(&outside, "secret").unwrap();
+    let mut l = m.lesson("02-file").unwrap().clone();
+    l.editable = vec!["../../outside.txt".into()];
+    m.chapters[0].lessons[1] = l.clone();
+    let o = run_against_starter(&m, &l);
+    assert!(!o.passed);
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "secret");
+}
+
+#[test]
+fn editable_without_starter_flagged() {
+    let t = fixture_copy();
+    fs::remove_file(t.path().join("01-basics/02-file/notes.txt")).unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(msg.contains("02-file/lesson.md:3:"), "{msg}");
+    assert!(msg.contains("no starter file"), "{msg}");
+    assert!(msg.contains("notes.txt"), "{msg}");
+}
+
+#[test]
+fn answer_lesson_needs_no_answer_txt_starter() {
+    let t = fixture_copy();
+    let p = t.path().join("01-basics/01-hello/lesson.md");
+    let s =
+        fs::read_to_string(&p)
+            .unwrap()
+            .replacen("+++\n", "+++\neditable = [\"answer.txt\"]\n", 1);
+    fs::write(&p, s).unwrap();
+    let r = validate_module(t.path());
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+}
+
+const PROJECT_RULE: &str = "the last lesson in a chapter must be a project (set `project = true`)";
+
+fn edit(path: &Path, from: &str, to: &str) {
+    let s = fs::read_to_string(path).unwrap();
+    assert!(s.contains(from), "{from:?} not in {}", path.display());
+    fs::write(path, s.replacen(from, to, 1)).unwrap();
+}
+
+#[test]
+fn chapter_without_a_project_is_flagged_on_its_last_lesson() {
+    let t = fixture_copy();
+    edit(
+        &t.path().join("01-basics/02-file/lesson.md"),
+        "project = true\n",
+        "",
+    );
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    // No `project` key: point at the first front-matter line.
+    assert!(msg.contains("02-file/lesson.md:2: "), "{msg}");
+    assert!(msg.ends_with(PROJECT_RULE), "{msg}");
+}
+
+#[test]
+fn project_false_is_flagged_at_its_line() {
+    let t = fixture_copy();
+    edit(
+        &t.path().join("01-basics/02-file/lesson.md"),
+        "project = true",
+        "project = false",
+    );
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(msg.contains("02-file/lesson.md:4: "), "{msg}");
+    assert!(msg.ends_with(PROJECT_RULE), "{msg}");
+}
+
+#[test]
+fn a_project_earlier_in_the_chapter_does_not_count() {
+    let t = fixture_copy();
+    edit(
+        &t.path().join("01-basics/02-file/lesson.md"),
+        "project = true\n",
+        "",
+    );
+    edit(
+        &t.path().join("01-basics/01-hello/lesson.md"),
+        "work_area = \"answer\"\n",
+        "work_area = \"answer\"\nproject = true\n",
+    );
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(msg.contains("02-file/lesson.md:"), "{msg}");
+    assert!(msg.ends_with(PROJECT_RULE), "{msg}");
+}
+
+#[test]
+fn builds_on_errors_reach_validate() {
+    let t = fixture_copy();
+    let p = t.path().join("01-basics/02-file/lesson.md");
+    let s =
+        fs::read_to_string(&p)
+            .unwrap()
+            .replacen("+++\n", "+++\nbuilds_on = [\"99-nope\"]\n", 1);
+    fs::write(&p, s).unwrap();
+    let r = validate_module(t.path());
+    assert!(
+        r.diagnostics.iter().any(
+            |d| d.to_string().contains("02-file/lesson.md:2:") && d.message.contains("99-nope")
+        ),
+        "{:?}",
+        r.diagnostics
+    );
+}

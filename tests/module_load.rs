@@ -1,0 +1,417 @@
+use std::fs;
+use std::path::Path;
+use trainer::module::{load_module, load_modules};
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+fn fixture_copy() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), tmp.path());
+    tmp
+}
+
+#[test]
+fn loads_fixture() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert_eq!(m.id, "mini");
+    assert_eq!(m.chapters[0].title, "Basics");
+    assert_eq!(
+        m.lessons().map(|l| l.key.as_str()).collect::<Vec<_>>(),
+        ["01-hello", "02-file"]
+    );
+    assert_eq!(m.lesson_id(m.lesson("01-hello").unwrap()), "mini/01-hello");
+    let l = m.lesson("02-file").unwrap();
+    assert_eq!(l.editable, ["notes.txt"]);
+    assert_eq!(l.revision, 1);
+    assert_eq!(l.check_line, 6);
+    assert_eq!(l.title, "Edit a file");
+}
+
+#[test]
+fn missing_required_headings_reported_with_file() {
+    for h in ["## Concept", "## Example", "## Try it", "## Check"] {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("01-basics/01-hello/lesson.md");
+        let s = fs::read_to_string(&p).unwrap().replace(h, "## Other");
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        let want = format!("missing `{h}` heading");
+        assert!(
+            errs.iter()
+                .any(|d| d.to_string().contains("01-hello/lesson.md:") && d.message == want),
+            "{h}: {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn hint_heading_is_optional() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/01-hello/lesson.md");
+    let s = fs::read_to_string(&p).unwrap();
+    let cut = s.replace("## Hint\n\nIt's a greeting.\n\n", "");
+    assert_ne!(s, cut);
+    fs::write(&p, cut).unwrap();
+    load_module(tmp.path()).unwrap();
+}
+
+#[test]
+fn old_assignment_heading_is_not_enough() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/01-hello/lesson.md");
+    fs::write(
+        &p,
+        "+++\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\nexpected = \"hello\"\n+++\n# T\n\n## Assignment\n\nDo it.\n\n## Check\n\nok.\n",
+    )
+    .unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.message == "missing `## Concept` heading"),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn bad_toml_reports_line() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/01-hello/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("work_area = \"answer\"", "work_area = ");
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(errs.iter().any(|d| d.line == Some(2)), "{errs:?}");
+}
+
+#[test]
+fn duplicate_keys_reported() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p).unwrap().replace(
+        "work_area = \"editor\"",
+        "key = \"01-hello\"\nwork_area = \"editor\"",
+    );
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(errs.iter().any(|d| d.message.contains("duplicate")));
+}
+
+#[test]
+fn broken_lesson_does_not_hide_module() {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("mini"));
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("other"));
+    let p = tmp.path().join("other/01-basics/01-hello/lesson.md");
+    fs::write(&p, "no front matter\n").unwrap();
+    let (mods, diags) = load_modules(tmp.path());
+    assert_eq!(mods.len(), 1);
+    assert_eq!(mods[0].id, "mini");
+    assert!(!diags.is_empty());
+}
+
+#[test]
+fn underscore_and_solutions_dirs_are_not_chapters() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert_eq!(m.chapters.len(), 1);
+    assert_eq!(m.chapters[0].dir, "01-basics");
+}
+
+#[test]
+fn dir_without_manifest_is_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("mini"));
+    fs::create_dir_all(tmp.path().join("typo")).unwrap();
+    fs::write(tmp.path().join("typo/module.tmol"), "id = \"x\"\n").unwrap();
+    let (mods, diags) = load_modules(tmp.path());
+    assert_eq!(mods.len(), 1);
+    assert!(diags
+        .iter()
+        .any(|d| d.file.starts_with(tmp.path().join("typo")) && d.message.contains("module.toml")));
+}
+
+#[test]
+fn editable_escape_rejected() {
+    for bad in ["../x", "/etc/x"] {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("01-basics/02-file/lesson.md");
+        let s = fs::read_to_string(&p)
+            .unwrap()
+            .replace("[\"notes.txt\"]", &format!("[\"{bad}\"]"));
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(|d| d.to_string().contains("lesson.md:3:")
+                && d.message.contains("must be a plain path")),
+            "{bad}: {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn bad_lesson_key_reported() {
+    for bad in ["has space", "dot.dot", "a/b", ""] {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("01-basics/02-file/lesson.md");
+        let s = fs::read_to_string(&p).unwrap().replacen(
+            "+++\n",
+            &format!("+++\nkey = \"{bad}\"\n"),
+            1,
+        );
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(|d| d.to_string().contains("lesson.md:2:")
+                && d.message.contains("lesson key")),
+            "{bad:?}: {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn bad_module_id_reported() {
+    for bad in ["has space", "../up", "a.b", ""] {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("module.toml");
+        let s = fs::read_to_string(&p)
+            .unwrap()
+            .replace("id = \"mini\"", &format!("id = \"{bad}\""));
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(
+                |d| d.to_string().contains("module.toml:1:") && d.message.contains("module id")
+            ),
+            "{bad:?}: {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn duplicate_module_ids_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("a"));
+    copy_dir(Path::new("tests/fixtures/mini"), &tmp.path().join("b"));
+    let (mods, diags) = load_modules(tmp.path());
+    assert!(mods.is_empty(), "no folder silently wins");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.file.starts_with(tmp.path().join("b"))
+                && d.message.contains("duplicate module id `mini`")),
+        "{diags:?}"
+    );
+}
+
+#[test]
+fn run_table_parsed() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    let run = m.lesson("02-file").unwrap().run.as_ref().expect("run");
+    assert_eq!(run.cmd, ["cat", "notes.txt"]);
+    assert_eq!(run.timeout_secs, 5);
+    assert!(m.lesson("01-hello").unwrap().run.is_none());
+}
+
+#[test]
+fn empty_run_cmd_reported_with_line() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("cmd = [\"cat\", \"notes.txt\"]", "cmd = []");
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("02-file/lesson.md:12:") && d.message.contains("cmd")),
+        "{errs:?}"
+    );
+}
+
+fn neovim_lesson(extra: &str) -> tempfile::TempDir {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace(
+            "work_area = \"editor\"",
+            &format!("work_area = \"neovim\"\n{extra}"),
+        )
+        .replace("\n[run]\ncmd = [\"cat\", \"notes.txt\"]\n", "\n");
+    fs::write(&p, s).unwrap();
+    tmp
+}
+
+#[test]
+fn nvim_config_clean_is_accepted() {
+    load_module(neovim_lesson("").path()).unwrap();
+    load_module(neovim_lesson("nvim_config = \"clean\"").path()).unwrap();
+}
+
+#[test]
+fn nvim_config_other_values_are_not_supported_yet() {
+    let tmp = neovim_lesson("nvim_config = \"lesson\"");
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("02-file/lesson.md:3:")
+                && d.message.contains("\"lesson\" is not supported yet")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn run_table_needs_an_editor_lesson() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/01-hello/lesson.md");
+    let s = fs::read_to_string(&p).unwrap().replacen(
+        "+++\n#",
+        "\n[run]\ncmd = [\"echo\", \"hi\"]\n+++\n#",
+        1,
+    );
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("01-hello/lesson.md:")
+                && d.message.contains("[run]")
+                && d.message.contains("editor")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn project_flag_defaults_to_false() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert!(!m.lesson("01-hello").unwrap().project);
+    assert!(m.lesson("02-file").unwrap().project);
+}
+
+#[test]
+fn project_flag_must_be_a_bool() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("project = true", "project = \"yes\"");
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("02-file/lesson.md:4:")),
+        "{errs:?}"
+    );
+}
+
+/// The project rule belongs to `validate`, not the loader: a chapter being
+/// written (or reloaded by --watch) still loads before its project exists.
+#[test]
+fn loading_does_not_require_a_project() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("project = true\n", "");
+    fs::write(&p, s).unwrap();
+    let m = load_module(tmp.path()).unwrap();
+    assert!(!m.lesson("02-file").unwrap().project);
+}
+
+#[test]
+fn module_glyph_and_accent_validated() {
+    // Absent: both optional.
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert_eq!(m.glyph, None);
+    assert_eq!(m.accent, None);
+
+    let manifest = |extra: &str| {
+        let tmp = fixture_copy();
+        let p = tmp.path().join("module.toml");
+        let s = fs::read_to_string(&p).unwrap();
+        fs::write(&p, format!("{s}{extra}")).unwrap();
+        tmp
+    };
+
+    // Valid: 1–3 characters (counted as characters, not bytes) and #rrggbb.
+    for (glyph, accent) in [("py", "#7DCFFF"), ("v", "#a8e6a1"), ("λ→x", "#000000")] {
+        let tmp = manifest(&format!("glyph = \"{glyph}\"\naccent = \"{accent}\"\n"));
+        let m = load_module(tmp.path()).unwrap();
+        assert_eq!(m.glyph.as_deref(), Some(glyph));
+        assert_eq!(m.accent.as_deref(), Some(accent));
+    }
+
+    // The fixture manifest has 5 lines, so an appended key lands on line 6.
+    for (extra, field) in [
+        ("glyph = \"\"\n", "glyph"),
+        ("glyph = \"abcd\"\n", "glyph"),
+        ("glyph = \"  \"\n", "glyph"),
+        ("glyph = \"a\\u0007\"\n", "glyph"),
+        ("glyph = \"\\t\"\n", "glyph"),
+        ("accent = \"blue\"\n", "accent"),
+        ("accent = \"#fff\"\n", "accent"),
+        ("accent = \"#12345g\"\n", "accent"),
+        ("accent = \"7DCFFF\"\n", "accent"),
+    ] {
+        let tmp = manifest(extra);
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(|d| d.to_string().contains("module.toml:6:")
+                && d.message.contains(&format!("`{field}`"))
+                && (field != "glyph" || d.message.contains("1 to 3 visible characters"))),
+            "{extra}: {errs:?}"
+        );
+    }
+}
+
+/// Writes `builds_on = <list>` into a fixture lesson's front matter, after its
+/// first line, so the key sits on line 2 of lesson.md.
+fn with_builds_on(lesson: &str, list: &str) -> tempfile::TempDir {
+    let tmp = fixture_copy();
+    let p = tmp.path().join(format!("01-basics/{lesson}/lesson.md"));
+    let s =
+        fs::read_to_string(&p)
+            .unwrap()
+            .replacen("+++\n", &format!("+++\nbuilds_on = {list}\n"), 1);
+    fs::write(&p, s).unwrap();
+    tmp
+}
+
+#[test]
+fn builds_on_defaults_to_empty_and_names_earlier_lessons() {
+    let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+    assert!(m.lesson("02-file").unwrap().builds_on.is_empty());
+
+    let tmp = with_builds_on("02-file", "[\"01-hello\"]");
+    let m = load_module(tmp.path()).unwrap();
+    assert_eq!(m.lesson("02-file").unwrap().builds_on, ["01-hello"]);
+}
+
+#[test]
+fn builds_on_must_name_earlier_lessons() {
+    for (lesson, list, want) in [
+        ("01-hello", "[\"02-file\"]", "comes later"),
+        ("02-file", "[\"99-nope\"]", "no lesson \"99-nope\""),
+        ("02-file", "[\"02-file\"]", "can't build on itself"),
+    ] {
+        let tmp = with_builds_on(lesson, list);
+        let errs = load_module(tmp.path()).unwrap_err();
+        assert!(
+            errs.iter().any(
+                |d| d.to_string().contains(&format!("{lesson}/lesson.md:2:"))
+                    && d.message.contains(want)
+            ),
+            "{lesson} {list}: {errs:?}"
+        );
+    }
+}

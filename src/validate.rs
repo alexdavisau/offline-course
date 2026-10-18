@@ -1,0 +1,197 @@
+//! Module validation: every lesson's check must fail on the starter and pass on the solution.
+
+use std::fs;
+use std::path::{self, Path};
+
+use crate::check::files::safe_join;
+use crate::check::{run_check, CheckContext, CheckOutcome};
+use crate::diag::Diagnostic;
+use crate::module::{load_module, Lesson, Module, WorkArea};
+
+pub struct ValidationReport {
+    pub module_id: Option<String>,
+    pub lessons_checked: usize,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+fn io_failure(msg: String) -> CheckOutcome {
+    CheckOutcome {
+        passed: false,
+        failures: vec![msg],
+        criteria: None,
+    }
+}
+
+/// Copies the lesson's editable files into `work`; missing ones are skipped.
+pub(crate) fn copy_starter(l: &Lesson, work: &Path) -> std::io::Result<()> {
+    for name in &l.editable {
+        let src = safe_join(&l.dir, name).map_err(std::io::Error::other)?;
+        if !src.is_file() {
+            continue;
+        }
+        let dest = safe_join(work, name).map_err(std::io::Error::other)?;
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&src, &dest)?;
+    }
+    Ok(())
+}
+
+fn copy_tree(from: &Path, to: &Path, skip_answer: bool) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let dest = safe_join(to, &name.to_string_lossy()).map_err(std::io::Error::other)?;
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &dest, false)?;
+        } else if !(skip_answer && name == "answer.txt") {
+            fs::copy(entry.path(), dest)?;
+        }
+    }
+    Ok(())
+}
+
+/// Calls `f` with a context of absolute paths for `work`, as checks and Run expect.
+pub(crate) fn with_context<R>(
+    m: &Module,
+    l: &Lesson,
+    work: &Path,
+    answer: Option<&str>,
+    f: impl FnOnce(&CheckContext) -> R,
+) -> Result<R, String> {
+    let abs = |p: &Path| path::absolute(p).map_err(|e| format!("cannot resolve path: {e}"));
+    let (module_dir, lesson_dir, work_dir) = (abs(&m.root)?, abs(&l.dir)?, abs(work)?);
+    Ok(f(&CheckContext {
+        module_dir: &module_dir,
+        lesson_dir: &lesson_dir,
+        work_dir: &work_dir,
+        answer,
+    }))
+}
+
+/// Runs the lesson's check against `work` with absolute paths throughout.
+pub(crate) fn run_in(m: &Module, l: &Lesson, work: &Path, answer: Option<&str>) -> CheckOutcome {
+    with_context(m, l, work, answer, |ctx| run_check(&l.check, ctx)).unwrap_or_else(io_failure)
+}
+
+pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
+    let work = match tempfile::tempdir() {
+        Ok(t) => t,
+        Err(e) => return io_failure(format!("cannot create temp dir: {e}")),
+    };
+    if let Err(e) = copy_starter(l, work.path()) {
+        return io_failure(format!("cannot copy starter: {e}"));
+    }
+    run_in(m, l, work.path(), Some(""))
+}
+
+pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
+    let sol = m
+        .root
+        .join("solutions")
+        .join(&l.chapter_dir)
+        .join(&l.lesson_dir);
+    if !sol.is_dir() {
+        return Err(format!(
+            "no solution in solutions/{}/{}/",
+            l.chapter_dir, l.lesson_dir
+        ));
+    }
+    let work = tempfile::tempdir().map_err(|e| format!("cannot create temp dir: {e}"))?;
+    copy_starter(l, work.path()).map_err(|e| format!("cannot copy starter: {e}"))?;
+    copy_tree(&sol, work.path(), true).map_err(|e| format!("cannot copy solution: {e}"))?;
+    let answer = fs::read_to_string(sol.join("answer.txt"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    Ok(run_in(m, l, work.path(), Some(&answer)))
+}
+
+/// 1-based line of the `editable` assignment in the lesson file, if any.
+fn editable_line(l: &Lesson) -> Option<usize> {
+    let text = fs::read_to_string(&l.file).ok()?;
+    text.lines()
+        .position(|line| {
+            line.trim_start()
+                .strip_prefix("editable")
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        })
+        .map(|i| i + 1)
+}
+
+/// Editable files with no starter in the lesson folder. An answer lesson's
+/// `answer.txt` is written from the learner's answer, so it needs none.
+fn missing_starters(l: &Lesson) -> Vec<&str> {
+    l.editable
+        .iter()
+        .filter(|name| !(l.work_area == WorkArea::Answer && name.as_str() == "answer.txt"))
+        .filter(|name| !safe_join(&l.dir, name).is_ok_and(|p| p.is_file()))
+        .map(String::as_str)
+        .collect()
+}
+
+/// Every chapter ends in a project (design §3.7). This is an authoring rule,
+/// so it lives here rather than in the loader: a chapter still being written,
+/// or reloaded by `--watch`, keeps loading before its project exists.
+fn missing_projects(m: &Module) -> Vec<Diagnostic> {
+    m.chapters
+        .iter()
+        .filter_map(|c| c.lessons.last())
+        .filter(|l| !l.project)
+        .map(|l| Diagnostic {
+            file: l.file.clone(),
+            line: Some(l.project_line),
+            message: "the last lesson in a chapter must be a project (set `project = true`)".into(),
+        })
+        .collect()
+}
+
+pub fn validate_module(root: &Path) -> ValidationReport {
+    let m = match load_module(root) {
+        Ok(m) => m,
+        Err(diagnostics) => {
+            return ValidationReport {
+                module_id: None,
+                lessons_checked: 0,
+                diagnostics,
+            }
+        }
+    };
+    let mut diagnostics = Vec::new();
+    let mut lessons_checked = 0;
+    for l in m.lessons() {
+        lessons_checked += 1;
+        let diag = |line, message: String| Diagnostic {
+            file: l.file.clone(),
+            line,
+            message,
+        };
+        for name in missing_starters(l) {
+            diagnostics.push(diag(
+                editable_line(l),
+                format!("editable file \"{name}\" has no starter file in the lesson folder"),
+            ));
+        }
+        if run_against_starter(&m, l).passed {
+            diagnostics.push(diag(
+                Some(l.check_line),
+                "starter already passes — the check can't tell done from not done".into(),
+            ));
+        }
+        match run_against_solution(&m, l) {
+            Ok(o) if o.passed => {}
+            Ok(o) => {
+                let first = o.failures.first().cloned().unwrap_or_default();
+                diagnostics.push(diag(Some(l.check_line), format!("solution fails: {first}")));
+            }
+            Err(msg) => diagnostics.push(diag(None, msg)),
+        }
+    }
+    diagnostics.extend(missing_projects(&m));
+    ValidationReport {
+        module_id: Some(m.id.clone()),
+        lessons_checked,
+        diagnostics,
+    }
+}

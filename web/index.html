@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Modules are not fully trusted: no inline or foreign scripts, no remote fetches. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Training</title>
+  <link rel="stylesheet" href="/vendor/xterm.css">
+  <link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/vendor/xterm.js"></script>
+  <script src="/vendor/addon-fit.js"></script>
+  <!-- CodeMirror 5 (UMD, sets window.CodeMirror); modes load after the core and their dependencies. -->
+  <script src="/vendor/codemirror/codemirror.min.js"></script>
+  <script src="/vendor/codemirror/addon/mode/simple.min.js"></script>
+  <script src="/vendor/codemirror/addon/edit/matchbrackets.min.js"></script>
+  <script src="/vendor/codemirror/mode/xml/xml.min.js"></script>
+  <script src="/vendor/codemirror/mode/markdown/markdown.min.js"></script>
+  <script src="/vendor/codemirror/mode/python/python.min.js"></script>
+  <script src="/vendor/codemirror/mode/sql/sql.min.js"></script>
+  <script src="/vendor/codemirror/mode/rust/rust.min.js"></script>
+  <script src="/vendor/codemirror/mode/lua/lua.min.js"></script>
+  <script src="/vendor/codemirror/mode/toml/toml.min.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" id="brand" href="#/">Training</a>
+    <nav aria-label="Main">
+      <a href="#/" data-nav="library">Library</a>
+      <a href="#/progress" data-nav="progress">My progress</a>
+      <a href="#/settings/theme" data-nav="theme">Theme</a>
+    </nav>
+    <div class="topbar-end" id="topbar-end"></div>
+  </header>
+  <main id="view"></main>
+</body>
+</html>

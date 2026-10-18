@@ -1,0 +1,176 @@
+// Shared DOM helpers, icons and the small pieces several views draw.
+// Strings always become text nodes; nothing here writes markup.
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** Builds an element. String children become text nodes, never markup. */
+export function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c === undefined || c === null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+function svg(tag, attrs = {}, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  el.append(...children);
+  return el;
+}
+
+// Each icon is drawn in currentColor unless it names a part class, which
+// style.css colours from the theme tokens.
+const ICONS = {
+  // The built-in logo: a rounded tile with a prompt.
+  mark: () => [
+    svg("rect", { x: 2, y: 2, width: 24, height: 24, rx: 7, class: "mark-tile" }),
+    svg("path", {
+      d: "M9 10l5 4-5 4M15 18h5",
+      class: "mark-prompt",
+      fill: "none",
+      "stroke-width": 2.4,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }),
+  ],
+  flame: () => [svg("path", { d: "M8 1c1 3 4 4 4 8a4 4 0 1 1-8 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 0-7z", fill: "currentColor" })],
+  check: () => [
+    svg("path", { d: "M3.5 8.5l3 3 6-7", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
+  star: () => [svg("path", { d: "M8 1.5l2 4.2 4.6.6-3.4 3.2.9 4.5L8 11.8 3.9 14l.9-4.5L1.4 6.3 6 5.7z", fill: "currentColor" })],
+  arrow: () => [
+    svg("path", { d: "M3 8h10M9 4l4 4-4 4", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
+  circle: () => [svg("circle", { cx: 8, cy: 8, r: 5.5, fill: "none", stroke: "currentColor", "stroke-width": 1.5 })],
+  bulb: () => [
+    svg("path", { d: "M8 2a4 4 0 0 0-2.5 7.1V11h5V9.1A4 4 0 0 0 8 2zM6 13.5h4", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" }),
+  ],
+  info: () => [
+    svg("circle", { cx: 8, cy: 8, r: 6.5, fill: "none", stroke: "currentColor", "stroke-width": 1.6 }),
+    svg("path", { d: "M8 5v3.5M8 11h.01", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round" }),
+  ],
+  // Goal states (20-unit box): a filled disc with its mark cut in the ground colour.
+  "goal-pass": () => [
+    svg("circle", { cx: 10, cy: 10, r: 9, class: "goal-disc" }),
+    svg("path", { d: "M6 10.5l2.6 2.5L14 7.5", class: "goal-mark", fill: "none", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
+  "goal-fail": () => [
+    svg("circle", { cx: 10, cy: 10, r: 9, class: "goal-disc" }),
+    svg("path", { d: "M7 7l6 6M13 7l-6 6", class: "goal-mark", fill: "none", "stroke-width": 2, "stroke-linecap": "round" }),
+  ],
+  "goal-open": () => [svg("circle", { cx: 10, cy: 10, r: 8.2, fill: "none", stroke: "currentColor", "stroke-width": 1.6 })],
+};
+
+const BOXES = { mark: 28, "goal-pass": 20, "goal-fail": 20, "goal-open": 20 };
+
+/** An inline SVG icon, hidden from assistive technology (labels go on the parent). */
+export function icon(name, size = 16) {
+  const box = BOXES[name] || 16;
+  return svg(
+    "svg",
+    { class: `icon icon-${name}`, width: size, height: size, viewBox: `0 0 ${box} ${box}`, "aria-hidden": "true", focusable: "false" },
+    ...ICONS[name](),
+  );
+}
+
+export const enc = encodeURIComponent;
+export const lessonHref = (id, key) => `#/l/${enc(id)}/${enc(key)}`;
+export const moduleHref = (id) => `#/m/${enc(id)}`;
+
+/** A bar from 0 to `total`. `label` names it for screen readers. */
+export function progressBar(done, total, label) {
+  const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((done / total) * 100))) : 0;
+  const fill = h("span");
+  fill.style.width = `${pct}%`;
+  return h(
+    "div",
+    { class: "bar", role: "progressbar", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": done },
+    fill,
+  );
+}
+
+export function errorBox(err) {
+  return h("p", { class: "error", role: "alert" }, err.message || String(err));
+}
+
+/** Marks a chapter-ending project lesson (design §3.7); `xp` adds its reward. */
+export function projectBadge(xp) {
+  return h("span", { class: "badge project" }, icon("star", 12), xp ? `Project · +${xp} XP` : "Project");
+}
+
+const number = new Intl.NumberFormat("en-AU");
+
+export function streakChip(summary) {
+  const n = summary.streak;
+  const text = n > 0 ? `${n}-day streak` : "No streak yet";
+  return h("span", { class: "chip streak-chip" }, icon("flame"), text);
+}
+
+/** The phone header's one chip: streak and XP together (the full chips hide there). */
+export function compactChip(summary) {
+  const n = summary.streak;
+  const streak = h("span", { class: "compact-part", "aria-label": n > 0 ? `${n}-day streak` : "No streak yet" }, icon("flame", 16), String(n));
+  const xp = h("span", { class: "compact-part", "aria-label": `Level ${summary.level}, ${number.format(summary.xp)} XP` }, `${number.format(summary.xp)} XP`);
+  return h("span", { class: "chip compact-chip" }, streak, xp);
+}
+
+export function xpChip(summary) {
+  const span = Math.max(1, summary.next_level_at - summary.level_floor);
+  const into = Math.max(0, summary.xp - summary.level_floor);
+  return h(
+    "span",
+    { class: "chip xp-chip" },
+    h("span", { class: "level-badge", "aria-label": `Level ${summary.level}` }, `L${summary.level}`),
+    h(
+      "span",
+      { class: "xp-stack" },
+      h("span", { class: "xp-total" }, `${number.format(summary.xp)} XP`),
+      progressBar(into, span, `Progress to level ${summary.level + 1}`),
+    ),
+  );
+}
+
+// Tile colours for modules that set no accent: theme tokens, picked by the
+// module's place in the library so neighbours differ.
+const TILE_TOKENS = ["def", "string", "accent", "xp", "number"];
+
+/** Dark or light text for a module's own `#rrggbb` accent. */
+function readsDark(hex) {
+  const lin = (i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const l = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+  return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05);
+}
+
+/**
+ * The module's icon tile: its glyph (or first two letters) on its accent, or
+ * on a theme colour chosen by `index`, its position in the library.
+ */
+export function moduleTile(m, index, size = "") {
+  const fallback = [...(m.title || m.id).replace(/[^\p{L}\p{N}]/gu, "")].slice(0, 2).join("").toLowerCase();
+  const tile = h("span", { class: `tile ${size}`, "aria-hidden": "true" }, m.glyph || fallback || "?");
+  if (m.accent && /^#[0-9a-fA-F]{6}$/.test(m.accent)) {
+    tile.style.background = m.accent;
+    tile.classList.add(readsDark(m.accent) ? "ink-dark" : "ink-light");
+  } else {
+    tile.classList.add(`tile-${TILE_TOKENS[Math.max(0, index) % TILE_TOKENS.length]}`);
+  }
+  return tile;
+}
+
+/** Complete / In progress / New, from lesson counts. */
+export function moduleStatus(done, total) {
+  if (total > 0 && done >= total) return { key: "complete", label: "Complete" };
+  if (done > 0) return { key: "progress", label: "In progress" };
+  return { key: "new", label: "New" };
+}

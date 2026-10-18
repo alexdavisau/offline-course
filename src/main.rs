@@ -1,0 +1,148 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::Context;
+
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(
+    name = "trainer",
+    version,
+    about = "Offline browser-based training framework"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the local training app
+    Local {
+        #[arg(long, default_value_t = 4747)]
+        port: u16,
+        #[arg(long, default_value = "./modules")]
+        modules: PathBuf,
+        #[arg(long, default_value = "~/.offline-course")]
+        data_dir: String,
+        /// Open the app in the default browser
+        #[arg(long)]
+        open: bool,
+        /// Reload modules from disk when they change, without a restart
+        #[arg(long)]
+        watch: bool,
+    },
+    /// Validate one or more module paths
+    Validate {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+    },
+}
+
+fn main() {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Local {
+            port,
+            modules,
+            data_dir,
+            open,
+            watch,
+        } => {
+            if let Err(e) = run_local(port, &modules, &expand_home(&data_dir), open, watch) {
+                eprintln!("error: {e:#}");
+                std::process::exit(1);
+            }
+        }
+        Command::Validate { paths } => {
+            let mut failed = false;
+            for path in &paths {
+                let r = trainer::validate::validate_module(path);
+                for d in &r.diagnostics {
+                    println!("{d}");
+                }
+                if r.diagnostics.is_empty() {
+                    let id = r.module_id.as_deref().unwrap_or("?");
+                    println!("ok: {id} — {} lessons", r.lessons_checked);
+                } else {
+                    println!("{} problems", r.diagnostics.len());
+                    failed = true;
+                }
+            }
+            if failed {
+                std::process::exit(1);
+            }
+        }
+    }
+}
+
+fn expand_home(p: &str) -> PathBuf {
+    match (p.strip_prefix("~"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+            PathBuf::from(home).join(rest.trim_start_matches('/'))
+        }
+        _ => PathBuf::from(p),
+    }
+}
+
+fn run_local(
+    port: u16,
+    modules_dir: &Path,
+    data_dir: &Path,
+    open: bool,
+    watch: bool,
+) -> anyhow::Result<()> {
+    use trainer::web::{app, AppState, SharedModules};
+
+    let (loaded, load_errors) = trainer::module::load_modules(modules_dir);
+    for d in &load_errors {
+        println!("{d}");
+    }
+    println!(
+        "loaded {} modules from {} ({} problems)",
+        loaded.len(),
+        modules_dir.display(),
+        load_errors.len()
+    );
+    let modules = Arc::new(SharedModules::new(loaded, load_errors));
+    let store = trainer::progress::ProgressStore::open(&data_dir.join("progress.db"))
+        .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
+    let device_id = trainer::progress::device_id(data_dir)
+        .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
+    let workspace = trainer::workspace::Workspace::new(data_dir);
+
+    let rt = tokio::runtime::Runtime::new()?;
+    let modules_dir = modules_dir.to_path_buf();
+    rt.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
+        // `--port 0` binds a free port; the Host/Origin guard needs the real one.
+        let port = listener.local_addr()?.port();
+        let state = AppState {
+            modules: modules.clone(),
+            store: Arc::new(store),
+            workspace: Arc::new(workspace),
+            device_id,
+            port,
+            data_dir: data_dir.to_path_buf(),
+        };
+        if watch {
+            trainer::watch::spawn(
+                modules,
+                modules_dir.to_path_buf(),
+                trainer::watch::WatchConfig::default(),
+            );
+        }
+        let url = format!("http://127.0.0.1:{port}/");
+        println!("Training is running at {url}");
+        if open {
+            if let Err(e) = std::process::Command::new("open").arg(&url).spawn() {
+                eprintln!("could not open a browser: {e}");
+            }
+        }
+        axum::serve(listener, app(state)).await?;
+        Ok(())
+    })
+}

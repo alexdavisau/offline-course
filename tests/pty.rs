@@ -1,0 +1,471 @@
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use tower::ServiceExt;
+use trainer::module::load_modules;
+use trainer::progress::ProgressStore;
+use trainer::pty::PtySession;
+use trainer::web::{app, AppState, SharedModules};
+use trainer::workspace::Workspace;
+
+// --- PtySession ---------------------------------------------------------
+
+#[test]
+fn pty_echo() {
+    let dir = tempfile::tempdir().unwrap();
+    let pty = PtySession::spawn(&["/bin/sh".to_string()], dir.path(), 80, 24).unwrap();
+    let mut reader = pty.reader();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 1024];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut w = pty.writer();
+    w.write_all(b"echo hi-pty\n").unwrap();
+    w.flush().unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut out = String::new();
+    while out.matches("hi-pty").count() < 2 {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(chunk) => out.push_str(&String::from_utf8_lossy(&chunk)),
+            Err(_) => panic!("hi-pty not seen twice within 3 s; got {out:?}"),
+        }
+    }
+    pty.kill();
+    assert!(pty.wait().is_some());
+}
+
+#[test]
+fn pty_exit_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let cmd: Vec<String> = ["/bin/sh", "-c", "exit 3"].map(String::from).to_vec();
+    let pty = PtySession::spawn(&cmd, dir.path(), 80, 24).unwrap();
+    assert_eq!(pty.wait(), Some(3));
+}
+
+// --- Route guards (in-process) -----------------------------------------
+
+const HOST: &str = "127.0.0.1:4747";
+const ORIGIN: &str = "http://127.0.0.1:4747";
+
+fn state(modules_dir: &Path, data: &Path, port: u16) -> AppState {
+    let (modules, load_errors) = load_modules(modules_dir);
+    AppState {
+        modules: Arc::new(SharedModules::new(modules, load_errors)),
+        store: Arc::new(ProgressStore::open(&data.join("progress.db")).unwrap()),
+        workspace: Arc::new(Workspace::new(data)),
+        device_id: "dev-test".into(),
+        port,
+        data_dir: data.to_path_buf(),
+    }
+}
+
+fn upgrade(path: &str, origin: &str) -> Request<Body> {
+    Request::get(path)
+        .header("host", HOST)
+        .header("origin", origin)
+        .header("connection", "upgrade")
+        .header("upgrade", "websocket")
+        .header("sec-websocket-version", "13")
+        .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+        .body(Body::empty())
+        .unwrap()
+}
+
+async fn status_of(st: AppState, req: Request<Body>) -> StatusCode {
+    app(st).oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn ws_rejects_foreign_origin() {
+    let data = tempfile::tempdir().unwrap();
+    let st = state(Path::new("tests/fixtures"), data.path(), 4747);
+    st.store.create_learner("Alex").unwrap();
+    let req = upgrade("/api/pty/mini/01-hello", "https://evil.example");
+    assert_eq!(status_of(st, req).await, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn ws_requires_learner() {
+    let data = tempfile::tempdir().unwrap();
+    let st = state(Path::new("tests/fixtures"), data.path(), 4747);
+    let req = upgrade("/api/pty/mini/01-hello", ORIGIN);
+    assert_eq!(status_of(st, req).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn ws_rejects_non_pty_work_area() {
+    let data = tempfile::tempdir().unwrap();
+    let st = state(Path::new("tests/fixtures"), data.path(), 4747);
+    st.store.create_learner("Alex").unwrap();
+    // 01-hello is an `answer` lesson: no PTY behind it.
+    let req = upgrade("/api/pty/mini/01-hello", ORIGIN);
+    assert_eq!(status_of(st, req).await, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn ws_rejects_neovim_without_editable() {
+    let modules = smoke_modules(&[("01-vim", "neovim", "")]);
+    let data = tempfile::tempdir().unwrap();
+    let st = state(modules.path(), data.path(), 4747);
+    st.store.create_learner("Alex").unwrap();
+    let req = upgrade("/api/pty/smoke/01-vim", ORIGIN);
+    assert_eq!(status_of(st, req).await, StatusCode::BAD_REQUEST);
+}
+
+// --- Live smoke: real `trainer local`, raw WebSocket client --------------
+
+/// A temp module `smoke` with one chapter holding the given (key, work_area, editable) lessons.
+fn smoke_modules(lessons: &[(&str, &str, &str)]) -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    let m = root.path().join("smoke");
+    std::fs::create_dir_all(m.join("01-basics")).unwrap();
+    std::fs::write(
+        m.join("module.toml"),
+        "id = \"smoke\"\nversion = \"0.1.0\"\ntitle = \"Smoke\"\nkind = \"tech\"\nsummary = \"PTY smoke test.\"\n",
+    )
+    .unwrap();
+    std::fs::write(m.join("01-basics/_chapter.md"), "# Basics\n").unwrap();
+    for (key, area, editable) in lessons {
+        let dir = m.join("01-basics").join(key);
+        std::fs::create_dir_all(&dir).unwrap();
+        let editable_line = if editable.is_empty() {
+            String::new()
+        } else {
+            std::fs::write(dir.join(editable), "text\n").unwrap();
+            format!("editable = [\"{editable}\"]\n")
+        };
+        std::fs::write(
+            dir.join("lesson.md"),
+            format!(
+                "+++\nwork_area = \"{area}\"\n{editable_line}\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# Shell\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nUse the shell.\n\n## Check\n\nAnswer `x`.\n"
+            ),
+        )
+        .unwrap();
+    }
+    root
+}
+
+struct Server {
+    child: Child,
+    port: u16,
+    _modules: tempfile::TempDir,
+    _data: tempfile::TempDir,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn start_server() -> Server {
+    start_server_with(&[])
+}
+
+fn start_server_with(env: &[(&str, &Path)]) -> Server {
+    let modules = smoke_modules(&[
+        ("01-shell", "terminal", ""),
+        ("02-vim", "neovim", "notes.txt"),
+    ]);
+    let data = tempfile::tempdir().unwrap();
+    ProgressStore::open(&data.path().join("progress.db"))
+        .unwrap()
+        .create_learner("Alex")
+        .unwrap();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let child = Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .args(["local", "--port", &port.to_string(), "--modules"])
+        .arg(modules.path())
+        .arg("--data-dir")
+        .arg(data.path())
+        .env("SHELL", "/bin/sh")
+        .envs(env.iter().copied())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(Instant::now() < deadline, "server did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Server {
+        child,
+        port,
+        _modules: modules,
+        _data: data,
+    }
+}
+
+struct Ws(TcpStream);
+
+enum Frame {
+    Text(String),
+    Binary(Vec<u8>),
+    Close,
+}
+
+impl Ws {
+    fn connect(port: u16, path: &str) -> Ws {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(
+            s,
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
+             Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        )
+        .unwrap();
+        let mut head = Vec::new();
+        let mut b = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            s.read_exact(&mut b).unwrap();
+            head.push(b[0]);
+        }
+        let head = String::from_utf8_lossy(&head);
+        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+        Ws(s)
+    }
+
+    fn send(&mut self, opcode: u8, payload: &[u8]) {
+        let mask = [0x37u8, 0xfa, 0x21, 0x3d];
+        let mut f = vec![0x80 | opcode];
+        assert!(payload.len() < 126);
+        f.push(0x80 | payload.len() as u8);
+        f.extend_from_slice(&mask);
+        f.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
+        self.0.write_all(&f).unwrap();
+    }
+
+    fn recv(&mut self) -> Frame {
+        self.try_recv().unwrap()
+    }
+
+    fn try_recv(&mut self) -> std::io::Result<Frame> {
+        let mut h = [0u8; 2];
+        self.0.read_exact(&mut h)?;
+        let mut len = (h[1] & 0x7f) as usize;
+        if len == 126 {
+            let mut l = [0u8; 2];
+            self.0.read_exact(&mut l)?;
+            len = u16::from_be_bytes(l) as usize;
+        } else if len == 127 {
+            let mut l = [0u8; 8];
+            self.0.read_exact(&mut l)?;
+            len = u64::from_be_bytes(l) as usize;
+        }
+        let mut payload = vec![0u8; len];
+        self.0.read_exact(&mut payload)?;
+        Ok(match h[0] & 0x0f {
+            1 => Frame::Text(String::from_utf8(payload).unwrap()),
+            2 => Frame::Binary(payload),
+            8 => Frame::Close,
+            op => panic!("unexpected opcode {op}"),
+        })
+    }
+
+    /// Reads output until `done(output)` holds; panics on a text or close frame.
+    fn read_until(&mut self, done: impl Fn(&str) -> bool) -> String {
+        let mut out = String::new();
+        while !done(&out) {
+            match self.try_recv() {
+                Ok(Frame::Binary(b)) => out.push_str(&String::from_utf8_lossy(&b)),
+                Ok(Frame::Text(t)) => panic!("unexpected text frame {t}; output so far {out:?}"),
+                Ok(Frame::Close) => panic!("closed early; output so far {out:?}"),
+                Err(e) => panic!("{e}; output so far {out:?}"),
+            }
+        }
+        out
+    }
+
+    /// Skips output until the text frame, which must arrive `within`; returns it.
+    fn exited_frame(&mut self, within: Duration) -> String {
+        let deadline = Instant::now() + within;
+        loop {
+            assert!(Instant::now() < deadline, "no exit frame within {within:?}");
+            match self.recv() {
+                Frame::Binary(_) => continue,
+                Frame::Text(t) => return t,
+                Frame::Close => panic!("closed before the exited frame"),
+            }
+        }
+    }
+}
+
+#[test]
+fn ws_terminal_round_trip() {
+    let srv = start_server();
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+
+    ws.send(2, b"echo hi-ws\n");
+    ws.read_until(|o| o.matches("hi-ws").count() >= 2);
+
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.send(2, b"stty size\n");
+    ws.read_until(|o| o.contains("30 100"));
+
+    ws.send(2, b"exit 7\n");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":7}"#);
+    assert!(matches!(ws.recv(), Frame::Close));
+}
+
+fn alive(pid: &str) -> bool {
+    // `kill -0` also succeeds for a zombie, so this checks reaping too.
+    Command::new("kill")
+        .args(["-0", pid])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+impl Ws {
+    /// Echoes `$var` as `tag=<value> .` and returns the value once the shell prints it.
+    /// (The terminal's echo of the command line shows `tag=$var .`, never digits;
+    /// the space keeps bash history expansion away from `$!`.)
+    fn shell_number(&mut self, tag: &str, var: &str) -> String {
+        self.send(2, format!("echo {tag}={var} .\n").as_bytes());
+        let marker = format!("{tag}=");
+        let digits = |o: &str| -> Option<String> {
+            o.split(marker.as_str()).skip(1).find_map(|s| {
+                let d: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+                (!d.is_empty() && s[d.len()..].starts_with(" .")).then_some(d)
+            })
+        };
+        digits(&self.read_until(|o| digits(o).is_some())).unwrap()
+    }
+}
+
+fn assert_dies(pid: &str, within: Duration, what: &str) {
+    let deadline = Instant::now() + within;
+    while alive(pid) {
+        assert!(
+            Instant::now() < deadline,
+            "{what} {pid} still alive (or unreaped)"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn ws_close_kills_child() {
+    let srv = start_server();
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+    let pid = ws.shell_number("pid", "$$");
+    assert!(alive(&pid));
+
+    ws.send(8, &[]);
+    drop(ws);
+    assert_dies(&pid, Duration::from_secs(3), "shell");
+}
+
+#[test]
+fn ws_close_kills_background_job() {
+    let srv = start_server();
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+    ws.send(2, b"sleep 600 &\n");
+    let bg = ws.shell_number("bg", "$!");
+    // A job that ignores SIGHUP survives the shell's own hang-up forwarding.
+    ws.send(2, b"sh -c 'trap \"\" HUP; exec sleep 600' &\n");
+    let deaf = ws.shell_number("deaf", "$!");
+    assert!(alive(&bg) && alive(&deaf));
+
+    ws.send(8, &[]);
+    drop(ws);
+    assert_dies(&bg, Duration::from_secs(3), "background job");
+    assert_dies(&deaf, Duration::from_secs(3), "HUP-ignoring background job");
+}
+
+#[test]
+fn exit_frame_sent_despite_chatty_background_job() {
+    let srv = start_server();
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+    ws.send(2, b"(while :; do echo x; sleep 0.01; done) &\n");
+    let bg = ws.shell_number("bg", "$!");
+
+    ws.send(2, b"exit 3\n");
+    let exited = ws.exited_frame(Duration::from_secs(2));
+    // Known gap (see task-9 report): a job that outlives a normal shell exit
+    // loses the terminal and is not found by `kill`, so clean it up here.
+    let _ = Command::new("kill").args(["-KILL", &bg]).status();
+    assert_eq!(exited, r#"{"exited":3}"#);
+}
+
+/// Needs `nvim` on PATH: `cargo test --test pty -- --ignored`.
+#[test]
+#[ignore]
+fn ws_neovim_wq_exits_zero() {
+    let srv = start_server();
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.read_until(|o| o.contains("notes.txt"));
+    ws.send(2, b"ihello from nvim\x1b:wq\r");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+}
+
+/// Needs `nvim` on PATH. A killed session must leave no swap file behind, or
+/// Reset and Reopen land on Neovim's E325 "ATTENTION" prompt.
+#[test]
+#[ignore]
+fn ws_neovim_creates_no_swap_file() {
+    // Hermetic: a user config may already set 'noswapfile'.
+    let (state, config) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let srv = start_server_with(&[
+        ("XDG_STATE_HOME", state.path()),
+        ("XDG_CONFIG_HOME", config.path()),
+    ]);
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.read_until(|o| o.contains("notes.txt"));
+    let swap = state.path().join("nvim/swap");
+    let files: Vec<_> = std::fs::read_dir(&swap)
+        .map(|d| d.map(|e| e.unwrap().file_name()).collect())
+        .unwrap_or_default();
+    assert!(
+        files.is_empty(),
+        "swap files in {}: {files:?}",
+        swap.display()
+    );
+}
+
+/// Needs `nvim` on PATH. Lessons start Neovim with `--clean`, so the
+/// learner's own config can't remap the keys a lesson teaches.
+#[test]
+#[ignore]
+fn ws_neovim_ignores_user_config() {
+    let config = tempfile::tempdir().unwrap();
+    let marker = config.path().join("config-was-loaded");
+    std::fs::create_dir_all(config.path().join("nvim")).unwrap();
+    std::fs::write(
+        config.path().join("nvim/init.lua"),
+        format!(
+            "vim.fn.writefile({{'yes'}}, {:?})\n",
+            marker.display().to_string()
+        ),
+    )
+    .unwrap();
+    let srv = start_server_with(&[("XDG_CONFIG_HOME", config.path())]);
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.read_until(|o| o.contains("notes.txt"));
+    ws.send(2, b":wq\r");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+    assert!(!marker.exists(), "user init.lua ran");
+}
