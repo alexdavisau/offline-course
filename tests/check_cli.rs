@@ -198,6 +198,7 @@ case "$MODULE_DIR" in /*) ;; *) fail "MODULE_DIR is not absolute" ;; esac
 [ "$XDG_DATA_DIRS" = "$WORK_DIR/.xdg-none" ] || fail "XDG_DATA_DIRS"
 [ "$(env | grep -c '^XDG_')" = 6 ] || fail "not exactly six XDG variables"
 [ -f config/nvim/init.lua ] || fail "the working copy is not the one given"
+echo '{"done": true}'
 "#;
     let m = sandbox_module(script);
     let base = tempfile::tempdir().unwrap();
@@ -221,7 +222,7 @@ case "$MODULE_DIR" in /*) ;; *) fail "MODULE_DIR is not absolute" ;; esac
 #[cfg(not(feature = "local"))]
 #[test]
 fn the_server_build_refuses_code_running_checks() {
-    let m = sandbox_module("exit 0\n");
+    let m = sandbox_module("echo '{\"done\": true}'\n");
     let work = tempfile::tempdir().unwrap();
     let out = check(m.path(), "cfg", work.path(), &[]);
     assert_eq!(out.status.code(), Some(2));
@@ -313,4 +314,93 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
         }
     }
     out
+}
+
+/// A working copy for a fixture lesson: its `editable` files, then `init`
+/// as `config/nvim/init.lua`.
+#[cfg(feature = "local")]
+fn nvim_work(lesson: &str, init: &str) -> tempfile::TempDir {
+    let m = trainer::module::load_module(Path::new(NVIMCFG)).unwrap();
+    let l = m.lesson(lesson).unwrap();
+    let work = tempfile::tempdir().unwrap();
+    for f in &l.editable {
+        let dest = work.path().join(f);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::copy(l.dir.join(f), dest).unwrap();
+    }
+    fs::write(work.path().join("config/nvim/init.lua"), init).unwrap();
+    work
+}
+
+#[cfg(feature = "local")]
+const NVIMCFG: &str = "tests/fixtures_nvim/nvimcfg";
+
+#[cfg(feature = "local")]
+const GOOD_OPTS: &str = "vim.o.number = true\nvim.o.tabstop = 4\n";
+
+#[cfg(feature = "local")]
+const GOOD_PROJ: &str = "vim.o.number = true\nvim.g.mapleader = \" \"\n\
+    require(\"greet\").setup({ name = \"Sam\" })\n\
+    vim.keymap.set(\"n\", \"<leader>g\", require(\"greet\").hello)\n";
+
+/// Every way a config can end Neovim early, which exits 0 before or during
+/// the check, fails as "didn't finish" (or the guard's clearer line), on top
+/// of a config that is otherwise right.
+#[cfg(feature = "local")]
+#[test]
+fn a_config_that_ends_neovim_early_never_passes() {
+    let m = Path::new(NVIMCFG);
+    let good = nvim_work("opts", GOOD_OPTS);
+    assert_eq!(check(m, "opts", good.path(), &[]).status.code(), Some(0));
+    let didnt_finish = "the check didn't finish — does your init.lua quit or exit?";
+    for quit in [
+        "vim.cmd(\"qall!\")",
+        "os.exit(0)",
+        "vim.cmd(\"cquit 0\")",
+        "vim.api.nvim_create_autocmd(\"BufEnter\", { command = \"qall!\" })",
+    ] {
+        let work = nvim_work("opts", &format!("{GOOD_OPTS}{quit}\n"));
+        let out = check(m, "opts", work.path(), &[]);
+        assert_eq!(out.status.code(), Some(1), "{quit}: {}", stdout(&out));
+        let o = outcome(&out);
+        assert_eq!(
+            o["failures"],
+            serde_json::json!([didnt_finish]),
+            "{quit}: {o}"
+        );
+    }
+
+    // During press(): os.exit skips every autocommand, so only the missing
+    // done line can catch it; :q! is caught earlier by the guard.
+    let good = nvim_work("proj", GOOD_PROJ);
+    assert_eq!(check(m, "proj", good.path(), &[]).status.code(), Some(0));
+    for (rhs, want) in [
+        ("function() os.exit(0) end", didnt_finish),
+        (
+            "\"<cmd>q!<cr>\"",
+            "Neovim quit before the check finished: something in your config quits Neovim",
+        ),
+    ] {
+        let init = GOOD_PROJ.replace("require(\"greet\").hello)", &format!("{rhs})"));
+        let work = nvim_work("proj", &init);
+        let out = check(m, "proj", work.path(), &[]);
+        assert_eq!(out.status.code(), Some(1), "{rhs}: {}", stdout(&out));
+        let o = outcome(&out);
+        let greet = &o["criteria"][1];
+        assert_eq!(greet["failures"], serde_json::json!([want]), "{rhs}: {o}");
+        assert_eq!(o["criteria"][0]["passed"], true, "{rhs}: {o}");
+    }
+}
+
+/// `silent!` still sets `v:errmsg`, but the config carried on: a message
+/// with no `init.lua:N` is not a start-up error.
+#[cfg(feature = "local")]
+#[test]
+fn a_silenced_error_is_not_a_start_up_error() {
+    let work = nvim_work(
+        "opts",
+        &format!("vim.cmd(\"silent! colorscheme nosuch\")\n{GOOD_OPTS}"),
+    );
+    let out = check(Path::new(NVIMCFG), "opts", work.path(), &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
 }

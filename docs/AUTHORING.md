@@ -251,7 +251,7 @@ It runs with:
 ```
 
 - Any `{"fail": "…"}` lines: the check fails, and each message is shown to the learner.
-- No fail lines and exit code 0: the check passes. A **fail line** is any stdout line that starts with `{"fail"` (spaces before it are allowed); every other line is ignored, including learner output such as `{'a': 1}` or other JSON like `{"a": 1}`.
+- No fail lines and exit code 0: the check passes (in a `nvim_config = "lesson"` lesson, only if stdout also has the done line `{"done": true}`: §8.2). A **fail line** is any stdout line that starts with `{"fail"` (spaces before it are allowed); every other line is ignored, including learner output such as `{'a': 1}` or other JSON like `{"a": 1}`.
 - No fail lines and a non-zero exit code: it fails with `the check script crashed: <last line of stderr>`. So a script should report problems as fail lines and exit 0, never crash on the learner's mistake.
 - The program can't be started: `couldn't run <program> — is it installed?`.
 - Its output can't be read to the end (for example a background process it started still holds stdout open after the timeout): `the check script's output couldn't be read`. A check never passes on output it didn't see, so don't leave background jobs running.
@@ -493,7 +493,7 @@ editable = [
 
 **What the learner sees.** The Neovim panel opens `editable[0]` with the lesson's config already loaded. A change takes effect only when Neovim starts again: after `:wq`, press **Reopen**. Every Try it says so. Opening the panel runs the module's starter config and plugins, so a module downloaded from a server asks the learner to trust it first, as **Run** does. **Reset** deletes the working copy, which clears `state/` and `cache/` too. The panel's own colours are set after `init.lua`, so a colour scheme in the lesson's config is overridden: don't write a lesson about colour schemes.
 
-**The check recipe.** A check gets the same six variables, so an `nvim` it runs loads the lesson's config, never the learner's. (A check in any other lesson sees no `XDG_*` at all.) Neovim exits 0 even when `init.lua` or the check script fails (F12), so the recipe ends in `cquit 3`: the check script quits Neovim itself when it's done, and if it crashes, or is missing, Neovim reaches `cquit 3` and exits 3, which fails as "the check script crashed: …" (F20). `-n -i NONE` and `NVIM_LOG_FILE=/dev/null` stop the check writing a swap file, shada or log into the working copy. Copy it exactly:
+**The check recipe.** A check gets the same six variables, so an `nvim` it runs loads the lesson's config, never the learner's. (A check in any other lesson sees no `XDG_*` at all.) Neovim exits 0 even when `init.lua` or the check script fails (F12), so the recipe ends in `cquit 3`: the check script quits Neovim itself when it's done, and if it crashes, or is missing, Neovim reaches `cquit 3` and exits 3, which fails as "the check script crashed: …" (F20). `-n -i NONE` and `NVIM_LOG_FILE=/dev/null` stop the check writing a swap file, shada or log into the working copy. In a lesson-mode lesson, a `command` check also **passes only when its output includes the done line** `{"done": true}`, which the helper's `done()` prints last. Neovim exits 0 when the learner's config quits it, at start-up (`vim.cmd("qall!")`, `os.exit(0)`, `cquit 0`, an autocommand that quits) or during the check (a mapping that runs `os.exit()`), so without the done line those would pass. They fail as "the check didn't finish — does your init.lua quit or exit?". Any other script a lesson-mode check runs must print that line last too. Copy the recipe exactly:
 
 **The check, in `lesson.md`:**
 
@@ -520,12 +520,12 @@ timeout_secs = 10
 Every check script uses the helper `_lib/nvimcheck.lua`. Copy this file into your module's `_lib/` **unchanged** (decision 14: one copy per module; `cargo test` fails if a module's copy differs from this one). It provides:
 
 - `fail(msg)`: prints one fail line, through `vim.json.encode`, so any message is safely escaped;
-- `start_error()`: the error that stopped the config at start-up, as `init.lua:2: <Neovim's message>` (the path trimmed to the file and line), or `nil` (F12);
+- `start_error()`: the error that stopped the config at start-up, as `init.lua:2: <Neovim's message>` (the path trimmed to the file and line), or `nil` (F12). Only an error with a file and line counts, so a `silent!` command that failed (which still sets `v:errmsg`) isn't reported;
 - `press(keys)`: types keys as the learner would, mappings included, `<Space>`, `<CR>` and `<Esc>` written as in a mapping, and waits until they're done (F15);
 - `scratch(lines, ext)`: opens a new file outside the working copy (from `vim.fn.tempname()`) holding `lines`, and returns its path; `ext` defaults to `"txt"`;
-- `done()`: ends the check with `vim.cmd("qall!")`. Always the last line (F20).
+- `done()`: prints the done line, then ends the check with `vim.cmd("qall!")`. Always the last line (F20). Without it the check fails.
 
-It also turns a learner's mapping or command that quits Neovim during the check (`<cmd>q!<cr>`) into a fail line, since that exit would otherwise be a silent 0.
+When a mapping or command in the learner's config quits Neovim during the check (`<cmd>q!<cr>`, `cquit 0`), the helper also prints a plainer fail line: "Neovim quit before the check finished: something in your config quits Neovim". It can't see `os.exit()`, which skips autocommands; that one fails as "the check didn't finish".
 
 **`_lib/nvimcheck.lua`:**
 
@@ -537,9 +537,11 @@ local M = {}
 
 local finished = false
 
--- Neovim exits 0 when a mapping or command in the learner's config quits it,
--- which would pass a check that never finished. Say so instead. A crash
--- (the recipe's cquit 3) exits non-zero and stays a crash.
+-- A check passes only once done() has printed the done line, so anything
+-- that ends Neovim early fails. When a mapping or command quits Neovim
+-- during the check, say so more plainly. A crash (the recipe's cquit 3)
+-- exits non-zero and stays a crash. os.exit() skips this; the missing done
+-- line still fails it.
 vim.api.nvim_create_autocmd("VimLeavePre", {
   callback = function()
     if not finished and vim.v.exiting == 0 then
@@ -554,12 +556,11 @@ function M.fail(msg)
 end
 
 -- The error that stopped the config at start-up, as "init.lua:2: <message>",
--- or nil. Neovim still starts after one, so always look here first.
+-- or nil. Neovim still starts after one, so always look here first. Only an
+-- error with a file and line counts: a silent! command also sets
+-- v:errmsg, but the config carried on.
 function M.start_error()
   local text = vim.v.errmsg or ""
-  if text == "" then
-    return nil
-  end
   local first = text:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")
   local at, what = first:match("^%S-([^/%s]+%.lua:%d+): (.*)$")
   if at then
@@ -569,7 +570,7 @@ function M.start_error()
   -- the stack traceback.
   at = text:match("\n%s*%S-([^/%s]+%.lua:%d+): in ")
   what = first:match("Vim%b():E%d+:.*$") or first:match("Vim:E%d+:.*$") or first
-  return at and (at .. ": " .. what) or what
+  return at and (at .. ": " .. what) or nil
 end
 
 -- Presses keys as if typed, mappings included, and waits until they're done.
@@ -587,9 +588,11 @@ function M.scratch(lines, ext)
   return path
 end
 
--- Ends the check. Always the last line.
+-- Ends the check: prints the done line, without which the check fails,
+-- then quits. Always the last line.
 function M.done()
   finished = true
+  io.stdout:write(vim.json.encode({ done = true }), "\n")
   vim.cmd("qall!")
 end
 
@@ -618,12 +621,12 @@ end
 nc.done()
 ```
 
-`return nc.done()` stops the script there, so nothing after it runs on a config that didn't load.
+`return nc.done()` stops the script there, so nothing after it runs on a config that didn't load. A script that ends without `done()` fails as "the check script crashed: it ended without calling done()". A crashing one fails as "the check script crashed: <the Lua error>", the line before the stack traceback; to see the whole traceback, run the recipe's `nvim …` command in the sandbox form with the working copy as the current folder.
 
-**Try every check with `trainer check`.** It runs one lesson's check on a folder exactly as **Check** does (the same `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and sandbox), prints `{"passed": …, "failures": […], "criteria": …}`, and exits 0 on a pass, 1 on a fail and 2 on a usage or load error. It never touches the app's data folder or progress, and it doesn't copy starters: `--work` must be a folder you made. The routine, from the repository (`cargo run -q -- check` if `trainer` isn't installed), is two lines: copy the starter, then apply your variant and check it:
+**Try every check with `trainer check`.** It runs one lesson's check on a folder exactly as **Check** does (the same `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and sandbox), prints `{"passed": …, "failures": […], "criteria": …}`, and exits 0 on a pass, 1 on a fail and 2 on a usage or load error. It never touches the app's data folder or progress, and it doesn't copy starters: `--work` must be a folder you made. The routine, from the repository (`cargo run -q -- check` if `trainer` isn't installed), is two lines: copy the starter, then apply your variant and check it. List the lesson's `editable` paths after `in`, exactly as `lesson.md` has them: like the app, the routine copies only those, so a plugin file missing from `editable` is missing here too:
 
 ```sh
-L=modules/<id>/<chapter>/<lesson>; W=/tmp/nvim-try; rm -rf "$W" && mkdir -p "$W" && cp -R "$L/config" "$W/" && { [ ! -d "$L/data" ] || cp -R "$L/data" "$W/"; }
+L=modules/<id>/<chapter>/<lesson>; W=/tmp/nvim-try; rm -rf "$W"; for f in config/nvim/init.lua data/nvim/site/pack/course/opt/greet/plugin/greet.lua; do mkdir -p "$W/$(dirname "$f")" && cp "$L/$f" "$W/$f"; done
 printf 'vim.o.number = true\nvim.o.tabstop = "4"\n' > "$W/config/nvim/init.lua" && trainer check modules/<id> <key> --work "$W"
 ```
 
@@ -647,9 +650,71 @@ For the solution, lay it over the starter instead of the `printf`: `cp -R module
 - **F14, leader order.** `vim.g.mapleader` must be set **before** the mappings that use `<leader>`: a mapping made earlier uses `\`, and Space then the key does nothing. Name that in the message. `vim.g.mapleader = "<Space>"` is the literal text `<Space>`, not a space (F24).
 - **F16, `print` under `-l`.** `nvim -l main.lua` writes `print` output to **stderr**, not stdout, and without `--clean` it can `require` the learner's own installed plugins.
 - **`press()` always ends Insert mode.** It types with `feedkeys(…, "tx")`, which leaves Insert mode once the keys run out, so the mode afterwards is always Normal, mapping or not. Test what the keys did instead: after `press("ihello jkdd")`, a working `jk` mapping leaves an empty line (`dd` ran in Normal mode), and a missing one leaves `hello jkdd`.
-- **A config that quits Neovim at start-up passes silently.** If `init.lua` itself runs `vim.cmd("qall!")` or `os.exit()`, Neovim exits 0 before the check script loads, so no check can report it. Never put a quit in a starter or a solution.
+- **`silent!` still sets `v:errmsg`.** `vim.cmd("silent! colorscheme nosuch")` leaves an error in `v:errmsg` although the config carried on. `start_error()` ignores a message with no file and line, but don't use `silent!` in a starter or a solution: hide a failure with `pcall` instead.
 
-**Editor Lua lessons.** A plain-Lua lesson (no Neovim panel) is an `editor` lesson on `main.lua` with `[run] cmd = ["nvim", "--clean", "-l", "main.lua"]`: never plain `-l`, which can load the learner's plugins (F16). `print` output arrives on stderr, which **Run** shows, and which the check must read (a `command` check that runs the same `nvim --clean -l` and looks at stderr).
+**Editor Lua lessons.** A plain-Lua lesson (no Neovim panel) is an `editor` lesson on `main.lua` with `[run] cmd = ["nvim", "--clean", "-l", "main.lua"]`: never plain `-l`, which can load the learner's plugins (F16). `print` output arrives on **stderr**, which **Run** shows and the check must read. The check is a Lua script run the same way, with `NVIM_LOG_FILE=/dev/null` so Neovim writes no log into the learner's home folder. It runs the learner's file with `vim.system`, reads its stderr, and writes fail lines to stdout with `io.stdout:write` (its own `print` would go to stderr). An editor lesson isn't lesson mode, so it needs no done line: a crash under `-l` exits 1 and fails as a crash.
+
+**The check, in an editor Lua lesson's `lesson.md`:**
+
+```toml
+[check]
+type = "command"
+run = ["sh", "-c", "NVIM_LOG_FILE=/dev/null exec nvim --clean -l \"$LESSON_DIR/check.lua\""]
+timeout_secs = 10
+```
+
+**An editor Lua lesson's `check.lua`:**
+
+```lua
+-- Checks the print lesson: main.lua prints "Tabs are <width> columns wide",
+-- worked out from width. Runs as nvim --clean -l, where print goes to
+-- stderr, so fail lines are written to stdout with io.stdout:write.
+local function fail(msg)
+  io.stdout:write(vim.json.encode({ fail = msg }), "\n")
+end
+
+-- Runs a Lua file the way Run does, and returns what it printed (stderr)
+-- and its exit code. NVIM_LOG_FILE keeps Neovim's log out of the home folder.
+local function run(path, cwd)
+  local r = vim.system({ "nvim", "--clean", "-l", path }, {
+    cwd = cwd,
+    env = { NVIM_LOG_FILE = "/dev/null" },
+  }):wait()
+  return r.stderr or "", r.code
+end
+
+local function has_line(text, want)
+  for line in text:gmatch("[^\n]+") do
+    if vim.trim(line) == want then
+      return true
+    end
+  end
+  return false
+end
+
+local work = os.getenv("WORK_DIR")
+local printed, code = run("main.lua", work)
+if code ~= 0 then
+  fail("main.lua stopped with an error: " .. (printed:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")))
+elseif not has_line(printed, "Tabs are 4 columns wide") then
+  fail("main.lua doesn't print the sentence yet: check the spaces around width")
+else
+  -- The same file with another width must print the new number.
+  local text = table.concat(vim.fn.readfile(work .. "/main.lua"), "\n")
+  local changed, n = text:gsub("(local%s+width%s*=%s*)%d+", "%16", 1)
+  if n == 0 then
+    fail("keep the line local width = 4 at the top of main.lua")
+  else
+    local copy = vim.fn.tempname() .. ".lua"
+    vim.fn.writefile(vim.split(changed, "\n"), copy)
+    if not has_line(run(copy, work), "Tabs are 6 columns wide") then
+      fail("join width into the sentence with .., don't type the number in")
+    end
+  end
+end
+```
+
+It also changes `width` in a temporary copy and runs that, so a typed-in `4` fails. Test every value the task says to compute that way.
 
 **Plugins: first-party only.** A plugin the lesson ships is written for the course, with a one-line header comment saying so (`-- greet: a tiny plugin written for this course.`). A third-party plugin needs Alex's approval first, and a vendored one carries its LICENSE file inside its own folder (`data/nvim/site/pack/vendor/opt/<name>/LICENSE`, listed in `editable` like its other files). No plugin manager: the course is offline.
 

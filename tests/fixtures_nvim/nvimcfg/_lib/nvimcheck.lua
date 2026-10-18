@@ -5,9 +5,11 @@ local M = {}
 
 local finished = false
 
--- Neovim exits 0 when a mapping or command in the learner's config quits it,
--- which would pass a check that never finished. Say so instead. A crash
--- (the recipe's cquit 3) exits non-zero and stays a crash.
+-- A check passes only once done() has printed the done line, so anything
+-- that ends Neovim early fails. When a mapping or command quits Neovim
+-- during the check, say so more plainly. A crash (the recipe's cquit 3)
+-- exits non-zero and stays a crash. os.exit() skips this; the missing done
+-- line still fails it.
 vim.api.nvim_create_autocmd("VimLeavePre", {
   callback = function()
     if not finished and vim.v.exiting == 0 then
@@ -22,12 +24,11 @@ function M.fail(msg)
 end
 
 -- The error that stopped the config at start-up, as "init.lua:2: <message>",
--- or nil. Neovim still starts after one, so always look here first.
+-- or nil. Neovim still starts after one, so always look here first. Only an
+-- error with a file and line counts: a silent! command also sets
+-- v:errmsg, but the config carried on.
 function M.start_error()
   local text = vim.v.errmsg or ""
-  if text == "" then
-    return nil
-  end
   local first = text:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")
   local at, what = first:match("^%S-([^/%s]+%.lua:%d+): (.*)$")
   if at then
@@ -37,7 +38,7 @@ function M.start_error()
   -- the stack traceback.
   at = text:match("\n%s*%S-([^/%s]+%.lua:%d+): in ")
   what = first:match("Vim%b():E%d+:.*$") or first:match("Vim:E%d+:.*$") or first
-  return at and (at .. ": " .. what) or what
+  return at and (at .. ": " .. what) or nil
 end
 
 -- Presses keys as if typed, mappings included, and waits until they're done.
@@ -55,9 +56,11 @@ function M.scratch(lines, ext)
   return path
 end
 
--- Ends the check. Always the last line.
+-- Ends the check: prints the done line, without which the check fails,
+-- then quits. Always the last line.
 function M.done()
   finished = true
+  io.stdout:write(vim.json.encode({ done = true }), "\n")
   vim.cmd("qall!")
 end
 

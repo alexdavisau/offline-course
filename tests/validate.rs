@@ -789,6 +789,19 @@ fn authoring_nvim_recipe_matches_the_tested_fixture() {
     assert_eq!(helper, read("_lib/nvimcheck.lua"));
     let check = block_after(section, "**A lesson's `check.lua`:**");
     assert_eq!(check, read("01-config/01-opts/check.lua"));
+    let lua = |p: &str| fs::read_to_string(Path::new(NVIMLUA).join(p)).unwrap();
+    assert_eq!(
+        block_after(section, "**An editor Lua lesson's `check.lua`:**"),
+        lua("01-lua/01-print/check.lua")
+    );
+    let lua_check = block_after(
+        section,
+        "**The check, in an editor Lua lesson's `lesson.md`:**",
+    );
+    assert!(
+        lua("01-lua/01-print/lesson.md").contains(&lua_check),
+        "the editor Lua lesson doesn't hold this block:\n{lua_check}"
+    );
     for (caption, lesson) in [
         (
             "**The check, in `lesson.md`:**",
@@ -805,4 +818,30 @@ fn authoring_nvim_recipe_matches_the_tested_fixture() {
             "{caption}: {lesson} doesn't hold this block:\n{block}"
         );
     }
+}
+
+const NVIMLUA: &str = "tests/fixtures_nvim/nvimlua";
+
+/// §8.2's editor Lua recipe (`nvim --clean -l`, `print` on stderr) passes
+/// its solution, fails its starter, and writes nothing into the home folder.
+#[cfg(feature = "local")]
+#[test]
+fn editor_lua_fixture_validates_and_leaves_home_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .env("HOME", home.path())
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CACHE_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .args(["validate", NVIMLUA])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "ok: nvimlua — 1 lessons\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
 }

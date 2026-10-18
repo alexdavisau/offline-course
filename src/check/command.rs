@@ -255,12 +255,41 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
         return CheckOutcome::from_failures(failures);
     }
     if p.exit_code != Some(0) {
-        let last = stderr
-            .lines()
-            .map(str::trim)
-            .rfind(|l| !l.is_empty())
-            .unwrap_or("no error output");
-        return fail(format!("the check script crashed: {last}"));
+        if ctx.nvim_lesson && p.exit_code == Some(3) && stderr.trim().is_empty() {
+            // The recipe's `cquit 3`, reached with nothing reported.
+            return fail("the check script crashed: it ended without calling done()");
+        }
+        return fail(format!("the check script crashed: {}", crash_line(&stderr)));
+    }
+    // Neovim exits 0 when the learner's config quits it, before or during
+    // the check, so a lesson-mode check passes only once its script said it
+    // finished (AUTHORING §8.2).
+    if ctx.nvim_lesson && !stdout.lines().any(is_done_line) {
+        return fail(DIDNT_FINISH);
     }
     CheckOutcome::from_failures(vec![])
+}
+
+/// A lesson-mode check that never printed the done line.
+pub const DIDNT_FINISH: &str = "the check didn't finish — does your init.lua quit or exit?";
+
+/// Whether `line` is exactly `{"done": true}`, which `nvimcheck.lua`'s
+/// `done()` prints last (spacing free, no other keys).
+fn is_done_line(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line.trim())
+        .is_ok_and(|v| v == serde_json::json!({ "done": true }))
+}
+
+/// The line of a crash's stderr that says what went wrong: the last one, or
+/// for a Lua error, the last one before its `stack traceback:`.
+fn crash_line(stderr: &str) -> &str {
+    let lines: Vec<&str> = stderr.lines().map(str::trim).collect();
+    let end = lines
+        .iter()
+        .rposition(|l| *l == "stack traceback:")
+        .unwrap_or(lines.len());
+    let last = |n: usize| lines[..n].iter().rfind(|l| !l.is_empty()).copied();
+    last(end)
+        .or_else(|| last(lines.len()))
+        .unwrap_or("no error output")
 }
