@@ -409,6 +409,25 @@ impl SyncClient {
             return Err(SyncError::Refused(status, server_message(status, &v)));
         }
         let paired: PairResponse = parse(v)?;
+        let (id, account) = (learner.id.clone(), paired.user.id.clone());
+        if let Some(other) = self
+            .blocking(move |i| i.account_used_by_other(&id, &account))
+            .await?
+        {
+            // Two profiles on one account would share progress: give the
+            // server its new device back.
+            let _ = self
+                .call(&base, &paired.device_token, Method::POST, UNPAIR, None)
+                .await;
+            return Err(SyncError::Refused(
+                StatusCode::CONFLICT,
+                format!(
+                    "That account is, or was, paired with the profile {other} on this computer. \
+                     Each account belongs to one profile here: sign in to the server as this \
+                     person instead."
+                ),
+            ));
+        }
         let (id, url, user) = (learner.id.clone(), base.clone(), paired.user.clone());
         let token = paired.device_token.clone();
         let added = self
@@ -516,6 +535,11 @@ impl SyncClient {
             self.pull(local, report).await?;
         }
         Ok(())
+    }
+
+    /// Waits for any sync, pairing or unpairing in progress to finish.
+    pub async fn settled(&self) {
+        drop(self.running.lock().await);
     }
 
     /// Applies files that were waiting for their module or lesson, for
@@ -629,16 +653,14 @@ impl SyncClient {
         loop {
             let id = local.to_string();
             let page: EventPage = self
-                .blocking(move |i| {
-                    let ids = i.store.identity_set(&id)?;
-                    i.store.events_after(&ids, after, batch)
-                })
+                .blocking(move |i| i.events_to_push(&id, after, batch))
                 .await?;
             let Some(last) = page.last_seq else {
                 return Ok(());
             };
             if page.events.is_empty() {
-                // Only kinds this binary doesn't know: nothing to send.
+                // Only kinds this binary doesn't know, or another profile's
+                // events: nothing to send.
                 after = last;
                 self.set_pushed_seq(local, after).await?;
                 continue;
@@ -938,24 +960,41 @@ impl Inner {
     /// on this computer), its files, its preferences, then the cursors.
     fn apply_page(&self, local: &str, page: PullResponse) -> anyhow::Result<PageOutcome> {
         let mut out = PageOutcome::default();
-        let others: HashSet<String> = self
-            .store
-            .learners()?
-            .into_iter()
-            .map(|l| l.id)
-            .filter(|id| id != local)
-            .collect();
-        let names_other = |e: &Event| {
-            let side = |k: &str| e.detail.get(k).and_then(Value::as_str);
-            others.contains(&e.learner_id)
-                || (e.kind == EventKind::LearnerLinked
-                    && [side("local_id"), side("server_id")]
-                        .into_iter()
-                        .flatten()
-                        .any(|id| others.contains(id)))
+        let others = self.other_profiles(local)?;
+        // An event is refused when anything it names already reaches another
+        // profile here, following links: a direct name, or an account that
+        // profile is or was paired with. Accepted links never touch another
+        // profile's set, so checking against what is stored is enough.
+        let mut reach: HashMap<String, bool> = HashMap::new();
+        let mut reaches_other = |id: &str| -> anyhow::Result<bool> {
+            if let Some(r) = reach.get(id) {
+                return Ok(*r);
+            }
+            let r = self
+                .store
+                .identity_set(id)?
+                .iter()
+                .any(|x| others.contains_key(x));
+            reach.insert(id.to_string(), r);
+            Ok(r)
         };
-        let (refused, events): (Vec<Event>, Vec<Event>) =
-            page.events.into_iter().partition(names_other);
+        let mut refused = Vec::new();
+        let mut events = Vec::new();
+        for e in page.events {
+            let mut names = vec![e.learner_id.clone()];
+            if e.kind == EventKind::LearnerLinked {
+                names.extend(link_sides(&e).into_iter().map(str::to_string));
+            }
+            let mut foreign = false;
+            for n in &names {
+                foreign |= reaches_other(n)?;
+            }
+            if foreign {
+                refused.push(e);
+            } else {
+                events.push(e);
+            }
+        }
         out.refused_events = refused.len();
         out.new_events = self
             .store
@@ -974,6 +1013,67 @@ impl Inner {
         self.sync
             .set_cursors(local, page.events_next, page.files_next)?;
         Ok(out)
+    }
+
+    /// The other profiles on this computer, by id.
+    fn other_profiles(&self, local: &str) -> anyhow::Result<HashMap<String, String>> {
+        Ok(self
+            .store
+            .learners()?
+            .into_iter()
+            .filter(|l| l.id != local)
+            .map(|l| (l.id, l.name))
+            .collect())
+    }
+
+    /// Ids whose events belong to another profile here: those profiles,
+    /// and the accounts each is or was paired with.
+    fn foreign_ids(&self, local: &str) -> anyhow::Result<HashSet<String>> {
+        let mut out = HashSet::new();
+        for (id, _) in self.other_profiles(local)? {
+            out.extend(self.store.linked_ids(&id)?);
+            out.insert(id);
+        }
+        out.remove(local);
+        Ok(out)
+    }
+
+    /// The other profile here that `account` is, or ever was, linked to.
+    fn account_used_by_other(&self, local: &str, account: &str) -> anyhow::Result<Option<String>> {
+        let others = self.other_profiles(local)?;
+        if let Some(st) = self
+            .sync
+            .paired()?
+            .into_iter()
+            .find(|st| st.local_learner_id != local && st.server_user_id == account)
+        {
+            return Ok(others.get(&st.local_learner_id).cloned());
+        }
+        Ok(self
+            .store
+            .identity_set(account)?
+            .iter()
+            .find_map(|id| others.get(id).cloned()))
+    }
+
+    /// Events of the profile's identity set past `after`, without any that
+    /// belong to another profile here (a backstop: those never leave).
+    fn events_to_push(&self, local: &str, after: i64, batch: usize) -> anyhow::Result<EventPage> {
+        let ids = self.store.identity_set(local)?;
+        let foreign = self.foreign_ids(local)?;
+        let mut page = self.store.events_after(&ids, after, batch)?;
+        let (events, seqs): (Vec<Event>, Vec<i64>) = std::mem::take(&mut page.events)
+            .into_iter()
+            .zip(std::mem::take(&mut page.seqs))
+            .filter(|(e, _)| {
+                !foreign.contains(&e.learner_id)
+                    && (e.kind != EventKind::LearnerLinked
+                        || !link_sides(e).into_iter().any(|id| foreign.contains(id)))
+            })
+            .unzip();
+        page.events = events;
+        page.seqs = seqs;
+        Ok(page)
     }
 
     /// One pulled file into `out`. A file this computer can't write is
@@ -1219,4 +1319,12 @@ impl Inner {
         )?;
         Ok(Applied::Written)
     }
+}
+
+/// A `learner_linked` event's two sides.
+fn link_sides(e: &Event) -> Vec<&str> {
+    ["local_id", "server_id"]
+        .into_iter()
+        .filter_map(|k| e.detail.get(k).and_then(Value::as_str))
+        .collect()
 }

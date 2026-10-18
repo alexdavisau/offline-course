@@ -123,6 +123,8 @@ async fn sync_now(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
     match client.sync_once(&who.id).await {
         Err(e @ SyncError::NotPaired) => return Err(sync_error(e)),
         Err(SyncError::Local(e)) => return Err(internal(format!("{e:#}"))),
+        // Unpaired meanwhile: answer the status once the unpairing is done.
+        Err(SyncError::Cancelled) => client.settled().await,
         _ => {}
     }
     Ok(Json(client.status(&who.id).await.map_err(sync_error)?).into_response())

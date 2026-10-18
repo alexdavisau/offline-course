@@ -206,6 +206,30 @@ impl ProgressStore {
         identity_set(&self.conn(), learner_id)
     }
 
+    /// The ids one `learner_linked` event away from `id`, either way: for
+    /// a local profile, the accounts it is or was paired with.
+    pub fn linked_ids(&self, id: &str) -> anyhow::Result<Vec<String>> {
+        let conn = self.conn();
+        let mut out = Vec::new();
+        for sql in [
+            format!(
+                "SELECT {LINK_SERVER} FROM events WHERE kind = 'learner_linked' AND {LINK_LOCAL} = ?1"
+            ),
+            format!(
+                "SELECT {LINK_LOCAL} FROM events WHERE kind = 'learner_linked' AND {LINK_SERVER} = ?1"
+            ),
+        ] {
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map([id], |r| r.get::<_, rusqlite::types::Value>(0))?;
+            for v in rows {
+                if let rusqlite::types::Value::Text(other) = v? {
+                    out.push(other);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Up to `limit` events of `ids` with `seq > after`, in `seq` order,
     /// and the `seq` to continue after: the last row read, which may be
     /// an event of a kind this binary skips. `None` when nothing was read.

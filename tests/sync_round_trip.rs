@@ -1527,3 +1527,193 @@ async fn unpair_cancels_an_inflight_sync() {
     assert!(matches!(syncing.await.unwrap(), Err(SyncError::Cancelled)));
     assert!(local.client().sync_store().state(&me.id).unwrap().is_none());
 }
+
+// ---------- review round 2 ----------
+
+/// A `learner_linked` event Kid's earlier pairing left behind (Kid ↔ u-fake).
+fn old_link(local: &Local, kid: &Learner, account: &str) {
+    let mut link = event(
+        &kid.id,
+        &local.state.device_id,
+        EventKind::LearnerLinked,
+        "",
+    );
+    link.detail = json!({"local_id": kid.id, "server_id": account});
+    local.state.store.append(&link).unwrap();
+}
+
+/// The live repro: Kid was once paired as `u-fake`; Pat is paired now. A
+/// pulled link joining Pat to `u-fake`, and an event under `u-fake`, both
+/// reach Kid by following links, so neither is stored and Kid's work
+/// never shows as Pat's or leaves in Pat's push.
+#[tokio::test(flavor = "multi_thread")]
+async fn pulled_link_to_another_profiles_old_server_id_is_refused() {
+    let local = Local::new();
+    let kid = local.profile("Kid");
+    let pat = local.profile("Pat");
+    old_link(&local, &kid, "u-fake");
+    local.record(&kid, EventKind::Passed, "02-answer");
+    let pat_id = pat.id.clone();
+    let device = local.state.device_id.clone();
+    let (url, log) = scripted_server(
+        move |n, _| {
+            if n > 1 {
+                return page(json!([]), 2, 0, false);
+            }
+            let mut link = event(&pat_id, "phone", EventKind::LearnerLinked, "");
+            link.event_id = "l-bad".into();
+            link.detail = json!({"local_id": pat_id, "server_id": "u-fake"});
+            let mut theirs = event("u-fake", &device, EventKind::Passed, "01-code");
+            theirs.event_id = "e-fake".into();
+            page(json!([link, theirs]), 2, 0, false)
+        },
+        Duration::ZERO,
+    )
+    .await;
+    local
+        .client()
+        .pair(&url, "KEY", &pat, "laptop")
+        .await
+        .unwrap();
+    let report = local.sync(&pat).await;
+    assert_eq!(report.refused_pulled, 2, "{report:?}");
+    assert_eq!(
+        local.state.store.identity_set(&pat.id).unwrap(),
+        vec![pat.id.clone(), "u-x".to_string()]
+    );
+    let (_, progress) = local
+        .send("GET", "/api/progress", Some(&pat), false, None)
+        .await;
+    assert_eq!(progress["xp"], 0, "{progress}");
+
+    local.record(&kid, EventKind::Hinted, "02-answer");
+    local.sync(&pat).await;
+    let pushed = log.lock().unwrap().pushed_learners.clone();
+    assert!(
+        !pushed.is_empty() && pushed.iter().all(|l| l == &pat.id),
+        "{pushed:?}"
+    );
+}
+
+/// The push backstop: even with profiles already joined in the store (a
+/// link written before this rule), another profile's events, and those
+/// under the accounts it was paired with, never go up.
+#[tokio::test(flavor = "multi_thread")]
+async fn push_never_includes_another_profiles_events() {
+    let local = Local::new();
+    let kid = local.profile("Kid");
+    let pat = local.profile("Pat");
+    old_link(&local, &kid, "u-fake");
+    let (url, log) = scripted_server(|_, _| page(json!([]), 0, 0, false), Duration::ZERO).await;
+    local
+        .client()
+        .pair(&url, "KEY", &pat, "laptop")
+        .await
+        .unwrap();
+    // Joined the old way: Pat ↔ u-fake ↔ Kid.
+    let mut merge = event(&pat.id, "phone", EventKind::LearnerLinked, "");
+    merge.detail = json!({"local_id": pat.id, "server_id": "u-fake"});
+    local.state.store.append(&merge).unwrap();
+    assert!(local
+        .state
+        .store
+        .identity_set(&pat.id)
+        .unwrap()
+        .contains(&kid.id));
+    local.record(&kid, EventKind::Passed, "02-answer");
+    local.record(&kid, EventKind::Hinted, "01-code");
+    local
+        .state
+        .store
+        .append(&event("u-fake", "phone", EventKind::Attempt, "02-answer"))
+        .unwrap();
+    let mine = local.record(&pat, EventKind::Attempt, "02-answer");
+
+    local.sync(&pat).await;
+    let pushed = log.lock().unwrap().pushed_learners.clone();
+    assert!(pushed.iter().all(|l| l == &pat.id), "{pushed:?}");
+    assert_eq!(
+        pushed.len(),
+        2,
+        "Pat's link and Pat's attempt only: {pushed:?}"
+    );
+    assert!(local
+        .state
+        .store
+        .events_for(&pat.id)
+        .unwrap()
+        .iter()
+        .any(|e| e.event_id == mine.event_id));
+}
+
+/// An account another profile here is, or was, paired with can't be paired
+/// again by a second profile: 409 with the reason, and nothing is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_to_an_account_another_profile_used_is_refused() {
+    let (url, _) = scripted_server(|_, _| page(json!([]), 0, 0, false), Duration::ZERO).await;
+    let local = Local::new();
+    let kid = local.profile("Kid");
+    let pat = local.profile("Pat");
+    local
+        .client()
+        .pair(&url, "KEY", &kid, "laptop")
+        .await
+        .unwrap();
+    // While Kid is paired, and after Kid unpairs.
+    for unpair_first in [false, true] {
+        if unpair_first {
+            local.client().unpair(&kid.id).await.unwrap();
+        }
+        let (status, v) = local
+            .send(
+                "POST",
+                "/api/sync-client/pair",
+                Some(&pat),
+                true,
+                Some(json!({"server_url": url, "key": "KEY2"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("Kid"), "{v}");
+        assert!(local
+            .client()
+            .sync_store()
+            .state(&pat.id)
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            local.state.store.identity_set(&pat.id).unwrap(),
+            vec![pat.id.clone()]
+        );
+    }
+}
+
+/// "Sync now" stopped by an unpair answers the status after the unpair.
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_now_cancelled_by_unpair_answers_unpaired() {
+    let (url, _) =
+        scripted_server(|_, _| page(json!([]), 0, 0, false), Duration::from_secs(8)).await;
+    let local = Arc::new(Local::new());
+    let me = local.profile("Alex");
+    local
+        .client()
+        .pair(&url, "KEY", &me, "laptop")
+        .await
+        .unwrap();
+    let l2 = local.clone();
+    let now = tokio::spawn(async move {
+        l2.send("POST", "/api/sync-client/now", None, true, None)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (status, _) = local
+        .send("POST", "/api/sync-client/unpair", None, true, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, v) = now.await.unwrap();
+    assert_eq!(
+        (status, &v["state"]),
+        (StatusCode::OK, &json!("unpaired")),
+        "{v}"
+    );
+}
