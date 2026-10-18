@@ -171,7 +171,7 @@ elif goal == "friends":
     fails = [msg] if msg else []
 elif goal == "no-print":
     m = None
-    samples = {"format_line": (4, "Lemonade", 1700), "apply_discount": (6050,), "fewest_friends": (5445,)}
+    samples = {"format_line": (4, "Lemonade", 1700), "apply_discount": (6050,), "fewest_friends": (5445, MAX_SHARE)}
     for name, args in samples.items():
         msg = shape(name)
         if msg:

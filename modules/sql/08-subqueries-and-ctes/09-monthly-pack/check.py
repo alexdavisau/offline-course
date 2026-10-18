@@ -8,6 +8,8 @@ for readable CTEs, and the check never requires WITH.
 Every question uses from_data: once the rows are right, the query is run again with every second
 row of every table deleted, and a result that doesn't change fails. All three right results
 change on the thinned seed (checked when the project was written), so typed-in rows fail.
+Question 2 is also run with every price ten times higher: a right query keeps the same suburbs,
+and a typed-in average doesn't.
 
 Prints one {"fail": "..."} line per problem (none means the goal is met) and always exits 0.
 """
@@ -25,17 +27,6 @@ NOT_IN = (
     "if you used NOT IN: five food order lines are walk-ins, with no customer_id, and a NULL in "
     "the list makes NOT IN unknown for everyone, so use NOT EXISTS. If you used NOT EXISTS, tie "
     "its inner query to each customer (o.customer_id = c.customer_id)"
-)
-
-# A comparison with a number literal, either way round (sales > 143.2, 143.2 < sales), also when
-# the number is wrapped or signed (> (143.2), > +143.2, > (SELECT 143.2), (143.2) < sales) or is
-# the low end of a BETWEEN. No correct Q2 compares with a number: the average must come from the
-# data, in a subquery or a CTE. LIMIT 5 and ROUND(sales, 1) aren't comparisons, so they pass.
-NUMBER = r"[+-]?\d+(?:\.\d+)?"
-TYPED_AVERAGE = (
-    r"(?:[<>]=?|\bbetween\b)[\s(+]*(?:select\b[\s(+]*)?-?\d"
-    rf"|(?<![\w.]){NUMBER}\s*[<>]"
-    rf"|\(\s*(?:select\s+)?{NUMBER}\s*\)\s*[<>]"
 )
 
 QUESTIONS = {
@@ -76,10 +67,16 @@ QUESTIONS = {
         "too_few": "keep every suburb whose total is more than the average of the suburb totals: check that each total adds quantity times price over all its customers' lines",
         "wrong_rows": "a suburb's sales are the total of quantity times price over the order lines of the customers who live there",
         "aliases": ("suburb", "sales"),
-        # from_data alone misses a typed-in average: the suburb totals change on the thinned
-        # seed, so "sales > 143.2" changes too. The comparison itself must not be a number.
-        "forbid": [(TYPED_AVERAGE, "work the average of the suburb totals out in the query, with a subquery or a CTE, rather than typing a number in")],
         "from_data": True,
+        # from_data alone misses a typed-in average: the suburb totals change on the thinned
+        # seed, so "sales > 143.2" changes too. With every price ten times higher, every total
+        # and their average scale together, so a right query keeps the same four suburbs; a
+        # typed-in 143.2 doesn't move, and all seven suburbs beat it (the smallest is 680).
+        "scaled": {
+            "change": "UPDATE items SET price = price * 10",
+            "column": 0,
+            "message": "work the average of the suburb totals out in the query, with a subquery or a CTE, rather than typing a number in",
+        },
     },
     "3": {
         "rows": [

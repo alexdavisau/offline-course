@@ -37,6 +37,13 @@ Each question is a dict:
               counted ones fails too. Choose a thinning that changes every right figure
     from_data_message  (optional) replaces the from_data failure. Without it, an answer of
               numbers only says FROM_DATA and one with any text or NULL cell says FROM_DATA_ROWS
+    scaled    (optional) {"change": "<SQL>", "column": i, "message": "..."}: once the answer is
+              right, the query is run again on the seed with change applied (say
+              "UPDATE items SET price = price * 10"), and it fails with message unless the
+              question's column i still holds the same values as in rows (as a set). For a
+              filter on a figure the data gives, such as "above the average": a threshold worked
+              out in the query moves with the data, a typed-in one doesn't. Choose a change that
+              keeps the right rows the same
 
 A single query that fills its whole file is graded with main_query instead of main:
 
@@ -268,7 +275,12 @@ def grade(label, q, text, seed_sql, no_query, many):
     # column that holds the question's column i.
     fits = [p for p in perms if same([tuple(r[p[i]] for i in range(cols)) for r in actual], want, q["ordered"])]
     if fits:
-        return label_problem(label, names, q, fits) or alias_problem(label, names, q) or data_problem(label, q, text, seed_sql)
+        return (
+            label_problem(label, names, q, fits)
+            or alias_problem(label, names, q)
+            or data_problem(label, q, text, seed_sql)
+            or scale_problem(label, q, text, seed_sql, fits)
+        )
     for p in perms:
         moved = [tuple(r[i] for i in p) for r in actual]
         if sorted(moved) == sorted(want):
@@ -346,6 +358,28 @@ def data_problem(label, q, text, seed_sql):
     return f"{label}: {from_data_message(q)}" if ignores else None
 
 
+def scale_problem(label, q, text, seed_sql, fits):
+    """q["scaled"]'s message when the query, run on the seed with its change applied, no longer
+    gives the expected values in the question's key column, else None. fits: the column orders
+    under which the rows match (p[i] = the learner's column for the question's column i). A query
+    that fails on the changed data counts as not scaling."""
+    how = q.get("scaled")
+    if not how:
+        return None
+    col = how["column"]
+    want = {cell(r[col]) for r in q["rows"]}
+    db = sqlite3.connect(":memory:")
+    db.executescript(seed_sql)
+    try:
+        db.executescript(how["change"])
+        rows = [tuple(cell(v) for v in r) for r in db.execute(statements(text)[0]).fetchall()]
+    except sqlite3.Error:
+        rows = None
+    if rows is not None and any({r[p[col]] for r in rows} == want for p in fits):
+        return None
+    return f"{label}: {how['message']}"
+
+
 def from_data_message(q):
     """The from_data failure for question q: its own from_data_message, else FROM_DATA when every
     expected cell is a number (int or float, not bool), else FROM_DATA_ROWS. A labels question
@@ -361,8 +395,8 @@ def label_goal(q, which, text, seed_sql, no_query="write a query first", many="y
     """The fail message for goal q1:<which> of a labelled query (which = "shape" or a label).
     no_query and many replace the messages for an empty text and for more than one statement."""
     labels = q["labels"]
-    if q.get("require") or q.get("forbid"):
-        raise ValueError("a labels question can't use require or forbid: they would be ignored")
+    if q.get("require") or q.get("forbid") or q.get("scaled"):
+        raise ValueError("a labels question can't use require, forbid or scaled: they would be ignored")
     failure, _, names, rows = execute(WHOLE, text, seed_sql, no_query, many)
     if failure:
         return failure

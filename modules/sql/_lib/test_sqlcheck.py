@@ -490,3 +490,54 @@ class CallableTextTests(unittest.TestCase):
         q = dict(COUNT, forbid=[(lambda text: "where" in text.lower(), "no filter")])
         self.assertEqual(whole("SELECT COUNT(*) FROM t WHERE 1;", q), "your query: no filter")
         self.assertIsNone(whole("SELECT COUNT(*) FROM t;", q))
+
+
+class Scaled(unittest.TestCase):
+    """scaled: a right answer is run again on the seed with a change applied, and its key column
+    must keep the same values. A threshold worked out from the data moves with it; a typed one
+    doesn't. SEED's prices are 2.5, NULL and 4.0 (average 3.25): only pie is above average."""
+
+    SCALE = {"change": "UPDATE t SET price = price * 10", "column": 0, "message": "work the average out"}
+    ABOVE = {"rows": [("pie",)], "columns": ("name",), "sources": ("SELECT name FROM t",), "ordered": False,
+             "too_many": "too many", "too_few": "too few", "scaled": SCALE}
+
+    def test_worked_out_thresholds_pass(self):
+        for sql in (
+            "SELECT name FROM t WHERE price > (SELECT AVG(price) FROM t);",
+            "SELECT name FROM t WHERE price > (SELECT AVG(price) FROM t) AND id > 0;",
+            "SELECT name FROM t WHERE price > (SELECT AVG(price) FROM t) AND name <> '';",
+            "WITH a AS (SELECT AVG(price) AS v FROM t) SELECT name FROM t, a WHERE price > a.v;",
+            "SELECT name FROM t GROUP BY name HAVING COUNT(*) > 0 AND MAX(price) > (SELECT AVG(price) FROM t);",
+        ):
+            self.assertIsNone(whole(sql, self.ABOVE), sql)
+
+    def test_typed_thresholds_fail_with_the_message(self):
+        for sql in (
+            "SELECT name FROM t WHERE price > 3.25;",
+            "SELECT name FROM t WHERE price > (3.25);",
+            "SELECT name FROM t WHERE 3 < price;",
+            "SELECT name FROM t WHERE price BETWEEN 3.3 AND 99;",
+            "SELECT name FROM t WHERE price > (SELECT 3.25);",
+        ):
+            self.assertEqual(whole(sql, self.ABOVE), "your query: work the average out", sql)
+
+    def test_wrong_rows_keep_their_own_messages(self):
+        self.assertEqual(whole("SELECT name FROM t WHERE price > 1;", self.ABOVE), "your query returned 2 rows, expected 1: too many")
+
+    def test_column_is_the_questions_column_in_any_order(self):
+        # The price column changes on the scaled data; only the name column (0) is compared,
+        # wherever the learner puts it.
+        q = dict(self.ABOVE, rows=[("pie", 4.0)], columns=("name", "price"),
+                 sources=("SELECT name FROM t", "SELECT price FROM t"))
+        for sql in ("SELECT name, price FROM t WHERE price > (SELECT AVG(price) FROM t);",
+                    "SELECT price, name FROM t WHERE price > (SELECT AVG(price) FROM t);"):
+            self.assertIsNone(whole(sql, q), sql)
+        self.assertEqual(whole("SELECT price, name FROM t WHERE price > 3.25;", q), "your query: work the average out")
+
+    def test_projects_say_the_question(self):
+        text = "-- Question 1\nSELECT name FROM t WHERE price > 3.25;\n"
+        self.assertEqual(sqlcheck.check_question("1", self.ABOVE, text, SEED, "r.sql", "1"), "Question 1: work the average out")
+
+    def test_labels_with_scaled_is_an_author_error(self):
+        with self.assertRaises(ValueError):
+            goal("shape", GOOD, dict(LABELLED, scaled=self.SCALE))

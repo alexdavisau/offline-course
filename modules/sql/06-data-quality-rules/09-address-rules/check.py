@@ -53,6 +53,8 @@ QUESTIONS = {
         "wrong_rows": "keep the addresses whose customer doesn't exist, and the home addresses whose suburb differs from the customer's",
         "aliases": ("address_id", "customer_id"),
         "from_data": True,
+        # The rows are ids, not counts: the rows wording, like the other three questions.
+        "from_data_message": sqlcheck.FROM_DATA_ROWS,
     },
     "4": {
         "rows": [("holiday",)],

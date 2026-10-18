@@ -27,7 +27,7 @@ def tip(bill):
 
 `show_tip(80)` shows 8 on the screen and gives back nothing. `tip(80)` shows nothing, but gives back 8, which the caller can store or print.
 
-A function that never reaches a `return` still gives something back: **`None`**, Python's value for "nothing here". Printing it shows the word `None`.
+A function that never reaches a `return` still gives something back: `None`, the "nothing" value from **Building a list**. Printing it shows the word `None`.
 
 ## Example
 
