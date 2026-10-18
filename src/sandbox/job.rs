@@ -16,7 +16,7 @@ pub const RUNNER: &str = "/runner";
 
 /// Module inputs (`/module` and `/runner`): at most this many bytes in all…
 pub const MAX_MODULE_INPUT_BYTES: usize = 4 * 1024 * 1024;
-/// …and at most this many files in one mount (Q6).
+/// …and at most this many files in all the run's mounts together (Q6).
 pub const MAX_INPUT_FILES: usize = 256;
 
 /// One program to run in the sandbox.
@@ -59,6 +59,12 @@ pub(crate) struct Written {
 pub(crate) fn write_mounts(run_dir: &Path, mounts: &[Mount]) -> Result<Vec<Written>, String> {
     let mut out: Vec<Written> = Vec::new();
     let mut module_bytes = 0usize;
+    let files: usize = mounts.iter().map(|m| m.files.len()).sum();
+    if files > MAX_INPUT_FILES {
+        return Err(format!(
+            "the run's inputs are {files} files; the most is {MAX_INPUT_FILES}"
+        ));
+    }
     for m in mounts {
         let (name, may_write) = match m.guest {
             WORK => ("work", true),
@@ -71,13 +77,6 @@ pub(crate) fn write_mounts(run_dir: &Path, mounts: &[Mount]) -> Result<Vec<Writt
         }
         if m.writable && !may_write {
             return Err(format!("{} must be read-only", m.guest));
-        }
-        if m.files.len() > MAX_INPUT_FILES {
-            return Err(format!(
-                "{} holds {} files; the most is {MAX_INPUT_FILES}",
-                m.guest,
-                m.files.len()
-            ));
         }
         let bytes: usize = m.files.iter().map(|(_, b)| b.len()).sum();
         if m.guest == WORK {
@@ -109,6 +108,34 @@ pub(crate) fn write_mounts(run_dir: &Path, mounts: &[Mount]) -> Result<Vec<Writt
             guest: m.guest,
             writable: m.writable,
         });
+    }
+    Ok(out)
+}
+
+/// Reads one file the guest left in a mount folder (`rel` inside
+/// `mount_dir`), at most `max` bytes. A guest can make links, for example
+/// `/work/up -> ..`, which point at other runs' folders once seen from the
+/// host. So this refuses a link anywhere on the path, opens without
+/// following one (`O_NOFOLLOW`), and refuses anything but a regular file.
+/// Any host-side read of a run's files must go through it.
+pub fn read_back(mount_dir: &Path, rel: &str, max: usize) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let path = safe_join_existing(mount_dir, rel)?;
+    let mut o = fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, libc::O_NOFOLLOW);
+    let f = o.open(&path).map_err(|e| format!("{rel}: {e}"))?;
+    let m = f.metadata().map_err(|e| format!("{rel}: {e}"))?;
+    if !m.is_file() {
+        return Err(format!("{rel} is not a regular file"));
+    }
+    let mut out = Vec::new();
+    f.take(max as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| format!("{rel}: {e}"))?;
+    if out.len() > max {
+        return Err(format!("{rel} is larger than {max} bytes"));
     }
     Ok(out)
 }
@@ -206,6 +233,79 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let twice = [mount(WORK, &[], true), mount(WORK, &[], true)];
         assert!(write_mounts(d.path(), &twice).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_back_never_follows_a_link() {
+        use std::os::unix::fs::symlink;
+        let d = tempfile::tempdir().unwrap();
+        let work = d.path().join("work");
+        fs::create_dir_all(work.join("sub")).unwrap();
+        fs::write(work.join("sub/ok.txt"), "mine").unwrap();
+        fs::write(d.path().join("secret"), "another run's").unwrap();
+        // What a guest could leave behind.
+        symlink("..", work.join("up")).unwrap();
+        symlink("../secret", work.join("file-link")).unwrap();
+        symlink(d.path(), work.join("abs")).unwrap();
+        assert_eq!(read_back(&work, "sub/ok.txt", 100).unwrap(), b"mine");
+        for bad in [
+            "up/secret",
+            "file-link",
+            "abs/secret",
+            "sub",
+            "../secret",
+            "/etc/hosts",
+        ] {
+            assert!(read_back(&work, bad, 100).is_err(), "{bad} was read");
+        }
+        assert!(read_back(&work, "sub/ok.txt", 3).is_err(), "over the cap");
+    }
+
+    #[test]
+    fn the_file_cap_is_for_the_whole_run() {
+        let files = |n: usize| -> Vec<(String, Vec<u8>)> {
+            (0..n).map(|i| (format!("f{i}"), Vec::new())).collect()
+        };
+        let d = tempfile::tempdir().unwrap();
+        let r = write_mounts(
+            d.path(),
+            &[
+                Mount {
+                    guest: WORK,
+                    files: files(100),
+                    writable: true,
+                },
+                Mount {
+                    guest: MODULE,
+                    files: files(100),
+                    writable: false,
+                },
+                Mount {
+                    guest: RUNNER,
+                    files: files(57),
+                    writable: false,
+                },
+            ],
+        );
+        assert!(r.err().expect("257 files in all").contains("256"));
+        let d = tempfile::tempdir().unwrap();
+        let ok = write_mounts(
+            d.path(),
+            &[
+                Mount {
+                    guest: WORK,
+                    files: files(100),
+                    writable: true,
+                },
+                Mount {
+                    guest: MODULE,
+                    files: files(156),
+                    writable: false,
+                },
+            ],
+        );
+        assert!(ok.is_ok());
     }
 
     #[test]

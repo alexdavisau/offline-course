@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use trainer::check::command::ProcessOutput;
 use trainer::sandbox::{
-    Job, Mount, Sandbox, SandboxConfig, SandboxError, BUSY_MESSAGE, MODULE, OUTPUT_CAP,
-    TRAP_MESSAGE, WORK,
+    Job, Mount, Sandbox, SandboxConfig, SandboxError, BUSY_MESSAGE, MAX_HANDLES, MODULE,
+    OUTPUT_CAP, TOO_MANY_FILES, TRAP_MESSAGE, WORK, WROTE_TOO_MUCH,
 };
 
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -37,6 +37,13 @@ fn runtime_dir() -> PathBuf {
     dir
 }
 
+/// The tests' scratch folders are ordinary folders, not a sized tmpfs.
+fn dev_cfg(runtime: impl Into<PathBuf>, scratch: impl Into<PathBuf>) -> SandboxConfig {
+    let mut cfg = SandboxConfig::new(runtime, scratch);
+    cfg.dev_scratch = true;
+    cfg
+}
+
 struct Shared {
     sandbox: Arc<Sandbox>,
     scratch: tempfile::TempDir,
@@ -47,7 +54,7 @@ fn shared() -> &'static Shared {
     static S: OnceLock<Shared> = OnceLock::new();
     S.get_or_init(|| {
         let scratch = tempfile::tempdir().unwrap();
-        let sandbox = Sandbox::new(SandboxConfig::new(runtime_dir(), scratch.path())).unwrap();
+        let sandbox = Sandbox::new(dev_cfg(runtime_dir(), scratch.path())).unwrap();
         Shared { sandbox, scratch }
     })
 }
@@ -581,8 +588,10 @@ fn small() -> &'static Small {
         let leftover = scratch.path().join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(leftover.join("work/deep")).unwrap();
         std::fs::write(leftover.join("work/deep/f.py"), "x").unwrap();
+        // A folder the owner can't write into: a plain remove fails (M2).
+        set_mode(&leftover.join("work/deep"), 0o500);
         std::fs::write(scratch.path().join("keep.txt"), "not ours").unwrap();
-        let mut cfg = SandboxConfig::new(runtime_dir(), scratch.path());
+        let mut cfg = dev_cfg(runtime_dir(), scratch.path());
         cfg.slots = 1;
         cfg.slot_wait = Duration::from_millis(300);
         let sandbox = Sandbox::new(cfg).unwrap();
@@ -598,7 +607,10 @@ fn small() -> &'static Small {
 async fn scratch_is_removed() {
     let _g = SERIAL.lock().await;
     let s = small();
-    assert!(!s.leftover.exists(), "the leftover run folder was swept");
+    assert!(
+        !s.leftover.exists(),
+        "the leftover run folder was swept, read-only subfolder and all"
+    );
     assert!(
         s.scratch.path().join("keep.txt").exists(),
         "other files are kept"
@@ -663,7 +675,7 @@ async fn missing_runtime_fails_loudly() {
     let _g = SERIAL.lock().await;
     let empty = tempfile::tempdir().unwrap();
     let scratch = tempfile::tempdir().unwrap();
-    let e = Sandbox::new(SandboxConfig::new(empty.path(), scratch.path()))
+    let e = Sandbox::new(dev_cfg(empty.path(), scratch.path()))
         .err()
         .expect("an empty runtime folder is refused");
     assert!(
@@ -673,7 +685,7 @@ async fn missing_runtime_fails_loudly() {
 
     // A runtime without its standard library is refused too.
     std::fs::write(empty.path().join("python.wasm"), b"\0asm").unwrap();
-    let e = Sandbox::new(SandboxConfig::new(empty.path(), scratch.path()))
+    let e = Sandbox::new(dev_cfg(empty.path(), scratch.path()))
         .err()
         .expect("a runtime with no stdlib is refused");
     assert!(
@@ -682,12 +694,9 @@ async fn missing_runtime_fails_loudly() {
     );
 
     // So is a missing scratch folder.
-    let e = Sandbox::new(SandboxConfig::new(
-        runtime_dir(),
-        scratch.path().join("nope"),
-    ))
-    .err()
-    .expect("a missing scratch folder is refused");
+    let e = Sandbox::new(dev_cfg(runtime_dir(), scratch.path().join("nope")))
+        .err()
+        .expect("a missing scratch folder is refused");
     assert!(e.to_string().contains("mount a tmpfs there"), "{e:#}");
 }
 
@@ -712,4 +721,217 @@ async fn stdlib_loads_from_pyc() {
     assert_eq!(o.exit_code, Some(0), "{o:?}");
     let pyc = "# code object from '/lib/python3.15/json/__pycache__/__init__.cpython-315.pyc'";
     assert!(o.stderr.contains(pyc), "{}", o.stderr);
+}
+
+fn set_mode(p: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn spin(deadline: Duration) -> Job {
+    Job {
+        argv: vec!["python".into(), "-c".into(), "while True: pass".into()],
+        env: Vec::new(),
+        mounts: Vec::new(),
+        deadline,
+    }
+}
+
+// Review round 1, C1: a guest can't use up the host's file descriptors.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn handle_flood_is_capped() {
+    let _g = SERIAL.lock().await;
+    let sb = shared().sandbox.clone();
+    // Holds every handle it can get, reporting as it goes, then waits.
+    let code = r#"
+import os, time
+fds = []
+for i in range(10000):
+    fds.append(os.open('/tmp/f%d' % (i % 4), os.O_CREAT | os.O_RDONLY))
+    if i % 10 == 0:
+        print(len(fds))
+time.sleep(3)
+"#;
+    let flood = tokio::spawn({
+        let sb = sb.clone();
+        let code = code.to_string();
+        async move {
+            sb.run(Job {
+                argv: vec!["python".into(), "/work/main.py".into()],
+                env: Vec::new(),
+                mounts: vec![work(&[("main.py", &code)])],
+                deadline: secs(4),
+            })
+            .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    // During and after the flood the host still works…
+    let host_file = std::fs::File::open(env!("CARGO_MANIFEST_DIR").to_string() + "/Cargo.toml");
+    assert!(host_file.is_ok(), "{host_file:?}");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0");
+    assert!(listener.is_ok(), "{listener:?}");
+    // …and so does another learner's run (the scratch folder may not be
+    // empty yet, so this doesn't use `py`).
+    let other = sb
+        .run(Job {
+            argv: vec!["python".into(), "-c".into(), "print('other')".into()],
+            env: Vec::new(),
+            mounts: vec![work(&[("a.txt", "a")])],
+            deadline: secs(10),
+        })
+        .await
+        .unwrap();
+    assert_eq!(other.stdout, "other\n", "{other:?}");
+    let o = flood.await.unwrap().unwrap();
+    let held: usize = o
+        .stdout
+        .lines()
+        .last()
+        .and_then(|w| w.parse().ok())
+        .unwrap_or_else(|| panic!("{o:?}"));
+    assert!(held < MAX_HANDLES, "the guest held {held} handles");
+    assert!(o.exit_code.is_none() && !o.timed_out, "{o:?}");
+    assert!(o.stderr.contains(TOO_MANY_FILES), "{o:?}");
+    assert_scratch_empty(shared().scratch.path());
+}
+
+// Review round 1, I1: a spinning guest yields, so the executor keeps going.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spinning_guests_do_not_stall_the_executor() {
+    let _g = SERIAL.lock().await;
+    let sb = shared().sandbox.clone();
+    let spinners: Vec<_> = (0..4)
+        .map(|_| {
+            let sb = sb.clone();
+            tokio::spawn(async move { sb.run(spin(secs(3))).await })
+        })
+        .collect();
+    let beat = tokio::spawn(async {
+        let mut worst = Duration::ZERO;
+        let start = Instant::now();
+        let mut last = Instant::now();
+        while start.elapsed() < Duration::from_millis(2500) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let now = Instant::now();
+            worst = worst.max(now - last);
+            last = now;
+        }
+        worst
+    });
+    let worst = beat.await.unwrap();
+    for s in spinners {
+        assert!(s.await.unwrap().unwrap().timed_out);
+    }
+    assert!(
+        worst < Duration::from_millis(300),
+        "a 20 ms heartbeat stalled {worst:?}"
+    );
+    assert_scratch_empty(shared().scratch.path());
+}
+
+// Review round 1, I2: the CPU deadline is wall time, not a count of ticks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ten_second_deadline_ends_on_time() {
+    let _g = SERIAL.lock().await;
+    let sb = shared().sandbox.clone();
+    let t = Instant::now();
+    let o = sb.run(spin(secs(10))).await.unwrap();
+    let took = t.elapsed();
+    assert!(o.timed_out, "{o:?}");
+    assert!(
+        took >= secs(10) && took < Duration::from_millis(10_500),
+        "took {took:?}"
+    );
+    assert_scratch_empty(shared().scratch.path());
+}
+
+// Review round 1, I1: dropping the run stops a spinning guest at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn outer_cancel_stops_a_spinning_guest() {
+    let _g = SERIAL.lock().await;
+    let sb = shared().sandbox.clone();
+    let t = Instant::now();
+    let r = tokio::time::timeout(Duration::from_millis(300), sb.run(spin(secs(10)))).await;
+    let took = t.elapsed();
+    assert!(r.is_err(), "the outer timeout fired");
+    assert!(took < Duration::from_millis(500), "cancel took {took:?}");
+    assert_scratch_empty(shared().scratch.path());
+    let o = py("print('next')", &[], secs(10)).await;
+    assert_eq!(o.stdout, "next\n");
+}
+
+// Review round 1, I3: a run may not write more than its scratch budget.
+#[tokio::test]
+async fn scratch_writes_over_budget_fail() {
+    let _g = SERIAL.lock().await;
+    let cases = [
+        // Writes 32 MiB and exits at once, before any periodic check.
+        "open('/tmp/big', 'wb').write(b'x' * (32 << 20))",
+        // Keeps writing to /tmp until it's stopped.
+        "f = open('/tmp/big', 'wb')\nwhile True: f.write(b'x' * (1 << 20)); f.flush()",
+        // Many small files in /work.
+        "i = 0\nwhile True:\n    open('/work/f%d' % i, 'wb').write(b'x' * 65536); i += 1",
+    ];
+    for code in cases {
+        let t = Instant::now();
+        let o = py(code, &[], secs(10)).await;
+        assert!(
+            o.exit_code.is_none() && !o.timed_out && o.stderr.contains(WROTE_TOO_MUCH),
+            "{code}: {o:?}"
+        );
+        assert!(t.elapsed() < secs(5), "{code} took {:?}", t.elapsed());
+    }
+    // Under the budget is fine.
+    let o = py(
+        "open('/tmp/ok', 'wb').write(b'x' * (8 << 20))",
+        &[],
+        secs(10),
+    )
+    .await;
+    assert_eq!(o.exit_code, Some(0), "{o:?}");
+}
+
+// Review round 1, I3: the scratch folder must be a tmpfs big enough for every
+// slot's budget, unless the dev flag says otherwise.
+#[tokio::test]
+async fn scratch_must_be_a_sized_tmpfs() {
+    let _g = SERIAL.lock().await;
+    let scratch = tempfile::tempdir().unwrap();
+    let e = Sandbox::new(SandboxConfig::new(runtime_dir(), scratch.path()))
+        .err()
+        .expect("an ordinary folder is refused");
+    let msg = format!("{e:#}");
+    assert!(
+        msg.contains("tmpfs") && msg.contains("--sandbox-dev-scratch"),
+        "{msg}"
+    );
+}
+
+// Review round 1, M1: exit codes of 126 and above are the program's own.
+#[tokio::test]
+async fn high_exit_codes_are_reported() {
+    let _g = SERIAL.lock().await;
+    for (code, want) in [
+        (125, 125),
+        (126, 126),
+        (127, 127),
+        (130, 130),
+        (255, 255),
+        (256, 0),
+        (1000, 232),
+    ] {
+        let o = py(&format!("import sys; sys.exit({code})"), &[], secs(10)).await;
+        assert_eq!(o.exit_code, Some(want), "sys.exit({code}): {o:?}");
+        assert!(!o.stderr.contains(TRAP_MESSAGE), "{o:?}");
+    }
+}
+
+// Review round 1, M5: output still in Python's buffer survives a timeout.
+#[tokio::test]
+async fn buffered_output_survives_a_timeout() {
+    let _g = SERIAL.lock().await;
+    let o = py("print('before')\nwhile True: pass", &[], secs(1)).await;
+    assert!(o.timed_out, "{o:?}");
+    assert_eq!(o.stdout, "before\n");
 }

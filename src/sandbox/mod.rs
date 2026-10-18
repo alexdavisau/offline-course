@@ -13,6 +13,24 @@
 //! Nothing else of the host is reachable: no other path, no socket, no
 //! process, and none of the server's environment. One `Sandbox` per scratch
 //! folder: `new` removes every run folder it finds there.
+//!
+//! What one run can use up, and what stops it:
+//! - CPU: a wall-clock deadline checked on every epoch tick (10 ms), where the
+//!   guest also yields to the async executor, so a spinning guest never holds
+//!   a tokio worker and dropping the run stops it at the next tick;
+//! - host calls (`time.sleep`): the deadline plus `WALL_GRACE`;
+//! - memory: `memory_bytes` of linear memory;
+//! - handles (files, directories, streams): `MAX_HANDLES`, so a guest can't
+//!   use up the server's file descriptors;
+//! - scratch space: `scratch_budget_bytes` for its whole run folder, checked
+//!   about every 100 ms and once more at the end ([`WROTE_TOO_MUCH`]); the
+//!   scratch folder must be a tmpfs big enough for every slot's budget, so a
+//!   fast writer that overshoots between checks still hits `ENOSPC`, not the
+//!   server's disk;
+//! - output: `OUTPUT_CAP` per stream.
+//!
+//! Nothing reads `/work` back yet. Any later readback must use
+//! [`read_back`], which never follows a link the guest made.
 
 mod job;
 mod pipe;
@@ -20,18 +38,22 @@ mod pipe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context as _};
+use anyhow::{anyhow, bail, Context as _};
 use tokio::sync::Semaphore;
+use wasmtime::component::ResourceTableError;
 use wasmtime::{
-    Config, Engine, InstancePre, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
+    Caller, Config, Engine, InstancePre, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
+    Trap, UpdateDeadline,
 };
 use wasmtime_wasi::preview1::{self, WasiP1Ctx};
-use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder};
+use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder, WasiView};
 
 use crate::check::command::ProcessOutput;
-pub use job::{Job, Mount, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, RUNNER, WORK};
+pub use job::{
+    read_back, Job, Mount, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, RUNNER, WORK,
+};
 use pipe::CappedPipe;
 
 /// What a learner sees when every slot stays taken for `slot_wait`.
@@ -44,6 +66,10 @@ pub const OUTPUT_CAP: usize = 1024 * 1024;
 /// Wall-clock time allowed past the CPU deadline, for a guest blocked in a
 /// host call such as `time.sleep`, where the epoch never fires.
 pub const WALL_GRACE: Duration = Duration::from_secs(2);
+/// The stderr line when a run writes more than its scratch budget.
+pub const WROTE_TOO_MUCH: &str = "the program wrote too much";
+/// The stderr line when a run tries to hold more than `MAX_HANDLES`.
+pub const TOO_MANY_FILES: &str = "the program opened too many files at once";
 /// What a missing or broken runtime tells the operator to do.
 pub const FETCH_HINT: &str = "run scripts/fetch-python-wasi.sh";
 
@@ -55,18 +81,34 @@ const MAX_WASM_STACK: usize = 2 << 20;
 const ASYNC_STACK: usize = 3 << 20;
 /// CPython 3.15's table holds 5,953 entries (Task 1).
 const MAX_TABLE_ELEMENTS: usize = 20_000;
+/// The most WASI handles (open files, directories, streams) one run may
+/// hold, preopens and stdio included. Each open file is a real host file
+/// descriptor; uncapped, one guest held 61,430 and starved the server.
+pub const MAX_HANDLES: usize = 256;
+/// How often the run folder's size is checked against the budget.
+const DISK_CHECK: Duration = Duration::from_millis(100);
+/// What each file or folder costs against the budget beyond its bytes: a
+/// tmpfs page. It also bounds one check's walk to budget / 4 KiB entries.
+const ENTRY_COST: u64 = 4096;
+/// Linux's `TMPFS_MAGIC`.
+#[cfg(target_os = "linux")]
+const TMPFS_MAGIC: i64 = 0x0102_1994;
 
 /// WASI starts every program at `/` and ignores `PWD` (Task 1, U4), so this
 /// `sitecustomize`, mounted read-only at the standard library's
 /// `site-packages`, starts the program in `/work` when there is one, as a
-/// native run starts in the working copy. `site` runs it before the script
-/// path is resolved, and it adds no frame to any traceback.
+/// native run starts in the working copy. `site` runs it before the program,
+/// and it adds no frame to any traceback. It also makes stdout line-buffered,
+/// so lines printed before a timeout or a trap are kept: the guest's buffer
+/// is lost with the guest.
 const SITECUSTOMIZE: &str = r#"# Written by the trainer's sandbox: start in the working folder, as a
-# native run does. WASI itself always starts at /.
-import os
+# native run does (WASI itself always starts at /), and keep each printed
+# line even if the program is stopped.
+import os, sys
 if os.environ.get('WORK_DIR'):
     os.chdir(os.environ['WORK_DIR'])
-del os
+sys.stdout.reconfigure(line_buffering=True)
+del os, sys
 "#;
 
 /// The only variables a job may add; the sandbox sets the rest itself.
@@ -88,6 +130,10 @@ pub struct SandboxConfig {
     pub max_run_secs: u64,
     /// How long a run waits for a slot before it is refused as busy.
     pub slot_wait: Duration,
+    /// The most one run's scratch folder may hold.
+    pub scratch_budget_bytes: u64,
+    /// Accept a scratch folder that isn't a sized tmpfs (dev and tests only).
+    pub dev_scratch: bool,
 }
 
 impl SandboxConfig {
@@ -102,6 +148,8 @@ impl SandboxConfig {
             max_check_secs: 15,
             max_run_secs: 10,
             slot_wait: Duration::from_secs(10),
+            scratch_budget_bytes: 16 * 1024 * 1024,
+            dev_scratch: false,
         }
     }
 }
@@ -176,6 +224,20 @@ impl Sandbox {
         if cfg.slots == 0 {
             bail!("the sandbox needs at least one slot");
         }
+        if !cfg.dev_scratch {
+            let need = cfg.scratch_budget_bytes.saturating_mul(cfg.slots as u64);
+            let fs = scratch_fs(&cfg.scratch_dir)?;
+            scratch_fits(&fs, need).map_err(|why| {
+                anyhow!(
+                    "scratch directory {} {why}: mount a tmpfs of at least {} MiB there \
+                     ({} slots × {} MiB), or pass --sandbox-dev-scratch for a dev run",
+                    cfg.scratch_dir.display(),
+                    need.div_ceil(1 << 20),
+                    cfg.slots,
+                    cfg.scratch_budget_bytes.div_ceil(1 << 20)
+                )
+            })?;
+        }
         sweep(&cfg.scratch_dir)?;
 
         let mut ec = Config::new();
@@ -188,6 +250,16 @@ impl Sandbox {
             .with_context(|| format!("could not compile {} ({FETCH_HINT})", wasm.display()))?;
         let mut linker: Linker<RunState> = Linker::new(&engine);
         preview1::add_to_linker_async(&mut linker, |s: &mut RunState| &mut s.wasi)?;
+        // wasmtime-wasi refuses exit statuses of 126 and above as invalid and
+        // the run would look like a trap. Report them as a native exit does:
+        // the low 8 bits (`sys.exit(256)` is 0, `sys.exit(1000)` is 232).
+        linker.allow_shadowing(true).func_wrap(
+            "wasi_snapshot_preview1",
+            "proc_exit",
+            |_: Caller<'_, RunState>, status: u32| -> anyhow::Result<()> {
+                Err(I32Exit((status & 0xff) as i32).into())
+            },
+        )?;
         let pre = linker
             .instantiate_pre(&module)
             .with_context(|| format!("{} is not a WASI preview1 program", wasm.display()))?;
@@ -345,18 +417,38 @@ impl Sandbox {
             .table_elements(MAX_TABLE_ELEMENTS)
             .trap_on_grow_failure(false)
             .build();
-        let mut store = Store::new(
-            &self.engine,
-            RunState {
-                wasi: b.build_p1(),
-                limits,
-            },
-        );
+        let mut wasi = b.build_p1();
+        wasi.ctx().table.set_max_capacity(MAX_HANDLES);
+        let mut store = Store::new(&self.engine, RunState { wasi, limits });
         store.limiter(|s| &mut s.limits);
+
+        // On every tick: stop at the deadline (wall time, so a late ticker
+        // can't stretch it), stop a run over its scratch budget, and
+        // otherwise yield, so the guest never holds an executor thread.
         let deadline = job.deadline.min(self.max_deadline());
-        let ticks = deadline.as_millis().div_ceil(TICK.as_millis()).max(1);
-        store.set_epoch_deadline(u64::try_from(ticks).unwrap_or(u64::MAX));
-        store.epoch_deadline_trap();
+        let end = Instant::now() + deadline;
+        let budget = self.cfg.scratch_budget_bytes;
+        let over_budget = Arc::new(AtomicBool::new(false));
+        let mut next_check = Instant::now() + DISK_CHECK;
+        let (watched, over) = (run_dir.to_path_buf(), over_budget.clone());
+        store.set_epoch_deadline(1);
+        store.epoch_deadline_callback(move |_| {
+            let now = Instant::now();
+            if now >= end {
+                return Err(Trap::Interrupt.into());
+            }
+            if now >= next_check {
+                next_check = now + DISK_CHECK;
+                if dir_usage(&watched, budget) > budget {
+                    over.store(true, Ordering::Relaxed);
+                    return Err(anyhow!(WROTE_TOO_MUCH));
+                }
+            }
+            Ok(UpdateDeadline::YieldCustom(
+                1,
+                Box::pin(tokio::task::yield_now()),
+            ))
+        });
 
         let instance = self
             .pre
@@ -371,7 +463,13 @@ impl Sandbox {
         drop(store);
 
         let (mut exit_code, mut timed_out, mut trapped) = (None, false, false);
+        let mut too_many_files = false;
+        // Checked once more at the end: a quick writer may finish between
+        // two checks.
+        let wrote_too_much =
+            over_budget.load(Ordering::Relaxed) || dir_usage(run_dir, budget) > budget;
         match result {
+            _ if wrote_too_much => {}
             Err(_) => timed_out = true,
             Ok(Ok(())) => exit_code = Some(0),
             Ok(Err(e)) => {
@@ -379,6 +477,13 @@ impl Sandbox {
                     exit_code = Some(x.0);
                 } else if e.downcast_ref::<Trap>() == Some(&Trap::Interrupt) {
                     timed_out = true;
+                } else if matches!(
+                    e.downcast_ref::<ResourceTableError>(),
+                    Some(ResourceTableError::Full)
+                ) {
+                    // wasmtime-wasi traps, rather than returning an errno,
+                    // when the handle table is full.
+                    too_many_files = true;
                 } else {
                     trapped = true;
                 }
@@ -387,11 +492,23 @@ impl Sandbox {
         let (out, out_cut) = stdout.take();
         let (err, err_cut) = stderr.take();
         let mut stderr = String::from_utf8_lossy(&err).into_owned();
-        if trapped {
+        let note = if wrote_too_much {
+            Some(format!(
+                "{WROTE_TOO_MUCH}: its files came to more than {} MiB",
+                budget.div_ceil(1 << 20)
+            ))
+        } else if too_many_files {
+            Some(format!("{TOO_MANY_FILES} (the most is {MAX_HANDLES})"))
+        } else if trapped {
+            Some(TRAP_MESSAGE.to_string())
+        } else {
+            None
+        };
+        if let Some(note) = note {
             if !stderr.is_empty() && !stderr.ends_with('\n') {
                 stderr.push('\n');
             }
-            stderr.push_str(TRAP_MESSAGE);
+            stderr.push_str(&note);
             stderr.push('\n');
         }
         Ok(ProcessOutput {
@@ -434,7 +551,7 @@ fn sweep(scratch: &Path) -> anyhow::Result<()> {
             .to_str()
             .is_some_and(|n| uuid::Uuid::parse_str(n).is_ok());
         if is_run && e.file_type()?.is_dir() {
-            std::fs::remove_dir_all(e.path())
+            remove_tree(&e.path())
                 .with_context(|| format!("could not remove {}", e.path().display()))?;
         }
     }
@@ -460,9 +577,203 @@ impl RunDir {
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        // `remove_dir_all` never follows a link the guest made.
-        if let Err(e) = std::fs::remove_dir_all(&self.path) {
-            eprintln!("sandbox: could not remove {}: {e}", self.path.display());
+        // What still can't be removed is swept at the next start.
+        if let Err(e) = remove_tree(&self.path) {
+            eprintln!(
+                "sandbox: could not remove {}: {e} (the next start sweeps it)",
+                self.path.display()
+            );
         }
+    }
+}
+
+/// Removes a run folder, retrying: first as it is, then after making every
+/// folder in it writable again, then once more after a pause (a transient
+/// error such as running out of file descriptors). Never follows a link.
+fn remove_tree(path: &Path) -> std::io::Result<()> {
+    let mut last = Ok(());
+    for attempt in 0..3 {
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => last = Err(e),
+        }
+        make_folders_writable(path);
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    last
+}
+
+fn make_folders_writable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let is_dir = std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir());
+            if !is_dir {
+                continue;
+            }
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                stack.extend(entries.flatten().map(|e| e.path()));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// What a run folder holds: each entry's bytes plus `ENTRY_COST`, never
+/// following links. Stops counting once past `limit`, so one check walks at
+/// most about `limit / ENTRY_COST` entries.
+fn dir_usage(root: &Path, limit: u64) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let Ok(m) = e.path().symlink_metadata() else {
+                continue;
+            };
+            total = total.saturating_add(m.len()).saturating_add(ENTRY_COST);
+            if total > limit {
+                return total;
+            }
+            if m.is_dir() {
+                stack.push(e.path());
+            }
+        }
+    }
+    total
+}
+
+/// The file system under the scratch folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ScratchFs {
+    kind: String,
+    bytes: u64,
+}
+
+/// Why `fs` can't hold every slot's scratch budget, if it can't.
+fn scratch_fits(fs: &ScratchFs, need: u64) -> Result<(), String> {
+    if fs.kind != "tmpfs" {
+        return Err(format!("is on {}, not a tmpfs", fs.kind));
+    }
+    if fs.bytes < need {
+        return Err(format!("is a tmpfs of only {} MiB", fs.bytes / (1 << 20)));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)] // the field types differ between platforms
+fn scratch_fs(dir: &Path) -> anyhow::Result<ScratchFs> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes())
+        .with_context(|| format!("{} is not a usable path", dir.display()))?;
+    // SAFETY: `c` is a valid C string and `st` a writable `statfs`.
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("could not inspect {}", dir.display()));
+    }
+    let bytes = (st.f_blocks as u64).saturating_mul(st.f_bsize as u64);
+    #[cfg(target_os = "linux")]
+    let kind = if st.f_type as i64 == TMPFS_MAGIC {
+        "tmpfs".to_string()
+    } else {
+        format!("a file system of type {:#x}", st.f_type as i64)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let kind = {
+        // SAFETY: `f_fstypename` is a NUL-terminated name.
+        let name = unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) };
+        name.to_string_lossy().into_owned()
+    };
+    Ok(ScratchFs { kind, bytes })
+}
+
+#[cfg(not(unix))]
+fn scratch_fs(_dir: &Path) -> anyhow::Result<ScratchFs> {
+    Ok(ScratchFs {
+        kind: "an unsupported platform".into(),
+        bytes: 0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scratch_must_be_a_big_enough_tmpfs() {
+        let fs = |kind: &str, mib: u64| ScratchFs {
+            kind: kind.into(),
+            bytes: mib << 20,
+        };
+        assert_eq!(scratch_fits(&fs("tmpfs", 64), 64 << 20), Ok(()));
+        assert_eq!(scratch_fits(&fs("tmpfs", 128), 64 << 20), Ok(()));
+        assert!(scratch_fits(&fs("tmpfs", 63), 64 << 20)
+            .unwrap_err()
+            .contains("63 MiB"));
+        assert!(scratch_fits(&fs("apfs", 1 << 20), 64 << 20)
+            .unwrap_err()
+            .contains("apfs"));
+    }
+
+    #[test]
+    fn this_macs_temp_folder_is_not_a_tmpfs() {
+        let d = tempfile::tempdir().unwrap();
+        let fs = scratch_fs(d.path()).unwrap();
+        assert_ne!(fs.kind, "tmpfs");
+        assert!(fs.bytes > 0);
+    }
+
+    #[test]
+    fn usage_counts_bytes_and_entries_and_stops_early() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("a")).unwrap();
+        std::fs::write(d.path().join("a/f"), vec![0u8; 1000]).unwrap();
+        let dir_len = std::fs::metadata(d.path().join("a")).unwrap().len();
+        assert_eq!(
+            dir_usage(d.path(), u64::MAX),
+            dir_len + 1000 + 2 * ENTRY_COST
+        );
+        for i in 0..100 {
+            std::fs::write(d.path().join(format!("g{i}")), b"").unwrap();
+        }
+        assert!(dir_usage(d.path(), 10 * ENTRY_COST) <= 11 * ENTRY_COST + 1000);
+        #[cfg(unix)]
+        {
+            // A link is counted as itself, never followed.
+            std::os::unix::fs::symlink("/", d.path().join("root")).unwrap();
+            let n = dir_usage(d.path(), u64::MAX);
+            assert!(n < 1000 + 103 * ENTRY_COST + 4096, "{n}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_tree_handles_read_only_folders() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let run = d.path().join("run");
+        std::fs::create_dir_all(run.join("a/b")).unwrap();
+        std::fs::write(run.join("a/b/f"), "x").unwrap();
+        let ro = std::fs::Permissions::from_mode(0o500);
+        std::fs::set_permissions(run.join("a/b"), ro.clone()).unwrap();
+        std::fs::set_permissions(run.join("a"), ro).unwrap();
+        assert!(
+            std::fs::remove_dir_all(&run).is_err(),
+            "a plain remove fails"
+        );
+        remove_tree(&run).unwrap();
+        assert!(!run.exists());
+        remove_tree(&run).unwrap(); // already gone is fine
     }
 }
