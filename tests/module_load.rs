@@ -415,3 +415,172 @@ fn builds_on_must_name_earlier_lessons() {
         );
     }
 }
+
+/// Rewrites the fixture's file lesson, loads the module and returns its diagnostics as text.
+fn load_with_file_lesson(edit: impl Fn(&str) -> String) -> Vec<String> {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = edit(&fs::read_to_string(&p).unwrap());
+    fs::write(&p, s).unwrap();
+    load_module(tmp.path())
+        .unwrap_err()
+        .iter()
+        .map(|d| d.to_string())
+        .collect()
+}
+
+#[test]
+fn unknown_front_matter_key_is_an_error() {
+    let errs = load_with_file_lesson(|s| s.replace("editable =", "edtiable ="));
+    assert!(
+        errs.iter()
+            .any(|e| e
+                .ends_with("02-file/lesson.md:3: unknown key `edtiable` in lesson front matter")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn top_level_key_after_run_table_is_explained() {
+    let errs = load_with_file_lesson(|s| {
+        s.replace("project = true\n", "").replace(
+            "cmd = [\"cat\", \"notes.txt\"]\n",
+            "cmd = [\"cat\", \"notes.txt\"]\nproject = true\n",
+        )
+    });
+    let want = "02-file/lesson.md:12: unknown key `project` in [run] — keys after a [table] header belong to that table; move it above [check]/[run]";
+    assert!(errs.iter().any(|e| e.ends_with(want)), "{errs:?}");
+}
+
+#[test]
+fn unknown_check_key_is_an_error() {
+    let errs = load_with_file_lesson(|s| {
+        s.replace(
+            "file = \"notes.txt\"\n",
+            "file = \"notes.txt\"\nordred = true\n",
+        )
+    });
+    assert!(
+        errs.iter()
+            .any(|e| e.ends_with("02-file/lesson.md:9: unknown key `ordred` in [check]")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn unknown_module_key_is_an_error() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("module.toml");
+    let s = fs::read_to_string(&p)
+        .unwrap()
+        .replace("summary =", "sumary =");
+    fs::write(&p, s).unwrap();
+    let errs: Vec<String> = load_module(tmp.path())
+        .unwrap_err()
+        .iter()
+        .map(|d| d.to_string())
+        .collect();
+    assert!(
+        errs.iter()
+            .any(|e| e.ends_with("module.toml:5: unknown key `sumary` in module.toml")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn unknown_key_line_is_the_offending_one_not_an_earlier_valid_one() {
+    let errs = load_with_file_lesson(|s| {
+        let check =
+            "[check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"done\\n\"\n";
+        assert!(s.contains(check));
+        s.replace(
+            check,
+            "[check]\ntype = \"criteria\"\n\n[[check.items]]\nname = \"one\"\n[check.items.check]\ntype = \"command\"\nrun = [\"true\"]\ntimeout_secs = 5\n\n[[check.items]]\nname = \"two\"\n[check.items.check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"done\\n\"\n\n[[check.items]]\nname = \"three\"\n[check.items.check]\ntype = \"file_contains\"\nfile = \"notes.txt\"\nneedles = [\"done\"]\ntimeout_secs = 5\n",
+        )
+    });
+    // Line 1 is `+++`; the third item's `timeout_secs` is front-matter line 29.
+    assert!(
+        errs.iter().any(|e| e
+            .ends_with("02-file/lesson.md:29: unknown key `timeout_secs` in [check.items.check]")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn assets_dir_is_not_a_chapter() {
+    let tmp = fixture_copy();
+    fs::create_dir_all(tmp.path().join("assets")).unwrap();
+    fs::write(tmp.path().join("assets/dog.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    let m = load_module(tmp.path()).unwrap();
+    assert_eq!(m.chapters.len(), 1);
+    assert_eq!(m.chapters[0].dir, "01-basics");
+}
+
+fn answers_lesson_diagnostics(edit: impl Fn(&str) -> String) -> Vec<String> {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures_answers/multi"), tmp.path());
+    let p = tmp.path().join("01-bill/01-receipt/lesson.md");
+    let s = edit(&fs::read_to_string(&p).unwrap());
+    fs::write(&p, s).unwrap();
+    match load_module(tmp.path()) {
+        Ok(_) => vec![],
+        Err(d) => d.iter().map(|d| d.to_string()).collect(),
+    }
+}
+
+#[test]
+fn answers_check_loads() {
+    let m = load_module(Path::new("tests/fixtures_answers/multi")).unwrap();
+    let l = m.lesson("receipt").unwrap();
+    assert!(matches!(l.check, trainer::check::CheckSpec::Answers { .. }));
+}
+
+#[test]
+fn unknown_answers_item_key_reports_its_line() {
+    let errs =
+        answers_lesson_diagnostics(|s| s.replace("label = \"Who paid\"", "labl = \"Who paid\""));
+    assert!(
+        errs.iter()
+            .any(|e| e.ends_with("01-receipt/lesson.md:16: unknown key `labl` in [[check.items]]")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn answers_check_needs_an_answer_work_area() {
+    let errs = answers_lesson_diagnostics(|s| {
+        s.replace("work_area = \"answer\"", "work_area = \"editor\"")
+    });
+    assert!(
+        errs.iter().any(|e| e
+            .ends_with("01-receipt/lesson.md:6: an answers check needs work_area = \"answer\"")),
+        "{errs:?}"
+    );
+}
+
+/// Final review: naming a lesson that exists but failed to load says so,
+/// rather than claiming there is no such lesson.
+#[test]
+fn builds_on_a_lesson_that_failed_to_load_says_so() {
+    for (key_line, name) in [("", "01-hello"), ("key = \"hello-key\"\n", "hello-key")] {
+        let tmp = with_builds_on("02-file", &format!("[\"{name}\"]"));
+        let p = tmp.path().join("01-basics/01-hello/lesson.md");
+        let s = fs::read_to_string(&p).unwrap().replacen(
+            "+++\n",
+            &format!("+++\n{key_line}bogus_field = 1\n"),
+            1,
+        );
+        fs::write(&p, s).unwrap();
+        let errs = load_module(tmp.path()).unwrap_err();
+        let msgs: Vec<String> = errs.iter().map(|d| d.to_string()).collect();
+        assert!(
+            msgs.iter().any(|m| m.contains("02-file/lesson.md:2:")
+                && m.contains(&format!("names \"{name}\", which failed to load"))),
+            "{msgs:?}"
+        );
+        assert!(
+            !msgs.iter().any(|m| m.contains("there is no lesson")),
+            "{msgs:?}"
+        );
+    }
+}

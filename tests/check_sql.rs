@@ -38,9 +38,20 @@ fn run(
     expected: &str,
     ordered: bool,
 ) -> trainer::check::CheckOutcome {
+    run_with(f, seed, sql, expected, ordered, "")
+}
+
+fn run_with(
+    f: &Fx,
+    seed: &str,
+    sql: &str,
+    expected: &str,
+    ordered: bool,
+    extra: &str,
+) -> trainer::check::CheckOutcome {
     fs::write(f.work.join("query.sql"), sql).unwrap();
     let spec: CheckSpec = toml::from_str(&format!(
-        "type = \"sql_rows\"\nseed = {seed:?}\nquery = \"query.sql\"\nexpected = {expected}\nordered = {ordered}\n"
+        "type = \"sql_rows\"\nseed = {seed:?}\nquery = \"query.sql\"\nexpected = {expected}\nordered = {ordered}\n{extra}\n"
     ))
     .unwrap();
     let ctx = CheckContext {
@@ -48,6 +59,7 @@ fn run(
         lesson_dir: &f.lesson,
         work_dir: &f.work,
         answer: None,
+        answers: None,
     };
     run_check(&spec, &ctx)
 }
@@ -103,9 +115,21 @@ fn ordered_mismatch_reports_row() {
 }
 
 #[test]
-fn too_many_rows_hint() {
+fn too_many_rows_hint_only_when_opted_in() {
     let f = fx();
     let o = run(&f, SEED_REL, "SELECT id FROM t", "[[1]]", false);
+    assert_eq!(
+        o.failures,
+        vec!["query returned 3 rows, expected 1".to_string()]
+    );
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id FROM t",
+        "[[1]]",
+        false,
+        "where_hint = true",
+    );
     assert_eq!(
         o.failures,
         vec!["query returned 3 rows, expected 1 — did you forget the WHERE clause?".to_string()]
@@ -149,8 +173,108 @@ fn sql_error_is_one_line() {
         o.failures
     );
     assert!(!o.failures[0].contains('\n'));
-    let o = run(&f, SEED_REL, "  \n", "[[1]]", false);
-    assert_eq!(o.failures, vec!["query.sql is empty".to_string()]);
+}
+
+#[test]
+fn empty_or_comment_only_query_says_write_one() {
+    let f = fx();
+    for q in [
+        "  \n",
+        "",
+        "-- your query here\n",
+        "/* nothing\n yet */",
+        "-- a\n/* b */ ;\n",
+        "-- it's not a query\n",
+    ] {
+        let o = run(&f, SEED_REL, q, "[[1]]", false);
+        assert_eq!(o.failures, vec!["write a query first".to_string()], "{q:?}");
+    }
+    // A real query after a comment still runs.
+    let o = run(&f, SEED_REL, "-- go\nSELECT 1", "[[1]]", false);
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+#[test]
+fn column_order_any_matches_permutations() {
+    let f = fx();
+    let want = r#"[["bun",1],["loaf",2],["pie",3]]"#;
+    let q = "SELECT id, name FROM t";
+    // Default is exact: swapped columns fail.
+    let o = run(&f, SEED_REL, q, want, false);
+    assert!(!o.passed);
+    let o = run_with(&f, SEED_REL, q, want, false, "column_order = \"any\"");
+    assert!(o.passed, "{:?}", o.failures);
+    // Ordered still applies after permuting.
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t ORDER BY id",
+        want,
+        true,
+        "column_order = \"any\"",
+    );
+    assert!(o.passed, "{:?}", o.failures);
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t ORDER BY id DESC",
+        want,
+        true,
+        "column_order = \"any\"",
+    );
+    assert!(!o.passed);
+    // Wrong values are still wrong, even permuted.
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t WHERE id < 3",
+        want,
+        false,
+        "column_order = \"any\"",
+    );
+    assert!(!o.passed);
+}
+
+#[test]
+fn column_count_mismatch_is_one_readable_message() {
+    let f = fx();
+    for extra in ["", "column_order = \"any\""] {
+        let o = run_with(
+            &f,
+            SEED_REL,
+            "SELECT id, name, price AS cost FROM t",
+            r#"[["bun",1],["loaf",2],["pie",3]]"#,
+            false,
+            extra,
+        );
+        assert_eq!(
+            o.failures,
+            vec!["your query returns 3 columns (id, name, cost); the answer has 2 columns. Check which columns you chose".to_string()],
+            "{extra}"
+        );
+    }
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT id FROM t",
+        "[[1,2],[2,3],[3,4]]",
+        false,
+    );
+    assert_eq!(
+        o.failures,
+        vec!["your query returns 1 column (id); the answer has 2 columns. Check which columns you chose".to_string()]
+    );
+}
+
+#[test]
+fn new_keys_are_validated() {
+    let bad = "type = \"sql_rows\"\nseed = \"s.sql\"\nquery = \"q.sql\"\nexpected = []\n";
+    assert!(toml::from_str::<CheckSpec>(&format!(
+        "{bad}column_order = \"any\"\nwhere_hint = true\n"
+    ))
+    .is_ok());
+    assert!(toml::from_str::<CheckSpec>(&format!("{bad}column_ordr = \"any\"\n")).is_err());
+    assert!(toml::from_str::<CheckSpec>(&format!("{bad}column_order = \"sideways\"\n")).is_err());
 }
 
 #[test]
@@ -175,4 +299,262 @@ fn seed_never_modified() {
         SEED
     );
     let _ = Path::new("");
+}
+
+#[test]
+fn columns_check_header_names() {
+    let f = fx();
+    let want = r#"[["bun",1],["loaf",2],["pie",3]]"#;
+    let cols = "columns = [\"name\", \"ID\"]";
+    // Right names, right order, case-insensitive.
+    let o = run_with(&f, SEED_REL, "SELECT name, id FROM t", want, false, cols);
+    assert!(o.passed, "{:?}", o.failures);
+    // Right values but unaliased header names fail with the alias message.
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT name, id AS num FROM t",
+        want,
+        false,
+        cols,
+    );
+    assert_eq!(
+        o.failures,
+        vec!["your columns are named (name, num); the question asks for (name, ID). Check your aliases (AS ...)".to_string()]
+    );
+    // Swapped order fails when exact, passes with any.
+    let o = run_with(&f, SEED_REL, "SELECT id, name FROM t", want, false, cols);
+    assert!(!o.passed);
+    let any = format!("{cols}\ncolumn_order = \"any\"");
+    let o = run_with(&f, SEED_REL, "SELECT id, name FROM t", want, false, &any);
+    assert!(o.passed, "{:?}", o.failures);
+    // Wrong count names the answer's columns.
+    let o = run_with(&f, SEED_REL, "SELECT id FROM t", want, false, cols);
+    assert_eq!(
+        o.failures,
+        vec!["your query returns 1 column (id); the answer has 2 columns (name, ID). Check which columns you chose".to_string()]
+    );
+    // Unset: headers are ignored.
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT name AS x, id AS y FROM t",
+        want,
+        false,
+    );
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+#[test]
+fn columns_key_is_known() {
+    let base = "type = \"sql_rows\"\nseed = \"s.sql\"\nquery = \"q.sql\"\nexpected = []\n";
+    assert!(toml::from_str::<CheckSpec>(&format!("{base}columns = [\"a\", \"b\"]\n")).is_ok());
+    assert!(toml::from_str::<CheckSpec>(&format!("{base}colums = [\"a\"]\n")).is_err());
+}
+
+#[test]
+fn wide_any_match_is_fast_and_uncapped() {
+    // 200 rows x 10 columns, learner columns reversed; also checks no column cap.
+    let f = fx();
+    let mut seed = String::from("CREATE TABLE w(");
+    seed.push_str(
+        &(0..10)
+            .map(|c| format!("c{c} INTEGER"))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    seed.push_str(");\n");
+    let mut exp = Vec::new();
+    for r in 0..200 {
+        let vals: Vec<String> = (0..10).map(|c| ((r * 7 + c) % 5).to_string()).collect();
+        seed.push_str(&format!("INSERT INTO w VALUES ({});\n", vals.join(",")));
+        exp.push(format!("[{}]", vals.join(",")));
+    }
+    fs::write(f.module.join("_shared/w.sql"), seed).unwrap();
+    let expected = format!("[{}]", exp.join(","));
+    let rev = (0..10)
+        .rev()
+        .map(|c| format!("c{c}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let t = std::time::Instant::now();
+    let o = run_with(
+        &f,
+        "../../_shared/w.sql",
+        &format!("SELECT {rev} FROM w"),
+        &expected,
+        false,
+        "column_order = \"any\"",
+    );
+    assert!(o.passed, "{:?}", o.failures);
+    assert!(t.elapsed().as_secs() < 5, "took {:?}", t.elapsed());
+}
+
+#[test]
+fn wrong_order_in_exact_mode_is_named() {
+    let f = fx();
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t",
+        r#"[["bun",1],["loaf",2],["pie",3]]"#,
+        false,
+    );
+    assert_eq!(
+        o.failures,
+        vec![
+            "right values, columns in the wrong order — check the order in your SELECT".to_string()
+        ]
+    );
+}
+
+#[test]
+fn columns_longer_than_result_does_not_panic() {
+    let f = fx();
+    let o = run_with(
+        &f,
+        SEED_REL,
+        "SELECT id, name FROM t",
+        r#"[[1,"bun"]]"#,
+        false,
+        "columns = [\"id\", \"name\", \"extra\"]",
+    );
+    assert!(!o.passed);
+    let spec: CheckSpec = toml::from_str(
+        "type = \"sql_rows\"\nseed = \"s\"\nquery = \"q\"\nexpected = [[1,2]]\ncolumns = [\"a\"]\n",
+    )
+    .unwrap();
+    assert_eq!(spec.problems().len(), 1, "{:?}", spec.problems());
+}
+
+// ---- adversarial column matching (bounded search) ----
+
+fn wide(
+    cols: usize,
+    rows: usize,
+    mk: &dyn Fn(usize, usize) -> i64,
+    mk_exp: &dyn Fn(usize, usize) -> i64,
+    extra: &str,
+    ordered: bool,
+) -> (trainer::check::CheckOutcome, std::time::Duration) {
+    let f = fx();
+    let names = |c: usize| format!("c{c} INTEGER");
+    let mut seed = format!(
+        "CREATE TABLE w({});\n",
+        (0..cols).map(names).collect::<Vec<_>>().join(",")
+    );
+    for r in 0..rows {
+        let v: Vec<String> = (0..cols).map(|c| mk(r, c).to_string()).collect();
+        seed.push_str(&format!("INSERT INTO w VALUES ({});\n", v.join(",")));
+    }
+    fs::write(f.module.join("_shared/w.sql"), seed).unwrap();
+    let exp: Vec<String> = (0..rows)
+        .map(|r| {
+            let v: Vec<String> = (0..cols).map(|c| mk_exp(r, c).to_string()).collect();
+            format!("[{}]", v.join(","))
+        })
+        .collect();
+    let t = std::time::Instant::now();
+    let o = run_with(
+        &f,
+        "../../_shared/w.sql",
+        "SELECT * FROM w",
+        &format!("[{}]", exp.join(",")),
+        ordered,
+        extra,
+    );
+    (o, t.elapsed())
+}
+
+fn base(r: usize, _c: usize) -> i64 {
+    ((r * 7) % 13) as i64
+}
+
+#[test]
+fn adversarial_columns_never_hang() {
+    let any = "column_order = \"any\"";
+    let limit = std::time::Duration::from_secs(1);
+    for n in [8usize, 10, 11] {
+        // Interchangeable columns; the mismatch shows only in the last one.
+        let rot = move |r: usize, c: usize| {
+            if c == n - 1 {
+                (((r + 1) * 7) % 13) as i64
+            } else {
+                base(r, c)
+            }
+        };
+        for (extra, ordered) in [(any, false), ("", false), (any, true), ("", true)] {
+            let (o, t) = wide(n, 200, &rot, &base, extra, ordered);
+            assert!(!o.passed, "n={n} {extra} {ordered}");
+            assert!(t < limit, "n={n} {extra} {ordered}: {t:?}");
+        }
+        let cw = move |r: usize, c: usize| (c == n - 1 && r == 0) as i64;
+        for extra in [any, ""] {
+            let (o, t) = wide(n, 200, &cw, &|_, _| 0, extra, false);
+            assert!(!o.passed && t < limit, "const n={n} {extra}: {t:?}");
+        }
+    }
+}
+
+#[test]
+fn duplicate_columns_in_any_order_still_pass() {
+    let any = "column_order = \"any\"";
+    // Learner columns reversed, with repeated and near-repeated columns.
+    let col = |r: usize, c: usize| match c % 3 {
+        0 => base(r, c),
+        1 => (r % 4) as i64,
+        _ => base(r, c),
+    };
+    let rev = |r: usize, c: usize| col(r, 9 - c);
+    let (o, t) = wide(10, 200, &rev, &col, any, false);
+    assert!(o.passed, "{:?}", o.failures);
+    assert!(t < std::time::Duration::from_secs(1), "{t:?}");
+    let (o, _) = wide(10, 200, &rev, &col, any, true);
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+#[test]
+fn exhausted_budget_gives_the_stated_message() {
+    let f = fx();
+    fs::write(f.work.join("query.sql"), "SELECT id, name FROM t").unwrap();
+    let expected: Vec<Vec<toml::Value>> = vec![
+        vec!["bun".into(), 1.into()],
+        vec!["loaf".into(), 2.into()],
+        vec!["pie".into(), 3.into()],
+    ];
+    let ctx = CheckContext {
+        module_dir: &f.module,
+        lesson_dir: &f.lesson,
+        work_dir: &f.work,
+        answer: None,
+        answers: None,
+    };
+    let spec = |order| trainer::check::sql::RowsSpec {
+        seed: SEED_REL,
+        query: "query.sql",
+        expected: &expected,
+        ordered: false,
+        column_order: order,
+        where_hint: false,
+        columns: None,
+    };
+    use trainer::check::ColumnOrder;
+    let o = trainer::check::sql::run_sql_rows_budget(spec(ColumnOrder::Any), &ctx, 1);
+    assert_eq!(
+        o.failures,
+        vec![
+            "couldn't match your columns automatically — list them in the order the question gives"
+                .to_string()
+        ]
+    );
+    // Exact-mode probe skips the "wrong order" message and shows the row failures.
+    let o = trainer::check::sql::run_sql_rows_budget(spec(ColumnOrder::Exact), &ctx, 1);
+    assert!(!o.passed);
+    assert!(
+        o.failures
+            .iter()
+            .all(|m| m.starts_with("missing row") || m.starts_with("unexpected row")),
+        "{:?}",
+        o.failures
+    );
 }

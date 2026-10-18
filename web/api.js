@@ -68,8 +68,12 @@ export const writeFile = (id, key, name, content) =>
   request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content });
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
+// An array is a multi-answer lesson's boxes, in order, sent as `answers`.
 export const check = (id, key, answer) =>
-  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : { answer });
+  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer } : { answer });
+// A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
+export const readAnswers = (id, key) => request("GET", `${lessonPath(id, key)}/answers`);
+export const writeAnswers = (id, key, answers) => request("PUT", `${lessonPath(id, key)}/answers`, { answers });
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.

@@ -1,0 +1,4 @@
+[window]
+title = "My First App"
+size = (800, 600)
+colour = "blue" (was red)

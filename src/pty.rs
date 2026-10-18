@@ -40,6 +40,8 @@ impl PtySession {
     /// Spawns `cmd` (program then arguments) in `cwd` on a new `cols`×`rows` terminal.
     pub fn spawn(cmd: &[String], cwd: &Path, cols: u16, rows: u16) -> anyhow::Result<Self> {
         let (program, args) = cmd.split_first().ok_or_else(|| anyhow!("empty command"))?;
+        // See `spawn_lock`: other children must not inherit this terminal's fds.
+        let spawned = crate::check::command::spawn_lock();
         let pair = native_pty_system()
             .openpty(size(cols, rows))
             .context("cannot open a pseudo-terminal")?;
@@ -53,6 +55,7 @@ impl PtySession {
             .with_context(|| format!("cannot start {program:?}"))?;
         // Close our copy of the slave so reads see EOF once the child's side closes.
         drop(pair.slave);
+        drop(spawned);
         // Read now, while the child is certainly unreaped (its pid cannot be reused yet).
         let tty = child.process_id().and_then(tty_of);
         let reader = pair.master.try_clone_reader()?;
@@ -157,14 +160,26 @@ fn alive(pid: &str) -> bool {
     quiet("/bin/kill", &["-0", pid])
 }
 
+/// Runs `/bin/ps` with `args`. Its stdout pipe is created under the spawn
+/// lock (see `spawn_lock`), which is released before the output is read.
+fn ps(args: &[&str]) -> Option<std::process::Output> {
+    let child = {
+        let _spawned = crate::check::command::spawn_lock();
+        Command::new("/bin/ps")
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?
+    };
+    child.wait_with_output().ok()
+}
+
 /// Pids of the processes whose controlling terminal is `tty`. (`ps` rather
 /// than `pgrep -t`, which matches nothing on current macOS.)
 fn on_terminal(tty: &str) -> Vec<String> {
-    let Ok(out) = Command::new("/bin/ps")
-        .args(["-ax", "-o", "pid=,tty="])
-        .stderr(Stdio::null())
-        .output()
-    else {
+    let Some(out) = ps(&["-ax", "-o", "pid=,tty="]) else {
         return Vec::new();
     };
     String::from_utf8_lossy(&out.stdout)
@@ -179,11 +194,7 @@ fn on_terminal(tty: &str) -> Vec<String> {
 
 /// The name of `pid`'s controlling terminal as `ps` gives it (e.g. `ttys012`).
 fn tty_of(pid: u32) -> Option<String> {
-    let out = Command::new("/bin/ps")
-        .args(["-o", "tty=", "-p", &pid.to_string()])
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    let out = ps(&["-o", "tty=", "-p", &pid.to_string()])?;
     let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let valid = name.starts_with("tty") && name.bytes().all(|b| b.is_ascii_alphanumeric());
     valid.then_some(name)

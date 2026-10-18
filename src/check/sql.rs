@@ -1,5 +1,5 @@
 use super::files::safe_join;
-use super::{CheckContext, CheckOutcome};
+use super::{CheckContext, CheckOutcome, ColumnOrder};
 use rusqlite::types::ValueRef;
 use rusqlite::Connection;
 use std::collections::HashMap;
@@ -47,9 +47,213 @@ fn fail(msg: String) -> CheckOutcome {
     CheckOutcome::from_failures(vec![msg])
 }
 
-fn run_query(conn: &Connection, sql: &str) -> Result<Vec<Vec<String>>, rusqlite::Error> {
+/// True when the text holds nothing but whitespace, `;` and SQL comments.
+fn is_blank_sql(sql: &str) -> bool {
+    let mut it = sql.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            c if c.is_whitespace() || c == ';' => {}
+            '-' if it.peek() == Some(&'-') => {
+                for n in it.by_ref() {
+                    if n == '\n' {
+                        break;
+                    }
+                }
+            }
+            '/' if it.peek() == Some(&'*') => {
+                it.next();
+                let mut prev = ' ';
+                for n in it.by_ref() {
+                    if prev == '*' && n == '/' {
+                        break;
+                    }
+                    prev = n;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+type Rows = Vec<Vec<String>>;
+
+fn permute(rows: &[Vec<String>], perm: &[usize]) -> Rows {
+    rows.iter()
+        .map(|r| perm.iter().map(|&i| r[i].clone()).collect())
+        .collect()
+}
+
+const NODE_BUDGET: usize = 20_000;
+
+enum Perm {
+    Found(Rows),
+    NoMatch,
+    OutOfBudget,
+}
+
+/// Find an arrangement of the learner's columns under which the rows match.
+///
+/// Expected columns are filled left to right, tracking each row's prefix as a
+/// small integer class (hashed, updated one column at a time). A learner column
+/// is only tried where the prefix classes still line up with the expected
+/// rows'. Interchangeable columns (identical value vectors) are tried in index
+/// order only, and the whole search has a node budget, so it can't hang.
+fn find_permutation(
+    actual: &[Vec<String>],
+    want: &[Vec<String>],
+    ordered: bool,
+    budget: usize,
+) -> Perm {
+    let n = want.first().map_or(0, Vec::len);
+    if n == 0 || actual.first().map_or(0, Vec::len) != n || want.iter().any(|r| r.len() != n) {
+        return Perm::NoMatch;
+    }
+    let rows = want.len();
+    let mut ids: HashMap<String, u32> = HashMap::new();
+    let mut intern = |v: &str| -> u32 {
+        if let Some(&i) = ids.get(v) {
+            return i;
+        }
+        let i = ids.len() as u32;
+        ids.insert(v.to_string(), i);
+        i
+    };
+    let a_col: Vec<Vec<u32>> = (0..n)
+        .map(|c| (0..rows).map(|r| intern(&actual[r][c])).collect())
+        .collect();
+    let w_col: Vec<Vec<u32>> = (0..n)
+        .map(|c| (0..rows).map(|r| intern(&want[r][c])).collect())
+        .collect();
+    // Lowest index of each column's identical twin.
+    let first_same = |cols: &[Vec<u32>]| -> Vec<usize> {
+        (0..n)
+            .map(|i| (0..=i).find(|&k| cols[k] == cols[i]).unwrap())
+            .collect()
+    };
+    let a_twin = first_same(&a_col);
+    let w_twin = first_same(&w_col);
+    // Expected-side class ids per level (shared by actual rows at that level).
+    let mut w_gid: Vec<Vec<u32>> = vec![vec![0; rows]];
+    let mut maps: Vec<HashMap<(u32, u32), u32>> = Vec::new();
+    for k in 0..n {
+        let mut m: HashMap<(u32, u32), u32> = HashMap::new();
+        let prev = &w_gid[k];
+        let next: Vec<u32> = (0..rows)
+            .map(|r| {
+                let l = m.len() as u32;
+                *m.entry((prev[r], w_col[k][r])).or_insert(l)
+            })
+            .collect();
+        maps.push(m);
+        w_gid.push(next);
+    }
+    let w_counts: Vec<Vec<u32>> = (1..=n)
+        .map(|k| {
+            let mut c = vec![0u32; maps[k - 1].len()];
+            for &g in &w_gid[k] {
+                c[g as usize] += 1;
+            }
+            c
+        })
+        .collect();
+
+    struct St<'a> {
+        n: usize,
+        ordered: bool,
+        a_col: &'a [Vec<u32>],
+        a_twin: &'a [usize],
+        w_twin: &'a [usize],
+        maps: &'a [HashMap<(u32, u32), u32>],
+        w_gid: &'a [Vec<u32>],
+        w_counts: &'a [Vec<u32>],
+        nodes: usize,
+        budget: usize,
+    }
+    // Ok(Some(perm)) found, Ok(None) dead end, Err(()) out of budget.
+    fn go(st: &mut St, perm: &mut Vec<usize>, used: &mut [bool], gid: &[u32]) -> Result<bool, ()> {
+        let k = perm.len();
+        if k == st.n {
+            return Ok(true);
+        }
+        for i in 0..st.n {
+            if used[i] {
+                continue;
+            }
+            // Identical learner columns: only the lowest unused twin.
+            if (st.a_twin[i]..i).any(|t| st.a_twin[t] == st.a_twin[i] && !used[t]) {
+                continue;
+            }
+            // Identical expected columns take learner columns in index order.
+            let wt = st.w_twin[k];
+            if wt < k && perm[wt] > i {
+                continue;
+            }
+            st.nodes += 1;
+            if st.nodes > st.budget {
+                return Err(());
+            }
+            let rows = gid.len();
+            let mut next = Vec::with_capacity(rows);
+            let mut counts = vec![0u32; st.w_counts[k].len()];
+            let mut ok = true;
+            for (r, &gr) in gid.iter().enumerate() {
+                match st.maps[k].get(&(gr, st.a_col[i][r])) {
+                    Some(&g) => {
+                        counts[g as usize] += 1;
+                        if st.ordered && st.w_gid[k + 1][r] != g {
+                            ok = false;
+                            break;
+                        }
+                        next.push(g);
+                    }
+                    None => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if !ok || (!st.ordered && counts != st.w_counts[k]) {
+                continue;
+            }
+            used[i] = true;
+            perm.push(i);
+            if go(st, perm, used, &next)? {
+                return Ok(true);
+            }
+            perm.pop();
+            used[i] = false;
+        }
+        Ok(false)
+    }
+    let mut st = St {
+        n,
+        ordered,
+        a_col: &a_col,
+        a_twin: &a_twin,
+        w_twin: &w_twin,
+        maps: &maps,
+        w_gid: &w_gid,
+        w_counts: &w_counts,
+        nodes: 0,
+        budget,
+    };
+    let mut perm = Vec::new();
+    match go(&mut st, &mut perm, &mut vec![false; n], &vec![0; rows]) {
+        Ok(true) => Perm::Found(permute(actual, &perm)),
+        Ok(false) => Perm::NoMatch,
+        Err(()) => Perm::OutOfBudget,
+    }
+}
+
+fn run_query(conn: &Connection, sql: &str) -> Result<(Vec<String>, Rows), rusqlite::Error> {
     let mut stmt = conn.prepare(sql)?;
     let cols = stmt.column_count();
+    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
     let mut rows = stmt.query([])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
@@ -59,16 +263,35 @@ fn run_query(conn: &Connection, sql: &str) -> Result<Vec<Vec<String>>, rusqlite:
         }
         out.push(r);
     }
-    Ok(out)
+    Ok((names, out))
 }
 
-pub fn run_sql_rows(
-    seed: &str,
-    query: &str,
-    expected: &[Vec<toml::Value>],
-    ordered: bool,
-    ctx: &CheckContext,
-) -> CheckOutcome {
+pub struct RowsSpec<'a> {
+    pub seed: &'a str,
+    pub query: &'a str,
+    pub expected: &'a [Vec<toml::Value>],
+    pub ordered: bool,
+    pub column_order: ColumnOrder,
+    pub where_hint: bool,
+    pub columns: Option<&'a [String]>,
+}
+
+pub fn run_sql_rows(spec: RowsSpec, ctx: &CheckContext) -> CheckOutcome {
+    run_sql_rows_budget(spec, ctx, NODE_BUDGET)
+}
+
+/// `run_sql_rows` with an explicit column-matching node budget (for tests).
+#[doc(hidden)]
+pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) -> CheckOutcome {
+    let RowsSpec {
+        seed,
+        query,
+        expected,
+        ordered,
+        column_order,
+        where_hint,
+        columns,
+    } = spec;
     let seed_path = match resolve_seed(seed, ctx) {
         Ok(p) => p,
         Err(m) => return fail(m),
@@ -88,8 +311,8 @@ pub fn run_sql_rows(
         }
         Err(e) => return fail(format!("{query} couldn't be read: {e}")),
     };
-    if query_sql.trim().is_empty() {
-        return fail(format!("{query} is empty"));
+    if is_blank_sql(&query_sql) {
+        return fail("write a query first".to_string());
     }
 
     let conn = match Connection::open_in_memory() {
@@ -102,7 +325,7 @@ pub fn run_sql_rows(
             first_line(&e.to_string())
         ));
     }
-    let actual = match run_query(&conn, &query_sql) {
+    let (names, mut actual) = match run_query(&conn, &query_sql) {
         Ok(r) => r,
         Err(e) => return fail(format!("your query failed: {}", first_line(&e.to_string()))),
     };
@@ -112,16 +335,82 @@ pub fn run_sql_rows(
         .map(|r| r.iter().map(render_toml).collect())
         .collect();
 
+    // A different number of columns can't be fixed row by row: say so once.
+    let width = want.first().map(Vec::len).or(columns.map(<[String]>::len));
+    if let Some(w) = width {
+        if names.len() != w {
+            let named = columns
+                .map(|c| format!(" ({})", c.join(", ")))
+                .unwrap_or_default();
+            return fail(format!(
+                "your query returns {} ({}); the answer has {}{named}. Check which columns you chose",
+                plural(names.len(), "column"),
+                names.join(", "),
+                plural(w, "column")
+            ));
+        }
+    }
+
+    // With `columns`, headers must match by name; Any lets us reorder by name.
+    let mut by_name = false;
+    if let Some(cols) = columns {
+        if cols.len() != names.len() {
+            return fail(format!(
+                "this lesson's check lists {} for {}; the author needs to fix `columns`",
+                plural(cols.len(), "column name"),
+                plural(names.len(), "result column")
+            ));
+        }
+        let lower = |s: &String| s.to_lowercase();
+        let mut order = Vec::new();
+        let mut used = vec![false; names.len()];
+        let found = cols.iter().all(|c| {
+            let pos = if column_order == ColumnOrder::Any {
+                (0..names.len()).find(|&i| !used[i] && lower(&names[i]) == lower(c))
+            } else {
+                let i = order.len();
+                names.get(i).filter(|n| lower(n) == lower(c)).map(|_| i)
+            };
+            pos.is_some_and(|i| {
+                used[i] = true;
+                order.push(i);
+                true
+            })
+        });
+        if !found {
+            return fail(format!(
+                "your columns are named ({}); the question asks for ({}). Check your aliases (AS ...)",
+                names.join(", "),
+                cols.join(", ")
+            ));
+        }
+        actual = permute(&actual, &order);
+        by_name = true;
+    }
+
     if actual.len() != want.len() {
         let mut m = format!(
             "query returned {} rows, expected {}",
             actual.len(),
             want.len()
         );
-        if actual.len() > want.len() {
+        if where_hint && actual.len() > want.len() {
             m.push_str(" — did you forget the WHERE clause?");
         }
         return fail(m);
+    }
+
+    if column_order == ColumnOrder::Any && !by_name {
+        match find_permutation(&actual, &want, ordered, budget) {
+            Perm::Found(p) => actual = p,
+            Perm::NoMatch => {}
+            Perm::OutOfBudget => {
+                return fail(
+                    "couldn't match your columns automatically — list them in the order the question gives"
+                        .to_string(),
+                )
+            }
+        }
     }
 
     let mut failures = Vec::new();
@@ -160,6 +449,18 @@ pub fn run_sql_rows(
         for a in unexpected {
             failures.push(format!("unexpected row {}", show(a)));
         }
+    }
+    if !failures.is_empty()
+        && column_order == ColumnOrder::Exact
+        && !by_name
+        && matches!(
+            find_permutation(&actual, &want, ordered, budget),
+            Perm::Found(_)
+        )
+    {
+        failures = vec![
+            "right values, columns in the wrong order — check the order in your SELECT".to_string(),
+        ];
     }
     CheckOutcome::from_failures(failures)
 }

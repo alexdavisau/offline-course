@@ -1,0 +1,4 @@
+done: buy milk
+done: call mum
+skip: water plants
+done: pay rent

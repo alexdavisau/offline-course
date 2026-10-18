@@ -11,6 +11,8 @@ import io
 import json
 import subprocess
 import sys
+import types
+from typing import NoReturn
 
 sys.dont_write_bytecode = True
 
@@ -21,9 +23,14 @@ def report(failures):
         print(json.dumps({"fail": str(message)}), flush=True)
 
 
-def _stop(message):
+def _stop(message) -> NoReturn:
     report([message])
     sys.exit(0)
+
+
+def _syntax_message(e):
+    where = f" on line {e.lineno}" if e.lineno else ""
+    return f"main.py has a syntax error{where}: {e.msg}"
 
 
 def load_module(path):
@@ -44,7 +51,7 @@ def load_module(path):
     except FileNotFoundError:
         problem = f"couldn't find {path} — has it been saved?"
     except SyntaxError as e:
-        problem = f"main.py has a syntax error on line {e.lineno}: {e.msg}"
+        problem = _syntax_message(e)
     except SystemExit:
         problem = "main.py called exit() while loading — remove it"
     except BaseException as e:
@@ -73,6 +80,88 @@ def run_script(path, timeout=5):
         last = lines[-1] if lines else f"exit code {done.returncode}"
         _stop(f"your script stopped with an error: {last}")
     return done.stdout
+
+
+def _describe(values):
+    return "with " + ", ".join(f"{name} = {value!r}" for name, value in values.items())
+
+
+def _exec_with(path, values, label):
+    """Run the learner's file in this process with the first top-level assignment
+    of each name in `values` replaced by that value. Returns (module, printed).
+
+    Any problem becomes one readable fail line that starts with `label`.
+    """
+    label = label or _describe(values)
+    try:
+        with open(path, "rb") as f:
+            source = f.read()
+    except FileNotFoundError:
+        _stop(f"couldn't find {path} — has it been saved?")
+    try:
+        tree = ast.parse(source, filename=path)
+    except SyntaxError as e:
+        _stop(_syntax_message(e))
+    except ValueError as e:
+        _stop(f"main.py couldn't be read as Python: {e}")
+    todo = dict(values)
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in todo
+        ):
+            name = node.targets[0].id
+            node.value = ast.copy_location(ast.Constant(todo.pop(name)), node.value)
+    if todo:
+        name = next(iter(todo))
+        _stop(f"main.py should set {name} near the top, as the starter did — put that line back")
+    ast.fix_missing_locations(tree)
+    module = types.ModuleType("learner_code")
+    module.__file__ = path
+    printed = io.StringIO()
+    problem = None
+    try:
+        with contextlib.redirect_stdout(printed):
+            exec(compile(tree, path, "exec"), module.__dict__)
+    except SystemExit:
+        problem = f"{label}, main.py called exit() — remove it"
+    except BaseException as e:
+        problem = f"{label}, main.py stopped with an error: {type(e).__name__}: {e}"
+    if problem is not None:
+        _stop(problem)
+    return module, printed.getvalue()
+
+
+def load_with(path, values, label=None):
+    """Import the learner's file with some top-level values swapped, e.g. {"age": 18}.
+
+    The first top-level `name = ...` line for each name gets the new value; the rest
+    of the file runs as written. Prints are swallowed. A problem becomes a fail line
+    starting "with age = 18" (or `label`).
+    """
+    return _exec_with(path, values, label)[0]
+
+
+def run_with(path, values, label=None):
+    """Like load_with, but returns what the file printed."""
+    return _exec_with(path, values, label)[1]
+
+
+def _quote_lines(lines):
+    return " then ".join(f'"{line}"' for line in lines) if lines else "nothing"
+
+
+def expect_output(printed, expected_lines, label):
+    """A fail message if the printed lines differ from expected_lines, else None.
+
+    Spaces at the ends of lines and blank lines at the end are ignored.
+    """
+    got = [line.rstrip() for line in printed.rstrip().splitlines()]
+    if got == list(expected_lines):
+        return None
+    return f"{label}, main.py should print {_quote_lines(expected_lines)} but it printed {_quote_lines(got)}"
 
 
 def expect_equal(actual, expected, label):

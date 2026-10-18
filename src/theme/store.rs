@@ -14,6 +14,7 @@ use super::{
     MAX_THEME_BYTES,
 };
 use crate::diag::Diagnostic;
+use crate::image::{contained_file, is_regular, ImageKind};
 
 #[derive(RustEmbed)]
 #[folder = "themes/"]
@@ -186,14 +187,8 @@ impl ThemeStore {
         if !valid_name(name) || Self::is_builtin(name) {
             return None;
         }
-        let dir = self.user_dir(name).canonicalize().ok()?;
-        let p = dir.join(rel);
-        if !is_regular(&p) {
-            return None;
-        }
-        // Resolve every component: a symlinked `fonts/` must not escape the theme.
-        let real = p.canonicalize().ok()?;
-        real.starts_with(&dir).then_some(real)
+        // Resolves every component: a symlinked `fonts/` must not escape the theme.
+        contained_file(&self.user_dir(name), rel)
     }
 }
 
@@ -205,11 +200,6 @@ fn missing_font(t: &Theme, exists: impl Fn(&str) -> bool) -> Option<String> {
             FontRef::File(p) if !exists(p) => Some(p.clone()),
             _ => None,
         })
-}
-
-/// A regular file, not a symlink: assets must live inside the theme folder.
-fn is_regular(p: &Path) -> bool {
-    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
 }
 
 fn join_diags(d: Vec<Diagnostic>) -> anyhow::Error {
@@ -296,15 +286,13 @@ pub fn check_logo(bytes: &[u8]) -> Result<(&'static str, &'static str), StoreErr
     if bytes.len() > MAX_LOGO_BYTES {
         return Err(StoreError::TooLarge("logos are limited to 512 KB".into()));
     }
-    if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
-        return Ok(("logo.png", "image/png"));
+    match ImageKind::sniff(bytes) {
+        Some(k @ ImageKind::Png) => Ok(("logo.png", k.mime())),
+        Some(k @ ImageKind::Webp) => Ok(("logo.webp", k.mime())),
+        _ => Err(StoreError::Rejected(
+            "logos must be PNG or WebP images".into(),
+        )),
     }
-    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return Ok(("logo.webp", "image/webp"));
-    }
-    Err(StoreError::Rejected(
-        "logos must be PNG or WebP images".into(),
-    ))
 }
 
 /// A font upload: a `[A-Za-z0-9_-]+.woff2` name and WOFF2 bytes.

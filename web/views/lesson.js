@@ -24,6 +24,62 @@ function neuterLinks(root) {
   }
 }
 
+/**
+ * The full-size image dialog: Esc, the close button or a tap outside the
+ * picture closes it, and focus goes back to the image that opened it.
+ */
+function imageViewer() {
+  const big = h("img", { class: "viewer-image", alt: "" });
+  const close = h("button", { type: "button", class: "viewer-close", "aria-label": "Close image" }, icon("close", 20));
+  const dialog = h("dialog", { class: "image-viewer", "aria-label": "Image" }, close, big);
+  let opener = null;
+  close.addEventListener("click", () => dialog.close());
+  // A click on the dialog itself (not the picture or button) is the backdrop.
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    big.removeAttribute("src");
+    if (opener && opener.isConnected) opener.focus();
+    opener = null;
+  });
+  return {
+    dialog,
+    open(img, from) {
+      big.src = img.getAttribute("src");
+      big.alt = img.alt;
+      dialog.setAttribute("aria-label", img.alt || "Image");
+      opener = from;
+      dialog.showModal();
+      close.focus();
+    },
+    dispose() {
+      if (dialog.open) dialog.close();
+    },
+  };
+}
+
+/**
+ * Lesson images: the server only writes `<img>` for the module's own
+ * `/module-assets/` files; anything else is dropped to its alt text. Each
+ * image not inside a link becomes a button that opens it full size.
+ */
+function prepareImages(root, viewer) {
+  for (const img of root.querySelectorAll("img")) {
+    const src = img.getAttribute("src") || "";
+    if (!src.startsWith("/module-assets/")) {
+      img.replaceWith(document.createTextNode(img.alt));
+      continue;
+    }
+    // A linked image stays a plain link: a button can't sit inside an <a>.
+    if (img.closest("a")) continue;
+    const btn = h("button", { type: "button", class: "lesson-image", "aria-haspopup": "dialog", title: "Show full size" });
+    img.replaceWith(btn);
+    btn.append(img);
+    btn.addEventListener("click", () => viewer.open(img, btn));
+  }
+}
+
 /** "light" or "dark": what the page is drawn in right now. */
 function pageScheme(theme) {
   if (theme.mode === "light" || theme.mode === "dark") return theme.mode;
@@ -45,39 +101,53 @@ function chapterStrip(chapter, key) {
   );
 }
 
-function goalRow(state, name, failures) {
-  const sr = { pass: "Done: ", fail: "Not yet: ", open: "Not checked: " }[state];
+function goalRow(state, name, failures, stretch = false, msgId = null) {
+  const sr = stretch
+    ? { pass: "Stretch goal, done: ", open: "Stretch goal, not yet: " }[state]
+    : { pass: "Done: ", fail: "Not yet: ", open: "Not checked: " }[state];
   return h(
     "li",
-    { class: `goal goal-${state}` },
+    { class: `goal goal-${state}${stretch ? " goal-stretch" : ""}` },
     icon(`goal-${state}`, 20),
     h(
       "span",
       { class: "goal-text" },
       h("span", { class: "visually-hidden" }, sr),
       name,
-      failures && failures.length ? h("ul", { class: "goal-failures" }, failures.map((f) => h("li", {}, f))) : null,
+      stretch ? h("span", { class: "stretch-tag", "aria-hidden": "true" }, "stretch") : null,
+      failures && failures.length ? h("ul", { class: "goal-failures", id: msgId }, failures.map((f) => h("li", {}, f))) : null,
     ),
   );
 }
 
+/** "3 of 4", plus "· stretch 1 of 2" whenever there are stretch goals. */
+function goalCount(results) {
+  const required = results.filter((r) => !r.optional);
+  const stretch = results.filter((r) => r.optional);
+  const met = (xs) => xs.filter((r) => r.passed).length;
+  return `${met(required)} of ${required.length}` + (stretch.length ? ` · stretch ${met(stretch)} of ${stretch.length}` : "");
+}
+
 /**
  * The goals card. `out` is a check outcome or null (not checked yet). With
- * criteria, each failure shows under its goal and the top-level list (which
- * repeats them, prefixed) is not shown; without, the top-level list is.
+ * criteria (or answer boxes), each failure shows under its goal and the
+ * top-level list (which repeats them, prefixed) is not shown; without, the
+ * top-level list is. `stretch` marks the goals that are optional: they show
+ * done or open (never failed) and are counted apart.
  */
-function renderGoals(card, goals, out, title = "Goals") {
+function renderGoals(card, goals, stretch, out, title = "Goals", msgPrefix = null) {
   const count = h("span", { class: "count" });
   const list = h("ul", { class: "goal-list" });
   if (out && out.criteria) {
-    const passed = out.criteria.filter((c) => c.passed).length;
-    count.textContent = `${passed} of ${out.criteria.length}`;
-    list.append(...out.criteria.map((c) => goalRow(c.passed ? "pass" : "fail", c.name, c.failures)));
+    count.textContent = goalCount(out.criteria);
+    // `msgPrefix-i` names goal i's messages, so answer box i can point at them.
+    const msgId = (i) => (msgPrefix ? `${msgPrefix}-${i}` : null);
+    list.append(...out.criteria.map((c, i) => goalRow(c.passed ? "pass" : c.optional ? "open" : "fail", c.name, c.failures, c.optional, msgId(i))));
   } else if (out) {
     list.append(goalRow(out.passed ? "pass" : "fail", out.passed ? "Passed" : "Not yet", out.passed ? [] : out.failures));
   } else {
-    count.textContent = `0 of ${goals.length}`;
-    list.append(...goals.map((g) => goalRow("open", g)));
+    count.textContent = goalCount(goals.map((_, i) => ({ optional: !!stretch[i], passed: false })));
+    list.append(...goals.map((g, i) => goalRow("open", g, [], !!stretch[i])));
   }
   card.replaceChildren(h("div", { class: "goals-head" }, h("h2", {}, title), count), list);
   card.hidden = false;
@@ -96,10 +166,11 @@ function renderRun(box, out) {
   box.replaceChildren();
   box.hidden = false;
   box.append(h("p", { class: "run-title" }, "Output"));
-  const quiet = !out.stdout && !out.stderr;
+  const quiet = !out.stdout && !out.stderr && !out.output_lost;
   if (out.stdout) box.append(h("pre", { class: "run-stdout" }, out.stdout));
   if (out.stderr) box.append(h("pre", { class: "run-stderr" }, out.stderr));
   if (quiet) box.append(h("p", { class: "muted run-empty" }, "(nothing was printed)"));
+  if (out.output_lost) box.append(h("p", { class: "run-exit" }, "The program's output couldn't be read."));
   if (out.truncated) box.append(h("p", { class: "run-exit" }, "Output was cut off after 1 MiB."));
   if (out.timed_out) box.append(h("p", { class: "run-exit" }, "Stopped: it ran for too long. Is there an infinite loop?"));
   else if (out.exit_code !== 0) {
@@ -132,11 +203,14 @@ function workArea(kind, id, key, l, ctx) {
     panel,
     answer: () => undefined,
     beforeCheck: async () => {},
+    afterCheck: () => {}, // the outcome is on screen
     afterReset: async () => {},
     setBusy: () => {},
     shown: () => {}, // the Work tab became visible (phones): re-measure
     dispose: () => {},
   };
+
+  if (kind === "answer" && l.answer_boxes.length) return answerBoxes(panel, none, id, key, l, ctx);
 
   if (kind === "answer") {
     const input = h("input", {
@@ -301,6 +375,141 @@ function workArea(kind, id, key, l, ctx) {
   return none;
 }
 
+/** Ids of the main goals card's per-goal messages: `goal-msg-<index>`. */
+const GOAL_MSG = "goal-msg";
+
+/**
+ * A multi-answer lesson: one labelled box per answer. What is typed is saved
+ * to the working copy as you go, so a reload keeps it; Enter moves to the
+ * next box, and on the last one it checks. After a Check, failing boxes are
+ * marked invalid, point at their goal's message, and the first one gets focus.
+ */
+function answerBoxes(panel, none, id, key, l, ctx) {
+  const inputs = [];
+  const touched = new Set(); // boxes typed in while the saved answers load
+  let timer = null;
+  let loading = true; // nothing to save until the saved answers are in
+  let focusedOnce = false;
+  const fields = l.answer_boxes.map((b, i) => {
+    const input = h("input", {
+      id: `answer-${i}`,
+      class: "answer",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: false,
+      enterkeyhint: i === l.answer_boxes.length - 1 ? "done" : "next",
+      oninput: () => {
+        if (loading) touched.add(i);
+        input.removeAttribute("aria-invalid");
+        queueSave();
+      },
+      onchange: () => saveNow(),
+      onkeydown: (ev) => {
+        if (ev.key !== "Enter") return;
+        ev.preventDefault();
+        if (inputs[i + 1]) inputs[i + 1].focus();
+        else ctx.runCheck();
+      },
+    });
+    inputs.push(input);
+    // The tag is for the eye; a screen reader hears "(stretch goal)".
+    const tag = b.optional ? [h("span", { class: "stretch-tag", "aria-hidden": "true" }, "stretch"), h("span", { class: "visually-hidden" }, " (stretch goal)")] : [];
+    return h("div", { class: "answer-field" }, h("label", { for: `answer-${i}` }, b.label, ...tag), input);
+  });
+  const state = h("span", { class: "save-state", role: "status" });
+  const problem = h("p", { class: "answer-problem", role: "alert", hidden: true });
+  const values = () => inputs.map((x) => x.value);
+  const save = async () => {
+    clearTimeout(timer);
+    timer = null;
+    if (loading) return; // queued: saved once the load has merged it
+    await api.writeAnswers(id, key, values());
+    if (ctx.live()) state.textContent = "· Saved";
+  };
+  const saveNow = () => save().catch((e) => ctx.live() && ctx.showError(e));
+  const queueSave = () => {
+    state.textContent = "";
+    clearTimeout(timer);
+    timer = setTimeout(saveNow, 600);
+  };
+  /** The first empty box gets focus once, when the boxes are on screen. */
+  const focusFirstEmpty = () => {
+    if (focusedOnce || loading || !panel.isConnected || panel.offsetParent === null) return;
+    focusedOnce = true;
+    const first = inputs.find((x) => !x.value) || inputs[0];
+    if (first && !panel.contains(document.activeElement)) first.focus({ preventScroll: true });
+  };
+  const load = async () => {
+    loading = true;
+    touched.clear();
+    const saved = await api.readAnswers(id, key);
+    // Typing that happened during the load wins over the saved draft.
+    inputs.forEach((x, i) => {
+      if (!touched.has(i)) x.value = saved.answers[i] || "";
+    });
+    problem.textContent = saved.problem ? "Your saved answers couldn't be read, so you're starting fresh." : "";
+    problem.hidden = !saved.problem;
+    loading = false;
+    if (touched.size) queueSave();
+  };
+  panel.classList.add("answer-card", "answer-boxes");
+  panel.append(problem, ...fields, h("p", { class: "muted" }, "Enter moves to the next box. Your answers are kept as you type. ", state));
+  load()
+    .then(() => ctx.live() && focusFirstEmpty())
+    .catch((e) => ctx.live() && ctx.showError(e));
+  return {
+    ...none,
+    answer: values,
+    // Phones: the Work tab became visible.
+    shown: focusFirstEmpty,
+    // Check sends and saves the boxes itself: drop a pending save.
+    beforeCheck: async () => {
+      clearTimeout(timer);
+      timer = null;
+    },
+    afterCheck: (out) => {
+      if (!out.criteria) return;
+      let target = null;
+      let stretchTarget = null;
+      out.criteria.forEach((c, i) => {
+        const input = inputs[i];
+        if (!input) return;
+        const wrong = !c.passed && c.failures.length > 0;
+        if (wrong) {
+          input.setAttribute("aria-invalid", "true");
+          input.setAttribute("aria-describedby", `${GOAL_MSG}-${i}`);
+        } else {
+          input.removeAttribute("aria-invalid");
+          input.removeAttribute("aria-describedby");
+        }
+        if (wrong && !c.optional && !target) target = input;
+        if (wrong && c.optional && !stretchTarget) stretchTarget = input;
+      });
+      const to = target || stretchTarget;
+      // After the goals card has scrolled into view (showWork), so this wins.
+      if (to) requestAnimationFrame(() => {
+        to.focus({ preventScroll: true });
+        to.scrollIntoView({ block: "center" });
+      });
+    },
+    afterReset: async () => {
+      clearTimeout(timer);
+      timer = null;
+      inputs.forEach((x) => {
+        x.value = "";
+        x.removeAttribute("aria-invalid");
+        x.removeAttribute("aria-describedby");
+      });
+      problem.hidden = true;
+      state.textContent = "";
+    },
+    dispose: () => {
+      // Leaving the lesson saves what was typed since the last save.
+      if (timer) save().catch(() => {});
+    },
+  };
+}
+
 // ---------- the screen ----------
 
 export async function lessonView({ id, key, preview }, ctx) {
@@ -316,6 +525,9 @@ export async function lessonView({ id, key, preview }, ctx) {
   const content = h("div", { class: "lesson-body" });
   content.innerHTML = l.html; // server-rendered and escaped; see api.rs `lesson`
   neuterLinks(content);
+  const viewer = imageViewer();
+  ctx.onLeave(() => viewer.dispose());
+  prepareImages(content, viewer);
   const h1 = content.querySelector("h1");
   if (h1) h1.remove();
   const titleRow = h(
@@ -348,7 +560,7 @@ export async function lessonView({ id, key, preview }, ctx) {
 
   const status = h("p", { class: "status", role: "status" });
   const goals = h("section", { class: "goals", hidden: true });
-  if (l.goals.length) renderGoals(goals, l.goals, null);
+  if (l.goals.length) renderGoals(goals, l.goals, l.stretch, null);
   const passBox = h("div", { class: "pass-moment", hidden: true });
   const previewResult = h("section", { class: "goals preview-result", hidden: true });
   const checkBtn = h("button", { class: "primary check", onclick: () => runCheck() }, "Check");
@@ -365,6 +577,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   if (l.hint_html) {
     hintBox.innerHTML = l.hint_html; // server-rendered and escaped, like `html`
     neuterLinks(hintBox);
+    prepareImages(hintBox, viewer);
     hintLabel = h("span", {}, "Show a hint");
     hintBtn = h(
       "button",
@@ -462,7 +675,8 @@ export async function lessonView({ id, key, preview }, ctx) {
     // An empty answer isn't an attempt: say so here, so it never counts as
     // the failed Check that offers Show answer.
     const typed = wa.answer();
-    if (typed !== undefined && !typed.trim()) {
+    const blank = Array.isArray(typed) ? typed.every((a) => !a.trim()) : typed !== undefined && !typed.trim();
+    if (blank) {
       status.textContent = "Type an answer first.";
       return;
     }
@@ -472,7 +686,7 @@ export async function lessonView({ id, key, preview }, ctx) {
       await wa.beforeCheck();
       const out = await api.check(id, key, typed);
       status.textContent = "";
-      if (out.criteria || !out.passed) renderGoals(goals, l.goals, out);
+      if (out.criteria || !out.passed) renderGoals(goals, l.goals, l.stretch, out, "Goals", GOAL_MSG);
       else goals.hidden = !l.goals.length; // a single check: the pass moment says it
       if (out.passed) {
         renderPass(passBox, out, ctx, nextLink);
@@ -488,6 +702,7 @@ export async function lessonView({ id, key, preview }, ctx) {
         showWork(goals);
         if (!revealed) answerBtn.hidden = false;
       }
+      wa.afterCheck(out);
     } catch (e) {
       showError(e);
     } finally {
@@ -541,7 +756,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     try {
       await api.reset(id, key);
       await wa.afterReset();
-      if (l.goals.length) renderGoals(goals, l.goals, null);
+      if (l.goals.length) renderGoals(goals, l.goals, l.stretch, null);
       else goals.hidden = true;
       passBox.hidden = true;
       runOutput.hidden = true;
@@ -560,7 +775,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     busy(true);
     try {
       const out = await api.previewCheck(id, key);
-      renderGoals(previewResult, l.goals, out, out.passed ? "Solution passes" : "Solution fails");
+      renderGoals(previewResult, l.goals, l.stretch, out, out.passed ? "Solution passes" : "Solution fails");
       showWork(previewResult);
     } catch (e) {
       showError(e);
@@ -623,6 +838,6 @@ export async function lessonView({ id, key, preview }, ctx) {
   ctx.onLeave(() => phone.removeEventListener("change", tabRoles));
   tabButtons.lesson.setAttribute("aria-controls", "panel-lesson");
   tabButtons.work.setAttribute("aria-controls", "panel-work");
-  root.append(tabBar, left, right);
+  root.append(tabBar, left, right, viewer.dialog);
   return root;
 }

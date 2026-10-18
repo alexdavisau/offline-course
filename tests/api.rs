@@ -455,6 +455,11 @@ async fn responses_forbid_framing() {
 
 /// The fixture modules copied to a temp dir, for tests that alter them.
 fn fixture_copy() -> tempfile::TempDir {
+    fixture_copy_of("tests/fixtures")
+}
+
+/// A modules folder copied to a temp dir.
+fn fixture_copy_of(from: &str) -> tempfile::TempDir {
     fn copy_dir(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).unwrap();
         for e in std::fs::read_dir(from).unwrap() {
@@ -468,7 +473,7 @@ fn fixture_copy() -> tempfile::TempDir {
         }
     }
     let t = tempfile::tempdir().unwrap();
-    copy_dir(Path::new("tests/fixtures"), t.path());
+    copy_dir(Path::new(from), t.path());
     t
 }
 
@@ -598,7 +603,7 @@ async fn run_returns_stdout_and_records_nothing() {
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(
         v,
-        json!({"stdout": "hi there\n", "stderr": "", "exit_code": 0, "timed_out": false, "truncated": false})
+        json!({"stdout": "hi there\n", "stderr": "", "exit_code": 0, "timed_out": false, "truncated": false, "output_lost": false})
     );
     let who = f.state.store.learners().unwrap().remove(0);
     assert!(f.state.store.events_for(&who.id).unwrap().is_empty());
@@ -1105,7 +1110,7 @@ async fn lesson_json_lists_criteria_goals() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(v["goals"][0], "items stored with the right types", "{v}");
     assert_eq!(v["goals"].as_array().map(Vec::len), Some(5), "{v}");
-    assert_eq!(v["chapter"]["lessons"][14]["project"], true, "{v}");
+    assert_eq!(v["chapter"]["lessons"][7]["project"], true, "{v}");
 }
 
 #[tokio::test]
@@ -1823,6 +1828,472 @@ async fn broken_theme_detail_lists_its_diagnostics() {
             .as_str()
             .unwrap()
             .contains("radius must be between 0 and 32")),
+        "{v}"
+    );
+}
+
+// ---- lesson images (module assets) ----
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest-of-png";
+const JPEG: &[u8] = b"\xff\xd8\xff\xe0rest-of-jpeg";
+const WEBP: &[u8] = b"RIFF\x00\x00\x00\x00WEBPVP8 rest";
+
+/// The fixtures with `mini/assets/` holding good and bad files, and the
+/// hello lesson's Concept showing `extra` (a line of Markdown).
+fn image_fixture(extra: &str) -> (Fixture, tempfile::TempDir) {
+    let t = fixture_copy();
+    let mini = t.path().join("mini");
+    let assets = mini.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("dog.png"), PNG).unwrap();
+    std::fs::write(assets.join("cat.jpg"), JPEG).unwrap();
+    std::fs::write(assets.join("owl.webp"), WEBP).unwrap();
+    std::fs::write(assets.join("evil.svg"), "<svg onload=\"x()\"/>").unwrap();
+    std::fs::write(assets.join("fake.png"), "not an image").unwrap();
+    std::fs::write(mini.join("secret.txt"), "secret").unwrap();
+    let lesson = mini.join("01-basics/01-hello/lesson.md");
+    let text = std::fs::read_to_string(&lesson).unwrap().replace(
+        "A first program traditionally greets the world.",
+        &format!("A first program traditionally greets the world.\n\n{extra}"),
+    );
+    std::fs::write(&lesson, text).unwrap();
+    let f = fixture_from(t.path());
+    assert!(
+        f.state.modules.snapshot().load_errors.is_empty(),
+        "{:?}",
+        f.state.modules.snapshot().load_errors
+    );
+    (f, t)
+}
+
+async fn fetch_raw(app: &Router, path: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let res = app.clone().oneshot(get(path)).await.unwrap();
+    let (status, headers) = (res.status(), res.headers().clone());
+    let body = res.into_body().collect().await.unwrap().to_bytes().to_vec();
+    (status, headers, body)
+}
+
+#[tokio::test]
+async fn module_assets_serve_images_with_a_fixed_type() {
+    let (f, _t) = image_fixture("");
+    for (path, ct, bytes) in [
+        ("/module-assets/mini/dog.png", "image/png", PNG),
+        ("/module-assets/mini/cat.jpg", "image/jpeg", JPEG),
+        ("/module-assets/mini/owl.webp", "image/webp", WEBP),
+    ] {
+        let (s, h, body) = fetch_raw(&f.app, path).await;
+        assert_eq!(s, StatusCode::OK, "{path}");
+        assert_eq!(h["content-type"], ct, "{path}");
+        assert_eq!(h["x-content-type-options"], "nosniff", "{path}");
+        assert_eq!(body, bytes, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn module_assets_reject_traversal_bad_types_and_missing_files() {
+    let (f, t) = image_fixture("");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        t.path().join("mini/secret.txt"),
+        t.path().join("mini/assets/link.png"),
+    )
+    .unwrap();
+    for bad in [
+        "/module-assets/mini/..%2Fsecret.txt",
+        "/module-assets/mini/%2E%2E%2Fsecret.txt",
+        "/module-assets/mini/../secret.txt",
+        "/module-assets/mini/assets/dog.png",
+        "/module-assets/mini/.hidden.png",
+        "/module-assets/mini/evil.svg",
+        "/module-assets/mini/fake.png",
+        "/module-assets/mini/missing.png",
+        "/module-assets/mini/link.png",
+        "/module-assets/nope/dog.png",
+        "/module-assets/mini/dog.png/x",
+    ] {
+        let (s, h, body) = fetch_raw(&f.app, bad).await;
+        assert!(
+            s == StatusCode::NOT_FOUND || s == StatusCode::BAD_REQUEST,
+            "{bad} gave {s}"
+        );
+        let body = String::from_utf8_lossy(&body);
+        assert!(!body.contains("secret"), "{bad}");
+        assert!(!body.contains("<svg"), "{bad}");
+        assert!(
+            !body.contains("<html"),
+            "{bad} fell through to the app shell"
+        );
+        assert_ne!(
+            h.get("content-type").map(|v| v.as_bytes()),
+            Some(&b"image/svg+xml"[..])
+        );
+    }
+}
+
+#[tokio::test]
+async fn lesson_image_renders_as_a_lazy_img_with_escaped_alt() {
+    let (f, _t) = image_fixture("![A \"good\" <dog> & co](assets/dog.png)");
+    let (status, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    assert_eq!(status, StatusCode::OK);
+    let html = v["html"].as_str().unwrap();
+    assert!(
+        html.contains(
+            "<img src=\"/module-assets/mini/dog.png\" alt=\"A &quot;good&quot; &lt;dog&gt; &amp; co\" loading=\"lazy\">"
+        ),
+        "{html}"
+    );
+}
+
+#[tokio::test]
+async fn lesson_images_outside_assets_never_become_img() {
+    for md in [
+        "![A remote dog](https://example.com/dog.png)",
+        "![A protocol-relative dog](//example.com/dog.png)",
+        "![A data dog](data:image/png;base64,AAAA)",
+        "![A climbing dog](../dog.png)",
+        "![A rooted dog](/module-assets/mini/dog.png)",
+        "![A nested dog](assets/sub/dog.png)",
+        "![A vector dog](assets/evil.svg)",
+        "![A script dog](javascript:alert(1))",
+    ] {
+        let (f, _t) = image_fixture(md);
+        let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+        let html = v["html"].as_str().unwrap();
+        assert!(!html.contains("<img"), "{md}: {html}");
+        assert!(html.contains(" dog"), "{md}: alt text is shown: {html}");
+    }
+}
+
+#[tokio::test]
+async fn hint_images_render_too() {
+    let t = fixture_copy();
+    let lesson = t.path().join("mini/01-basics/01-hello/lesson.md");
+    let text = std::fs::read_to_string(&lesson).unwrap().replace(
+        "It's a greeting.",
+        "It's a greeting.\n\n![A wave](assets/dog.png)",
+    );
+    std::fs::write(&lesson, text).unwrap();
+    let f = fixture_from(t.path());
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    let hint = v["hint_html"].as_str().unwrap();
+    assert!(
+        hint.contains("<img src=\"/module-assets/mini/dog.png\" alt=\"A wave\""),
+        "{hint}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn symlinked_assets_folder_is_not_served() {
+    let t = fixture_copy();
+    let mini = t.path().join("mini");
+    let real = t.path().join("elsewhere");
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::write(real.join("dog.png"), PNG).unwrap();
+    std::os::unix::fs::symlink(&real, mini.join("assets")).unwrap();
+    let f = fixture_from(t.path());
+    let (s, _, _) = fetch_raw(&f.app, "/module-assets/mini/dog.png").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+// ---------- multi-answer lessons ----------
+
+fn answers_fixture() -> Fixture {
+    let f = fixture_from(Path::new("tests/fixtures_answers"));
+    f.state.store.create_learner("Alex").unwrap();
+    f
+}
+
+const RECEIPT: &str = "/api/lessons/multi/receipt";
+
+#[tokio::test]
+async fn answers_lesson_json_lists_boxes_and_stretch_goals() {
+    let f = answers_fixture();
+    let (status, v) = send(&f.app, get(RECEIPT)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        v["goals"],
+        json!([
+            "Total bill",
+            "Who paid",
+            "Table code",
+            "Stretch: the word for a tip"
+        ]),
+        "{v}"
+    );
+    assert_eq!(v["stretch"], json!([false, false, false, true]), "{v}");
+    assert_eq!(
+        v["answer_boxes"],
+        json!([
+            {"label": "Total bill", "optional": false},
+            {"label": "Who paid", "optional": false},
+            {"label": "Table code", "optional": false},
+            {"label": "Stretch: the word for a tip", "optional": true},
+        ]),
+        "{v}"
+    );
+    // A single-answer lesson has no boxes and no stretch goals.
+    let f = with_learner();
+    let (_, v) = send(&f.app, get("/api/lessons/mini/01-hello")).await;
+    assert_eq!(v["answer_boxes"], json!([]), "{v}");
+    assert_eq!(v["stretch"], json!([]), "{v}");
+}
+
+#[tokio::test]
+async fn criteria_lesson_json_marks_stretch_goals() {
+    let f = fixture_from(Path::new("modules"));
+    let (_, v) = send(&f.app, get("/api/lessons/python/split-the-bill")).await;
+    assert_eq!(
+        v["stretch"],
+        json!([false, false, false, false, false]),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn check_with_answers_passes_saves_and_counts_the_stretch_goal() {
+    let f = answers_fixture();
+    let body = json!({"answers": ["84.5", "PRIYA", "T07", "gratuity"]});
+    let (status, v) = send(&f.app, with_json("POST", &format!("{RECEIPT}/check"), body)).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    assert_eq!(v["criteria"][3]["optional"], true, "{v}");
+    assert_eq!(v["criteria"][3]["passed"], true, "{v}");
+    assert_eq!(v["xp_awarded"], 150, "a project pass earns project XP: {v}");
+
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(
+        v["answers"],
+        json!(["84.5", "PRIYA", "T07", "gratuity"]),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn check_with_some_answers_wrong_reports_each_goal() {
+    let f = answers_fixture();
+    let body = json!({"answers": ["80", "Priya", ""]});
+    let (_, v) = send(&f.app, with_json("POST", &format!("{RECEIPT}/check"), body)).await;
+    assert_eq!(v["passed"], false, "{v}");
+    let goals = v["criteria"].as_array().unwrap();
+    assert_eq!(goals.len(), 4);
+    assert_eq!(goals[0]["name"], "Total bill");
+    assert_eq!(goals[0]["passed"], false);
+    assert_eq!(
+        goals[0]["failures"],
+        json!([r#"you answered "80", which isn't right — Add the three meals."#])
+    );
+    assert_eq!(goals[1]["passed"], true);
+    assert_eq!(goals[2]["failures"], json!(["type an answer first"]));
+    assert_eq!(
+        goals[3]["failures"],
+        json!([]),
+        "an empty stretch box is open, not wrong"
+    );
+}
+
+#[tokio::test]
+async fn stretch_goal_left_empty_still_passes() {
+    let f = answers_fixture();
+    let body = json!({"answers": ["84.5", "Priya", "T12", ""]});
+    let (_, v) = send(&f.app, with_json("POST", &format!("{RECEIPT}/check"), body)).await;
+    assert_eq!(v["passed"], true, "{v}");
+    assert_eq!(v["failures"], json!([]), "{v}");
+}
+
+#[tokio::test]
+async fn too_many_answers_is_a_bad_request() {
+    let f = answers_fixture();
+    let body = json!({"answers": ["1", "2", "3", "4", "5"]});
+    let (status, v) = send(&f.app, with_json("POST", &format!("{RECEIPT}/check"), body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+}
+
+#[tokio::test]
+async fn answer_drafts_survive_a_reload_and_reset_clears_them() {
+    let f = answers_fixture();
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(v["answers"], json!([]), "{v}");
+    let body = json!({"answers": ["84.5", "", "T \"12\""]});
+    let (status, _) = send(
+        &f.app,
+        with_json("PUT", &format!("{RECEIPT}/answers"), body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(v["answers"], json!(["84.5", "", "T \"12\""]), "{v}");
+
+    // Check with no body uses the saved draft, as Check after a reload would.
+    let (_, v) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/check"), json!({})),
+    )
+    .await;
+    assert_eq!(v["criteria"][0]["passed"], true, "{v}");
+    assert_eq!(v["criteria"][1]["passed"], false, "{v}");
+
+    send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/reset"), json!({})),
+    )
+    .await;
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(v["answers"], json!([]), "{v}");
+}
+
+#[tokio::test]
+async fn answer_drafts_only_for_answers_lessons() {
+    let f = with_learner();
+    let (status, _) = send(&f.app, get("/api/lessons/mini/01-hello/answers")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let body = json!({"answers": ["x"]});
+    let (status, _) = send(
+        &f.app,
+        with_json("PUT", "/api/lessons/mini/01-hello/answers", body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn show_answer_lists_each_box_with_its_answer() {
+    let f = answers_fixture();
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/solution"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["files"],
+        json!([{
+            "name": "Answers",
+            "content": "Total bill: 84.50\nWho paid: priya\nTable code: T-12\nStretch: the word for a tip: gratuity\n",
+        }]),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn preview_check_passes_on_the_answers_fixture() {
+    let f = answers_fixture();
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/preview-check"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+}
+
+#[tokio::test]
+async fn single_answer_body_still_works_and_ignores_answers() {
+    let f = with_learner();
+    let body = json!({"answer": "hello", "answers": ["nope"]});
+    let (status, v) = send(
+        &f.app,
+        with_json("POST", "/api/lessons/mini/01-hello/check", body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["passed"], true, "{v}");
+    assert!(v["criteria"].is_null(), "{v}");
+}
+
+#[tokio::test]
+async fn answers_file_is_not_writable_through_the_files_route() {
+    let f = answers_fixture();
+    let (status, _) = send(
+        &f.app,
+        with_json(
+            "PUT",
+            &format!("{RECEIPT}/files/answers.toml"),
+            json!({"content": "answers = [\"84.5\", \"Priya\", \"T12\"]"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(&f.app, get(&format!("{RECEIPT}/files/answers.toml"))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Nor on a lesson that isn't an answers lesson.
+    let f = with_learner();
+    let (status, _) = send(
+        &f.app,
+        with_json(
+            "PUT",
+            "/api/lessons/mini/02-file/files/answers.toml",
+            json!({"content": "x"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn unreadable_saved_answers_are_reported_not_hidden() {
+    let f = answers_fixture();
+    send(&f.app, get(RECEIPT)).await;
+    let (_, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert!(v["problem"].is_null(), "{v}");
+    let who = f.state.store.learners().unwrap().remove(0).id;
+    let dir = f
+        .state
+        .data_dir
+        .join("work")
+        .join(who)
+        .join("multi/receipt");
+    std::fs::write(dir.join("answers.toml"), "answers = 3\n").unwrap();
+    let (status, v) = send(&f.app, get(&format!("{RECEIPT}/answers"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["answers"], json!([]), "{v}");
+    assert!(
+        v["problem"]
+            .as_str()
+            .is_some_and(|p| p.starts_with("answers.toml")),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn check_and_answers_bodies_reject_unknown_fields() {
+    let f = answers_fixture();
+    let (status, _) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/check"), json!({"answr": ["1"]})),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+    let (status, _) = send(
+        &f.app,
+        with_json(
+            "PUT",
+            &format!("{RECEIPT}/answers"),
+            json!({"answers": [], "extra": 1}),
+        ),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+}
+
+#[tokio::test]
+async fn show_answer_skips_empty_stretch_boxes() {
+    let tmp = fixture_copy_of("tests/fixtures_answers");
+    std::fs::write(
+        tmp.path()
+            .join("multi/solutions/01-bill/01-receipt/answers.toml"),
+        "answers = [\"84.50\", \"priya\", \"T-12\"]\n",
+    )
+    .unwrap();
+    let f = fixture_from(tmp.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (_, v) = send(
+        &f.app,
+        with_json("POST", &format!("{RECEIPT}/solution"), json!({})),
+    )
+    .await;
+    assert_eq!(
+        v["files"][0]["content"], "Total bill: 84.50\nWho paid: priya\nTable code: T-12\n",
         "{v}"
     );
 }

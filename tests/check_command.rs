@@ -8,6 +8,7 @@ fn ctx(dir: &Path) -> CheckContext<'_> {
         lesson_dir: dir,
         work_dir: dir,
         answer: None,
+        answers: None,
     }
 }
 
@@ -117,6 +118,7 @@ fn criteria_partial_progress() {
     let d = tempfile::tempdir().unwrap();
     let item = |name: &str, script: &str| Criterion {
         name: name.into(),
+        optional: false,
         check: sh(script, 5),
     };
     let spec = CheckSpec::Criteria {
@@ -180,12 +182,125 @@ fn process_missing_program_is_an_error() {
 }
 
 #[test]
-fn process_drain_grace_is_shared_by_both_streams() {
-    // A background job keeps both pipes open after the child exits.
+fn process_drain_grace_after_kill_is_shared_by_both_streams() {
+    // Killed on timeout while a background job keeps both pipes open.
     let start = Instant::now();
-    let p = process("sleep 5 & echo hi", 5);
+    let p = process("sleep 5 & exec sleep 10", 1);
     let took = start.elapsed();
+    assert!(p.timed_out);
+    assert!(p.output_lost, "{p:?}");
+    // 1 s timeout plus one 500 ms grace in total (not one per stream).
+    assert!(took < Duration::from_millis(1900), "{took:?}");
+}
+
+#[test]
+fn process_waits_for_output_after_a_normal_exit() {
+    // Output written just before a normal exit is always read in full.
+    let p = process(
+        "i=0; while [ $i -lt 2000 ]; do echo line$i; i=$((i+1)); done",
+        10,
+    );
     assert_eq!(p.exit_code, Some(0));
-    // One 500 ms grace in total (not one per stream, ~1 s) plus slack.
-    assert!(took < Duration::from_millis(900), "{took:?}");
+    assert!(!p.output_lost);
+    assert_eq!(p.stdout.lines().count(), 2000);
+}
+
+#[test]
+fn process_reports_lost_output_when_a_grandchild_holds_the_pipe() {
+    // The child exits but a background job keeps stdout open past the
+    // check's timeout: the output is reported lost, never as empty.
+    let start = Instant::now();
+    let p = process("sleep 4 & exit 0", 1);
+    assert!(p.output_lost, "{p:?}");
+    assert!(!p.timed_out);
+    assert!(start.elapsed() < Duration::from_millis(1900));
+}
+
+#[test]
+fn check_fails_when_its_output_cannot_be_read() {
+    // Without the fix this passed: lost stdout looked like "no fail lines".
+    let o = run("sleep 4 & echo '{\"fail\": \"hidden\"}'; exit 0", 1);
+    assert!(!o.passed, "{o:?}");
+    assert_eq!(
+        o.failures,
+        vec!["the check script's output couldn't be read"]
+    );
+}
+
+#[test]
+fn malformed_fail_line_fails_loudly() {
+    let o = run("echo '{\"fail\": oops}'; exit 0", 5);
+    assert!(!o.passed);
+    assert_eq!(
+        o.failures,
+        vec!["the check script printed a malformed fail line: {\"fail\": oops}"]
+    );
+}
+
+#[test]
+fn fail_line_needs_a_string_message() {
+    let o = run("echo '{\"fail\": 3}'; exit 0", 5);
+    assert!(!o.passed, "{o:?}");
+    assert!(o.failures[0].starts_with("the check script printed a malformed fail line:"));
+}
+
+#[test]
+fn malformed_fail_line_is_truncated() {
+    let long = "x".repeat(300);
+    let o = run(&format!("echo '{{\"fail\": {long}'"), 5);
+    assert!(!o.passed);
+    assert!(o.failures[0].chars().count() < 200, "{}", o.failures[0]);
+    assert!(o.failures[0].ends_with('…'), "{}", o.failures[0]);
+}
+
+#[test]
+fn learner_style_brace_line_is_ignored() {
+    let o = run("echo \"{'a': 1}\"; exit 0", 5);
+    assert!(o.passed, "{o:?}");
+}
+
+#[test]
+fn other_json_object_is_ignored() {
+    let o = run("echo '{\"a\": 1}'; exit 0", 5);
+    assert!(o.passed, "{o:?}");
+}
+
+#[test]
+fn fail_line_with_extra_key_fails_loudly() {
+    let o = run("echo '{\"fail\": \"x\", \"extra\": 1}'; exit 0", 5);
+    assert!(!o.passed);
+    assert_eq!(
+        o.failures,
+        vec!["the check script printed a malformed fail line: {\"fail\": \"x\", \"extra\": 1}"]
+    );
+}
+
+#[test]
+fn indented_fail_line_counts() {
+    let o = run("echo '  {\"fail\": \"indented\"}'; exit 0", 5);
+    assert_eq!(o.failures, vec!["indented"]);
+}
+
+#[test]
+fn concurrent_processes_never_hold_each_others_pipes() {
+    // Pipes are made close-on-exec only after creation on some platforms, so
+    // a process spawned by another thread in that window inherits them and
+    // keeps them open. Spawns are serialised so quick checks stay readable
+    // while slow processes start alongside.
+    let slow: Vec<_> = (0..32)
+        .map(|_| std::thread::spawn(|| (0..3).for_each(|_| drop(process("exec sleep 1.5", 5)))))
+        .collect();
+    let quick: Vec<_> = (0..8)
+        .map(|_| {
+            std::thread::spawn(|| {
+                (0..60)
+                    .map(|_| process("echo hi", 1))
+                    .filter(|p| p.output_lost)
+                    .count()
+            })
+        })
+        .collect();
+    let lost: usize = quick.into_iter().map(|t| t.join().unwrap()).sum();
+    slow.into_iter().for_each(|t| t.join().unwrap());
+    assert_eq!(lost, 0, "{lost} quick runs lost their output");
 }

@@ -122,14 +122,16 @@ At `#/settings/theme`:
 
 ```
 modules/<id>/
-  module.toml                 id, version, title, kind, summary, requires
+  module.toml                 id, version, title, kind, summary, requires, glyph, accent
   NN-chapter/_chapter.md
   NN-chapter/NN-lesson/lesson.md   +++ TOML front matter +++ then markdown
   solutions/NN-chapter/NN-lesson/  files overlaid on the starter (answer.txt for answer lessons)
   _lib/                       shared helpers (dirs starting _ or . are not chapters)
 ```
 
-The full format and check types are in the design doc in the Nexus, `12_Personal_Projects/Offline_Course/Framework_Design.md`. The build plan is `Plan_1a_Local_Core.md`, in the same folder. `docs/SPEC.md` is the earlier v2 spec and has been superseded.
+**Writing a module:** [docs/AUTHORING.md](docs/AUTHORING.md) is the format reference for people and AI: every `module.toml` and front-matter key, the check types, the lesson standard, annotated examples and a pre-hand-over checklist.
+
+The design behind it is in the design doc in the Nexus, `12_Personal_Projects/Offline_Course/Framework_Design.md`. The build plan is `Plan_1a_Local_Core.md`, in the same folder. `docs/SPEC.md` is the earlier v2 spec and has been superseded.
 
 ## Development
 

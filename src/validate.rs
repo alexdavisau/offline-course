@@ -3,9 +3,11 @@
 use std::fs;
 use std::path::{self, Path};
 
+use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::files::safe_join;
-use crate::check::{run_check, CheckContext, CheckOutcome};
+use crate::check::{run_check, CheckContext, CheckOutcome, CheckSpec};
 use crate::diag::Diagnostic;
+use crate::image::{alt_text, image_ref, lesson_image, AssetProblem, ImageRef};
 use crate::module::{load_module, Lesson, Module, WorkArea};
 
 pub struct ValidationReport {
@@ -59,6 +61,7 @@ pub(crate) fn with_context<R>(
     l: &Lesson,
     work: &Path,
     answer: Option<&str>,
+    answers: Option<&[String]>,
     f: impl FnOnce(&CheckContext) -> R,
 ) -> Result<R, String> {
     let abs = |p: &Path| path::absolute(p).map_err(|e| format!("cannot resolve path: {e}"));
@@ -68,12 +71,21 @@ pub(crate) fn with_context<R>(
         lesson_dir: &lesson_dir,
         work_dir: &work_dir,
         answer,
+        answers,
     }))
 }
 
 /// Runs the lesson's check against `work` with absolute paths throughout.
-pub(crate) fn run_in(m: &Module, l: &Lesson, work: &Path, answer: Option<&str>) -> CheckOutcome {
-    with_context(m, l, work, answer, |ctx| run_check(&l.check, ctx)).unwrap_or_else(io_failure)
+/// `answers` of `None` lets an `answers` check read the working copy's file.
+pub(crate) fn run_in(
+    m: &Module,
+    l: &Lesson,
+    work: &Path,
+    answer: Option<&str>,
+    answers: Option<&[String]>,
+) -> CheckOutcome {
+    with_context(m, l, work, answer, answers, |ctx| run_check(&l.check, ctx))
+        .unwrap_or_else(io_failure)
 }
 
 pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
@@ -84,7 +96,8 @@ pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
     if let Err(e) = copy_starter(l, work.path()) {
         return io_failure(format!("cannot copy starter: {e}"));
     }
-    run_in(m, l, work.path(), Some(""))
+    // The starter is every box left empty.
+    run_in(m, l, work.path(), Some(""), Some(&[]))
 }
 
 pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
@@ -105,7 +118,8 @@ pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, Stri
     let answer = fs::read_to_string(sol.join("answer.txt"))
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
-    Ok(run_in(m, l, work.path(), Some(&answer)))
+    // An `answers` lesson reads the copied `answers.toml` itself.
+    Ok(run_in(m, l, work.path(), Some(&answer), None))
 }
 
 /// 1-based line of the `editable` assignment in the lesson file, if any.
@@ -147,6 +161,133 @@ fn missing_projects(m: &Module) -> Vec<Diagnostic> {
         .collect()
 }
 
+/// Problems with the lesson's Markdown images (design §3.10): each must have
+/// alt text and be a PNG, WebP or JPEG of at most 1 MB in the module's
+/// `assets/` folder. Reported at the image's line in `lesson.md`.
+fn image_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    let md = &l.body_md;
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let mut events = Parser::new_ext(md, opts).into_offset_iter();
+    let mut out = Vec::new();
+    while let Some((e, range)) = events.next() {
+        let Event::Start(Tag::Image { dest_url, .. }) = e else {
+            continue;
+        };
+        let alt = alt_text(&mut events.by_ref().map(|(e, _)| e));
+        let line = l.body_line + md[..range.start].matches('\n').count();
+        let mut push = |message: String| {
+            out.push(Diagnostic {
+                file: l.file.clone(),
+                line: Some(line),
+                message,
+            })
+        };
+        if alt.nested {
+            push(format!(
+                "image `{dest_url}`: images can't be nested in alt text — write the alt as plain words"
+            ));
+        }
+        let alt = alt.text;
+        if alt.trim().is_empty() {
+            push(format!(
+                "image `{dest_url}` has no alt text — describe it in the brackets: ![what it shows]({dest_url})"
+            ));
+        }
+        match image_ref(&dest_url) {
+            ImageRef::Remote => push(format!(
+                "image `{dest_url}` is a URL — lessons work offline, so put the file in the module's assets/ folder and write assets/<file>"
+            )),
+            ImageRef::Outside => push(format!(
+                "image `{dest_url}` must be a file directly in the module's assets/ folder, written assets/<file>"
+            )),
+            ImageRef::BadName(name) => push(format!(
+                "image file name `{name}` must use only letters, digits, `.`, `-` and `_` (and not start with `.`)"
+            )),
+            ImageRef::Asset(name) => match lesson_image(&m.root, name) {
+                Ok(_) => {}
+                Err(AssetProblem::Missing) => {
+                    push(format!("image assets/{name} doesn't exist in the module's assets/ folder"))
+                }
+                Err(AssetProblem::Disallowed(msg)) => push(format!("image {msg}")),
+                Err(AssetProblem::TooLarge) => push(format!(
+                    "image assets/{name} is bigger than 1 MB — shrink it or save it as WebP or JPEG"
+                )),
+                Err(AssetProblem::WrongCase(real)) => push(format!(
+                    "image assets/{name} doesn't match the file's name, assets/{real} — names are case-sensitive on Linux, so write it exactly"
+                )),
+            },
+        }
+    }
+    out
+}
+
+/// Problems with an `answers` lesson's `solutions/…/answers.toml`, reported
+/// at that file's own line. The flag says whether running the solution is
+/// pointless (no file, or one that can't be read).
+fn answers_solution_problem(m: &Module, l: &Lesson) -> Option<(Diagnostic, bool)> {
+    let CheckSpec::Answers { items } = &l.check else {
+        return None;
+    };
+    let rel = format!(
+        "solutions/{}/{}/{ANSWERS_FILE}",
+        l.chapter_dir, l.lesson_dir
+    );
+    let sol_dir = m
+        .root
+        .join("solutions")
+        .join(&l.chapter_dir)
+        .join(&l.lesson_dir);
+    if !sol_dir.is_dir() {
+        return None; // reported as "no solution in …"
+    }
+    let file = m.root.join(&rel);
+    let text = match fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(_) => {
+            return Some((
+                Diagnostic {
+                    file: l.file.clone(),
+                    line: None,
+                    message: format!(
+                    "no {rel} — an answers lesson's solution is answers = [\"…\", …], one per box"
+                ),
+                },
+                true,
+            ))
+        }
+    };
+    match parse_answers_file(&text) {
+        Err(e) => Some((
+            Diagnostic {
+                file,
+                line: e.line,
+                message: e.reason,
+            },
+            true,
+        )),
+        Ok(a) if a.len() > items.len() => {
+            let line = text
+                .lines()
+                .position(|x| x.trim_start().starts_with("answers"))
+                .map(|i| i + 1);
+            Some((
+                Diagnostic {
+                    file,
+                    line,
+                    message: format!(
+                        "{} answers, but the lesson has {} boxes — one answer per box, in order",
+                        a.len(),
+                        items.len()
+                    ),
+                },
+                false,
+            ))
+        }
+        Ok(_) => None,
+    }
+}
+
 pub fn validate_module(root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,
@@ -173,11 +314,22 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 format!("editable file \"{name}\" has no starter file in the lesson folder"),
             ));
         }
+        diagnostics.extend(image_problems(&m, l));
+        for msg in l.check.problems() {
+            diagnostics.push(diag(Some(l.check_line), msg));
+        }
         if run_against_starter(&m, l).passed {
             diagnostics.push(diag(
                 Some(l.check_line),
                 "starter already passes — the check can't tell done from not done".into(),
             ));
+        }
+        if let Some(d) = answers_solution_problem(&m, l) {
+            let fatal = d.1;
+            diagnostics.push(d.0);
+            if fatal {
+                continue;
+            }
         }
         match run_against_solution(&m, l) {
             Ok(o) if o.passed => {}

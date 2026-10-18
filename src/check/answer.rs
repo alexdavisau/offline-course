@@ -1,5 +1,174 @@
-use super::{CheckOutcome, MatchMode};
+use super::{
+    all_optional, goals_outcome, AnswerItem, CheckContext, CheckOutcome, CriterionResult, MatchMode,
+};
 use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+/// The file an `answers` lesson's boxes live in: the learner's working copy
+/// (so a reload keeps them) and `solutions/…/answers.toml`.
+pub const ANSWERS_FILE: &str = "answers.toml";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswersFile {
+    answers: Vec<String>,
+}
+
+/// `answers = ["…", …]`, as written to `answers.toml`.
+pub fn answers_file(answers: &[String]) -> String {
+    toml::to_string(&AnswersFile {
+        answers: answers.to_vec(),
+    })
+    .expect("a list of strings always serialises")
+}
+
+/// A malformed `answers.toml`: the 1-based line, if known, and a one-line reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswersFileError {
+    pub line: Option<usize>,
+    pub reason: String,
+}
+
+impl std::fmt::Display for AnswersFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.line {
+            Some(n) => write!(f, "{ANSWERS_FILE}:{n}: {}", self.reason),
+            None => write!(f, "{ANSWERS_FILE}: {}", self.reason),
+        }
+    }
+}
+
+/// Reads `answers.toml`.
+pub fn parse_answers_file(text: &str) -> Result<Vec<String>, AnswersFileError> {
+    toml::from_str::<AnswersFile>(text)
+        .map(|f| f.answers)
+        .map_err(|e| {
+            let line = e.span().map(|s| {
+                let end = s.start.min(text.len());
+                text.as_bytes()[..end]
+                    .iter()
+                    .filter(|b| **b == b'\n')
+                    .count()
+                    + 1
+            });
+            let cause = e.message().lines().next().unwrap_or("").trim().to_string();
+            AnswersFileError {
+                line,
+                reason: format!("write `answers = [\"…\", \"…\"]`, one string per box ({cause})"),
+            }
+        })
+}
+
+/// The last non-blank line of a regex error: the first is only "regex parse error:".
+fn regex_cause(e: &regex::Error) -> String {
+    let text = e.to_string();
+    text.lines()
+        .rfind(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+/// Authoring mistakes in an `answers` check (reported by `validate`).
+pub fn problems(items: &[AnswerItem]) -> Vec<String> {
+    let mut out = Vec::new();
+    if items.is_empty() {
+        out.push("an answers check needs at least one [[check.items]] box".to_string());
+    } else if items.iter().all(|i| i.optional) {
+        out.push(all_optional("every answer box is optional"));
+    }
+    for (n, i) in items.iter().enumerate() {
+        if i.label.trim().is_empty() {
+            out.push(format!(
+                "answer box {} has an empty `label` — learners need to know what to type",
+                n + 1
+            ));
+        }
+        if i.mode == MatchMode::Regex {
+            if let Err(e) = Regex::new(&answer_pattern(&i.expected)) {
+                out.push(format!(
+                    "answer box \"{}\": `expected` is not a valid pattern: {}",
+                    i.label,
+                    regex_cause(&e)
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Runs each box of an `answers` check as its own goal. Answers come from
+/// the context or, failing that, the working copy's `answers.toml`.
+pub fn check_answers(items: &[AnswerItem], ctx: &CheckContext) -> CheckOutcome {
+    let from_file;
+    let answers: &[String] = match ctx.answers {
+        Some(a) => a,
+        None => {
+            let path = ctx.work_dir.join(ANSWERS_FILE);
+            from_file = match std::fs::read_to_string(&path) {
+                Ok(text) => match parse_answers_file(&text) {
+                    Ok(v) => v,
+                    Err(e) => return CheckOutcome::from_failures(vec![e.to_string()]),
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                Err(e) => {
+                    return CheckOutcome::from_failures(vec![format!(
+                        "cannot read {ANSWERS_FILE}: {e}"
+                    )])
+                }
+            };
+            &from_file
+        }
+    };
+    goals_outcome(
+        items
+            .iter()
+            .enumerate()
+            .map(|(n, item)| {
+                let given = answers.get(n).map(String::as_str).unwrap_or("");
+                // An empty stretch box is open, not wrong: no message.
+                let outcome = if item.optional && given.trim().is_empty() {
+                    CheckOutcome {
+                        passed: false,
+                        failures: vec![],
+                        criteria: None,
+                    }
+                } else {
+                    check_answer(&item.expected, item.mode, item.hint.as_deref(), Some(given))
+                };
+                CriterionResult {
+                    name: item.label.clone(),
+                    passed: outcome.passed,
+                    failures: outcome.failures,
+                    optional: item.optional,
+                }
+            })
+            .collect(),
+    )
+}
+
+/// The full-match pattern a `regex` answer is tested against: the author's
+/// pattern, then any trailing sentence punctuation (`Two modes.`).
+fn answer_pattern(expected: &str) -> String {
+    format!("^(?:{expected})[.!?]*$")
+}
+
+/// Trailing sentence punctuation (`.`, `!`, `?`) and one pair of wrapping
+/// quotes removed, so `"True."` reads as `True`. Used by every mode except
+/// `exact` and `regex`.
+fn loosen(a: &str) -> &str {
+    fn strip(s: &str) -> &str {
+        s.trim_end_matches(['.', '!', '?']).trim()
+    }
+    let a = strip(a);
+    let unquoted = [('"', '"'), ('\'', '\''), ('`', '`'), ('“', '”'), ('‘', '’')]
+        .iter()
+        .find_map(|&(open, close)| a.strip_prefix(open).and_then(|r| r.strip_suffix(close)));
+    match unquoted {
+        Some(inner) => strip(inner),
+        None => a,
+    }
+}
 
 pub fn check_answer(
     expected: &str,
@@ -13,21 +182,20 @@ pub fn check_answer(
     }
     let ok = match mode {
         MatchMode::Exact => a == expected,
-        MatchMode::CaseInsensitive => a.to_lowercase() == expected.to_lowercase(),
-        MatchMode::Regex => match Regex::new(&format!("^(?:{expected})$")) {
+        MatchMode::CaseInsensitive => {
+            loosen(a).to_lowercase() == loosen(expected.trim()).to_lowercase()
+        }
+        MatchMode::Regex => match Regex::new(&answer_pattern(expected)) {
             Ok(re) => re.is_match(a),
             Err(e) => {
-                // The first line is only "regex parse error:"; the cause is last.
-                let text = e.to_string();
-                let cause = text.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("");
                 return CheckOutcome::from_failures(vec![format!(
                     "this lesson's check has an invalid pattern: {}",
-                    cause.trim()
+                    regex_cause(&e)
                 )]);
             }
         },
-        MatchMode::Number => match (a.parse::<f64>(), expected.trim().parse::<f64>()) {
-            (Ok(x), Ok(y)) => (x - y).abs() <= 1e-9,
+        MatchMode::Number => match (number_answer(loosen(a)), expected.trim().parse::<f64>()) {
+            (Some(x), Ok(y)) => (x - y).abs() <= 1e-9,
             _ => false,
         },
     };
@@ -40,4 +208,128 @@ pub fn check_answer(
         msg.push_str(h);
     }
     CheckOutcome::from_failures(vec![msg])
+}
+
+/// The value of a `number` answer: a number (`5`, `5.0`) or English number
+/// words up to one thousand (`five`, `forty-five`, `one hundred and five`),
+/// followed by at most three words of letters (`5 customers`). Trailing words
+/// may not be number words, so `5 or 6` and `five or six` have no value.
+fn number_answer(a: &str) -> Option<f64> {
+    let tokens: Vec<String> = a.split_whitespace().map(str::to_lowercase).collect();
+    (1..=tokens.len()).rev().find_map(|k| {
+        let (num, rest) = tokens.split_at(k);
+        let rest_ok = rest.len() <= 3
+            && rest.iter().all(|w| {
+                !w.is_empty()
+                    && w.chars().all(char::is_alphabetic)
+                    && number_words(std::slice::from_ref(w)).is_none()
+                    && w != "and"
+            });
+        if !rest_ok {
+            return None;
+        }
+        if k == 1 {
+            if let Ok(x) = num[0].parse::<f64>() {
+                return x.is_finite().then_some(x);
+            }
+        }
+        number_words(num).map(f64::from)
+    })
+}
+
+fn small_word(w: &str) -> Option<u32> {
+    const ONES: [&str; 20] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    ONES.iter().position(|o| *o == w).map(|n| n as u32)
+}
+
+fn tens_word(w: &str) -> Option<u32> {
+    const TENS: [&str; 8] = [
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+    TENS.iter()
+        .position(|t| *t == w)
+        .map(|n| 20 + 10 * n as u32)
+}
+
+/// English number words from zero to one thousand, as whitespace tokens
+/// (hyphens split too: `forty-five`). `None` for anything else.
+fn number_words(tokens: &[String]) -> Option<u32> {
+    let mut words = Vec::new();
+    for t in tokens {
+        for w in t.split('-') {
+            if w.is_empty() {
+                return None;
+            }
+            words.push(w);
+        }
+    }
+    // below 100: a word under 20, or a tens word with an optional unit 1-9
+    fn below_100(w: &[&str], i: &mut usize) -> Option<u32> {
+        let first = *w.get(*i)?;
+        if let Some(v) = small_word(first) {
+            *i += 1;
+            return Some(v);
+        }
+        let t = tens_word(first)?;
+        *i += 1;
+        if let Some(u) = w
+            .get(*i)
+            .and_then(|x| small_word(x))
+            .filter(|u| (1..=9).contains(u))
+        {
+            *i += 1;
+            return Some(t + u);
+        }
+        Some(t)
+    }
+    let mut i = 0;
+    let mut v = below_100(&words, &mut i)?;
+    if words.get(i) == Some(&"hundred") {
+        if v == 0 || v > 9 {
+            return None;
+        }
+        v *= 100;
+        i += 1;
+        let had_and = words.get(i) == Some(&"and");
+        if had_and {
+            i += 1;
+        }
+        if i < words.len() && words[i] != "thousand" {
+            let rest = below_100(&words, &mut i)?;
+            if rest == 0 {
+                return None;
+            }
+            v += rest;
+        } else if had_and {
+            return None;
+        }
+    } else if words.get(i) == Some(&"thousand") {
+        if v != 1 {
+            return None;
+        }
+        v = 1000;
+        i += 1;
+    }
+    (i == words.len()).then_some(v)
 }

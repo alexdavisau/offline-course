@@ -1,0 +1,4 @@
+[window]
+title = "Notes"
+size = [1024, 768]
+colour = "blue"

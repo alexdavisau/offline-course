@@ -2,6 +2,7 @@ pub mod check;
 pub mod diag;
 pub mod frontmatter;
 pub mod game;
+pub mod image;
 pub mod module;
 pub mod progress;
 pub mod pty;

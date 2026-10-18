@@ -1,0 +1,13 @@
+# photo app settings
+name = "Untitled"
+owner = "nobody"
+version = 0.9.7
+theme = "dark dark"
+size = (640, 480)
+tags = [old, misc, test]
+timeout = 30 (seconds, maybe more)
+upload = on
+sync = on
+backup = on
+cachw = off
+retroes = 3

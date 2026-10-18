@@ -1,0 +1,5 @@
+id = "multi"
+version = "0.1.0"
+title = "Multi"
+kind = "tech"
+summary = "A fixture module with a multi-answer project."

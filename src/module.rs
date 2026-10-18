@@ -25,6 +25,8 @@ pub struct Lesson {
     pub lesson_dir: String,
     pub title: String,
     pub body_md: String,
+    /// Line of `lesson.md` that `body_md` starts on, for body diagnostics.
+    pub body_line: usize,
     pub revision: u32,
     pub work_area: WorkArea,
     pub editable: Vec<String>,
@@ -46,6 +48,7 @@ pub struct Lesson {
 
 /// A lesson's `[run]` table: what the Run button executes in the working copy.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RunSpec {
     pub cmd: Vec<String>,
     #[serde(default = "five")]
@@ -93,6 +96,7 @@ impl Module {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawModule {
     id: String,
     version: String,
@@ -120,6 +124,7 @@ fn valid_accent(a: &str) -> bool {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawLesson {
     key: Option<String>,
     #[serde(default = "one")]
@@ -179,6 +184,87 @@ fn line_of(text: &str, offset: usize) -> usize {
         .filter(|b| **b == b'\n')
         .count()
         + 1
+}
+
+/// Top-level lesson keys: one of these inside a table was almost certainly
+/// meant for the top level and got swallowed by the table header above it.
+const LESSON_KEYS: [&str; 7] = [
+    "key",
+    "revision",
+    "work_area",
+    "editable",
+    "project",
+    "builds_on",
+    "nvim_config",
+];
+
+/// A TOML error as `(line, message)`. `toml` is the TOML text, whose first
+/// line is line `first`; `top` names its top level ("lesson front matter").
+/// Unknown keys get a plain message naming the table they landed in.
+fn toml_error(toml: &str, e: &toml::de::Error, first: usize, top: &str) -> (Option<usize>, String) {
+    let at = e.span().map(|s| line_of(toml, s.start));
+    let msg = e.message();
+    let Some(name) = msg
+        .strip_prefix("unknown field `")
+        .and_then(|r| r.split('`').next())
+    else {
+        return (at.map(|l| first + l - 1), msg.to_string());
+    };
+    // Spans inside tagged tables (`[check]`) cover only the table's start,
+    // and the same key can be valid in another table (`timeout_secs` on a
+    // command item, unknown on a file_contains one). The message lists the
+    // fields the failing table accepts, so pick the first `name = …` line
+    // whose table's other keys all fit that list.
+    let lines: Vec<&str> = toml.lines().collect();
+    let key_of = |l: &str| -> Option<String> {
+        let (k, _) = l.split_once('=')?;
+        let k = k.trim();
+        (!k.is_empty() && is_identifier(k)).then(|| k.to_string())
+    };
+    let expected: Vec<&str> = msg
+        .split_once("expected")
+        .map(|(_, rest)| rest.split('`').skip(1).step_by(2).collect())
+        .unwrap_or_default();
+    let is_header = |l: &str| l.trim_start().starts_with('[');
+    let fits = |i: usize| {
+        let top = lines[..i]
+            .iter()
+            .rposition(|l| is_header(l))
+            .map_or(0, |h| h + 1);
+        let bottom = lines[i..]
+            .iter()
+            .position(|l| is_header(l))
+            .map_or(lines.len(), |n| i + n);
+        lines[top..bottom]
+            .iter()
+            .filter_map(|l| key_of(l))
+            .all(|k| {
+                k == name || k == "type" || expected.is_empty() || expected.contains(&k.as_str())
+            })
+    };
+    let candidates: Vec<usize> = (0..lines.len())
+        .filter(|&i| key_of(lines[i]).as_deref() == Some(name))
+        .collect();
+    let from = at.unwrap_or(1).saturating_sub(1);
+    let idx = candidates
+        .iter()
+        .copied()
+        .find(|&i| i >= from && fits(i))
+        .or_else(|| candidates.iter().copied().find(|&i| fits(i)))
+        .or_else(|| candidates.first().copied())
+        .unwrap_or(from);
+    let table = lines[..idx.min(lines.len())]
+        .iter()
+        .rev()
+        .map(|l| l.trim())
+        .find(|l| l.starts_with('['));
+    let mut message = format!("unknown key `{name}` in {}", table.unwrap_or(top));
+    if table.is_some() && LESSON_KEYS.contains(&name) {
+        message.push_str(
+            " — keys after a [table] header belong to that table; move it above [check]/[run]",
+        );
+    }
+    (Some(first + idx), message)
 }
 
 /// Sorted subdirectories that are candidates for chapters, lessons or modules.
@@ -281,11 +367,9 @@ fn load_lesson(
     let raw: Option<RawLesson> = match toml::from_str(&fm.toml) {
         Ok(r) => Some(r),
         Err(e) => {
-            let line = e
-                .span()
-                .map(|s| fm.toml_first_line + line_of(&fm.toml, s.start) - 1)
-                .unwrap_or(fm.toml_first_line);
-            diags.push(diag(&file, Some(line), e.message().to_string()));
+            let (line, msg) = toml_error(&fm.toml, &e, fm.toml_first_line, "lesson front matter");
+            let line = line.unwrap_or(fm.toml_first_line);
+            diags.push(diag(&file, Some(line), msg));
             None
         }
     };
@@ -354,6 +438,16 @@ fn load_lesson(
         }
     }
 
+    if raw.as_ref().is_some_and(|r| {
+        matches!(r.check, CheckSpec::Answers { .. }) && r.work_area != WorkArea::Answer
+    }) {
+        diags.push(diag(
+            &file,
+            Some(check_line),
+            "an answers check needs work_area = \"answer\"",
+        ));
+    }
+
     let body_line = fm.toml_first_line + fm.toml.lines().count() + 1;
     let title = first_heading(&fm.body);
     if title.is_none() {
@@ -417,6 +511,7 @@ fn load_lesson(
         lesson_dir: lesson_dir.to_string(),
         title: title?,
         body_md: fm.body,
+        body_line,
         revision: raw.revision,
         work_area: raw.work_area,
         editable: raw.editable,
@@ -467,8 +562,8 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                 ok.then_some(r)
             }
             Err(e) => {
-                let line = e.span().map(|s| line_of(&t, s.start));
-                diags.push(diag(&manifest, line, e.message().to_string()));
+                let (line, msg) = toml_error(&t, &e, 1, "module.toml");
+                diags.push(diag(&manifest, line, msg));
                 None
             }
         },
@@ -483,10 +578,13 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
     };
 
     let mut chapters = Vec::new();
+    // Keys a lesson that failed to load would have had, so `builds_on`
+    // naming it can say so instead of "there is no lesson".
+    let mut failed: HashSet<String> = HashSet::new();
     match sorted_subdirs(root) {
         Ok(dirs) => {
             for (cname, cpath) in dirs {
-                if cname == "solutions" {
+                if cname == "solutions" || cname == crate::image::ASSETS_DIR {
                     continue;
                 }
                 let cfile = cpath.join("_chapter.md");
@@ -504,8 +602,9 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                 match sorted_subdirs(&cpath) {
                     Ok(ldirs) => {
                         for (lname, lpath) in ldirs {
-                            if let Some(l) = load_lesson(&cname, &lname, &lpath, &mut diags) {
-                                lessons.push(l);
+                            match load_lesson(&cname, &lname, &lpath, &mut diags) {
+                                Some(l) => lessons.push(l),
+                                None => failed.extend(failed_lesson_keys(&lname, &lpath)),
                             }
                         }
                     }
@@ -532,7 +631,7 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
         }
     }
 
-    diags.extend(builds_on_errors(&chapters));
+    diags.extend(builds_on_errors(&chapters, &failed));
 
     match raw {
         Some(r) if diags.is_empty() => Ok(Module {
@@ -551,8 +650,27 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
     }
 }
 
+/// The keys a lesson that failed to load could have: its folder name (the
+/// default key) and any top-level `key = "…"` line in its front matter,
+/// read loosely because the front matter itself may be what's broken.
+fn failed_lesson_keys(lesson_dir: &str, dir: &Path) -> Vec<String> {
+    let mut keys = vec![lesson_dir.to_string()];
+    let Ok(text) = fs::read_to_string(dir.join("lesson.md")) else {
+        return keys;
+    };
+    let re = regex::Regex::new(r#"^\s*key\s*=\s*["']([^"']*)["']\s*$"#).expect("valid pattern");
+    let explicit = text
+        .lines()
+        .skip_while(|l| l.trim_end() != "+++")
+        .skip(1)
+        .take_while(|l| l.trim_end() != "+++" && !l.trim_start().starts_with('['))
+        .find_map(|l| re.captures(l).map(|c| c[1].to_string()));
+    keys.extend(explicit);
+    keys
+}
+
 /// `builds_on` may only name lessons that come earlier in this module.
-fn builds_on_errors(chapters: &[Chapter]) -> Vec<Diagnostic> {
+fn builds_on_errors(chapters: &[Chapter], failed: &HashSet<String>) -> Vec<Diagnostic> {
     let order: Vec<&Lesson> = chapters.iter().flat_map(|c| c.lessons.iter()).collect();
     let mut out = Vec::new();
     for (i, l) in order.iter().enumerate() {
@@ -564,6 +682,9 @@ fn builds_on_errors(chapters: &[Chapter]) -> Vec<Diagnostic> {
                     Some(at) if at < i => continue,
                     Some(_) => format!(
                         "`builds_on` names \"{k}\", which comes later in the module — name only earlier lessons"
+                    ),
+                    None if failed.contains(k) => format!(
+                        "`builds_on` names \"{k}\", which failed to load — fix that lesson's errors first"
                     ),
                     None => format!("`builds_on` names \"{k}\", but there is no lesson \"{k}\" in this module"),
                 }

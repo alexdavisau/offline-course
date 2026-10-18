@@ -3,46 +3,83 @@ use serde::Serialize;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const OUTPUT_CAP: usize = 1024 * 1024;
 const POLL: Duration = Duration::from_millis(50);
 /// How long, in total across both pipes, to wait for them to close after the
-/// child has exited or been killed. A grandchild can hold the pipe open; we then stop waiting rather
-/// than hang, and use whatever was read up to that point.
+/// child was killed on timeout. A grandchild can hold the pipe open; we then
+/// stop waiting rather than hang, and report the output as lost.
 const READER_GRACE: Duration = Duration::from_millis(500);
+
+/// Held while creating a child's pipes and spawning it. On platforms without
+/// `pipe2` (macOS) a pipe is made close-on-exec only after it is created, so
+/// a child spawned by another thread in that window inherits it and holds it
+/// open: the first process then never sees EOF. Every spawn that makes pipes
+/// or ptys takes this lock.
+static SPAWN_LOCK: Mutex<()> = Mutex::new(());
+
+/// Takes the process-wide spawn lock (poisoning is harmless: it guards no data).
+pub fn spawn_lock() -> MutexGuard<'static, ()> {
+    SPAWN_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What a reader thread hands back once its pipe closes (or fails).
+struct Drained {
+    kept: Vec<u8>,
+    truncated: bool,
+    failed: bool,
+}
 
 /// Reads a pipe to EOF on a thread, keeping at most `OUTPUT_CAP` bytes and
 /// discarding the rest (it must keep draining so the child never blocks).
 /// The buffer, and whether anything was discarded, is sent once the pipe closes.
-fn spawn_reader<R: Read + Send + 'static>(mut pipe: R) -> Receiver<(Vec<u8>, bool)> {
+fn spawn_reader<R: Read + Send + 'static>(mut pipe: R) -> Receiver<Drained> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut kept = Vec::new();
         let mut truncated = false;
+        let mut failed = false;
         let mut chunk = [0u8; 8192];
         loop {
             match pipe.read(&mut chunk) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => break,
                 Ok(n) => {
                     let room = OUTPUT_CAP.saturating_sub(kept.len());
                     truncated |= n > room;
                     kept.extend_from_slice(&chunk[..n.min(room)]);
                 }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => {
+                    failed = true;
+                    break;
+                }
             }
         }
-        let _ = tx.send((kept, truncated));
+        let _ = tx.send(Drained {
+            kept,
+            truncated,
+            failed,
+        });
     });
     rx
 }
 
-/// Waits for a reader until the shared `deadline`, so a pipe held open by a
-/// grandchild costs at most one grace period across both streams.
-fn collect(rx: Receiver<(Vec<u8>, bool)>, deadline: Instant) -> (String, bool) {
+/// Waits for a reader until the shared `deadline`. Returns the text, whether
+/// it was truncated, and whether it was lost (the reader timed out or failed),
+/// so lost output is never mistaken for empty output.
+fn collect(rx: Receiver<Drained>, deadline: Instant) -> (String, bool, bool) {
     let left = deadline.saturating_duration_since(Instant::now());
-    let (bytes, truncated) = rx.recv_timeout(left).unwrap_or_default();
-    (String::from_utf8_lossy(&bytes).into_owned(), truncated)
+    match rx.recv_timeout(left) {
+        Ok(d) => (
+            String::from_utf8_lossy(&d.kept).into_owned(),
+            d.truncated,
+            d.failed,
+        ),
+        Err(_) => (String::new(), false, true),
+    }
 }
 
 fn fail(msg: impl Into<String>) -> CheckOutcome {
@@ -59,6 +96,9 @@ pub struct ProcessOutput {
     pub exit_code: Option<i32>,
     pub timed_out: bool,
     pub truncated: bool,
+    /// A pipe couldn't be read to the end (a reader failed, or a grandchild
+    /// held it open past the deadline). The streams may be incomplete.
+    pub output_lost: bool,
 }
 
 /// Runs `cmd` in the working copy with `MODULE_DIR`, `LESSON_DIR` and
@@ -73,6 +113,7 @@ pub fn run_process(
         return Err("there is no command to run".to_string());
     };
     let not_installed = || format!("couldn't run {program} — is it installed?");
+    let spawned = spawn_lock();
     let mut child = Command::new(program)
         .args(&cmd[1..])
         .current_dir(ctx.work_dir)
@@ -84,6 +125,7 @@ pub fn run_process(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| not_installed())?;
+    drop(spawned);
     let stdout_rx = child.stdout.take().map(spawn_reader);
     let stderr_rx = child.stderr.take().map(spawn_reader);
 
@@ -101,16 +143,47 @@ pub fn run_process(
         }
     };
 
-    let drain = Instant::now() + READER_GRACE;
-    let (stdout, out_cut) = stdout_rx.map(|rx| collect(rx, drain)).unwrap_or_default();
-    let (stderr, err_cut) = stderr_rx.map(|rx| collect(rx, drain)).unwrap_or_default();
+    // A child that exited on its own gets the rest of its timeout for the
+    // readers to reach EOF (never less than the grace); a killed one only the
+    // short grace. Either way the wait is bounded, and a miss is reported.
+    let grace_end = Instant::now() + READER_GRACE;
+    let drain = match status {
+        Some(_) => deadline.max(grace_end),
+        None => grace_end,
+    };
+    let (stdout, out_cut, out_lost) = stdout_rx.map(|rx| collect(rx, drain)).unwrap_or_default();
+    let (stderr, err_cut, err_lost) = stderr_rx.map(|rx| collect(rx, drain)).unwrap_or_default();
     Ok(ProcessOutput {
         stdout,
         stderr,
         exit_code: status.and_then(|s| s.code()),
         timed_out: status.is_none(),
         truncated: out_cut || err_cut,
+        output_lost: out_lost || err_lost,
     })
+}
+
+/// How many characters of a malformed fail line the failure quotes.
+const MALFORMED_SHOWN: usize = 120;
+
+/// The message of a `{"fail": "<string>"}` line, or `None` if it isn't one.
+fn fail_message(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line.trim_end()).ok()?;
+    let obj = v.as_object()?;
+    (obj.len() == 1)
+        .then(|| obj.get("fail")?.as_str().map(str::to_string))
+        .flatten()
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    let s = s.trim_end();
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut t: String = s.chars().take(max).collect();
+        t.push('…');
+        t
+    }
 }
 
 pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> CheckOutcome {
@@ -126,13 +199,25 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
             "the check took longer than {timeout_secs} s — is there an infinite loop?"
         ));
     }
+    if p.output_lost {
+        return fail("the check script's output couldn't be read");
+    }
     let (stdout, stderr) = (p.stdout, p.stderr);
 
+    // A line starting `{"fail"` must be exactly `{"fail": "<string>"}`: a
+    // broken one is reported, never skipped, so it can't make a check pass.
+    // Every other line (learner output such as `{'a': 1}`) is ignored.
     let failures: Vec<String> = stdout
         .lines()
-        .filter(|l| l.starts_with('{'))
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter_map(|v| v.get("fail")?.as_str().map(str::to_string))
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("{\"fail\""))
+        .map(|l| match fail_message(l) {
+            Some(m) => m,
+            None => format!(
+                "the check script printed a malformed fail line: {}",
+                truncate(l, MALFORMED_SHOWN)
+            ),
+        })
         .collect();
     if !failures.is_empty() {
         return CheckOutcome::from_failures(failures);

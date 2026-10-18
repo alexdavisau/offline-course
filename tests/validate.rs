@@ -251,3 +251,297 @@ fn builds_on_errors_reach_validate() {
         r.diagnostics
     );
 }
+
+// ---- lesson images ----
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest-of-png";
+
+/// The fixture with `assets/` holding good and bad files, and the hello
+/// lesson's Concept followed by `extra`. Returns the line `extra` starts on.
+fn image_fixture(extra: &str) -> (tempfile::TempDir, usize) {
+    let t = fixture_copy();
+    let assets = t.path().join("assets");
+    fs::create_dir_all(&assets).unwrap();
+    fs::write(assets.join("dog.png"), PNG).unwrap();
+    fs::write(assets.join("cat.jpeg"), b"\xff\xd8\xff\xdbjpeg").unwrap();
+    fs::write(assets.join("owl.webp"), b"RIFF\0\0\0\0WEBPVP8 ").unwrap();
+    fs::write(assets.join("evil.svg"), "<svg/>").unwrap();
+    fs::write(assets.join("fake.png"), "text, not a picture").unwrap();
+    fs::write(assets.join("anim.gif"), "GIF89a").unwrap();
+    let mut big = PNG.to_vec();
+    big.resize(1024 * 1024 + 1, 0);
+    fs::write(assets.join("big.png"), big).unwrap();
+    let mut max = PNG.to_vec();
+    max.resize(1024 * 1024, 0);
+    fs::write(assets.join("max.png"), max).unwrap();
+    let lesson = t.path().join("01-basics/01-hello/lesson.md");
+    let anchor = "A first program traditionally greets the world.";
+    let text = fs::read_to_string(&lesson).unwrap();
+    let line = text.lines().position(|l| l == anchor).unwrap() + 3;
+    fs::write(
+        &lesson,
+        text.replace(anchor, &format!("{anchor}\n\n{extra}")),
+    )
+    .unwrap();
+    (t, line)
+}
+
+/// Diagnostics for one image line, as `lesson.md:<line>: <message>` strings.
+fn image_diags(extra: &str) -> (Vec<String>, usize) {
+    let (t, line) = image_fixture(extra);
+    let r = validate_module(t.path());
+    (r.diagnostics.iter().map(|d| d.to_string()).collect(), line)
+}
+
+#[test]
+fn valid_images_validate_clean() {
+    let (d, _) = image_diags(
+        "![A dog](assets/dog.png) ![A cat](assets/cat.jpeg) ![An owl](assets/owl.webp) ![Just fits](assets/max.png)",
+    );
+    assert!(d.is_empty(), "{d:?}");
+}
+
+fn one_diag(extra: &str, want: &str) {
+    let (d, line) = image_diags(extra);
+    assert_eq!(d.len(), 1, "{extra}: {d:?}");
+    assert!(
+        d[0].contains(&format!("lesson.md:{line}:")),
+        "{extra}: {d:?}"
+    );
+    assert!(d[0].contains(want), "{extra}: wanted {want:?} in {d:?}");
+}
+
+#[test]
+fn image_missing_file_is_flagged() {
+    one_diag("![A dog](assets/nope.png)", "assets/nope.png doesn't exist");
+}
+
+#[test]
+fn image_disallowed_type_is_flagged() {
+    one_diag("![A drawing](assets/evil.svg)", "PNG, WebP or JPEG");
+    one_diag("![A movie](assets/anim.gif)", "PNG, WebP or JPEG");
+    one_diag("![A fake](assets/fake.png)", "isn't a PNG image");
+}
+
+#[test]
+fn image_extension_must_match_its_bytes() {
+    let (t, line) = image_fixture("![A dog](assets/dog.jpg)");
+    fs::write(t.path().join("assets/dog.jpg"), PNG).unwrap();
+    let d: Vec<String> = validate_module(t.path())
+        .diagnostics
+        .iter()
+        .map(|d| d.to_string())
+        .collect();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].contains(&format!("lesson.md:{line}:")), "{d:?}");
+    assert!(d[0].contains("isn't a JPEG image"), "{d:?}");
+}
+
+#[test]
+fn image_oversize_is_flagged() {
+    one_diag("![A huge dog](assets/big.png)", "1 MB");
+}
+
+#[test]
+fn image_empty_alt_is_flagged() {
+    one_diag("![](assets/dog.png)", "alt text");
+    one_diag("![   ](assets/dog.png)", "alt text");
+}
+
+#[test]
+fn image_outside_assets_is_flagged() {
+    for md in [
+        "![A dog](dog.png)",
+        "![A dog](../assets/dog.png)",
+        "![A dog](./assets/dog.png)",
+        "![A dog](/assets/dog.png)",
+        "![A dog](assets/sub/dog.png)",
+        "![A dog](assets/../module.toml)",
+    ] {
+        one_diag(md, "assets/");
+    }
+}
+
+#[test]
+fn image_remote_url_is_flagged() {
+    for md in [
+        "![A dog](https://example.com/dog.png)",
+        "![A dog](http://example.com/dog.png)",
+        "![A dog](//example.com/dog.png)",
+        "![A dog](data:image/png;base64,AAAA)",
+    ] {
+        one_diag(md, "offline");
+    }
+}
+
+#[test]
+fn reference_style_images_are_checked() {
+    let (d, _) = image_diags("![A dog][pic]\n\n[pic]: assets/nope.png");
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].contains("doesn't exist"), "{d:?}");
+}
+
+#[test]
+fn image_diagnostics_report_every_problem() {
+    let (d, line) = image_diags("![](https://example.com/a.png)");
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert!(
+        d.iter().all(|x| x.contains(&format!("lesson.md:{line}:"))),
+        "{d:?}"
+    );
+}
+
+#[test]
+fn nested_image_in_alt_text_is_flagged() {
+    one_diag(
+        "![A dog ![and a cat](assets/dog.png)](assets/dog.png)",
+        "images can't be nested in alt text",
+    );
+}
+
+// ---------- multi-answer lessons ----------
+
+fn answers_copy() -> tempfile::TempDir {
+    let t = tempfile::tempdir().unwrap();
+    copy_dir(Path::new("tests/fixtures_answers/multi"), t.path());
+    t
+}
+
+const ANSWERS_SOLUTION: &str = "solutions/01-bill/01-receipt/answers.toml";
+
+#[test]
+fn answers_fixture_validates_clean() {
+    let r = validate_module(Path::new("tests/fixtures_answers/multi"));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.lessons_checked, 1);
+}
+
+#[test]
+fn answers_solution_that_misses_a_required_box_fails() {
+    let t = answers_copy();
+    fs::write(
+        t.path().join(ANSWERS_SOLUTION),
+        "answers = [\"84.50\", \"priya\"]\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(
+        msg.contains("lesson.md:6: solution fails: Table code: type an answer first"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn answers_solution_may_leave_the_stretch_box_out() {
+    let t = answers_copy();
+    fs::write(
+        t.path().join(ANSWERS_SOLUTION),
+        "answers = [\"84.50\", \"priya\", \"T12\"]\n",
+    )
+    .unwrap();
+    assert!(validate_module(t.path()).diagnostics.is_empty());
+}
+
+#[test]
+fn malformed_solution_answers_file_is_reported_at_its_own_line() {
+    let t = answers_copy();
+    fs::write(
+        t.path().join(ANSWERS_SOLUTION),
+        "# the right answers\nanswers = \"84.5\"\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(
+        msg.contains("solutions/01-bill/01-receipt/answers.toml:2: "),
+        "{msg}"
+    );
+    assert!(!msg.contains('\n'), "one line: {msg:?}");
+    assert!(!msg.contains("lesson.md"), "{msg}");
+}
+
+#[test]
+fn missing_solution_answers_file_is_named() {
+    let t = answers_copy();
+    fs::remove_file(t.path().join(ANSWERS_SOLUTION)).unwrap();
+    fs::write(
+        t.path().join("solutions/01-bill/01-receipt/answer.txt"),
+        "84.5\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(
+        msg.contains("no solutions/01-bill/01-receipt/answers.toml — an answers lesson's solution is answers = [\"…\", …], one per box"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn solution_with_more_answers_than_boxes_is_flagged() {
+    let t = answers_copy();
+    fs::write(
+        t.path().join(ANSWERS_SOLUTION),
+        "answers = [\"84.5\", \"priya\", \"T12\", \"gratuity\", \"extra\"]\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let msg = r.diagnostics[0].to_string();
+    assert!(
+        msg.contains("answers.toml:1: 5 answers, but the lesson has 4 boxes"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn all_optional_answers_are_a_problem_and_the_starter_passes() {
+    // An empty box is never a right answer, so the empty starter fails any
+    // check with a required box. Only an all-optional check passes it.
+    let t = answers_copy();
+    let p = t.path().join("01-bill/01-receipt/lesson.md");
+    let s = fs::read_to_string(&p).unwrap();
+    let s = s
+        .replace(
+            "expected = \"Priya\"",
+            "expected = \"Priya\"\noptional = true",
+        )
+        .replace(
+            "label = \"Total bill\"",
+            "label = \"Total bill\"\noptional = true",
+        )
+        .replace(
+            "label = \"Table code\"",
+            "label = \"Table code\"\noptional = true",
+        );
+    fs::write(&p, s).unwrap();
+    let r = validate_module(t.path());
+    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    assert!(
+        msgs.iter()
+            .any(|m| m.contains("lesson.md:6: every answer box is optional")),
+        "{msgs:?}"
+    );
+    assert!(
+        msgs.iter().any(|m| m.contains("starter already passes")),
+        "{msgs:?}"
+    );
+}
+
+/// Final review: file names are case-sensitive on Linux, so a reference whose
+/// case differs from the real file is an error even on a case-insensitive disk.
+#[test]
+fn image_name_case_must_match_the_file() {
+    one_diag(
+        "![A dog](assets/Dog.png)",
+        "assets/Dog.png doesn't match the file's name, assets/dog.png",
+    );
+    one_diag(
+        "![A dog](assets/DOG.PNG)",
+        "the file's name, assets/dog.png",
+    );
+}
