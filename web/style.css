@@ -955,6 +955,12 @@ button.lesson-image:hover:not(:disabled) { border: 0; }
 
 .lesson-body pre code { color: inherit; }
 
+/* Inline code wraps, in the lesson text and its hint, so a long command or
+   path can't push a phone page sideways. Code blocks keep their own
+   sideways scroll. */
+.lesson-body :not(pre) > code,
+.hint-box :not(pre) > code { overflow-wrap: anywhere; }
+
 .help-row { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* Secondary actions on the text side: outlined, no fill. */

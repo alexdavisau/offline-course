@@ -404,6 +404,19 @@ fn run_output_scrolls_sideways_instead_of_wrapping() {
     );
 }
 
+/// Inline code in lesson text and hints wraps, so a long command or path
+/// can't push a phone page sideways. Code blocks keep their own sideways
+/// scroll.
+#[test]
+fn lesson_inline_code_wraps() {
+    let css = std::fs::read_to_string("web/style.css").unwrap();
+    let start = css
+        .find(".lesson-body :not(pre) > code,\n.hint-box :not(pre) > code {")
+        .expect("one rule for inline code in .lesson-body and .hint-box");
+    let rule = &css[start..start + css[start..].find('}').unwrap()];
+    assert!(rule.contains("overflow-wrap: anywhere;"), "{rule}");
+}
+
 // ---- symlink containment (issue #4) ----------------------------------------
 
 /// An outside folder holding a valid theme, a logo and a font, linked in as
