@@ -73,6 +73,13 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
     (Method::GET, "/api/pty/{id}/{key}"),
+    // Local profiles and sync controls (local role).
+    (Method::GET, "/api/profiles"),
+    (Method::POST, "/api/profiles/{id}/use"),
+    (Method::GET, "/api/sync-client/status"),
+    (Method::POST, "/api/sync-client/now"),
+    (Method::POST, "/api/sync-client/pair"),
+    (Method::POST, "/api/sync-client/unpair"),
     // Device pairing (server role): the account side behind the session,
     // the device side behind `Authorization`.
     (Method::POST, "/api/account/pairing-keys"),

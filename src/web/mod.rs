@@ -19,6 +19,7 @@ use crate::diag::Diagnostic;
 use crate::module::Module;
 use crate::progress::{Learner, ProgressStore};
 use crate::server::{ServerConfig, ServerHooks, ServerState};
+use crate::sync::client::SyncClient;
 use crate::work_store::WorkStore;
 use crate::workspace::Workspace;
 
@@ -31,6 +32,7 @@ mod prefs;
 mod pty;
 pub mod roles;
 mod sync;
+pub mod sync_client;
 mod theme;
 mod users;
 
@@ -102,6 +104,8 @@ pub struct AppState {
     pub role: AppRole,
     /// The server role's configuration; `None` in the local role.
     pub server: Option<Arc<ServerState>>,
+    /// The local app's sync client; `None` in the server role.
+    pub sync: Option<Arc<SyncClient>>,
 }
 
 impl AppState {
@@ -149,9 +153,24 @@ impl AppState {
         let device_id = crate::progress::device_id(data_dir)
             .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
         let workspace = Arc::new(Workspace::new(data_dir));
+        let store = Arc::new(store);
+        let sync = match role {
+            AppRole::Local => Some(Arc::new(
+                SyncClient::open(
+                    &db,
+                    store.clone(),
+                    workspace.clone(),
+                    modules.clone(),
+                    &device_id,
+                )
+                .with_context(|| format!("cannot open sync state in {}", data_dir.display()))?,
+            )),
+            AppRole::Server => None,
+        };
         Ok(AppState {
+            sync,
             modules,
-            store: Arc::new(store),
+            store,
             work: WorkStore::Disk(workspace.clone()),
             workspace,
             device_id,
@@ -171,10 +190,12 @@ impl AppState {
 #[folder = "web/"]
 struct Assets;
 
-/// The identity seam (design §3.5). In the local role there is one learner.
-/// In the server role it is the signed-in user, from the session cookie.
-/// `Ok(None)` means first run (local) or no live session (server); a store
-/// failure is an error, never mistaken for "no learner".
+/// The identity seam (design §3.5). In the local role it is the profile the
+/// `trainer_profile` cookie names (§3.11), else the first one, so an
+/// install from before profiles carries on as it was. In the server role
+/// it is the signed-in user, from the session cookie. `Ok(None)` means
+/// first run (local) or no live session (server); a store failure is an
+/// error, never mistaken for "no learner".
 pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<Option<Learner>> {
     if state.is_server() {
         return Ok(auth::current_user(state, headers)?.map(|u| Learner {
@@ -182,7 +203,11 @@ pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<
             name: u.display_name,
         }));
     }
-    Ok(state.store.learners()?.into_iter().next())
+    let learners = state.store.learners()?;
+    let chosen = auth::cookie_value(headers, sync_client::PROFILE_COOKIE)
+        .and_then(|id| learners.iter().position(|l| l.id == id))
+        .unwrap_or(0);
+    Ok(learners.into_iter().nth(chosen))
 }
 
 /// All routes, API and assets alike, sit behind the Host/Origin guard.
@@ -205,6 +230,9 @@ pub fn app(state: AppState) -> Router {
     // Device pairing and sync exist only on the server (the local app's
     // own sync controls are `/api/sync-client/*`).
     let mut devices = Router::new();
+    if !state.is_server() {
+        learner = learner.merge(sync_client::routes());
+    }
     if state.is_server() {
         devices = sync::routes();
         learner = learner
@@ -227,6 +255,11 @@ pub fn app(state: AppState) -> Router {
         .merge(devices)
         .route("/healthz", get(health::healthz))
         .fallback(assets)
+        // Inside the guard: only requests it let through prompt a sync.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            sync_client::nudge_after_change,
+        ))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
 }

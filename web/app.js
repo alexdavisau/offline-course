@@ -14,6 +14,8 @@ import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
 import { accountView } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
+import { profilesView } from "./views/profiles.js";
+import { pairView } from "./views/pair.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -21,7 +23,7 @@ const headerEnd = document.getElementById("topbar-end");
 
 let siteTheme; // /api/theme as the admin set it
 let theme; // siteTheme with the user's preferences applied
-let prefs = {}; // /api/prefs (server role, signed in); {} otherwise
+let prefs = {}; // /api/prefs (signed in on the server, or the local profile's)
 let me; // /api/me; undefined = not yet asked; {role: "server"} without id = signed out
 let afterLogin = null; // the page asked for before the sign-in page took over
 let learner; // undefined = not yet asked; null = first run
@@ -60,11 +62,12 @@ function applyPrefs() {
 
 async function loadPrefs() {
   prefs = {};
-  if (!isServer() || !me.id) return;
+  if (isServer() && !me.id) return;
   try {
     prefs = (await api.prefs()) || {};
   } catch (e) {
-    if (e.status === 401) throw e;
+    // Server: the session ended. Local: no profile yet (first run).
+    if (e.status === 401 && isServer()) throw e;
     // Defaults do; the page still works.
   }
 }
@@ -109,7 +112,8 @@ function renderHeader() {
   if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
   // On the server the name opens the account page (an icon on phones).
   if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your account", "aria-label": `Your account: ${learner.name}` }, icon("user"), h("span", { class: "account-name" }, learner.name)));
-  else if (learner) end.push(h("span", { class: "learner" }, learner.name));
+  // In the local app the name opens the profiles page.
+  else if (learner) end.push(h("a", { class: "learner account-link", href: "#/profiles", title: "Profiles", "aria-label": `Profiles: ${learner.name}` }, icon("user"), h("span", { class: "account-name" }, learner.name)));
   if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
   // The configurator is admin only (always the case in the local app).
   const themeLink = document.querySelector('[data-nav="theme"]');
@@ -198,6 +202,15 @@ async function refreshHeader() {
     return;
   }
   renderHeader();
+}
+
+/** The local app switched (or added) a profile: start again as it. */
+async function switchedProfile() {
+  learner = undefined;
+  summary = null;
+  me = undefined;
+  location.hash = "#/";
+  route();
 }
 
 /** The learner vanished mid-view (e.g. a fresh data dir): ask again. */
@@ -311,6 +324,12 @@ async function route() {
     } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
       setNav(null);
       show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved }));
+    } else if (parts[0] === "profiles" && parts.length === 1 && !isServer()) {
+      setNav(null);
+      show(await profilesView({ prefs, onSwitched: switchedProfile, onPrefs: prefsSaved }, ctx));
+    } else if (parts[0] === "sync" && parts.length === 1 && !isServer()) {
+      setNav(null);
+      show(await pairView({}, ctx));
     } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && isServer() && isAdmin()) {
       setNav(null);
       show(await adminUsersView({}, ctx));

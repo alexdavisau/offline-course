@@ -975,6 +975,10 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 
 .save-state { color: var(--muted); }
 
+/* Sync kept another device's version of a file as `<name>.conflict`. */
+.conflicts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.conflict-notice { margin: 0; padding: 10px 12px; border: 1px solid var(--fail); border-radius: 8px; }
+
 .answer { font-family: var(--font-mono); font-size: 1.05rem; }
 
 /* A multi-answer lesson: one labelled box per answer, stacked (phones too). */

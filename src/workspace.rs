@@ -1,3 +1,4 @@
+use crate::accounts::files::CONFLICT_SUFFIX;
 use crate::check::answer::ANSWERS_FILE;
 use crate::check::files::safe_join_existing;
 use crate::check::CheckSpec;
@@ -94,7 +95,11 @@ impl Workspace {
         if name == ANSWERS_FILE {
             return Err(WorkspaceError::NotEditable(name.to_string()));
         }
-        if name != "answer.txt" && !l.editable.iter().any(|e| e == name) {
+        // Another device's version of an editable file, kept by sync, can
+        // be read (and is written only through `synced_path`).
+        let own = name.strip_suffix(CONFLICT_SUFFIX).unwrap_or(name);
+        let conflict = own != name;
+        if (conflict || name != "answer.txt") && !l.editable.iter().any(|e| e == own) {
             return Err(WorkspaceError::NotEditable(name.to_string()));
         }
         safe_join_existing(&self.dir(learner_id, m, l)?, name)
@@ -119,12 +124,35 @@ impl Workspace {
         name: &str,
         content: &str,
     ) -> Result<(), WorkspaceError> {
+        // Only sync writes a `.conflict` copy.
+        if name.ends_with(CONFLICT_SUFFIX) {
+            return Err(WorkspaceError::NotEditable(name.to_string()));
+        }
         let path = self.target(learner_id, m, l, name)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
         fs::write(path, content)?;
         Ok(())
+    }
+
+    /// Where sync keeps `name` in the working copy: one of the lesson's own
+    /// stored names (its editable files, `answer.txt` or `answers.toml`) or
+    /// that name's `.conflict` copy. The checked join starts at the lesson's
+    /// own folder (itself checked by [`dir`](Self::dir)), so neither the
+    /// file nor anything above it may be a symlink.
+    pub fn synced_path(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+        name: &str,
+    ) -> Result<PathBuf, WorkspaceError> {
+        if !crate::work_store::may_store(l, name) {
+            return Err(WorkspaceError::NotEditable(name.to_string()));
+        }
+        safe_join_existing(&self.dir(learner_id, m, l)?, name)
+            .map_err(|_| WorkspaceError::NotEditable(name.to_string()))
     }
 
     /// `answers.toml` in the working copy of an `answers` lesson; any other

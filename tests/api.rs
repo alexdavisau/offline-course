@@ -270,7 +270,7 @@ async fn no_learner_401() {
 }
 
 #[tokio::test]
-async fn learner_create_then_conflict() {
+async fn learner_create_then_second_profile() {
     let f = fixture();
     let (status, v) = send(
         &f.app,
@@ -282,12 +282,20 @@ async fn learner_create_then_conflict() {
     let (status, got) = send(&f.app, get("/api/learner")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(got["id"], v["id"]);
-    let (status, _) = send(
+    // Local profiles (design §3.11): a second learner is a second
+    // profile, the one intended change to the local app's behaviour.
+    let (status, bo) = send(
         &f.app,
         with_json("POST", "/api/learner", json!({"name": "Bo"})),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bo["name"], "Bo");
+    assert_ne!(bo["id"], v["id"]);
+    assert_eq!(f.state.store.learners().unwrap().len(), 2);
+    // Without the profile cookie an existing install keeps its first learner.
+    let (_, got) = send(&f.app, get("/api/learner")).await;
+    assert_eq!(got["id"], v["id"]);
 }
 
 #[tokio::test]

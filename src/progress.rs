@@ -236,9 +236,33 @@ impl ProgressStore {
             let (event, seq) = row?;
             page.read += 1;
             page.last_seq = Some(seq);
-            page.events.extend(event);
+            if let Some(event) = event {
+                page.events.push(event);
+                page.seqs.push(seq);
+            }
         }
         Ok(page)
+    }
+
+    /// How many events of `ids` recorded by `device_id` have `seq > after`:
+    /// this device's events still to sync. Pulled events are left out.
+    pub fn count_after(
+        &self,
+        ids: &[String],
+        device_id: &str,
+        after: i64,
+    ) -> anyhow::Result<usize> {
+        let conn = self.conn();
+        let sql = format!(
+            "SELECT COUNT(*) FROM events WHERE learner_id IN ({}) AND device_id = ? AND seq > ?",
+            placeholders(ids.len())
+        );
+        let args = ids
+            .iter()
+            .map(|s| rusqlite::types::Value::from(s.clone()))
+            .chain([device_id.to_string().into(), after.into()]);
+        let n: i64 = conn.query_row(&sql, rusqlite::params_from_iter(args), |r| r.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(0))
     }
 
     /// Runs `f` in one IMMEDIATE transaction on this store's connection,
@@ -303,6 +327,8 @@ pub fn event_owner(conn: &Connection, event_id: &str) -> anyhow::Result<Option<S
 #[derive(Debug, Default)]
 pub struct EventPage {
     pub events: Vec<Event>,
+    /// Each event's `seq`, in the same order.
+    pub seqs: Vec<i64>,
     /// Rows read, skipped kinds included.
     pub read: usize,
     pub last_seq: Option<i64>,

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Path, Query, State};
@@ -240,20 +240,21 @@ struct NewLearner {
     name: String,
 }
 
-/// Serialises check-then-create so two first-run requests cannot both succeed.
-static CREATE_LEARNER: Mutex<()> = Mutex::new(());
-
+/// Adds a profile (local role, design §3.11) and switches this browser to
+/// it. The first is the learner of a fresh install; a later one is another
+/// person's profile on the same computer, with its own progress.
 async fn create_learner(State(state): State<AppState>, Json(body): Json<NewLearner>) -> ApiResult {
     let name = body.name.trim().to_string();
     if name.is_empty() {
         return Err(error(StatusCode::BAD_REQUEST, "name must not be empty"));
     }
-    let _lock = CREATE_LEARNER.lock().unwrap_or_else(|e| e.into_inner());
-    if !state.store.learners().map_err(internal)?.is_empty() {
-        return Err(error(StatusCode::CONFLICT, "a learner already exists"));
-    }
     let l = state.store.create_learner(&name).map_err(internal)?;
-    Ok(Json(l).into_response())
+    let mut res = Json(&l).into_response();
+    res.headers_mut().insert(
+        header::SET_COOKIE,
+        super::sync_client::profile_cookie(&l.id)?,
+    );
+    Ok(res)
 }
 
 async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {

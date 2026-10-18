@@ -20,11 +20,18 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/prefs", get(get_prefs).put(put_prefs))
 }
 
-/// Whether this learner has turned the game layer off (server role only;
-/// the local app has no saved preferences yet).
+/// Whether this learner has turned the game layer off: the account's
+/// preferences on the server, the profile's in the local app.
 pub(super) fn game_off(state: &AppState, who: &Learner) -> Result<bool, ApiError> {
-    match server_state(state) {
-        Some(server) => Ok(server.prefs.current(&who.id).map_err(internal)?.game_off()),
+    if let Some(server) = server_state(state) {
+        return Ok(server.prefs.current(&who.id).map_err(internal)?.game_off());
+    }
+    match &state.sync {
+        Some(c) => Ok(c
+            .sync_store()
+            .current_prefs(&who.id)
+            .map_err(internal)?
+            .game_off()),
         None => Ok(false),
     }
 }
@@ -43,38 +50,49 @@ pub(super) fn hide_game(summary: &mut Value) {
     }
 }
 
-/// No saved preferences in the local app yet: they come with sync.
-fn no_local_prefs() -> ApiError {
-    error(
-        StatusCode::NOT_FOUND,
-        "Preferences are saved on the server, not in the local app yet",
-    )
+fn no_prefs_store() -> ApiError {
+    internal("the local app has no preferences store")
 }
 
-/// The signed-in user's preferences; defaults before the first save.
+/// The learner's preferences (the signed-in user's, or the profile's in
+/// the local app, which sync carries both ways); defaults before the
+/// first save.
 async fn get_prefs(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let who = learner(&state, &headers)?;
-    let server = server_state(&state).ok_or_else(no_local_prefs)?;
-    let prefs = server.prefs.current(&who.id).map_err(internal)?;
+    let prefs = match (server_state(&state), &state.sync) {
+        (Some(server), _) => server.prefs.current(&who.id).map_err(internal)?,
+        (None, Some(c)) => c.sync_store().current_prefs(&who.id).map_err(internal)?,
+        (None, None) => return Err(no_prefs_store()),
+    };
     Ok(Json(prefs).into_response())
 }
 
-/// Replaces the user's preferences. Unknown keys and out-of-range values
-/// are a 422.
+/// Replaces the learner's preferences. Unknown keys and out-of-range
+/// values are a 422.
 async fn put_prefs(
     State(state): State<AppState>,
     headers: HeaderMap,
     ApiJson(prefs): ApiJson<Prefs>,
 ) -> Result<Response, ApiError> {
     let who = learner(&state, &headers)?;
-    let server = server_state(&state).ok_or_else(no_local_prefs)?;
     if let Some(problem) = prefs.problem() {
         return Err(error(StatusCode::UNPROCESSABLE_ENTITY, problem));
     }
-    let at = unix_seconds(server.clock.now());
-    server.prefs.set(&who.id, &prefs, at).map_err(internal)?;
+    match (server_state(&state), &state.sync) {
+        (Some(server), _) => {
+            let at = unix_seconds(server.clock.now());
+            server.prefs.set(&who.id, &prefs, at).map_err(internal)?;
+        }
+        (None, Some(c)) => {
+            let at = unix_seconds(std::time::SystemTime::now());
+            c.sync_store()
+                .set_prefs(&who.id, &prefs, at)
+                .map_err(internal)?;
+        }
+        (None, None) => return Err(no_prefs_store()),
+    }
     Ok(Json(prefs).into_response())
 }

@@ -562,6 +562,50 @@ function answerBoxes(panel, none, id, key, l, ctx) {
  * In place of the work area, for a lesson this server can't check (it runs
  * code, or its module needs the local app): the reason, and where to do it.
  */
+/**
+ * Another device's version of a file, kept by sync as `<name>.conflict`:
+ * "Use it" makes it the file, "Dismiss" drops it. Either reloads the lesson.
+ */
+function conflictNotices(id, key, names, ctx) {
+  if (!names || !names.length) return null;
+  const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  return h(
+    "div",
+    { class: "conflicts" },
+    names.map((name) => {
+      const copy = `${name}.conflict`;
+      const msg = h("span", { class: "meta", role: "status" });
+      const act = async (fn) => {
+        try {
+          await fn();
+          reload();
+        } catch (e) {
+          if (ctx.live()) msg.textContent = e.message;
+        }
+      };
+      const useIt = async () => {
+        const f = await api.readFile(id, key, copy);
+        // Saved against the file as it stands, so it replaces it outright.
+        const current = await api.readFile(id, key, name);
+        await api.writeFile(id, key, name, f.content, current.seq ?? null);
+        await api.dismissFile(id, key, copy);
+      };
+      return h(
+        "p",
+        { class: "conflict-notice", role: "alert" },
+        "Your other device saved a different version. It's in ",
+        h("code", {}, copy),
+        ". ",
+        h("button", { type: "button", class: "outline", onclick: () => act(useIt) }, "Use it"),
+        " ",
+        h("button", { type: "button", class: "text-button", onclick: () => act(() => api.dismissFile(id, key, copy)) }, "Dismiss"),
+        " ",
+        msg,
+      );
+    }),
+  );
+}
+
 function localOnlyArea(l) {
   const reason = l.local_reason || "this lesson needs your computer";
   const panel = h(
@@ -894,6 +938,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const right = h(
     "div",
     { class: "work" },
+    here ? conflictNotices(id, key, l.conflicts, ctx) : null,
     wa.before,
     wa.panel,
     wa.after,

@@ -70,6 +70,12 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // Per-user memory (Task 7): preferences, and dismissing a `.conflict`.
     (Method::PUT, "/api/prefs"),
     (Method::DELETE, "/api/lessons/{id}/{key}/files/{*name}"),
+    // Local profiles and the local sync controls (Task 9, local role):
+    // browser routes, Origin-checked, never under `/api/sync/*`.
+    (Method::POST, "/api/profiles/{id}/use"),
+    (Method::POST, "/api/sync-client/now"),
+    (Method::POST, "/api/sync-client/pair"),
+    (Method::POST, "/api/sync-client/unpair"),
     // Device pairing, account side (Task 8, server role, session).
     (Method::POST, "/api/account/pairing-keys"),
     (Method::POST, "/api/account/devices/{id}/revoke"),

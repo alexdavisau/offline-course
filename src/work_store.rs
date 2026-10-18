@@ -172,6 +172,12 @@ impl WorkStore {
                 ws.ensure(learner, m, l)?;
                 // A permitted file with no starter does not exist yet.
                 match ws.read(learner, m, l, name) {
+                    // A dismissed (or never made) `.conflict` copy is gone.
+                    Err(WorkspaceError::Io(e))
+                        if e.kind() == io::ErrorKind::NotFound && is_conflict(name) =>
+                    {
+                        Err(WorkError::NotFound(name.to_string()))
+                    }
                     Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
                         Ok((String::new(), None))
                     }

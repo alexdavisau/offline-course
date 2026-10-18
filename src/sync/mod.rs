@@ -5,10 +5,16 @@
 //! Both cursors are the server's: `events` `seq` and the user's working
 //! file `seq`, each continued from the `*_next` the last page returned.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::files::{PutOutcome, WorkFile};
 use crate::progress::Event;
+
+pub mod client;
+pub mod http;
+pub mod local;
 
 /// The most events one push may carry.
 pub const MAX_PUSH_EVENTS: usize = 1000;
@@ -120,4 +126,43 @@ pub struct PullResponse {
     pub prefs: Option<PrefsPush>,
     /// A page filled up: pull again from the `*_next` cursors.
     pub more: bool,
+}
+
+/// What `trainer sync-audit` prints for one learner: how many events their
+/// identity set holds, and a SHA-256 over the sorted `event_id`s. Two
+/// stores hold the same events for the learner when both agree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Audit {
+    pub events: usize,
+    pub sha256: String,
+}
+
+/// Reads the learner's identity set (design §3.4) and its events from
+/// `{data_dir}/progress.db`, in either role. Read-only: it creates no
+/// table and writes no row, and refuses a data directory with no database.
+pub fn audit(data_dir: &Path, learner: &str) -> anyhow::Result<Audit> {
+    let db = data_dir.join("progress.db");
+    if !db.is_file() {
+        anyhow::bail!("no progress.db in {}", data_dir.display());
+    }
+    let conn = crate::db::open(&db)?;
+    let ids = crate::progress::identity_set(&conn, learner)?;
+    let sql = format!(
+        "SELECT event_id FROM events WHERE learner_id IN ({})",
+        vec!["?"; ids.len()].join(", ")
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mut event_ids: Vec<String> = stmt
+        .query_map(rusqlite::params_from_iter(&ids), |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    event_ids.sort();
+    let mut joined = String::new();
+    for id in &event_ids {
+        joined.push_str(id);
+        joined.push('\n');
+    }
+    Ok(Audit {
+        events: event_ids.len(),
+        sha256: crate::accounts::token::digest(&joined),
+    })
 }

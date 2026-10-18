@@ -35,6 +35,15 @@ enum Command {
     },
     /// Run the shared training server (no learner code runs on it)
     Serve(trainer::server::ServeArgs),
+    /// Count a learner's events and digest their ids (read-only, either
+    /// role), to compare two stores after sync
+    SyncAudit {
+        #[arg(long)]
+        data_dir: String,
+        /// The learner's id: a local profile's, or a server account's
+        #[arg(long)]
+        learner: String,
+    },
     /// Validate one or more module paths
     Validate {
         #[arg(required = true)]
@@ -61,6 +70,18 @@ fn main() {
             if let Err(e) = run_serve(args) {
                 eprintln!("error: {e:#}");
                 std::process::exit(1);
+            }
+        }
+        Command::SyncAudit { data_dir, learner } => {
+            match trainer::sync::audit(&expand_home(&data_dir), &learner) {
+                Ok(a) => {
+                    println!("events: {}", a.events);
+                    println!("sha256: {}", a.sha256);
+                }
+                Err(e) => {
+                    eprintln!("error: {e:#}");
+                    std::process::exit(1);
+                }
             }
         }
         Command::Validate { paths } => {
@@ -124,6 +145,10 @@ fn run_local(
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
         let state = AppState::local(modules.clone(), data_dir, port)?;
+        // Paired profiles sync at start, every minute and after changes.
+        if let Some(sync) = &state.sync {
+            tokio::spawn(sync.clone().run_loop());
+        }
         if watch {
             trainer::watch::spawn(
                 modules,

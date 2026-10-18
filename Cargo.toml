@@ -30,6 +30,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 argon2 = { version = "0.5", features = ["std"] }
 getrandom = "0.3"
 sha2 = "0.11"
+# A2: the sync client's plain HTTP/1.1 (no TLS). A3: promoted from Cargo.lock.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 # A3: promoted from Cargo.lock. The no-echo password prompt (termios).
@@ -42,5 +46,4 @@ default = ["local"]
 local = ["dep:portable-pty"]
 
 [dev-dependencies]
-http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }

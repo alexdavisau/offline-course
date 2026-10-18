@@ -7,8 +7,9 @@ import { h, icon } from "../ui.js";
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20, 22, 24];
 
 /** Three controls that each save on change. `prefs` is /api/prefs;
- * `onSaved` applies what the server kept. */
-function prefsCard(prefs, onSaved) {
+ * `onSaved` applies what was kept. `note` says where they are kept.
+ * The local app's profiles page uses it too. */
+export function prefsCard(prefs, onSaved, note = "Kept with your account, on every device you sign in on.") {
   let current = { game: null, editor_font_px: null, reduced_motion: null, ...prefs };
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   const game = h("input", { type: "checkbox", id: "pref-game", role: "switch", checked: current.game !== false });
@@ -49,7 +50,7 @@ function prefsCard(prefs, onSaved) {
     "section",
     { class: "account-card" },
     h("h2", {}, "Preferences"),
-    h("p", { class: "meta" }, "Kept with your account, on every device you sign in on."),
+    h("p", { class: "meta" }, note),
     h(
       "div",
       { class: "prefs-form" },
@@ -62,7 +63,7 @@ function prefsCard(prefs, onSaved) {
 }
 
 /** A time in the viewer's own clock: "3:42 pm" today, else with the date. */
-function localTime(unixSeconds) {
+export function localTime(unixSeconds) {
   const d = new Date(unixSeconds * 1000);
   const today = new Date().toDateString() === d.toDateString();
   return today

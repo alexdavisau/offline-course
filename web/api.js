@@ -89,7 +89,17 @@ export const resetLink = (id) => request("POST", `${userPath(id)}/reset`);
 export const pairingKey = () => request("POST", "/api/account/pairing-keys");
 export const devices = () => request("GET", "/api/account/devices");
 export const revokeDevice = (id) => request("POST", `/api/account/devices/${seg(id)}/revoke`);
+// Creates a profile and switches this browser to it (local app).
 export const createLearner = (name) => request("POST", "/api/learner", { name });
+// Local profiles: [{id, name, current, paired}], and switching this browser.
+export const profiles = () => request("GET", "/api/profiles");
+export const useProfile = (id) => request("POST", `/api/profiles/${seg(id)}/use`);
+// The local app's sync with a server: {state: "unpaired"|"online"|"offline"
+// |"error", server_url, user, last_ok_at, queued, error}.
+export const syncStatus = () => request("GET", "/api/sync-client/status");
+export const syncNow = () => request("POST", "/api/sync-client/now");
+export const pairWithServer = (server_url, key) => request("POST", "/api/sync-client/pair", { server_url, key });
+export const unpair = () => request("POST", "/api/sync-client/unpair");
 export const modules = () => request("GET", "/api/modules");
 export const loadErrors = () => request("GET", "/api/load-errors");
 export const moduleDetail = (id) => request("GET", `/api/modules/${seg(id)}`);
@@ -103,6 +113,10 @@ export const readFile = (id, key, name) =>
 // {ok, seq, conflict}: `conflict` names where the other version was kept.
 export const writeFile = (id, key, name, content, baseSeq = null) =>
   request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq });
+
+// Dismisses another device's `<name>.conflict` copy.
+export const dismissFile = (id, key, name) =>
+  request("DELETE", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`);
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
 // An array is a multi-answer lesson's boxes, in order, sent as `answers`.

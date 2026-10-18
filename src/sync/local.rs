@@ -1,0 +1,352 @@
+//! The local app's sync bookkeeping in `progress.db` (design §3.11):
+//! which profile is paired with which server, the cursors, what each
+//! working file looked like when it last went up or came down, and the
+//! profile's preferences.
+//!
+//! The device token is kept here in plain text: the local app has to send
+//! it. `db::open` keeps `progress.db` at mode 0600, and the token is never
+//! logged or returned by any route (`SyncState`'s `Debug` redacts it).
+
+use std::fmt;
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::accounts::prefs::Prefs;
+
+/// One paired profile.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SyncState {
+    pub local_learner_id: String,
+    /// `http://host[:port]`.
+    pub server_url: String,
+    pub server_user_id: String,
+    /// The account's display name, as the server gave it when pairing.
+    pub server_user_name: String,
+    pub device_token: String,
+    /// The local events `seq` pushed so far.
+    pub pushed_seq: i64,
+    /// The server's events cursor.
+    pub events_after: i64,
+    /// The server's working files cursor.
+    pub files_after: i64,
+    /// Unix seconds of the last sync that finished.
+    pub last_ok_at: Option<i64>,
+    /// Why the last sync stopped, for the person; `None` after a good one.
+    pub last_error: Option<String>,
+    /// The last sync stopped because the server could not be reached.
+    pub offline: bool,
+}
+
+impl fmt::Debug for SyncState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SyncState")
+            .field("local_learner_id", &self.local_learner_id)
+            .field("server_url", &self.server_url)
+            .field("server_user_id", &self.server_user_id)
+            .field("device_token", &"<redacted>")
+            .field("pushed_seq", &self.pushed_seq)
+            .field("events_after", &self.events_after)
+            .field("files_after", &self.files_after)
+            .field("last_ok_at", &self.last_ok_at)
+            .field("last_error", &self.last_error)
+            .field("offline", &self.offline)
+            .finish()
+    }
+}
+
+/// Where a working file stands with the server: the server `seq` it was
+/// last pushed or pulled at, and the SHA-256 (hex) of the content then.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileMark {
+    pub base_seq: Option<i64>,
+    pub pushed_sha256: Option<String>,
+}
+
+/// Which working file: a lesson revision of a profile, and the name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FileKey {
+    pub local_learner_id: String,
+    pub module_id: String,
+    pub lesson_key: String,
+    pub revision: i64,
+    pub name: String,
+}
+
+pub struct SyncStore {
+    conn: Mutex<Connection>,
+}
+
+const STATE_COLUMNS: &str = "local_learner_id, server_url, server_user_id, server_user_name,
+     device_token, pushed_seq, events_after, files_after, last_ok_at, last_error, offline";
+
+fn state_row(r: &rusqlite::Row) -> rusqlite::Result<SyncState> {
+    Ok(SyncState {
+        local_learner_id: r.get(0)?,
+        server_url: r.get(1)?,
+        server_user_id: r.get(2)?,
+        server_user_name: r.get(3)?,
+        device_token: r.get(4)?,
+        pushed_seq: r.get(5)?,
+        events_after: r.get(6)?,
+        files_after: r.get(7)?,
+        last_ok_at: r.get(8)?,
+        last_error: r.get(9)?,
+        offline: r.get(10)?,
+    })
+}
+
+impl SyncStore {
+    /// Opens `progress.db` through `db::open` and creates the tables.
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        let mut conn = crate::db::open(path)?;
+        crate::db::create_schema(
+            &mut conn,
+            "CREATE TABLE IF NOT EXISTS sync_state (
+                 local_learner_id TEXT PRIMARY KEY,
+                 server_url TEXT NOT NULL,
+                 server_user_id TEXT NOT NULL,
+                 server_user_name TEXT NOT NULL DEFAULT '',
+                 device_token TEXT NOT NULL,
+                 pushed_seq INTEGER NOT NULL DEFAULT 0,
+                 events_after INTEGER NOT NULL DEFAULT 0,
+                 files_after INTEGER NOT NULL DEFAULT 0,
+                 last_ok_at INTEGER,
+                 last_error TEXT,
+                 offline INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS file_sync (
+                 local_learner_id TEXT NOT NULL,
+                 module_id TEXT NOT NULL,
+                 lesson_key TEXT NOT NULL,
+                 revision INTEGER NOT NULL,
+                 name TEXT NOT NULL,
+                 base_seq INTEGER,
+                 pushed_sha256 TEXT,
+                 PRIMARY KEY (local_learner_id, module_id, lesson_key, revision, name)
+             );
+             CREATE TABLE IF NOT EXISTS local_prefs (
+                 local_learner_id TEXT PRIMARY KEY,
+                 json TEXT NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 pushed_at INTEGER
+             );",
+        )?;
+        Ok(SyncStore {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The profile's pairing, if it has one.
+    pub fn state(&self, local: &str) -> anyhow::Result<Option<SyncState>> {
+        Ok(self
+            .conn()
+            .query_row(
+                &format!("SELECT {STATE_COLUMNS} FROM sync_state WHERE local_learner_id = ?1"),
+                [local],
+                state_row,
+            )
+            .optional()?)
+    }
+
+    /// Every paired profile.
+    pub fn paired(&self) -> anyhow::Result<Vec<SyncState>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {STATE_COLUMNS} FROM sync_state ORDER BY local_learner_id"
+        ))?;
+        let rows = stmt.query_map([], state_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Records a new pairing with fresh cursors. `false` when the profile
+    /// is already paired (nothing changes).
+    pub fn add(
+        &self,
+        local: &str,
+        server_url: &str,
+        user_id: &str,
+        user_name: &str,
+        token: &str,
+    ) -> anyhow::Result<bool> {
+        let n = self.conn().execute(
+            "INSERT OR IGNORE INTO sync_state
+                 (local_learner_id, server_url, server_user_id, server_user_name, device_token)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![local, server_url, user_id, user_name, token],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Forgets the pairing and the file marks. Events, files and
+    /// preferences stay.
+    pub fn remove(&self, local: &str) -> anyhow::Result<bool> {
+        let conn = self.conn();
+        conn.execute("DELETE FROM file_sync WHERE local_learner_id = ?1", [local])?;
+        Ok(conn.execute(
+            "DELETE FROM sync_state WHERE local_learner_id = ?1",
+            [local],
+        )? == 1)
+    }
+
+    pub fn set_pushed_seq(&self, local: &str, seq: i64) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE sync_state SET pushed_seq = ?2 WHERE local_learner_id = ?1",
+            params![local, seq],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_cursors(
+        &self,
+        local: &str,
+        events_after: i64,
+        files_after: i64,
+    ) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE sync_state SET events_after = ?2, files_after = ?3 WHERE local_learner_id = ?1",
+            params![local, events_after, files_after],
+        )?;
+        Ok(())
+    }
+
+    /// A sync finished at `at`.
+    pub fn set_ok(&self, local: &str, at: i64) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE sync_state SET last_ok_at = ?2, last_error = NULL, offline = 0
+             WHERE local_learner_id = ?1",
+            params![local, at],
+        )?;
+        Ok(())
+    }
+
+    /// A sync stopped: why, and whether it was for want of the server.
+    pub fn set_error(&self, local: &str, message: &str, offline: bool) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE sync_state SET last_error = ?2, offline = ?3 WHERE local_learner_id = ?1",
+            params![local, message, offline],
+        )?;
+        Ok(())
+    }
+
+    /// The file's mark; the default (nothing known) when it has none.
+    pub fn file_mark(&self, k: &FileKey) -> anyhow::Result<Option<FileMark>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT base_seq, pushed_sha256 FROM file_sync
+                 WHERE local_learner_id = ?1 AND module_id = ?2 AND lesson_key = ?3
+                   AND revision = ?4 AND name = ?5",
+                params![
+                    k.local_learner_id,
+                    k.module_id,
+                    k.lesson_key,
+                    k.revision,
+                    k.name
+                ],
+                |r| {
+                    Ok(FileMark {
+                        base_seq: r.get(0)?,
+                        pushed_sha256: r.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn set_file_mark(&self, k: &FileKey, mark: &FileMark) -> anyhow::Result<()> {
+        self.conn().execute(
+            "INSERT INTO file_sync
+                 (local_learner_id, module_id, lesson_key, revision, name, base_seq, pushed_sha256)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (local_learner_id, module_id, lesson_key, revision, name)
+             DO UPDATE SET base_seq = excluded.base_seq, pushed_sha256 = excluded.pushed_sha256",
+            params![
+                k.local_learner_id,
+                k.module_id,
+                k.lesson_key,
+                k.revision,
+                k.name,
+                mark.base_seq,
+                mark.pushed_sha256
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The profile's preferences, when they were saved, and the save time
+    /// last pushed (`None` if never).
+    pub fn prefs(&self, local: &str) -> anyhow::Result<Option<(Prefs, i64, Option<i64>)>> {
+        let row: Option<(String, i64, Option<i64>)> = self
+            .conn()
+            .query_row(
+                "SELECT json, updated_at, pushed_at FROM local_prefs WHERE local_learner_id = ?1",
+                [local],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        match row {
+            Some((json, at, pushed)) => Ok(Some((serde_json::from_str(&json)?, at, pushed))),
+            None => Ok(None),
+        }
+    }
+
+    /// The profile's preferences, or the defaults.
+    pub fn current_prefs(&self, local: &str) -> anyhow::Result<Prefs> {
+        Ok(self.prefs(local)?.map(|(p, _, _)| p).unwrap_or_default())
+    }
+
+    /// A save in this app: replaces the preferences, to be pushed.
+    pub fn set_prefs(&self, local: &str, prefs: &Prefs, updated_at: i64) -> anyhow::Result<()> {
+        if let Some(problem) = prefs.problem() {
+            anyhow::bail!(problem);
+        }
+        self.conn().execute(
+            "INSERT INTO local_prefs (local_learner_id, json, updated_at, pushed_at)
+             VALUES (?1, ?2, ?3, NULL)
+             ON CONFLICT (local_learner_id) DO UPDATE SET
+                 json = excluded.json, updated_at = excluded.updated_at, pushed_at = NULL",
+            params![local, serde_json::to_string(prefs)?, updated_at],
+        )?;
+        Ok(())
+    }
+
+    /// The server's preferences, kept only when later than the local ones
+    /// (the last writer wins). They need no push. `true` when kept.
+    pub fn take_server_prefs(
+        &self,
+        local: &str,
+        prefs: &Prefs,
+        updated_at: i64,
+    ) -> anyhow::Result<bool> {
+        if prefs.problem().is_some() {
+            return Ok(false);
+        }
+        let n = self.conn().execute(
+            "INSERT INTO local_prefs (local_learner_id, json, updated_at, pushed_at)
+             VALUES (?1, ?2, ?3, ?3)
+             ON CONFLICT (local_learner_id) DO UPDATE SET
+                 json = excluded.json, updated_at = excluded.updated_at,
+                 pushed_at = excluded.updated_at
+             WHERE excluded.updated_at > local_prefs.updated_at",
+            params![local, serde_json::to_string(prefs)?, updated_at],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// The preferences saved at `updated_at` reached the server (or it had
+    /// newer ones). A later local save is still to push.
+    pub fn prefs_pushed(&self, local: &str, updated_at: i64) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE local_prefs SET pushed_at = ?2
+             WHERE local_learner_id = ?1 AND updated_at = ?2",
+            params![local, updated_at],
+        )?;
+        Ok(())
+    }
+}
