@@ -2,9 +2,9 @@
 # with `--create-admin` inside the container, and everything else is flags.
 services:
   trainer:
-    # Set to the tag built in Task 11 Step 4 (`trainer-local:<build date>`);
-    # no image has this tag until then. Task 12 Step 2 sets the real one.
-    image: trainer-local:2026-10-18
+    # Built on Pinky from a commit (`trainer-local:<date>-<short commit>`);
+    # see deploy/README.md. Keep the previous tag for rollback.
+    image: trainer-local:2026-10-18-e0efb3b
     container_name: trainer
     restart: unless-stopped
     # Docker's bundled init (tini) is PID 1 and forwards SIGTERM, so a stop
