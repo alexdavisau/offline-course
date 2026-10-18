@@ -4,7 +4,7 @@ services:
   trainer:
     # Built on Pinky from a commit (`trainer-local:<date>-<short commit>`);
     # see deploy/README.md. Keep the previous tag for rollback.
-    image: trainer-local:2026-10-19-13ee180
+    image: trainer-local:2026-10-19-77a72a2
     container_name: trainer
     restart: unless-stopped
     # Docker's bundled init (tini) is PID 1 and forwards SIGTERM, so a stop
