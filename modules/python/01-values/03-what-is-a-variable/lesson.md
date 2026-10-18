@@ -46,7 +46,7 @@ x = 3
 x = x + 2
 ```
 
-Type the number in the answer box, then press Check. Press Reset to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

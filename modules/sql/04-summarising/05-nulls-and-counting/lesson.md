@@ -37,7 +37,7 @@ A made-up table called `rates`:
 | `COUNT(*)` | 3 |
 | `COUNT(rating)` | 2 |
 | `SUM(rating)` | 6 |
-| `AVG(rating)` | 3 |
+| `AVG(rating)` | 3.0 |
 
 The average is 6 divided by the **2** ratings that exist, not by the 3 rows.
 
@@ -55,7 +55,7 @@ Predict the result. Here's a table called `scores`:
 
 What does `SELECT AVG(points) FROM scores;` show?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (to one decimal place) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

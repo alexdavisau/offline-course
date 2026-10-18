@@ -65,7 +65,7 @@ The mutes on the rule:
 
 How many **minutes** after the first alert was sent was it muted?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 

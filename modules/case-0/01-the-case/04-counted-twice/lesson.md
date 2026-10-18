@@ -46,7 +46,7 @@ Five rows, but only three pets. (This one isn't in the case database: it's here 
 
 The starter in `query.sql` counts the rows in `board_pack_customers`, the feed behind the slide. Press **Run**: it's the slide's number.
 
-Add a second column that counts each customer only once, so you can compare the two.
+Add a second column that counts each customer only once (each count is a whole number), so you can compare the two.
 
 Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 

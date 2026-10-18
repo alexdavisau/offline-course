@@ -5,12 +5,29 @@ use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// Text that is plainly a decimal number (`^-?\d+\.\d+$`, such as `printf('%.1f', ...)`
+/// output) compares as that number, so `'20.0'` equals `20`. Text without a decimal point
+/// stays text, so postcodes like `'0800'` keep their leading zero.
+fn decimal_text(s: &str) -> Option<String> {
+    let digits = s.strip_prefix('-').unwrap_or(s);
+    let (whole, frac) = digits.split_once('.')?;
+    let all_digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    if all_digits(whole) && all_digits(frac) {
+        s.parse::<f64>().ok().map(|f| f.to_string())
+    } else {
+        None
+    }
+}
+
 fn render_sqlite(v: ValueRef) -> String {
     match v {
         ValueRef::Null => "NULL".to_string(),
         ValueRef::Integer(i) => i.to_string(),
         ValueRef::Real(r) => r.to_string(),
-        ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+        ValueRef::Text(t) => {
+            let s = String::from_utf8_lossy(t);
+            decimal_text(&s).unwrap_or_else(|| s.into_owned())
+        }
         ValueRef::Blob(_) => "<blob>".to_string(),
     }
 }
@@ -18,7 +35,7 @@ fn render_sqlite(v: ValueRef) -> String {
 fn render_toml(v: &toml::Value) -> String {
     match v {
         toml::Value::String(s) if s == "NULL" => "NULL".to_string(),
-        toml::Value::String(s) => s.clone(),
+        toml::Value::String(s) => decimal_text(s).unwrap_or_else(|| s.clone()),
         toml::Value::Float(f) => f.to_string(),
         other => other.to_string(),
     }
@@ -477,10 +494,9 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
         for (i, (a, e)) in actual.iter().zip(&want).enumerate() {
             if a != e {
                 failures.push(format!(
-                    "row {} is {} but expected {}",
+                    "row {} is {}, which isn't the row that belongs there — check the ORDER BY and the values",
                     i + 1,
-                    show(a),
-                    show(e)
+                    show(a)
                 ));
                 break;
             }
@@ -497,16 +513,17 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
                 _ => unexpected.push(a),
             }
         }
-        for e in &want {
-            if let Some(n) = counts.get_mut(e) {
-                if *n > 0 {
-                    *n -= 1;
-                    failures.push(format!("missing row {}", show(e)));
-                }
-            }
-        }
+        // Never show an expected row: that would hand over the answer.
+        // The learner's own surplus rows are fair game; the missing ones
+        // are only counted.
+        let missing: i64 = counts.values().sum();
         for a in unexpected {
             failures.push(format!("unexpected row {}", show(a)));
+        }
+        match missing {
+            0 => {}
+            1 => failures.push("1 expected row is missing".to_string()),
+            n => failures.push(format!("{n} expected rows are missing")),
         }
     }
     if !failures.is_empty()

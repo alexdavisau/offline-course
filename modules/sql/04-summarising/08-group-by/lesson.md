@@ -63,7 +63,7 @@ The two customers with no suburb form a group of their own.
 
 ## Try it
 
-How many of each item has the café sold? In `query.sql`, show each `item_id` with the total `quantity` ordered of it.
+How many of each item has the café sold? In `query.sql`, show each `item_id` with the total `quantity` ordered of it (a whole number).
 
 Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 

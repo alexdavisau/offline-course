@@ -20,8 +20,32 @@ Each question is a dict:
     wrong_rows  (optional) appended to the "shows a row that isn't part of the answer" message
     aliases   (optional) column names the learner must use, any case, any order
     require   (optional) [(regex, message)]: the query text (comments removed) must match each
+    forbid    (optional) [(regex, message)]: the query text (comments removed) must match none
+    nudges    (optional) {row: message}: row is a learner row's cells, a tuple (or a bare cell
+              for a one-cell row), text or numbers; "85.0", 85.0 and 85 are the same key, and
+              the key matches the row in any column order. When the rows are wrong and the
+              result has that row, the message replaces wrong_rows
+    labels    (main_query only) {label: (number, nudge)}: see below
+    from_data (optional) True: once the answer is right, the query is run again on a thinned
+              copy of the seed (every second row of every table deleted), and it fails with
+              FROM_DATA if its result doesn't change. A real count or rate changes; a typed-in
+              one doesn't, FROM or not (SELECT 15 FROM t LIMIT 1, SELECT 15 AS "from").
+              {"thin": "<condition>", "each_row": True} picks the rows to delete instead
+              (DELETE ... WHERE <condition>, in every table) and fails when any one row of the
+              result is unchanged, row by row in result order, so one typed-in row among
+              counted ones fails too. Choose a thinning that changes every right figure
 
-Cells are compared as text, the way sql_rows does it: NULL is "NULL", and 16.0 matches 16.
+A single query that fills its whole file is graded with main_query instead of main:
+
+    sqlcheck.main_query("query.sql", "cafe.sql", QUESTION)
+
+run with the goal q1. It takes the same dict and gives the same messages, with "your query" in
+place of "Question N". With `labels`, the query returns rows of (label, number) and the goals are
+q1:<label> (that label's row, once, with its number) and q1:shape (two columns, each label once,
+nothing else). Neither prints the figure.
+
+Cells are compared as text, the way sql_rows does it: NULL is "NULL", 16.0 matches 16, and
+text that is plainly a decimal ("15.0", from printf) matches the number.
 Columns may come in any order and are found by their values, so an alias never fails correct
 work (unless the question asks for one with `aliases`). A header that matches one of `columns`
 must label that column: "AS units" on the order count fails, whatever order the columns are in.
@@ -40,12 +64,37 @@ import sys
 sys.dont_write_bytecode = True
 
 
+# The label a whole-file query (main_query) is graded under, in place of "Question N".
+WHOLE = "your query"
+
+# The failure for a right answer that doesn't depend on the data (from_data).
+FROM_DATA = "count from the data, don't type the numbers in"
+
+
+# Text that is plainly a decimal number, such as printf('%.1f', ...) output.
+DECIMAL_TEXT = re.compile(r"-?\d+\.\d+")
+
+
 def cell(v):
+    """A value as the text it is compared by. Text that is plainly a decimal ("15.0", "20.50")
+    counts as that number, the way sql_rows does it; other text (a postcode such as "0800")
+    stays as it is."""
     if v is None:
         return "NULL"
+    if isinstance(v, str) and DECIMAL_TEXT.fullmatch(v):
+        v = float(v)
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
     return str(v)
+
+
+def norm(text):
+    """A cell's text with an integral number written without ".0" ("85.0" -> "85"); anything else as is."""
+    try:
+        v = float(text)
+    except ValueError:
+        return text
+    return str(int(v)) if v.is_integer() else text
 
 
 def show(row):
@@ -110,23 +159,15 @@ def columns_fit(rows, ncols, sources):
     return False
 
 
-def check_question(n, q, text, seed_sql, report, keys):
-    """The fail message for question n of the report text, or None when it passes."""
-    label = f"Question {n}"
-    marker = re.compile(r"^\s*--\s*question\s*([" + keys + r"])\b", re.IGNORECASE)
-    parts = sections(text, marker)
-    if n not in parts:
-        return f'the "-- {label}" line is missing from {report}: put it back, with your query under it'
-    sql = parts[n]
-    no_query = f"{label} has no query yet: write it under the \"-- {label}\" line"
-    if not has_sql(sql):
-        return no_query
-
-    found = statements(sql)
+def execute(label, text, seed_sql, no_query, too_many):
+    """Run the one query in text against the seed. (None, db, names, rows) or (fail, None, None, None)."""
+    if not has_sql(text):
+        return no_query, None, None, None
+    found = statements(text)
     if len(found) > 1:
-        return f"{label} should be one query, but there's more than one under it"
+        return too_many, None, None, None
     if not found:
-        return no_query
+        return no_query, None, None, None
     sql = found[0]
 
     db = sqlite3.connect(":memory:")
@@ -135,23 +176,69 @@ def check_question(n, q, text, seed_sql, report, keys):
         cur = db.execute(sql)
     except sqlite3.ProgrammingError as e:
         if "one statement" in str(e):
-            return f"{label} should be one query, but there's more than one under it"
-        return f"{label}: your query failed: {e}"
+            return too_many, None, None, None
+        return f"{failed_prefix(label)}: {e}", None, None, None
     except sqlite3.Error as e:
-        return f"{label}: your query failed: {error_message(e, sql)}"
+        return f"{failed_prefix(label)}: {error_message(e, sql)}", None, None, None
     if cur.description is None:
-        return no_query
+        return no_query, None, None, None
     names = [d[0] for d in cur.description]
-    actual = [tuple(cell(v) for v in r) for r in cur.fetchall()]
-    want = [tuple(cell(v) for v in r) for r in q["rows"]]
+    return None, db, names, [tuple(cell(v) for v in r) for r in cur.fetchall()]
 
+
+def failed_prefix(label):
+    """The start of a failed-query message: "Question 1: your query failed", or just "your query
+    failed" for a whole-file query, whose label is already "your query"."""
+    return "your query failed" if label == WHOLE else f"{label}: your query failed"
+
+
+def text_problem(label, q, sql):
+    """A fail message when the query text lacks something in q["require"] or has something in q["forbid"]."""
     for pattern, message in q.get("require", ()):
         if not re.search(pattern, strip_comments(sql), re.IGNORECASE):
             return f"{label}: {message}"
+    for pattern, message in q.get("forbid", ()):
+        if re.search(pattern, strip_comments(sql), re.IGNORECASE):
+            return f"{label}: {message}"
+    return None
+
+
+def column_word(n):
+    return "column" if n == 1 else "columns"
+
+
+def check_question(n, q, text, seed_sql, report, keys):
+    """The fail message for question n of the report text, or None when it passes."""
+    label = f"Question {n}"
+    marker = re.compile(r"^\s*--\s*question\s*([" + keys + r"])\b", re.IGNORECASE)
+    parts = sections(text, marker)
+    if n not in parts:
+        return f'the "-- {label}" line is missing from {report}: put it back, with your query under it'
+    no_query = f"{label} has no query yet: write it under the \"-- {label}\" line"
+    many = f"{label} should be one query, but there's more than one under it"
+    return grade(label, q, parts[n], seed_sql, no_query, many)
+
+
+def check_whole(q, text, seed_sql):
+    """The fail message for a file that is one query, or None when it passes."""
+    return grade(WHOLE, q, text, seed_sql, "write a query first", "your query should be one query, but there's more than one")
+
+
+def grade(label, q, text, seed_sql, no_query, many):
+    """Grade the one query in text against question dict q: the engine behind every entry point."""
+    failure, db, names, actual = execute(label, text, seed_sql, no_query, many)
+    if failure:
+        return failure
+    want = [tuple(cell(v) for v in r) for r in q["rows"]]
+
+    failure = text_problem(label, q, statements(text)[0])
+    if failure:
+        return failure
 
     cols = len(want[0])
     if len(names) != cols:
-        return f"{label} should show {cols} columns, but your query shows {len(names)}"
+        shows = "it shows" if label == WHOLE else "your query shows"
+        return f"{label} should show {cols} {column_word(cols)}, but {shows} {len(names)}"
     # Columns before rows, judged by values (headers may be aliased): each of the learner's
     # columns must draw its values from the table column the question asks for, in some
     # column order. An empty result fits trivially and falls through to the row advice.
@@ -168,20 +255,124 @@ def check_question(n, q, text, seed_sql, report, keys):
     # column that holds the question's column i.
     fits = [p for p in perms if same([tuple(r[p[i]] for i in range(cols)) for r in actual], want, q["ordered"])]
     if fits:
-        return label_problem(label, names, q, fits) or alias_problem(label, names, q)
+        return label_problem(label, names, q, fits) or alias_problem(label, names, q) or data_problem(label, q, text, seed_sql)
     for p in perms:
         moved = [tuple(r[i] for i in p) for r in actual]
         if sorted(moved) == sorted(want):
             return f"{label} has the right rows in the wrong order: {q['order']}"
-    # Wrong rows: name the first one that shouldn't be there, in the learner's column order.
+    # Wrong rows: name the first one that shouldn't be there, in the learner's column order. A
+    # row listed in q["nudges"] is named first, with its own nudge instead of wrong_rows.
     wanted = {tuple(sorted(r)) for r in want}
-    for r in actual:
-        if tuple(sorted(r)) not in wanted:
-            msg = f"{label} shows the row {show(r)}, which isn't part of the answer"
-            if "wrong_rows" in q:
-                msg += f": {q['wrong_rows']}"
-            return msg
+    extra = [r for r in actual if tuple(sorted(r)) not in wanted]
+    nudges = {nudge_key(k): v for k, v in q.get("nudges", {}).items()}
+    for r in extra:
+        key = tuple(sorted(r))
+        if key in nudges:
+            return f"{label} shows the row {show(r)}, which isn't part of the answer: {nudges[key]}"
+    for r in extra:
+        msg = f"{label} shows the row {show(r)}, which isn't part of the answer"
+        if "wrong_rows" in q:
+            msg += f": {q['wrong_rows']}"
+        return msg
     return f"{label} doesn't show the right rows: check which columns you chose"
+
+
+def nudge_key(k):
+    """A nudges key as the sorted text cells it matches, so it fires in any column order. A key
+    is a tuple of cells or one bare cell (text or a number)."""
+    cells = k if isinstance(k, tuple) else (k,)
+    return tuple(sorted(norm(cell(c)) for c in cells))
+
+
+def thinned(seed_sql, condition="rowid % 2 = 0"):
+    """A database holding the seed with the rows matching condition deleted from every table
+    (by default every second row, by rowid)."""
+    db = sqlite3.connect(":memory:")
+    db.executescript(seed_sql)
+    for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
+        db.execute(f'DELETE FROM "{t}" WHERE {condition}')
+    return db
+
+
+def same_when_thinned(sql, seed_sql, pick=sorted, condition="rowid % 2 = 0"):
+    """True when sql gives the same result (after pick) on the full seed and on the thinned seed.
+    A query that fails on the thinned data is taken as depending on it."""
+    full = sqlite3.connect(":memory:")
+    full.executescript(seed_sql)
+    try:
+        a = [tuple(cell(v) for v in r) for r in full.execute(sql).fetchall()]
+        b = [tuple(cell(v) for v in r) for r in thinned(seed_sql, condition).execute(sql).fetchall()]
+    except sqlite3.Error:
+        return False
+    return pick(a) == pick(b)
+
+
+def any_row_unchanged(sql, seed_sql, condition):
+    """True when some row of sql's result is the same, in the same place, on the thinned seed."""
+    full = sqlite3.connect(":memory:")
+    full.executescript(seed_sql)
+    try:
+        a = [tuple(cell(v) for v in r) for r in full.execute(sql).fetchall()]
+        b = [tuple(cell(v) for v in r) for r in thinned(seed_sql, condition).execute(sql).fetchall()]
+    except sqlite3.Error:
+        return False
+    return any(x == y for x, y in zip(a, b))
+
+
+def data_problem(label, q, text, seed_sql):
+    """FROM_DATA when q asks for from_data and the query's result ignores the data, else None."""
+    how = q.get("from_data")
+    if not how:
+        return None
+    sql = statements(text)[0]
+    if isinstance(how, dict):
+        condition = how.get("thin", "rowid % 2 = 0")
+        ignores = any_row_unchanged(sql, seed_sql, condition) if how.get("each_row") else same_when_thinned(sql, seed_sql, condition=condition)
+    else:
+        ignores = same_when_thinned(sql, seed_sql)
+    return f"{label}: {FROM_DATA}" if ignores else None
+
+
+def label_goal(q, which, text, seed_sql, no_query="write a query first", many="your query should be one query, but there's more than one"):
+    """The fail message for goal q1:<which> of a labelled query (which = "shape" or a label).
+    no_query and many replace the messages for an empty text and for more than one statement."""
+    labels = q["labels"]
+    if q.get("require") or q.get("forbid"):
+        raise ValueError("a labels question can't use require or forbid: they would be ignored")
+    failure, _, names, rows = execute(WHOLE, text, seed_sql, no_query, many)
+    if failure:
+        return failure
+    if which == "shape":
+        if len(names) != 2:
+            return f"your query should show 2 columns (a label and its number), but it shows {len(names)}"
+        seen = [r[0] for r in rows]
+        for name in labels:
+            count = seen.count(name)
+            if count == 0:
+                return f"no row labelled '{name}': each row's first column is its label, spelt exactly"
+            if count > 1:
+                return f"the label '{name}' appears {count} times: each label should have one row"
+        for r in rows:
+            if r[0] not in labels:
+                return f"your query has a row labelled '{r[0]}', which isn't one of the labels asked for"
+        return None
+    want, nudge = labels[which]
+    if len(names) < 2:
+        return f"your query should show 2 columns (a label and its number), but it shows {len(names)}"
+    found = [r for r in rows if r[0] == which]
+    if not found:
+        return f"no row labelled '{which}': each row's first column is its label, spelt exactly"
+    if len(found) > 1:
+        return f"more than one row is labelled '{which}': each label should have one row"
+    if norm(found[0][1]) != norm(cell(want)):
+        return f"the {which} row should be a different number — {nudge}"
+    if q.get("from_data"):
+        def value(rows):
+            return [norm(r[1]) for r in rows if len(r) > 1 and r[0] == which]
+
+        if same_when_thinned(statements(text)[0], seed_sql, value):
+            return f"the {which} row: {FROM_DATA}"
+    return None
 
 
 def error_message(e, sql):
@@ -229,25 +420,50 @@ def alias_problem(label, names, q):
     return None
 
 
+def read_work(report):
+    """(text, None) for the learner's file, or (None, the fail message) when it isn't there."""
+    try:
+        with open(os.path.join(os.environ["WORK_DIR"], report), encoding="utf-8", errors="replace") as f:
+            return f.read(), None
+    except FileNotFoundError:
+        return None, f"{report} doesn't exist yet"
+
+
+def read_seed(seed):
+    with open(os.path.join(os.environ["MODULE_DIR"], "_data", seed), encoding="utf-8") as f:
+        return f.read()
+
+
+def finish(failure):
+    if failure:
+        print(json.dumps({"fail": failure}))
+    sys.exit(0)
+
+
 def main(report, seed, questions):
     """Run the check named by the first argument (q1, q2, ...) and print its fail line."""
     keys = "".join(questions)
     goal = sys.argv[1] if len(sys.argv) > 1 else ""
     failure = None
     if len(goal) == 2 and goal[0] == "q" and goal[1] in questions:
-        n = goal[1]
-        q = questions[n]
-        path = os.path.join(os.environ["WORK_DIR"], report)
-        try:
-            with open(path, encoding="utf-8", errors="replace") as f:
-                text = f.read()
-        except FileNotFoundError:
-            failure = f"{report} doesn't exist yet"
-        else:
-            with open(os.path.join(os.environ["MODULE_DIR"], "_data", seed), encoding="utf-8") as f:
-                failure = check_question(n, q, text, f.read(), report, keys)
+        text, failure = read_work(report)
+        if text is not None:
+            failure = check_question(goal[1], questions[goal[1]], text, read_seed(seed), report, keys)
     else:
         failure = f"unknown goal '{goal}'"
-    if failure:
-        print(json.dumps({"fail": failure}))
-    sys.exit(0)
+    finish(failure)
+
+
+def main_query(query_file, seed, q):
+    """Grade the whole of query_file as one query. The goal is q1 (rows, as in main), or, when q
+    has "labels", q1:<label> for one row and q1:shape for the label set."""
+    goal = sys.argv[1] if len(sys.argv) > 1 else ""
+    head, _, which = goal.partition(":")
+    labels = q.get("labels", {})
+    known = ("shape", *labels) if labels else ()
+    if head != "q1" or (which and which not in known) or (not which and "rows" not in q):
+        finish(f"unknown goal '{goal}'")
+    text, failure = read_work(query_file)
+    if text is not None:
+        failure = label_goal(q, which, text, read_seed(seed)) if which else check_whole(q, text, read_seed(seed))
+    finish(failure)

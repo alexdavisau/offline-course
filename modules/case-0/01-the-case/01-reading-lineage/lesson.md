@@ -75,7 +75,7 @@ staff ← hr_extract
 
 How many objects does `staff_hours_slide` depend on, directly or indirectly?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 Next, choose a way to work the clues: **with SQL** (the rest of this chapter) or **without SQL** (the next chapter). If you're in a session, your facilitator will tell you which; on your own, choose either. Both lead to the same accusation, then to the reveal in the last chapter. You only need one route, so the module's progress shows 8 of 14 when you've finished the case.
 

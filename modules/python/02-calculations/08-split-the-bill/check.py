@@ -50,10 +50,10 @@ if goal == "items":
         },
     )
 elif goal == "total":
-    fails = checkkit.expect_computed(m, path, {"total": 6050})
+    fails = checkkit.expect_computed(m, path, {"total": 6050}, exact_type=False)
 elif goal == "split":
     fails = checkkit.expect_values(m, {"friends": 4})
-    fails += checkkit.expect_computed(m, path, {"each": 15, "left_over": 50})
+    fails += checkkit.expect_computed(m, path, {"each": 15, "left_over": 50}, exact_type=False)
 elif goal == "receipt":
     printed = [line.rstrip() for line in checkkit.run_script(path).rstrip().splitlines()]
     if printed != RECEIPT:

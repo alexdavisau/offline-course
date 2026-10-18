@@ -58,7 +58,7 @@ These customers appear in the feed more than once:
 
 How many **different** customers are in the feed?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 

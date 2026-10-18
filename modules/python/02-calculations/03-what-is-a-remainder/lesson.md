@@ -30,7 +30,7 @@ Think of packing things into boxes. Whole division counts the full boxes, and th
 
 Predict the result. You have 17 stickers, and each page holds 6. You fill as many whole pages as you can. How many stickers are left over?
 
-Type the number in the answer box, then press Check. Press Reset to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

@@ -214,8 +214,9 @@ pub fn check_answer(
 /// words up to one thousand (`five`, `forty-five`, `one hundred and five`).
 ///
 /// - It may start with one hedge word from `HEDGES` (`about 752`).
-/// - A number may carry one leading `$` and one trailing `%` (`$4.50`, `75.5%`),
-///   or a letter unit glued to its digits (`36h`, `3days`).
+/// - A number may carry one leading `$` and one trailing `%` (`$4.50`, `75.5%`,
+///   also spaced: `$ 20`, `75 %`), thousands commas (`1,000`), or a letter unit
+///   glued to its digits (`36h`, `3days`).
 /// - It may be followed by `of [the] <number>` (`752 of the 3075`): the first
 ///   number is the value.
 /// - Then at most three words of letters (`5 customers`), which may be
@@ -223,7 +224,7 @@ pub fn check_answer(
 ///   word or one of `JOINERS`, so `5 or 6`, `five or six` and
 ///   `752 and-a-half` have no value.
 fn number_answer(a: &str) -> Option<f64> {
-    let mut tokens: Vec<String> = a.split_whitespace().map(str::to_lowercase).collect();
+    let mut tokens = join_symbols(a.split_whitespace().map(str::to_lowercase).collect());
     if tokens.len() > 1 && HEDGES.contains(&tokens[0].as_str()) {
         tokens.remove(0);
     }
@@ -238,6 +239,56 @@ fn number_answer(a: &str) -> Option<f64> {
             }
         }
         number_words(num).map(f64::from)
+    })
+}
+
+/// A lone `%` joined onto the token before it (`75 %` reads as `75%`), and a
+/// lone `$` onto the token after it (`$ 20` reads as `$20`). A symbol with
+/// nothing on its side is left alone, and fails as a number.
+fn join_symbols(tokens: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(tokens.len());
+    let mut dollar = false;
+    for t in tokens {
+        if t == "%" && !dollar {
+            if let Some(prev) = out.last_mut() {
+                prev.push('%');
+                continue;
+            }
+        }
+        let t = if dollar { format!("${t}") } else { t };
+        dollar = t == "$";
+        if !dollar {
+            out.push(t);
+        }
+    }
+    if dollar {
+        out.push("$".to_string());
+    }
+    out
+}
+
+/// `1,000` or `-12,345.50` with its thousands commas removed; `None` for any
+/// other use of a comma (`1,00`, `10,5`, `1,0000`), which is ambiguous.
+fn without_thousands(t: &str) -> Option<String> {
+    let (sign, body) = t.strip_prefix('-').map_or(("", t), |b| ("-", b));
+    let (whole, frac) = match body.split_once('.') {
+        Some((w, f)) => (w, Some(f)),
+        None => (body, None),
+    };
+    let digits = |p: &str| p.bytes().all(|b| b.is_ascii_digit());
+    let groups: Vec<&str> = whole.split(',').collect();
+    let ok = groups.len() > 1
+        && (1..=3).contains(&groups[0].len())
+        && groups.iter().all(|g| digits(g))
+        && groups[1..].iter().all(|g| g.len() == 3)
+        && frac.is_none_or(|f| !f.is_empty() && digits(f));
+    ok.then(|| {
+        let mut n = format!("{sign}{}", groups.concat());
+        if let Some(f) = frac {
+            n.push('.');
+            n.push_str(f);
+        }
+        n
     })
 }
 
@@ -257,13 +308,16 @@ const HEDGES: [&str; 7] = [
 /// (or part of a hyphenated one): `752 and-a-half`, `752 give-or-take-ten`.
 const JOINERS: [&str; 4] = ["and", "or", "half", "quarter"];
 
-/// A number written in digits: `5`, `-3`, `2.5`, with one optional leading `$`
-/// and trailing `%`, or a letter unit glued on (`36h`, `44hrs`).
+/// A number written in digits: `5`, `-3`, `2.5`, `1,000`, with one optional
+/// leading `$` and trailing `%`, or a letter unit glued on (`36h`, `44hrs`).
 fn numeral(t: &str) -> Option<f64> {
     let finite = |s: &str| s.parse::<f64>().ok().filter(|x| x.is_finite());
     let bare = t.strip_prefix('$').unwrap_or(t);
     let bare = bare.strip_suffix('%').unwrap_or(bare);
     if let Some(x) = finite(bare) {
+        return Some(x);
+    }
+    if let Some(x) = without_thousands(bare).and_then(|n| finite(&n)) {
         return Some(x);
     }
     let split = t.find(|c: char| c.is_alphabetic())?;

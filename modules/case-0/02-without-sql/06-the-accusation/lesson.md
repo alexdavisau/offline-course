@@ -75,7 +75,7 @@ Fill in the boxes:
 3. **Table that doubled customers:** the table whose extra rows made some customers count twice.
 4. **Inbox the alerts went to:** where the failing monitor's alerts went.
 5. **Owner who was never told:** a board pack owner who received neither change notice.
-6. **True number of active customers:** the number the board should have seen.
+6. **True number of active customers:** the number the board should have seen (a whole number).
 
 **Stretch goal:** the slide shows a region Bellbird doesn't supply. Which one? It's optional, and the case passes without it.
 

@@ -106,7 +106,7 @@ fn answer_number_words_and_units() {
         ("5", "customers 5"),
         ("45", "forty-fivee"),
         ("45", "fourty-five"),
-        ("1000", "1,000"),
+        ("1000", "1,0000"),
         ("2000", "two thousand"),
         ("5", "and"),
         ("50", "fifty-"),
@@ -162,6 +162,17 @@ fn answer_number_hedges_totals_units_and_symbols() {
         // hyphenated letter words still pass
         ("16", "16 give-ups"),
         ("36", "36 check-ins"),
+        // (f) spaced symbols and thousands commas
+        ("75", "75 %"),
+        ("75", "75 % on time"),
+        ("20", "$ 20"),
+        ("4.5", "$ 4.50"),
+        ("1000", "1,000"),
+        ("1000.5", "$1,000.50"),
+        ("1000", "1,000 customers"),
+        ("1234567", "1,234,567"),
+        ("-1000", "-1,000"),
+        ("5", "about $ 5"),
     ] {
         assert!(pass(exp, a), "{a:?} should match {exp}");
     }
@@ -191,6 +202,16 @@ fn answer_number_hedges_totals_units_and_symbols() {
         ("752", "752 half"),
         // (e) fractions in words aren't supported: ask in a fixed unit
         ("15", "a quarter of an hour"),
+        // (f) a comma that isn't a thousands separator, and stray symbols
+        ("100", "1,00"),
+        ("1", "1,00"),
+        ("10.5", "10,5"),
+        ("105", "10,5"),
+        ("10000", "1,0000"),
+        ("1000", ",1000"),
+        ("0", "$ %"),
+        ("75", "% 75"),
+        ("75", "75 % %"),
         // still rejected
         ("5", "5 or 6"),
         ("5", "five or six"),

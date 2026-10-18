@@ -38,7 +38,7 @@ Predict the result. Work through this program from the top:
    Otherwise, add 4.
 3. Double it.
 
-Type the number you end up with in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number you end up with (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

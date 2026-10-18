@@ -56,7 +56,7 @@ Lemon lime bitters           12.0
 
 ## Try it
 
-Prices are going up by $1. In `query.sql`, show every tea (the `tea` category) with two columns: its `name`, renamed to `item`, and its price plus $1, named `new_price`.
+Prices are going up by $1. In `query.sql`, show every tea (the `tea` category) with two columns: its `name`, renamed to `item`, and its price plus $1, named `new_price` (in dollars as SQLite gives it; no rounding needed).
 
 Press **Run** and look at the headings, then press **Check**. Press **Reset** to go back to the starting file.
 

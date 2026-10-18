@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/monitor-setup.png (foundations, lesson 05-data-quality/09-monitor-owner-schedule).
+     Drawn by hand: the gym's monitor on visits, from the lesson's Example. A neutral mock, not a product screenshot.
+     Rebuild from the repository root with:
+     cairosvg modules/foundations/_art/monitor-setup.svg -o modules/foundations/assets/monitor-setup.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="470" viewBox="0 0 600 470" font-family="Helvetica, Arial, sans-serif">
+  <rect width="600" height="470" fill="#F8FAFC"/>
+  <rect x="20" y="20" width="560" height="430" rx="12" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <text x="44" y="62" font-size="24" font-weight="bold" fill="#111827">Monitor: visits</text>
+  <!-- asset -->
+  <text x="44" y="104" font-size="16" font-weight="bold" fill="#4B5563">Asset</text>
+  <text x="180" y="104" font-size="18" fill="#111827">visits (table)</text>
+  <line x1="44" y1="122" x2="556" y2="122" stroke="#CBD5E1" stroke-width="2"/>
+  <!-- rules -->
+  <text x="44" y="154" font-size="16" font-weight="bold" fill="#4B5563">Rules</text>
+  <text x="380" y="154" font-size="16" font-weight="bold" fill="#4B5563">Threshold</text>
+  <text x="70" y="186" font-size="18" fill="#111827">member_id is not blank</text>
+  <text x="380" y="186" font-size="18" fill="#111827">at least 99%</text>
+  <text x="70" y="216" font-size="18" fill="#111827">visit_date not in the future</text>
+  <text x="380" y="216" font-size="18" fill="#111827">100%</text>
+  <line x1="44" y1="236" x2="556" y2="236" stroke="#CBD5E1" stroke-width="2"/>
+  <!-- schedule -->
+  <text x="44" y="270" font-size="16" font-weight="bold" fill="#4B5563">Schedule</text>
+  <text x="180" y="270" font-size="18" fill="#111827">every night at 02:00</text>
+  <line x1="44" y1="290" x2="556" y2="290" stroke="#CBD5E1" stroke-width="2"/>
+  <!-- owner, highlighted -->
+  <rect x="34" y="304" width="532" height="128" rx="10" fill="#FEF2F2" stroke="#B91C1C" stroke-width="3"/>
+  <text x="44" y="338" font-size="16" font-weight="bold" fill="#4B5563">Owner</text>
+  <text x="180" y="338" font-size="18" fill="#111827">frontdesk@ (shared inbox)</text>
+  <text x="54" y="380" font-size="20" font-weight="bold" fill="#991B1B">Last opened: March.</text>
+  <text x="54" y="412" font-size="18" fill="#991B1B">Alerts arrive, but nobody reads them.</text>
+</svg>

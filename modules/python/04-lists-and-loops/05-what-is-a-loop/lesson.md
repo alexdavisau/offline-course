@@ -34,7 +34,7 @@ Predict the result. Work through this program:
 1. Start with `n = 10`.
 2. For each of the numbers 3, 4 and 5: take 1 away from `n`.
 
-What is `n` at the end? Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+What is `n` at the end? Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

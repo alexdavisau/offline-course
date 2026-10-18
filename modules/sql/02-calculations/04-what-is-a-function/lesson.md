@@ -36,7 +36,7 @@ In the last one, each function is worked out first, then the two answers are add
 
 Predict the result. What does `ABS(-3) + LENGTH('mocha')` come to?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

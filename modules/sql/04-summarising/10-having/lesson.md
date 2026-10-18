@@ -54,7 +54,7 @@ Cash covers only 32 items, so its group is dropped.
 
 ## Try it
 
-Which loyalty-card customers are regulars? In `query.sql`, show each `customer_id` and their number of orders, for customers with **7 or more** orders. Leave out the walk-ins, who have no `customer_id`.
+Which loyalty-card customers are regulars? In `query.sql`, show each `customer_id` and their number of orders (a whole number), for customers with **7 or more** orders. Leave out the walk-ins, who have no `customer_id`.
 
 Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 

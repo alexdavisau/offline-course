@@ -89,13 +89,13 @@ WHERE day = '2026-10-14';
 
 ## Try it
 
-Fill in the five lines in `accusation.sql`, then write the corrected count query: how many deliveries were **late** from Tuesday 20 to Thursday 22 October, calculated from the data, not typed in.
+Fill in the five lines in `accusation.sql`, then write the corrected count query: how many deliveries were **late** from Tuesday 20 to Thursday 22 October (a whole number), calculated from the data, not typed in.
 
 The truth is in the depot vendor's export, `depot_daily`: one row per depot per day, with `deliveries` and how many were `on_time`. Days are written like `'2026-10-20'`.
 
 The goals tick off one by one when you press **Check**, so you can check as you go. Press **Run** to see your count. Press **Reset** to go back to the starting file.
 
-**Stretch goal:** under the "Stretch" lines, write a second query that calculates the on-time rate for the same three days, as a percentage: the number the COO should give the executive. It's optional, and the case passes without it.
+**Stretch goal:** under the "Stretch" lines, write a second query that calculates the on-time rate for the same three days, as a percentage to one decimal place: the number the COO should give the executive. It's optional, and the case passes without it.
 
 ## Hint
 

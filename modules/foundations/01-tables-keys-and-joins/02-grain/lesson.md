@@ -35,7 +35,7 @@ Order 7004 is for 2 lattes and 1 blueberry muffin.
 
 How many rows does order 7004 have in `order_items`?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 

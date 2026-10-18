@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)\s*(0|zero|none|nobody|no[\s-]?one|neither)(\s+of\s+them)?(\s+(owners?|people))?\s*'''
+expected = '''(?i)\s*(0(\.0+)?|zero|none|nobody|no[\s-]?one|neither)(\s+of\s+them)?(\s+(owners?|people))?\s*'''
 match = "regex"
 hint = "compare the subscriber_role column with the two owners, name by name."
 +++
@@ -57,7 +57,7 @@ The catalogue says who owns the board pack:
 
 How many of the board pack's two owners received either notice?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Evidence
 
@@ -77,4 +77,4 @@ Look for "Reporting analyst" and "Finance reporting lead" in the `subscriber_rol
 
 ## Check
 
-The answer must be 0: `0`, `zero`, `none`, `nobody`, `no one`, `neither`, optionally followed by `of them` and/or `owners`, with a trailing full stop or `!` allowed, any capitals (`Nobody.`, `none of them`, `0 owners` pass). Neither the Reporting analyst nor the Finance reporting lead is subscribed. 1 and 2 fail.
+The answer must be 0: `0` (or `0.0`), `zero`, `none`, `nobody`, `no one`, `neither`, optionally followed by `of them` and/or `owners`, with a trailing full stop or `!` allowed, any capitals (`Nobody.`, `none of them`, `0 owners` pass). Neither the Reporting analyst nor the Finance reporting lead is subscribed. 1 and 2 fail.

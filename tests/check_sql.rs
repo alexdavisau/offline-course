@@ -86,8 +86,14 @@ fn unordered_match() {
     );
     assert!(!o.passed);
     assert!(
-        o.failures.contains(&"missing row (4, cake)".to_string()),
+        o.failures
+            .contains(&"1 expected row is missing".to_string()),
         "{:?}",
+        o.failures
+    );
+    assert!(
+        o.failures.iter().all(|m| !m.contains("cake")),
+        "an expected row leaked: {:?}",
         o.failures
     );
     assert!(
@@ -110,7 +116,50 @@ fn ordered_mismatch_reports_row() {
     assert!(!o.passed);
     assert_eq!(
         o.failures,
-        vec!["row 1 is (3) but expected (1)".to_string()]
+        vec![
+            "row 1 is (3), which isn't the row that belongs there — check the ORDER BY and the values"
+                .to_string()
+        ]
+    );
+    assert!(o.failures.iter().all(|m| !m.contains("(1)")));
+}
+
+#[test]
+fn unordered_mismatch_counts_several_missing_rows() {
+    let f = fx();
+    let o = run(&f, SEED_REL, "SELECT id FROM t", "[[1],[7],[8]]", false);
+    assert!(!o.passed);
+    assert!(
+        o.failures
+            .contains(&"2 expected rows are missing".to_string()),
+        "{:?}",
+        o.failures
+    );
+    assert!(
+        o.failures
+            .iter()
+            .all(|m| !m.contains('7') && !m.contains('8')),
+        "{:?}",
+        o.failures
+    );
+}
+
+#[test]
+fn single_wrong_value_never_shows_the_answer() {
+    let f = fx();
+    let o = run(&f, SEED_REL, "SELECT 21", "[[20]]", false);
+    assert!(!o.passed);
+    assert!(
+        o.failures.iter().all(|m| !m.contains("20")),
+        "the answer leaked: {:?}",
+        o.failures
+    );
+    let o = run(&f, SEED_REL, "SELECT 21", "[[20]]", true);
+    assert!(!o.passed);
+    assert!(
+        o.failures.iter().all(|m| !m.contains("20")),
+        "the answer leaked (ordered): {:?}",
+        o.failures
     );
 }
 
@@ -602,8 +651,35 @@ fn exhausted_budget_gives_the_stated_message() {
     assert!(
         o.failures
             .iter()
-            .all(|m| m.starts_with("missing row") || m.starts_with("unexpected row")),
+            .all(|m| m.starts_with("unexpected row") || m.ends_with("missing")),
         "{:?}",
         o.failures
     );
+}
+
+#[test]
+fn decimal_text_compares_as_a_number() {
+    let f = fx();
+    let pass = |sql: &str, expected: &str| {
+        let o = run(&f, SEED_REL, sql, expected, false);
+        assert!(o.passed, "{sql} vs {expected}: {:?}", o.failures);
+    };
+    pass("SELECT printf('%.1f', 20)", "[[20]]");
+    pass("SELECT '20.50'", "[[20.5]]");
+    pass("SELECT 20.5", r#"[["20.50"]]"#);
+    pass("SELECT '0800'", r#"[["0800"]]"#);
+    pass("SELECT 'abc'", r#"[["abc"]]"#);
+    // Text without a decimal point stays text: a postcode keeps its leading zero.
+    let o = run(&f, SEED_REL, "SELECT '0800'", "[[800]]", false);
+    assert!(!o.passed);
+    // Only a plain decimal: these stay text.
+    for sql in [
+        "SELECT '20.'",
+        "SELECT '.5'",
+        "SELECT '1.2.3'",
+        "SELECT '+1.5'",
+    ] {
+        let o = run(&f, SEED_REL, sql, "[[1.5]]", false);
+        assert!(!o.passed, "{sql}");
+    }
 }

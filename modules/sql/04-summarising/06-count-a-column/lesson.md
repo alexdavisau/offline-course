@@ -49,7 +49,7 @@ Ten orders, but only eight with a `customer_id`: the other two were walk-ins.
 
 ## Try it
 
-How complete is the café's email list? In `query.sql`, show one row from `customers` with three numbers, in this order: how many customers there are, how many have an email, and how many don't.
+How complete is the café's email list? In `query.sql`, show one row from `customers` with three whole numbers, in this order: how many customers there are, how many have an email, and how many don't.
 
 Press **Run** to see the result, then press **Check**. Press **Reset** to go back to the starting file.
 

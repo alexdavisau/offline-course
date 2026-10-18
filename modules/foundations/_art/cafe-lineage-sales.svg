@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/cafe-lineage-sales.png (foundations, lesson 04-lineage/08-read-the-map).
+     Drawn by hand: the café's second lineage map, the sales and stock system, in the same style as
+     cafe-lineage.svg. budget_sheet has no arrows: it is filled by hand, so the map can't see it.
+     Rebuild from the repository root with:
+     cairosvg modules/foundations/_art/cafe-lineage-sales.svg -o modules/foundations/assets/cafe-lineage-sales.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="420" viewBox="0 0 1060 420" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#334155"/>
+    </marker>
+    <g id="chart">
+      <rect x="0" y="12" width="5" height="10" fill="#7C3AED"/>
+      <rect x="8" y="6" width="5" height="16" fill="#7C3AED"/>
+      <rect x="16" y="0" width="5" height="22" fill="#7C3AED"/>
+    </g>
+  </defs>
+  <rect width="1060" height="420" fill="#F8FAFC"/>
+  <!-- arrows -->
+  <g stroke="#334155" stroke-width="3" fill="none" marker-end="url(#arrow)">
+    <path d="M190 100 L226 100"/>
+    <path d="M400 100 L436 100"/>
+    <path d="M610 86 L856 52"/>
+    <path d="M610 116 L646 166"/>
+    <path d="M820 180 L856 180"/>
+    <path d="M190 300 L436 300"/>
+  </g>
+  <!-- tables -->
+  <g stroke="#475569" stroke-width="2" fill="#FFFFFF">
+    <rect x="20" y="70" width="170" height="60" rx="4"/>
+    <rect x="230" y="70" width="170" height="60" rx="4"/>
+    <rect x="440" y="70" width="170" height="60" rx="4"/>
+    <rect x="650" y="150" width="170" height="60" rx="4"/>
+  </g>
+  <rect x="20" y="270" width="170" height="60" rx="4" fill="#F1F5F9" stroke="#475569" stroke-width="2"/>
+  <g font-size="19" font-weight="bold" fill="#111827" text-anchor="middle">
+    <text x="105" y="107">till_sales</text>
+    <text x="315" y="107">sales_clean</text>
+    <text x="525" y="107">daily_sales</text>
+    <text x="735" y="187">stock_view</text>
+    <text x="105" y="297" font-size="17">sales_2019_backup</text>
+  </g>
+  <text x="105" y="320" font-size="15" fill="#334155" text-anchor="middle">deprecated</text>
+  <!-- reports -->
+  <g stroke="#6D28D9" stroke-width="2" fill="#F5F3FF">
+    <rect x="860" y="22" width="180" height="60" rx="22"/>
+    <rect x="860" y="150" width="180" height="60" rx="22"/>
+    <rect x="440" y="270" width="180" height="60" rx="22"/>
+  </g>
+  <use href="#chart" x="874" y="41"/>
+  <use href="#chart" x="874" y="169"/>
+  <use href="#chart" x="454" y="289"/>
+  <g font-size="19" font-weight="bold" fill="#111827">
+    <text x="902" y="59">weekly_report</text>
+    <text x="902" y="187">reorder_dash</text>
+    <text x="482" y="307">margin_report</text>
+  </g>
+  <!-- the hand-filled spreadsheet: no arrows -->
+  <rect x="720" y="270" width="200" height="60" rx="4" fill="#FFFFFF" stroke="#475569" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="820" y="297" font-size="19" font-weight="bold" fill="#111827" text-anchor="middle">budget_sheet</text>
+  <text x="820" y="320" font-size="15" fill="#334155" text-anchor="middle">spreadsheet</text>
+  <!-- legend -->
+  <rect x="20" y="372" width="34" height="26" rx="3" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <text x="64" y="391" font-size="17" fill="#374151">table</text>
+  <rect x="130" y="372" width="34" height="26" rx="12" fill="#F5F3FF" stroke="#6D28D9" stroke-width="2"/>
+  <text x="174" y="391" font-size="17" fill="#374151">report</text>
+  <path d="M250 385 L300 385" stroke="#334155" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <text x="310" y="391" font-size="17" fill="#374151">feeds</text>
+</svg>

@@ -62,7 +62,7 @@ HAVING COUNT(*) >= 2;
 
 What count appears on Zed's row?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

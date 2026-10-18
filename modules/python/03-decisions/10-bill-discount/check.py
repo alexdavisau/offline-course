@@ -93,7 +93,7 @@ if goal == "items":
             "qty_3": 4,
         },
     )
-    fails += checkkit.expect_computed(m, path, {"total": 6050})
+    fails += checkkit.expect_computed(m, path, {"total": 6050}, exact_type=False)
 elif goal == "discount":
     fails = check_lines(["Discount:"])
 elif goal == "delivery":

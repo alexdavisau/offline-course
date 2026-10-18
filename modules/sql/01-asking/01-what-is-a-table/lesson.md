@@ -48,7 +48,7 @@ Predict the result. Here's a table called `snacks`:
 
 How many values does it hold?
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

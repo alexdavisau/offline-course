@@ -38,7 +38,7 @@ The line `the weekend is here`, with the cursor on the `k` of `weekend`:
 
 Predict the result. The line reads `strawberry jam`, and the cursor is on the `b` of `strawberry`. You press `diw`. How many letters are left on the line? Spaces don't count.
 
-Type the number in the answer box, then press **Check**. Press **Reset** to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
