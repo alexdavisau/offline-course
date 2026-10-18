@@ -26,8 +26,6 @@ Now `scale(5)` runs with `factor` holding 2, and `scale(5, 10)` hands over 10 in
 
 Parameters with a default go after the ones without.
 
-A call can also name the parameter it's filling: `scale(5, factor=10)` does the same as `scale(5, 10)`, and reads more clearly when there are several values.
-
 ## Example
 
 ```python
@@ -36,7 +34,6 @@ def scale(size, factor=2):
 
 print(scale(7))
 print(scale(7, 3))
-print(scale(7, factor=5))
 ```
 
 Output:
@@ -44,7 +41,6 @@ Output:
 ```
 14
 21
-35
 ```
 
 Copy it into `main.py` and press **Run** to see it for yourself.

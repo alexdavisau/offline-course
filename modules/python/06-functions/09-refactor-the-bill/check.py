@@ -2,7 +2,8 @@
 
 The function goals call format_line, apply_discount and fewest_friends with new
 arguments. The receipt goal runs main.py on bill-with-budget's six bills (the table is
-copied here, not imported) and needs the receipt unchanged, byte for byte.
+copied here, not imported) and needs the receipt unchanged, line for line
+(spaces at the ends of lines and blank lines at the end are ignored, as in bill-with-budget).
 """
 
 import ast

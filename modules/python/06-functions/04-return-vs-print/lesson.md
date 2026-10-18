@@ -25,7 +25,7 @@ def tip(bill):
     return bill // 10
 ```
 
-Both put the same number in front of you, but only `tip` hands one back.
+`show_tip(80)` shows 8 on the screen and gives back nothing. `tip(80)` shows nothing, but gives back 8, which the caller can store or print.
 
 A function that never reaches a `return` still gives something back: **`None`**, Python's value for "nothing here". Printing it shows the word `None`.
 

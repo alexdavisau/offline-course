@@ -102,7 +102,7 @@ Keep the receipt exactly as it is, and move three jobs into functions. Define th
 
 1. **`format_line(quantity, name, cost)`** returns an item's receipt line as text, tag included: `2 x Pizza: 3700 cents`, with ` (many)` or ` (bulk)` on the end when the quantity calls for it.
 2. **`apply_discount(total)`** returns the discount for a total, in cents, a whole number (0 when there's no discount).
-3. **`fewest_friends(to_pay, max_share=2000)`** returns the fewest friends needed (a whole number), with the `while` loop moved inside it.
+3. **`fewest_friends(to_pay, max_share=2000)`** returns the fewest friends needed (a whole number, at least 1), with the `while` loop moved inside it.
 
 The functions return their results and don't print. Then change the bill to call them: print what `format_line` gives back, and store what the other two give back in `discount` and `friends`.
 
@@ -121,7 +121,7 @@ Six named goals, plus a stretch goal, each checked on its own:
 - **fewest_friends finds the fewest friends:** 1999, 2000, 2001, 4000, 5445, `(4000, 1500)` and 0 give 1, 1, 2, 2, 3, 3 and 1. `max_share` defaults to 2000, and the `while` loop is inside the `def`.
 - **the functions return, they don't print:** none of the three prints anything when it's called.
 - **the bill uses the functions:** each of the three is called outside its own `def`.
-- **receipt printed exactly, for every bill:** `main.py` is run on bill-with-budget's six bills, with `names`, `prices`, `quantities` and `budget` swapped in, and prints each receipt exactly as before, line for line.
+- **receipt printed exactly, for every bill:** `main.py` is run on bill-with-budget's six bills, with `names`, `prices`, `quantities` and `budget` swapped in, and prints each receipt exactly as before, line for line. Spaces at the ends of lines and blank lines at the end are ignored, as in bill-with-budget.
 - **every function has a docstring** (stretch): all three have one.
 
 Any correct way of writing the functions passes: f-strings or `+`, a `return` in each branch, extra helper functions, keyword arguments in the calls. No message shows a right value.
