@@ -288,6 +288,35 @@ fn answers_solution_problem(m: &Module, l: &Lesson) -> Option<(Diagnostic, bool)
     }
 }
 
+/// The checks of [`validate_module`] that run nothing: editable files have
+/// starters, images are sound, checks are well formed and an answers
+/// solution parses. A downloaded module gets only these (design §3.12:
+/// its checks, starters and solutions are code from elsewhere).
+pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for l in m.lessons() {
+        for name in missing_starters(l) {
+            out.push(Diagnostic {
+                file: l.file.clone(),
+                line: editable_line(l),
+                message: format!(
+                    "editable file \"{name}\" has no starter file in the lesson folder"
+                ),
+            });
+        }
+        out.extend(image_problems(m, l));
+        for msg in l.check.problems() {
+            out.push(Diagnostic {
+                file: l.file.clone(),
+                line: Some(l.check_line),
+                message: msg,
+            });
+        }
+        out.extend(answers_solution_problem(m, l).map(|(d, _)| d));
+    }
+    out
+}
+
 pub fn validate_module(root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,

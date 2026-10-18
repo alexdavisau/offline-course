@@ -23,7 +23,7 @@ use trainer::server::{CookieSecure, ServerConfig};
 use trainer::sync::client::{SyncClient, SyncError, CLOCK_MESSAGE};
 use trainer::sync::http::{Auth, Client, HttpError, HTTPS_REFUSED};
 use trainer::web::sync_client::PROFILE_COOKIE;
-use trainer::web::{app, AppState, SharedModules};
+use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
 const MODULES: &str = "tests/fixtures_sync";
 const LOCAL_PORT: u16 = 4812;
@@ -158,6 +158,24 @@ impl Local {
     fn new() -> Self {
         let data = tempfile::tempdir().unwrap();
         let state = AppState::local(modules(), data.path(), LOCAL_PORT).unwrap();
+        Local {
+            app: app(state.clone()),
+            state,
+            data,
+        }
+    }
+
+    /// A local app whose library is an empty modules folder plus its own
+    /// downloads (`{data}/modules`), as `trainer local` runs it.
+    fn with_downloads() -> Self {
+        let data = tempfile::tempdir().unwrap();
+        let dev = data.path().join("dev-modules");
+        std::fs::create_dir_all(&dev).unwrap();
+        let (modules, _) = SharedModules::library(LibrarySource {
+            modules_dir: dev,
+            data_dir: Some(data.path().to_path_buf()),
+        });
+        let state = AppState::local(Arc::new(modules), data.path(), LOCAL_PORT).unwrap();
         Local {
             app: app(state.clone()),
             state,
@@ -1716,4 +1734,235 @@ async fn sync_now_cancelled_by_unpair_answers_unpaired() {
         (StatusCode::OK, &json!("unpaired")),
         "{v}"
     );
+}
+
+// ---------- module download and the offline screen (Task 10) ----------
+
+/// The `/api/modules` entries marked `remote`.
+async fn remote_cards(local: &Local, who: &Learner) -> Vec<Value> {
+    let (status, v) = local
+        .send("GET", "/api/modules", Some(who), false, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    v.as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["remote"] == json!(true))
+        .cloned()
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn modules_api_marks_remote_modules_when_online() {
+    let mut server = Server::start().await;
+    let alex = server.user("alex");
+    let local = Local::with_downloads();
+    let me = local.profile("Alex");
+
+    // Unpaired: the library is this computer's, as in Phase 1.
+    assert!(remote_cards(&local, &me).await.is_empty());
+    let (status, _) = local
+        .send(
+            "POST",
+            "/api/sync-client/download/sync/0.1.0",
+            Some(&me),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "not paired");
+
+    // A working file saved on the server for a module not here yet.
+    server
+        .server()
+        .files
+        .save(
+            &alex.id,
+            "sync",
+            "01-code",
+            1,
+            "main.py",
+            "print(\"phone\")\n",
+            None,
+        )
+        .unwrap();
+    local.pair(&server, &alex, &me).await;
+    local.sync(&me).await;
+    let remote = remote_cards(&local, &me).await;
+    assert_eq!(remote.len(), 1, "{remote:?}");
+    let card = &remote[0];
+    assert_eq!(card["id"], "sync");
+    assert_eq!(card["version"], "0.1.0");
+    assert_eq!(card["title"], "Sync");
+    assert!(card["size"].as_u64().unwrap() > 0, "{card}");
+
+    // Offline: remote cards are hidden; back online they return.
+    server.stop().await;
+    assert!(local
+        .client()
+        .sync_once(&me.id)
+        .await
+        .unwrap_err()
+        .is_offline());
+    assert!(remote_cards(&local, &me).await.is_empty());
+    server.restart().await;
+    local.sync(&me).await;
+    assert_eq!(remote_cards(&local, &me).await.len(), 1);
+
+    // The device routes need a device token.
+    let (status, _) = Client::new()
+        .request(
+            hyper::Method::GET,
+            &format!("{}/api/sync/modules", server.url),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Download: the download route needs the page's Origin, a version the
+    // server has, and then installs, reloads and applies waiting files.
+    let (status, _) = local
+        .send(
+            "POST",
+            "/api/sync-client/download/sync/0.1.0",
+            Some(&me),
+            false,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "missing origin");
+    let (status, v) = local
+        .send(
+            "POST",
+            "/api/sync-client/download/sync/9.9.9",
+            Some(&me),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let (status, v) = local
+        .send(
+            "POST",
+            "/api/sync-client/download/sync/0.1.0",
+            Some(&me),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(local
+        .data
+        .path()
+        .join("modules/sync@0.1.0/module.toml")
+        .is_file());
+    assert!(remote_cards(&local, &me).await.is_empty(), "downloaded now");
+    let (status, v) = local
+        .send("GET", "/api/modules", Some(&me), false, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v[0]["id"], "sync");
+    assert_eq!(v[0]["total"], 3);
+    assert_eq!(
+        local.read_work(&me, "main.py").as_deref(),
+        Some("print(\"phone\")\n"),
+        "files waiting for the module were applied"
+    );
+    // A lesson of the downloaded module opens.
+    let (status, v) = local.send("GET", CODE, Some(&me), false, None).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+
+    // Again: already here.
+    let (status, v) = local
+        .send(
+            "POST",
+            "/api/sync-client/download/sync/0.1.0",
+            Some(&me),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn download_never_shadows_the_modules_folder() {
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    // This local app has `sync` in its modules folder.
+    let local = Local::new();
+    let me = local.profile("Alex");
+    local.pair(&server, &alex, &me).await;
+    local.sync(&me).await;
+    assert!(remote_cards(&local, &me).await.is_empty());
+    let (status, v) = local
+        .send(
+            "POST",
+            "/api/sync-client/download/sync/0.1.0",
+            Some(&me),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert!(
+        v["error"].as_str().unwrap().contains("modules folder"),
+        "{v}"
+    );
+    assert!(!local.data.path().join("modules").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_status_reports_queued_count() {
+    let mut server = Server::start().await;
+    let alex = server.user("alex");
+    let local = Local::new();
+    let me = local.profile("Alex");
+    local.pair(&server, &alex, &me).await;
+    local.sync(&me).await;
+    let status = |v: &Value| {
+        (
+            v["state"].as_str().unwrap().to_string(),
+            v["queued"].as_i64().unwrap(),
+        )
+    };
+
+    let (_, v) = local
+        .send("GET", "/api/sync-client/status", Some(&me), false, None)
+        .await;
+    assert_eq!(status(&v), ("online".to_string(), 0));
+
+    server.stop().await;
+    for lesson in ["01-code", "02-answer", "03-boxes"] {
+        local.record(&me, EventKind::Passed, lesson);
+    }
+    assert!(local
+        .client()
+        .sync_once(&me.id)
+        .await
+        .unwrap_err()
+        .is_offline());
+    let (_, v) = local
+        .send("GET", "/api/sync-client/status", Some(&me), false, None)
+        .await;
+    assert_eq!(status(&v), ("offline".to_string(), 3), "{v}");
+    local.record(&me, EventKind::Attempt, "01-code");
+    let (_, v) = local
+        .send("GET", "/api/sync-client/status", Some(&me), false, None)
+        .await;
+    assert_eq!(
+        status(&v),
+        ("offline".to_string(), 4),
+        "rises while offline: {v}"
+    );
+
+    server.restart().await;
+    local.sync(&me).await;
+    let (_, v) = local
+        .send("GET", "/api/sync-client/status", Some(&me), false, None)
+        .await;
+    assert_eq!(status(&v), ("online".to_string(), 0), "{v}");
+    assert!(local.event_ids(&me).is_subset(&server.event_ids(&alex)));
 }

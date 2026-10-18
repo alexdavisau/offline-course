@@ -100,6 +100,9 @@ export const syncStatus = () => request("GET", "/api/sync-client/status");
 export const syncNow = () => request("POST", "/api/sync-client/now");
 export const pairWithServer = (server_url, key) => request("POST", "/api/sync-client/pair", { server_url, key });
 export const unpair = () => request("POST", "/api/sync-client/unpair");
+// Downloads a module version from the paired server and installs it on this
+// computer; a module that fails its checks answers 422 with `diagnostics`.
+export const downloadModule = (id, version) => request("POST", `/api/sync-client/download/${seg(id)}/${seg(version)}`);
 export const modules = () => request("GET", "/api/modules");
 export const loadErrors = () => request("GET", "/api/load-errors");
 export const moduleDetail = (id) => request("GET", `/api/modules/${seg(id)}`);

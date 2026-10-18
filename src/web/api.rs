@@ -274,9 +274,45 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "total": m.lessons().count(),
             "done": done.len(),
             "runs_here": module_runs_here(&state, m),
+            "version": m.version,
         }));
     }
+    out.extend(remote_modules(&state, &headers).await?);
     Ok(Json(out).into_response())
+}
+
+/// The local app's offer of the paired server's modules not on this
+/// computer, each `{remote: true}` with its version and download size.
+/// None while the server can't be reached (the offline screen shows only
+/// what is here), when unpaired, and on the server.
+async fn remote_modules(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError> {
+    let (Some(client), Some(who)) = (
+        state.sync.as_ref(),
+        resolve_learner(state, headers).map_err(internal)?,
+    ) else {
+        return Ok(vec![]);
+    };
+    let status = client.status(&who.id).await.map_err(internal)?;
+    if matches!(status["state"].as_str(), Some("unpaired" | "offline")) {
+        return Ok(vec![]);
+    }
+    Ok(client
+        .offered(&who.id)
+        .into_iter()
+        .map(|r| {
+            json!({
+                "id": r.id,
+                "version": r.version,
+                "title": r.title,
+                "summary": r.summary,
+                "requires": r.requires,
+                "glyph": r.glyph,
+                "accent": r.accent,
+                "size": r.size,
+                "remote": true,
+            })
+        })
+        .collect())
 }
 
 /// Modules that failed to load: admin only in the server role (mounted

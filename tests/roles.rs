@@ -80,6 +80,7 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/sync-client/now"),
     (Method::POST, "/api/sync-client/pair"),
     (Method::POST, "/api/sync-client/unpair"),
+    (Method::POST, "/api/sync-client/download/{id}/{version}"),
     // Device pairing (server role): the account side behind the session,
     // the device side behind `Authorization`.
     (Method::POST, "/api/account/pairing-keys"),
@@ -89,6 +90,8 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/sync/push"),
     (Method::GET, "/api/sync/pull"),
     (Method::POST, "/api/sync/unpair"),
+    (Method::GET, "/api/sync/modules"),
+    (Method::GET, "/api/sync/modules/{id}/{version}"),
     // Admin.
     (Method::PUT, "/api/themes/{name}"),
     (Method::POST, "/api/themes/active"),

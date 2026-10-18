@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use super::api::{internal, learner};
 use super::{error, ApiError, ApiJson, AppState};
 use crate::accounts::devices::MAX_DEVICE_NAME_CHARS;
-use crate::sync::client::{SyncClient, SyncError};
+use crate::sync::client::{DownloadError, SyncClient, SyncError};
 
 /// The cookie naming the profile this browser uses.
 pub const PROFILE_COOKIE: &str = "trainer_profile";
@@ -37,6 +37,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/sync-client/now", post(sync_now))
         .route("/api/sync-client/pair", post(pair))
         .route("/api/sync-client/unpair", post(unpair))
+        .route("/api/sync-client/download/{id}/{version}", post(download))
 }
 
 /// `Set-Cookie` choosing profile `id` for this browser.
@@ -175,6 +176,33 @@ async fn unpair(State(state): State<AppState>, headers: HeaderMap) -> ApiResult 
     let mut status: Value = client.status(&who.id).await.map_err(sync_error)?;
     status["server_told"] = json!(told);
     Ok(Json(status).into_response())
+}
+
+/// Downloads a module version from this profile's server and installs it
+/// (design §3.4): `{id, version}`. 409 when not paired or not offered here
+/// (already installed, or the modules folder has it), 422 with
+/// `diagnostics` for a module that fails its checks (nothing is
+/// installed), 502 while the server can't be reached.
+async fn download(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, version)): Path<(String, String)>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    match client(&state)?.download(&who.id, &id, &version).await {
+        Ok(_) => Ok(Json(json!({"id": id, "version": version})).into_response()),
+        Err(DownloadError::Sync(e)) => Err(sync_error(e)),
+        Err(e @ DownloadError::NotOffered(_)) => Err(error(StatusCode::CONFLICT, e.to_string())),
+        Err(DownloadError::Invalid(diags)) => {
+            let message = DownloadError::Invalid(diags.clone()).to_string();
+            let diagnostics: Vec<String> = diags.iter().map(|d| d.to_string()).collect();
+            Ok((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({"error": message, "diagnostics": diagnostics})),
+            )
+                .into_response())
+        }
+    }
 }
 
 /// After a lesson change or a preferences save succeeds, asks the sync

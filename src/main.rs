@@ -122,19 +122,28 @@ fn run_local(
     open: bool,
     watch: bool,
 ) -> anyhow::Result<()> {
-    use trainer::web::{app, AppState, SharedModules};
+    use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
-    let (loaded, load_errors) = trainer::module::load_modules(modules_dir);
-    for d in &load_errors {
+    // The modules folder, plus the modules downloaded from a server.
+    let (modules, notes) = SharedModules::library(LibrarySource {
+        modules_dir: modules_dir.to_path_buf(),
+        data_dir: Some(data_dir.to_path_buf()),
+    });
+    let set = modules.snapshot();
+    for d in &set.load_errors {
         println!("{d}");
     }
+    for d in &notes {
+        println!("note: {d}");
+    }
     println!(
-        "loaded {} modules from {} ({} problems)",
-        loaded.len(),
+        "loaded {} modules from {} and its downloads ({} problems)",
+        set.modules.len(),
         modules_dir.display(),
-        load_errors.len()
+        set.load_errors.len()
     );
-    let modules = Arc::new(SharedModules::new(loaded, load_errors));
+    drop(set);
+    let modules = Arc::new(modules);
 
     let rt = tokio::runtime::Runtime::new()?;
     let modules_dir = modules_dir.to_path_buf();

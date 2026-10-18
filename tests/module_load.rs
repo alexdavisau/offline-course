@@ -584,3 +584,97 @@ fn builds_on_a_lesson_that_failed_to_load_says_so() {
         );
     }
 }
+
+/// `tests/fixtures/mini` copied to `dest` with its version set to `version`.
+fn mini_at(dest: &Path, version: &str) {
+    copy_dir(Path::new("tests/fixtures/mini"), dest);
+    let toml = dest.join("module.toml");
+    let text = fs::read_to_string(&toml)
+        .unwrap()
+        .replace("version = \"0.1.0\"", &format!("version = \"{version}\""));
+    fs::write(toml, text).unwrap();
+}
+
+#[test]
+fn dev_folder_wins_over_download_with_diagnostic() {
+    let dev = tempfile::tempdir().unwrap();
+    mini_at(&dev.path().join("mini"), "0.1.0");
+    let data = tempfile::tempdir().unwrap();
+    mini_at(&data.path().join("modules/mini@0.2.0"), "0.2.0");
+
+    let lib = trainer::module::load_library(dev.path(), Some(data.path()));
+    assert_eq!(lib.modules.len(), 1, "{:?}", lib.errors);
+    assert_eq!(lib.modules[0].root, dev.path().join("mini"));
+    assert_eq!(lib.modules[0].version, "0.1.0");
+    assert_eq!(lib.errors.len(), 1, "reported once: {:?}", lib.errors);
+    assert!(
+        lib.errors[0].message.contains("module `mini` is also in")
+            && lib.errors[0].message.contains("wins over a download"),
+        "{:?}",
+        lib.errors
+    );
+    assert!(lib.notes.is_empty(), "{:?}", lib.notes);
+
+    // Two clashing folders in the modules folder still load neither, and
+    // a download doesn't step in for them.
+    mini_at(&dev.path().join("mini-copy"), "0.1.0");
+    let lib = trainer::module::load_library(dev.path(), Some(data.path()));
+    assert!(lib.modules.is_empty(), "{:?}", lib.modules.len());
+    assert!(lib
+        .errors
+        .iter()
+        .any(|d| d.message.starts_with("duplicate module id `mini`")));
+
+    // Without a data dir, only the modules folder loads (the server role).
+    let (mods, _) = load_modules(dev.path());
+    assert!(mods.is_empty());
+}
+
+#[test]
+fn older_downloaded_version_kept_but_not_loaded() {
+    let empty = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let downloads = data.path().join("modules");
+    mini_at(&downloads.join("mini@0.1.0"), "0.1.0");
+    mini_at(&downloads.join("mini@0.2.0"), "0.2.0");
+
+    let lib = trainer::module::load_library(empty.path(), Some(data.path()));
+    assert!(lib.errors.is_empty(), "{:?}", lib.errors);
+    assert_eq!(lib.modules.len(), 1);
+    assert_eq!(lib.modules[0].version, "0.2.0");
+    assert!(
+        downloads.join("mini@0.1.0/module.toml").is_file(),
+        "kept on disk"
+    );
+    assert_eq!(lib.notes.len(), 1, "{:?}", lib.notes);
+    assert_eq!(lib.notes[0].file, downloads.join("mini@0.1.0"));
+    assert!(
+        lib.notes[0].message.contains("mini 0.1.0"),
+        "{:?}",
+        lib.notes
+    );
+
+    // Numeric, not text: 0.10.0 is newer than 0.2.0. A version that
+    // doesn't parse is reported and never loaded.
+    mini_at(&downloads.join("mini@0.10.0"), "0.10.0");
+    mini_at(&downloads.join("mini@9.0.0-beta"), "9.0.0-beta");
+    let lib = trainer::module::load_library(empty.path(), Some(data.path()));
+    assert_eq!(lib.modules.len(), 1);
+    assert_eq!(lib.modules[0].version, "0.10.0");
+    assert_eq!(lib.notes.len(), 2, "{:?}", lib.notes);
+    assert_eq!(lib.errors.len(), 1, "{:?}", lib.errors);
+    assert!(lib.errors[0].message.contains("isn't MAJOR.MINOR.PATCH"));
+
+    // A broken newest version falls back to the next one down.
+    fs::remove_file(downloads.join("mini@0.10.0/module.toml")).unwrap();
+    let lib = trainer::module::load_library(empty.path(), Some(data.path()));
+    assert_eq!(lib.modules.len(), 1);
+    assert_eq!(lib.modules[0].version, "0.2.0");
+
+    assert_eq!(trainer::module::parse_version("1.2.3"), Some((1, 2, 3)));
+    for bad in [
+        "1.2", "1.2.3.4", "v1.2.3", "1.-2.3", "1.2.x", "", "1..3", "+1.2.3",
+    ] {
+        assert_eq!(trainer::module::parse_version(bad), None, "{bad}");
+    }
+}

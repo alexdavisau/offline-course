@@ -76,6 +76,8 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     (Method::POST, "/api/sync-client/now"),
     (Method::POST, "/api/sync-client/pair"),
     (Method::POST, "/api/sync-client/unpair"),
+    // Downloads a server module into `{data}/modules` (Task 10, local role).
+    (Method::POST, "/api/sync-client/download/{id}/{version}"),
     // Device pairing, account side (Task 8, server role, session).
     (Method::POST, "/api/account/pairing-keys"),
     (Method::POST, "/api/account/devices/{id}/revoke"),
@@ -88,6 +90,9 @@ pub const SYNC_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/sync/push"),
     (Method::GET, "/api/sync/pull"),
     (Method::POST, "/api/sync/unpair"),
+    // Module download (Task 10): the list, and one version as a bundle.
+    (Method::GET, "/api/sync/modules"),
+    (Method::GET, "/api/sync/modules/{id}/{version}"),
 ];
 
 /// 401 without a live session, 403 without `role`; otherwise the request

@@ -39,6 +39,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::{Mutex, Notify};
 
+use super::bundle::{self, Bundle, MAX_WIRE_BYTES};
 use super::http::{server_origin, Auth, Client, HttpError};
 use super::local::{FileKey, FileMark, SyncState, SyncStore};
 use super::{
@@ -52,7 +53,8 @@ use crate::accounts::files::{
 use crate::accounts::prefs::Prefs;
 use crate::accounts::token::digest;
 use crate::check::files::safe_join;
-use crate::module::{Lesson, Module};
+use crate::diag::Diagnostic;
+use crate::module::{downloads_dir, is_identifier, parse_version, Lesson, Module};
 use crate::progress::{Event, EventKind, EventPage, Learner, ProgressStore};
 use crate::web::SharedModules;
 use crate::work_store::{may_store, stored_names};
@@ -62,6 +64,7 @@ const PAIR: &str = "/api/sync/pair";
 const PUSH: &str = "/api/sync/push";
 const PULL: &str = "/api/sync/pull";
 const UNPAIR: &str = "/api/sync/unpair";
+const MODULES: &str = "/api/sync/modules";
 
 /// How long the loop waits after a local change before syncing, so a burst
 /// of saves goes up together.
@@ -87,6 +90,56 @@ pub const CLOCK_MESSAGE: &str = "The server says this computer's clock looks wro
 /// What the learner reads when the server no longer knows the device.
 pub const REPAIR_MESSAGE: &str =
     "The server no longer accepts this computer. Unpair it, then pair it again.";
+
+/// A module the paired server offers (`GET /api/sync/modules`).
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct RemoteModule {
+    pub id: String,
+    pub version: String,
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    /// The bundle's content in bytes.
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub glyph: Option<String>,
+    #[serde(default)]
+    pub accent: Option<String>,
+}
+
+/// Why a download didn't install.
+#[derive(Debug)]
+pub enum DownloadError {
+    /// Pairing, the network or the server.
+    Sync(SyncError),
+    /// Not offered here: already installed, or shadowed by the modules folder.
+    NotOffered(String),
+    /// The bundle failed its checks and was not installed.
+    Invalid(Vec<Diagnostic>),
+}
+
+impl std::fmt::Display for DownloadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DownloadError::Sync(e) => write!(f, "{e}"),
+            DownloadError::NotOffered(m) => f.write_str(m),
+            DownloadError::Invalid(d) => write!(
+                f,
+                "The module from the server has {} problem(s), so it wasn't installed",
+                d.len()
+            ),
+        }
+    }
+}
+
+impl From<SyncError> for DownloadError {
+    fn from(e: SyncError) -> Self {
+        DownloadError::Sync(e)
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PairInfo {
@@ -303,6 +356,7 @@ struct Inner {
     workspace: Arc<Workspace>,
     modules: Arc<SharedModules>,
     device_id: String,
+    data_dir: std::path::PathBuf,
 }
 
 pub struct SyncClient {
@@ -315,6 +369,8 @@ pub struct SyncClient {
     /// Bumped by unpair; a sync that sees it change stops.
     generation: AtomicU64,
     cancel: Notify,
+    /// Each paired profile's server module list, from its last good sync.
+    remote: std::sync::Mutex<HashMap<String, Vec<RemoteModule>>>,
 }
 
 impl SyncClient {
@@ -335,11 +391,16 @@ impl SyncClient {
                 workspace,
                 modules,
                 device_id: device_id.to_string(),
+                data_dir: db
+                    .parent()
+                    .map(std::path::Path::to_path_buf)
+                    .unwrap_or_default(),
             }),
             running: Mutex::new(()),
             kick: Notify::new(),
             generation: AtomicU64::new(0),
             cancel: Notify::new(),
+            remote: std::sync::Mutex::new(HashMap::new()),
         })
     }
 
@@ -477,6 +538,7 @@ impl SyncClient {
         };
         let id = local.to_string();
         self.blocking(move |i| i.sync.remove(&id)).await?;
+        self.remote_cache().remove(local);
         Ok(told)
     }
 
@@ -534,7 +596,110 @@ impl SyncClient {
             self.push(local, report).await?;
             self.pull(local, report).await?;
         }
+        self.refresh_remote(local).await;
         Ok(())
+    }
+
+    fn remote_cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<RemoteModule>>> {
+        // The map is replaced whole per profile; a poisoned lock still holds a valid one.
+        self.remote.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Reads the server's module list into the cache. A server that
+    /// can't list its modules (an older one) leaves the cache as it was:
+    /// the list is an extra, never a reason for a sync to fail.
+    async fn refresh_remote(&self, local: &str) {
+        let Ok(st) = self.state(local).await else {
+            return;
+        };
+        let got = self
+            .call(&st.server_url, &st.device_token, Method::GET, MODULES, None)
+            .await;
+        if let Ok((status, v)) = got {
+            if status.is_success() {
+                if let Ok(list) = serde_json::from_value::<Vec<RemoteModule>>(v) {
+                    self.remote_cache().insert(local.to_string(), list);
+                }
+            }
+        }
+    }
+
+    /// The paired server's modules this computer could download for the
+    /// profile, as of its last good sync: not from this computer's modules
+    /// folder (which always wins), and newer than any version downloaded.
+    pub fn offered(&self, local: &str) -> Vec<RemoteModule> {
+        let list = self.remote_cache().get(local).cloned().unwrap_or_default();
+        list.into_iter()
+            .filter(|r| self.inner.not_offered(&r.id, &r.version).is_none())
+            .collect()
+    }
+
+    /// Downloads one module version from the profile's server, installs
+    /// it into `{data}/modules/<id>@<version>/` ([`bundle::install`]: the
+    /// bundle is checked statically and nothing in it runs), reloads the
+    /// library and applies working files that were waiting for it.
+    /// Returns the installed folder.
+    pub async fn download(
+        &self,
+        local: &str,
+        id: &str,
+        version: &str,
+    ) -> Result<std::path::PathBuf, DownloadError> {
+        if !is_identifier(id) || parse_version(version).is_none() {
+            return Err(DownloadError::NotOffered(format!(
+                "{id:?} {version:?} isn't a module id and MAJOR.MINOR.PATCH version"
+            )));
+        }
+        if let Some(why) = self.inner.not_offered(id, version) {
+            return Err(DownloadError::NotOffered(why));
+        }
+        let st = self.state(local).await?;
+        let path = format!("{MODULES}/{id}/{version}");
+        // A bundle is bigger than any sync answer: up to 20 MB of content.
+        let http = self.http.clone().with_max_response(MAX_WIRE_BYTES);
+        let auth = Auth::Bearer(st.device_token.clone());
+        let (status, v) = http
+            .request(
+                Method::GET,
+                &format!("{}{path}", st.server_url),
+                Some(&auth),
+                None,
+            )
+            .await
+            .map_err(SyncError::from)?;
+        if !status.is_success() {
+            return Err(refusal(status, &v).into());
+        }
+        let b: Bundle = serde_json::from_value(v).map_err(|e| {
+            DownloadError::Invalid(vec![Diagnostic {
+                file: format!("{id}@{version}").into(),
+                line: None,
+                message: format!("the server's bundle can't be read: {e}"),
+            }])
+        })?;
+        if b.id != id || b.version != version {
+            return Err(DownloadError::Invalid(vec![Diagnostic {
+                file: format!("{id}@{version}").into(),
+                line: None,
+                message: format!(
+                    "asked for {id}@{version}, the server sent {}@{}",
+                    b.id, b.version
+                ),
+            }]));
+        }
+        let installed = tokio::task::spawn_blocking({
+            let inner = self.inner.clone();
+            move || -> Result<std::path::PathBuf, Vec<Diagnostic>> {
+                let path = bundle::install(&inner.data_dir, &b)?;
+                inner.modules.reload();
+                Ok(path)
+            }
+        })
+        .await
+        .map_err(|e| SyncError::Local(e.into()))?
+        .map_err(DownloadError::Invalid)?;
+        self.modules_changed().await?;
+        Ok(installed)
     }
 
     /// Waits for any sync, pairing or unpairing in progress to finish.
@@ -930,6 +1095,31 @@ impl SyncClient {
 }
 
 impl Inner {
+    /// Why the server's `id` `version` isn't offered for download here:
+    /// the module comes from this computer's modules folder, or that
+    /// version (or a newer one) is already downloaded.
+    fn not_offered(&self, id: &str, version: &str) -> Option<String> {
+        let downloads = downloads_dir(&self.data_dir);
+        let set = self.modules.snapshot();
+        for m in set.modules.iter().filter(|m| m.id == id) {
+            if !m.root.starts_with(&downloads) {
+                return Some(format!(
+                    "{} comes from this computer's modules folder, which always wins over a download",
+                    m.title
+                ));
+            }
+            if let (Some(have), Some(want)) = (parse_version(&m.version), parse_version(version)) {
+                if have >= want {
+                    return Some(format!(
+                        "{} {} is already on this computer",
+                        m.title, m.version
+                    ));
+                }
+            }
+        }
+        None
+    }
+
     fn status(&self, local: &str) -> anyhow::Result<Value> {
         let Some(st) = self.sync.state(local)? else {
             return Ok(json!({

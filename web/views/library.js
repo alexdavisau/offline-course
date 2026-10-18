@@ -1,7 +1,11 @@
 // Library: the continue banner, load problems and one card per module.
+// In the local app, a paired profile also sees the server's modules it
+// hasn't downloaded (each with a Download button), and the offline banner
+// (views/offline.js) while the server can't be reached.
 
 import * as api from "../api.js";
 import { h, icon, progressBar, moduleTile, moduleStatus, moduleHref, lessonHref } from "../ui.js";
+import { offlineBanner } from "./offline.js";
 
 function continueBanner(c, mods) {
   const mod = mods.find((m) => m.id === c.module_id);
@@ -55,6 +59,47 @@ function moduleCard(m, index) {
   );
 }
 
+function size(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/** A module on the paired server that isn't on this computer yet. */
+function remoteCard(m, index, onInstalled) {
+  const msg = h("p", { class: "error", role: "alert", hidden: true });
+  const button = h(
+    "button",
+    {
+      type: "button",
+      class: "primary",
+      onclick: async () => {
+        button.disabled = true;
+        button.textContent = "Downloading…";
+        msg.hidden = true;
+        try {
+          await api.downloadModule(m.id, m.version);
+          onInstalled();
+        } catch (e) {
+          const more = (e.diagnostics || []).slice(0, 5);
+          msg.replaceChildren(e.message, more.length ? h("ul", {}, more.map((d) => h("li", {}, h("code", {}, d)))) : "");
+          msg.hidden = false;
+          button.disabled = false;
+          button.textContent = "Download";
+        }
+      },
+    },
+    "Download",
+  );
+  return h(
+    "article",
+    { class: "card module-card is-remote", "data-remote": m.id },
+    h("div", { class: "card-top" }, moduleTile(m, index), h("span", { class: "tag tag-remote" }, "On the server")),
+    h("div", { class: "card-text" }, h("h2", {}, m.title), m.summary ? h("p", { class: "summary" }, m.summary) : null),
+    h("div", { class: "card-foot" }, button, h("span", { class: "count" }, `Version ${m.version} · ${size(m.size)}`)),
+    msg,
+  );
+}
+
 /** Modules that failed to load (admin only): a 403 means none to show. */
 async function loadErrors() {
   try {
@@ -68,15 +113,52 @@ async function loadErrors() {
 export async function libraryView(_params, ctx) {
   const [mods, errors] = await Promise.all([api.modules(), ctx.admin ? loadErrors() : []]);
   const page = h("section", { class: "page library" });
+  const cards = h("div", { class: "cards-area" });
+
+  // Re-reads the modules: after a download, or when the server comes back.
+  const refresh = async () => {
+    try {
+      const fresh = await api.modules();
+      if (ctx.live()) render(fresh);
+    } catch {
+      // Keep what is shown; the next change tries again.
+    }
+  };
+  let offline = false;
+  const render = (list) => {
+    const local = list.filter((m) => !m.remote);
+    // Offline, the library is what's on this computer.
+    const remote = offline ? [] : list.filter((m) => m.remote);
+    if (!local.length && !remote.length) {
+      cards.replaceChildren(h("p", { class: "muted" }, "No modules installed yet."));
+      return;
+    }
+    cards.replaceChildren(
+      local.length ? h("div", { class: "cards" }, local.map((m, i) => moduleCard(m, i))) : "",
+      remote.length
+        ? h(
+            "section",
+            { class: "remote-modules" },
+            h("h2", {}, "On the server"),
+            h("p", { class: "muted" }, "Download a module to use it on this computer, online or off."),
+            h("div", { class: "cards" }, remote.map((m, i) => remoteCard(m, local.length + i, refresh))),
+          )
+        : "",
+    );
+  };
 
   if (ctx.summary && ctx.summary.continue) page.append(continueBanner(ctx.summary.continue, mods));
   page.append(h("div", { class: "page-head" }, h("h1", {}, "Library")));
-  if (errors.length) page.append(loadProblems(errors));
-
-  if (!mods.length) {
-    page.append(h("p", { class: "muted" }, "No modules installed yet."));
-    return page;
+  const watch = await offlineBanner(ctx, (now) => {
+    offline = now;
+    refresh();
+  });
+  if (watch) {
+    offline = watch.offline;
+    page.append(watch.banner);
   }
-  page.append(h("div", { class: "cards" }, mods.map((m, i) => moduleCard(m, i))));
+  if (errors.length) page.append(loadProblems(errors));
+  render(mods);
+  page.append(cards);
   return page;
 }

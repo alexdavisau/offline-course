@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::accounts::files::{PutOutcome, WorkFile};
 use crate::progress::Event;
 
+pub mod bundle;
 pub mod client;
 pub mod http;
 pub mod local;

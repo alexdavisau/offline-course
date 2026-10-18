@@ -292,6 +292,30 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .banner code { color: inherit; white-space: pre-wrap; }
 
+/* The offline fallback screen (views/offline.js): news, not a failure. */
+.banner.offline {
+  background: var(--xp-tint);
+  border-color: var(--xp);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 18px;
+}
+
+.offline-body { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+
+.offline-msg:not(:empty) { display: block; margin-top: 4px; }
+
+.remote-modules { margin-top: 28px; }
+
+.remote-modules > h2 { font-size: 19px; margin-bottom: 4px; }
+
+.remote-modules > p { margin: 0 0 14px; }
+
+.is-remote .card-foot { flex-wrap: wrap; }
+
 .bar { flex: 1; height: 6px; background: var(--track); border-radius: 999px; overflow: hidden; min-width: 4rem; }
 
 .bar > span { display: block; height: 100%; border-radius: 999px; background: var(--pass); }
@@ -960,7 +984,7 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 
 .local-only-title { font-weight: 600; }
 
-.tag-local { background: var(--surface); border-color: var(--line); }
+.tag-local, .tag-remote { background: var(--surface); border-color: var(--line); }
 
 .work-head {
   display: flex;
@@ -1517,7 +1541,9 @@ select:focus-visible { border-color: var(--accent); }
 .prefs-form select { width: auto; }
 
 /* The narrowest phones (390 px) with a sign-out button: tighten the header row. */
+/* Signed in on the server, and always in the local app (whose header also
+   carries the Theme link), the header needs every pixel on a phone. */
 @media (max-width: 430px) {
-  .signed-in .topbar nav a { padding: 0 5px; }
-  .signed-in .compact-chip { padding: 4px 7px; gap: 6px; }
+  .signed-in .topbar nav a, body:not(.signed-in):not(.signed-out) .topbar nav a { padding: 0 5px; }
+  .signed-in .compact-chip, body:not(.signed-in):not(.signed-out) .compact-chip { padding: 4px 7px; gap: 6px; }
 }

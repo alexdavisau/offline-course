@@ -36,6 +36,7 @@ use crate::progress::{
     claim_link, event_owner, identity_set, insert_event, link_owner, Event, EventKind,
 };
 use crate::server::{Scheme, ServerState};
+use crate::sync::bundle::{self, BuildError, MAX_WIRE_BYTES};
 use crate::sync::{
     FilePush, PairRequest, PairResponse, PairedUser, PrefsOutcome, PrefsPush, PullResponse,
     PushResponse, Rejected, MAX_PULL, MAX_PUSH_EVENTS, MAX_PUSH_FILES,
@@ -68,6 +69,8 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route("/api/sync/pull", get(pull))
         .route("/api/sync/unpair", post(unpair))
+        .route("/api/sync/modules", get(list_modules))
+        .route("/api/sync/modules/{id}/{version}", get(module_bundle))
 }
 
 fn server(state: &AppState) -> Result<Arc<ServerState>, ApiError> {
@@ -706,4 +709,78 @@ async fn pull(
         prefs,
     })
     .into_response())
+}
+
+// ---------- module download ----------
+
+/// The server's modules, for a device to download:
+/// `[{id, version, title, summary, requires, size, glyph, accent}]`, `size`
+/// being the bundle's content in bytes. Local-only modules are listed too:
+/// the local app is where they run.
+async fn list_modules(State(state): State<AppState>, _auth: DeviceAuth) -> ApiResult {
+    let set = state.modules.snapshot();
+    let list = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, BuildError> {
+        set.modules
+            .iter()
+            .map(|m| {
+                Ok(json!({
+                    "id": m.id,
+                    "version": m.version,
+                    "title": m.title,
+                    "summary": m.summary,
+                    "requires": m.requires,
+                    "size": bundle::size(m)?,
+                    "glyph": m.glyph,
+                    "accent": m.accent,
+                }))
+            })
+            .collect()
+    })
+    .await
+    .map_err(internal)?
+    .map_err(internal)?;
+    Ok(Json(list).into_response())
+}
+
+/// One loaded module as a bundle, `{id, version, files: [{path,
+/// data_b64}]}`: 404 unless that exact version is loaded here, 413 for one
+/// over the download caps (20 MB of content).
+async fn module_bundle(
+    State(state): State<AppState>,
+    _auth: DeviceAuth,
+    Path((id, version)): Path<(String, String)>,
+) -> ApiResult {
+    let set = state.modules.snapshot();
+    if !set
+        .modules
+        .iter()
+        .any(|m| m.id == id && m.version == version)
+    {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            format!("The server has no module {id} {version}"),
+        ));
+    }
+    let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
+        let m = set
+            .modules
+            .iter()
+            .find(|m| m.id == id && m.version == version)
+            .ok_or_else(|| internal("the module vanished"))?;
+        let b = bundle::build(m).map_err(|e| match e {
+            BuildError::Refused(m) => error(StatusCode::PAYLOAD_TOO_LARGE, m),
+            BuildError::Io(e) => internal(e),
+        })?;
+        let bytes = serde_json::to_vec(&b).map_err(internal)?;
+        if bytes.len() > MAX_WIRE_BYTES {
+            return Err(error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "The module is too large to download",
+            ));
+        }
+        Ok(bytes)
+    })
+    .await
+    .map_err(internal)??;
+    Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }

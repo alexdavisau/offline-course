@@ -42,22 +42,65 @@ pub struct ModuleSet {
     pub load_errors: Vec<Diagnostic>,
 }
 
+/// Where a reload reads from: the modules folder and, in the local app,
+/// the downloads in `{data}/modules` ([`crate::module::load_library`]).
+#[derive(Clone, Debug)]
+pub struct LibrarySource {
+    pub modules_dir: PathBuf,
+    pub data_dir: Option<PathBuf>,
+}
+
+impl LibrarySource {
+    pub fn load(&self) -> crate::module::Library {
+        crate::module::load_library(&self.modules_dir, self.data_dir.as_deref())
+    }
+}
+
 /// The swappable module set. A request takes one [`snapshot`](Self::snapshot)
 /// and uses it throughout, so a reload never changes a request midway.
-pub struct SharedModules(RwLock<Arc<ModuleSet>>);
+pub struct SharedModules {
+    set: RwLock<Arc<ModuleSet>>,
+    source: Option<LibrarySource>,
+}
 
 impl SharedModules {
     pub fn new(modules: Vec<Module>, load_errors: Vec<Diagnostic>) -> Self {
-        Self(RwLock::new(Arc::new(ModuleSet {
-            modules,
-            load_errors,
-        })))
+        Self {
+            set: RwLock::new(Arc::new(ModuleSet {
+                modules,
+                load_errors,
+            })),
+            source: None,
+        }
+    }
+
+    /// Loads `source` now, and again on every [`reload`](Self::reload).
+    /// Returns the set and the first load's notes (older downloads kept).
+    pub fn library(source: LibrarySource) -> (Self, Vec<Diagnostic>) {
+        let lib = source.load();
+        let mut set = Self::new(lib.modules, lib.errors);
+        set.source = Some(source);
+        (set, lib.notes)
+    }
+
+    /// Where reloads read from, if anywhere.
+    pub fn source(&self) -> Option<&LibrarySource> {
+        self.source.as_ref()
+    }
+
+    /// Loads the source again and swaps it in (a no-op without one).
+    /// Blocking: file reads.
+    pub fn reload(&self) {
+        if let Some(src) = &self.source {
+            let lib = src.load();
+            self.swap(lib.modules, lib.errors);
+        }
     }
 
     /// A cheap clone of the current set.
     pub fn snapshot(&self) -> Arc<ModuleSet> {
         // The lock guards a single pointer; a poisoned lock still holds a valid one.
-        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.set.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn swap(&self, modules: Vec<Module>, load_errors: Vec<Diagnostic>) {
@@ -65,7 +108,7 @@ impl SharedModules {
             modules,
             load_errors,
         });
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = new;
+        *self.set.write().unwrap_or_else(|e| e.into_inner()) = new;
     }
 }
 
