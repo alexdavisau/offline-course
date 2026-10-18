@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{unix_seconds, Clock};
 
@@ -31,12 +31,25 @@ pub const MAX_CLOCK_AHEAD_SECS: i64 = 300;
 /// The refusal for an `edited_at` outside those bounds.
 pub const BAD_CLOCK: &str = "device clock looks wrong";
 
+/// [`FileError::BadClock`] unless `edited_at` is Unix seconds no older
+/// than [`MAX_EDIT_AGE_SECS`] and no more than [`MAX_CLOCK_AHEAD_SECS`]
+/// ahead of `now`. Sync also bounds preference times with it.
+pub fn check_edited_at(edited_at: i64, now: i64) -> Result<(), FileError> {
+    if edited_at <= 0
+        || edited_at < now - MAX_EDIT_AGE_SECS
+        || edited_at > now + MAX_CLOCK_AHEAD_SECS
+    {
+        return Err(FileError::BadClock);
+    }
+    Ok(())
+}
+
 /// `<name>.conflict`.
 pub fn conflict_name(name: &str) -> String {
     format!("{name}{CONFLICT_SUFFIX}")
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkFile {
     pub user_id: String,
     pub module_id: String,
@@ -54,7 +67,7 @@ pub struct WorkFile {
 }
 
 /// What a write did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum PutOutcome {
     /// Written as the file, under this new `seq`.
@@ -257,13 +270,7 @@ impl FileStore {
         device_id: &str,
         base_seq: Option<i64>,
     ) -> Result<PutOutcome, FileError> {
-        let now = self.now();
-        if edited_at <= 0
-            || edited_at < now - MAX_EDIT_AGE_SECS
-            || edited_at > now + MAX_CLOCK_AHEAD_SECS
-        {
-            return Err(FileError::BadClock);
-        }
+        check_edited_at(edited_at, self.now())?;
         let place = Place {
             user,
             module,

@@ -1,5 +1,6 @@
 use serde_json::json;
 use std::path::Path;
+use trainer::game;
 use trainer::module::{load_module, Module};
 use trainer::progress::{device_id, Event, EventKind, ProgressStore};
 
@@ -110,7 +111,8 @@ fn corrupt_event_row_is_an_error() {
     let c = rusqlite::Connection::open(d.path().join("progress.db")).unwrap();
     c.execute(
         // Unknown kinds are skipped (forward compatibility); bad JSON is corruption.
-        "INSERT INTO events VALUES ('x', ?1, 'd', 'mini', '1', 'mini/01-hello', 'passed', '{not json', 1)",
+        "INSERT INTO events (event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at)
+         VALUES ('x', ?1, 'd', 'mini', '1', 'mini/01-hello', 'passed', '{not json', 1)",
         [&u.id],
     )
     .unwrap();
@@ -173,4 +175,126 @@ fn progress_db_is_mode_0600() {
     assert_eq!(mode(&existing), 0o644);
     drop(ProgressStore::open(&existing).unwrap());
     assert_eq!(mode(&existing), 0o600);
+}
+
+fn linked(id: &str, m: &Module, local: &str, server: &str) -> Event {
+    Event {
+        event_id: id.into(),
+        learner_id: local.into(),
+        device_id: "d".into(),
+        module_id: m.id.clone(),
+        module_version: m.version.clone(),
+        lesson_id: String::new(),
+        kind: EventKind::LearnerLinked,
+        detail: json!({ "local_id": local, "server_id": server }),
+        at: 1,
+    }
+}
+
+#[test]
+fn identity_set_follows_links_transitively() {
+    let (m, d) = (fixture(), tempfile::tempdir().unwrap());
+    let s = store(&d);
+    s.append(&linked("l1", &m, "mac", "server")).unwrap();
+    s.append(&linked("l2", &m, "pc", "server")).unwrap();
+    s.append(&linked("l3", &m, "other", "someone-else"))
+        .unwrap();
+    assert_eq!(s.identity_set("mac").unwrap(), ["mac", "pc", "server"]);
+    assert_eq!(s.identity_set("server").unwrap(), ["server", "mac", "pc"]);
+    assert_eq!(s.identity_set("lone").unwrap(), ["lone"]);
+    s.append(&passed("p1", &m, "pc", 1)).unwrap();
+    assert!(s.done_lessons("mac", &m).unwrap().contains("01-hello"));
+    assert!(s.done_lessons("other", &m).unwrap().is_empty());
+}
+
+#[test]
+fn xp_not_awarded_twice_across_linked_ids() {
+    let (m, d) = (fixture(), tempfile::tempdir().unwrap());
+    let s = store(&d);
+    let l = m.lesson("01-hello").unwrap();
+    let rev = l.revision;
+    let award = |e: &Event| {
+        s.append_after(e, |history| game::xp_for_new_pass(history, &m, l))
+            .unwrap()
+    };
+    assert!(award(&passed("p-local", &m, "local", rev)) > 0);
+    s.append(&linked("link", &m, "local", "server")).unwrap();
+    assert_eq!(award(&passed("p-server", &m, "server", rev)), 0);
+    // An unlinked learner still earns it.
+    assert!(award(&passed("p-other", &m, "other", rev)) > 0);
+    let summary = game::summarise(
+        &s.events_for("server").unwrap(),
+        std::slice::from_ref(&m),
+        0,
+        2,
+    );
+    let alone = game::summarise(
+        &s.events_for("other").unwrap(),
+        std::slice::from_ref(&m),
+        0,
+        2,
+    );
+    assert_eq!(summary.xp, alone.xp, "one pass's XP across both ids");
+}
+
+#[test]
+fn events_seq_migrates_existing_db() {
+    let (m, d) = (fixture(), tempfile::tempdir().unwrap());
+    let path = d.path().join("progress.db");
+    {
+        // The schema before `seq`.
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch(
+            "CREATE TABLE learners (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+             CREATE TABLE events (
+                 event_id TEXT PRIMARY KEY, learner_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                 module_id TEXT NOT NULL, module_version TEXT NOT NULL, lesson_id TEXT NOT NULL,
+                 kind TEXT NOT NULL, detail TEXT NOT NULL, at INTEGER NOT NULL
+             );
+             CREATE INDEX events_learner ON events (learner_id);",
+        )
+        .unwrap();
+        for id in ["a", "b", "c", "gone", "d"] {
+            c.execute(
+                "INSERT INTO events VALUES (?1, 'sam', 'd', 'mini', '0.1.0', 'mini/01-hello', 'attempt', '{}', 5)",
+                [id],
+            )
+            .unwrap();
+        }
+        // A gap in the rowids, as a deleted row leaves.
+        c.execute("DELETE FROM events WHERE event_id = 'gone'", [])
+            .unwrap();
+    }
+    let old: Vec<(String, i64)> = rows(&path, "rowid");
+    let s = store(&d);
+    assert_eq!(rows(&path, "seq"), old, "seq takes the old rowid");
+    assert_eq!(old.last().unwrap().1, 5);
+    assert!(s.append(&passed("new", &m, "sam", 1)).unwrap());
+    assert!(
+        !s.append(&passed("new", &m, "sam", 1)).unwrap(),
+        "idempotent"
+    );
+    assert_eq!(rows(&path, "seq").last().unwrap(), &("new".to_string(), 6));
+    // Opening again changes nothing.
+    drop(s);
+    let s = store(&d);
+    assert_eq!(rows(&path, "seq").len(), 5);
+    let page = s.events_after(&["sam".to_string()], 3, 10).unwrap();
+    let ids: Vec<&str> = page.events.iter().map(|e| e.event_id.as_str()).collect();
+    assert_eq!(ids, ["d", "new"]);
+    assert_eq!(page.last_seq, Some(6));
+}
+
+/// `(event_id, column)` for every event, by that column.
+fn rows(path: &Path, column: &str) -> Vec<(String, i64)> {
+    let c = rusqlite::Connection::open(path).unwrap();
+    let mut stmt = c
+        .prepare(&format!(
+            "SELECT event_id, {column} FROM events ORDER BY {column}"
+        ))
+        .unwrap();
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
 }

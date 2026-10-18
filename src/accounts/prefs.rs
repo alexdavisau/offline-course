@@ -102,4 +102,19 @@ impl PrefsStore {
         )?;
         Ok(())
     }
+
+    /// Replaces the user's preferences only when `updated_at` is later than
+    /// the stored ones' (sync: the last writer wins). `true` when stored.
+    pub fn set_if_newer(&self, user: &str, prefs: &Prefs, updated_at: i64) -> anyhow::Result<bool> {
+        if let Some(problem) = prefs.problem() {
+            anyhow::bail!(problem);
+        }
+        let n = self.conn().execute(
+            "INSERT INTO prefs (user_id, json, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
+             WHERE excluded.updated_at > prefs.updated_at",
+            params![user, serde_json::to_string(prefs)?, updated_at],
+        )?;
+        Ok(n == 1)
+    }
 }

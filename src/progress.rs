@@ -1,7 +1,7 @@
 use crate::module::{Lesson, Module};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
@@ -83,13 +83,31 @@ impl ProgressStore {
                  lesson_id TEXT NOT NULL,
                  kind TEXT NOT NULL,
                  detail TEXT NOT NULL,
-                 at INTEGER NOT NULL
+                 at INTEGER NOT NULL,
+                 seq INTEGER
              );
-             CREATE INDEX IF NOT EXISTS events_learner ON events (learner_id);",
+             CREATE INDEX IF NOT EXISTS events_learner ON events (learner_id);
+             CREATE INDEX IF NOT EXISTS events_kind ON events (kind);",
         )?;
+        migrate_seq(&mut conn)?;
         Ok(ProgressStore {
             conn: Mutex::new(conn),
         })
+    }
+
+    /// [`open`](Self::open), plus the server role's `learner_links` table:
+    /// which user each linked local learner id belongs to. It guards
+    /// uniqueness only; the identity set comes from the events.
+    pub fn open_server(path: &Path) -> anyhow::Result<Self> {
+        let store = Self::open(path)?;
+        crate::db::create_schema(
+            &mut store.conn(),
+            "CREATE TABLE IF NOT EXISTS learner_links (
+                 local_id TEXT PRIMARY KEY,
+                 user_id TEXT NOT NULL
+             );",
+        )?;
+        Ok(store)
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -126,40 +144,207 @@ impl ProgressStore {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Idempotent on `event_id`.
-    pub fn append(&self, e: &Event) -> anyhow::Result<()> {
+    /// Idempotent on `event_id`: `true` when the event was new.
+    pub fn append(&self, e: &Event) -> anyhow::Result<bool> {
         insert_event(&self.conn(), e)
     }
 
-    /// Reads the learner's history, lets `decide` look at it, then appends `e`,
-    /// all under one lock so overlapping requests cannot both see "first".
+    /// Appends `events` in one transaction, each idempotent on `event_id`.
+    /// Returns, per event, whether it was new.
+    pub fn append_all(&self, events: &[Event]) -> anyhow::Result<Vec<bool>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut new = Vec::with_capacity(events.len());
+        for e in events {
+            new.push(insert_event(&tx, e)?);
+        }
+        tx.commit()?;
+        Ok(new)
+    }
+
+    /// Reads the learner's history (their whole identity set), lets
+    /// `decide` look at it, then appends `e`, all under one lock so
+    /// overlapping requests cannot both see "first".
     pub fn append_after<R>(
         &self,
         e: &Event,
         decide: impl FnOnce(&[Event]) -> R,
     ) -> anyhow::Result<R> {
         let conn = self.conn();
-        let history = read_events(&conn, &e.learner_id)?;
+        let ids = identity_set(&conn, &e.learner_id)?;
+        let history = read_events(&conn, &ids)?;
         let r = decide(&history);
         insert_event(&conn, e)?;
         Ok(r)
     }
 
+    /// Every event of the learner's identity set (design §3.4): the
+    /// learner and every id linked to them, oldest first.
     pub fn events_for(&self, learner_id: &str) -> anyhow::Result<Vec<Event>> {
-        read_events(&self.conn(), learner_id)
+        let conn = self.conn();
+        let ids = identity_set(&conn, learner_id)?;
+        read_events(&conn, &ids)
     }
 
-    /// Keys of lessons with a Passed event at a revision >= the lesson's current one.
+    /// Keys of lessons with a Passed event at a revision >= the lesson's
+    /// current one, across the learner's identity set.
     pub fn done_lessons(&self, learner_id: &str, m: &Module) -> anyhow::Result<HashSet<String>> {
         Ok(done_keys(&self.events_for(learner_id)?, m))
     }
+
+    /// `learner_id` and every id joined to it by `learner_linked` events
+    /// (each joins `detail.local_id` and `detail.server_id`), followed
+    /// transitively. Both roles treat the set as one learner (§3.4). The
+    /// learner comes first; the rest are sorted.
+    pub fn identity_set(&self, learner_id: &str) -> anyhow::Result<Vec<String>> {
+        identity_set(&self.conn(), learner_id)
+    }
+
+    /// Up to `limit` events of `ids` with `seq > after`, in `seq` order,
+    /// and the `seq` to continue after: the last row read, which may be
+    /// an event of a kind this binary skips. `None` when nothing was read.
+    /// Fewer than `limit` rows read means there is no more.
+    pub fn events_after(
+        &self,
+        ids: &[String],
+        after: i64,
+        limit: usize,
+    ) -> anyhow::Result<EventPage> {
+        let conn = self.conn();
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let sql = format!(
+            "SELECT {EVENT_COLUMNS}, seq FROM events
+             WHERE learner_id IN ({}) AND seq > ? ORDER BY seq LIMIT ?",
+            placeholders(ids.len())
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let args = ids
+            .iter()
+            .map(|s| rusqlite::types::Value::from(s.clone()))
+            .chain([after.into(), limit.into()]);
+        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
+            Ok((event_row(r)?, r.get::<_, i64>(9)?))
+        })?;
+        let mut page = EventPage::default();
+        for row in rows {
+            let (event, seq) = row?;
+            page.read += 1;
+            page.last_seq = Some(seq);
+            page.events.extend(event);
+        }
+        Ok(page)
+    }
+
+    /// The user a local learner id is linked to (server role).
+    pub fn link_owner(&self, local_id: &str) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT user_id FROM learner_links WHERE local_id = ?1",
+                [local_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Links `local_id` to `user_id` unless it is already another user's:
+    /// `true` when it is now (or was already) `user_id`'s (server role).
+    pub fn claim_link(&self, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT OR IGNORE INTO learner_links (local_id, user_id) VALUES (?1, ?2)",
+            params![local_id, user_id],
+        )?;
+        let owner: String = conn.query_row(
+            "SELECT user_id FROM learner_links WHERE local_id = ?1",
+            [local_id],
+            |r| r.get(0),
+        )?;
+        Ok(owner == user_id)
+    }
 }
 
-fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<()> {
-    conn.execute(
-        "INSERT OR IGNORE INTO events
-         (event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+/// One page of [`ProgressStore::events_after`].
+#[derive(Debug, Default)]
+pub struct EventPage {
+    pub events: Vec<Event>,
+    /// Rows read, skipped kinds included.
+    pub read: usize,
+    pub last_seq: Option<i64>,
+}
+
+const EVENT_COLUMNS: &str =
+    "event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at";
+
+fn placeholders(n: usize) -> String {
+    vec!["?"; n].join(", ")
+}
+
+/// Gives `events` its `seq` column (the sync cursor), once. Rows written
+/// before it existed take their rowid, so the order they were written in
+/// is kept; any row still without one (written by an older binary since)
+/// is numbered above every existing `seq`. Then `seq` is made unique.
+fn migrate_seq(conn: &mut Connection) -> anyhow::Result<()> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let has_seq = tx
+        .prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = 'seq'")?
+        .exists([])?;
+    if !has_seq {
+        tx.execute("ALTER TABLE events ADD COLUMN seq INTEGER", [])?;
+    }
+    let base: i64 = tx.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |r| r.get(0))?;
+    tx.execute(
+        "UPDATE events SET seq = ?1 + rowid WHERE seq IS NULL",
+        [base],
+    )?;
+    tx.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS events_seq ON events (seq)",
+        [],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn identity_set(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<String>> {
+    let mut links: HashMap<String, Vec<String>> = HashMap::new();
+    let mut stmt = conn.prepare("SELECT detail FROM events WHERE kind = 'learner_linked'")?;
+    let details = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    for detail in details {
+        let Ok(detail) = serde_json::from_str::<serde_json::Value>(&detail?) else {
+            continue;
+        };
+        let side = |k: &str| detail.get(k).and_then(|v| v.as_str()).map(str::to_string);
+        if let (Some(a), Some(b)) = (side("local_id"), side("server_id")) {
+            links.entry(a.clone()).or_default().push(b.clone());
+            links.entry(b).or_default().push(a);
+        }
+    }
+    let mut seen = BTreeSet::from([learner_id.to_string()]);
+    let mut todo = vec![learner_id.to_string()];
+    while let Some(id) = todo.pop() {
+        for next in links.get(&id).into_iter().flatten() {
+            if seen.insert(next.clone()) {
+                todo.push(next.clone());
+            }
+        }
+    }
+    seen.remove(learner_id);
+    let mut ids = vec![learner_id.to_string()];
+    ids.extend(seen);
+    Ok(ids)
+}
+
+/// Appends `e` under the next `seq` unless its `event_id` is stored:
+/// `true` when it was new. One statement, so the `seq` it takes is read
+/// and used under the same write lock.
+fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<bool> {
+    let n = conn.execute(
+        &format!(
+            "INSERT INTO events ({EVENT_COLUMNS}, seq)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, COALESCE(MAX(seq), 0) + 1 FROM events
+             WHERE true
+             ON CONFLICT (event_id) DO NOTHING"
+        ),
         params![
             e.event_id,
             e.learner_id,
@@ -172,40 +357,43 @@ fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<()> {
             e.at
         ],
     )?;
-    Ok(())
+    Ok(n == 1)
 }
 
-fn read_events(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<Event>> {
-    let mut stmt = conn.prepare(
-        "SELECT event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at
-         FROM events WHERE learner_id = ?1 ORDER BY at, rowid",
-    )?;
-    let rows = stmt.query_map([learner_id], |r| {
-        let bad = |i: usize, msg: String| {
-            rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, msg.into())
-        };
-        let kind: String = r.get(6)?;
-        let detail: String = r.get(7)?;
-        // A kind from a newer binary sharing this data dir is skipped,
-        // not fatal: the event list only grows, so old readers must cope.
-        let Some(kind) = EventKind::parse(&kind) else {
-            return Ok(None);
-        };
-        let detail = serde_json::from_str(&detail).map_err(|e| bad(7, e.to_string()))?;
-        Ok(Some(Event {
-            event_id: r.get(0)?,
-            learner_id: r.get(1)?,
-            device_id: r.get(2)?,
-            module_id: r.get(3)?,
-            module_version: r.get(4)?,
-            lesson_id: r.get(5)?,
-            kind,
-            detail,
-            at: r.get(8)?,
-        }))
-    })?;
+fn read_events(conn: &Connection, ids: &[String]) -> anyhow::Result<Vec<Event>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {EVENT_COLUMNS} FROM events WHERE learner_id IN ({}) ORDER BY at, seq",
+        placeholders(ids.len())
+    ))?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids), event_row)?;
     let rows: Vec<Option<Event>> = rows.collect::<Result<_, _>>()?;
     Ok(rows.into_iter().flatten().collect())
+}
+
+/// An event from the first nine columns ([`EVENT_COLUMNS`]); `None` for a
+/// kind from a newer binary sharing this data dir. Such a row is skipped,
+/// not fatal: the event list only grows, so old readers must cope.
+fn event_row(r: &rusqlite::Row) -> rusqlite::Result<Option<Event>> {
+    let bad = |i: usize, msg: String| {
+        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, msg.into())
+    };
+    let kind: String = r.get(6)?;
+    let detail: String = r.get(7)?;
+    let Some(kind) = EventKind::parse(&kind) else {
+        return Ok(None);
+    };
+    let detail = serde_json::from_str(&detail).map_err(|e| bad(7, e.to_string()))?;
+    Ok(Some(Event {
+        event_id: r.get(0)?,
+        learner_id: r.get(1)?,
+        device_id: r.get(2)?,
+        module_id: r.get(3)?,
+        module_version: r.get(4)?,
+        lesson_id: r.get(5)?,
+        kind,
+        detail,
+        at: r.get(8)?,
+    }))
 }
 
 /// The `revision` an event was recorded against (0 when absent).

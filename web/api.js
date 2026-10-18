@@ -84,6 +84,11 @@ export const createUser = (username, display_name, roles) => request("POST", "/a
 export const updateUser = (id, change) => request("PATCH", userPath(id), change);
 export const inviteLink = (id) => request("POST", `${userPath(id)}/invite`);
 export const resetLink = (id) => request("POST", `${userPath(id)}/reset`);
+// Device pairing (server role): a single-use key for the local app, valid
+// 10 minutes ({key, expires_at, pair_url}), and the signed-in user's devices.
+export const pairingKey = () => request("POST", "/api/account/pairing-keys");
+export const devices = () => request("GET", "/api/account/devices");
+export const revokeDevice = (id) => request("POST", `/api/account/devices/${seg(id)}/revoke`);
 export const createLearner = (name) => request("POST", "/api/learner", { name });
 export const modules = () => request("GET", "/api/modules");
 export const loadErrors = () => request("GET", "/api/load-errors");

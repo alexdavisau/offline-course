@@ -191,9 +191,9 @@ impl InviteStore {
 
     /// Uses the link once: checks the policy, sets the password, and in the
     /// same transaction marks the link used, ends the user's other links and
-    /// deletes **all** of their sessions. Then starts a fresh session and
-    /// returns the user with its secret (for the cookie). Device tokens are
-    /// left alone. A refused password leaves the link usable.
+    /// deletes **all** of their sessions and revokes every paired device (a
+    /// reset is the "I lost my laptop" path). Then starts a fresh session
+    /// and returns the user with its secret (for the cookie). A refused password leaves the link usable.
     ///
     /// Hashes with Argon2id: call it off the async threads.
     pub fn redeem(&self, secret: &str, new_password: &str) -> Result<(User, String), InviteError> {
@@ -226,6 +226,7 @@ impl InviteStore {
                 [&user.id],
             )?;
             tx.execute("DELETE FROM sessions WHERE user_id = ?1", [&user.id])?;
+            super::revoke_devices(&tx, &user.id)?;
             tx.commit()?;
         }
         let (session, _) = self.sessions.create(&user.id).map_err(InviteError::Db)?;

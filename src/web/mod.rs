@@ -30,6 +30,7 @@ mod prefs;
 #[cfg(feature = "local")]
 mod pty;
 pub mod roles;
+mod sync;
 mod theme;
 mod users;
 
@@ -139,8 +140,12 @@ impl AppState {
         role: AppRole,
         server: Option<Arc<ServerState>>,
     ) -> anyhow::Result<Self> {
-        let store = ProgressStore::open(&data_dir.join("progress.db"))
-            .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
+        let db = data_dir.join("progress.db");
+        let store = match role {
+            AppRole::Local => ProgressStore::open(&db),
+            AppRole::Server => ProgressStore::open_server(&db),
+        }
+        .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
         let device_id = crate::progress::device_id(data_dir)
             .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
         let workspace = Arc::new(Workspace::new(data_dir));
@@ -189,15 +194,21 @@ pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<
 /// and reading themes. Admin and facilitator routes are mounted only from
 /// the tables in [`roles`], each behind its role. Static assets,
 /// `/theme.css`, `/theme-assets/*`, `/module-assets/*` and `/healthz` stay
-/// public.
+/// public. `/api/sync/*` (server only) answers to a device's
+/// `Authorization` header instead of a session.
 pub fn app(state: AppState) -> Router {
     #[cfg(feature = "local")]
     let pty_session = get(pty::session);
     #[cfg(not(feature = "local"))]
     let pty_session = get(no_pty);
     let mut learner = api::routes(state.role).route("/api/pty/{id}/{key}", pty_session);
+    // Device pairing and sync exist only on the server (the local app's
+    // own sync controls are `/api/sync-client/*`).
+    let mut devices = Router::new();
     if state.is_server() {
+        devices = sync::routes();
         learner = learner
+            .merge(sync::account_routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_session,
@@ -213,6 +224,7 @@ pub fn app(state: AppState) -> Router {
         .merge(api::public_routes())
         .merge(theme::public_routes())
         .merge(auth::routes(state.is_server()))
+        .merge(devices)
         .route("/healthz", get(health::healthz))
         .fallback(assets)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -339,6 +351,9 @@ fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
     let needs_origin = !matches!(*req.method(), Method::GET | Method::HEAD) || is_upgrade;
+    if is_device_request(state, req) {
+        return Ok(());
+    }
     match headers.get(header::ORIGIN) {
         Some(origin)
             if !origin
@@ -353,6 +368,18 @@ fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
         _ => {}
     }
     Ok(())
+}
+
+/// A server-role `/api/sync/*` request from a device: it carries an
+/// `Authorization` header (any scheme) and no `Cookie`, so a browser's
+/// ambient credentials can't be riding on it, and it may skip the Origin
+/// rule. A request with a cookie never may.
+fn is_device_request(state: &AppState, req: &Request) -> bool {
+    let headers = req.headers();
+    state.is_server()
+        && req.uri().path().starts_with("/api/sync/")
+        && headers.contains_key(header::AUTHORIZATION)
+        && !headers.contains_key(header::COOKIE)
 }
 
 fn content_type(path: &str) -> &'static str {

@@ -391,6 +391,22 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .account-card > * { margin: 0; }
 
+.pair-key { display: flex; flex-direction: column; gap: 6px; }
+
+.pair-key > * { margin: 0; }
+
+.pair-key-value { font-family: var(--font-mono); font-size: 28px; letter-spacing: 0.12em; user-select: all; }
+
+.device-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+.device { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+
+.device .device-name { font-weight: 600; }
+
+.device .meta { flex: 1 1 14rem; }
+
+.device.revoked .device-name { color: var(--muted); }
+
 .account-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0; }
 
 .account-details dt { color: var(--muted); }

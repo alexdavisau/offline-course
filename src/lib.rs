@@ -11,6 +11,7 @@ pub mod progress;
 #[cfg(feature = "local")]
 pub mod pty;
 pub mod server;
+pub mod sync;
 pub mod theme;
 pub mod validate;
 pub mod watch;

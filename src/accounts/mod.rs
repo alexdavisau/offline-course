@@ -1,6 +1,7 @@
 //! Server accounts (design §3.11): users, their roles and password hashes,
 //! kept in `progress.db` beside the event log.
 
+pub mod devices;
 pub mod files;
 pub mod invite;
 pub mod password;
@@ -252,8 +253,9 @@ impl AccountStore {
     }
 
     /// Replaces the user's password, after checking the policy, and ends
-    /// every session they have in the same transaction: a changed password
-    /// signs the user out everywhere.
+    /// every session they have and revokes every paired device in the same
+    /// transaction: a changed password signs the user out everywhere (a
+    /// reset is the "I lost my laptop" path).
     pub fn set_password(&self, user_id: &str, password: &str) -> Result<(), AccountError> {
         let user = self.get(user_id)?.ok_or(AccountError::NotFound)?;
         password::check_policy(password, &user.username).map_err(AccountError::WeakPassword)?;
@@ -266,6 +268,7 @@ impl AccountStore {
         )?;
         found(n)?;
         end_sessions(&tx, user_id)?;
+        revoke_devices(&tx, user_id)?;
         tx.commit()?;
         Ok(())
     }
@@ -481,6 +484,19 @@ fn has_table(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
 fn end_sessions(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
     if has_table(conn, "sessions")? {
         conn.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+    }
+    Ok(())
+}
+
+/// Revokes every paired device of `user_id` (a password change or reset).
+/// Disabling a user only refuses their devices, so re-enabling them
+/// brings their devices back.
+pub(crate) fn revoke_devices(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    if has_table(conn, "devices")? {
+        conn.execute(
+            "UPDATE devices SET revoked = 1 WHERE user_id = ?1",
+            [user_id],
+        )?;
     }
     Ok(())
 }

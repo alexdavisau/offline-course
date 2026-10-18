@@ -1,0 +1,525 @@
+//! Device pairing and sync (design §3.11), server role only.
+//!
+//! The account routes (`/api/account/*`) sit behind the session like any
+//! learner route: a signed-in user makes pairing keys and manages their
+//! devices. The `/api/sync/*` routes are for the local app: `pair` takes
+//! `Authorization: Pairing <key>`, the rest `Authorization: Bearer
+//! <device token>`. They never read a cookie, and the guard lets them skip
+//! the Origin rule only when they carry `Authorization` and no `Cookie`.
+//!
+//! Keys and tokens are never logged.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::json;
+
+use super::api::{internal, learner};
+use super::auth::{ip_bucket, server_state, too_many};
+use super::client_ip::{client_ip, Peer};
+use super::{error, ApiError, ApiJson, AppState};
+use crate::accounts::devices::{Device, DeviceError, MAX_DEVICE_NAME_CHARS};
+use crate::accounts::files::{check_edited_at, FileError, BAD_CLOCK, CONFLICT_SUFFIX};
+use crate::accounts::prefs::Prefs;
+use crate::accounts::{unix_seconds, User};
+use crate::progress::{Event, EventKind};
+use crate::server::{Scheme, ServerState};
+use crate::sync::{
+    FilePush, PairRequest, PairResponse, PairedUser, PrefsOutcome, PrefsPush, PullResponse,
+    PushRequest, PushResponse, Rejected, MAX_PULL, MAX_PUSH_EVENTS, MAX_PUSH_FILES,
+};
+use crate::work_store::may_store;
+
+/// The largest push body. A push holds at most 200 files of at most
+/// 256 KB, so a full one can be larger: the client splits its batch.
+pub(crate) const MAX_PUSH_BYTES: usize = 16 * 1024 * 1024;
+/// The longest id (device, learner or event) a device may send.
+const MAX_ID_CHARS: usize = 128;
+
+type ApiResult = Result<Response, ApiError>;
+
+/// The account side, mounted with the learner routes behind the session.
+pub(super) fn account_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/account/pairing-keys", post(new_pairing_key))
+        .route("/api/account/devices", get(list_devices))
+        .route("/api/account/devices/{id}/revoke", post(revoke_device))
+}
+
+/// The device side: no session layer, no cookies.
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/sync/pair", post(pair))
+        .route(
+            "/api/sync/push",
+            post(push).layer(DefaultBodyLimit::max(MAX_PUSH_BYTES)),
+        )
+        .route("/api/sync/pull", get(pull))
+        .route("/api/sync/unpair", post(unpair))
+}
+
+fn server(state: &AppState) -> Result<Arc<ServerState>, ApiError> {
+    server_state(state)
+        .cloned()
+        .ok_or_else(|| internal("the server role has no account store"))
+}
+
+fn device_error(e: DeviceError) -> ApiError {
+    match e {
+        DeviceError::TooManyKeys => error(StatusCode::TOO_MANY_REQUESTS, e.to_string()),
+        DeviceError::Db(e) => internal(e),
+    }
+}
+
+// ---------- account side (session) ----------
+
+/// `{key, expires_at, pair_url}`: a fresh key (10 minutes, single use)
+/// and the address the local app pairs with. Sync is `http://` only for
+/// now, so that is the first plain-http public origin.
+async fn new_pairing_key(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let server = server(&state)?;
+    let (key, expires_at) = server
+        .devices
+        .new_pairing_key(&who.id)
+        .map_err(device_error)?;
+    let pair_url = server
+        .config
+        .public_origins
+        .iter()
+        .find(|o| o.scheme == Scheme::Http)
+        .map(|o| o.origin());
+    Ok(Json(json!({"key": key, "expires_at": expires_at, "pair_url": pair_url})).into_response())
+}
+
+/// The signed-in user's devices.
+async fn list_devices(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let devices = server(&state)?
+        .devices
+        .list(&who.id)
+        .map_err(device_error)?;
+    Ok(Json(devices).into_response())
+}
+
+/// Revokes one of the signed-in user's own devices: 204, or 404 for a
+/// device that isn't theirs.
+async fn revoke_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    if !server(&state)?
+        .devices
+        .revoke(&who.id, &id)
+        .map_err(device_error)?
+    {
+        return Err(error(StatusCode::NOT_FOUND, "No such device"));
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+// ---------- device side (Authorization header) ----------
+
+/// The credential in `Authorization: <scheme> <value>` when the scheme is
+/// `scheme` (any case). Never reads `Cookie`.
+fn credential(headers: &HeaderMap, scheme: &str) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (given, rest) = value.trim().split_once(' ')?;
+    let rest = rest.trim();
+    (given.eq_ignore_ascii_case(scheme) && !rest.is_empty()).then(|| rest.to_string())
+}
+
+fn unpaired() -> ApiError {
+    error(
+        StatusCode::UNAUTHORIZED,
+        "This device isn't paired with the server. Pair it again.",
+    )
+}
+
+/// The paired device behind `Authorization: Bearer <token>`, and its
+/// user: 401 for a missing, unknown or revoked token, and while the user
+/// is disabled.
+pub(crate) struct DeviceAuth {
+    pub(crate) device: Device,
+    pub(crate) user: User,
+}
+
+impl FromRequestParts<AppState> for DeviceAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let server = server(state)?;
+        let token = credential(&parts.headers, "Bearer").ok_or_else(unpaired)?;
+        let device = server
+            .devices
+            .authenticate(&token)
+            .map_err(device_error)?
+            .ok_or_else(unpaired)?;
+        match server.accounts.get(&device.user_id).map_err(internal)? {
+            Some(user) if !user.disabled => Ok(DeviceAuth { device, user }),
+            _ => Err(unpaired()),
+        }
+    }
+}
+
+const WRONG_KEY: &str =
+    "That pairing key is wrong or has expired. Make a new one on your account page.";
+const LINKED_ELSEWHERE: &str = "This learner is already linked to another account";
+
+/// Whether `s` is a plausible id: 1 to 128 characters, no control characters.
+fn plausible_id(s: &str) -> bool {
+    let n = s.chars().count();
+    (1..=MAX_ID_CHARS).contains(&n) && !s.chars().any(char::is_control)
+}
+
+/// Trades a pairing key for a device token. Rate-limited per client IP
+/// like sign-in: each attempt is reserved before the key is checked, and
+/// a success hands it back. 401 for a wrong key, 409 when the local
+/// learner is already another user's, 422 for bad device fields.
+async fn pair(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    ApiJson(body): ApiJson<PairRequest>,
+) -> ApiResult {
+    let server = server(&state)?;
+    let name = body.device_name.trim();
+    if !plausible_id(&body.device_id) || !plausible_id(&body.local_learner_id) {
+        return Err(error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "device_id and local_learner_id are 1 to 128 characters",
+        ));
+    }
+    let name_chars = name.chars().count();
+    if !(1..=MAX_DEVICE_NAME_CHARS).contains(&name_chars) || name.chars().any(char::is_control) {
+        return Err(error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("A device name is 1 to {MAX_DEVICE_NAME_CHARS} characters"),
+        ));
+    }
+
+    let client = client_ip(peer.0, &headers, &server.config.trusted_proxies);
+    let ip_key = format!("pair:{}", ip_bucket(client));
+    if let Err(wait) = server.limiter.reserve(&[&ip_key], server.clock.now()) {
+        return Ok(too_many(wait));
+    }
+    let Some(key) = credential(&headers, "Pairing") else {
+        return Err(error(StatusCode::UNAUTHORIZED, WRONG_KEY));
+    };
+    let user_id = server.devices.consume_key(&key).map_err(device_error)?;
+    let user = match user_id {
+        Some(id) => server.accounts.get(&id).map_err(internal)?,
+        None => None,
+    };
+    let Some(user) = user.filter(|u| !u.disabled) else {
+        (server.log)(format!("failed pairing: client {client} peer {}", peer.0));
+        return Err(error(StatusCode::UNAUTHORIZED, WRONG_KEY));
+    };
+    // The key was good: whatever happens next, it was not a guess.
+    server.limiter.refund(&ip_key);
+
+    let local = &body.local_learner_id;
+    let someone_else = |id: &str| -> Result<bool, ApiError> {
+        Ok(id != user.id && server.accounts.get(id).map_err(internal)?.is_some())
+    };
+    if someone_else(local)? || !state.store.claim_link(local, &user.id).map_err(internal)? {
+        return Err(error(StatusCode::CONFLICT, LINKED_ELSEWHERE));
+    }
+    let (device_token, device) = server
+        .devices
+        .add(&user.id, &body.device_id, name)
+        .map_err(device_error)?;
+    (server.log)(format!(
+        "paired device {} ({:?}) for {}",
+        device.id, device.name, user.username
+    ));
+    Ok(Json(PairResponse {
+        device_token,
+        user: PairedUser {
+            id: user.id,
+            display_name: user.display_name,
+        },
+    })
+    .into_response())
+}
+
+/// Revokes this device's token. Nothing else changes (§3.11).
+async fn unpair(State(state): State<AppState>, auth: DeviceAuth) -> ApiResult {
+    server(&state)?
+        .devices
+        .revoke(&auth.user.id, &auth.device.id)
+        .map_err(device_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+fn file_error(e: FileError) -> ApiError {
+    match e {
+        FileError::TooLarge(_) => error(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()),
+        FileError::BadClock => error(StatusCode::BAD_REQUEST, e.to_string()),
+        FileError::ConflictName(_) => error(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+        FileError::Db(e) => internal(e),
+    }
+}
+
+/// Refuses the whole push, before anything is written, when a file is not
+/// one its lesson keeps, or a file or the preferences carry a time outside
+/// the clock window (400 "device clock looks wrong"). Returns the parsed
+/// preferences.
+fn check_push(
+    state: &AppState,
+    now: i64,
+    files: &[FilePush],
+    prefs: Option<&PrefsPush>,
+) -> Result<Option<Prefs>, ApiError> {
+    let set = state.modules.snapshot();
+    for f in files {
+        let lesson = set
+            .modules
+            .iter()
+            .find(|m| m.id == f.module_id)
+            .and_then(|m| m.lesson(&f.lesson_key))
+            .ok_or_else(|| {
+                error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    format!("No lesson {}/{} on the server", f.module_id, f.lesson_key),
+                )
+            })?;
+        // `may_store` also admits a `.conflict` twin, which only the
+        // store itself writes.
+        if !may_store(lesson, &f.name) || f.name.ends_with(CONFLICT_SUFFIX) {
+            return Err(error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!(
+                    "{} isn't a file the lesson {}/{} keeps",
+                    f.name, f.module_id, f.lesson_key
+                ),
+            ));
+        }
+        check_edited_at(f.edited_at, now).map_err(file_error)?;
+    }
+    let Some(p) = prefs else {
+        return Ok(None);
+    };
+    check_edited_at(p.updated_at, now).map_err(|_| error(StatusCode::BAD_REQUEST, BAD_CLOCK))?;
+    let parsed: Prefs = serde_json::from_value(p.json.clone()).map_err(|_| {
+        error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "The preferences have a field they shouldn't",
+        )
+    })?;
+    if let Some(problem) = parsed.problem() {
+        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, problem));
+    }
+    Ok(Some(parsed))
+}
+
+/// The `detail` string field `k` of an event.
+fn detail_str<'a>(e: &'a Event, k: &str) -> Option<&'a str> {
+    e.detail.get(k).and_then(|v| v.as_str())
+}
+
+/// Sorts a batch into the events to store and the ones refused, each
+/// refused with its reason. A `learner_linked` event must link the
+/// device's own user (`server_id`) to a `local_id` that is neither
+/// another user's id nor already linked to another user; one that passes
+/// claims the link and joins the identity set first. Every event must
+/// then belong to the identity set.
+fn sort_events(
+    state: &AppState,
+    server: &ServerState,
+    user: &User,
+    events: Vec<Event>,
+) -> Result<(Vec<Event>, Vec<Rejected>), ApiError> {
+    let mut ids: HashSet<String> = state
+        .store
+        .identity_set(&user.id)
+        .map_err(internal)?
+        .into_iter()
+        .collect();
+    let mut refused: HashMap<String, &'static str> = HashMap::new();
+    for e in events.iter().filter(|e| e.kind == EventKind::LearnerLinked) {
+        let local = detail_str(e, "local_id").filter(|l| plausible_id(l));
+        let reason = match local {
+            _ if detail_str(e, "server_id") != Some(user.id.as_str()) => {
+                Some("a link must name this device's own account as server_id")
+            }
+            None => Some("a link needs a local_id"),
+            Some(local) => {
+                let other_user =
+                    local != user.id && server.accounts.get(local).map_err(internal)?.is_some();
+                if other_user || !state.store.claim_link(local, &user.id).map_err(internal)? {
+                    Some(LINKED_ELSEWHERE)
+                } else {
+                    ids.insert(local.to_string());
+                    None
+                }
+            }
+        };
+        if let Some(reason) = reason {
+            refused.insert(e.event_id.clone(), reason);
+        }
+    }
+    let mut keep = Vec::with_capacity(events.len());
+    let mut rejected = Vec::new();
+    for e in events {
+        let reason = if !plausible_id(&e.event_id) {
+            Some("an event_id is 1 to 128 characters")
+        } else if let Some(reason) = refused.get(&e.event_id) {
+            Some(*reason)
+        } else if !ids.contains(&e.learner_id) {
+            Some("this event belongs to another learner")
+        } else {
+            None
+        };
+        match reason {
+            Some(reason) => rejected.push(Rejected {
+                event_id: e.event_id,
+                reason: reason.to_string(),
+            }),
+            None => keep.push(e),
+        }
+    }
+    Ok((keep, rejected))
+}
+
+/// Stores a device's events, working files and preferences. Events are
+/// idempotent on `event_id`, so a retried push is harmless; refused ones
+/// come back in `rejected` and nothing of them is kept. Files go through
+/// the same conflict rule as a page save (`base_seq`), each answered in
+/// order. Preferences: the later `updated_at` wins.
+///
+/// A file the lesson doesn't keep (422) or a time outside the clock
+/// window (400) refuses the whole push before anything is written. A
+/// file over the size caps (413) is found while writing, after the
+/// events are stored; a retry repeats nothing.
+async fn push(
+    State(state): State<AppState>,
+    auth: DeviceAuth,
+    ApiJson(body): ApiJson<PushRequest>,
+) -> ApiResult {
+    let server = server(&state)?;
+    if body.events.len() > MAX_PUSH_EVENTS || body.files.len() > MAX_PUSH_FILES {
+        return Err(error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("A push carries at most {MAX_PUSH_EVENTS} events and {MAX_PUSH_FILES} files"),
+        ));
+    }
+    let now = unix_seconds(server.clock.now());
+    let prefs = check_push(&state, now, &body.files, body.prefs.as_ref())?;
+    let user = &auth.user;
+
+    let (keep, rejected) = sort_events(&state, &server, user, body.events)?;
+    let fresh = state.store.append_all(&keep).map_err(internal)?;
+    let accepted = fresh.iter().filter(|new| **new).count();
+
+    let mut files = Vec::with_capacity(body.files.len());
+    for f in &body.files {
+        let outcome = server
+            .files
+            .put(
+                &user.id,
+                &f.module_id,
+                &f.lesson_key,
+                f.revision,
+                &f.name,
+                &f.content,
+                f.edited_at,
+                &auth.device.client_device_id,
+                f.base_seq,
+            )
+            .map_err(file_error)?;
+        files.push(outcome);
+    }
+
+    let prefs = match (prefs, &body.prefs) {
+        (Some(p), Some(pushed)) => {
+            let stored = server
+                .prefs
+                .set_if_newer(&user.id, &p, pushed.updated_at)
+                .map_err(internal)?;
+            Some(if stored {
+                PrefsOutcome::Stored
+            } else {
+                PrefsOutcome::Older
+            })
+        }
+        _ => None,
+    };
+    Ok(Json(PushResponse {
+        accepted,
+        duplicate: fresh.len() - accepted,
+        rejected,
+        files,
+        prefs,
+    })
+    .into_response())
+}
+
+/// A non-negative whole number query parameter, or `default`.
+fn number(q: &HashMap<String, String>, name: &str, default: i64) -> Result<i64, ApiError> {
+    match q.get(name) {
+        None => Ok(default),
+        Some(v) => v.parse::<i64>().ok().filter(|n| *n >= 0).ok_or_else(|| {
+            error(
+                StatusCode::BAD_REQUEST,
+                format!("{name} must be a whole number, 0 or more"),
+            )
+        }),
+    }
+}
+
+/// What changed for the device's user since its cursors: events of the
+/// user's identity set after `events_after`, working-file changes
+/// (tombstones included) after `files_after`, at most `limit` (1 to 1000,
+/// default 1000) of each, and the current preferences. `more` says a page
+/// filled up; pull again from `events_next` and `files_next`.
+async fn pull(
+    State(state): State<AppState>,
+    auth: DeviceAuth,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let server = server(&state)?;
+    let events_after = number(&q, "events_after", 0)?;
+    let files_after = number(&q, "files_after", 0)?;
+    let max = i64::try_from(MAX_PULL).unwrap_or(i64::MAX);
+    let limit = number(&q, "limit", max)?.clamp(1, max) as usize;
+    let user = &auth.user;
+
+    let ids = state.store.identity_set(&user.id).map_err(internal)?;
+    let page = state
+        .store
+        .events_after(&ids, events_after, limit)
+        .map_err(internal)?;
+    let files = server
+        .files
+        .since(&user.id, files_after, limit)
+        .map_err(file_error)?;
+    let prefs = server
+        .prefs
+        .get(&user.id)
+        .map_err(internal)?
+        .map(|(p, updated_at)| -> Result<PrefsPush, ApiError> {
+            Ok(PrefsPush {
+                json: serde_json::to_value(p).map_err(internal)?,
+                updated_at,
+            })
+        })
+        .transpose()?;
+    Ok(Json(PullResponse {
+        more: page.read == limit || files.len() == limit,
+        events_next: page.last_seq.unwrap_or(events_after),
+        files_next: files.last().map_or(files_after, |f| f.seq),
+        events: page.events,
+        files,
+        prefs,
+    })
+    .into_response())
+}

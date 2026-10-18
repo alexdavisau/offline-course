@@ -70,10 +70,19 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // Per-user memory (Task 7): preferences, and dismissing a `.conflict`.
     (Method::PUT, "/api/prefs"),
     (Method::DELETE, "/api/lessons/{id}/{key}/files/{*name}"),
+    // Device pairing, account side (Task 8, server role, session).
+    (Method::POST, "/api/account/pairing-keys"),
+    (Method::POST, "/api/account/devices/{id}/revoke"),
 ];
 
 /// Server-role `/api/sync/*`: device token in `Authorization`, never a cookie.
-pub const SYNC_ROUTES: &[(Method, &str)] = &[];
+/// `pair` takes `Authorization: Pairing <key>`; the rest a device token.
+pub const SYNC_ROUTES: &[(Method, &str)] = &[
+    (Method::POST, "/api/sync/pair"),
+    (Method::POST, "/api/sync/push"),
+    (Method::GET, "/api/sync/pull"),
+    (Method::POST, "/api/sync/unpair"),
+];
 
 /// 401 without a live session, 403 without `role`; otherwise the request
 /// runs as the signed-in user. A no-op in the local role: one learner on

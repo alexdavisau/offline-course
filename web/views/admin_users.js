@@ -66,7 +66,7 @@ export async function adminUsersView(_params, ctx) {
     linkTitle.textContent = `${reset ? "Reset" : "Invite"} link for ${user.display_name} (${user.username})`;
     linkInput.value = url;
     copied.textContent = "";
-    linkNote.textContent = `Send this to ${user.display_name} yourself. It works once and expires in 7 days; making a new one stops this one working.${reset ? " Using it signs them out everywhere." : ""}`;
+    linkNote.textContent = `Send this to ${user.display_name} yourself. It works once and expires in 7 days; making a new one stops this one working.${reset ? " Using it signs them out everywhere and unpairs their devices." : ""}`;
     linkPanel.hidden = false;
     linkInput.focus();
     linkInput.select();

@@ -1,5 +1,5 @@
 // The account page (#/account, server role): who is signed in, their
-// preferences and signing out. Pairing keys (Task 8) join it here.
+// preferences, pairing the local app, and signing out.
 
 import * as api from "../api.js";
 import { h, icon } from "../ui.js";
@@ -61,6 +61,99 @@ function prefsCard(prefs, onSaved) {
   );
 }
 
+/** A time in the viewer's own clock: "3:42 pm" today, else with the date. */
+function localTime(unixSeconds) {
+  const d = new Date(unixSeconds * 1000);
+  const today = new Date().toDateString() === d.toDateString();
+  return today
+    ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** "Pair a device": a fresh key with its expiry and the address to pair
+ * with, and the user's devices, each with Revoke. */
+function pairCard() {
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  const keyBox = h("div", { class: "pair-key", hidden: true });
+  const list = h("ul", { class: "device-list" });
+
+  async function showDevices() {
+    let devices;
+    try {
+      devices = await api.devices();
+    } catch (e) {
+      list.replaceChildren(h("li", { class: "meta" }, `Couldn't load your devices: ${e.message}`));
+      return;
+    }
+    if (!devices.length) {
+      list.replaceChildren(h("li", { class: "meta" }, "No devices paired yet."));
+      return;
+    }
+    list.replaceChildren(
+      ...devices.map((d) => {
+        const revoke = d.revoked
+          ? h("span", { class: "meta" }, "Revoked")
+          : h(
+              "button",
+              {
+                type: "button",
+                class: "outline",
+                onclick: async () => {
+                  revoke.disabled = true;
+                  try {
+                    await api.revokeDevice(d.id);
+                    status.textContent = `${d.name} can no longer sync.`;
+                  } catch (e) {
+                    status.textContent = `Not revoked: ${e.message}`;
+                  }
+                  showDevices();
+                },
+              },
+              "Revoke",
+            );
+        return h(
+          "li",
+          { class: d.revoked ? "device revoked" : "device" },
+          h("span", { class: "device-name" }, d.name),
+          h("span", { class: "meta" }, `Paired ${localTime(d.created_at)} · last synced ${localTime(d.last_seen)}`),
+          revoke,
+        );
+      }),
+    );
+  }
+
+  async function makeKey() {
+    status.textContent = "";
+    try {
+      const { key, expires_at, pair_url } = await api.pairingKey();
+      keyBox.replaceChildren(
+        h("p", {}, "Type this key into the local app's Pair screen:"),
+        h("p", { class: "pair-key-value", "aria-label": `Pairing key ${key.split("").join(" ")}` }, key),
+        h("p", { class: "meta" }, `It works once, until ${localTime(expires_at)}.`),
+        pair_url
+          ? h("p", { class: "meta" }, "Server address: ", h("code", {}, pair_url), ". Sync works on this network only for now.")
+          : null,
+      );
+      keyBox.hidden = false;
+    } catch (e) {
+      status.textContent = e.message;
+    }
+  }
+
+  showDevices();
+  return h(
+    "section",
+    { class: "account-card" },
+    h("h2", {}, "Pair a device"),
+    h("p", { class: "meta" }, "Link the training app on your computer to this account, so your progress and files follow you."),
+    h("p", {}, h("button", { type: "button", class: "primary", onclick: makeKey }, "Make a pairing key")),
+    keyBox,
+    status,
+    h("h3", {}, "Your devices"),
+    list,
+  );
+}
+
 const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitator" };
 
 /** `me` is /api/me; `onSignOut` ends this session; `prefs` and
@@ -90,8 +183,9 @@ export function accountView({ me, onSignOut, prefs, onPrefs }) {
     "section",
     { class: "page account-page" },
     h("h1", {}, "Your account"),
-    h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password.")),
+    h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices.")),
     prefsCard(prefs || {}, onPrefs),
+    pairCard(),
     admin,
     h(
       "section",

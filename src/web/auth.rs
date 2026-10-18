@@ -245,7 +245,7 @@ fn busy() -> Response {
         .into_response()
 }
 
-fn too_many(wait: Duration) -> Response {
+pub(super) fn too_many(wait: Duration) -> Response {
     // Whole seconds, rounded up, never 0.
     let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     let secs = secs.max(1);

@@ -73,6 +73,15 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
     (Method::GET, "/api/pty/{id}/{key}"),
+    // Device pairing (server role): the account side behind the session,
+    // the device side behind `Authorization`.
+    (Method::POST, "/api/account/pairing-keys"),
+    (Method::GET, "/api/account/devices"),
+    (Method::POST, "/api/account/devices/{id}/revoke"),
+    (Method::POST, "/api/sync/pair"),
+    (Method::POST, "/api/sync/push"),
+    (Method::GET, "/api/sync/pull"),
+    (Method::POST, "/api/sync/unpair"),
     // Admin.
     (Method::PUT, "/api/themes/{name}"),
     (Method::POST, "/api/themes/active"),
@@ -428,6 +437,10 @@ const NOT_ROUTES: &[(&str, &str)] = &[
         "theme.rs: a format! string building a logo URL",
     ),
     ("/odd'path/sh", "web/pty.rs: a shell path in a unit test"),
+    (
+        "/api/sync/",
+        "web/mod.rs: the prefix the guard's device-request exemption matches",
+    ),
 ];
 
 /// Every plain string literal starting with `/` in `text`: a route path
