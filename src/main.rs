@@ -144,14 +144,17 @@ fn run_local(
 }
 
 fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
-    if args.create_admin.is_some() {
-        anyhow::bail!("--create-admin is not available yet");
-    }
     let data_dir = expand_home(
         args.data_dir
             .as_deref()
             .unwrap_or(trainer::server::DEFAULT_DATA_DIR),
     );
+    if let Some(username) = &args.create_admin {
+        let password = trainer::server::read_new_password(args.password_stdin)?;
+        let user = trainer::server::create_admin(&data_dir, username, &password)?;
+        println!("{}", user.id);
+        return Ok(());
+    }
     let config = trainer::server::ServerConfig::load(&data_dir, args)?;
     trainer::server::run(config)
 }

@@ -153,3 +153,24 @@ fn unknown_event_kinds_are_skipped_not_fatal() {
     assert_eq!(s.events_for(&u.id).unwrap(), vec![e]);
     assert_eq!(s.done_lessons(&u.id, &m).unwrap().len(), 1);
 }
+
+#[cfg(unix)]
+#[test]
+fn progress_db_is_mode_0600() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let d = tempfile::tempdir().unwrap();
+    let fresh = d.path().join("data").join("progress.db");
+    let s = ProgressStore::open(&fresh).unwrap();
+    assert_eq!(mode(&fresh), 0o600);
+    // SQLite gives the WAL file the database's mode.
+    assert_eq!(mode(&fresh.with_extension("db-wal")), 0o600);
+    drop(s);
+
+    let existing = d.path().join("old.db");
+    drop(rusqlite::Connection::open(&existing).unwrap());
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(mode(&existing), 0o644);
+    drop(ProgressStore::open(&existing).unwrap());
+    assert_eq!(mode(&existing), 0o600);
+}

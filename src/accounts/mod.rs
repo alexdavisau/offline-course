@@ -1,0 +1,353 @@
+//! Server accounts (design §3.11): users, their roles and password hashes,
+//! kept in `progress.db` beside the event log.
+
+pub mod password;
+pub mod token;
+
+use std::fmt;
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UserRole {
+    Learner,
+    Admin,
+    Facilitator,
+}
+
+impl UserRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UserRole::Learner => "learner",
+            UserRole::Admin => "admin",
+            UserRole::Facilitator => "facilitator",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "learner" => Some(UserRole::Learner),
+            "admin" => Some(UserRole::Admin),
+            "facilitator" => Some(UserRole::Facilitator),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct User {
+    pub id: String,
+    pub username: String,
+    pub display_name: String,
+    /// Sorted (learner, admin, facilitator), without duplicates.
+    pub roles: Vec<UserRole>,
+    pub team_id: Option<String>,
+    /// Unix seconds.
+    pub created_at: i64,
+    pub disabled: bool,
+}
+
+impl User {
+    pub fn has_role(&self, role: UserRole) -> bool {
+        self.roles.contains(&role)
+    }
+}
+
+#[derive(Debug)]
+pub enum AccountError {
+    /// Another user has this username (compared case-insensitively).
+    UsernameTaken,
+    /// The username is empty, too long or contains control characters.
+    InvalidUsername,
+    /// The password fails the policy; the message is for the person.
+    WeakPassword(String),
+    NotFound,
+    Db(rusqlite::Error),
+}
+
+impl fmt::Display for AccountError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AccountError::UsernameTaken => write!(f, "that username already exists"),
+            AccountError::InvalidUsername => write!(
+                f,
+                "a username is 1 to {MAX_USERNAME_CHARS} characters, without spaces at either end or control characters"
+            ),
+            AccountError::WeakPassword(msg) => write!(f, "{msg}"),
+            AccountError::NotFound => write!(f, "no such user"),
+            AccountError::Db(e) => write!(f, "accounts database: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for AccountError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            AccountError::Db(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for AccountError {
+    fn from(e: rusqlite::Error) -> Self {
+        AccountError::Db(e)
+    }
+}
+
+pub const MAX_USERNAME_CHARS: usize = 64;
+
+pub struct AccountStore {
+    conn: Mutex<Connection>,
+}
+
+impl AccountStore {
+    /// Opens `progress.db` through `db::open` and creates the account tables.
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        let mut conn = crate::db::open(path)?;
+        crate::db::create_schema(
+            &mut conn,
+            "CREATE TABLE IF NOT EXISTS users (
+                 id TEXT PRIMARY KEY,
+                 username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                 display_name TEXT NOT NULL,
+                 password_hash TEXT,
+                 team_id TEXT,
+                 created_at INTEGER NOT NULL,
+                 disabled INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS user_roles (
+                 user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                 role TEXT NOT NULL CHECK (role IN ('learner', 'admin', 'facilitator')),
+                 PRIMARY KEY (user_id, role)
+             );",
+        )?;
+        Ok(AccountStore {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Creates a user. `password: None` leaves the hash empty (an invited
+    /// user who has not chosen one yet); such a user cannot sign in.
+    pub fn create_user(
+        &self,
+        username: &str,
+        display_name: &str,
+        password: Option<&str>,
+        roles: &[UserRole],
+    ) -> Result<User, AccountError> {
+        if !valid_username(username) {
+            return Err(AccountError::InvalidUsername);
+        }
+        let hash = match password {
+            Some(pw) => {
+                password::check_policy(pw, username).map_err(AccountError::WeakPassword)?;
+                Some(password::hash(pw))
+            }
+            None => None,
+        };
+        let user = User {
+            id: uuid::Uuid::new_v4().to_string(),
+            username: username.to_string(),
+            display_name: display_name.to_string(),
+            roles: normalise(roles),
+            team_id: None,
+            created_at: now(),
+            disabled: false,
+        };
+        let mut conn = self.conn();
+        // IMMEDIATE takes the write lock up front, so the busy timeout
+        // applies instead of a mid-transaction SQLITE_BUSY.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let inserted = tx.execute(
+            "INSERT INTO users (id, username, display_name, password_hash, team_id, created_at, disabled)
+             VALUES (?1, ?2, ?3, ?4, NULL, ?5, 0)",
+            params![user.id, user.username, user.display_name, hash, user.created_at],
+        );
+        match inserted {
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+            {
+                return Err(AccountError::UsernameTaken)
+            }
+            r => r?,
+        };
+        insert_roles(&tx, &user.id, &user.roles)?;
+        tx.commit()?;
+        Ok(user)
+    }
+
+    /// The user, when `username` exists, has a password, is enabled and
+    /// `password` matches. A missing user or one without a password is
+    /// checked against a dummy hash, so the time taken does not tell them
+    /// apart from a wrong password.
+    pub fn verify_password(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<Option<User>, AccountError> {
+        let row: Option<(String, Option<String>)> = self
+            .conn()
+            .query_row(
+                "SELECT id, password_hash FROM users WHERE username = ?1",
+                [username],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (id, hash) = match row {
+            Some((id, Some(hash))) => (id, hash),
+            _ => {
+                password::verify(password, DUMMY_HASH);
+                return Ok(None);
+            }
+        };
+        if !password::verify(password, &hash) {
+            return Ok(None);
+        }
+        Ok(self.get(&id)?.filter(|u| !u.disabled))
+    }
+
+    /// Replaces the user's password, after checking the policy.
+    pub fn set_password(&self, user_id: &str, password: &str) -> Result<(), AccountError> {
+        let user = self.get(user_id)?.ok_or(AccountError::NotFound)?;
+        password::check_policy(password, &user.username).map_err(AccountError::WeakPassword)?;
+        let hash = password::hash(password);
+        let n = self.conn().execute(
+            "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+            params![user_id, hash],
+        )?;
+        found(n)
+    }
+
+    pub fn set_disabled(&self, user_id: &str, disabled: bool) -> Result<(), AccountError> {
+        let n = self.conn().execute(
+            "UPDATE users SET disabled = ?2 WHERE id = ?1",
+            params![user_id, disabled],
+        )?;
+        found(n)
+    }
+
+    /// Replaces the user's roles with `roles`.
+    pub fn set_roles(&self, user_id: &str, roles: &[UserRole]) -> Result<(), AccountError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let exists = tx
+            .query_row("SELECT 1 FROM users WHERE id = ?1", [user_id], |_| Ok(()))
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(AccountError::NotFound);
+        }
+        tx.execute("DELETE FROM user_roles WHERE user_id = ?1", [user_id])?;
+        insert_roles(&tx, user_id, &normalise(roles))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn get(&self, user_id: &str) -> Result<Option<User>, AccountError> {
+        let conn = self.conn();
+        let user = conn
+            .query_row(
+                &format!("{SELECT_USER} WHERE id = ?1"),
+                [user_id],
+                user_from_row,
+            )
+            .optional()?;
+        match user {
+            Some(mut u) => {
+                u.roles = roles_of(&conn, &u.id)?;
+                Ok(Some(u))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// Every user, oldest first.
+    pub fn list(&self) -> Result<Vec<User>, AccountError> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!("{SELECT_USER} ORDER BY created_at, rowid"))?;
+        let mut users = stmt
+            .query_map([], user_from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        for u in &mut users {
+            u.roles = roles_of(&conn, &u.id)?;
+        }
+        Ok(users)
+    }
+}
+
+const SELECT_USER: &str =
+    "SELECT id, username, display_name, team_id, created_at, disabled FROM users";
+
+fn user_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
+    Ok(User {
+        id: r.get(0)?,
+        username: r.get(1)?,
+        display_name: r.get(2)?,
+        roles: Vec::new(),
+        team_id: r.get(3)?,
+        created_at: r.get(4)?,
+        disabled: r.get(5)?,
+    })
+}
+
+fn roles_of(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<UserRole>> {
+    let mut stmt = conn.prepare("SELECT role FROM user_roles WHERE user_id = ?1")?;
+    let names = stmt
+        .query_map([user_id], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    // The CHECK constraint keeps unknown names out.
+    let roles: Vec<UserRole> = names.iter().filter_map(|n| UserRole::parse(n)).collect();
+    Ok(normalise(&roles))
+}
+
+fn insert_roles(conn: &Connection, user_id: &str, roles: &[UserRole]) -> rusqlite::Result<()> {
+    for role in roles {
+        conn.execute(
+            "INSERT INTO user_roles (user_id, role) VALUES (?1, ?2)",
+            params![user_id, role.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
+fn normalise(roles: &[UserRole]) -> Vec<UserRole> {
+    let mut roles = roles.to_vec();
+    roles.sort();
+    roles.dedup();
+    roles
+}
+
+fn found(rows: usize) -> Result<(), AccountError> {
+    if rows == 0 {
+        Err(AccountError::NotFound)
+    } else {
+        Ok(())
+    }
+}
+
+fn valid_username(u: &str) -> bool {
+    let n = u.chars().count();
+    (1..=MAX_USERNAME_CHARS).contains(&n) && u.trim() == u && !u.chars().any(char::is_control)
+}
+
+/// An Argon2id hash, with the real parameters, of a random value that was
+/// discarded. A lookup that finds no usable hash verifies against it, so it
+/// costs the same as a wrong password.
+const DUMMY_HASH: &str =
+    "$argon2id$v=19$m=19456,t=2,p=1$nzg9oeWlAp2fB2QwLFsHPQ$vgi5gEu8ShHj79IlWNoXj5bGsAR+MnLPG6HUhg5xNMY";
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}

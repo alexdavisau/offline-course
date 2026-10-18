@@ -70,11 +70,9 @@ pub struct ProgressStore {
 
 impl ProgressStore {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let conn = Connection::open(path)?;
-        conn.execute_batch(
+        let mut conn = crate::db::open(path)?;
+        crate::db::create_schema(
+            &mut conn,
             "CREATE TABLE IF NOT EXISTS learners (id TEXT PRIMARY KEY, name TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS events (
                  event_id TEXT PRIMARY KEY,

@@ -329,6 +329,97 @@ impl FromStr for IpNet {
     }
 }
 
+/// `trainer serve --create-admin USERNAME`: creates a user with the
+/// learner and admin roles in `{data_dir}/progress.db` and returns it.
+/// Safe while the server is running (`db::open` waits for its locks).
+pub fn create_admin(
+    data_dir: &Path,
+    username: &str,
+    password: &str,
+) -> anyhow::Result<crate::accounts::User> {
+    use crate::accounts::{AccountStore, UserRole};
+    let store = AccountStore::open(&data_dir.join("progress.db"))?;
+    Ok(store.create_user(
+        username,
+        username,
+        Some(password),
+        &[UserRole::Learner, UserRole::Admin],
+    )?)
+}
+
+/// The new admin's password: one line from standard input when
+/// `from_stdin`, otherwise typed twice at the terminal with echo off.
+pub fn read_new_password(from_stdin: bool) -> anyhow::Result<String> {
+    use std::io::BufRead;
+    if from_stdin {
+        let mut line = String::new();
+        std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .context("cannot read the password from standard input")?;
+        let pw = line.strip_suffix('\n').unwrap_or(&line);
+        let pw = pw.strip_suffix('\r').unwrap_or(pw);
+        if pw.is_empty() {
+            bail!("no password on standard input");
+        }
+        return Ok(pw.to_string());
+    }
+    let first = prompt_hidden("New admin password: ")?;
+    let second = prompt_hidden("Repeat the password: ")?;
+    if first != second {
+        bail!("the passwords do not match");
+    }
+    Ok(first)
+}
+
+/// Reads one line from the terminal on stdin with echo turned off.
+#[cfg(unix)]
+fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
+    use std::io::{BufRead, Write};
+
+    /// Puts the terminal back however the read ends.
+    struct Restore(libc::termios);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            // SAFETY: fd 0 is a terminal (checked below) and `self.0` came
+            // from tcgetattr on it.
+            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0) };
+        }
+    }
+
+    // SAFETY: isatty only inspects the descriptor.
+    if unsafe { libc::isatty(libc::STDIN_FILENO) } != 1 {
+        bail!("standard input is not a terminal; pass --password-stdin");
+    }
+    // SAFETY: termios is plain data; tcgetattr fills it for a terminal fd.
+    let mut term: libc::termios = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut term) } != 0 {
+        bail!("cannot read the terminal settings");
+    }
+    let restore = Restore(term);
+    term.c_lflag &= !libc::ECHO;
+    term.c_lflag |= libc::ECHONL;
+    // SAFETY: as above; `term` is a valid termios for this terminal.
+    if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &term) } != 0 {
+        bail!("cannot turn off echo");
+    }
+    eprint!("{prompt}");
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    drop(restore);
+    let pw = line.trim_end_matches(['\n', '\r']).to_string();
+    if pw.is_empty() {
+        bail!("no password entered");
+    }
+    Ok(pw)
+}
+
+#[cfg(not(unix))]
+fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
+    bail!("pass --password-stdin on this platform")
+}
+
 /// Runs the server role until it is stopped.
 pub fn run(config: ServerConfig) -> anyhow::Result<()> {
     use crate::web::{app, AppState, SharedModules};
