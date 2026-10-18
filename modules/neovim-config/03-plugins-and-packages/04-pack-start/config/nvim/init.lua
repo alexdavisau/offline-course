@@ -1,3 +1,0 @@
--- Your config file. Neovim runs it once, as it starts.
--- In this lesson the plugin you make goes in its own folder,
--- so nothing needs to change here.
