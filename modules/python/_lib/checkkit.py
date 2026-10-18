@@ -33,6 +33,23 @@ def _syntax_message(e):
     return f"main.py has a syntax error{where}: {e.msg}"
 
 
+def _parse(path):
+    """The learner's file as an ast tree. A missing file or a syntax error becomes one
+    readable fail line and the script stops, so every helper that reads the code is
+    fail-closed, whatever order a check calls them in."""
+    try:
+        with open(path, "rb") as f:
+            source = f.read()
+    except FileNotFoundError:
+        _stop(f"couldn't find {path} — has it been saved?")
+    try:
+        return ast.parse(source, filename=path)
+    except SyntaxError as e:
+        _stop(_syntax_message(e))
+    except ValueError as e:
+        _stop(f"main.py couldn't be read as Python: {e}")
+
+
 def load_module(path):
     """Import the learner's file. Any problem becomes one readable fail line.
 
@@ -86,6 +103,32 @@ def _describe(values):
     return "with " + ", ".join(f"{name} = {value!r}" for name, value in values.items())
 
 
+_SEQUENCES = {list: "list", tuple: "tuple", dict: "dict"}
+
+
+def _value_node(value):
+    """The AST node that stands for `value` in a swapped assignment.
+
+    Numbers, strings, booleans and None become an ast.Constant. Lists, tuples and dicts
+    (nested, of those same values) are built from their repr, so each run gets a fresh
+    copy and the learner's code can change it without touching the check's own value.
+    """
+    if type(value) in (int, float, str, bool, bytes, complex, type(None)):
+        return ast.Constant(value)
+    try:
+        if type(value) not in _SEQUENCES:
+            raise ValueError
+        node = ast.parse(repr(value), mode="eval").body
+        if ast.literal_eval(node) != value:
+            raise ValueError
+    except (SyntaxError, ValueError):
+        raise TypeError(
+            "load_with and run_with can swap numbers, strings, True/False, None, "
+            f"and lists, tuples and dicts of those, not {value!r}"
+        ) from None
+    return node
+
+
 def _exec_with(path, values, label):
     """Run the learner's file in this process with the first top-level assignment
     of each name in `values` replaced by that value. Returns (module, printed).
@@ -93,17 +136,7 @@ def _exec_with(path, values, label):
     Any problem becomes one readable fail line that starts with `label`.
     """
     label = label or _describe(values)
-    try:
-        with open(path, "rb") as f:
-            source = f.read()
-    except FileNotFoundError:
-        _stop(f"couldn't find {path} — has it been saved?")
-    try:
-        tree = ast.parse(source, filename=path)
-    except SyntaxError as e:
-        _stop(_syntax_message(e))
-    except ValueError as e:
-        _stop(f"main.py couldn't be read as Python: {e}")
+    tree = _parse(path)
     todo = dict(values)
     for node in tree.body:
         if (
@@ -113,10 +146,12 @@ def _exec_with(path, values, label):
             and node.targets[0].id in todo
         ):
             name = node.targets[0].id
-            node.value = ast.copy_location(ast.Constant(todo.pop(name)), node.value)
+            node.value = ast.copy_location(_value_node(todo.pop(name)), node.value)
     if todo:
         name = next(iter(todo))
-        _stop(f"main.py should set {name} near the top, as the starter did — put that line back")
+        kind = _SEQUENCES.get(type(todo[name]))
+        what = f"the {kind} {name}" if kind else name
+        _stop(f"main.py should set {what} near the top, as the starter did — put that line back")
     ast.fix_missing_locations(tree)
     module = types.ModuleType("learner_code")
     module.__file__ = path
@@ -138,7 +173,8 @@ def load_with(path, values, label=None):
     """Import the learner's file with some top-level values swapped, e.g. {"age": 18}.
 
     The first top-level `name = ...` line for each name gets the new value; the rest
-    of the file runs as written. Prints are swallowed. A problem becomes a fail line
+    of the file runs as written. A value can be a number, string, True/False or None, or
+    a list, tuple or dict of those (nested is fine): {"prices": [4, 7, 9]}. Prints are swallowed. A problem becomes a fail line
     starting "with age = 18" (or `label`).
     """
     return _exec_with(path, values, label)[0]
@@ -200,8 +236,7 @@ def computed_names(path):
 
     Plain, tuple and annotated assignments all count.
     """
-    with open(path, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
+    tree = _parse(path)
     names = set()
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -218,8 +253,7 @@ def computed_names(path):
 
 def prints_name(path, name):
     """True if some print(...) call in the file uses the variable `name`."""
-    with open(path, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
+    tree = _parse(path)
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Call)
@@ -233,6 +267,23 @@ def prints_name(path, name):
         ):
             return True
     return False
+
+
+_NODE_TYPES = ("For", "While", "Break", "Continue")
+
+
+def has_node(path, node_type):
+    """True if the file has a statement of this kind anywhere: "For", "While", "Break" or "Continue".
+
+    Pass the name or the class (ast.For). A comprehension is not a `for` statement. A missing
+    file or a syntax error stops the script with the same fail line as load_module.
+    """
+    if isinstance(node_type, str):
+        if node_type not in _NODE_TYPES:
+            raise ValueError(f"has_node knows {', '.join(_NODE_TYPES)}, not {node_type!r}")
+        node_type = getattr(ast, node_type)
+    tree = _parse(path)
+    return any(isinstance(n, node_type) for n in ast.walk(tree))
 
 
 def expect_computed(module, path, expected):

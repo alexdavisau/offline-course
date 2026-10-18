@@ -1,0 +1,124 @@
+# Tests for shellcheck.sh. POSIX sh; run as: sh modules/shell/_lib/test_shellcheck.sh
+# tests/shellcheck_helper.rs runs it under sh (and bash and dash when present).
+# Prints one line per failed test and exits non-zero if any failed.
+
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/shellcheck.sh"
+
+bad=0
+t() { # NAME GOT WANT
+    if [ "$2" != "$3" ]; then
+        printf 'FAIL %s\n  got:  [%s]\n  want: [%s]\n' "$1" "$2" "$3"
+        bad=$((bad + 1))
+    fi
+}
+yes_() { if "$@"; then echo yes; else echo no; fi; }
+
+tmp=$(mktemp -d 2>/dev/null || mktemp -d -t shellcheck)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp" || exit 1
+
+# fail: one well-formed JSON line, escaped.
+t "fail plain" "$(fail 'no folder called trip yet')" '{"fail": "no folder called trip yet"}'
+t "fail quote" "$(fail 'say "hi"')" '{"fail": "say \"hi\""}'
+t "fail backslash" "$(fail 'a\b')" '{"fail": "a\\b"}'
+t "fail newline tab" "$(fail "$(printf 'one\ntwo\tthree')")" '{"fail": "one two three"}'
+t "fail control" "$(fail "$(printf 'a\033[1mb\rc')")" '{"fail": "a[1mb c"}'
+t "fail one line" "$(fail "$(printf 'x\ny\n')" | wc -l | tr -d ' ')" "1"
+
+# has_dir / has_file: case-exact at every step, even on a case-insensitive disk.
+mkdir -p trip/maps Recipes
+: > trip/maps/route.txt
+: > Notes.txt
+t "has_dir top" "$(yes_ has_dir trip)" yes
+t "has_dir nested" "$(yes_ has_dir trip/maps)" yes
+t "has_dir file is not dir" "$(yes_ has_dir trip/maps/route.txt)" no
+t "has_file nested" "$(yes_ has_file trip/maps/route.txt)" yes
+t "has_file dir is not file" "$(yes_ has_file trip/maps)" no
+t "has_dir wrong case top" "$(yes_ has_dir recipes)" no
+t "has_dir wrong case middle" "$(yes_ has_file TRIP/maps/route.txt)" no
+t "has_file wrong case" "$(yes_ has_file notes.txt)" no
+t "has_dir missing" "$(yes_ has_dir nothing/here)" no
+t "has_any_case" "$(yes_ has_any_case . recipes)" yes
+t "has_any_case none" "$(yes_ has_any_case . soups)" no
+
+# is_blank
+: > empty.txt
+printf '\n  \n\t\n' > spaces.txt
+printf 'x' > full.txt
+t "blank empty" "$(yes_ is_blank empty.txt)" yes
+t "blank spaces" "$(yes_ is_blank spaces.txt)" yes
+t "blank full" "$(yes_ is_blank full.txt)" no
+
+# norm: trailing spaces, CRs and trailing blank lines go; no final newline is fine.
+printf 'one  \r\ntwo\n\n\n' > a.txt
+printf 'one\ntwo' > b.txt
+t "norm trailing" "$(norm a.txt)" "$(printf 'one\ntwo')"
+t "norm no newline" "$(norm b.txt)" "$(printf 'one\ntwo')"
+t "norm lines" "$(norm a.txt | wc -l | tr -d ' ')" "2"
+
+# names_in: plain, columns, -F and -m marks, colours, long listings, -a, folder prefixes.
+want=$(printf 'flour.txt\nsalt.txt\nsugar.txt')
+printf 'flour.txt\nsalt.txt\nsugar.txt\n' > l1
+t "names plain" "$(names_in l1)" "$want"
+printf 'sugar.txt  flour.txt\tsalt.txt\n' > l2
+t "names columns" "$(names_in l2)" "$want"
+printf '\033[1;34mflour.txt\033[0m\nsalt.txt\nsugar.txt\n' > l4
+t "names colour" "$(names_in l4)" "$want"
+printf 'total 0\n-rw-r--r--  1 sam  staff  0 Oct 18 02:06 flour.txt\n-rw-r--r--@ 1 sam  staff  0 Oct 18 02:06 salt.txt\n-rw-r--r--+ 1 sam staff 0 Oct 18 2025 sugar.txt\n' > l5
+t "names long bsd" "$(names_in l5)" "$want"
+printf 'total 8\ndrwxr-xr-x 2 sam sam 4096 Oct 18 02:06 .\ndrwxr-xr-x 3 sam sam 4096 Oct 18 02:06 ..\n-rw-r--r-- 1 sam sam 0 Oct 18 02:06 flour.txt\n-rw-r--r-- 1 sam sam 0 Oct 18 02:06 salt.txt\n-rw-r--r-- 1 sam sam 0 Oct 18 02:06 sugar.txt\n' > l7
+t "names long -a gnu" "$(names_in l7)" "$want"
+printf './\n../\n.keep\nmaps/\nnotes.txt\npacking/\n' > l8
+t "names -aF" "$(names_in l8)" "$(printf 'maps\nnotes.txt\npacking')"
+printf 'maps@\nrun*\npipe|\nsock=\n\n\n' > l9
+t "names marks" "$(names_in l9)" "$(printf 'maps\npipe\nrun\nsock')"
+printf 'flour.txt, salt.txt, sugar.txt\n' > l13
+t "names commas (ls -m)" "$(names_in l13)" "$want"
+printf 'pantry/flour.txt\npantry/salt.txt\n./pantry/sugar.txt\n' > l14
+t "names folder in front (ls pantry/*)" "$(names_in l14)" "$want"
+printf '*\n' > l15
+t "names star is not globbed" "$(names_in l15)" ""
+t "names dupes once" "$(printf 'a\na\nb\n' > l10; names_in l10)" "$(printf 'a\nb')"
+t "names_count" "$(names_count l8)" "3"
+: > l11
+t "names empty" "$(names_in l11)" ""
+
+# same_names, missing_names, extra_count
+t "same yes" "$(yes_ same_names l5 'sugar.txt flour.txt salt.txt')" yes
+t "same no" "$(yes_ same_names l5 'flour.txt salt.txt')" no
+t "missing" "$(missing_names l1 'flour.txt pepper.txt salt.txt rice.txt')" "pepper.txt rice.txt"
+t "extra" "$(extra_count l1 'flour.txt')" "2"
+t "extra none" "$(extra_count l1 'flour.txt salt.txt sugar.txt')" "0"
+
+# path_line / ends_with: one non-blank line starting with /.
+printf '/home/sam/work/orchard/apples\n' > p1
+printf '/home/sam/work/orchard/apples/  \n\n' > p2
+printf 'orchard/apples\n' > p3
+printf '/a/orchard/apples\n/b\n' > p4
+printf '/home/sam/work/big-orchard/apples\n' > p5
+t "path_line" "$(path_line p2)" "/home/sam/work/orchard/apples"
+t "line_count" "$(line_count p4)" "2"
+t "ends plain" "$(yes_ ends_with p1 orchard/apples)" yes
+t "ends slash" "$(yes_ ends_with p2 orchard/apples)" yes
+t "ends relative" "$(yes_ ends_with p3 orchard/apples)" no
+t "ends two lines" "$(yes_ ends_with p4 orchard/apples)" no
+t "ends partial name" "$(yes_ ends_with p5 orchard/apples)" no
+t "ends case" "$(yes_ ends_with_any_case p1 Orchard/APPLES)" yes
+t "ends case exact" "$(yes_ ends_with p1 Orchard/APPLES)" no
+
+# stray_count: exact names, dotfiles ignored, empty folder is 0.
+mkdir -p s1/Maps s2
+: > s1/notes.txt
+: > s1/.DS_Store
+: > "s1/odd name"
+t "stray none" "$(stray_count s1 'Maps notes.txt odd')" "1"
+t "stray case" "$(stray_count s1 'maps notes.txt')" "2"
+t "stray empty" "$(stray_count s2 'x')" "0"
+mkdir -p s3
+: > "s3/two
+lines"
+: > s3/keep
+t "stray newline name" "$(stray_count s3 'keep')" "1"
+
+if [ "$bad" -eq 0 ]; then echo "ok: shellcheck.sh"; else echo "$bad failed"; exit 1; fi

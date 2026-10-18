@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/vendor-export.png (case-1, lesson 01-the-case/01-stale-travels).
+     Drawn by hand: a made-up email from the fictional depot systems vendor; the .example
+     domains are reserved and fictional.
+     Rebuild from the repository root with:
+     cairosvg modules/case-1/_art/vendor-export.svg -o modules/case-1/assets/vendor-export.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360" font-family="Helvetica, Arial, sans-serif">
+  <rect width="720" height="360" fill="#FFFFFF"/>
+  <rect width="720" height="48" fill="#E5E7EB"/>
+  <text x="24" y="31" font-size="18" font-weight="bold" fill="#1F2937">Mail · Inbox</text>
+  <text x="696" y="31" font-size="16" fill="#4B5563" text-anchor="end">Thu 22 Oct 2026, 14:20</text>
+
+  <text x="24" y="88" font-size="22" font-weight="bold" fill="#111827">Depot API outage: daily totals attached</text>
+
+  <text x="24" y="126" font-size="17" fill="#4B5563">From:</text>
+  <text x="84" y="126" font-size="17" fill="#111827">Depot systems vendor &lt;support@depotvendor.example&gt;</text>
+  <text x="24" y="152" font-size="17" fill="#4B5563">To:</text>
+  <text x="84" y="152" font-size="17" fill="#111827">Ironbark Parcels data team</text>
+  <line x1="24" y1="172" x2="696" y2="172" stroke="#D1D5DB" stroke-width="2"/>
+
+  <g font-size="19" fill="#111827">
+    <text x="24" y="210">API still down; attached are daily totals to 14:00 today</text>
+    <text x="24" y="238">from the depot system itself.</text>
+  </g>
+
+  <rect x="24" y="270" width="280" height="60" rx="8" fill="#F3F4F6" stroke="#9CA3AF" stroke-width="2"/>
+  <rect x="40" y="284" width="26" height="32" rx="3" fill="#FFFFFF" stroke="#4B5563" stroke-width="2"/>
+  <text x="53" y="306" font-size="11" font-weight="bold" fill="#4B5563" text-anchor="middle">CSV</text>
+  <text x="80" y="298" font-size="17" font-weight="bold" fill="#111827">depot_daily.csv</text>
+  <text x="80" y="320" font-size="15" fill="#4B5563">Attachment · 2 KB</text>
+</svg>

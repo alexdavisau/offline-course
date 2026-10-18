@@ -9,7 +9,7 @@ run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" rows empty-in
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/boardpack.sql'\" < query.sql"]
+cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/boardpack.sql'\" < query.sql"]
 +++
 # Clue 4: The alarm in an empty room
 

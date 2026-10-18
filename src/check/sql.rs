@@ -43,8 +43,62 @@ fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or(s)
 }
 
+/// SQLite's own message, one line, without rusqlite's " in <sql> at offset N" tail (which
+/// echoes the learner's whole query), plus a nudge for the classic aggregate-in-WHERE slip.
+/// SQLite says "misuse of aggregate" for a nested aggregate (`SUM(COUNT(*))`) too, so the
+/// nudge is only added when the query, comments aside, has a WHERE.
+fn sqlite_message(e: &rusqlite::Error, sql: &str) -> String {
+    let msg = match e {
+        rusqlite::Error::SqlInputError { msg, .. } => msg.clone(),
+        other => other.to_string(),
+    };
+    let msg = first_line(&msg);
+    if msg.starts_with("misuse of aggregate") && has_where(sql) {
+        format!("{msg} — aggregates go in HAVING, not WHERE")
+    } else {
+        msg.to_string()
+    }
+}
+
 fn fail(msg: String) -> CheckOutcome {
     CheckOutcome::from_failures(vec![msg])
+}
+
+/// The query with its `--` and `/* */` comments replaced by spaces.
+fn strip_comments(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut it = sql.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '-' if it.peek() == Some(&'-') => {
+                for n in it.by_ref() {
+                    if n == '\n' {
+                        out.push('\n');
+                        break;
+                    }
+                }
+            }
+            '/' if it.peek() == Some(&'*') => {
+                it.next();
+                let mut prev = ' ';
+                for n in it.by_ref() {
+                    if prev == '*' && n == '/' {
+                        break;
+                    }
+                    prev = n;
+                }
+                out.push(' ');
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn has_where(sql: &str) -> bool {
+    strip_comments(sql)
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|w| w.eq_ignore_ascii_case("where"))
 }
 
 /// True when the text holds nothing but whitespace, `;` and SQL comments.
@@ -327,7 +381,12 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
     }
     let (names, mut actual) = match run_query(&conn, &query_sql) {
         Ok(r) => r,
-        Err(e) => return fail(format!("your query failed: {}", first_line(&e.to_string()))),
+        Err(e) => {
+            return fail(format!(
+                "your query failed: {}",
+                sqlite_message(&e, &query_sql)
+            ))
+        }
     };
 
     let want: Vec<Vec<String>> = expected

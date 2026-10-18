@@ -31,7 +31,7 @@ expected = [
 ]
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
+cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
 +++
 # Every column with SELECT *
 
@@ -64,7 +64,7 @@ customer_id       name           suburb               email              joined
           4  Aisha Rahman     Enmore        NULL                       2025-04-09
 ```
 
-Aisha's email shows as `NULL`. **NULL** means no value was recorded there: the café doesn't have her email. Chapter 2 shows how to work with it.
+Aisha's email shows as `NULL`. **NULL** means no value was recorded there: the café doesn't have her email. Chapter 3, *Missing values and dates*, shows how to work with it.
 
 Press **Run** with it in `query.sql` to see all 20 customers.
 

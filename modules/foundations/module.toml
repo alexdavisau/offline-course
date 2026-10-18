@@ -1,0 +1,6 @@
+id = "foundations"
+version = "0.1.0"
+title = "Data foundations"
+kind = "tech"
+summary = "Plain-language data ideas for business users and data stewards: tables, keys and joins, then metrics and data products. No coding needed."
+glyph = "fd"

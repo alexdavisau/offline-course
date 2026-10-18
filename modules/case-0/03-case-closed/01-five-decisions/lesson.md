@@ -10,31 +10,31 @@ type = "answers"
 [[check.items]]
 label = "Decision 1: monitor alerts sent to the project inbox"
 match = "regex"
-expected = '(?i)\W*(control\s*)?b\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?b(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 
 [[check.items]]
 label = "Decision 2: table deprecated, kept refreshing, status left unmaintained"
 match = "regex"
-expected = '(?i)\W*(control\s*)?e\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?e(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 
 [[check.items]]
 label = "Decision 3: postal addresses added to addresses"
 match = "regex"
-expected = '(?i)\W*(control\s*)?c\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?c(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 
 [[check.items]]
 label = "Decision 4: same query reused each month"
 match = "regex"
-expected = '(?i)\W*(control\s*)?d\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?d(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 
 [[check.items]]
 label = "Decision 5: slide owner not subscribed"
 match = "regex"
-expected = '(?i)\W*(control\s*)?a\W*(\W[a-z]{2,}(\W+[a-z]{2,})*\W*)?'
+expected = '(?i)\W*([1-5]\s*[-:.)]?\s*)?(control\s*)?a(\W+(?:[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,})(\W+(?:[a-z]|[a-np-z][a-z]|o[a-qs-z]|[b-z][a-z]{2}|a[a-mo-z][a-z]|an[a-ce-z]|[a-z]{4,}))*)?\W*'
 hint = "read the five controls again: which one would have shown this decision to the people it affected?"
 +++
 # Five decisions
@@ -89,6 +89,6 @@ Read each control and ask: which decision would this have made visible?
 
 ## Check
 
-Answers, five boxes, each one letter, any capitals, brackets or full stop ignored. `Control B` and `B - alerts` pass; `AB`, `A or B` and `decision A` fail. The key: 1-B, 2-E, 3-C, 4-D, 5-A.
+Answers, five boxes, each one letter, any capitals, brackets or full stop ignored, with an optional `1-`, `1:` or `1)` in front and words after it. `Control B`, `B - alerts`, `B. Send alerts to a team's on-call roster` and `1-B` pass; `AB`, `A or B`, `B, A`, `B and A` and `decision A` fail. The key: 1-B, 2-E, 3-C, 4-D, 5-A.
 
 It draws on: Reading lineage, all five clues, and The accusation (either chapter's versions).

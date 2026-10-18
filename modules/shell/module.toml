@@ -1,0 +1,7 @@
+id = "shell"
+version = "0.1.0"
+title = "Shell"
+kind = "tech"
+summary = "Find your way around folders and files by typing commands in a terminal."
+requires = ["local"]
+glyph = "sh"

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/depot-message.png (case-1, lesson 01-the-case/01-stale-travels).
+     Drawn by hand: a made-up chat message in the fictional Ironbark Parcels operations chat.
+     Rebuild from the repository root with:
+     cairosvg modules/case-1/_art/depot-message.svg -o modules/case-1/assets/depot-message.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="200" viewBox="0 0 720 200" font-family="Helvetica, Arial, sans-serif">
+  <rect width="720" height="200" fill="#F8FAFC"/>
+  <rect width="720" height="48" fill="#E2E8F0"/>
+  <text x="24" y="31" font-size="18" font-weight="bold" fill="#1F2937"># ops-depots</text>
+
+  <circle cx="52" cy="104" r="24" fill="#334155"/>
+  <text x="52" y="111" font-size="18" font-weight="bold" fill="#FFFFFF" text-anchor="middle">DM</text>
+  <text x="92" y="98" font-size="18" font-weight="bold" fill="#111827">Depot manager, Moorebank</text>
+  <text x="696" y="98" font-size="16" fill="#4B5563" text-anchor="end">Tue 20 Oct, 07:40</text>
+  <g font-size="19" fill="#111827">
+    <text x="92" y="134">Scanners down since early this morning. Drivers are on</text>
+    <text x="92" y="162">paper manifests and we're running hours behind.</text>
+  </g>
+</svg>

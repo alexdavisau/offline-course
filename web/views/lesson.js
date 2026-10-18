@@ -5,22 +5,18 @@
 
 import * as api from "../api.js";
 import { openTerminal } from "../terminal.js";
+import { linkAction } from "../links.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
 
-/** Lesson links can only go to the web or within the page; no script URLs. */
+/**
+ * Lesson links can only go to the web or to mail; no script URLs, and no
+ * `#…` links, which the hash router would open as "Page not found" (see
+ * links.js). A dropped link keeps its text.
+ */
 function neuterLinks(root) {
   for (const a of root.querySelectorAll("a[href]")) {
-    const href = a.getAttribute("href");
-    if (href.startsWith("#")) continue;
-    let url;
-    try {
-      url = new URL(href, location.href);
-    } catch {
-      a.removeAttribute("href");
-      continue;
-    }
-    if (!["http:", "https:", "mailto:"].includes(url.protocol)) a.removeAttribute("href");
-    else a.setAttribute("rel", "noopener noreferrer");
+    if (linkAction(a.getAttribute("href"), location.href) === "keep") a.setAttribute("rel", "noopener noreferrer");
+    else a.removeAttribute("href");
   }
 }
 
@@ -227,7 +223,7 @@ function workArea(kind, id, key, l, ctx) {
     });
     panel.classList.add("answer-card");
     panel.append(h("label", { for: "answer" }, "Your answer"), input, h("p", { class: "muted" }, "Press Enter to check."));
-    queueMicrotask(() => input.focus());
+    queueMicrotask(() => ctx.autofocus() && input.focus());
     return { ...none, answer: () => input.value, afterReset: async () => (input.value = "") };
   }
 
@@ -455,7 +451,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   panel.classList.add("answer-card", "answer-boxes");
   panel.append(problem, ...fields, h("p", { class: "muted" }, "Enter moves to the next box. Your answers are kept as you type. ", state));
   load()
-    .then(() => ctx.live() && focusFirstEmpty())
+    .then(() => ctx.live() && ctx.autofocus() && focusFirstEmpty())
     .catch((e) => ctx.live() && ctx.showError(e));
   return {
     ...none,
@@ -618,7 +614,16 @@ export async function lessonView({ id, key, preview }, ctx) {
     status.replaceChildren(errorBox(e));
     showWork(status); // the status line lives on the Work tab
   };
-  const wa = workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck() });
+  // ---- phones (<= 800px): Lesson and Work tabs, or one column ----
+  // Answer lessons have no editor to give room to, and the learner needs the
+  // lesson's data while answering, so on phones they stack text and boxes in
+  // one scrolling column. Every other work area gets Lesson and Work tabs.
+  const phone = window.matchMedia("(max-width: 800px)");
+  const stacked = l.work_area === "answer";
+  // In one column the boxes sit below the text: focusing one on load would
+  // jump the page (and raise a phone's keyboard) before anything is read.
+  const autofocus = () => !(stacked && phone.matches);
+  const wa = workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus });
   const busy = (on) => {
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
     wa.setBusy(on);
@@ -631,11 +636,10 @@ export async function lessonView({ id, key, preview }, ctx) {
     ? h("a", { class: "button primary", href: lessonHref(id, next.key) }, "Next lesson", icon("arrow"))
     : h("a", { class: "button primary", href: moduleHref(id) }, "Back to the module", icon("arrow"));
 
-  // ---- phone tabs (<= 800px): Lesson and Work share the screen ----
-  // The selection lives in this view only; a new lesson starts on Lesson.
-  const phone = window.matchMedia("(max-width: 800px)");
+  // The tab selection lives in this view only; a new lesson starts on Lesson.
+  // A stacked lesson shows both panels ("all") and has no tab bar.
   const tabButtons = {};
-  const root = h("section", { class: `lesson work-${l.work_area}`, "data-tab": "lesson" });
+  const root = h("section", { class: `lesson work-${l.work_area}`, "data-tab": stacked ? "all" : "lesson" });
   function setTab(name) {
     root.dataset.tab = name;
     for (const [k, b] of Object.entries(tabButtons)) {
@@ -644,10 +648,10 @@ export async function lessonView({ id, key, preview }, ctx) {
     }
     if (name === "work") wa.shown(); // CodeMirror and xterm measure their box
   }
-  /** Switches to Work on a phone and brings `node` (a result) into view. */
+  /** Switches to Work on a phone (unless stacked) and brings `node` (a result) into view. */
   function showWork(node) {
     if (!phone.matches) return;
-    setTab("work");
+    if (!stacked) setTab("work");
     if (node) requestAnimationFrame(() => node.scrollIntoView({ block: "nearest" }));
   }
   const tabBar = h(
@@ -824,7 +828,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   for (const [el, k] of panels) el.id = `panel-${k}`;
   const tabRoles = () => {
     for (const [el, k] of panels) {
-      if (phone.matches) {
+      if (phone.matches && !stacked) {
         el.setAttribute("role", "tabpanel");
         el.setAttribute("aria-labelledby", `tab-${k}`);
       } else {
@@ -838,6 +842,6 @@ export async function lessonView({ id, key, preview }, ctx) {
   ctx.onLeave(() => phone.removeEventListener("change", tabRoles));
   tabButtons.lesson.setAttribute("aria-controls", "panel-lesson");
   tabButtons.work.setAttribute("aria-controls", "panel-work");
-  root.append(tabBar, left, right, viewer.dialog);
+  root.append(...(stacked ? [] : [tabBar]), left, right, viewer.dialog);
   return root;
 }

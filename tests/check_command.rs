@@ -304,3 +304,50 @@ fn concurrent_processes_never_hold_each_others_pipes() {
     slow.into_iter().for_each(|t| t.join().unwrap());
     assert_eq!(lost, 0, "{lost} quick runs lost their output");
 }
+
+/// Checks and **Run** get an allowlisted environment, not the app's own: a
+/// variable like PYTHONPATH (which shadows the standard library) or a token
+/// never reaches a module's code. Runs itself again as a child process with
+/// the leaking variables set, so this process's environment stays untouched.
+#[test]
+fn process_environment_is_allowlisted() {
+    const CHILD: &str = "COURSE_ENV_TEST_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "process_environment_is_allowlisted",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("COURSE_TEST_SECRET", "1")
+            .env("PYTHONPATH", "/nowhere")
+            .env("CDPATH", "/tmp")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "child failed:\n{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
+    let app_path = std::env::var("PATH").unwrap();
+    let script = r#"
+        for v in COURSE_TEST_SECRET PYTHONPATH CDPATH PS1 COURSE_ENV_TEST_CHILD; do
+            eval "set=\${$v+x}"
+            [ -n "$set" ] && echo "{\"fail\": \"$v reached the check\"}"
+        done
+        [ "$TERM" = dumb ] || echo '{"fail": "TERM is not dumb"}'
+        [ "$PATH" = "$WANT_PATH" ] || echo '{"fail": "PATH is not the app PATH"}'
+        [ -n "$HOME" ] || echo '{"fail": "HOME was dropped"}'
+        [ -n "$MODULE_DIR" ] && [ -n "$LESSON_DIR" ] && [ -n "$WORK_DIR" ] || echo '{"fail": "dirs missing"}'
+        exit 0
+    "#;
+    // WANT_PATH can't be passed through the environment (it would be dropped),
+    // so it is written into the script.
+    let script = format!("WANT_PATH='{app_path}'\n{script}");
+    let o = run(&script, 5);
+    assert!(o.passed, "{:?}", o.failures);
+}

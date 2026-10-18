@@ -979,7 +979,7 @@ button.outline { background: transparent; border-color: var(--line); font-weight
   color: var(--muted);
 }
 
-.run-output pre { margin: 0; padding: 0; background: none; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.run-output pre { margin: 0; padding: 0; background: none; font-size: 13px; white-space: pre; overflow-x: auto; }
 
 .run-output .run-stderr { color: var(--text); background: var(--fail-tint); border-left: 3px solid var(--fail); border-radius: var(--r-sm); padding: 0.25rem 0.5rem; margin-top: 0.25rem; }
 
@@ -1305,7 +1305,7 @@ select:focus-visible { border-color: var(--accent); }
   .preview-col { position: static; }
 }
 
-/* Tablets and phones (<= 800px): compact one-row header, lesson screen as two tabs. */
+/* Tablets and phones (<= 800px): compact one-row header, lesson screen as two tabs (one column for answer lessons). */
 @media (max-width: 800px) {
   .topbar { padding: 4px 16px; gap: 0 4px; flex-wrap: nowrap; }
   .compact-chip { min-height: 36px; padding: 4px 10px; gap: 8px; }
@@ -1339,6 +1339,8 @@ select:focus-visible { border-color: var(--accent); }
   .lesson-tabs button { flex: 1; min-height: 44px; }
   .lesson-tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .lesson[data-tab="lesson"] .work, .lesson[data-tab="work"] .lesson-text { display: none; }
+  /* Answer lessons have no tabs on phones: text, then boxes, in one column. */
+  .lesson[data-tab="all"] .work { border-top: 1px solid var(--line); padding-top: 20px; }
   .lesson-text { border-right: 0; padding: 20px 16px 24px; overflow: visible; }
   .work { flex: 1; padding: 16px 16px 0; overflow: visible; }
   .keyboard-note { display: block; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); font-size: 14px; }

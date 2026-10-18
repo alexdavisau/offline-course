@@ -101,8 +101,12 @@ pub struct ProcessOutput {
     pub output_lost: bool,
 }
 
-/// Runs `cmd` in the working copy with `MODULE_DIR`, `LESSON_DIR` and
-/// `WORK_DIR` set, killing it after `timeout_secs`. Shared by the `command`
+/// Runs `cmd` in the working copy, killing it after `timeout_secs`. The child
+/// gets an allowlisted environment (see `crate::pty::allowlisted`), not the
+/// app's own: the app's PATH unchanged (no minimal list in front, which on
+/// macOS would put the Xcode `python3` stub ahead of the learner's Python),
+/// `TERM=dumb`, and `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`. So PYTHONPATH,
+/// CDPATH and the app's tokens never reach a module's code. Shared by the `command`
 /// check and the lesson Run button. The error is a learner-readable reason.
 pub fn run_process(
     cmd: &[String],
@@ -114,7 +118,15 @@ pub fn run_process(
     };
     let not_installed = || format!("couldn't run {program} — is it installed?");
     let spawned = spawn_lock();
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
+        .env_clear()
+        .envs(crate::pty::allowlisted(&[]))
+        .env("TERM", "dumb");
+    if let Some(path) = std::env::var_os("PATH") {
+        command.env("PATH", path);
+    }
+    let mut child = command
         .args(&cmd[1..])
         .current_dir(ctx.work_dir)
         .env("MODULE_DIR", ctx.module_dir)

@@ -114,12 +114,19 @@ function setNav(name) {
   }
 }
 
+// The page last shown, so a new page can start at the top.
+let shownHash = null;
+
 async function route() {
   for (const fn of leaveHooks.splice(0)) fn();
   const token = ++seq;
   const live = () => token === seq;
   const show = (...nodes) => {
-    if (live()) view.replaceChildren(...nodes);
+    if (!live()) return;
+    view.replaceChildren(...nodes);
+    // A new page starts at the top; a re-render of the same page keeps its place.
+    if (location.hash !== shownHash) window.scrollTo(0, 0);
+    shownHash = location.hash;
   };
 
   try {

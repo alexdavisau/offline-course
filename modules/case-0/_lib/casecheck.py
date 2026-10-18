@@ -1,13 +1,28 @@
-"""Case 0's check script: one script, two modes, picked by the first argument.
+"""The case check engine: one script, two modes, picked by the first argument.
 
     casecheck.py rows <clue>     a clue lesson: runs query.sql on a fresh copy of the seed
                                  and compares the rows (any column order, any row order).
     casecheck.py accuse <goal>   one goal of the accusation: reads accusation.sql.
 
-Adapted from modules/sql/01-asking/09-cafe-report/check.py. Cells are compared as text, the
-way sql_rows does it: NULL is "NULL" and 16.0 matches 16. Wrong columns are found by their
-values (where they came from), never by their names, so an alias never fails correct work.
-Nudges are keyed on the wrong result and never print the right answer.
+This file is the same in every case module: tests/lib_copies.rs keeps the copies
+byte-identical, so change it in all of them at once. What differs per case lives next to it,
+in clues.py:
+
+    SEED      the seed's file name in _data/
+    CLUES     {clue: a spec (a dict, see rows_clue) or a function that calls fail()}
+    LABELS    {goal: (label as written in the starter, accepted pattern or function,
+                      [(wrong pattern, nudge)], fallback nudge)}
+    GOALS     {goal: function(text of accusation.sql)}, for goals that run a query.
+              Just before one accepts a value, it calls from_data(), so a right number
+              typed in (SELECT 752 FROM t LIMIT 1) fails.
+
+Adapted from modules/sql/01-asking/09-cafe-report/check.py and kept in step with
+modules/sql/_lib/sqlcheck.py. Cells are compared as text, the way sql_rows does it: NULL is
+"NULL", 16.0 matches 16, and a number typed as text ("99.10") matches the number (99.1).
+Columns may come in any order and are found by their values, so an alias never fails correct
+work; but a header that names one of the clue's columns must label that column
+(label_problem), so swapped aliases fail. Nudges are keyed on the wrong result and never
+print the right answer.
 
 Prints one {"fail": "..."} line per problem (none means pass) and always exits 0.
 """
@@ -19,7 +34,12 @@ import re
 import sqlite3
 import sys
 
-SEED = os.path.join(os.environ.get("MODULE_DIR", "."), "_data", "boardpack.sql")
+sys.dont_write_bytecode = True
+
+ACCUSATION = "accusation.sql"
+COUNT_MARKER = re.compile(r"^\s*--\s*corrected\s+count\b", re.IGNORECASE)
+STRETCH_MARKER = re.compile(r"^\s*--\s*stretch\b", re.IGNORECASE)
+NUMBER = re.compile(r"-?\d+(\.\d+)?")
 
 failures = []
 
@@ -37,6 +57,8 @@ def report():
 def cell(v):
     if v is None:
         return "NULL"
+    if isinstance(v, str) and NUMBER.fullmatch(v):
+        v = float(v)
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
     return str(v)
@@ -82,14 +104,30 @@ def read_work(name):
 
 
 def seed_db():
+    import clues
+
     db = sqlite3.connect(":memory:")
-    with open(SEED, encoding="utf-8") as f:
+    path = os.path.join(os.environ.get("MODULE_DIR", "."), "_data", clues.SEED)
+    with open(path, encoding="utf-8") as f:
         db.executescript(f.read())
     return db
 
 
+def has_from(sql):
+    return re.search(r"\bfrom\b", strip_comments(sql), re.IGNORECASE) is not None
+
+
+def error_text(e, sql):
+    """SQLite's message, one line. "misuse of aggregate" also comes from a nested aggregate
+    (SUM(COUNT(*))), so the HAVING nudge is only added when the query has a WHERE."""
+    msg = str(e).splitlines()[0]
+    if msg.startswith("misuse of aggregate") and re.search(r"\bwhere\b", strip_comments(sql), re.IGNORECASE):
+        msg += " — aggregates go in HAVING, not WHERE"
+    return msg
+
+
 def run(sql, what):
-    """(rows as tuples of text, number of columns), or None after a fail line."""
+    """(rows as tuples of text, the column headers), or None after a fail line."""
     db = seed_db()
     try:
         cur = db.execute(sql)
@@ -100,13 +138,13 @@ def run(sql, what):
             fail(f"{what}: your query failed: {e}")
         return None
     except sqlite3.Error as e:
-        fail(f"{what}: your query failed: {str(e).splitlines()[0]}")
+        fail(f"{what}: your query failed: {error_text(e, sql)}")
         return None
     if cur.description is None:
         fail(f"{what} doesn't show anything: start it with SELECT")
         return None
     rows = [tuple(cell(v) for v in r) for r in cur.fetchall()]
-    return rows, len(cur.description)
+    return rows, [d[0] for d in cur.description]
 
 
 def column_sources(queries):
@@ -124,14 +162,57 @@ def columns_fit(rows, ncols, sources):
     return False
 
 
+def fits(rows, want):
+    """Every column order under which rows equal want as a multiset. p[i] is the learner's
+    column that holds want's column i. Empty when the shape or the values differ."""
+    want = [tuple(cell(v) for v in r) for r in want]
+    n = len(want[0])
+    if len(rows) != len(want) or any(len(r) != n for r in rows):
+        return []
+    target = sorted(want)
+    return [p for p in itertools.permutations(range(n))
+            if sorted(tuple(r[i] for i in p) for r in rows) == target]
+
+
 def same_rows(rows, want):
     """True when rows equal want as a multiset, under some order of the columns."""
-    n = len(want[0])
-    target = sorted(want)
-    for p in itertools.permutations(range(n)):
-        if sorted(tuple(r[i] for i in p) for r in rows) == target:
-            return True
-    return False
+    return bool(fits(rows, want))
+
+
+def label_problem(names, columns, found):
+    """A fail message when a header names one of the clue's columns but holds another's values.
+
+    columns: the clue's column names, in want's order (None: no name to check). found: the
+    orders from fits(). The query passes if one of them puts every such header on its own
+    column, so identical columns may take either name.
+    """
+    wanted = [None if c is None else c.lower() for c in columns]
+    have = [n.lower() for n in names]
+    first = None
+    for p in found:
+        holder = {learner: i for i, learner in enumerate(p)}
+        wrong = [j for j, n in enumerate(have) if n in wanted and p[wanted.index(n)] != j]
+        if not wrong:
+            return None
+        if first is None:
+            j = wrong[0]
+            first = (names[j], columns[holder[j]] or "another column")
+    named, holds = first
+    owner = holds + ("'" if holds.endswith("s") else "'s")
+    return f"the column named {named} holds {owner} values — check which column each AS names"
+
+
+def rows_pass(rows, names, want, columns=None):
+    """True when the rows are right; a mislabelled header has then been reported with fail().
+    False when the values aren't right."""
+    found = fits(rows, want)
+    if not found:
+        return False
+    if columns:
+        msg = label_problem(names, columns, found)
+        if msg:
+            fail(msg)
+    return True
 
 
 # ---------------------------------------------------------------------------------------
@@ -153,150 +234,55 @@ def one_query(name):
     return found[0]
 
 
-def clue_counted_twice():
+def rows_clue(spec):
+    """A clue given as a table. Keys:
+
+        rows      the expected rows; any row order and any column order passes
+        columns   the column names, in rows' order: a header with one of these names must
+                  label that column (None: a column with no name to check, such as a count)
+        show      the columns in words, for "the answer has 2: <show>"
+        text      (optional) [(regex, nudge)]: checked first, on the query with comments
+                  removed, e.g. a placeholder left in the starter
+        wrong     [(rows, or a function(rows, names) -> bool, nudge)], tried in order once
+                  the rows aren't right and the width is
+        rowcount  {number of rows: nudge}, when the width is right but the count isn't
+        fallback  the nudge when nothing else fits
+    """
     sql = one_query("query.sql")
     if sql is None:
         return
     got = run(sql, "query.sql")
     if got is None:
         return
-    if not re.search(r"\bfrom\b", strip_comments(sql), re.IGNORECASE):
-        fail("count from the data, don't type the numbers in: your query needs FROM board_pack_customers")
+    if not has_from(sql):
+        fail("query the data, don't type the values in: your query needs a FROM")
         return
-    rows, ncols = got
-    if len(rows) != 1:
-        fail(f"your query returns {len(rows)} rows; the answer is one row of counts for the whole feed (no GROUP BY)")
+    for pattern, nudge in spec.get("text", ()):
+        if re.search(pattern, strip_comments(sql), re.IGNORECASE):
+            fail(nudge)
+            return
+    rows, names = got
+    if rows_pass(rows, names, spec["rows"], spec.get("columns")):
         return
-    vals = sorted(rows[0])
-    if ncols == 1:
-        v = rows[0][0]
-        if v == "63":
-            fail("that's COUNT(*), the number of rows. Add a second column that counts each customer only once")
-        elif v == "45":
-            fail("that counts each customer once. Keep COUNT(*) as well, so you can compare the two")
-        elif v == "48":
-            fail("count the feed, board_pack_customers, as the slide does")
-        else:
-            fail("keep COUNT(*) on board_pack_customers, and add a second column that counts each customer once")
+    width = len(spec["rows"][0])
+    if len(names) != width:
+        word = "column" if len(names) == 1 else "columns"
+        fail(f"your query shows {len(names)} {word}; the answer has {width}: {spec['show']}")
         return
-    if ncols != 2:
-        fail(f"your query shows {ncols} columns; the answer has 2: COUNT(*) and a count of different customers")
+    for test, nudge in spec.get("wrong", ()):
+        if test(rows, names) if callable(test) else same_rows(rows, test):
+            fail(nudge)
+            return
+    nudge = spec.get("rowcount", {}).get(len(rows))
+    if nudge and len(rows) != len(spec["rows"]):
+        word = "row" if len(rows) == 1 else "rows"
+        fail(f"your query returns {len(rows)} {word}: {nudge}")
         return
-    if vals == sorted(["63", "45"]):
-        return
-    if "63" in vals and "5" in vals:
-        fail("that second count is 5: it counts regions, not customers")
-    elif vals == ["63", "63"]:
-        fail("both columns count rows. The second should count each customer only once")
-    elif "48" in vals:
-        fail("count the feed, board_pack_customers, as the slide does")
-    elif "63" in vals:
-        fail("COUNT(*) is right. The second column should count different customers, once each")
-    else:
-        fail("keep COUNT(*) on board_pack_customers, and add a second column that counts each customer once")
-
-
-def clue_empty_inbox():
-    sql = one_query("query.sql")
-    if sql is None:
-        return
-    got = run(sql, "query.sql")
-    if got is None:
-        return
-    rows, ncols = got
-    columns = "the inbox, its status, when it was last opened and the count of runs"
-    if ncols != 4:
-        fail(f"your query shows {ncols} columns; keep the starter's four: {columns}")
-        return
-    sources = column_sources([
-        "SELECT notify_to FROM monitors",
-        "SELECT status FROM mailboxes",
-        "SELECT last_opened FROM mailboxes",
-        None,
-    ])
-    if not columns_fit(rows, 4, sources):
-        fail(f"keep the starter's four columns: {columns}")
-        return
-    if not rows:
-        fail("your query returns no rows. In monitor_runs, result is either 'pass' or 'fail', in small letters")
-        return
-    if len(rows) > 1:
-        fail(f"your query returns {len(rows)} rows: keep only the monitor that's failing")
-        return
-    want = [("crm-migration@bellbird.example", "no owner", "2026-05-14", "30")]
-    if same_rows(rows, want):
-        return
-    if "data-alerts@bellbird.example" in rows[0]:
-        fail("that's still the healthy monitor: its runs pass. Change the query to look at the one whose runs fail")
-    else:
-        fail("that isn't the failing monitor's row yet: filter on the runs that fail")
-
-
-CLUES = {"counted-twice": clue_counted_twice, "empty-inbox": clue_empty_inbox}
+    fail(spec["fallback"])
 
 
 # ---------------------------------------------------------------------------------------
 # The accusation: accuse <goal>
-
-ACCUSATION = "accusation.sql"
-
-# goal: (label as written in the starter, does the value pass?, [(wrong pattern, nudge)], fallback)
-LABELS = {
-    "deprecated": (
-        "deprecated table",
-        lambda v: re.search(r"customers[\s_]*v1", v),
-        [
-            (r"board[\s_]*pack", "that's the feed. Which table feeding it is marked deprecated? (clue 1)"),
-            (r"address", "addresses is current. Look for the table marked deprecated (clue 1)"),
-            (r"customers", "customers is the current list, the one the pack should use"),
-        ],
-        "that's not the deprecated table under the board pack: follow the lineage up from the slide (clue 1)",
-    ),
-    "frozen": (
-        "column that stopped updating",
-        lambda v: "status" in v,
-        [
-            (r"refresh", "last_refreshed is right up to date, which is why the table looked healthy"),
-            (r"closed", "customers_v1 has no closed_on. Which of its columns says whether a customer is active?"),
-        ],
-        "which column of customers_v1 still says 'active' for customers billing has closed? (clue 2)",
-    ),
-    "doubling": (
-        "table that doubled customers",
-        lambda v: "address" in v,
-        [
-            (r"board[\s_]*pack", "that's where the doubling shows. Which table brought the extra rows? (clue 3)"),
-            (r"customers", "customers_v1 adds closed customers, not doubles. Which table brought the extra rows? (clue 3)"),
-        ],
-        "which table, joined in, gave some customers two rows? (clue 3)",
-    ),
-    "inbox": (
-        "inbox the alerts went to",
-        lambda v: "crm" in v,
-        [
-            (r"data[\s_-]*alerts", "that inbox is read, and it gets the healthy monitor's alerts"),
-        ],
-        "where does the failing monitor send its alerts? (clue 4)",
-    ),
-    "owner": (
-        "owner who was never told",
-        lambda v: re.search(OWNER, v),
-        [
-            (r"data engineer", "the data engineer got both notices"),
-            (r"billing", "the billing systems analyst sent the addresses notice, and got it"),
-            (r"operations", "the customer operations lead got the customers_v1 notice"),
-            (r"junior", "the junior analyst asked the question. Who owns the slide? (clue 5)"),
-        ],
-        "who owns the board pack slide, and are they on the notices list? (clue 5)",
-    ),
-}
-
-# Who owns the board pack: either pack-side role, or the owner named by what they own.
-# The no-SQL accusation (02-without-sql/06-the-accusation) uses the same pattern.
-OWNER = r"reporting|finance\s+lead|(pack|slide)('s|\u2019s)?\s+owner|owner\s+of\s+the\s+(board\s+)?(pack|slide)"
-
-COUNT_MARKER = re.compile(r"^\s*--\s*corrected\s+count\b", re.IGNORECASE)
-STRETCH_MARKER = re.compile(r"^\s*--\s*stretch\b", re.IGNORECASE)
 
 
 def label_value(text, label):
@@ -325,7 +311,9 @@ def section(text, start, stop):
 
 
 def accuse_label(goal, text):
-    label, ok, nudges, fallback = LABELS[goal]
+    import clues
+
+    label, ok, nudges, fallback = clues.LABELS[goal]
     v = label_value(text, label)
     if v is None:
         fail(f'the "-- {label}:" line is missing from {ACCUSATION}: put it back (press Reset to see it)')
@@ -334,7 +322,7 @@ def accuse_label(goal, text):
         fail(f'fill in the {label} after the colon on the "-- {label}:" line')
         return
     low = v.lower()
-    if ok(low):
+    if ok(low) if callable(ok) else re.search(ok, low):
         return
     for pattern, nudge in nudges:
         if re.search(pattern, low):
@@ -343,93 +331,118 @@ def accuse_label(goal, text):
     fail(fallback)
 
 
-def accuse_count(text):
+def corrected_count(text):
+    """The one value of the last query under '-- Corrected count', or None after a fail line."""
     part = section(text, COUNT_MARKER, STRETCH_MARKER)
     if part is None:
         fail(f'the "-- Corrected count" line is missing from {ACCUSATION}: put it back, with your query under it')
-        return
+        return None
     found = statements(part)
     if not found:
         fail('write the corrected count as a query under the "-- Corrected count" lines')
-        return
+        return None
     sql = found[-1]
-    if not re.search(r"\bfrom\b", strip_comments(sql), re.IGNORECASE):
+    if not has_from(sql):
         fail("calculate it from the data, don't type it in: your query needs a FROM")
-        return
+        return None
     got = run(sql, "The corrected count")
     if got is None:
-        return
-    rows, ncols = got
-    if len(rows) != 1 or ncols != 1:
-        fail(f"the corrected count should be one number, but your query shows {len(rows)} rows and {ncols} columns")
-        return
-    v = rows[0][0]
-    nudges = {
-        "40": None,
-        "63": "that's the board pack's own number",
-        "45": "the doubles are gone, but five closed accounts still count (clue 2)",
-        "54": "right table, but the join to addresses still doubles some customers (clue 3)",
-        "48": "that includes closed accounts. Count only the active ones",
-        "0": "nothing matched. Status values are in small letters: 'active' and 'closed'",
-    }
-    if v in nudges:
-        if nudges[v]:
-            fail(f"your count is {v}: {nudges[v]}")
-        return
-    fail(f"your count is {v}, which isn't the true number of active customers yet")
+        return None
+    rows, names = got
+    if len(rows) != 1 or len(names) != 1:
+        fail(f"the corrected count should be one number, but your query shows {len(rows)} rows and {len(names)} columns")
+        return None
+    return rows[0][0]
 
 
-def accuse_region(text):
+def stretch_result(text):
+    """(rows, headers) of the last query under '-- Stretch', or None after a fail line."""
     part = section(text, STRETCH_MARKER, None)
-    if part is None or not statements(part):
+    found = [] if part is None else statements(part)
+    if not found:
         fail('not tried yet: write a query under the "-- Stretch" lines')
-        return
-    found = statements(part)
-    got = run(found[-1], "The stretch query")
-    if got is None:
-        return
-    rows, ncols = got
-    if ncols != 2:
-        fail(f"show two columns, the region and its count; your query shows {ncols}")
-        return
-    if not columns_fit(rows, 2, column_sources(["SELECT region FROM addresses", None])):
-        fail("show two columns: the region and how many active customers it has")
-        return
-    want = [("Central Coast", "13"), ("Hunter", "10"), ("Illawarra", "9"), ("Blue Mountains", "8")]
-    if same_rows(rows, want):
-        return
-    flat = {c for r in rows for c in r}
-    if same_rows(rows, [("Central Coast", "17"), ("Hunter", "16"), ("Illawarra", "14"),
-                        ("Blue Mountains", "13"), ("Sydney", "3")]):
-        fail("those are the board pack's numbers")
-    elif "Sydney" in flat:
-        fail("Sydney comes from postal addresses, and Bellbird doesn't supply it: count supply addresses only")
-    else:
-        fail("not yet: count only the customers billing says are active, once each, by their supply address")
+        return None
+    if not has_from(found[-1]):
+        fail("calculate it from the data, don't type it in: your query needs a FROM")
+        return None
+    return run(found[-1], "The stretch query")
+
+
+def thinned_db():
+    """The seed with every second row of every table deleted."""
+    db = seed_db()
+    tables = db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    for (t,) in tables.fetchall():
+        try:
+            db.execute(f'DELETE FROM "{t}" WHERE rowid % 2 = 0')
+        except sqlite3.Error:
+            pass  # a WITHOUT ROWID table: left whole
+    return db
+
+
+def from_data(text, which):
+    """True when the last query under '-- Corrected count' (which="count") or '-- Stretch'
+    (which="stretch") gives a different result once half the seed's rows are gone. A real
+    count or rate changes; a typed-in value doesn't, FROM or not (SELECT 752 FROM t LIMIT 1,
+    SELECT 752 AS "from"), so that fails here.
+
+    GOALS call this only just before they accept a value: thinning also leaves NULL, 0 and
+    some wrong rates (whole-number division) unchanged, and those keep their own nudges.
+    """
+    start, stop = (COUNT_MARKER, STRETCH_MARKER) if which == "count" else (STRETCH_MARKER, None)
+    found = statements(section(text, start, stop) or "")
+    if not found:
+        return True
+    sql = found[-1]
+    try:
+        full = sorted(tuple(cell(v) for v in r) for r in seed_db().execute(sql).fetchall())
+        thin = sorted(tuple(cell(v) for v in r) for r in thinned_db().execute(sql).fetchall())
+    except sqlite3.Error:
+        return True
+    if full != thin:
+        return True
+    fail("calculate it from the data, don't type it in: your query gives the same answer however many rows there are")
+    return False
 
 
 def accuse(goal):
-    if goal not in LABELS and goal not in ("count", "region"):
+    import clues
+
+    if goal not in clues.LABELS and goal not in clues.GOALS:
         fail(f"unknown goal '{goal}'")
         return
     text = read_work(ACCUSATION)
     if text is None:
         fail(f"{ACCUSATION} doesn't exist yet: press Reset to get it back")
         return
-    if goal == "count":
-        accuse_count(text)
-    elif goal == "region":
-        accuse_region(text)
+    if goal in clues.GOALS:
+        clues.GOALS[goal](text)
     else:
         accuse_label(goal, text)
 
 
-mode = sys.argv[1] if len(sys.argv) > 1 else ""
-arg = sys.argv[2] if len(sys.argv) > 2 else ""
-if mode == "rows" and arg in CLUES:
-    CLUES[arg]()
-elif mode == "accuse":
-    accuse(arg)
-else:
-    fail(f"unknown check '{mode} {arg}'")
-report()
+def main():
+    import clues
+
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    arg = sys.argv[2] if len(sys.argv) > 2 else ""
+    if mode == "rows" and arg in clues.CLUES:
+        clue = clues.CLUES[arg]
+        if callable(clue):
+            clue()
+        else:
+            rows_clue(clue)
+    elif mode == "accuse":
+        accuse(arg)
+    else:
+        fail(f"unknown check '{mode} {arg}'")
+    report()
+
+
+if __name__ == "__main__":
+    # Run as a script, this file is __main__. clues.py imports it as casecheck, so hand over
+    # to that copy: then fail() and report() share one list of failures.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import casecheck
+
+    casecheck.main()

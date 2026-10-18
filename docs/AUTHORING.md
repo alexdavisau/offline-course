@@ -58,7 +58,7 @@ id = "python"
 version = "0.1.0"
 title = "Python"
 kind = "tech"
-summary = "Python fundamentals: variables, types, decisions and the built-in docs."
+summary = "Python fundamentals: variables, types, decisions, lists and loops, and the built-in docs."
 requires = ["local"]
 glyph = "py"
 ```
@@ -161,7 +161,7 @@ The learner's answer has surrounding spaces trimmed. An empty answer fails with 
 | `exact` | the trimmed answer equals `expected` character for character. `expected` itself is not trimmed, so don't put spaces round it. |
 | `case_insensitive` | the same, ignoring upper and lower case. |
 | `regex` | the **whole** trimmed answer matches `expected` (it's wrapped as `^(?:expected)[.!?]*$`, so trailing sentence punctuation is always accepted and you never add it yourself; Rust regex syntax). Use it to accept several forms, e.g. `expected = "[\"']?73[\"']?"` accepts `73`, `"73"` and `'73'`. Write regexes as TOML literal strings `'…'`: they need no escaping of backslashes or `"`. |
-| `number` | both are numbers and differ by at most 1e-9, so `10`, `10.0` and ` 10 ` all match `"10"`. The answer may also be English number words from zero to one thousand (`ten`, `forty-five`, `forty five`, `one hundred and five`, any capitals), and may be followed by up to three words made only of letters (`10 customers`, `forty active customers`). Those trailing words can't be number words or `and`, so `5 or 6` and `five or six` fail. `1,000` doesn't parse. Use it for every numeric answer, and don't add regexes for units or number words: `number` already accepts them. |
+| `number` | both are numbers and differ by at most 1e-9, so `10`, `10.0` and ` 10 ` all match `"10"`. The answer may also be English number words from zero to one thousand (`ten`, `forty-five`, `forty five`, `one hundred and five`, any capitals), and may be followed by up to three words made only of letters, hyphenated or not (`10 customers`, `forty active customers`, `16 give-ups`). No part of a trailing word may be a number word or one of `and`, `or`, `half` and `quarter`, so `5 or 6`, `five or six`, `752 and-a-half` and `752 give-or-take-ten` fail. Also accepted: one leading hedge word from `about`, `around`, `roughly`, `approximately`, `exactly`, `only` and `just` (`about 752`; not `almost` or `nearly`, which change the value); a trailing `of [the] <number>` before the words, where the first number is the value (`752 of the 3075 deliveries`); a letter unit glued to the digits (`36h`, `44hrs`, `3days`); and one leading `$` and one trailing `%` (`$4.50`, `75.5%`). `1,000` doesn't parse, and fractions in words (`a quarter of an hour`) aren't supported: ask in a fixed unit ("in minutes") instead. Use it for every numeric answer, and don't add regexes for units, symbols or number words: `number` already accepts them. |
 
 Answer lessons need `solutions/<chapter>/<lesson>/answer.txt` holding a right answer (§9).
 
@@ -222,7 +222,7 @@ columns = ["name", "total_cents"]   # optional: required result headers
 | `columns` | Optional. The learner's result headers must match these names (case-insensitive), in this order, or in any order with `column_order = "any"`. Use it so alias lessons (`AS total_cents`) can be checked. Unset (default): headers are ignored. A mismatch fails with `your columns are named (a, b); the question asks for (c, d). Check your aliases (AS ...)`; a wrong column count also names the answer's columns. |
 | `where_hint` | `false` (default). `true` adds ` — did you forget the WHERE clause?` when the query returns more rows than expected. Set it only in lessons about filtering. |
 
-Failures: `write a query first` (the file is empty or only comments), `your query returns 3 columns (id, name, cost); the answer has 2 columns. Check which columns you chose` (the column count is wrong; shown once instead of every row, with the learner's real header names), `query returned 5 rows, expected 3` (plus ` — did you forget the WHERE clause?` when `where_hint = true` and there are too many), `missing row (Ada, 36)`, `unexpected row (…)`, `row 2 is (…) but expected (…)`, or `your query failed: <SQLite's first error line>`. Column names are compared only when `columns` is set. In exact mode, when the values are right but the columns are in a different order, the failure is `right values, columns in the wrong order — check the order in your SELECT`. With `column_order = "any"`, a result so wide or repetitive that the search gives up fails with `couldn't match your columns automatically — list them in the order the question gives`: the learner can always pass by following the question's order. `validate` rejects `columns` whose length differs from the width of `expected`; `column_order = "any"` has no column limit.
+Failures: `write a query first` (the file is empty or only comments), `your query returns 3 columns (id, name, cost); the answer has 2 columns. Check which columns you chose` (the column count is wrong; shown once instead of every row, with the learner's real header names), `query returned 5 rows, expected 3` (plus ` — did you forget the WHERE clause?` when `where_hint = true` and there are too many), `missing row (Ada, 36)`, `unexpected row (…)`, `row 2 is (…) but expected (…)`, or `your query failed: <SQLite's message>` (one line, without the query echoed back; an aggregate in `WHERE` adds " — aggregates go in HAVING, not WHERE", here and in `sqlcheck`). Column names are compared only when `columns` is set. In exact mode, when the values are right but the columns are in a different order, the failure is `right values, columns in the wrong order — check the order in your SELECT`. With `column_order = "any"`, a result so wide or repetitive that the search gives up fails with `couldn't match your columns automatically — list them in the order the question gives`: the learner can always pass by following the question's order. `validate` rejects `columns` whose length differs from the width of `expected`; `column_order = "any"` has no column limit.
 
 ### 5.5 `command`: a check script
 
@@ -241,7 +241,7 @@ timeout_secs = 15
 It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
-- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths, plus the app's own environment;
+- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens;
 - **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:
@@ -350,10 +350,10 @@ timeout_secs = 5
 
 - **Editor lessons only.** `[run]` on any other work area is a validation error.
 - `cmd` is required and not empty: the program and its arguments, run directly (not through a shell). `timeout_secs` defaults to `5`.
-- Run saves the file, then runs `cmd` in the learner's working copy with the same environment as a `command` check (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`, empty stdin, 1 MiB per stream). Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
+- Run saves the file, then runs `cmd` in the learner's working copy with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.
 - Give every editor lesson a Run when the code produces output, and tell the learner to press **Run** in the Example section.
-- SQL editor lessons: load the module's shared data, then run the learner's query through the `sqlite3` CLI (POSIX `sh`), as the bundled lessons do: `cmd = ["sh", "-c", "exec sqlite3 -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]`. `-nullvalue NULL` shows a missing value as `NULL`, matching how `sql_rows` writes it.
+- SQL editor lessons: load the module's shared data, then run the learner's query through the `sqlite3` CLI (POSIX `sh`), as the bundled lessons do: `cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]`. `-init /dev/null` stops `sqlite3` reading the learner's `~/.sqliterc` (a `.mode box` or `.headers off` there would change what **Run** shows). `-nullvalue NULL` shows a missing value as `NULL`, matching how `sql_rows` writes it.
 
 ## 7. `lesson.md`: the body
 
@@ -385,7 +385,7 @@ timeout_secs = 5
 - The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed **Check**, a **Show answer** button appears; it asks first, then shows the solution read-only (§9), and the pass then earns no XP.
 - Any other `##` section (say `## Going further`) is shown to the learner as written.
 
-**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only for `http:`, `https:`, `mailto:` and `#…`. Of the module folder, only images in `assets/` are served to the browser (below).
+**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only when they start with `http:`, `https:` or `mailto:`; any other link, including a relative one such as `notes.html`, shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). Of the module folder, only images in `assets/` are served to the browser (below).
 
 **Images.** Use one when a picture explains something faster than words: a diagram of modes, a screenshot of what the learner should see, a piece of evidence in a case. Don't use one for decoration.
 
@@ -412,7 +412,7 @@ An image that breaks a rule is never shown as an image, even when `validate` isn
 
 *Working in dark and light themes.* The app has dark and light themes, and the same image shows on both. Give every image its own solid background, light or dark, rather than a transparent one: black lines on a transparent background vanish on a dark theme, and white lines vanish on a light one. Use strong contrast between lines and background, text at least as large as the lesson text when shown at the width it's drawn at, and don't rely on colour alone to tell parts apart (label them). The app adds a thin border and rounded corners, so don't draw your own frame.
 
-**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work**. Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**. (The bundled lessons aren't consistent yet: most bold **Run** and **Check** but write Reset and Reopen plainly, as in the examples in §12. New lessons bold every button.)
+**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work** (answer lessons instead show the lesson text with the answer boxes below it, in one scrolling column). Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**. (The bundled lessons aren't consistent yet: most bold **Run** and **Check** but write Reset and Reopen plainly, as in the examples in §12. New lessons bold every button.)
 
 ## 8. Work areas
 
@@ -420,9 +420,9 @@ One per lesson.
 
 | `work_area` | The learner sees | Use for | Check with |
 | --- | --- | --- | --- |
-| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
+| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
-| `terminal` | A real shell (`$SHELL -l`, else `/bin/zsh`) whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
+| `terminal` | A real shell, the clean **course shell** (§8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
 | `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal. **Reopen** after quitting. | Vim motions and editing. | `file_equals`, or `criteria` for projects |
 
 - **Editor highlighting** comes from the file extension: `.py`, `.sql`, `.rs`, `.lua`, `.toml`, `.md`. Anything else is plain text.
@@ -442,10 +442,17 @@ One per lesson.
 - Files the learner creates don't need to be listed. If you do list one (with a starter, such as an empty placeholder), **Show answer** shows the solution's version of it, which is the only way to make Show answer useful in a terminal lesson. The placeholder must still fail the check.
 - **Show answer shows every `editable` file**, fixtures included. Keep the list short (two or three files) so the answer stays readable.
 
-**The learner's own shell.** It's their `$SHELL` as a login shell, with their own prompt, aliases and settings. `ls` may be an alias with different formatting. So:
+**The course shell.** Terminal lessons never run the learner's own `$SHELL` or its startup files. Every learner gets the same clean shell:
 
-- write checks that compare names, not layout: for saved `ls` output, compare the set of words, ignoring order, spacing and extra columns where you can;
-- in each terminal Example, add a line such as "Your prompt and paths will look different."
+- **Program:** `/bin/zsh -f` on macOS; elsewhere `bash --noprofile --norc` if bash is installed, else `/bin/sh`. None of them reads a startup file (`~/.zshrc`, `~/.bashrc`, `~/.profile`, `$ENV`), so there are no aliases (`ls` is the system's own `ls`: no icons, no colours), no custom key bindings and no plugins. It's not a login shell. zsh still reads `/etc/zshenv` if the machine's administrator created one (stock macOS has none), so a managed Mac may differ.
+- **Environment:** built from an allowlist, not inherited: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept. `TERM` is `xterm-256color`, `COLORTERM` is `truecolor` (the terminal draws 24-bit colour), `SHELL` names the course shell, and `PATH` is `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin` followed by the app's own `PATH` without its relative entries (`.`, `bin`). Everything else is dropped, including `EDITOR` and `VISUAL` (which would put zsh in vi mode), `CDPATH` (which would change where `cd` goes), `PROMPT_COMMAND` and `CLICOLOR_FORCE`. `INPUTRC` is `/dev/null`, macOS bash's "default shell is now zsh" notice is silenced, and `HISTFILE` is `/dev/null`, so the learner's real history is never written.
+- **Prompt:** the working folder's name then `$ ` (`apples $ `) in zsh and bash; just `$ ` in sh.
+- **Neovim lessons** get the same allowlist (plus `XDG_*`, where Neovim keeps its state), on top of `--clean`. Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
+
+So:
+
+- the shell itself is predictable, but the system tools differ (macOS's BSD `ls` versus GNU `ls` on Linux): write checks that compare names, not layout. For saved `ls` output, compare the set of words, ignoring order, spacing, columns, colour codes and long-listing details where you can;
+- in each terminal Example, add a line such as "Your prompt and paths will look different." Show the prompt in examples as `$ `.
 
 **Tasks whose result is an absolute path (`pwd`).** The working copy is somewhere different for each learner, and in `validate` it's a random temporary folder. The validator copies solution files byte for byte: it doesn't run commands and doesn't substitute `$WORK_DIR`. So a solution can never hold the real absolute path, and a check that compares a saved path with `$WORK_DIR` fails the solution. Use one of these instead:
 
@@ -483,7 +490,7 @@ Put code that several check scripts share in the module's `_lib/` folder, in any
 - shell: `. "$MODULE_DIR/_lib/pathcheck.sh"`
 - Python: `sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")`, then `import checkkit`
 
-`_lib/` is never copied into the working copy, and the learner never sees it.
+`_lib/` is never copied into the working copy, and the learner never sees it. A helper's own `test_*.py` lives beside it (stdlib `unittest`) and a Rust test under `tests/` runs it as part of `cargo test`.
 
 ### checkkit.py
 
@@ -512,9 +519,12 @@ and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` an
 | `expect_computed(module, path, expected)` | a list of messages | Like `expect_values`, and each variable must also be calculated (its top-level assignment isn't a bare number or string), so a typed-in `total = 29` fails with "typed in by hand". Use it whenever the lesson says "let Python work it out". |
 | `computed_names(path)` | a set of names | Names assigned from an expression at the top level. `expect_computed` uses it. |
 | `prints_name(path, name)` | `True`/`False` | The file has a `print(...)` call that uses the variable `name`. |
-| `load_with(path, values, label=None)` | the learner's file, imported with some values swapped in (its prints are swallowed) | You need to try the learner's code on several inputs. `values` is `{"age": 18}`: the file's first top-level `age = …` line gets 18 instead, and the rest runs as written. A crash becomes one fail line starting `with age = 18, …` (or `label`), and the script stops. If the line is missing: "main.py should set age near the top". |
+| `load_with(path, values, label=None)` | the learner's file, imported with some values swapped in (its prints are swallowed) | You need to try the learner's code on several inputs. `values` is `{"age": 18}`: the file's first top-level `age = …` line gets 18 instead, and the rest runs as written. A value can also be a list, tuple or dict of numbers, strings, `True`/`False` and `None`, nested if you like: `{"prices": [4, 7, 9]}`. A crash becomes one fail line starting `with age = 18, …` (or `label`), and the script stops. If the line is missing: "main.py should set age near the top" (for a list, "…the list prices…"). |
 | `run_with(path, values, label=None)` | what the file printed, with those values swapped in | You check printed output on several inputs, e.g. both sides of an `if`. Runs in the check's own process, so it never touches the working copy. |
+| `has_node(path, "For")` | `True`/`False` | The file has that kind of statement anywhere: `"For"`, `"While"`, `"Break"` or `"Continue"` (or the class, `ast.For`). A list comprehension is not a `for` statement. Pairs with list swaps: swap in a new list to test the values, and require `For` so the learner can't hard-code the sum. |
 | `expect_output(printed, expected_lines, label)` | a message, or `None` | Comparing printed output with a list of lines. Spaces at line ends and blank lines at the end are ignored. The message reads `with age = 15, main.py should print "A" then "B" but it printed nothing`. |
+
+Every helper that reads the learner's code is fail-closed: a missing file or a syntax error stops the script with the same readable line (`main.py has a syntax error on line 2: '(' was never closed`), so the order you call `has_node`, `prints_name`, `computed_names`, `load_module` and `load_with` in never changes the message. Only `run_script` reports a syntax error in its own words, as Python's last traceback line.
 
 Typical checks:
 
@@ -546,13 +556,69 @@ Report the first failing value only, and say which value it was, so the learner 
 
 Limits of `load_with` and `run_with`:
 
+- **Only constants can be swapped in**: numbers, strings, `True`/`False`, `None`, and lists, tuples and dicts of them. Sets and objects raise a `TypeError` in the check, so test them before you ship. Each run gets a fresh copy, so a learner's `prices.append(...)` never changes the list in your check.
 - **Only plain `name = value` lines are swapped**: the first top-level assignment with a single name on the left. `age: int = 15`, `age = height = 15`, `a, age = 1, 15` and assignments inside an `if` or a function aren't, and a missing line fails with "main.py should set age near the top". Keep each input as its own plain line at the top of the starter.
 - **The learner's code runs as `__name__ == "learner_code"`**, as with `load_module`, so an `if __name__ == "__main__":` block doesn't run. Use `run_script` if a lesson teaches that idiom.
-- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs.
+- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs. In a `while` lesson, call `run_script(path, timeout=3)` once before the swaps (after `has_node`, which has already stopped on a syntax error): a loop that never ends then fails in 3 s with "your script ran for more than 3 s — is there an infinite loop?", instead of the whole check timing out, which in a project would cost the full 15 s for every goal in turn. A loop that ends for the starter's values but not for a swapped one still falls back on `timeout_secs`.
+
+Swapping a list works the same way, and `has_node` makes the learner use a loop while the values still come from the swap:
+
+```python
+fails = []
+if not checkkit.has_node(path, "For"):
+    fails.append("add a for loop that adds up the prices")
+else:
+    for prices in [[], [5], [2, 3, 4]]:
+        m = checkkit.load_with(path, {"prices": prices})
+        msg = checkkit.expect_equal(m.total, sum(prices), f"with prices = {prices!r}, total")
+        if msg:
+            fails = [msg]
+            break
+checkkit.report(fails)
+```
 
 Write the expected values as plain values or simple expressions in the check script (`29 / 3`), never by importing the solution.
 
 Only a bare number or string counts as "typed in" (`total = -29` counts as calculated, because `-29` is an expression). checkkit's fail messages also hardcode the name `main.py`. If you copy it into another module, keep the learner's file called `main.py` or change the messages.
+
+### sqlcheck.py
+
+`modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Single-query lessons don't need it: `sql_rows` (§5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Standard library only, one copy in the SQL module's `_lib/` (the case modules carry their own engine, `casecheck.py`: see below).
+
+A project's `check.py` is the question table plus one call:
+
+```python
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")
+import sqlcheck  # noqa: E402
+
+QUESTIONS = {"1": {"rows": [...], "columns": ("name", "price"), "sources": (...), ...}}
+sqlcheck.main("report.sql", "cafe.sql", QUESTIONS)
+```
+
+It is run once per question, `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1"]` (then `q2`, …), and the seed is read from `$MODULE_DIR/_data/<seed file>`. Question numbers are single digits.
+
+| Key | Meaning |
+| --- | --- |
+| `rows` | The expected rows. Cells are compared as text: NULL is `NULL`, and `16.0` matches `16`. |
+| `columns` | The expected column names, used only in the message "should show name and price". |
+| `sources` | One `SELECT` per column. The learner's column must draw its values from it, in any column order, so an alias never fails correct work. Use `None` for a column that can hold anything, such as a count. |
+| `ordered` | `True` if the row order is part of the answer. Right rows in the wrong order then say `order` (for example "cheapest first"). |
+| `too_many`, `too_few` | The nudge after "returned 7 rows, expected 6". Say what to look at, never the answer. |
+| `wrong_rows` | Optional. Added after "shows the row (…), which isn't part of the answer". |
+| `aliases` | Optional. Column names the query must use, in any case and order. Only mentioned once the rows are right. Whether or not it's set, a header that matches one of `columns` must label that column: `SUM(quantity) AS orders, COUNT(*) AS units` fails with "the column named orders holds units' values — check which column each AS names". |
+| `require` | Optional. `[(regex, message)]`: the query text, with comments removed, must match each, for example `(r"\bfrom\b", "count from the data, don't type the number in")`. |
+
+Limits: it reads the **first** query under each marker and fails if there are two; a `--` inside a string literal is treated as a comment by `require` (not by the query itself); and it grades the result of one `SELECT`, not the effect of statements that change the database. Fail lines go through `json.dumps`, so quotes in a message are safe.
+
+### casecheck.py (case modules)
+
+Each case module (`kind = "case"`) carries the case check engine, `_lib/casecheck.py`, adapted from the same code as `sqlcheck.py`. It has two modes: `casecheck.py rows <clue>` checks a clue's `query.sql` (rows in any order, columns in any order, found by their values), and `casecheck.py accuse <goal>` checks one goal of `accusation.sql` (the `-- label:` lines, the corrected count under `-- Corrected count`, a stretch query under `-- Stretch`). Like `sqlcheck.py`, a header that names one of the clue's columns must label that column, so swapped aliases fail.
+
+The engine is the **same file in every case module**: `tests/lib_copies.rs` fails if the copies differ, so change them all at once (decision 14: one copy per module, kept identical by a test). Everything that differs per case lives next to it in `_lib/clues.py`: `SEED` (the seed's name in `_data/`), `CLUES` (a table per clue, or a function), `LABELS` (each label's accepted pattern and nudges) and `GOALS` (goals that run a query). The engine's docstring and `rows_clue` list the keys. `tests/casecheck_helper.rs` runs each case's variants and wrong turns.
 
 ## 11. The lesson standard
 
@@ -563,6 +629,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Each idea has one home lesson.** It's taught in exactly one place, so later lessons can point back to it.
 - **Syntax counts as an idea.** A symbol the learner must type, such as the shell's `>` (save output to a file) or `..` (the folder above), needs a home lesson before any task uses it. Either give it its own lesson, or teach it in the Concept of the lesson whose idea it belongs to (`..` in the `cd` lesson). After that, any later lesson may use it, in any work area, without explaining it again. A Try it never needs syntax that no earlier lesson and not its own Concept has taught.
 - **Concept lessons come first.** An idea that isn't specific to the tool (what a variable is, what a mode is, what a folder is) gets its own `answer` lesson first, checked by **predicting the result**: "after `x = 3` then `x = x + 2`, what is `x`?". The applied lesson after it spends its Concept only on the tool's syntax.
+- **Concept snippets never use the Try it's names or data.** A code line in the Concept (`for card in deck:`) uses neutral names and values, as the Example does. If the Concept's snippet reads `while saved < goal:` and the Try it asks for exactly that loop over `saved` and `goal`, the Concept is the answer.
 - **The Example is close to the task but not its answer.** Show exactly what the learner will see: code and its output, keys and the resulting file, a command and what it prints.
 - **Try it says where, what, and how to know it's done** (press **Run**, save with `:wq`, then press **Check**) and mentions **Reset**.
 - **Hint:** one nudge for the most likely mistake, without giving the answer away.
@@ -1039,7 +1106,7 @@ Notes:
 
 Work through this list for each module.
 
-- [ ] `module.toml` has `id`, `version`, `title`, `kind`, plus `summary` and `requires = ["local"]`; `glyph` and `accent` if you want them.
+- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs an editor, terminal, Neovim or a `command` check (§2); `glyph` and `accent` if you want them.
 - [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers`) check and `builds_on`.
 - [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
@@ -1049,7 +1116,9 @@ Work through this list for each module.
 - [ ] Every fail message is escaped (§5.5). Run each check script by hand on a broken working copy: no failure may read "the check script printed a malformed fail line".
 - [ ] Every image is in `assets/`, has alt text that says what it shows, and reads well on a dark and a light theme (solid background, no transparent one) (§7).
 - [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons, `answers.toml` for answers lessons).
+- [ ] No Concept snippet uses the Try it's names or data: compare the identifiers and numbers in each Concept's code with the Try it and the starter, and rename any overlap.
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
+- [ ] Every edge a task states (inclusive dates, `>=` thresholds) has a row on it in the seed, or the check can't fail the off-by-one. Look each edge up in the data before you write the question.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:
 
   ```sh

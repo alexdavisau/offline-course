@@ -395,3 +395,19 @@ fn logos_stay_png_or_webp_after_lesson_images_added_jpeg() {
     assert!(check_logo(b"\xff\xd8\xff\xe0jpeg").is_err());
     assert!(check_logo(b"<svg/>").is_err());
 }
+
+/// Run output keeps query results as columns: no wrapping, it scrolls sideways in its own box.
+#[test]
+fn run_output_scrolls_sideways_instead_of_wrapping() {
+    let css = std::fs::read_to_string("web/style.css").unwrap();
+    let start = css
+        .find(".run-output pre {")
+        .expect("a .run-output pre rule");
+    let rule = &css[start..start + css[start..].find('}').unwrap()];
+    assert!(rule.contains("white-space: pre;"), "{rule}");
+    assert!(rule.contains("overflow-x: auto"), "{rule}");
+    assert!(
+        !rule.contains("pre-wrap") && !rule.contains("break-word"),
+        "{rule}"
+    );
+}

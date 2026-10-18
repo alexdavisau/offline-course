@@ -16,12 +16,132 @@ const WAIT_POLL: Duration = Duration::from_millis(20);
 /// How long `kill` waits after SIGHUP before sending SIGKILL.
 const KILL_GRACE: Duration = Duration::from_millis(300);
 
-/// The learner's shell for `terminal` lessons: `$SHELL`, else `/bin/zsh`.
-pub fn default_shell() -> String {
-    std::env::var("SHELL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/bin/zsh".to_string())
+/// Which shell a terminal lesson runs. Lessons get a fixed course shell, never
+/// the learner's own `$SHELL` with its startup files, so prompts, aliases (an
+/// `ls` that adds icons) and key bindings are the same for everyone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellKind {
+    Zsh,
+    Bash,
+    Sh,
+}
+
+/// The course shell: its program, arguments and kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseShell {
+    pub kind: ShellKind,
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+impl CourseShell {
+    /// Program then arguments, as `PtySession::spawn_clean` takes them.
+    pub fn command(&self) -> Vec<String> {
+        std::iter::once(self.program.clone())
+            .chain(self.args.iter().cloned())
+            .collect()
+    }
+
+    /// The prompt: the working folder's name then `$ ` (sh can only show `$ `).
+    pub fn prompt(&self) -> &'static str {
+        match self.kind {
+            ShellKind::Zsh => "%1~ $ ",
+            ShellKind::Bash => "\\W $ ",
+            ShellKind::Sh => "$ ",
+        }
+    }
+}
+
+/// `/bin/zsh -f` on macOS (no startup files at all); elsewhere `bash
+/// --noprofile --norc` when bash is installed, else `/bin/sh` (which reads only
+/// `$ENV`, and that is never passed on).
+pub fn course_shell() -> CourseShell {
+    let shell = |kind, program: &str, args: &[&str]| CourseShell {
+        kind,
+        program: program.to_string(),
+        args: args.iter().map(|a| a.to_string()).collect(),
+    };
+    if cfg!(target_os = "macos") && Path::new("/bin/zsh").is_file() {
+        return shell(ShellKind::Zsh, "/bin/zsh", &["-f"]);
+    }
+    match find_program("bash") {
+        Some(bash) => shell(ShellKind::Bash, &bash, &["--noprofile", "--norc"]),
+        None => shell(ShellKind::Sh, "/bin/sh", &[]),
+    }
+}
+
+/// The first executable `name` on the course PATH (see `clean_env`).
+fn find_program(name: &str) -> Option<String> {
+    find_in(&course_path(), name)
+}
+
+/// The first file `name` in the absolute folders of `path`. A relative entry
+/// would resolve against the server's own working folder, so it is skipped.
+fn find_in(path: &str, name: &str) -> Option<String> {
+    path.split(':')
+        .filter(|d| Path::new(d).is_absolute())
+        .map(|d| Path::new(d).join(name))
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Searched first, so the course's tools come from the usual places; the
+/// app's own PATH follows, so NixOS and Guix systems still find theirs.
+const MIN_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// The minimal list, then the app's PATH without its relative entries (`.`
+/// or `bin` would resolve against whatever folder the shell is in).
+fn course_path() -> String {
+    path_from(&std::env::var("PATH").unwrap_or_default())
+}
+
+fn path_from(app: &str) -> String {
+    std::iter::once(MIN_PATH)
+        .chain(app.split(':').filter(|d| Path::new(d).is_absolute()))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// The variables a lesson's processes keep from the app's environment: HOME,
+/// USER, LOGNAME, LANG, LC_* and TMPDIR, plus any starting with one of
+/// `keep_prefixes`. Everything else is dropped. Shared by `clean_env` (the
+/// terminal and Neovim) and `run_process` (checks and **Run**).
+pub fn allowlisted(keep_prefixes: &[&str]) -> Vec<(String, String)> {
+    std::env::vars()
+        .filter(|(k, _)| {
+            matches!(k.as_str(), "HOME" | "USER" | "LOGNAME" | "LANG" | "TMPDIR")
+                || k.starts_with("LC_")
+                || keep_prefixes.iter().any(|p| k.starts_with(p))
+        })
+        .collect()
+}
+
+/// The environment for a lesson's terminal or Neovim, built from an allowlist
+/// rather than inherited (see `allowlisted`): EDITOR and VISUAL, which put zsh
+/// in vi mode, ENV, CDPATH, PROMPT_COMMAND, CLICOLOR_FORCE and the rest are
+/// dropped. TERM, COLORTERM (xterm.js draws 24-bit colour, so Neovim's
+/// `termguicolors` detection is the same on every machine), SHELL, PATH and,
+/// for a shell, PS1 are set; readline's INPUTRC is emptied, macOS bash's zsh
+/// notice silenced, and HISTFILE points at /dev/null so the learner's real
+/// history is never written.
+pub fn clean_env(
+    shell: &CourseShell,
+    prompt: bool,
+    keep_prefixes: &[&str],
+) -> Vec<(String, String)> {
+    let mut env = allowlisted(keep_prefixes);
+    let mut set = |k: &str, v: &str| env.push((k.to_string(), v.to_string()));
+    set("TERM", "xterm-256color");
+    set("COLORTERM", "truecolor");
+    set("SHELL", &shell.program);
+    set("PATH", &course_path());
+    set("INPUTRC", "/dev/null");
+    set("BASH_SILENCE_DEPRECATION_WARNING", "1");
+    set("HISTFILE", "/dev/null");
+    if prompt {
+        set("PS1", shell.prompt());
+    }
+    env
 }
 
 /// A child process attached to a pseudo-terminal. Shareable across threads:
@@ -37,8 +157,37 @@ pub struct PtySession {
 }
 
 impl PtySession {
-    /// Spawns `cmd` (program then arguments) in `cwd` on a new `cols`×`rows` terminal.
-    pub fn spawn(cmd: &[String], cwd: &Path, cols: u16, rows: u16) -> anyhow::Result<Self> {
+    /// Spawns `cmd` (program then arguments) in `cwd` on a new `cols`×`rows`
+    /// terminal, with the app's own environment plus `TERM`. For tests only:
+    /// lessons use `spawn_clean`, so nothing of the app's environment leaks.
+    pub fn spawn_inherit_env_for_tests(
+        cmd: &[String],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+    ) -> anyhow::Result<Self> {
+        Self::spawn_inner(cmd, cwd, cols, rows, None)
+    }
+
+    /// As `spawn_inherit_env_for_tests`, but the child gets exactly `env` and nothing inherited
+    /// (see `clean_env`).
+    pub fn spawn_clean(
+        cmd: &[String],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        env: &[(String, String)],
+    ) -> anyhow::Result<Self> {
+        Self::spawn_inner(cmd, cwd, cols, rows, Some(env))
+    }
+
+    fn spawn_inner(
+        cmd: &[String],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        env: Option<&[(String, String)]>,
+    ) -> anyhow::Result<Self> {
         let (program, args) = cmd.split_first().ok_or_else(|| anyhow!("empty command"))?;
         // See `spawn_lock`: other children must not inherit this terminal's fds.
         let spawned = crate::check::command::spawn_lock();
@@ -48,7 +197,15 @@ impl PtySession {
         let mut builder = CommandBuilder::new(program);
         builder.args(args);
         builder.cwd(cwd);
-        builder.env("TERM", "xterm-256color");
+        match env {
+            Some(env) => {
+                builder.env_clear();
+                for (k, v) in env {
+                    builder.env(k, v);
+                }
+            }
+            None => builder.env("TERM", "xterm-256color"),
+        }
         let child = pair
             .slave
             .spawn_command(builder)
@@ -230,5 +387,30 @@ impl Write for SharedWriter {
 
     fn flush(&mut self) -> io::Result<()> {
         lock(&self.0).flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{find_in, path_from, MIN_PATH};
+
+    #[test]
+    fn relative_path_entries_are_dropped() {
+        assert_eq!(path_from(""), MIN_PATH);
+        assert_eq!(
+            path_from("bin:.::/opt/tools/bin:./x"),
+            format!("{MIN_PATH}:/opt/tools/bin")
+        );
+    }
+
+    #[test]
+    fn programs_are_only_found_in_absolute_folders() {
+        // Tests run in the crate root, which holds Cargo.toml.
+        assert_eq!(find_in(".:", "Cargo.toml"), None);
+        let root = env!("CARGO_MANIFEST_DIR");
+        assert_eq!(
+            find_in(&format!(".:{root}"), "Cargo.toml"),
+            Some(format!("{root}/Cargo.toml"))
+        );
     }
 }

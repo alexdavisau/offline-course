@@ -87,6 +87,6 @@ Each box matches one clue, in order. Clues 2 and 3 explain why the slide says mo
 
 ## Check
 
-Answers, six required boxes and one stretch, matched ignoring capitals: `customers_v1` (or `customers v1`); anything containing `status`; anything containing `address`; anything containing `crm` (as in `crm-migration`); anything containing `reporting` or `finance lead` (Finance reporting lead or Reporting analyst) or naming the owner by what they own (`slide owner`, `the slide's owner`, `board pack's owner`, `owner of the board pack`); the same pattern as `OWNER` in `_lib/casecheck.py`; the number 40; stretch, starting with `Sydney`.
+Answers, six required boxes and one stretch, matched ignoring capitals: `customers_v1` (or `customers v1`); anything containing `status`; anything containing `address`; anything containing `crm` (as in `crm-migration`); anything containing `reporting` or `finance lead` (Finance reporting lead or Reporting analyst) or naming the owner by what they own (`slide owner`, `the slide's owner`, `board pack's owner`, `owner of the board pack`); the same pattern as `OWNER` in `_lib/clues.py`; the number 40; stretch, starting with `Sydney`.
 
 It draws on: Reading lineage, Clue 1: Upstream, Clue 2: Fresh but frozen, Clue 3: Counted twice, Clue 4: The alarm in an empty room, and Clue 5: Who was told (this chapter's versions).
