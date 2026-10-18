@@ -4,6 +4,11 @@
 //! Failures 1–4 are free. From the 5th, the key is locked for
 //! `min(2^(n-5) * 2 s, 15 min)` from that failure. A refused attempt is not
 //! a failure and does not extend the lock.
+//!
+//! Sign-in uses [`RateLimiter::reserve`]: every attempt is counted as a
+//! failure *before* the password is checked, atomically across its keys, and
+//! a success hands it back with [`RateLimiter::refund`]. So a burst of
+//! parallel guesses gets the same five as a sequence of them.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -58,15 +63,45 @@ impl RateLimiter {
     pub fn record_failure(&self, key: &str, now: SystemTime) {
         let mut inner = self.lock();
         inner.sweep(now);
-        let entry = inner.entries.entry(key.to_string()).or_insert(Entry {
-            failures: 0,
-            last_failure: now,
-            locked_until: None,
-        });
-        entry.failures = entry.failures.saturating_add(1);
-        entry.last_failure = now;
-        if entry.failures > FREE_FAILURES {
-            entry.locked_until = Some(now + lock_for(entry.failures));
+        inner.charge(key, now);
+    }
+
+    /// Under one lock: refuses with the longest wait when any of `keys` is
+    /// locked (charging nothing); otherwise counts the attempt as a failure
+    /// against every key. Undo with [`refund`](Self::refund) when the
+    /// attempt turns out to be good.
+    pub fn reserve(&self, keys: &[&str], now: SystemTime) -> Result<(), Duration> {
+        let mut inner = self.lock();
+        inner.sweep(now);
+        let wait = keys
+            .iter()
+            .filter_map(|k| inner.entries.get(*k).and_then(|e| e.locked_until))
+            .filter(|until| *until > now)
+            .map(|until| until.duration_since(now).unwrap_or_default())
+            .max();
+        if let Some(wait) = wait {
+            return Err(wait);
+        }
+        for key in keys {
+            inner.charge(key, now);
+        }
+        Ok(())
+    }
+
+    /// Hands back one reserved attempt on `key`. The reservation was only
+    /// granted while the key was unlocked, so once the count is back within
+    /// the free failures any lock it set is lifted too.
+    pub fn refund(&self, key: &str) {
+        let mut inner = self.lock();
+        let Some(entry) = inner.entries.get_mut(key) else {
+            return;
+        };
+        entry.failures = entry.failures.saturating_sub(1);
+        if entry.failures <= FREE_FAILURES {
+            entry.locked_until = None;
+        }
+        if entry.failures == 0 {
+            inner.entries.remove(key);
         }
     }
 
@@ -86,6 +121,19 @@ impl RateLimiter {
 }
 
 impl Inner {
+    fn charge(&mut self, key: &str, now: SystemTime) {
+        let entry = self.entries.entry(key.to_string()).or_insert(Entry {
+            failures: 0,
+            last_failure: now,
+            locked_until: None,
+        });
+        entry.failures = entry.failures.saturating_add(1);
+        entry.last_failure = now;
+        if entry.failures > FREE_FAILURES {
+            entry.locked_until = Some(now + lock_for(entry.failures));
+        }
+    }
+
     fn sweep(&mut self, now: SystemTime) {
         let due = self
             .last_sweep
@@ -122,6 +170,33 @@ mod tests {
         assert_eq!(lock_for(9), Duration::from_secs(32));
         assert_eq!(lock_for(14), MAX_LOCK);
         assert_eq!(lock_for(u32::MAX), MAX_LOCK);
+    }
+
+    #[test]
+    fn reserve_is_atomic_across_keys_and_refund_lifts_its_lock() {
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let rl = RateLimiter::new();
+        for _ in 0..5 {
+            assert!(rl.reserve(&["u", "ip"], t0).is_ok());
+        }
+        // The 5th reservation locked both keys; the 6th is refused and
+        // charges nothing.
+        assert_eq!(rl.reserve(&["u", "ip"], t0), Err(Duration::from_secs(2)));
+        assert_eq!(
+            rl.reserve(&["other", "ip"], t0),
+            Err(Duration::from_secs(2))
+        );
+        assert!(rl.check("other", t0).is_ok());
+        // The 5th turned out to be the right password: its lock goes.
+        rl.refund("ip");
+        assert!(rl.check("ip", t0).is_ok());
+        rl.clear("u");
+        assert!(rl.reserve(&["u", "ip"], t0).is_ok());
+        assert_eq!(rl.check("ip", t0), Err(Duration::from_secs(2)));
+        for _ in 0..5 {
+            rl.refund("ip");
+        }
+        assert!(rl.check("ip", t0).is_ok());
     }
 
     #[test]

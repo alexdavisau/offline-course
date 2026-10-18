@@ -175,31 +175,40 @@ pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<
 ///
 /// In the server role the learner router sits behind one session layer:
 /// every `/api/*` route needs a session except sign-in, sign-out, `/api/me`
-/// and reading themes. `GET /api/learner` refuses without one by itself
-/// (see `api::public_routes`). Static assets, `/theme.css`, `/theme-assets/*`,
+/// and reading themes. Static assets, `/theme.css`, `/theme-assets/*`,
 /// `/module-assets/*` and `/healthz` stay public.
 pub fn app(state: AppState) -> Router {
     #[cfg(feature = "local")]
     let pty_session = get(pty::session);
     #[cfg(not(feature = "local"))]
     let pty_session = get(no_pty);
-    let mut learner = api::routes()
+    let mut learner = api::routes(state.role)
         .merge(theme::write_routes())
         .route("/api/pty/{id}/{key}", pty_session);
     if state.is_server() {
-        learner = learner.route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth::require_session,
-        ));
+        learner = learner
+            .route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_session,
+            ))
+            // `route_layer` also wraps each path's "method not allowed"
+            // answer; replacing that default afterwards keeps a wrong
+            // method a 405, session or not.
+            .method_not_allowed_fallback(method_not_allowed);
     }
     learner
-        .merge(api::public_routes(state.role))
+        .merge(api::public_routes())
         .merge(theme::public_routes())
         .merge(auth::routes(state.is_server()))
         .route("/healthz", get(health::healthz))
         .fallback(assets)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
+}
+
+/// 405 for a path that exists without this method.
+async fn method_not_allowed() -> ApiError {
+    error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")
 }
 
 /// A build without the `local` feature has no terminal: the route only refuses.

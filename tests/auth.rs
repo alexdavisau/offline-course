@@ -19,7 +19,8 @@ use tower::ServiceExt;
 use trainer::accounts::session::SESSION_TTL_SECS;
 use trainer::accounts::{ManualClock, User, UserRole};
 use trainer::module::load_modules;
-use trainer::server::{CookieSecure, IpNet, ServerConfig, ServerHooks};
+use trainer::server::{CookieSecure, IpNet, ServerConfig, ServerHooks, MAX_CONCURRENT_VERIFIES};
+use trainer::web::auth::ip_bucket;
 use trainer::web::client_ip::client_ip;
 use trainer::web::{app, AppState, SharedModules};
 
@@ -523,6 +524,8 @@ async fn disabled_user_sessions_are_gone() {
     let user = s.user("sam", &pw);
     let cookie = s.sign_in("sam", &pw).await;
     s.server().accounts.set_disabled(&user.id, true).unwrap();
+    // Gone at once, before any request touches them.
+    assert_eq!(session_rows(&s, &user.id), 0);
     assert_eq!(
         s.send(get_with("/api/me", Some(&cookie))).await.0,
         StatusCode::UNAUTHORIZED
@@ -749,4 +752,172 @@ async fn me_in_local_role_reports_local() {
 fn local_state(modules: &Path, data: &Path) -> AppState {
     let (loaded, errors) = load_modules(modules);
     AppState::local(Arc::new(SharedModules::new(loaded, errors)), data, 4747).unwrap()
+}
+
+fn session_rows(s: &Server, user_id: &str) -> i64 {
+    let db = rusqlite::Connection::open(s.state.data_dir.join("progress.db")).unwrap();
+    db.query_row(
+        "SELECT COUNT(*) FROM sessions WHERE user_id = ?1",
+        [user_id],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+/// Sends every request at once and returns the statuses.
+async fn burst(s: &Server, reqs: Vec<Request<Body>>) -> Vec<StatusCode> {
+    let tasks: Vec<_> = reqs
+        .into_iter()
+        .map(|req| {
+            let app = s.app.clone();
+            tokio::spawn(async move { app.oneshot(req).await.unwrap().status() })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for t in tasks {
+        out.push(t.await.unwrap());
+    }
+    out
+}
+
+fn count(statuses: &[StatusCode], want: StatusCode) -> usize {
+    statuses.iter().filter(|s| **s == want).count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_wrong_logins_are_rate_limited() {
+    let s = Server::new();
+    s.user("sam", &generated());
+    // 50 parallel guesses at one account from one client.
+    let reqs = (0..50).map(|_| login("sam", "wrong-password-x")).collect();
+    let statuses = burst(&s, reqs).await;
+    let gate = &s.server().verify_gate;
+    let wrong = count(&statuses, StatusCode::UNAUTHORIZED);
+    // A guess that waited too long for a check slot (a slow machine) is a
+    // 503, never a 401 or a free extra guess.
+    let busy = count(&statuses, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(wrong + busy, 5, "{statuses:?}");
+    assert_eq!(
+        count(&statuses, StatusCode::TOO_MANY_REQUESTS),
+        45,
+        "{statuses:?}"
+    );
+    assert_eq!(
+        wrong,
+        gate.total(),
+        "only the 401s reached the password check"
+    );
+    assert!(gate.total() <= 5);
+    assert!(
+        gate.peak() <= MAX_CONCURRENT_VERIFIES,
+        "peak {}",
+        gate.peak()
+    );
+
+    // Many accounts from many tunnel clients: each is within its own limit,
+    // so only the global cap holds them back. Checks never exceed the cap,
+    // and a request that can't get a slot in time gets 503, not a queue.
+    let s = Server::new();
+    let reqs = (0..40)
+        .map(|n| {
+            tunnel_login(
+                &format!("u{n}"),
+                "wrong-password-x",
+                PROXY,
+                &format!("198.51.100.{n}"),
+            )
+        })
+        .collect();
+    let statuses = burst(&s, reqs).await;
+    let gate = &s.server().verify_gate;
+    let wrong = count(&statuses, StatusCode::UNAUTHORIZED);
+    let busy = count(&statuses, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(wrong + busy, 40, "{statuses:?}");
+    assert_eq!(wrong, gate.total());
+    assert!(
+        gate.peak() <= MAX_CONCURRENT_VERIFIES,
+        "peak {}",
+        gate.peak()
+    );
+    assert!(gate.peak() >= 2, "the burst ran checks in parallel");
+}
+
+#[tokio::test]
+async fn busy_login_is_refunded_and_says_retry() {
+    // Hold every slot, then sign in: 503 with Retry-After, not charged.
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let gate = s.server().verify_gate.clone();
+    let mut held = Vec::new();
+    for _ in 0..MAX_CONCURRENT_VERIFIES {
+        held.push(gate.enter(Duration::from_secs(1)).await.unwrap());
+    }
+    let res = s
+        .app
+        .clone()
+        .oneshot(login("sam", "wrong-password-x"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(res.headers()["retry-after"], "1");
+    drop(held);
+    // Five real failures are still free: the busy one wasn't counted.
+    for n in 1..=5 {
+        let (status, _, _) = s.send(login("sam", "wrong-password-x")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "failure {n}");
+    }
+    assert_eq!(
+        s.send(login("sam", &pw)).await.0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn ipv6_clients_share_a_lock_per_64() {
+    assert_eq!(ip_bucket(ip("192.0.2.7")), "192.0.2.7");
+    assert_eq!(ip_bucket(ip("::ffff:192.0.2.7")), "192.0.2.7");
+    assert_eq!(ip_bucket(ip("2001:db8:1:2:aaaa::1")), "2001:db8:1:2::/64");
+    let s = Server::new();
+    for n in 1..=5 {
+        let cf = format!("2001:db8:1:2::{n:x}");
+        let req = tunnel_login(&format!("v{n}"), "nope-nope-nope", PROXY, &cf);
+        assert_eq!(s.send(req).await.0, StatusCode::UNAUTHORIZED);
+    }
+    let req = tunnel_login("v6", "nope-nope-nope", PROXY, "2001:db8:1:2:ffff::9");
+    assert_eq!(s.send(req).await.0, StatusCode::TOO_MANY_REQUESTS);
+    let req = tunnel_login("v7", "nope-nope-nope", PROXY, "2001:db8:1:3::1");
+    assert_eq!(
+        s.send(req).await.0,
+        StatusCode::UNAUTHORIZED,
+        "the next /64 is apart"
+    );
+}
+
+#[tokio::test]
+async fn wrong_method_is_405_with_or_without_session() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let cookie = s.sign_in("sam", &pw).await;
+    for c in [None, Some(cookie.as_str())] {
+        for (method, path) in [
+            ("DELETE", "/api/progress"),
+            ("GET", "/api/themes/active"),
+            ("POST", "/api/modules"),
+            ("POST", "/api/learner"),
+        ] {
+            let mut b = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("host", LAN)
+                .header("origin", LAN_ORIGIN)
+                .header("content-type", "application/json");
+            if let Some(c) = c {
+                b = b.header("cookie", c);
+            }
+            let (status, _, _) = s.send(b.body(Body::from("{}")).unwrap()).await;
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
+        }
+    }
 }

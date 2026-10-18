@@ -229,12 +229,31 @@ impl AccountStore {
         found(n)
     }
 
+    /// Disabling a user also ends every session they have, in the same
+    /// transaction, so no request is served on one afterwards.
     pub fn set_disabled(&self, user_id: &str, disabled: bool) -> Result<(), AccountError> {
-        let n = self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let n = tx.execute(
             "UPDATE users SET disabled = ?2 WHERE id = ?1",
             params![user_id, disabled],
         )?;
-        found(n)
+        found(n)?;
+        // The sessions table belongs to `SessionStore`; a tool that opened
+        // only the accounts may run before it exists.
+        let has_sessions = tx
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if disabled && has_sessions {
+            tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Replaces the user's roles with `roles`.

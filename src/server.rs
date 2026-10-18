@@ -9,6 +9,7 @@ use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context};
@@ -72,6 +73,74 @@ impl Default for ServerHooks {
     }
 }
 
+/// How many password checks may run at once. Each Argon2id check holds
+/// about 19 MiB for a few hundred milliseconds, so this bounds both memory
+/// and CPU however many sign-ins arrive together.
+pub const MAX_CONCURRENT_VERIFIES: usize = 4;
+/// How long a sign-in waits for a free check before getting 503.
+pub const VERIFY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The global cap on concurrent password checks, with counters the tests
+/// read: how many checks ran, and the most that ran at once.
+pub struct VerifyGate {
+    slots: Arc<tokio::sync::Semaphore>,
+    running: AtomicUsize,
+    peak: AtomicUsize,
+    total: AtomicUsize,
+}
+
+/// One running password check; dropping it frees the slot. It is owned, so
+/// it moves into the blocking task and stays held until the check really
+/// ends, even if the request is dropped first.
+pub struct VerifySlot {
+    gate: Arc<VerifyGate>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+}
+
+impl Drop for VerifySlot {
+    fn drop(&mut self) {
+        self.gate.running.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl VerifyGate {
+    pub fn new(slots: usize) -> Self {
+        VerifyGate {
+            slots: Arc::new(tokio::sync::Semaphore::new(slots)),
+            running: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+            total: AtomicUsize::new(0),
+        }
+    }
+
+    /// A slot, or `None` when none frees up within `wait`. Waiting is
+    /// bounded by the caller's own limit: each waiter is one sign-in that
+    /// already holds its rate-limit reservations.
+    pub async fn enter(self: &Arc<Self>, wait: std::time::Duration) -> Option<VerifySlot> {
+        let permit = tokio::time::timeout(wait, self.slots.clone().acquire_owned())
+            .await
+            .ok()?
+            .ok()?;
+        let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(now, Ordering::SeqCst);
+        self.total.fetch_add(1, Ordering::SeqCst);
+        Some(VerifySlot {
+            gate: self.clone(),
+            _permit: permit,
+        })
+    }
+
+    /// The most checks that ran at the same time.
+    pub fn peak(&self) -> usize {
+        self.peak.load(Ordering::SeqCst)
+    }
+
+    /// How many checks have run.
+    pub fn total(&self) -> usize {
+        self.total.load(Ordering::SeqCst)
+    }
+}
+
 /// What the server role knows beyond the local app's state: its config,
 /// accounts, sessions and the login rate limiter.
 pub struct ServerState {
@@ -79,6 +148,7 @@ pub struct ServerState {
     pub accounts: Arc<AccountStore>,
     pub sessions: SessionStore,
     pub limiter: RateLimiter,
+    pub verify_gate: Arc<VerifyGate>,
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
 }
@@ -94,6 +164,7 @@ impl ServerState {
             accounts,
             sessions,
             limiter: RateLimiter::new(),
+            verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
             clock: hooks.clock,
             log: hooks.log,
         }))

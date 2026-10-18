@@ -20,7 +20,7 @@ use super::client_ip::{client_ip, is_trusted, Peer};
 use super::{error, resolve_learner, ApiError, AppState};
 use crate::accounts::session::SESSION_TTL_SECS;
 use crate::accounts::{User, MAX_USERNAME_CHARS};
-use crate::server::{CookieSecure, Scheme, ServerConfig, ServerState};
+use crate::server::{CookieSecure, Scheme, ServerConfig, ServerState, VERIFY_WAIT};
 
 pub const SESSION_COOKIE: &str = "trainer_session";
 /// The same words whether the user exists or not.
@@ -50,9 +50,23 @@ pub fn session_cookie(headers: &HeaderMap) -> Option<String> {
         })
 }
 
+tokio::task_local! {
+    /// The user `require_session` resolved for the request being served,
+    /// so the handler sees the same user without a second lookup.
+    static SESSION_USER: User;
+}
+
 /// The signed-in user in the server role; `None` without a live session
-/// (and always in the local role, which has no accounts).
+/// (and always in the local role, which has no accounts). Behind the
+/// session layer this is the user the layer resolved; elsewhere it reads
+/// the cookie.
 pub fn current_user(state: &AppState, headers: &HeaderMap) -> anyhow::Result<Option<User>> {
+    if !state.is_server() {
+        return Ok(None);
+    }
+    if let Ok(user) = SESSION_USER.try_with(User::clone) {
+        return Ok(Some(user));
+    }
     let (Some(server), Some(secret)) = (server_state(state), session_cookie(headers)) else {
         return Ok(None);
     };
@@ -119,7 +133,12 @@ fn truncated(username: &str) -> &str {
 }
 
 /// 204 with the session cookie, 401 for any wrong username or password,
-/// or 429 while the username or the client IP is locked out.
+/// 429 while the username or the client IP is locked out, or 503 when the
+/// password checks are all busy.
+///
+/// The attempt is reserved against both keys before the password is
+/// checked, so parallel guesses can't all slip past the limit; a success
+/// hands the reservation back.
 async fn login(
     State(state): State<AppState>,
     peer: Peer,
@@ -131,29 +150,42 @@ async fn login(
     let client = client_ip(peer.0, &headers, &cfg.trusted_proxies);
     let typed = truncated(&creds.username).to_string();
     let user_key = format!("user:{}", typed.to_lowercase());
-    let ip_key = format!("ip:{client}");
+    let ip_key = format!("ip:{}", ip_bucket(client));
     let now = server.clock.now();
-    let locked = [&user_key, &ip_key]
-        .into_iter()
-        .filter_map(|k| server.limiter.check(k, now).err())
-        .max();
-    if let Some(wait) = locked {
+    if let Err(wait) = server.limiter.reserve(&[&user_key, &ip_key], now) {
         return Ok(too_many(wait));
     }
+    let refund = || {
+        server.limiter.refund(&user_key);
+        server.limiter.refund(&ip_key);
+    };
 
+    let Some(slot) = server.verify_gate.enter(VERIFY_WAIT).await else {
+        refund();
+        return Ok(busy());
+    };
     let verifier = server.clone();
-    let user = tokio::task::spawn_blocking(move || {
+    let verified = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
         verifier
             .accounts
             .verify_password(&creds.username, &creds.password)
     })
-    .await
-    .map_err(internal)?
-    .map_err(internal)?;
+    .await;
+    let user = match verified {
+        Ok(Ok(user)) => user,
+        Ok(Err(e)) => {
+            refund();
+            return Err(internal(e));
+        }
+        Err(e) => {
+            refund();
+            return Err(internal(e));
+        }
+    };
 
     let Some(user) = user else {
-        server.limiter.record_failure(&user_key, now);
-        server.limiter.record_failure(&ip_key, now);
+        // Already counted by the reservation.
         (server.log)(format!(
             "failed login: username {typed:?} client {client} peer {}",
             peer.0
@@ -161,6 +193,7 @@ async fn login(
         return Err(error(StatusCode::UNAUTHORIZED, WRONG_LOGIN));
     };
     server.limiter.clear(&user_key);
+    server.limiter.refund(&ip_key);
     let (secret, _) = server.sessions.create(&user.id).map_err(internal)?;
     let secure = cookie_secure(cfg, &headers, peer.0);
     Ok((
@@ -171,6 +204,28 @@ async fn login(
         )],
     )
         .into_response())
+}
+
+/// The rate-limit bucket for a client: an IPv4 address as is, an IPv6
+/// address by its /64 (one household or host usually holds a whole /64).
+pub fn ip_bucket(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let net = u128::from(v6) & (u128::MAX << 64);
+            format!("{}/64", std::net::Ipv6Addr::from(net))
+        }
+    }
+}
+
+/// 503 with `Retry-After: 1`: every password check is busy.
+fn busy() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(header::RETRY_AFTER, "1")],
+        Json(json!({ "error": "The server is busy. Try again in a moment." })),
+    )
+        .into_response()
 }
 
 fn too_many(wait: Duration) -> Response {
@@ -232,7 +287,8 @@ fn sign_in_first() -> ApiError {
 }
 
 /// The server role's learner routes: 401 without a live session. The
-/// signed-in user rides along in the request's extensions.
+/// signed-in user rides along in the request's extensions and, for
+/// `resolve_learner`, in a task-local for the rest of the request.
 pub(super) async fn require_session(
     State(state): State<AppState>,
     mut req: Request,
@@ -240,8 +296,8 @@ pub(super) async fn require_session(
 ) -> Response {
     match current_user(&state, req.headers()) {
         Ok(Some(user)) => {
-            req.extensions_mut().insert(user);
-            next.run(req).await
+            req.extensions_mut().insert(user.clone());
+            SESSION_USER.scope(user, next.run(req)).await
         }
         Ok(None) => sign_in_first().into_response(),
         Err(e) => internal(e).into_response(),

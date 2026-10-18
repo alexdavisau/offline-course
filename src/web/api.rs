@@ -29,9 +29,16 @@ use crate::workspace::WorkspaceError;
 
 type ApiResult = Result<Response, ApiError>;
 
-/// The learner routes; in the server role they sit behind a session.
-pub fn routes() -> Router<AppState> {
+/// The learner routes; in the server role they sit behind a session. The
+/// server has no `POST /api/learner`: its learners are accounts, and `GET`
+/// answers the signed-in user.
+pub fn routes(role: AppRole) -> Router<AppState> {
+    let learner = match role {
+        AppRole::Local => get(get_learner).post(create_learner),
+        AppRole::Server => get(get_learner),
+    };
     Router::new()
+        .route("/api/learner", learner)
         .route("/api/modules", get(list_modules))
         .route("/api/load-errors", get(load_errors))
         .route("/api/modules/{id}", get(module_detail))
@@ -53,18 +60,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/lessons/{id}/{key}/preview-check", post(preview_check))
 }
 
-/// Routes outside the session layer. Lesson images need no session: the
-/// module texts are not secret. `/api/learner` answers 401 itself in the
-/// server role, so that the missing `POST` is a 405 for everyone, not a
-/// 401 that hints it exists: the server's learners are accounts.
-pub fn public_routes(role: AppRole) -> Router<AppState> {
-    let learner = match role {
-        AppRole::Local => get(get_learner).post(create_learner),
-        AppRole::Server => get(get_learner),
-    };
-    Router::new()
-        .route("/api/learner", learner)
-        .route("/module-assets/{id}/{file}", get(module_asset))
+/// Lesson images need no session: the module texts are not secret.
+pub fn public_routes() -> Router<AppState> {
+    Router::new().route("/module-assets/{id}/{file}", get(module_asset))
 }
 
 /// 404 for any module asset that isn't served, whatever the reason.
