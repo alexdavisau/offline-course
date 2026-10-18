@@ -10,6 +10,19 @@ import { h } from "../ui.js";
 
 /** How often the library re-reads the sync status. */
 const POLL_MS = 4000;
+/** While offline, how often a poll tries the server itself ("Sync now"),
+ *  so the banner clears soon after the server is back, not at the sync
+ *  loop's next backoff. */
+export const RETRY_MS = 30000;
+
+/**
+ * What the next poll asks: "now" (try the server, answering the status)
+ * when offline and the last try was at least RETRY_MS ago, else "status".
+ * `lastTry` and `now` are milliseconds.
+ */
+export function pollRequest(offline, lastTry, now) {
+  return offline && now - lastTry >= RETRY_MS ? "now" : "status";
+}
 
 function changes(n) {
   if (!n) return "Changes you make will sync when the server is back.";
@@ -33,7 +46,8 @@ export async function offlineBanner(ctx, onState) {
   if (s.state === "unpaired") return null;
 
   const text = h("span", { class: "offline-text" });
-  const msg = h("span", { class: "offline-msg", role: "status", "aria-live": "polite" });
+  // Inside the banner's own live region: not a second one.
+  const msg = h("span", { class: "offline-msg" });
   const retry = h(
     "button",
     {
@@ -71,10 +85,13 @@ export async function offlineBanner(ctx, onState) {
   show(s);
 
   let timer = null;
+  let lastTry = Date.now();
   const tick = async () => {
     timer = null;
     try {
-      const next = await api.syncStatus();
+      const ask = pollRequest(offline, lastTry, Date.now());
+      if (ask === "now") lastTry = Date.now();
+      const next = ask === "now" ? await api.syncNow() : await api.syncStatus();
       if (!ctx.live()) return;
       if (next.state === "unpaired") {
         banner.hidden = true;

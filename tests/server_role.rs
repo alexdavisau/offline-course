@@ -564,3 +564,40 @@ async fn local_role_unchanged() {
     let (status, _) = send(&app, get("/api/modules")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+/// A database the server refuses to migrate (two old usernames that differ
+/// only in case) stops `trainer serve` with that reason, and no
+/// "listening" line comes before it.
+#[test]
+fn refused_migration_prints_no_listening_line() {
+    let data = tempfile::tempdir().unwrap();
+    let modules = modules_dir();
+    let conn = rusqlite::Connection::open(data.path().join("progress.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE users (
+             id TEXT PRIMARY KEY,
+             username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+             display_name TEXT NOT NULL,
+             password_hash TEXT,
+             team_id TEXT,
+             created_at INTEGER NOT NULL,
+             disabled INTEGER NOT NULL DEFAULT 0
+         );
+         INSERT INTO users (id, username, display_name, created_at) VALUES ('u0', 'Émile', 'Émile', 0);
+         INSERT INTO users (id, username, display_name, created_at) VALUES ('u1', 'émile', 'émile', 0);",
+    )
+    .unwrap();
+    drop(conn);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .args(["serve", "--bind", "127.0.0.1:0", "--data-dir"])
+        .arg(data.path())
+        .arg("--modules")
+        .arg(modules.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stdout}{stderr}");
+    assert!(!stdout.contains("listening"), "{stdout}");
+    assert!(stderr.contains("differ only in case"), "{stderr}");
+}

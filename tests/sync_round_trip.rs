@@ -1842,7 +1842,7 @@ async fn modules_api_marks_remote_modules_when_online() {
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(status, StatusCode::CONFLICT, "not offered: {v}");
     let (status, v) = local
         .send(
             "POST",
@@ -1965,4 +1965,139 @@ async fn offline_status_reports_queued_count() {
         .await;
     assert_eq!(status(&v), ("online".to_string(), 0), "{v}");
     assert!(local.event_ids(&me).is_subset(&server.event_ids(&alex)));
+}
+
+/// A stub server whose module list is `list` and whose bundles answer
+/// after `delay`; counts bundle requests.
+async fn module_stub(
+    list: Value,
+    delay: Duration,
+) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use axum::routing::{get, post};
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = hits.clone();
+    let router = Router::new()
+        .route(
+            "/api/sync/pair",
+            post(|| async {
+                axum::Json(json!({"device_token": "t", "user": {"id": "u-x", "display_name": "X"}}))
+            }),
+        )
+        .route(
+            "/api/sync/push",
+            post(|| async {
+                axum::Json(json!({"accepted": 0, "duplicate": 0, "rejected": [], "files": [], "prefs": null}))
+            }),
+        )
+        .route(
+            "/api/sync/pull",
+            get(|| async { axum::Json(page(json!([]), 0, 0, false)) }),
+        )
+        .route(
+            "/api/sync/modules",
+            get(move || {
+                let list = list.clone();
+                async move { axum::Json(list) }
+            }),
+        )
+        .route(
+            "/api/sync/modules/{id}/{version}",
+            get(move || {
+                let seen = seen.clone();
+                async move {
+                    seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    tokio::time::sleep(delay).await;
+                    StatusCode::NOT_FOUND
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (url, hits)
+}
+
+/// Entries a download couldn't install are never offered, and a download
+/// asks the server only for what it offered.
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_list_hides_bad_names_and_download_needs_an_offer() {
+    let list = json!([
+        {"id": "../evil", "version": "1.0.0", "title": "Evil"},
+        {"id": "ok", "version": "01.0.0", "title": "Zero"},
+        {"id": "ok", "version": "1.0.0", "title": "Fine"},
+    ]);
+    let (url, hits) = module_stub(list, Duration::ZERO).await;
+    let local = Local::with_downloads();
+    let me = local.profile("Alex");
+    local
+        .client()
+        .pair(&url, "KEY", &me, "laptop")
+        .await
+        .unwrap();
+    local.sync(&me).await;
+    let offered: Vec<(String, String)> = local
+        .client()
+        .offered(&me.id)
+        .into_iter()
+        .map(|r| (r.id, r.version))
+        .collect();
+    assert_eq!(offered, [("ok".to_string(), "1.0.0".to_string())]);
+    let cards = remote_cards(&local, &me).await;
+    assert_eq!(cards.len(), 1, "{cards:?}");
+
+    let (status, v) = local
+        .send(
+            "POST",
+            "/api/sync-client/download/ok/2.0.0",
+            Some(&me),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert!(
+        v["error"].as_str().unwrap().contains("doesn't offer"),
+        "{v}"
+    );
+    assert_eq!(
+        hits.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "never asked"
+    );
+}
+
+/// A download has its own deadline, and says so when it runs out.
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_download_says_it_took_too_long() {
+    let list = json!([{"id": "ok", "version": "1.0.0", "title": "Fine"}]);
+    let (url, hits) = module_stub(list, Duration::from_secs(5)).await;
+    let local = Local::with_downloads();
+    let me = local.profile("Alex");
+    let client = SyncClient::open(
+        &local.data.path().join("progress.db"),
+        local.state.store.clone(),
+        local.state.workspace.clone(),
+        local.state.modules.clone(),
+        &local.state.device_id,
+    )
+    .unwrap()
+    .with_download_timeout(Duration::from_millis(300));
+    client.pair(&url, "KEY", &me, "laptop").await.unwrap();
+    client.sync_once(&me.id).await.unwrap();
+    let started = std::time::Instant::now();
+    let err = client.download(&me.id, "ok", "1.0.0").await.unwrap_err();
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        err.to_string().contains("The download took too long"),
+        "{err}"
+    );
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        trainer::sync::client::DOWNLOAD_TIMEOUT,
+        Duration::from_secs(120)
+    );
 }

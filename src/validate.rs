@@ -14,6 +14,15 @@ pub struct ValidationReport {
     pub module_id: Option<String>,
     pub lessons_checked: usize,
     pub diagnostics: Vec<Diagnostic>,
+    /// Not problems: what this build couldn't check (no `local` feature).
+    pub notes: Vec<String>,
+}
+
+/// Whether this build can run the lesson's check against its starter and
+/// solution. A build without `local` runs no code, so a `command` or
+/// `sql_rows` check would "fail" for that reason alone.
+fn can_run_here(l: &Lesson) -> bool {
+    cfg!(feature = "local") || !l.check.runs_code()
 }
 
 fn io_failure(msg: String) -> CheckOutcome {
@@ -325,11 +334,13 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 module_id: None,
                 lessons_checked: 0,
                 diagnostics,
+                notes: vec![],
             }
         }
     };
     let mut diagnostics = Vec::new();
     let mut lessons_checked = 0;
+    let mut not_run = 0;
     for l in m.lessons() {
         lessons_checked += 1;
         let diag = |line, message: String| Diagnostic {
@@ -346,6 +357,10 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         diagnostics.extend(image_problems(&m, l));
         for msg in l.check.problems() {
             diagnostics.push(diag(Some(l.check_line), msg));
+        }
+        if !can_run_here(l) {
+            not_run += 1;
+            continue;
         }
         if run_against_starter(&m, l).passed {
             diagnostics.push(diag(
@@ -370,9 +385,15 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         }
     }
     diagnostics.extend(missing_projects(&m));
+    let notes = match not_run {
+        0 => vec![],
+        1 => vec!["1 lesson not run: it needs the local build".to_string()],
+        n => vec![format!("{n} lessons not run: they need the local build")],
+    };
     ValidationReport {
         module_id: Some(m.id.clone()),
         lessons_checked,
         diagnostics,
+        notes,
     }
 }

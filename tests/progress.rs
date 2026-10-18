@@ -167,6 +167,7 @@ fn progress_db_is_mode_0600() {
     assert_eq!(mode(&fresh), 0o600);
     // SQLite gives the WAL file the database's mode.
     assert_eq!(mode(&fresh.with_extension("db-wal")), 0o600);
+    assert_eq!(mode(&fresh.with_extension("db-shm")), 0o600);
     drop(s);
 
     let existing = d.path().join("old.db");
@@ -175,6 +176,22 @@ fn progress_db_is_mode_0600() {
     assert_eq!(mode(&existing), 0o644);
     drop(ProgressStore::open(&existing).unwrap());
     assert_eq!(mode(&existing), 0o600);
+
+    // Loose companions left by another program are tightened too, while
+    // that program still holds them open.
+    let other = d.path().join("other.db");
+    let holder = rusqlite::Connection::open(&other).unwrap();
+    holder.pragma_update(None, "journal_mode", "WAL").unwrap();
+    holder.execute_batch("CREATE TABLE t(a)").unwrap();
+    for c in ["db-wal", "db-shm"] {
+        let p = other.with_extension(c);
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    drop(ProgressStore::open(&other).unwrap());
+    for c in ["db", "db-wal", "db-shm"] {
+        assert_eq!(mode(&other.with_extension(c)), 0o600, "{c}");
+    }
+    drop(holder);
 }
 
 fn linked(id: &str, m: &Module, local: &str, server: &str) -> Event {

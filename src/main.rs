@@ -123,8 +123,11 @@ fn main() {
                 for d in &r.diagnostics {
                     println!("{d}");
                 }
+                let id = r.module_id.as_deref().unwrap_or("?");
+                for n in &r.notes {
+                    println!("note: {id}: {n}");
+                }
                 if r.diagnostics.is_empty() {
-                    let id = r.module_id.as_deref().unwrap_or("?");
                     println!("ok: {id} — {} lessons", r.lessons_checked);
                 } else {
                     println!("{} problems", r.diagnostics.len());

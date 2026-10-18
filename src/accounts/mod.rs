@@ -621,3 +621,17 @@ impl Clock for ManualClock {
         *self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
+
+#[cfg(test)]
+mod dummy_hash_tests {
+    use super::{password, DUMMY_HASH};
+    use argon2::password_hash::PasswordHash;
+
+    /// The timing-parity guard: a lookup with no usable hash verifies
+    /// against DUMMY_HASH, which must parse (or verify would return at once).
+    #[test]
+    fn dummy_hash_parses() {
+        assert!(PasswordHash::new(DUMMY_HASH).is_ok());
+        assert!(!password::verify("x", DUMMY_HASH));
+    }
+}

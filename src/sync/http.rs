@@ -139,6 +139,13 @@ impl Client {
         self
     }
 
+    /// The same client with another deadline per request, connecting
+    /// included.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
     /// Sends one request and reads the JSON answer, whatever its status;
     /// an empty body reads as `null`. One connection per request, closed
     /// afterwards.

@@ -747,13 +747,18 @@ pub fn downloads_dir(data_dir: &Path) -> PathBuf {
 }
 
 /// A module version, `MAJOR.MINOR.PATCH` compared numerically. Anything
-/// else (a pre-release, a missing part, a sign) is `None`.
+/// else (a pre-release, a missing part, a sign, a leading zero such as
+/// `01`, which would make `1.0.1` and `1.0.01` two names for one version)
+/// is `None`.
 pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     let mut parts = [0u64; 3];
     let mut it = v.split('.');
     for part in &mut parts {
         let p = it.next()?;
-        if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+        if p.is_empty()
+            || !p.bytes().all(|b| b.is_ascii_digit())
+            || (p.len() > 1 && p.starts_with('0'))
+        {
             return None;
         }
         *part = p.parse().ok()?;
@@ -780,6 +785,27 @@ struct Download {
     path: PathBuf,
 }
 
+/// A staging folder older than this was left by an install that was cut
+/// short (a live one takes seconds).
+pub const STALE_STAGING: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Removes `path` if it is a real folder (never a link) last changed more
+/// than [`STALE_STAGING`] ago. Best effort: a failure leaves it for next time.
+fn sweep_stale_staging(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    let old = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age > STALE_STAGING);
+    if meta.is_dir() && old {
+        // `remove_dir_all` doesn't follow links inside the folder either.
+        let _ = fs::remove_dir_all(path);
+    }
+}
+
 /// The highest version of each module in `dir` (`<id>@<version>` folders).
 /// A version that doesn't parse sorts below every parsed one and is
 /// reported, never loaded; when the highest fails to load, the next one
@@ -804,6 +830,9 @@ fn load_downloads(dir: &Path) -> Library {
         let name = e.file_name().to_string_lossy().into_owned();
         // `.staging-*`: an install in progress, or one that was cut short.
         if name.starts_with('.') {
+            if name.starts_with(".staging-") {
+                sweep_stale_staging(&e.path());
+            }
             continue;
         }
         let path = e.path();

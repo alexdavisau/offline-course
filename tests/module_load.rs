@@ -678,3 +678,73 @@ fn older_downloaded_version_kept_but_not_loaded() {
         assert_eq!(trainer::module::parse_version(bad), None, "{bad}");
     }
 }
+
+/// A version part with a leading zero is a second name for a version
+/// (`2.0.01` is `2.0.1`), so it is refused at load and at install.
+#[test]
+fn leading_zero_versions_are_refused() {
+    for bad in ["2.0.01", "02.0.0", "0.00.1"] {
+        assert_eq!(trainer::module::parse_version(bad), None, "{bad}");
+    }
+    assert_eq!(trainer::module::parse_version("0.0.0"), Some((0, 0, 0)));
+    assert_eq!(
+        trainer::module::parse_version("10.20.30"),
+        Some((10, 20, 30))
+    );
+
+    let empty = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    for v in ["2.0.01", "02.0.0"] {
+        mini_at(&data.path().join(format!("modules/mini@{v}")), v);
+    }
+    let lib = trainer::module::load_library(empty.path(), Some(data.path()));
+    assert!(lib.modules.is_empty());
+    assert_eq!(lib.errors.len(), 2, "{:?}", lib.errors);
+
+    let src = tempfile::tempdir().unwrap();
+    mini_at(&src.path().join("mini"), "2.0.01");
+    let b = trainer::sync::bundle::build(
+        &trainer::module::load_module(&src.path().join("mini")).unwrap(),
+    )
+    .unwrap();
+    let to = tempfile::tempdir().unwrap();
+    let err = trainer::sync::bundle::install(to.path(), &b).unwrap_err();
+    assert!(err[0].message.contains("MAJOR.MINOR.PATCH"), "{err:?}");
+}
+
+/// A staging folder left by an install that was cut short is removed once
+/// it is over an hour old; a fresh one (an install in progress) and a
+/// link are left alone.
+#[cfg(unix)]
+#[test]
+fn stale_staging_folders_are_swept() {
+    let set_mtime = |p: &Path, age: std::time::Duration| {
+        fs::File::open(p)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - age)
+            .unwrap();
+    };
+    let empty = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let downloads = data.path().join("modules");
+    let stale = downloads.join(".staging-old");
+    let fresh = downloads.join(".staging-new");
+    fs::create_dir_all(stale.join("01-a")).unwrap();
+    fs::write(stale.join("01-a/x.md"), "x").unwrap();
+    fs::create_dir_all(&fresh).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep.txt"), "keep").unwrap();
+    std::os::unix::fs::symlink(outside.path(), downloads.join(".staging-link")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), stale.join("link")).unwrap();
+    set_mtime(&stale, std::time::Duration::from_secs(2 * 60 * 60));
+
+    let lib = trainer::module::load_library(empty.path(), Some(data.path()));
+    assert!(lib.errors.is_empty(), "{:?}", lib.errors);
+    assert!(!stale.exists(), "the stale staging folder is swept");
+    assert!(fresh.exists(), "an install in progress is left alone");
+    assert!(fs::symlink_metadata(downloads.join(".staging-link")).is_ok());
+    assert!(
+        outside.path().join("keep.txt").exists(),
+        "links never followed"
+    );
+}

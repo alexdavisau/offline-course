@@ -79,6 +79,12 @@ pub const BACKOFF: [Duration; 4] = [
     Duration::from_secs(120),
     Duration::from_secs(300),
 ];
+/// How long one module download may take: a bundle is up to 20 MB, far
+/// more than a sync answer, so it has its own deadline.
+pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+/// What the learner reads when a download runs past [`DOWNLOAD_TIMEOUT`].
+pub const DOWNLOAD_TOO_SLOW: &str =
+    "The download took too long. Check the connection to the server, then try again.";
 /// The most pull pages one sync reads; the rest follows after a backoff.
 pub const MAX_PAGES: usize = 100;
 /// The most file text one push carries; the server takes 16 MB.
@@ -371,6 +377,8 @@ pub struct SyncClient {
     cancel: Notify,
     /// Each paired profile's server module list, from its last good sync.
     remote: std::sync::Mutex<HashMap<String, Vec<RemoteModule>>>,
+    /// [`DOWNLOAD_TIMEOUT`], or shorter in tests.
+    download_timeout: Duration,
 }
 
 impl SyncClient {
@@ -401,7 +409,14 @@ impl SyncClient {
             generation: AtomicU64::new(0),
             cancel: Notify::new(),
             remote: std::sync::Mutex::new(HashMap::new()),
+            download_timeout: DOWNLOAD_TIMEOUT,
         })
+    }
+
+    /// The same client with another download deadline (tests).
+    pub fn with_download_timeout(mut self, timeout: Duration) -> Self {
+        self.download_timeout = timeout;
+        self
     }
 
     /// The same client with another HTTP client (tests: a smaller response cap).
@@ -617,7 +632,9 @@ impl SyncClient {
             .await;
         if let Ok((status, v)) = got {
             if status.is_success() {
-                if let Ok(list) = serde_json::from_value::<Vec<RemoteModule>>(v) {
+                if let Ok(mut list) = serde_json::from_value::<Vec<RemoteModule>>(v) {
+                    // Only names a download could install: never a path.
+                    list.retain(|r| is_identifier(&r.id) && parse_version(&r.version).is_some());
                     self.remote_cache().insert(local.to_string(), list);
                 }
             }
@@ -654,18 +671,30 @@ impl SyncClient {
             return Err(DownloadError::NotOffered(why));
         }
         let st = self.state(local).await?;
+        // Only what the server listed at the last good sync.
+        if !self
+            .offered(local)
+            .iter()
+            .any(|r| r.id == id && r.version == version)
+        {
+            return Err(DownloadError::NotOffered(format!(
+                "The server doesn't offer {id} {version}. Choose Sync now, then try again."
+            )));
+        }
         let path = format!("{MODULES}/{id}/{version}");
         // A bundle is bigger than any sync answer: up to 20 MB of content.
-        let http = self.http.clone().with_max_response(MAX_WIRE_BYTES);
+        let http = self
+            .http
+            .clone()
+            .with_max_response(MAX_WIRE_BYTES)
+            // The deadline below fires first, with the download's message.
+            .with_timeout(self.download_timeout + Duration::from_secs(1));
         let auth = Auth::Bearer(st.device_token.clone());
-        let (status, v) = http
-            .request(
-                Method::GET,
-                &format!("{}{path}", st.server_url),
-                Some(&auth),
-                None,
-            )
+        let url = format!("{}{path}", st.server_url);
+        let fetch = http.request(Method::GET, &url, Some(&auth), None);
+        let (status, v) = tokio::time::timeout(self.download_timeout, fetch)
             .await
+            .map_err(|_| SyncError::Stalled(DOWNLOAD_TOO_SLOW.to_string()))?
             .map_err(SyncError::from)?;
         if !status.is_success() {
             return Err(refusal(status, &v).into());

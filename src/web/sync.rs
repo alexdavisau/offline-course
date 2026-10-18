@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use super::api::{internal, learner};
 use super::auth::{ip_bucket, server_state, too_many};
 use super::client_ip::{client_ip, Peer};
-use super::{error, ApiError, ApiJson, AppState};
+use super::{error, ApiError, ApiJson, AppState, ModuleSet};
 use crate::accounts::devices::{Device, DeviceError, MAX_DEVICE_NAME_CHARS};
 use crate::accounts::files::{
     check_edited_at, FileError, BAD_CLOCK, CONFLICT_SUFFIX, MAX_CLOCK_AHEAD_SECS, MAX_FILE_BYTES,
@@ -719,8 +719,13 @@ async fn pull(
 /// the local app is where they run.
 async fn list_modules(State(state): State<AppState>, _auth: DeviceAuth) -> ApiResult {
     let set = state.modules.snapshot();
+    if let Some(list) = cached_list(&set) {
+        return Ok(Json(list).into_response());
+    }
+    let snapshot = set.clone();
     let list = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, BuildError> {
-        set.modules
+        snapshot
+            .modules
             .iter()
             .map(|m| {
                 Ok(json!({
@@ -739,7 +744,29 @@ async fn list_modules(State(state): State<AppState>, _auth: DeviceAuth) -> ApiRe
     .await
     .map_err(internal)?
     .map_err(internal)?;
+    *MODULE_LIST.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((std::sync::Arc::downgrade(&set), list.clone()));
     Ok(Json(list).into_response())
+}
+
+/// The last module list built, for the module set it was built from:
+/// sizing walks every file of every module, so it is done once per load,
+/// not once per sync. The `Weak` keeps the set's allocation, so a later
+/// set can never share its address.
+#[allow(clippy::type_complexity)]
+static MODULE_LIST: std::sync::Mutex<Option<(std::sync::Weak<ModuleSet>, Vec<Value>)>> =
+    std::sync::Mutex::new(None);
+
+fn cached_list(set: &std::sync::Arc<ModuleSet>) -> Option<Vec<Value>> {
+    let cache = MODULE_LIST.lock().unwrap_or_else(|e| e.into_inner());
+    match &*cache {
+        Some((built_from, list))
+            if std::ptr::eq(built_from.as_ptr(), std::sync::Arc::as_ptr(set)) =>
+        {
+            Some(list.clone())
+        }
+        _ => None,
+    }
 }
 
 /// One loaded module as a bundle, `{id, version, files: [{path,

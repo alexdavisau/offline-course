@@ -27,7 +27,7 @@ pulldown-cmark = "0.12"
 rust-embed = "8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 # A1: Argon2id password hashing. A3: promoted from Cargo.lock (salts, tokens, digests).
-argon2 = { version = "0.5", features = ["std"] }
+argon2 = "0.5"
 getrandom = "0.3"
 sha2 = "0.11"
 # A2: the sync client's plain HTTP/1.1 (no TLS). A3: promoted from Cargo.lock.

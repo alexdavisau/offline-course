@@ -527,13 +527,34 @@ pub fn read_new_password(from_stdin: bool) -> anyhow::Result<String> {
 fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
     use std::io::{BufRead, Write};
 
-    /// Puts the terminal back however the read ends.
-    struct Restore(libc::termios);
+    /// The settings to put back, for the Ctrl-C handler. Written once
+    /// before the handler is installed, and only read after.
+    static mut SAVED: Option<libc::termios> = None;
+
+    /// Ctrl-C while echo is off: put the terminal back, then die of SIGINT
+    /// as before. tcsetattr, signal and raise are async-signal-safe.
+    extern "C" fn on_sigint(sig: libc::c_int) {
+        // SAFETY: SAVED was written before this handler was installed;
+        // the calls are async-signal-safe.
+        unsafe {
+            if let Some(t) = &*std::ptr::addr_of!(SAVED) {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, t);
+            }
+            libc::signal(sig, libc::SIG_DFL);
+            libc::raise(sig);
+        }
+    }
+
+    /// Puts the terminal and the SIGINT handler back however the read ends.
+    struct Restore(libc::termios, libc::sighandler_t);
     impl Drop for Restore {
         fn drop(&mut self) {
             // SAFETY: fd 0 is a terminal (checked below) and `self.0` came
-            // from tcgetattr on it.
-            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0) };
+            // from tcgetattr on it; `self.1` is the handler signal returned.
+            unsafe {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0);
+                libc::signal(libc::SIGINT, self.1);
+            }
         }
     }
 
@@ -546,7 +567,13 @@ fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
     if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut term) } != 0 {
         bail!("cannot read the terminal settings");
     }
-    let restore = Restore(term);
+    // SAFETY: single-threaded here (before the runtime starts), and the
+    // handler is installed only after SAVED is written.
+    let old = unsafe {
+        *std::ptr::addr_of_mut!(SAVED) = Some(term);
+        libc::signal(libc::SIGINT, on_sigint as libc::sighandler_t)
+    };
+    let restore = Restore(term, old);
     term.c_lflag &= !libc::ECHO;
     term.c_lflag |= libc::ECHONL;
     // SAFETY: as above; `term` is a valid termios for this terminal.
@@ -600,11 +627,14 @@ pub fn run(config: ServerConfig) -> anyhow::Result<()> {
         // `--bind …:0` binds a free port; the guard needs the real one.
         config.bind = listener.local_addr()?;
         let origins: Vec<String> = config.public_origins.iter().map(|o| o.origin()).collect();
-        println!("Training server is listening on {}", config.bind);
+        let bound = config.bind;
+        // The stores first: a refused migration must not follow a
+        // "listening" line.
+        let state = AppState::server(modules, config)?;
+        println!("Training server is listening on {bound}");
         if !origins.is_empty() {
             println!("Public origins: {}", origins.join(", "));
         }
-        let state = AppState::server(modules, config)?;
         // The peer address feeds the client-IP rule and the login limiter.
         let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
         axum::serve(listener, service).await?;
