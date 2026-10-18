@@ -24,7 +24,7 @@ Read `=` as "store", not "equals". This line means "store 3 in the box called `x
 
 A box holds one value at a time. Storing a new value replaces the old one.
 
-The right-hand side of `=` is always worked out first, and then the result is stored. So `x = x + 1` makes sense: take what's in `x`, add 1, and put the result back in `x`.
+The right-hand side of `=` is always worked out first, and then the result is stored. So `n = n + 1` makes sense: take what's in `n`, add 1, and put the result back in `n`.
 
 ## Example
 

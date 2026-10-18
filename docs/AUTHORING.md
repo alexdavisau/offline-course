@@ -245,7 +245,7 @@ timeout_secs = 15
 It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
-- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (§8.2);
+- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (§8.2); in every other lesson it gets `NVIM_LOG_FILE=/dev/null`, so a `nvim --clean` that a check or **Run** starts writes no log into the learner's home folder;
 - **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:
@@ -454,7 +454,7 @@ One per lesson.
 - **Program:** `/bin/zsh -f` on macOS; elsewhere `bash --noprofile --norc` if bash is installed, else `/bin/sh`. None of them reads a startup file (`~/.zshrc`, `~/.bashrc`, `~/.profile`, `$ENV`), so there are no aliases (`ls` is the system's own `ls`: no icons, no colours), no custom key bindings and no plugins. It's not a login shell. zsh still reads `/etc/zshenv` if the machine's administrator created one (stock macOS has none), so a managed Mac may differ.
 - **Environment:** built from an allowlist, not inherited: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept. `TERM` is `xterm-256color`, `COLORTERM` is `truecolor` (the terminal draws 24-bit colour), `SHELL` names the course shell, and `PATH` is `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin` followed by the app's own `PATH` without its relative entries (`.`, `bin`). Everything else is dropped, including `EDITOR` and `VISUAL` (which would put zsh in vi mode), `CDPATH` (which would change where `cd` goes), `PROMPT_COMMAND` and `CLICOLOR_FORCE`. `INPUTRC` is `/dev/null`, macOS bash's "default shell is now zsh" notice is silenced, and `HISTFILE` is `/dev/null`, so the learner's real history is never written.
 - **Prompt:** the working folder's name then `$ ` (`apples $ `) in zsh and bash; just `$ ` in sh.
-- **Neovim lessons** get the same allowlist (plus `XDG_*`, where Neovim keeps its state), on top of `--clean`. With `nvim_config = "lesson"`, none of the app's `XDG_*` is kept: the sandbox's own six are set instead (§8.2). Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
+- **Neovim lessons** get the same allowlist (plus the app's `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`), on top of `--clean`. `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS` point at `<working copy>/.xdg-none`, a folder that's never made, so no plugin from `/etc/xdg`, Homebrew's `share/nvim/site` or a terminal's own folder loads, and `NVIM_LOG_FILE` is `/dev/null`, so Neovim writes no log. With `nvim_config = "lesson"`, none of the app's `XDG_*` is kept: the sandbox's own six are set instead (§8.2). Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
 
 So:
 
@@ -622,7 +622,8 @@ local nc = dofile(os.getenv("MODULE_DIR") .. "/_lib/nvimcheck.lua")
 
 local err = nc.start_error()
 if err then
-  nc.fail("Neovim stopped reading your config at " .. err)
+  local file, line, what = err:match("^(.-):(%d+): (.*)$")
+  nc.fail("Neovim stopped reading " .. file .. " at line " .. line .. ": " .. what)
   return nc.done()
 end
 if vim.o.number ~= true then
@@ -645,11 +646,11 @@ printf 'vim.o.number = true\nvim.o.tabstop = "4"\n' > "$W/config/nvim/init.lua" 
 
 **Keep `--work` folders outside the module folder**: `/tmp/nvim-try` as above, or the scratch folder you were given. Never make them inside `modules/<id>/`, where they would ship with the module (or be read as a chapter). The same goes for key-replay copies and probe files.
 
-For the solution, lay it over the starter instead of the `printf`: `cp -R modules/<id>/solutions/<chapter>/<lesson>/. "$W/"`. An answer lesson takes `--answer "<text>"` and any empty folder. A downloaded module's code-running checks are refused (the app asks for trust; `trainer check` can't), and so is every code-running check in a build without `local`.
+For the solution, lay it over the starter instead of the `printf`: `cp -R modules/<id>/solutions/<chapter>/<lesson>/. "$W/"`. An answer lesson takes `--answer "<text>"` and any empty folder. A downloaded module's code-running checks are refused (the app asks for trust; `trainer check` can't), and so is every code-running check in a build without `local`. `validate` treats a downloaded module (a folder `<data>/modules/<id>@<version>`) the same way: it runs the static checks and the checks that run nothing, then says which checks it didn't run and why, and exits 2. A module folder anywhere else is an author's, and runs as before.
 
 **Rules.**
 
-- **Report the start-up error first.** Neovim keeps going after an error in `init.lua`, with the rest of the file skipped (F12), so every check, and every goal of a project, starts with `start_error()` and stops there if there is one. In a project, the goal "starts without errors" shows Neovim's message; every other goal fails with one line pointing to that goal ("fix the start-up error first: see starts without errors"), so the message appears once. `start_error()` can name a file other than `init.lua` (`settings.lua:4`, a plugin's file): word the lead-in from the file name. Word the start-up lead-in as "Neovim stopped reading <file> at line N: <message>" (F12). The sample `check.lua` below keeps the shorter "Neovim stopped reading your config at init.lua:2: …", which is fine for a lesson whose config is one file. For an error inside a required file, name the innermost file and line.
+- **Report the start-up error first.** Neovim keeps going after an error in `init.lua`, with the rest of the file skipped (F12), so every check, and every goal of a project, starts with `start_error()` and stops there if there is one. In a project, the goal "starts without errors" shows Neovim's message; every other goal fails with one line pointing to that goal ("fix the start-up error first: see starts without errors"), so the message appears once. `start_error()` can name a file other than `init.lua` (`settings.lua:4`, a plugin's file): word the lead-in from the file name. Word the start-up lead-in as "Neovim stopped reading <file> at line N: <message>" (F12), as the sample `check.lua` above does. For an error inside a required file, name the innermost file and line.
 - **A goal tests its own part, alone.** When a project goal says *where* something lives (a file, a plugin, a function), prove the thing comes from there: reset what it sets, then run that part again (`package.loaded.settings = nil; require("settings")`, with the options first set back to Neovim's defaults). A goal that only reads the final state passes when the same lines sit somewhere else, so "settings in lua/settings.lua" would pass with an empty `settings.lua` and the options still in `init.lua`. For a `plugin/` file, clear what it sets and re-run the start scripts listed by `vim.fn.getscriptinfo()`. Try the variant "the part is empty, and the effect comes from elsewhere": it must fail that goal. "A goal tests its own part, alone" applies to a lesson's single check as well as to project goals.
 - **A running project tests a carried-over goal the same way in every chapter.** After any reset, judge the result with the earlier chapter's own goal check (the same helper), not a new value comparison, so work that passed before still passes.
 - **A follow-on failure names its cause.** When a goal fails only because another goal failed (`<leader>w` does nothing because the leader isn't Space), say so and name that goal ("the leader isn't Space yet: see the leader goal"), rather than suggest a fix the learner already made.
@@ -1094,7 +1095,7 @@ Notes:
 - `match = "number"` accepts `5`, `5.0` and ` 5 `.
 - The idea (a variable) isn't Python-specific, so it comes before the Python lesson that uses it. The task is "predict the result", testing understanding, not recall.
 - The Example uses `apples` and `+ 6`; the task uses `x` and `+ 2`: the same pattern, a different answer (10, not 5), as §11 requires. Swapping the names alone would not do.
-- The Concept's snippet uses `n`, never the Try it's `x` (§11). (The bundled lesson's Concept still says `x = x + 1`; it's shown here as it should be.)
+- The Concept's snippet uses `n`, never the Try it's `x` (§11).
 - No `## Hint` here, so no **Hint** button. The check's `hint` still appears in the failure message.
 
 ### 12.2 Editor lesson with Run (`editor` + `command`): `python/02-calculations/02-arithmetic/`

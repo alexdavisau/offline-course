@@ -3,7 +3,8 @@ local nc = dofile(os.getenv("MODULE_DIR") .. "/_lib/nvimcheck.lua")
 
 local err = nc.start_error()
 if err then
-  nc.fail("Neovim stopped reading your config at " .. err)
+  local file, line, what = err:match("^(.-):(%d+): (.*)$")
+  nc.fail("Neovim stopped reading " .. file .. " at line " .. line .. ": " .. what)
   return nc.done()
 end
 if vim.o.number ~= true then

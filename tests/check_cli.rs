@@ -404,3 +404,21 @@ fn a_silenced_error_is_not_a_start_up_error() {
     let out = check(Path::new(NVIMCFG), "opts", work.path(), &[]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
 }
+
+/// The fixture words a start-up error as AUTHORING §8.2's rule asks:
+/// "Neovim stopped reading <file> at line N: <message>" (F12).
+#[cfg(feature = "local")]
+#[test]
+fn a_start_up_error_names_the_file_and_line() {
+    let work = nvim_work("opts", "vim.o.number = true\nvim.o.tabstop = \"four\"\n");
+    let out = check(Path::new(NVIMCFG), "opts", work.path(), &[]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let o = outcome(&out);
+    let failures = o["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{o}");
+    let msg = failures[0].as_str().unwrap();
+    assert!(
+        msg.starts_with("Neovim stopped reading init.lua at line 2: "),
+        "{msg}"
+    );
+}
