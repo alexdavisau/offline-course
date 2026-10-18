@@ -39,7 +39,7 @@ Predict the result. What does this give?
 "7" + "3"
 ```
 
-Type the result in the answer box, then press Check. You can leave the quotes off. Press Reset to clear your answer.
+Type the result in the answer box, then press **Check**. You can leave the quotes off. Press **Reset** to clear your answer.
 
 ## Check
 

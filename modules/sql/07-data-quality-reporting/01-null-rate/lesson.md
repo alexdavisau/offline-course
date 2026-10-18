@@ -11,7 +11,7 @@ timeout_secs = 15
 [run]
 cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
 +++
-# Completeness as a percentage
+# Missing values as a percentage
 
 ## Concept
 
@@ -26,6 +26,8 @@ Two pieces make it:
 SELECT 100.0 * SUM(phone IS NULL) / COUNT(*) AS missing_pct
 FROM members;
 ```
+
+Its other side, 100 minus it, is the completeness rate: the share of rows that do have a value.
 
 Start with `100.0`, not `100`. As **Arithmetic in a query** showed, dividing one whole number by another drops the remainder: `7 / 40` gives `0`. Starting with `100.0` makes the sum a decimal from the first step, so nothing is lost. `ROUND`, from **Rounding numbers**, can tidy the result.
 

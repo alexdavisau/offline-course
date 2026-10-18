@@ -59,7 +59,7 @@ A line starting with `--` is a **comment**: a note for people, which the databas
 
 ## The café's data
 
-All the SQL lessons use the database of a small café. It has three tables:
+All the SQL lessons use the database of a small café. It has four tables. These three are used first; `addresses` arrives in **Joins**.
 
 | Table | One row per | Columns |
 |---|---|---|

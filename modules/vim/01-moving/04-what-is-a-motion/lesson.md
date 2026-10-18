@@ -43,7 +43,7 @@ figs
 
 Predict the result. A file has 5 lines, and the cursor is on line 2. You press `dj`. How many lines are left in the file?
 
-Type the number (a whole number) in the answer box, then press Check. Press Reset to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

@@ -29,6 +29,7 @@ QUESTIONS = {
         "too_few": "a postcode can break this rule three ways, so join three tests with OR: missing, not exactly four digits, or outside the range. NOT BETWEEN and NOT GLOB skip a missing postcode, so test for it too",
         "wrong_rows": "keep the addresses whose postcode is missing, isn't exactly four digits, or is outside '2000' to '2999'",
         "aliases": ("address_id", "postcode"),
+        "from_data": True,
     },
     "2": {
         "rows": [("Ethan Brown", "home", 2)],
@@ -39,6 +40,7 @@ QUESTIONS = {
         "too_few": "each customer and kind that appear together more than once needs a row: group by the customer's key and the kind, joined to customers for the name",
         "wrong_rows": "group by the customer's key and the kind together, and count the rows in each group",
         "aliases": ("name", "kind", "copies"),
+        "from_data": True,
     },
     "3": {
         # 11's customer doesn't exist; 6 is a home address in another suburb.
@@ -50,6 +52,7 @@ QUESTIONS = {
         "too_few": "an address can break this rule two ways, so join the tests with OR: its customer doesn't exist, or it's a home address in a different suburb. An inner join drops the address with no customer, so keep every address with LEFT JOIN",
         "wrong_rows": "keep the addresses whose customer doesn't exist, and the home addresses whose suburb differs from the customer's",
         "aliases": ("address_id", "customer_id"),
+        "from_data": True,
     },
     "4": {
         "rows": [("holiday",)],
@@ -60,6 +63,7 @@ QUESTIONS = {
         "too_few": "the allowed kinds are home, work and postal: show the kinds in use that aren't one of them",
         "wrong_rows": "the allowed kinds are home, work and postal: show the kinds in use that aren't one of them",
         "aliases": ("kind",),
+        "from_data": True,
     },
 }
 

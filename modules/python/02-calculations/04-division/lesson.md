@@ -47,7 +47,7 @@ Copy it into `main.py` and press **Run** to see it for yourself.
 - `boxes`: how many full boxes the eggs fill
 - `left_over`: how many eggs are left over
 
-Calculate them from `eggs` and `box_size`; both are whole numbers. Press **Run** to see the results, then press **Check**. Press Reset to go back to the starting file.
+Calculate them from `eggs` and `box_size`; each answer is a whole number (an `int`). Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 

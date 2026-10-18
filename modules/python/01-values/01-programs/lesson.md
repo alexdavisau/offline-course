@@ -38,7 +38,7 @@ Work through this program from the top:
 2. Add 3.
 3. Double it.
 
-Type the number you end up with (a whole number) in the answer box, then press Check. Press Reset to clear your answer.
+Type the number you end up with (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 

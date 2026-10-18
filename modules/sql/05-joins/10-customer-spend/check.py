@@ -54,8 +54,9 @@ QUESTIONS = {
         "too_many": "one row per customer who has ordered: leave out walk-in orders (no customer) and customers with no orders, so an inner join from orders is enough",
         "too_few": "every customer who has ordered needs a row: two customers share a name, so group by the key, and this question doesn't need addresses",
         "wrong_rows": "a line's cost is quantity times price: check each JOIN has an ON matching its key, and leave addresses out",
-        "nudges": {("NULL", "182.5"): WALK_INS, ("182.5", "NULL"): WALK_INS},
+        "nudges": {("NULL", "182.5"): WALK_INS},
         "aliases": ("name", "spend"),
+        "from_data": True,
     },
     "2": {
         "rows": [(20, "Tom Davies")],
@@ -66,6 +67,7 @@ QUESTIONS = {
         "too_few": "a customer who has never ordered has no partner in orders: keep every customer with LEFT JOIN, then the ones whose order side is empty",
         "wrong_rows": "keep only customers with no order at all",
         "aliases": ("customer_id", "name"),
+        "from_data": True,
     },
     "3": {
         "rows": [
@@ -83,9 +85,9 @@ QUESTIONS = {
         "wrong_rows": "count the different customers in each suburb, taking the suburb from the home address",
         "nudges": {
             ("Marrickville", "3"): "one customer's home address is stored twice, so count different customers, not rows",
-            ("3", "Marrickville"): "one customer's home address is stored twice, so count different customers, not rows",
         },
         "aliases": ("suburb", "members"),
+        "from_data": True,
     },
 }
 

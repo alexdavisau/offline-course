@@ -1,7 +1,8 @@
 """Checks the freshness lesson: query.sql is one query, graded whole by sqlcheck.main_query.
 
-The answer is a single number, so sql_rows would print it in its "missing row" line. sqlcheck
-never prints the answer; instead each typical wrong number has its own nudge. A query that uses
+The answer is a single number, which a learner could type in. sqlcheck's from_data re-runs the
+query on a thinned seed, so a typed-in number fails. Each typical wrong number has its own nudge,
+and no message prints the answer. A query that uses
 today's real date ('now') fails whatever it returns: its answer changes every day.
 
 Prints one {"fail": "..."} line per problem (none means pass) and always exits 0.

@@ -37,7 +37,7 @@ A made-up table called `rates`:
 | `COUNT(*)` | 3 |
 | `COUNT(rating)` | 2 |
 | `SUM(rating)` | 6 |
-| `AVG(rating)` | 3 |
+| `AVG(rating)` | 3.0 |
 
 The average is 6 divided by the **2** ratings that exist, not by the 3 rows.
 

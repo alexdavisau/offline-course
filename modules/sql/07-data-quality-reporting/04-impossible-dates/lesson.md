@@ -36,6 +36,8 @@ WHERE returned > '2026-03-16' OR returned < lent;
 
 When the date a row depends on is in another table, join that table on its key first, then compare the two dates.
 
+Some scorecards count an impossible date as a validity failure, since the value can't be true. This course counts dates with timeliness, so every date rule sits in one place.
+
 ## Example
 
 Orders placed before the customer joined the loyalty scheme:

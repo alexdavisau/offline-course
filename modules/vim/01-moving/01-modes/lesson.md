@@ -39,7 +39,7 @@ While you're in Insert mode, Neovim shows `-- INSERT --` at the bottom of the sc
 
 Predict the result. You open an empty file, so you're in Normal mode. You press `i`, then press `x` twice. How many *x*'s are now in the file?
 
-Type the number (a whole number) in the answer box, then press Check. Press Reset to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 

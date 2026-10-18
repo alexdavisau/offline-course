@@ -87,7 +87,7 @@ Think about NULL in each rule: which tests skip a missing value, and which join 
 
 ## Check
 
-Three named goals and one stretch goal, one per question. Each finds the query under its `-- Question N` line in `rules.sql`, runs it on the café data and compares the rows in any order. Capitals, spacing, a missing `;`, any table aliases and the order of the columns don't matter. The column names must be the ones the question gives.
+Three named goals and one stretch goal, one per question. Each finds the query under its `-- Question N` line in `rules.sql`, runs it on the café data and compares the rows in any order. Typed-in rows fail, `FROM` or not: the check runs each query again with every second row of every table deleted, and a right answer that doesn't change fails with "count from the data". Capitals, spacing, a missing `;`, any table aliases and the order of the columns don't matter. The column names must be the ones the question gives.
 
 - **question 1: postcodes:** 3 rows, (9, 3000), (12, 20500) and (14, NULL). Three tests joined with `OR` in any order, `LIKE` or `LENGTH` for the shape, and `<`/`>` for the range pass; so do three queries stacked into one result, a way taught in **Data quality reporting** (no address breaks two tests here). Leaving out `IS NULL` (2 rows: 9 and 12), leaving out the shape test (2 rows: 9 and 14) and the boundary slip `<= '2000' OR >= '2999'` (4 rows: adds address 15) fail.
 - **question 2: one address of each kind:** 1 row, (Ethan Brown, home, 2), named `name`, `kind` and `copies`. `GROUP BY a.customer_id, a.kind` with or without `c.name` passes. `GROUP BY c.name, a.kind` (2 rows: the two Sam Lees merge into one), grouping by the customer only (4 rows) and no `HAVING` fail.

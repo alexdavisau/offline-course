@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(the\s+)?(consistency|inconsistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
+expected = '''(?i)(the\s+|an?\s+|it['’]?s\s+)?(consistency|inconsistency|inconsistent|not\s+consistent)(\s+(dimension|problem|issue|rule|failure))?'''
 match = "regex"
 hint = "neither number can be called wrong yet."
 +++
@@ -30,4 +30,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be consistency (also accepted: inconsistency, inconsistent, the consistency dimension). Accuracy fails.
+The answer must be consistency (also accepted: inconsistency, inconsistent, the consistency dimension, a consistency problem, it's inconsistent). Accuracy fails.

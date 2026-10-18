@@ -1,8 +1,10 @@
 """Checks the table-aliases lesson: query.sql is one query, graded whole by sqlcheck.main_query.
 
 The rows must be right, and both tables must have a short name. The text test looks for each
-table name followed by an alias (with or without AS): a word that isn't a keyword. A table
-name followed straight by JOIN, ON, WHERE, a comma or the end has no alias.
+table name, straight after FROM, JOIN or a comma, followed by an alias (with or without AS): a
+word that isn't a keyword. Either may be quoted ("customers", `c`, [c]). A table name followed
+straight by JOIN, ON, WHERE, a comma or the end has no alias, and a table and alias inside a
+string literal don't count, since no FROM, JOIN or comma comes before them.
 
 Prints one {"fail": "..."} line per problem (none means pass) and always exits 0.
 """
@@ -19,7 +21,7 @@ KEYWORDS = r"(?:as|join|inner|left|right|full|outer|cross|natural|on|using|where
 
 def alias(table):
     """A regex for `table` followed by an alias, with or without AS."""
-    return rf"\b{table}\s+(?:as\s+)?(?!{KEYWORDS})[a-z_][a-z0-9_]*"
+    return rf"(?:\bfrom|\bjoin|,)\s*[\"`\[]?{table}[\"`\]]?\s+(?:as\s+)?(?!{KEYWORDS})[\"`\[]?[a-z_][a-z0-9_]*"
 
 
 NO_ALIAS = "give both tables a short name: write customers AS c and addresses AS a, then use c. and a. in front of the columns"
