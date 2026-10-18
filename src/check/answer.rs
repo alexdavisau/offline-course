@@ -155,7 +155,8 @@ fn answer_pattern(expected: &str) -> String {
 
 /// Trailing sentence punctuation (`.`, `!`, `?`) and one pair of wrapping
 /// quotes removed, so `"True."` reads as `True`. Used by every mode except
-/// `exact` and `regex`.
+/// `exact`. `regex` tries the answer as typed first, then loosened, so a
+/// pattern that spells out its own quotes still matches them.
 fn loosen(a: &str) -> &str {
     fn strip(s: &str) -> &str {
         s.trim_end_matches(['.', '!', '?']).trim()
@@ -186,7 +187,7 @@ pub fn check_answer(
             loosen(a).to_lowercase() == loosen(expected.trim()).to_lowercase()
         }
         MatchMode::Regex => match Regex::new(&answer_pattern(expected)) {
-            Ok(re) => re.is_match(a),
+            Ok(re) => re.is_match(a) || re.is_match(loosen(a)),
             Err(e) => {
                 return CheckOutcome::from_failures(vec![format!(
                     "this lesson's check has an invalid pattern: {}",

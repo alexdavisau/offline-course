@@ -424,9 +424,32 @@ fn answer_regex_accepts_trailing_sentence_punctuation() {
     for a in ["a", "a.", "b!", "a?!", "b..."] {
         assert!(run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
     }
-    // Still a full match, and quotes are the author's business in regex mode.
-    for a in ["ab", "a.b", ".a", "'a'"] {
+    // Still a full match.
+    for a in ["ab", "a.b", ".a"] {
         assert!(!run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+}
+
+/// neovim-config round 1 (M2): one pair of wrapping quotes is ignored in
+/// regex mode too, as in `case_insensitive` and `number`, so `"no"` passes
+/// a pattern written for `no`. A pattern that already accepts the quotes
+/// still does.
+#[test]
+fn answer_regex_ignores_one_pair_of_wrapping_quotes() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = answer_spec("(?i)no", "regex", None);
+    for a in [
+        "\"no\"", "'No'", "`no`", "“no”", "‘no’", "\"no.\"", "\"no\".",
+    ] {
+        assert!(run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+    // One pair only, and only a pair that wraps the whole answer.
+    for a in ["''no''", "\"no", "no\"", "\"yes\"", "\"no\" or \"yes\""] {
+        assert!(!run_check(&spec, &ctx(d.path(), Some(a))).passed, "{a}");
+    }
+    let quoted = answer_spec("[\"']?73[\"']?", "regex", None);
+    for a in ["73", "\"73\"", "'73'"] {
+        assert!(run_check(&quoted, &ctx(d.path(), Some(a))).passed, "{a}");
     }
 }
 
