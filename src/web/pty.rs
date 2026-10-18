@@ -1,4 +1,5 @@
 //! `GET /api/pty/{id}/{key}`: a lesson's terminal or Neovim session over WebSocket.
+//! `POST /api/pty/{id}/{key}/ready` is its trust preflight (see `trust`).
 //!
 //! Client → server: binary frames are input bytes; text frames are
 //! `{"resize":{"cols":c,"rows":r}}`. Server → client: binary frames are output;
@@ -20,6 +21,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::api::{internal, io_error, learner, local_only, Target};
+use super::trust::{refuse_untrusted, Action};
 use super::{error, ApiError, AppState};
 use crate::module::{Lesson, WorkArea};
 use crate::nvim::{lesson_env, NvimConfig};
@@ -128,6 +130,10 @@ pub(super) async fn session(
     }
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    // Before the upgrade and before the working copy: the second line of
+    // defence behind `ready`, since a browser can't read a refused
+    // upgrade's 409.
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Neovim)?;
     let cmd = command(t.lesson(), q.bg.as_deref())?;
     let ws = match ws {
         Ok(ws) => ws,
@@ -141,6 +147,23 @@ pub(super) async fn session(
     let env = environment(t.lesson(), &cwd);
     let pty = PtySession::spawn_clean(&cmd, &cwd, 80, 24, &env).map_err(internal)?;
     Ok(ws.on_upgrade(move |socket| bridge(socket, pty)))
+}
+
+/// `POST /api/pty/{id}/{key}/ready`: whether the pane may open. 204, or
+/// 409 with `needs_trust` when opening it would run a downloaded module's
+/// config (a lesson-mode Neovim) that isn't trusted yet; the page asks,
+/// trusts and tries again before it connects. Records nothing.
+pub(super) async fn ready(
+    State(state): State<AppState>,
+    Path((id, key)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    // Answers as the socket does on the server (design §3.6).
+    if state.is_server() {
+        return Err(local_only());
+    }
+    let t = Target::find(&state, &id, &key)?;
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Neovim)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

@@ -143,6 +143,9 @@ export const hint = (id, key) => request("POST", `${lessonPath(id, key)}/hint`);
 export const reset = (id, key) => request("POST", `${lessonPath(id, key)}/reset`);
 export const previewCheck = (id, key) => request("POST", `${lessonPath(id, key)}/preview-check`);
 
+// Asked before a lesson's pane connects: resolves when it may open, or
+// fails with `needsTrust` when a downloaded module's Neovim config would run.
+export const ptyReady = (id, key) => request("POST", `/api/pty/${seg(id)}/${seg(key)}/ready`);
 export const ptyUrl = (id, key) => {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   return `${scheme}//${location.host}/api/pty/${seg(id)}/${seg(key)}`;

@@ -7,9 +7,16 @@
 //! version and the server it came from. Modules from `--modules` (bundled,
 //! or an author's folder) never ask, and lessons whose check only compares
 //! answers or reads files never ask. The record lives in `progress.db`
-//! (`module_sources`, `module_trust`), which a bundle can't write. The
-//! terminal and Neovim are left out: nothing from the module runs in them
-//! unless the learner types it.
+//! (`module_sources`, `module_trust`), which a bundle can't write.
+//!
+//! The terminal and a clean-mode Neovim are left out: nothing from the
+//! module runs in them unless the learner types it. A lesson-mode Neovim
+//! (`nvim_config = "lesson"`) is not: opening the pane runs the module's
+//! starter `init.lua` and every plugin it ships, before anything is typed,
+//! so it asks like Run does. The page asks through
+//! `POST /api/pty/{id}/{key}/ready` before it connects, and the socket
+//! refuses an untrusted one again, since a browser can't read the body of a
+//! refused upgrade.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -20,7 +27,8 @@ use serde_json::json;
 
 use super::api::internal;
 use super::{error, ApiError, AppState};
-use crate::module::{downloads_dir, Lesson, Module};
+use crate::module::{downloads_dir, Lesson, Module, WorkArea};
+use crate::nvim::NvimConfig;
 
 /// What is about to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +36,10 @@ pub(super) enum Action {
     Check,
     Run,
     Preview,
+    /// Opening a lesson's terminal or Neovim pane. Only the local build
+    /// has a pane.
+    #[cfg_attr(not(feature = "local"), allow(dead_code))]
+    Neovim,
 }
 
 impl Action {
@@ -36,6 +48,7 @@ impl Action {
             Action::Check => "Checking this lesson",
             Action::Run => "Running this lesson",
             Action::Preview => "Previewing this lesson's check",
+            Action::Neovim => "Opening Neovim with this lesson's config",
         }
     }
 }
@@ -66,6 +79,8 @@ pub(super) fn needs_trust(
     let runs_code = match action {
         Action::Check => l.check.runs_code(),
         Action::Run | Action::Preview => true,
+        // Only a lesson-mode pane loads the module's own config.
+        Action::Neovim => l.work_area == WorkArea::Neovim && l.nvim_config == NvimConfig::Lesson,
     };
     if state.is_server() || !runs_code || !is_download(state, m) {
         return Ok(None);

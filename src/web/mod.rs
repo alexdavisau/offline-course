@@ -10,7 +10,7 @@ use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use rust_embed::RustEmbed;
 use serde_json::json;
@@ -267,10 +267,12 @@ pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<
 /// `Authorization` header instead of a session.
 pub fn app(state: AppState) -> Router {
     #[cfg(feature = "local")]
-    let pty_session = get(pty::session);
+    let (pty_session, pty_ready) = (get(pty::session), post(pty::ready));
     #[cfg(not(feature = "local"))]
-    let pty_session = get(no_pty);
-    let mut learner = api::routes(state.role).route("/api/pty/{id}/{key}", pty_session);
+    let (pty_session, pty_ready) = (get(no_pty), post(no_pty));
+    let mut learner = api::routes(state.role)
+        .route("/api/pty/{id}/{key}", pty_session)
+        .route("/api/pty/{id}/{key}/ready", pty_ready);
     // Device pairing and sync exist only on the server (the local app's
     // own sync controls are `/api/sync-client/*`).
     let mut devices = Router::new();

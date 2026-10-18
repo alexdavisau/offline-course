@@ -651,6 +651,7 @@ const SESSION_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/lessons/m/l/solution"),
     ("POST", "/api/lessons/m/l/preview-check"),
     ("GET", "/api/pty/m/l"),
+    ("POST", "/api/pty/m/l/ready"),
     ("POST", "/api/themes/active"),
     ("POST", "/api/themes/import"),
     ("PUT", "/api/themes/t"),

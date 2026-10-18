@@ -82,11 +82,14 @@ function trustDialog() {
   });
   return {
     dialog,
-    /** Resolves true when the person trusts `t` ({id, version, title, origin}). */
-    ask(t) {
+    /**
+     * Resolves true when the person trusts `t` ({id, version, title, origin}).
+     * `why` says what the module's code would do.
+     */
+    ask(t, why = "This course runs commands on your computer when you check or run lessons.") {
       const from = t.origin === "unknown" ? "a server this app has no record of" : t.origin;
       heading.textContent = `Trust \u201c${t.title}\u201d v${t.version} from ${from}?`;
-      body.textContent = "This course runs commands on your computer when you check or run lessons.";
+      body.textContent = why;
       dialog.returnValue = "";
       return new Promise((resolve) => {
         answer = resolve;
@@ -120,6 +123,9 @@ function prepareImages(root, viewer) {
     btn.addEventListener("click", () => viewer.open(img, btn));
   }
 }
+
+/** The trust dialog's line for a lesson-mode Neovim pane. */
+const NEOVIM_TRUST = "Opening this lesson in Neovim runs the module's own Neovim config and plugins on your computer.";
 
 /** "light" or "dark": what the page is drawn in right now. */
 function pageScheme(theme) {
@@ -417,10 +423,31 @@ function workArea(kind, id, key, l, ctx) {
     none.before = h("p", { class: "keyboard-note" }, "This lesson works best on a computer with a keyboard.");
     panel.append(cardHead(kind === "neovim" ? l.editable[0] || "Neovim" : "Terminal"), host, notice);
     let session = null;
-    const open = () => {
+    let opening = 0; // the latest open(): an older one still waiting stops
+    const open = async () => {
+      const mine = ++opening;
       if (session) session.dispose();
+      session = null;
       host.replaceChildren();
       notice.hidden = true;
+      // A lesson-mode Neovim runs a downloaded module's own config as soon
+      // as it starts, so ask for trust before connecting (the socket refuses
+      // too, but a browser can't read why).
+      if (kind === "neovim") {
+        let out;
+        try {
+          out = await ctx.trusted(() => api.ptyReady(id, key), NEOVIM_TRUST);
+        } catch (e) {
+          if (ctx.live() && mine === opening) ctx.showError(e);
+          return;
+        }
+        if (!ctx.live() || mine !== opening) return;
+        if (out === ctx.UNTRUSTED) {
+          notice.replaceChildren(h("span", {}, ctx.NOT_TRUSTED), h("button", { onclick: open }, "Reopen"));
+          notice.hidden = false;
+          return;
+        }
+      }
       // Neovim draws in the page's scheme, so its colours suit the panel.
       const url = kind === "neovim" ? `${api.ptyUrl(id, key)}?bg=${pageScheme(ctx.theme)}` : api.ptyUrl(id, key);
       session = openTerminal(host, url, () => {
@@ -704,14 +731,15 @@ export async function lessonView({ id, key, preview }, ctx) {
   const UNTRUSTED = Symbol("untrusted");
   /**
    * Runs `call`; when a downloaded module's code needs trust first, asks,
-   * records the answer and tries once more. UNTRUSTED when declined.
+   * records the answer and tries once more. UNTRUSTED when declined. `why`
+   * replaces the dialog's line about what the code does.
    */
-  async function trusted(call) {
+  async function trusted(call, why) {
     try {
       return await call();
     } catch (e) {
       if (!e.needsTrust) throw e;
-      if (!(await trust.ask(e.needsTrust))) return UNTRUSTED;
+      if (!(await trust.ask(e.needsTrust, why))) return UNTRUSTED;
       await api.trustModule(e.needsTrust.id, e.needsTrust.version);
       return await call();
     }
@@ -819,7 +847,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   // jump the page (and raise a phone's keyboard) before anything is read.
   const autofocus = () => !(stacked && phone.matches);
   const wa = here
-    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server") })
+    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED })
     : localOnlyArea(l);
   const busy = (on) => {
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
