@@ -41,6 +41,9 @@ t "has_file wrong case" "$(yes_ has_file notes.txt)" no
 t "has_dir missing" "$(yes_ has_dir nothing/here)" no
 t "has_any_case" "$(yes_ has_any_case . recipes)" yes
 t "has_any_case none" "$(yes_ has_any_case . soups)" no
+t "has_dir_any_case folder" "$(yes_ has_dir_any_case . recipes)" yes
+t "has_dir_any_case file" "$(yes_ has_dir_any_case . notes.txt)" no
+t "has_dir_any_case none" "$(yes_ has_dir_any_case . soups)" no
 
 # is_blank
 : > empty.txt

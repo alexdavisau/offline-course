@@ -31,7 +31,7 @@ esac
 if [ -n "$top" ] && [ -n "$inside" ] && [ "$top" = "$inside" ]; then
     fail "$top_says still at the top as well as in notes — mv moves, cp copies. Press Reset and use mv"
 elif [ "$top" = "shopping.txt jokes.txt" ]; then
-    fail "nothing has moved yet — shopping.txt and jokes.txt are still at the top. Put the pattern where the file names go, written from the work folder"
+    fail "nothing has moved yet — shopping.txt and jokes.txt are still at the top. Check both the pattern (written from the work folder, where the files are) and the folder's name, notes"
 elif [ -n "$top" ]; then
     fail "$top_says still at the top — a pattern that ends in .txt moves every .txt file at once"
 fi

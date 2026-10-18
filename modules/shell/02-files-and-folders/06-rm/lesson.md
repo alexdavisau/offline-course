@@ -18,11 +18,12 @@ run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\""]
 $ rm old-list.txt
 ```
 
-**There's no bin and no undo.** A file deleted with `rm` doesn't go to the Trash or the Recycle Bin. It's simply gone, and the terminal doesn't ask "are you sure?" first. Several names delete several files, so check every word before you press Enter.
+**There's no bin and no undo.** A file deleted with `rm` doesn't go to the Trash or the Recycle Bin. It's simply gone, and `rm` doesn't ask "are you sure?" first. Several names delete several files, so check every word before you press Enter. (One exception: on a Mac, the terminal asks once before `rm *` empties a folder. Answer `n` unless you're sure. On Linux it doesn't ask.)
 
-Two safe habits:
+Three safe habits:
 
-- run `ls` first, and copy the name exactly as it's listed;
+- if you've used `cd`, run `pwd` first, to check you're where you think;
+- run `ls`, and copy the name exactly as it's listed;
 - add `-i` (`rm -i old-list.txt`) and `rm` asks before each file. Type `y` and Enter to delete, or anything else to keep it.
 
 In these lessons, only ever name files inside the work folder.

@@ -17,7 +17,7 @@ run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\""]
 - `rmdir shed` removes `shed` only if it's **empty**. If anything is inside, it refuses with `Directory not empty`, so it's the safe one.
 - `rm -r shed` removes `shed` **and everything inside it**, files and folders, all the way down. `-r` means "recursive", as in `cp -R`.
 
-`rm -r` is the most dangerous command in this course: one word can delete a whole tree of files, with no undo. Before you press Enter, read the folder's name back, and make sure it's the one you mean. Never point it at `~`, `/` or `..`. In these lessons, only ever name folders inside the work folder.
+`rm -r` is the most dangerous command in this course: one word can delete a whole tree of files, with no undo. Before you press Enter, run `pwd` to check where you are, read the folder's name back, and make sure it's the one you mean. Never point it at `~`, `/` or `..`. In these lessons, only ever name folders inside the work folder.
 
 ## Example
 

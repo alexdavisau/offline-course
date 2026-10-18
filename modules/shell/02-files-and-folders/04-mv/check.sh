@@ -20,6 +20,8 @@ elif has_any_case archive letter.txt; then
     fail "the moved file has different capital letters — names are case-sensitive, so keep it as letter.txt"
 elif has_any_case . letter.txt; then
     fail "letter.txt is still at the top — move it into archive with mv"
+elif [ -n "$(find . -mindepth 1 -maxdepth 1 -type f ! -name '.*' -exec grep -qxF "$letter" {} \; -print | head -n 1)" ]; then
+    fail "letter.txt was renamed, not moved: the last word didn't name the archive folder, so mv used it as a new name. Check the folder's spelling, then press Reset and try again"
 else
     fail "letter.txt has gone from the top, but it isn't in archive — press Reset, then put archive last"
 fi

@@ -55,6 +55,13 @@ has_any_case() {
     [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -iname "$2" -print 2>/dev/null | head -n 1)" ]
 }
 
+# has_dir_any_case DIR NAME: DIR holds a folder called NAME in any mix of
+# capitals. A file of that name doesn't count, so a check can tell "made the
+# folder with other capitals" from "moved a file onto that name".
+has_dir_any_case() {
+    [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -type d -iname "$2" -print 2>/dev/null | head -n 1)" ]
+}
+
 # is_blank FILE: the file has no character other than spaces, tabs and newlines.
 is_blank() { ! grep -q '[^[:space:]]' "$1"; }
 

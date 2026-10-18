@@ -57,7 +57,7 @@ run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" tidy"]
 
 This is the chapter's project. There's no new idea in it: you'll use what this chapter taught, all together, to sort out a messy folder.
 
-On your own computer, everything you download lands in one folder, usually `~/Downloads`, and it soon fills up with photos, forms, songs and installers all jumbled together. Here you have a practice copy, `downloads`, inside the work folder. Work only in that copy: don't `cd ~` in this project.
+On your own computer, everything you download lands in one folder, your Downloads folder, and it soon fills up with photos, forms, songs and installers all jumbled together. Here you have a practice copy, `downloads`, inside the work folder. Work only in that copy: don't `cd ~` in this project.
 
 ## Example
 
@@ -83,13 +83,13 @@ Your work folder holds a folder `downloads`, with six files loose inside it. Tid
 - delete the installer: you won't need it again;
 - keep a copy of the tax file, as `documents/tax-copy.pdf`.
 
-When you're done, `downloads` holds only the three folders. Run `ls` with each pattern before you use it.
+When you're done, `downloads` holds only the three folders. Run `ls` with each pattern before you use it, and `pwd` before `rm`: it should end in `downloads`, or in `tidy-the-downloads` (the work folder) if you haven't moved.
 
 Press **Check** at any point: each goal ticks off on its own. Press **Reset** to start again from the six loose files.
 
 ## Hint
 
-`cd downloads` first, and every name is short. Make the folders before you move anything into them, and make the tax copy from wherever `tax.pdf` is at the time. **Show answer** lists only the six starting files, each marked deleted from where it started, so the list above is your guide.
+`cd downloads` first, and every name is short. Make the folders before you move anything into them, and make the tax copy from wherever `tax.pdf` is at the time. **Show answer** marks the six starting files deleted from where they started, then lists each file in its new place, marked new.
 
 ## Check
 

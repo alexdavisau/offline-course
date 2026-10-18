@@ -7,8 +7,12 @@ park="Picnic in Centennial Park"
 if ! has_dir photos-backup; then
     if ! has_dir photos; then
         fail "photos has gone — cp keeps the original (mv is the one that moves it). Press Reset to get it back"
-    elif has_any_case . photos-backup; then
+    elif has_file photos-backup; then
+        fail "photos-backup is a file, not a folder: a single file was copied to that name. Press Reset, then copy the whole photos folder with cp -R"
+    elif has_dir_any_case . photos-backup; then
         fail "photos-backup has different capital letters — names are case-sensitive, so use photos-backup in lower case"
+    elif [ -n "$(find . -mindepth 1 -maxdepth 1 -type d ! -name photos ! -name '.*' -print | head -n 1)" ]; then
+        fail "there's a new folder, but it isn't called photos-backup — check the spelling of the new name. Press Reset to start again"
     else
         fail "there's no photos-backup folder yet — cp copies a folder only with -R"
     fi

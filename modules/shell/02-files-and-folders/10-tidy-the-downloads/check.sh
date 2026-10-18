@@ -29,6 +29,10 @@ placed() {
         fail "$_n in $_f has changed — press Reset to start again"
         return 1
     fi
+    if has_file "$d/$_f"; then
+        fail "$_f is a file, not a folder, so $_n can't go inside it — press Reset, and make the folders first"
+        return 1
+    fi
     if has_any_case "$d" "$_n"; then
         fail "$_n is still loose in downloads"
         return 1
@@ -59,9 +63,11 @@ folders)
     for f in pictures documents music; do
         if has_dir "$d/$f"; then
             continue
+        elif has_file "$d/$f"; then
+            fail "downloads has a file called $f, not a folder: a file was moved or copied to that name before the folder existed. Press Reset, and make the folders first"
         elif has_dir "$f"; then
             fail "$f is next to downloads, not inside it — make it inside downloads"
-        elif has_any_case "$d" "$f"; then
+        elif has_dir_any_case "$d" "$f"; then
             fail "the $f folder has different capital letters — $case_note"
         else
             fail "downloads has no $f folder yet"
