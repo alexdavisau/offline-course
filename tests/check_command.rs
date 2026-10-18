@@ -388,18 +388,51 @@ echo '{"done": true}'
     assert!(!o.passed);
 }
 
+/// Sets an environment variable of this test process until dropped.
+struct EnvVar(&'static str);
+
+impl EnvVar {
+    fn set(name: &'static str, value: &str) -> Self {
+        std::env::set_var(name, value);
+        EnvVar(name)
+    }
+}
+
+impl Drop for EnvVar {
+    fn drop(&mut self) {
+        std::env::remove_var(self.0);
+    }
+}
+
 /// A clean-mode check (every check today) still sees no XDG_* at all: the
 /// allowlist is unchanged.
 #[test]
 fn clean_mode_check_sees_no_xdg() {
-    // Make sure the app has one to leak (Rust's env lock makes this safe
-    // against other tests reading the environment).
-    std::env::set_var("XDG_TRAINER_PROBE", "leaked");
+    // Make sure the app has one to leak. std's environment lock only keeps
+    // the set and other tests' reads from racing in memory; it doesn't hide
+    // the variable from them. Every other test here runs its child through
+    // the allowlist, which drops XDG_*, so none of them sees it, and the
+    // guard removes it when this test ends, pass or fail.
+    let _probe = EnvVar::set("XDG_TRAINER_PROBE", "leaked");
     let d = tempfile::tempdir().unwrap();
     let script =
         r#"env | grep -q '^XDG_' && echo '{"fail": "an XDG variable reached the check"}'; exit 0"#;
     let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
     assert!(o.passed, "{:?}", o.failures);
+}
+
+/// Outside lesson mode, every check and Run gets `NVIM_LOG_FILE=/dev/null`:
+/// its environment has no XDG_*, so a `nvim --clean` in it would open its
+/// log under the learner's `~/.local/state`. A lesson-mode check's log goes
+/// to the sandbox's `state/`, and the §8.2 recipe sets the variable itself.
+#[test]
+fn clean_mode_check_turns_the_neovim_log_off() {
+    let d = tempfile::tempdir().unwrap();
+    let script = r#"test "$NVIM_LOG_FILE" = /dev/null || echo '{"fail": "NVIM_LOG_FILE"}'; echo '{"done": true}'"#;
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
+    assert!(o.passed, "{:?}", o.failures);
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), true));
+    assert!(!o.passed, "lesson mode keeps its own log setting");
 }
 
 /// A lesson-mode check passes only once its script says it finished, with

@@ -105,7 +105,8 @@ pub struct ProcessOutput {
 /// macOS would put the Xcode `python3` stub ahead of the learner's Python),
 /// `TERM=dumb`, and `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; in a
 /// `nvim_config = "lesson"` lesson, also the Neovim sandbox's six XDG
-/// variables (`crate::nvim::lesson_env`). So PYTHONPATH,
+/// variables (`crate::nvim::lesson_env`), and otherwise
+/// `NVIM_LOG_FILE=/dev/null` (`crate::nvim::NO_LOG`). So PYTHONPATH,
 /// CDPATH and the app's tokens never reach a module's code. Shared by the `command`
 /// check and the lesson Run button. The error is a learner-readable reason.
 /// A build without the `local` feature never runs anything: it always refuses
@@ -144,7 +145,14 @@ fn spawn_and_wait(
         command.env("PATH", path);
     }
     if ctx.nvim_lesson {
-        command.envs(crate::nvim::lesson_env(ctx.work_dir));
+        let sandbox = crate::nvim::lesson_env(ctx.work_dir)
+            .map_err(|e| format!("couldn't set up Neovim's folders: {e}"))?;
+        command.envs(sandbox);
+    } else {
+        // A clean-mode Neovim (`nvim --clean -l main.lua`) has no XDG_* here,
+        // so it would open its log under the learner's HOME.
+        let (var, value) = crate::nvim::NO_LOG;
+        command.env(var, value);
     }
     let mut child = command
         .args(&cmd[1..])

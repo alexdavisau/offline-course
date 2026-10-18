@@ -24,7 +24,7 @@ use super::api::{internal, io_error, learner, local_only, Target};
 use super::trust::{refuse_untrusted, Action};
 use super::{error, ApiError, AppState};
 use crate::module::{Lesson, WorkArea};
-use crate::nvim::{lesson_env, NvimConfig};
+use crate::nvim::{lesson_env, no_system_dirs, NvimConfig, NO_LOG};
 use crate::pty::{clean_env, course_shell, PtySession};
 
 /// How long, in total, to keep forwarding output after the child exits. A
@@ -77,21 +77,32 @@ pub(super) fn terminal_command() -> Vec<String> {
 }
 
 /// The child's environment: the allowlist from `clean_env`. A terminal gets
-/// the course prompt; a clean-mode Neovim also keeps XDG_* (where its state
-/// goes). A lesson-mode Neovim keeps none of the app's XDG_* and gets the
-/// sandbox in its working copy `cwd` instead (`crate::nvim::lesson_env`, the
-/// same folders its checks see).
-fn environment(l: &Lesson, cwd: &std::path::Path) -> Vec<(String, String)> {
+/// the course prompt. A clean-mode Neovim also keeps the app's
+/// `XDG_*_HOME` (`--clean` reads no config from them), but its
+/// `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS` point at the never-made folder
+/// `cwd/.xdg-none`, so no system, Homebrew or terminal plugin loads
+/// (`crate::nvim::no_system_dirs`), and it writes no log (`NO_LOG`). A
+/// lesson-mode Neovim keeps none of the app's XDG_* and gets the sandbox in
+/// its working copy `cwd` instead (`crate::nvim::lesson_env`, the same
+/// folders its checks see).
+fn environment(l: &Lesson, cwd: &std::path::Path) -> std::io::Result<Vec<(String, String)>> {
     let shell = course_shell();
-    match (l.work_area, l.nvim_config) {
+    Ok(match (l.work_area, l.nvim_config) {
         (WorkArea::Terminal, _) => clean_env(&shell, true, &[]),
         (WorkArea::Neovim, NvimConfig::Lesson) => {
             let mut env = clean_env(&shell, false, &[]);
-            env.extend(lesson_env(cwd));
+            env.extend(lesson_env(cwd)?);
             env
         }
-        _ => clean_env(&shell, false, &["XDG_"]),
-    }
+        _ => {
+            let mut env = clean_env(&shell, false, &["XDG_"]);
+            env.retain(|(k, _)| k != "XDG_CONFIG_DIRS" && k != "XDG_DATA_DIRS");
+            env.extend(no_system_dirs(&std::path::absolute(cwd)?));
+            let (var, value) = NO_LOG;
+            env.push((var.to_string(), value.to_string()));
+            env
+        }
+    })
 }
 
 /// The command behind a lesson's work area; 400 for lessons without a PTY.
@@ -144,7 +155,7 @@ pub(super) async fn session(
         .ensure(&who.id, t.module(), t.lesson())
         .map_err(io_error)?;
     // Spawn before upgrading so a missing program is a plain HTTP error.
-    let env = environment(t.lesson(), &cwd);
+    let env = environment(t.lesson(), &cwd).map_err(internal)?;
     let pty = PtySession::spawn_clean(&cmd, &cwd, 80, 24, &env).map_err(internal)?;
     Ok(ws.on_upgrade(move |socket| bridge(socket, pty)))
 }
@@ -370,25 +381,64 @@ mod tests {
     }
 
     /// Lesson mode keeps none of the app's XDG_* and sets exactly the six
-    /// sandbox variables; clean mode is unchanged (it keeps XDG_*).
+    /// sandbox variables. Clean mode keeps the app's `XDG_*_HOME` but never
+    /// its system folders, and turns Neovim's log off.
     #[test]
     fn lesson_mode_environment_is_the_sandbox() {
         let work = Path::new("work/learner/m/k");
-        let env = environment(&neovim_lesson(NvimConfig::Lesson), work);
+        let env = environment(&neovim_lesson(NvimConfig::Lesson), work).unwrap();
         let mut xdg: Vec<_> = env
             .iter()
             .filter(|(k, _)| k.starts_with("XDG_"))
             .cloned()
             .collect();
-        let mut want = lesson_env(work);
+        let mut want = lesson_env(work).unwrap();
         xdg.sort();
         want.sort();
         assert_eq!(xdg, want);
 
         let shell = crate::pty::course_shell();
+        let mut want = crate::pty::clean_env(&shell, false, &["XDG_"]);
+        want.retain(|(k, _)| k != "XDG_CONFIG_DIRS" && k != "XDG_DATA_DIRS");
+        let none = std::path::absolute(work)
+            .unwrap()
+            .join(".xdg-none")
+            .to_string_lossy()
+            .into_owned();
+        want.push(("XDG_CONFIG_DIRS".to_string(), none.clone()));
+        want.push(("XDG_DATA_DIRS".to_string(), none));
+        let (log, off) = crate::nvim::NO_LOG;
+        want.push((log.to_string(), off.to_string()));
         assert_eq!(
-            environment(&neovim_lesson(NvimConfig::Clean), work),
-            crate::pty::clean_env(&shell, false, &["XDG_"])
+            environment(&neovim_lesson(NvimConfig::Clean), work).unwrap(),
+            want
         );
+    }
+
+    /// Whatever the app has, a clean-mode Neovim never gets the system
+    /// folders, and no Neovim the pane starts in clean mode writes a log.
+    #[test]
+    fn clean_mode_drops_the_app_s_system_folders() {
+        let work = tempfile::tempdir().unwrap();
+        let env = environment(&neovim_lesson(NvimConfig::Clean), work.path()).unwrap();
+        let get = |var: &str| -> Vec<&str> {
+            env.iter()
+                .filter(|(k, _)| k == var)
+                .map(|(_, v)| v.as_str())
+                .collect()
+        };
+        let none = work.path().join(".xdg-none");
+        for var in ["XDG_CONFIG_DIRS", "XDG_DATA_DIRS"] {
+            assert_eq!(get(var), [none.to_str().unwrap()], "{var}");
+        }
+        // NO_LOG is `NVIM_LOG_FILE=/dev/null` (a literal here would read as
+        // a route to tests/roles.rs).
+        let (log, off) = crate::nvim::NO_LOG;
+        assert_eq!(get(log), [off]);
+        // A terminal is not Neovim, and keeps no XDG_* at all.
+        let mut l = neovim_lesson(NvimConfig::Clean);
+        l.work_area = WorkArea::Terminal;
+        let env = environment(&l, work.path()).unwrap();
+        assert!(!env.iter().any(|(k, _)| k.starts_with("XDG_")), "{env:?}");
     }
 }
