@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(it['’]?s\s+)?(in\s+)?(the\s+)?people(\s+domain)?'''
+expected = '''(?i)(it(['’]?s|\s+is)\s+)?(in\s+)?(the\s+)?people(\s+domain)?'''
 match = "regex"
 hint = "which business area is the table about: selling, the menu, or the staff?"
 +++
@@ -46,4 +46,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be People (also accepted: people, the People domain, it's People, in People). Sales, Menu and hedged answers such as "People or Sales" fail.
+The answer must be People (also accepted: people, the People domain, it's People, it is People, in People). Sales, Menu and hedged answers such as "People or Sales" fail.

@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(it['’]?s\s+)?((option|statement|letter)\s+)?\(?\s*b\s*\)?'''
+expected = '''(?i)(it(['’]?s|\s+is)\s+)?((option|statement|letter)\s+)?\(?\s*b\s*\)?'''
 match = "regex"
 hint = "a standard is exact enough that you could check every value against it."
 +++
@@ -14,7 +14,7 @@ hint = "a standard is exact enough that you could check every value against it."
 
 A **policy** says what an organisation commits to, and why, in plain words. It's a promise, so on its own it's too broad to test.
 
-A **standard** says exactly what the policy means for the data: exact enough that each value either meets it or doesn't. The standard is how you'd know whether the policy is being kept.
+A **standard** says exactly what the policy means for the data: exact enough that each value either meets it or doesn't. The standard is how you'd know whether the policy is being kept. Each standard is checked by one or more rules (see **Data quality**).
 
 Something done "when there's time" is neither. It's a habit, and nobody can tell whether it happened.
 
@@ -33,7 +33,7 @@ A vet clinic:
 Three statements about the café's customer emails:
 
 - **(a)** "We look after customers' personal details."
-- **(b)** "Every email is stored in lower case and checked each Monday."
+- **(b)** "Every email is stored in lower case."
 - **(c)** "Ben tidies emails when he has time."
 
 Which one is the standard? Type its letter.
@@ -42,4 +42,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be b (also accepted: B, (b), b), b., option b, statement b, it's b, with a straight or curly apostrophe). a (the policy), c (a habit) and hedged answers such as "b or c" fail.
+The answer must be b (also accepted: B, (b), b), b., option b, statement b, it's b, it is b, with a straight or curly apostrophe). a (the policy), c (a habit) and hedged answers such as "b or c" fail.

@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(it['’]?s\s+)?((a|the)\s+)?(preventive|preventative|prevention)(\s+(one|control|kind))?|(it\s+)?prevents(\s+it)?'''
+expected = '''(?i)(it(['’]?s|\s+is)\s+)?((a|the)\s+)?(preventive|preventative|prevention)(\s+(one|control|kind))?|(it\s+)?prevents(\s+it)?'''
 match = "regex"
 hint = "did the bad value ever get into the table?"
 +++
@@ -38,4 +38,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be preventive (also accepted: preventative, prevention, a preventive control, it's preventive, it prevents it). Detective, detection and hedged answers such as "preventive or detective" fail.
+The answer must be preventive (also accepted: preventative, prevention, a preventive control, it's preventive, it is preventive, it prevents it). Detective, detection and hedged answers such as "preventive or detective" fail.

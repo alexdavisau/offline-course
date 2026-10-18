@@ -29,6 +29,6 @@
   <line x1="300" y1="380" x2="300" y2="404" stroke="#475569" stroke-width="3" marker-end="url(#arrow)"/>
   <!-- evidence -->
   <rect x="30" y="416" width="540" height="88" rx="10" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
-  <text x="50" y="448" font-size="18" font-weight="bold" fill="#1E3A8A">EVIDENCE: proof that it ran</text>
+  <text x="50" y="448" font-size="18" font-weight="bold" fill="#1E3A8A">EVIDENCE: shows it's working</text>
   <text x="50" y="482" font-size="18" fill="#111827">Last Friday's report, a tick by each name.</text>
 </svg>

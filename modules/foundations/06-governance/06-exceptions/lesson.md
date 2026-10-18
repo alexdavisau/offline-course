@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(it['’]?s\s+)?((option|statement|letter)\s+)?\(?\s*b\s*\)?'''
+expected = '''(?i)(it(['’]?s|\s+is)\s+)?((option|statement|letter)\s+)?\(?\s*b\s*\)?'''
 match = "regex"
 hint = "look for all three: written down, approved by the owner, and an end date."
 +++
@@ -41,4 +41,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be b (also accepted: B, (b), b), b., option b, it's b). a (not the owner, no end date), c (no end date, no approval) and hedged answers such as "b or c" fail.
+The answer must be b (also accepted: B, (b), b), b., option b, it's b, it is b). a (not the owner, no end date), c (no end date, no approval) and hedged answers such as "b or c" fail.
