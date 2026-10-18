@@ -11,6 +11,9 @@ import { lessonView } from "./views/lesson.js";
 import { progressView } from "./views/progress.js";
 import { settingsView } from "./views/settings.js";
 import { loginView } from "./views/login.js";
+import { inviteView } from "./views/invite.js";
+import { accountView } from "./views/account.js";
+import { adminUsersView } from "./views/admin_users.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -73,7 +76,9 @@ async function loadSummary() {
 function renderHeader() {
   const end = [];
   if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
-  if (learner) end.push(h("span", { class: "learner" }, learner.name));
+  // On the server the name opens the account page (an icon on phones).
+  if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your account", "aria-label": `Your account: ${learner.name}` }, icon("user"), h("span", { class: "account-name" }, learner.name)));
+  else if (learner) end.push(h("span", { class: "learner" }, learner.name));
   if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
   // The configurator is admin only (always the case in the local app).
   const themeLink = document.querySelector('[data-nav="theme"]');
@@ -125,6 +130,17 @@ async function signedIn() {
   const to = afterLogin || "#/";
   afterLogin = null;
   location.hash = to;
+}
+
+/** An invite or reset link was used: the new session is this browser's now. */
+async function invited() {
+  me = await api.me();
+  learner = undefined;
+  summary = null;
+  afterLogin = null;
+  // Replace the link's history entry, so its secret leaves the address bar
+  // and Back can't return to a used link.
+  location.replace("#/");
 }
 
 async function signOut() {
@@ -196,7 +212,14 @@ async function route() {
     if (theme === undefined) await loadTheme();
     if (me === undefined) me = await loadMe();
     if (!live()) return;
-    const onLogin = parseHash().parts[0] === "login";
+    const first = parseHash().parts;
+    // An invite or reset link opens whether or not someone is signed in here.
+    if (isServer() && first[0] === "invite" && first.length === 2) {
+      renderHeader();
+      setNav(null);
+      return show(await inviteView({ secret: first[1] }, { onDone: invited }));
+    }
+    const onLogin = first[0] === "login";
     if (isServer() && !me.id) {
       if (!onLogin) {
         afterLogin = location.hash || "#/";
@@ -229,7 +252,7 @@ async function route() {
     await loadSummary();
     if (!live()) return;
     renderHeader();
-    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin() };
+    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me };
 
     const { parts, params } = parseHash();
     if (parts.length === 0) {
@@ -244,6 +267,12 @@ async function route() {
     } else if (parts[0] === "progress" && parts.length === 1) {
       setNav("progress");
       show(await progressView({}, ctx));
+    } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
+      setNav(null);
+      show(accountView({ me, onSignOut: signOut }));
+    } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && isServer() && isAdmin()) {
+      setNav(null);
+      show(await adminUsersView({}, ctx));
     } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
       setNav("theme");
       show(await settingsView({ name: params.get("name") }, ctx));

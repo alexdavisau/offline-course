@@ -15,6 +15,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context};
 use serde::Deserialize;
 
+use crate::accounts::invite::InviteStore;
 use crate::accounts::ratelimit::RateLimiter;
 use crate::accounts::session::SessionStore;
 use crate::accounts::{AccountStore, Clock, SystemClock};
@@ -142,11 +143,12 @@ impl VerifyGate {
 }
 
 /// What the server role knows beyond the local app's state: its config,
-/// accounts, sessions and the login rate limiter.
+/// accounts, sessions, invite links and the login rate limiter.
 pub struct ServerState {
     pub config: ServerConfig,
     pub accounts: Arc<AccountStore>,
-    pub sessions: SessionStore,
+    pub sessions: Arc<SessionStore>,
+    pub invites: InviteStore,
     pub limiter: RateLimiter,
     pub verify_gate: Arc<VerifyGate>,
     pub clock: Arc<dyn Clock>,
@@ -154,15 +156,23 @@ pub struct ServerState {
 }
 
 impl ServerState {
-    /// Opens the account and session tables in `{data_dir}/progress.db`.
+    /// Opens the account, session and invite tables in
+    /// `{data_dir}/progress.db`.
     pub fn open(config: ServerConfig, hooks: ServerHooks) -> anyhow::Result<Arc<Self>> {
         let db = config.data_dir.join("progress.db");
         let accounts = Arc::new(AccountStore::open(&db)?);
-        let sessions = SessionStore::open(&db, accounts.clone(), hooks.clock.clone())?;
+        let sessions = Arc::new(SessionStore::open(
+            &db,
+            accounts.clone(),
+            hooks.clock.clone(),
+        )?);
+        let invites =
+            InviteStore::open(&db, accounts.clone(), sessions.clone(), hooks.clock.clone())?;
         Ok(Arc::new(ServerState {
             config,
             accounts,
             sessions,
+            invites,
             limiter: RateLimiter::new(),
             verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
             clock: hooks.clock,

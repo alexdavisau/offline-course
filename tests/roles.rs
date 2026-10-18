@@ -49,6 +49,9 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     // Sign-in (server role).
     (Method::POST, "/api/login"),
     (Method::POST, "/api/logout"),
+    // Invite and reset links (server role, public).
+    (Method::POST, "/api/invite/lookup"),
+    (Method::POST, "/api/invite/redeem"),
     // Learner routes.
     (Method::GET, "/api/learner"),
     (Method::POST, "/api/learner"),
@@ -77,6 +80,11 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/themes/{name}/preview"),
     (Method::GET, "/api/themes/{name}/export"),
     (Method::GET, "/api/load-errors"),
+    (Method::GET, "/api/admin/users"),
+    (Method::POST, "/api/admin/users"),
+    (Method::POST, "/api/admin/users/{id}/invite"),
+    (Method::POST, "/api/admin/users/{id}/reset"),
+    (Method::PATCH, "/api/admin/users/{id}"),
     (Method::POST, "/api/admin/modules"),
     // Facilitator.
     (Method::GET, "/api/facilitator/board"),

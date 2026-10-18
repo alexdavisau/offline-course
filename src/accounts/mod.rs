@@ -1,6 +1,7 @@
 //! Server accounts (design §3.11): users, their roles and password hashes,
 //! kept in `progress.db` beside the event log.
 
+pub mod invite;
 pub mod password;
 pub mod ratelimit;
 pub mod session;
@@ -68,6 +69,8 @@ pub enum AccountError {
     /// The password fails the policy; the message is for the person.
     WeakPassword(String),
     NotFound,
+    /// The change would leave no enabled admin.
+    LastAdmin,
     Db(rusqlite::Error),
 }
 
@@ -81,6 +84,10 @@ impl fmt::Display for AccountError {
             ),
             AccountError::WeakPassword(msg) => write!(f, "{msg}"),
             AccountError::NotFound => write!(f, "no such user"),
+            AccountError::LastAdmin => write!(
+                f,
+                "you are the last admin; make someone else an admin first"
+            ),
             AccountError::Db(e) => write!(f, "accounts database: {e}"),
         }
     }
@@ -217,16 +224,85 @@ impl AccountStore {
         Ok(self.get(&id)?.filter(|u| !u.disabled))
     }
 
-    /// Replaces the user's password, after checking the policy.
+    /// Replaces the user's password, after checking the policy, and ends
+    /// every session they have in the same transaction: a changed password
+    /// signs the user out everywhere.
     pub fn set_password(&self, user_id: &str, password: &str) -> Result<(), AccountError> {
         let user = self.get(user_id)?.ok_or(AccountError::NotFound)?;
         password::check_policy(password, &user.username).map_err(AccountError::WeakPassword)?;
         let hash = password::hash(password);
-        let n = self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let n = tx.execute(
             "UPDATE users SET password_hash = ?2 WHERE id = ?1",
             params![user_id, hash],
         )?;
-        found(n)
+        found(n)?;
+        end_sessions(&tx, user_id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether the user has chosen a password (an invited user has not).
+    pub fn has_password(&self, user_id: &str) -> Result<bool, AccountError> {
+        let set: Option<bool> = self
+            .conn()
+            .query_row(
+                "SELECT password_hash IS NOT NULL FROM users WHERE id = ?1",
+                [user_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        set.ok_or(AccountError::NotFound)
+    }
+
+    /// Changes any of the display name, roles and disabled flag in one
+    /// transaction, and returns the user as they now are. Refused with
+    /// `LastAdmin` when it would leave no enabled admin. Disabling ends
+    /// the user's sessions.
+    pub fn update(&self, user_id: &str, change: &UserChange) -> Result<User, AccountError> {
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let exists = tx
+                .query_row("SELECT 1 FROM users WHERE id = ?1", [user_id], |_| Ok(()))
+                .optional()?
+                .is_some();
+            if !exists {
+                return Err(AccountError::NotFound);
+            }
+            if let Some(name) = &change.display_name {
+                tx.execute(
+                    "UPDATE users SET display_name = ?2 WHERE id = ?1",
+                    params![user_id, name],
+                )?;
+            }
+            if let Some(roles) = &change.roles {
+                tx.execute("DELETE FROM user_roles WHERE user_id = ?1", [user_id])?;
+                insert_roles(&tx, user_id, &normalise(roles))?;
+            }
+            if let Some(disabled) = change.disabled {
+                tx.execute(
+                    "UPDATE users SET disabled = ?2 WHERE id = ?1",
+                    params![user_id, disabled],
+                )?;
+                if disabled {
+                    end_sessions(&tx, user_id)?;
+                }
+            }
+            let admins: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM users u JOIN user_roles r ON r.user_id = u.id
+                 WHERE r.role = 'admin' AND u.disabled = 0",
+                [],
+                |r| r.get(0),
+            )?;
+            if admins == 0 {
+                // Dropping the transaction rolls the change back.
+                return Err(AccountError::LastAdmin);
+            }
+            tx.commit()?;
+        }
+        self.get(user_id)?.ok_or(AccountError::NotFound)
     }
 
     /// Disabling a user also ends every session they have, in the same
@@ -239,18 +315,8 @@ impl AccountStore {
             params![user_id, disabled],
         )?;
         found(n)?;
-        // The sessions table belongs to `SessionStore`; a tool that opened
-        // only the accounts may run before it exists.
-        let has_sessions = tx
-            .query_row(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'",
-                [],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
-        if disabled && has_sessions {
-            tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+        if disabled {
+            end_sessions(&tx, user_id)?;
         }
         tx.commit()?;
         Ok(())
@@ -303,6 +369,32 @@ impl AccountStore {
         }
         Ok(users)
     }
+}
+
+/// What `AccountStore::update` changes; `None` leaves a field as it is.
+#[derive(Debug, Clone, Default)]
+pub struct UserChange {
+    pub display_name: Option<String>,
+    pub roles: Option<Vec<UserRole>>,
+    pub disabled: Option<bool>,
+}
+
+/// Deletes every session of `user_id`. The sessions table belongs to
+/// `SessionStore`; a tool that opened only the accounts may run before it
+/// exists, and then there is nothing to end.
+fn end_sessions(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    let has_sessions = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if has_sessions {
+        conn.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+    }
+    Ok(())
 }
 
 const SELECT_USER: &str =

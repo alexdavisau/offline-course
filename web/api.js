@@ -69,6 +69,17 @@ export const getLearner = () => request("GET", "/api/learner");
 export const me = () => request("GET", "/api/me");
 export const login = (username, password) => request("POST", "/api/login", { username, password });
 export const logout = () => request("POST", "/api/logout");
+// Invite and reset links: the secret goes in the body, never in a path or
+// a query string, so no server or edge log ever records it.
+export const inviteLookup = (secret) => request("POST", "/api/invite/lookup", { secret });
+export const inviteRedeem = (secret, password) => request("POST", "/api/invite/redeem", { secret, password });
+// User management (admin, server role).
+const userPath = (id) => `/api/admin/users/${seg(id)}`;
+export const users = () => request("GET", "/api/admin/users");
+export const createUser = (username, display_name, roles) => request("POST", "/api/admin/users", { username, display_name, roles });
+export const updateUser = (id, change) => request("PATCH", userPath(id), change);
+export const inviteLink = (id) => request("POST", `${userPath(id)}/invite`);
+export const resetLink = (id) => request("POST", `${userPath(id)}/reset`);
 export const createLearner = (name) => request("POST", "/api/learner", { name });
 export const modules = () => request("GET", "/api/modules");
 export const loadErrors = () => request("GET", "/api/load-errors");

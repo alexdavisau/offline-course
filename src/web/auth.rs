@@ -1,37 +1,43 @@
 //! Sign-in for the server role (design §3.11): `POST /api/login`,
 //! `POST /api/logout`, `GET /api/me`, the session cookie and the layer
-//! that keeps every learner route behind a session.
+//! that keeps every learner route behind a session. Also the invite and
+//! reset links (public, secret in the body) and the admin's user
+//! management, which `roles` mounts behind the admin role.
 
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::extract::{Path, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post, MethodRouter};
 use axum::{Json, Router};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::api::internal;
 use super::client_ip::{client_ip, is_trusted, Peer};
 use super::{error, resolve_learner, ApiError, AppState};
+use crate::accounts::invite::{InviteError, InvitePurpose};
 use crate::accounts::session::SESSION_TTL_SECS;
-use crate::accounts::{User, MAX_USERNAME_CHARS};
+use crate::accounts::{AccountError, User, UserChange, UserRole, MAX_USERNAME_CHARS};
 use crate::server::{CookieSecure, Scheme, ServerConfig, ServerState, VERIFY_WAIT};
 
 pub const SESSION_COOKIE: &str = "trainer_session";
 /// The same words whether the user exists or not.
 pub const WRONG_LOGIN: &str = "Wrong username or password";
 
-/// `/api/me` in both roles; sign-in and sign-out only on the server.
+/// `/api/me` in both roles; sign-in, sign-out and the invite links only
+/// on the server. None of these needs a session.
 pub fn routes(server: bool) -> Router<AppState> {
     let r = Router::new().route("/api/me", get(me));
     if server {
         r.route("/api/login", post(login))
             .route("/api/logout", post(logout))
+            .route("/api/invite/lookup", post(invite_lookup))
+            .route("/api/invite/redeem", post(invite_redeem))
     } else {
         r
     }
@@ -306,4 +312,317 @@ pub(super) async fn require_session(
 pub(super) async fn run_as(user: User, mut req: Request, next: Next) -> Response {
     req.extensions_mut().insert(user.clone());
     SESSION_USER.scope(user, next.run(req)).await
+}
+
+// ---------- invite and reset links (public) ----------
+//
+// The secret is in the link's fragment (`#/invite/<secret>`), which never
+// reaches a server, and in these request bodies, which no access log or
+// edge log records. It is never in a path or a query string.
+
+/// The one answer for an unknown, used, expired or revoked link.
+pub const LINK_GONE: &str =
+    "This link has expired or has already been used. Ask your admin for a new one.";
+
+#[derive(Deserialize)]
+struct SecretBody {
+    secret: String,
+}
+
+#[derive(Deserialize)]
+struct RedeemBody {
+    secret: String,
+    password: String,
+}
+
+fn invite_error(e: InviteError) -> ApiError {
+    match e {
+        InviteError::Gone => error(StatusCode::GONE, LINK_GONE),
+        InviteError::WeakPassword(msg) => error(StatusCode::BAD_REQUEST, msg),
+        InviteError::NoSuchUser => error(StatusCode::NOT_FOUND, "No such user"),
+        InviteError::Db(e) => internal(e),
+    }
+}
+
+/// `{username, purpose}` for a live link, or 410.
+async fn invite_lookup(State(state): State<AppState>, Json(body): Json<SecretBody>) -> ApiResult {
+    let server = server_or_500(&state)?;
+    let invite = server.invites.lookup(&body.secret).map_err(invite_error)?;
+    Ok(Json(json!({
+        "username": invite.user.username,
+        "purpose": invite.purpose.as_str(),
+    }))
+    .into_response())
+}
+
+/// Sets the password and signs the user in: 204 with a fresh session
+/// cookie, 400 with the policy's reason, 410 for a dead link, or 503 when
+/// every password hash is busy. All of the user's other sessions end.
+async fn invite_redeem(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Json(body): Json<RedeemBody>,
+) -> ApiResult {
+    let server = server_or_500(&state)?;
+    // A dead link never costs an Argon2 hash.
+    server.invites.lookup(&body.secret).map_err(invite_error)?;
+    let Some(slot) = server.verify_gate.enter(VERIFY_WAIT).await else {
+        return Ok(busy());
+    };
+    let redeemer = server.clone();
+    let (_, session) = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        redeemer.invites.redeem(&body.secret, &body.password)
+    })
+    .await
+    .map_err(internal)?
+    .map_err(invite_error)?;
+    let secure = cookie_secure(&server.config, &headers, peer.0);
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(
+            header::SET_COOKIE,
+            cookie(&session, SESSION_TTL_SECS, secure),
+        )],
+    )
+        .into_response())
+}
+
+/// The link an admin hands on: `{origin}/#/invite/<secret>`. `{origin}` is
+/// the admin's own request Origin when it is a configured public origin
+/// (so a link made over the tunnel uses the tunnel, and one made on the
+/// LAN uses the LAN), otherwise the first https public origin, otherwise
+/// the first public origin.
+pub fn invite_url(cfg: &ServerConfig, origin: Option<&str>, secret: &str) -> String {
+    let origins = &cfg.public_origins;
+    let base = origin
+        .and_then(|o| origins.iter().find(|p| p.origin() == o))
+        .or_else(|| origins.iter().find(|p| p.scheme == Scheme::Https))
+        .or_else(|| origins.first())
+        .map(|p| p.origin())
+        .unwrap_or_default();
+    format!("{base}/#/invite/{secret}")
+}
+
+// ---------- user management (admin) ----------
+
+/// The admin's user routes, for `roles::admin_handlers`.
+pub(super) fn admin_user_handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> {
+    vec![
+        (Method::GET, "/api/admin/users", get(list_users)),
+        (Method::POST, "/api/admin/users", post(create_user)),
+        (
+            Method::POST,
+            "/api/admin/users/{id}/invite",
+            post(issue_invite),
+        ),
+        (
+            Method::POST,
+            "/api/admin/users/{id}/reset",
+            post(issue_reset),
+        ),
+        (Method::PATCH, "/api/admin/users/{id}", patch(update_user)),
+    ]
+}
+
+/// The longest display name, in characters (the local app's name field).
+const MAX_DISPLAY_NAME_CHARS: usize = 80;
+
+/// The server state, or 404 in the local app, which has no accounts.
+fn accounts_of(state: &AppState) -> Result<Arc<ServerState>, ApiError> {
+    server_state(state).cloned().ok_or_else(|| {
+        error(
+            StatusCode::NOT_FOUND,
+            "There are no accounts in the local app",
+        )
+    })
+}
+
+/// The signed-in admin; `require_role` has already checked the role.
+fn acting_admin(state: &AppState, headers: &HeaderMap) -> Result<User, ApiError> {
+    current_user(state, headers)
+        .map_err(internal)?
+        .ok_or_else(sign_in_first)
+}
+
+fn account_error(e: AccountError) -> ApiError {
+    match e {
+        AccountError::UsernameTaken => {
+            error(StatusCode::CONFLICT, "That username is already taken")
+        }
+        AccountError::InvalidUsername => error(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "A username is 1 to {MAX_USERNAME_CHARS} characters, with no spaces at either end"
+            ),
+        ),
+        AccountError::WeakPassword(msg) => error(StatusCode::BAD_REQUEST, msg),
+        AccountError::NotFound => error(StatusCode::NOT_FOUND, "No such user"),
+        AccountError::LastAdmin => error(
+            StatusCode::CONFLICT,
+            "You are the last admin. Make someone else an admin first.",
+        ),
+        e @ AccountError::Db(_) => internal(e),
+    }
+}
+
+/// A user as the admin pages see it: the account plus whether a password
+/// has been chosen. No hash, ever.
+fn user_json(server: &ServerState, user: &User) -> Result<Value, ApiError> {
+    let mut v = serde_json::to_value(user).map_err(internal)?;
+    let set = server
+        .accounts
+        .has_password(&user.id)
+        .map_err(account_error)?;
+    v["password_set"] = json!(set);
+    Ok(v)
+}
+
+fn display_name(raw: &str) -> Result<String, ApiError> {
+    let name = raw.trim();
+    let n = name.chars().count();
+    if !(1..=MAX_DISPLAY_NAME_CHARS).contains(&n) || name.chars().any(char::is_control) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            format!("A display name is 1 to {MAX_DISPLAY_NAME_CHARS} characters"),
+        ));
+    }
+    Ok(name.to_string())
+}
+
+fn parse_roles(raw: &[String]) -> Result<Vec<UserRole>, ApiError> {
+    if raw.is_empty() {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "Give the user at least one role",
+        ));
+    }
+    raw.iter()
+        .map(|r| {
+            UserRole::parse(r)
+                .ok_or_else(|| error(StatusCode::BAD_REQUEST, format!("There is no role {r:?}")))
+        })
+        .collect()
+}
+
+fn request_origin(headers: &HeaderMap) -> Option<&str> {
+    headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
+}
+
+/// Every user, oldest first.
+async fn list_users(State(state): State<AppState>) -> ApiResult {
+    let server = accounts_of(&state)?;
+    let users = server.accounts.list().map_err(account_error)?;
+    let list = users
+        .iter()
+        .map(|u| user_json(&server, u))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(list).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewUser {
+    username: String,
+    display_name: Option<String>,
+    roles: Option<Vec<String>>,
+}
+
+/// Creates a user with no password, who can't sign in until they use the
+/// invite link returned with them: 201 `{user, invite_url}`. There is no
+/// other way to make a user on the server.
+async fn create_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<NewUser>,
+) -> ApiResult {
+    let server = accounts_of(&state)?;
+    let admin = acting_admin(&state, &headers)?;
+    let name = display_name(body.display_name.as_deref().unwrap_or(&body.username))?;
+    let roles = match &body.roles {
+        Some(r) => parse_roles(r)?,
+        None => vec![UserRole::Learner],
+    };
+    let user = server
+        .accounts
+        .create_user(&body.username, &name, None, &roles)
+        .map_err(account_error)?;
+    let secret = server
+        .invites
+        .issue(&user.id, InvitePurpose::Invite, &admin.id)
+        .map_err(invite_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "user": user_json(&server, &user)?,
+            "invite_url": invite_url(&server.config, request_origin(&headers), &secret),
+        })),
+    )
+        .into_response())
+}
+
+async fn issue_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult {
+    issue_link(&state, &headers, &id, InvitePurpose::Invite)
+}
+
+async fn issue_reset(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult {
+    issue_link(&state, &headers, &id, InvitePurpose::Reset)
+}
+
+/// `{url}`: a fresh link; the user's previous unused link of this kind
+/// stops working.
+fn issue_link(
+    state: &AppState,
+    headers: &HeaderMap,
+    user_id: &str,
+    purpose: InvitePurpose,
+) -> ApiResult {
+    let server = accounts_of(state)?;
+    let admin = acting_admin(state, headers)?;
+    let secret = server
+        .invites
+        .issue(user_id, purpose, &admin.id)
+        .map_err(invite_error)?;
+    Ok(Json(json!({
+        "url": invite_url(&server.config, request_origin(headers), &secret),
+    }))
+    .into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UserPatch {
+    display_name: Option<String>,
+    roles: Option<Vec<String>>,
+    disabled: Option<bool>,
+}
+
+/// Changes a user's display name, roles or disabled flag and returns them.
+/// 409 when it would leave no enabled admin (an admin can't demote or
+/// disable themselves as the last one). Disabling ends their sessions.
+async fn update_user(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<UserPatch>,
+) -> ApiResult {
+    let server = accounts_of(&state)?;
+    let change = UserChange {
+        display_name: body.display_name.as_deref().map(display_name).transpose()?,
+        roles: body.roles.as_deref().map(parse_roles).transpose()?,
+        disabled: body.disabled,
+    };
+    let user = server
+        .accounts
+        .update(&id, &change)
+        .map_err(account_error)?;
+    Ok(Json(user_json(&server, &user)?).into_response())
 }

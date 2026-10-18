@@ -15,7 +15,7 @@ use axum::Router;
 
 use super::api::internal;
 use super::auth::{current_user, run_as, sign_in_first};
-use super::{api, error, method_not_allowed, theme, ApiError, AppState};
+use super::{api, auth, error, method_not_allowed, theme, ApiError, AppState};
 use crate::accounts::UserRole;
 
 /// Routes that need the `admin` role in the server role.
@@ -29,6 +29,12 @@ pub const ADMIN_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/themes/{name}/preview"),
     (Method::GET, "/api/themes/{name}/export"),
     (Method::GET, "/api/load-errors"),
+    // User management (Task 6).
+    (Method::GET, "/api/admin/users"),
+    (Method::POST, "/api/admin/users"),
+    (Method::POST, "/api/admin/users/{id}/invite"),
+    (Method::POST, "/api/admin/users/{id}/reset"),
+    (Method::PATCH, "/api/admin/users/{id}"),
     // Phase 4 module install: gated before it exists.
     (Method::POST, "/api/admin/modules"),
 ];
@@ -58,6 +64,9 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // Server role only.
     (Method::POST, "/api/login"),
     (Method::POST, "/api/logout"),
+    // Server role only, public: the link's secret travels in the body.
+    (Method::POST, "/api/invite/lookup"),
+    (Method::POST, "/api/invite/redeem"),
 ];
 
 /// Server-role `/api/sync/*`: device token in `Authorization`, never a cookie.
@@ -91,6 +100,7 @@ type Handlers = Vec<(Method, &'static str, MethodRouter<AppState>)>;
 fn admin_handlers() -> Handlers {
     let mut handlers = theme::admin_handlers();
     handlers.push((Method::GET, "/api/load-errors", get(api::load_errors)));
+    handlers.extend(auth::admin_user_handlers());
     handlers.push((Method::POST, "/api/admin/modules", post(not_built)));
     handlers
 }
