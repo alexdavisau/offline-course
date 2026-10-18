@@ -497,9 +497,18 @@ pub fn create_admin(
     )?)
 }
 
+/// The rules, shown before the first prompt.
+const PASSWORD_RULES: &str =
+    "Password: at least 12 characters, not your username, not a common password.";
+
+/// How many times the terminal asks before giving up.
+const PASSWORD_ATTEMPTS: usize = 3;
+
 /// The new admin's password: one line from standard input when
-/// `from_stdin`, otherwise typed twice at the terminal with echo off.
-pub fn read_new_password(from_stdin: bool) -> anyhow::Result<String> {
+/// `from_stdin` (policy checked first, no retry), otherwise typed twice at
+/// the terminal with echo off. The rules are shown first and the first
+/// entry is checked before the repeat is asked for.
+pub fn read_new_password(from_stdin: bool, username: &str) -> anyhow::Result<String> {
     use std::io::BufRead;
     if from_stdin {
         let mut line = String::new();
@@ -507,19 +516,51 @@ pub fn read_new_password(from_stdin: bool) -> anyhow::Result<String> {
             .lock()
             .read_line(&mut line)
             .context("cannot read the password from standard input")?;
-        let pw = line.strip_suffix('\n').unwrap_or(&line);
-        let pw = pw.strip_suffix('\r').unwrap_or(pw);
-        if pw.is_empty() {
-            bail!("no password on standard input");
+        return stdin_password(&line, username);
+    }
+    collect_password(username, PASSWORD_ATTEMPTS, &mut prompt_hidden, &mut |m| {
+        eprintln!("{m}")
+    })
+}
+
+/// The password in one line from standard input, checked against the policy
+/// straight away (non-interactive, so there is no retry).
+fn stdin_password(line: &str, username: &str) -> anyhow::Result<String> {
+    let pw = line.strip_suffix('\n').unwrap_or(line);
+    let pw = pw.strip_suffix('\r').unwrap_or(pw);
+    if pw.is_empty() {
+        bail!("no password on standard input");
+    }
+    crate::accounts::password::check_policy(pw, username).map_err(|e| anyhow!(e))?;
+    Ok(pw.to_string())
+}
+
+/// The interactive loop behind `read_new_password`, with the reader and the
+/// message sink passed in so tests need no terminal. Never prints a password.
+fn collect_password(
+    username: &str,
+    attempts: usize,
+    ask: &mut dyn FnMut(&str) -> anyhow::Result<String>,
+    say: &mut dyn FnMut(&str),
+) -> anyhow::Result<String> {
+    say(PASSWORD_RULES);
+    let mut last = String::new();
+    for _ in 0..attempts {
+        let first = ask("New admin password: ")?;
+        if let Err(reason) = crate::accounts::password::check_policy(&first, username) {
+            say(&reason);
+            last = reason;
+            continue;
         }
-        return Ok(pw.to_string());
+        let second = ask("Repeat the password: ")?;
+        if first != second {
+            say("The passwords do not match.");
+            last = "the passwords do not match".to_string();
+            continue;
+        }
+        return Ok(first);
     }
-    let first = prompt_hidden("New admin password: ")?;
-    let second = prompt_hidden("Repeat the password: ")?;
-    if first != second {
-        bail!("the passwords do not match");
-    }
-    Ok(first)
+    bail!("{last}")
 }
 
 /// Reads one line from the terminal on stdin with echo turned off.
@@ -645,6 +686,70 @@ pub fn run(config: ServerConfig) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run_collect(
+        inputs: &[&str],
+        attempts: usize,
+    ) -> (anyhow::Result<String>, Vec<String>, Vec<String>) {
+        let mut it = inputs.iter().map(|s| s.to_string());
+        let mut prompts = Vec::new();
+        let mut said = Vec::new();
+        let r = collect_password(
+            "alex",
+            attempts,
+            &mut |p| {
+                prompts.push(p.to_string());
+                it.next().ok_or_else(|| anyhow!("out of input"))
+            },
+            &mut |m| said.push(m.to_string()),
+        );
+        (r, prompts, said)
+    }
+
+    #[test]
+    fn password_rules_failure_is_reported_before_any_repeat_prompt() {
+        let (r, prompts, said) = run_collect(&["short", "short", "short"], 1);
+        assert!(r.is_err());
+        assert_eq!(prompts, vec!["New admin password: "]);
+        assert!(said[0].starts_with("Password: at least 12"));
+        assert!(said[1].contains("at least 12 characters"));
+    }
+
+    #[test]
+    fn password_retry_after_failure_succeeds() {
+        let good = "correct horse battery";
+        let (r, prompts, _) = run_collect(&["short", good, good], 3);
+        assert_eq!(r.unwrap(), good);
+        assert_eq!(prompts.len(), 3);
+    }
+
+    #[test]
+    fn password_mismatch_restarts_the_attempt() {
+        let good = "correct horse battery";
+        let (r, _, said) = run_collect(&[good, "other other other", good, good], 3);
+        assert_eq!(r.unwrap(), good);
+        assert!(said.iter().any(|m| m.contains("do not match")));
+    }
+
+    #[test]
+    fn password_attempts_are_limited_to_three_with_the_last_reason() {
+        let (r, prompts, _) = run_collect(&["a", "b", "c", "unused"], 3);
+        assert_eq!(prompts.len(), 3);
+        assert!(r
+            .unwrap_err()
+            .to_string()
+            .contains("at least 12 characters"));
+    }
+
+    #[test]
+    fn password_stdin_fails_fast_with_the_reason() {
+        let e = stdin_password("short\n", "alex").unwrap_err().to_string();
+        assert!(e.contains("at least 12 characters"));
+        assert_eq!(
+            stdin_password("correct horse battery\r\n", "alex").unwrap(),
+            "correct horse battery"
+        );
+    }
 
     #[test]
     fn origins_normalise_default_ports() {

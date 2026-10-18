@@ -290,7 +290,7 @@ fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
             .unwrap_or(trainer::server::DEFAULT_DATA_DIR),
     );
     if let Some(username) = &args.create_admin {
-        let password = trainer::server::read_new_password(args.password_stdin)?;
+        let password = trainer::server::read_new_password(args.password_stdin, username)?;
         let user = trainer::server::create_admin(&data_dir, username, &password)?;
         println!("{}", user.id);
         return Ok(());
