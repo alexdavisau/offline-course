@@ -2,9 +2,16 @@
 # with `--create-admin` inside the container, and everything else is flags.
 services:
   trainer:
+    # Set to the tag built in Task 11 Step 4 (`trainer-local:<build date>`);
+    # no image has this tag until then. Task 12 Step 2 sets the real one.
     image: trainer-local:2026-10-18
     container_name: trainer
     restart: unless-stopped
+    # Docker's bundled init (tini) is PID 1 and forwards SIGTERM, so a stop
+    # or redeploy ends `trainer` at once instead of waiting out the grace
+    # period and killing it. Nothing to pull or install.
+    init: true
+    stop_grace_period: 15s
     ports:
       - "8747:8747"
     user: "1000:1000"

@@ -5,3 +5,5 @@ target
 **/*.pyc
 .progress.json
 deploy
+tests
+docs

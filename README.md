@@ -116,7 +116,7 @@ At `#/settings/theme`:
 ### Not yet
 
 - `extra.css` (full restyling beyond the tokens above) is future work and is not supported.
-- In server mode the theme routes (`/api/themes/...`, including uploads, import and activation) will be admin-only (design §3.9, §3.5). Today there is no server role: the local app has a single user on `127.0.0.1`, so there is no gate yet.
+- In the server role these routes are admin-only (`ADMIN_ROUTES`, `src/web/roles.rs`); the local app has a single user on 127.0.0.1 and no gate.
 
 ## Server role
 

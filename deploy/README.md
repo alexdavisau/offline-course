@@ -15,6 +15,8 @@ git archive --format=tar HEAD | ssh alex@192.168.1.22 "docker build -t trainer-l
 ```
 
 Only committed files are built. Bump the tag in `compose.yml` to match.
+The Dockerfile needs no BuildKit features (Pinky's Docker has no buildx), so
+the classic builder runs it; `DOCKER_BUILDKIT=1` is not needed.
 
 ### Base images
 
@@ -31,7 +33,8 @@ A new digest is a new approval.
 
 ## Run
 
-`compose.yml` is the stack: `restart: unless-stopped`, the host data
+`compose.yml` is the stack: `restart: unless-stopped`, `init: true` (so
+`docker stop` takes about a second, not the 10 s grace), the host data
 directory `/mnt/docker-data/data/trainer` (owned `1000:1000`, mode 750) on
 `/data`, and the public origins learners reach it by. It holds no secrets.
 
@@ -64,4 +67,5 @@ checks it with `PRAGMA integrity_check`, and exits non-zero on any failure.
 
 To restore, stop the container, put the backup in place as `progress.db`
 (removing any `progress.db-wal` and `progress.db-shm`), keep it owned by
-`1000:1000`, and start the container again.
+`1000:1000`, and start the container again. The restored file becomes
+0600 on first start (the server tightens it, and its `-wal` and `-shm`).
