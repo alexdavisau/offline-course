@@ -39,7 +39,8 @@ FROM items;
 ## Example
 
 ```sql
-SELECT name AS dish, price * 2 AS price_for_two
+SELECT name AS dish,
+  price * 2 AS price_for_two
 FROM items
 WHERE category = 'cold drinks';
 ```

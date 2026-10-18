@@ -42,7 +42,9 @@ cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL
 `CASE` makes a column whose value depends on a condition, worked out for each row:
 
 ```sql
-CASE WHEN price < 5 THEN 'cheap' ELSE 'dear' END
+CASE WHEN price < 5 THEN 'cheap'
+     ELSE 'dear'
+END
 ```
 
 - `WHEN` is followed by a condition, written as in a `WHERE`;
@@ -64,7 +66,11 @@ A price of 4 is `cheap`, even though it's also under 7.
 ## Example
 
 ```sql
-SELECT name, CASE WHEN category = 'food' THEN 'eat' ELSE 'drink' END AS kind
+SELECT name,
+  CASE WHEN category = 'food'
+       THEN 'eat'
+       ELSE 'drink'
+  END AS kind
 FROM items
 WHERE price >= 7;
 ```

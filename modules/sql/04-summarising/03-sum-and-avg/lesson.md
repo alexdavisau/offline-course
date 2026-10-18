@@ -30,7 +30,8 @@ You can ask for several aggregates in one query, separated by commas. They all w
 The coffees' prices added up, and their average:
 
 ```sql
-SELECT SUM(price), ROUND(AVG(price), 2)
+SELECT SUM(price),
+  ROUND(AVG(price), 2)
 FROM items
 WHERE category = 'coffee';
 ```

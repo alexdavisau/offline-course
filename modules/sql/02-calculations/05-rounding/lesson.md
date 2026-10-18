@@ -37,7 +37,8 @@ Calculations with decimals often end in a long tail of digits: a third of $5.50 
 The tea prices with 10% GST added:
 
 ```sql
-SELECT name, ROUND(price * 1.1, 2) AS with_gst
+SELECT name,
+  ROUND(price * 1.1, 2) AS with_gst
 FROM items
 WHERE category = 'tea';
 ```

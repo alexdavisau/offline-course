@@ -30,7 +30,8 @@ Dates written year, month, day compare like ordinary text, so `<`, `>=` and the 
 `BETWEEN low AND high` is a short way to write `>= low AND <= high`. It **includes both ends**:
 
 ```sql
-WHERE joined BETWEEN '2026-01-01' AND '2026-01-31'
+WHERE joined BETWEEN
+  '2026-01-01' AND '2026-01-31'
 ```
 
 Watch out when the column holds a time as well. `'2026-03-03 07:30'` comes **after** `'2026-03-03'` (it's longer, and starts the same), so `BETWEEN '2026-03-02' AND '2026-03-03'` misses every order on the 3rd. Two safe ways round it:
@@ -43,7 +44,8 @@ Watch out when the column holds a time as well. `'2026-03-03 07:30'` comes **aft
 ```sql
 SELECT name, joined
 FROM customers
-WHERE joined BETWEEN '2026-01-01' AND '2026-01-31';
+WHERE joined BETWEEN
+  '2026-01-01' AND '2026-01-31';
 ```
 
 Output:

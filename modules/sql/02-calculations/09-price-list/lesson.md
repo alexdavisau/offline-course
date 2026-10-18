@@ -46,7 +46,10 @@ One step of the pattern, on different data: label the first four orders by where
 
 ```sql
 SELECT order_id,
-       CASE WHEN paid_by = 'cash' THEN 'till' ELSE 'terminal' END AS paid_at
+  CASE WHEN paid_by = 'cash'
+       THEN 'till'
+       ELSE 'terminal'
+  END AS paid_at
 FROM orders
 WHERE order_id <= 4;
 ```

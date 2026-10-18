@@ -34,13 +34,16 @@ One `WHERE` can test several things at once:
 `AND` is worked out before `OR`, just as `×` comes before `+` in a sum. So
 
 ```sql
-WHERE category = 'coffee' OR category = 'tea' AND price > 5
+WHERE category = 'coffee'
+  OR category = 'tea' AND price > 5
 ```
 
 means "every coffee, plus the teas over $5", which probably isn't what you meant. Put brackets round the part that goes first, as in a sum:
 
 ```sql
-WHERE (category = 'coffee' OR category = 'tea') AND price > 5
+WHERE (category = 'coffee'
+    OR category = 'tea')
+  AND price > 5
 ```
 
 Now it's "coffee or tea, and over $5".
@@ -50,7 +53,8 @@ Now it's "coffee or tea, and over $5".
 ```sql
 SELECT name, price
 FROM items
-WHERE category = 'coffee' AND price > 4.5;
+WHERE category = 'coffee'
+  AND price > 4.5;
 ```
 
 Output:
@@ -71,7 +75,9 @@ With brackets, `OR` can go first:
 ```sql
 SELECT name, category, price
 FROM items
-WHERE (category = 'coffee' OR category = 'tea') AND price > 5;
+WHERE (category = 'coffee'
+    OR category = 'tea')
+  AND price > 5;
 ```
 
 Output:

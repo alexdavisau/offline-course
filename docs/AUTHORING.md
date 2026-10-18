@@ -440,7 +440,7 @@ One per lesson.
 - `editable` can be left out; the working copy then starts empty, and **Show answer** shows only the files the solution creates, marked "(new)" (§9). With none, it has nothing to show (the solution endpoint returns 404), so the Hint must carry the weight.
 - The terminal UI doesn't show the list. The learner finds the files with the commands you teach.
 - Files the learner creates don't need to be listed: **Show answer** lists every file the solution adds, marked "(new)" (§9). If you do list one (with a starter, such as an empty placeholder), Show answer shows the solution's version of it in the starter's place. The placeholder must still fail the check.
-- **Show answer shows every `editable` file**, fixtures included, then the solution's new files. Keep both short (two or three files each) so the answer stays readable.
+- **Show answer shows every `editable` file**, fixtures included, then the solution's new files. Keep both short (two or three files each) so the answer stays readable. A project may list more when every file is one line (the shell `tidy-the-downloads` project lists six of each).
 - **No dotfiles in a solution** other than `.removed`: a module download carries no other dotfile, so a `.keep` placeholder would vanish. Hold an empty folder open with a plain file instead (`recipes/soups/keep.txt`).
 
 **The course shell.** Terminal lessons never run the learner's own `$SHELL` or its startup files. Every learner gets the same clean shell:

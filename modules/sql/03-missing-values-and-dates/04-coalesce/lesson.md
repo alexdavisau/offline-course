@@ -54,7 +54,8 @@ You may also meet `IFNULL(email, 'none')`, which does the same job in SQLite. `C
 ## Example
 
 ```sql
-SELECT order_id, COALESCE(customer_id, 0) AS member
+SELECT order_id,
+  COALESCE(customer_id, 0) AS member
 FROM orders
 WHERE order_id <= 3;
 ```

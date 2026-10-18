@@ -51,7 +51,8 @@ turns `Iced coffee` and `cold drinks` into `Iced coffee - cold drinks`.
 ## Example
 
 ```sql
-SELECT name || ' - ' || category AS label
+SELECT name || ' - ' || category
+  AS label
 FROM items
 WHERE category = 'cold drinks';
 ```
