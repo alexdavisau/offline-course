@@ -11,6 +11,8 @@ pub mod process;
 pub mod progress;
 #[cfg(feature = "local")]
 pub mod pty;
+#[cfg(feature = "sandbox")]
+pub mod sandbox;
 pub mod server;
 pub mod sync;
 pub mod theme;

@@ -3,3 +3,4 @@ __pycache__/
 .progress.json
 target/
 .superpowers/
+third_party/python-wasi/runtime/

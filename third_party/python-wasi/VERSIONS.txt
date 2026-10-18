@@ -1,0 +1,38 @@
+# The Python sandbox runtime: every artefact it is made from.
+#
+# The artefacts themselves are never committed. scripts/fetch-python-wasi.sh
+# reads the `key: value` lines below, checks the download against them and
+# installs the runtime in third_party/python-wasi/runtime/ (gitignored).
+# Sizes are in bytes. Recorded 2026-10-19 (Sydney) from Plan 2c Task 1.
+
+## Interim test runtime (Plan 2c Tasks 2-8 only)
+# Approved by Alex 2026-10-19 as a test runtime only. It is never shipped in an
+# image, and our own build (below) replaces it in Task 9. It has no _sqlite3,
+# so SQL lessons can't run on it.
+interim_name: Brett Cannon's CPython WASI build, v3.15.0
+interim_version: CPython 3.15.0, wasi-sdk 33, wasm32-wasip1 (published 2026-10-09)
+interim_url: https://github.com/brettcannon/cpython-wasi-build/releases/download/v3.15.0/python-3.15.0-wasi_sdk-33.zip
+interim_licence: PSF-2.0 (CPython; LICENSE-CPython.txt is the zip's own LICENSE). The build scripts are MIT. The zip carries no wasi-libc licence text.
+interim_zip_size: 15430316
+interim_zip_sha256: 00b791b3729230f97a625087f534d71978433fb1e068e13a9cac8cd3f2541742
+interim_wasm_size: 32151962
+interim_wasm_sha256: 9f58ad347987d0a23def7eefa5aa5e8ffaef529fba26979350c44376d6b8fae3
+interim_stdlib: lib/python3.15
+
+## Our own build (B2 option b, B3): sources, recorded in full by Task 9
+# Task 9 checks each download against the SHA-256 written here, and adds the
+# licence texts it ships: the SQLite public-domain notice and the wasi-libc
+# licences (Apache-2.0 WITH LLVM-exception, MIT, musl MIT).
+cpython_url: https://www.python.org/ftp/python/3.15.0/Python-3.15.0.tar.xz
+cpython_licence: PSF-2.0 (LICENSE-CPython.txt)
+cpython_size: 35688820
+cpython_sha256: (recorded by Task 9 at download)
+sqlite_url: https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip
+sqlite_version: 3.54.1 (Alex 2026-10-19, replacing 3.54.0)
+sqlite_licence: public domain
+sqlite_size: 2990966
+sqlite_sha256: (recorded by Task 9 at download; sqlite.org publishes SHA3-256 92281c86...)
+wasi_sdk_url: https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz
+wasi_sdk_licence: Apache-2.0 WITH LLVM-exception
+wasi_sdk_size: 193563606
+wasi_sdk_sha256: 0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce
