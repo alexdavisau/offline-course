@@ -92,7 +92,7 @@ async fn use_profile(State(state): State<AppState>, Path(id): Path<String>) -> A
 /// last_ok_at, queued, error}` for this browser's profile.
 async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let status = client(&state)?.status(&who.id).map_err(internal)?;
+    let status = client(&state)?.status(&who.id).await.map_err(sync_error)?;
     Ok(Json(status).into_response())
 }
 
@@ -102,7 +102,10 @@ fn sync_error(e: SyncError) -> ApiError {
     let status = match &e {
         SyncError::NotPaired | SyncError::AlreadyPaired => StatusCode::CONFLICT,
         SyncError::BadUrl(_) | SyncError::Clock => StatusCode::UNPROCESSABLE_ENTITY,
-        SyncError::Offline(_) | SyncError::TooLarge => StatusCode::BAD_GATEWAY,
+        SyncError::Offline(_) | SyncError::TooLarge | SyncError::Stalled(_) => {
+            StatusCode::BAD_GATEWAY
+        }
+        SyncError::Cancelled => StatusCode::CONFLICT,
         SyncError::Refused(s, _) => match *s {
             StatusCode::TOO_MANY_REQUESTS | StatusCode::CONFLICT => *s,
             _ => StatusCode::UNPROCESSABLE_ENTITY,
@@ -122,7 +125,7 @@ async fn sync_now(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
         Err(SyncError::Local(e)) => return Err(internal(format!("{e:#}"))),
         _ => {}
     }
-    Ok(Json(client.status(&who.id).map_err(internal)?).into_response())
+    Ok(Json(client.status(&who.id).await.map_err(sync_error)?).into_response())
 }
 
 #[derive(Deserialize)]
@@ -157,7 +160,7 @@ async fn pair(
         .map_err(sync_error)?;
     // The first sync's outcome shows in the status; pairing stands either way.
     let _ = client.sync_once(&who.id).await;
-    let mut status = client.status(&who.id).map_err(internal)?;
+    let mut status = client.status(&who.id).await.map_err(sync_error)?;
     status["paired_user"] = json!(info.user.display_name);
     Ok(Json(status).into_response())
 }
@@ -167,7 +170,7 @@ async fn unpair(State(state): State<AppState>, headers: HeaderMap) -> ApiResult 
     let who = learner(&state, &headers)?;
     let client = client(&state)?;
     let told = client.unpair(&who.id).await.map_err(sync_error)?;
-    let mut status: Value = client.status(&who.id).map_err(internal)?;
+    let mut status: Value = client.status(&who.id).await.map_err(sync_error)?;
     status["server_told"] = json!(told);
     Ok(Json(status).into_response())
 }

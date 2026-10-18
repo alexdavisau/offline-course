@@ -6,22 +6,31 @@
 //! - **Events** whose `seq` is past `pushed_seq` and whose learner is in
 //!   the profile's identity set go up in batches. The cursor moves only
 //!   after a 2xx, so a crash mid-push means a harmless re-push. Pulled
-//!   events are stored with `INSERT OR IGNORE`.
+//!   events are stored with `INSERT OR IGNORE`, except any that name
+//!   another profile on this computer: an unpaired profile is never joined
+//!   to a paired one from the server's side.
 //! - **Working files** whose text differs from what last went up go up
 //!   with the server `seq` they were based on, so the server's conflict
-//!   rule can keep both versions. Pulled files are written into the
-//!   working copy unless the local file changed since; a `.conflict` copy
-//!   from the server is written beside its file. Tombstones delete.
-//! - **Preferences**: the later save wins.
+//!   rule can keep both versions. A file deleted here since it last synced
+//!   (a dismissed `.conflict` copy, or one a Reset removed) goes up as a
+//!   tombstone. Pulled files are written into the working copy unless the
+//!   local file changed since; a `.conflict` copy from the server is
+//!   written beside its file, and tombstones delete. Files of a module or
+//!   lesson not installed here wait, and apply when it arrives
+//!   ([`SyncClient::modules_changed`]).
+//! - **Preferences**: the later save wins; a tie goes to the server.
 //!
 //! A 413 (or a 422 for one file) halves the batch until the culprit stands
 //! alone and is skipped with its reason: no request is retried in a loop.
-//! A clock refusal stops the sync with a message for the learner. The
-//! device token is never logged.
+//! A pull takes at most [`MAX_PAGES`] pages, and stops at a server whose
+//! cursors don't move forward. A clock refusal stops the sync with a
+//! message for the learner. Database and file work runs on blocking
+//! threads. The device token is never logged.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -31,19 +40,20 @@ use serde_json::{json, Value};
 use tokio::sync::{Mutex, Notify};
 
 use super::http::{server_origin, Auth, Client, HttpError};
-use super::local::{FileKey, FileMark, SyncStore};
+use super::local::{FileKey, FileMark, SyncState, SyncStore};
 use super::{
-    FilePush, PairRequest, PairResponse, PairedUser, PullResponse, PushResponse, Rejected,
-    MAX_PULL, MAX_PUSH_EVENTS, MAX_PUSH_FILES,
+    FilePush, PairRequest, PairResponse, PairedUser, PrefsPush, PullResponse, PushResponse,
+    Rejected, MAX_PULL, MAX_PUSH_EVENTS, MAX_PUSH_FILES,
 };
 use crate::accounts::files::{
-    WorkFile, BAD_CLOCK, CONFLICT_SUFFIX, MAX_EDIT_AGE_SECS, MAX_FILE_BYTES,
+    conflict_name, PutOutcome, WorkFile, BAD_CLOCK, CONFLICT_SUFFIX, MAX_EDIT_AGE_SECS,
+    MAX_FILE_BYTES,
 };
 use crate::accounts::prefs::Prefs;
 use crate::accounts::token::digest;
 use crate::check::files::safe_join;
 use crate::module::{Lesson, Module};
-use crate::progress::{Event, EventKind, Learner, ProgressStore};
+use crate::progress::{Event, EventKind, EventPage, Learner, ProgressStore};
 use crate::web::SharedModules;
 use crate::work_store::{may_store, stored_names};
 use crate::workspace::Workspace;
@@ -58,13 +68,16 @@ const UNPAIR: &str = "/api/sync/unpair";
 pub const DEBOUNCE: Duration = Duration::from_secs(2);
 /// How often a paired profile syncs when nothing else prompts it.
 pub const EVERY: Duration = Duration::from_secs(60);
-/// The waits between tries while the server can't be reached.
+/// The waits between tries while the server can't be reached (or a pull
+/// had to stop early).
 pub const BACKOFF: [Duration; 4] = [
     Duration::from_secs(5),
     Duration::from_secs(30),
     Duration::from_secs(120),
     Duration::from_secs(300),
 ];
+/// The most pull pages one sync reads; the rest follows after a backoff.
+pub const MAX_PAGES: usize = 100;
 /// The most file text one push carries; the server takes 16 MB.
 const MAX_PUSH_FILE_BYTES: usize = 8 * 1024 * 1024;
 
@@ -88,13 +101,16 @@ pub struct SyncReport {
     pub pushed_events: usize,
     /// Events stored here that weren't.
     pub pulled_events: usize,
+    /// Files (and deletions) the server stored.
     pub pushed_files: usize,
     pub pulled_files: usize,
     /// Files the server kept both versions of.
     pub conflicts: usize,
     /// Events the server refused, with its reasons.
     pub rejected: Vec<Rejected>,
-    /// What couldn't go up, and why, for the person.
+    /// Pulled events not stored because they name another profile here.
+    pub refused_pulled: usize,
+    /// What couldn't sync, and why, for the person.
     pub skipped: Vec<String>,
 }
 
@@ -107,6 +123,13 @@ impl SyncReport {
                 "the server refused {} event(s): {}",
                 self.rejected.len(),
                 r.reason
+            ));
+        }
+        if self.refused_pulled > 0 {
+            parts.push(format!(
+                "{} event(s) from the server named another profile on this computer and were \
+                 not kept",
+                self.refused_pulled
             ));
         }
         (!parts.is_empty()).then(|| parts.join("; "))
@@ -125,6 +148,11 @@ pub enum SyncError {
     Clock,
     /// The server's answer was over the response cap even one item at a time.
     TooLarge,
+    /// The pull stopped early: too many pages, or cursors that didn't move
+    /// forward. Tried again after a backoff.
+    Stalled(String),
+    /// Unpairing stopped this sync.
+    Cancelled,
     /// The server said no; the message is for the person.
     Refused(StatusCode, String),
     Local(anyhow::Error),
@@ -137,10 +165,11 @@ impl std::fmt::Display for SyncError {
             SyncError::AlreadyPaired => {
                 f.write_str("This profile is already paired. Unpair it first.")
             }
-            SyncError::BadUrl(m) => f.write_str(m),
+            SyncError::BadUrl(m) | SyncError::Stalled(m) => f.write_str(m),
             SyncError::Offline(m) => write!(f, "Can't reach the server ({m})"),
             SyncError::Clock => f.write_str(CLOCK_MESSAGE),
             SyncError::TooLarge => f.write_str("The server's answer was too large to read"),
+            SyncError::Cancelled => f.write_str("Sync stopped: the profile was unpaired"),
             SyncError::Refused(_, m) => f.write_str(m),
             SyncError::Local(e) => write!(f, "Sync failed on this computer: {e:#}"),
         }
@@ -150,21 +179,20 @@ impl std::fmt::Display for SyncError {
 impl std::error::Error for SyncError {}
 
 impl SyncError {
-    /// The server couldn't be reached: back off and try again later.
+    /// The server couldn't be reached.
     pub fn is_offline(&self) -> bool {
         matches!(self, SyncError::Offline(_))
+    }
+
+    /// Wait out [`BACKOFF`] before the next try.
+    pub fn backs_off(&self) -> bool {
+        matches!(self, SyncError::Offline(_) | SyncError::Stalled(_))
     }
 }
 
 impl From<anyhow::Error> for SyncError {
     fn from(e: anyhow::Error) -> Self {
         SyncError::Local(e)
-    }
-}
-
-impl From<io::Error> for SyncError {
-    fn from(e: io::Error) -> Self {
-        SyncError::Local(e.into())
     }
 }
 
@@ -237,11 +265,12 @@ fn edited_at(meta: &fs::Metadata, now: i64) -> i64 {
     mtime.clamp(now - MAX_EDIT_AGE_SECS + 24 * 60 * 60, now)
 }
 
-/// A working file waiting to go up.
+/// A working file (or a deletion) waiting to go up.
 struct Pending {
     key: FileKey,
     push: FilePush,
-    sha: String,
+    /// The content's SHA-256; `None` for a deletion.
+    sha: Option<String>,
 }
 
 /// What pulling one file did.
@@ -250,20 +279,42 @@ enum Applied {
     /// The local file changed since it last synced: left alone, so its
     /// next push meets the server's conflict rule.
     KeptLocal,
+    /// Another revision of the lesson: not this app's to keep.
     Skipped,
+    /// Its module or lesson isn't installed here: kept to apply later.
+    Waiting,
 }
 
-pub struct SyncClient {
-    http: Client,
+/// What applying one pull page did.
+#[derive(Default)]
+struct PageOutcome {
+    new_events: usize,
+    refused_events: usize,
+    written: usize,
+    kept: usize,
+    skipped: Vec<String>,
+}
+
+/// The stores and folders the client reads and writes, shared with its
+/// blocking tasks.
+struct Inner {
     store: Arc<ProgressStore>,
     sync: SyncStore,
     workspace: Arc<Workspace>,
     modules: Arc<SharedModules>,
     device_id: String,
+}
+
+pub struct SyncClient {
+    http: Client,
+    inner: Arc<Inner>,
     /// One sync (or pairing) at a time.
     running: Mutex<()>,
     /// A local change or a new pairing: sync soon.
     kick: Notify,
+    /// Bumped by unpair; a sync that sees it change stops.
+    generation: AtomicU64,
+    cancel: Notify,
 }
 
 impl SyncClient {
@@ -278,13 +329,17 @@ impl SyncClient {
     ) -> anyhow::Result<Self> {
         Ok(SyncClient {
             http: Client::new(),
-            store,
-            sync: SyncStore::open(db)?,
-            workspace,
-            modules,
-            device_id: device_id.to_string(),
+            inner: Arc::new(Inner {
+                store,
+                sync: SyncStore::open(db)?,
+                workspace,
+                modules,
+                device_id: device_id.to_string(),
+            }),
             running: Mutex::new(()),
             kick: Notify::new(),
+            generation: AtomicU64::new(0),
+            cancel: Notify::new(),
         })
     }
 
@@ -296,12 +351,24 @@ impl SyncClient {
 
     /// The bookkeeping tables: pairings, cursors, file marks, preferences.
     pub fn sync_store(&self) -> &SyncStore {
-        &self.sync
+        &self.inner.sync
     }
 
     /// Asks the loop for a sync shortly (after [`DEBOUNCE`]).
     pub fn nudge(&self) {
         self.kick.notify_one();
+    }
+
+    /// Runs `f` on a blocking thread.
+    async fn blocking<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Inner) -> anyhow::Result<T> + Send + 'static,
+    ) -> Result<T, SyncError> {
+        let inner = self.inner.clone();
+        tokio::task::spawn_blocking(move || f(&inner))
+            .await
+            .map_err(|e| SyncError::Local(e.into()))?
+            .map_err(SyncError::Local)
     }
 
     /// Pairs `learner` with the account a pairing key belongs to: sends
@@ -317,11 +384,12 @@ impl SyncClient {
         let origin = server_origin(server_url)?;
         let base = origin.origin();
         let _one = self.running.lock().await;
-        if self.sync.state(&learner.id)?.is_some() {
+        let id = learner.id.clone();
+        if self.blocking(move |i| i.sync.state(&id)).await?.is_some() {
             return Err(SyncError::AlreadyPaired);
         }
         let body = serde_json::to_value(PairRequest {
-            device_id: self.device_id.clone(),
+            device_id: self.inner.device_id.clone(),
             device_name: device_name.to_string(),
             local_learner_id: learner.id.clone(),
         })
@@ -341,19 +409,22 @@ impl SyncClient {
             return Err(SyncError::Refused(status, server_message(status, &v)));
         }
         let paired: PairResponse = parse(v)?;
-        if !self.sync.add(
-            &learner.id,
-            &base,
-            &paired.user.id,
-            &paired.user.display_name,
-            &paired.device_token,
-        )? {
+        let (id, url, user) = (learner.id.clone(), base.clone(), paired.user.clone());
+        let token = paired.device_token.clone();
+        let added = self
+            .blocking(move |i| i.sync.add(&id, &url, &user.id, &user.display_name, &token))
+            .await?;
+        if !added {
+            // Paired meanwhile: give the server its new device back.
+            let _ = self
+                .call(&base, &paired.device_token, Method::POST, UNPAIR, None)
+                .await;
             return Err(SyncError::AlreadyPaired);
         }
         let link = Event {
             event_id: uuid::Uuid::new_v4().to_string(),
             learner_id: learner.id.clone(),
-            device_id: self.device_id.clone(),
+            device_id: self.inner.device_id.clone(),
             module_id: String::new(),
             module_version: String::new(),
             lesson_id: String::new(),
@@ -361,7 +432,7 @@ impl SyncClient {
             detail: json!({"local_id": learner.id, "server_id": paired.user.id}),
             at: now(),
         };
-        self.store.append(&link)?;
+        self.blocking(move |i| i.store.append(&link)).await?;
         self.nudge();
         Ok(PairInfo {
             server_url: base,
@@ -369,12 +440,14 @@ impl SyncClient {
         })
     }
 
-    /// Unpairs the profile: revokes the device on the server when it
-    /// answers, then forgets the pairing here. Events, files and
-    /// preferences stay. `Ok(true)` when the server heard of it.
+    /// Unpairs the profile: stops any sync in flight, revokes the device
+    /// on the server when it answers, then forgets the pairing here.
+    /// Events, files and preferences stay. `Ok(true)` when the server heard.
     pub async fn unpair(&self, local: &str) -> Result<bool, SyncError> {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.cancel.notify_waiters();
         let _one = self.running.lock().await;
-        let st = self.sync.state(local)?.ok_or(SyncError::NotPaired)?;
+        let st = self.state(local).await?;
         let told = match self
             .call(&st.server_url, &st.device_token, Method::POST, UNPAIR, None)
             .await
@@ -383,25 +456,53 @@ impl SyncClient {
             Ok((status, _)) => status.is_success() || status == StatusCode::UNAUTHORIZED,
             Err(_) => false,
         };
-        self.sync.remove(local)?;
+        let id = local.to_string();
+        self.blocking(move |i| i.sync.remove(&id)).await?;
         Ok(told)
     }
 
+    /// Resolves once unpair has bumped the generation past `start`.
+    async fn cancelled(&self, start: u64) {
+        loop {
+            let notified = self.cancel.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.generation.load(Ordering::SeqCst) != start {
+                return;
+            }
+            notified.await;
+        }
+    }
+
     /// Pushes, then pulls, for one paired profile, and records how it went
-    /// for the status route.
+    /// for the status route. Unpairing stops it at once.
     pub async fn sync_once(&self, local: &str) -> Result<SyncReport, SyncError> {
+        let start = self.generation.load(Ordering::SeqCst);
         let _one = self.running.lock().await;
         let mut report = SyncReport::default();
-        let outcome = self.round(local, &mut report).await;
+        let outcome = tokio::select! {
+            r = self.round(local, &mut report) => r,
+            _ = self.cancelled(start) => Err(SyncError::Cancelled),
+        };
+        let id = local.to_string();
         match &outcome {
             Ok(()) => {
-                self.sync.set_ok(local, now())?;
-                if let Some(problem) = report.problem() {
-                    self.sync.set_error(local, &problem, false)?;
-                }
+                let problem = report.problem();
+                self.blocking(move |i| {
+                    i.sync.set_ok(&id, now())?;
+                    if let Some(p) = problem {
+                        i.sync.set_error(&id, &p, false)?;
+                    }
+                    Ok(())
+                })
+                .await?;
             }
-            Err(SyncError::NotPaired) => {}
-            Err(e) => self.sync.set_error(local, &e.to_string(), e.is_offline())?,
+            Err(SyncError::NotPaired | SyncError::Cancelled) => {}
+            Err(e) => {
+                let (message, offline) = (e.to_string(), e.is_offline());
+                self.blocking(move |i| i.sync.set_error(&id, &message, offline))
+                    .await?;
+            }
         }
         outcome.map(|()| report)
     }
@@ -417,44 +518,39 @@ impl SyncClient {
         Ok(())
     }
 
+    /// Applies files that were waiting for their module or lesson, for
+    /// every paired profile. The module download (Task 10) calls this once
+    /// a module is installed; every sync also does it first.
+    pub async fn modules_changed(&self) -> Result<(), SyncError> {
+        let _one = self.running.lock().await;
+        self.blocking(|i| {
+            for st in i.sync.paired()? {
+                i.apply_waiting(&st.local_learner_id)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// The `/api/sync-client/status` answer for a profile.
-    pub fn status(&self, local: &str) -> anyhow::Result<Value> {
-        let Some(st) = self.sync.state(local)? else {
-            return Ok(json!({
-                "state": "unpaired", "server_url": null, "user": null,
-                "last_ok_at": null, "queued": 0, "error": null,
-            }));
-        };
-        let ids = self.store.identity_set(local)?;
-        let queued = self
-            .store
-            .count_after(&ids, &self.device_id, st.pushed_seq)?;
-        let state = match (&st.last_error, st.offline) {
-            (Some(_), true) => "offline",
-            (Some(_), false) => "error",
-            (None, _) => "online",
-        };
-        Ok(json!({
-            "state": state,
-            "server_url": st.server_url,
-            "user": st.server_user_name,
-            "last_ok_at": st.last_ok_at,
-            "queued": queued,
-            "error": st.last_error,
-        }))
+    pub async fn status(&self, local: &str) -> Result<Value, SyncError> {
+        let local = local.to_string();
+        self.blocking(move |i| i.status(&local)).await
     }
 
     /// Runs forever: every paired profile syncs at start, every
     /// [`EVERY`], [`DEBOUNCE`] after a [`nudge`](Self::nudge), and with
-    /// [`BACKOFF`] while its server can't be reached.
+    /// [`BACKOFF`] while its server can't be reached. Profiles sync one
+    /// after another, so on a computer with several paired profiles an
+    /// unreachable server delays the others by up to the request timeout.
     pub async fn run_loop(self: Arc<Self>) {
         let mut next: HashMap<String, Instant> = HashMap::new();
         let mut misses: HashMap<String, usize> = HashMap::new();
         loop {
-            let paired = match self.sync.paired() {
+            let paired = match self.blocking(|i| i.sync.paired()).await {
                 Ok(p) => p,
                 Err(e) => {
-                    eprintln!("sync: cannot read the pairings: {e:#}");
+                    eprintln!("sync: cannot read the pairings: {e}");
                     vec![]
                 }
             };
@@ -464,7 +560,7 @@ impl SyncClient {
                     continue;
                 }
                 let wait = match self.sync_once(id).await {
-                    Err(e) if e.is_offline() => {
+                    Err(e) if e.backs_off() => {
                         let n = misses.entry(id.clone()).or_insert(0);
                         let wait = BACKOFF[(*n).min(BACKOFF.len() - 1)];
                         *n += 1;
@@ -486,7 +582,7 @@ impl SyncClient {
             tokio::select! {
                 _ = self.kick.notified() => {
                     tokio::time::sleep(DEBOUNCE).await;
-                    // Due now, unless waiting out an unreachable server.
+                    // Due now, unless waiting out a backoff.
                     next.retain(|id, _| misses.contains_key(id));
                 }
                 _ = tokio::time::sleep_until(until.into()) => {}
@@ -509,8 +605,11 @@ impl SyncClient {
             .await?)
     }
 
-    fn paired(&self, local: &str) -> Result<super::local::SyncState, SyncError> {
-        self.sync.state(local)?.ok_or(SyncError::NotPaired)
+    async fn state(&self, local: &str) -> Result<SyncState, SyncError> {
+        let id = local.to_string();
+        self.blocking(move |i| i.sync.state(&id))
+            .await?
+            .ok_or(SyncError::NotPaired)
     }
 
     async fn push(&self, local: &str, report: &mut SyncReport) -> Result<(), SyncError> {
@@ -520,23 +619,28 @@ impl SyncClient {
     }
 
     /// Events of the identity set past `pushed_seq`, in batches. A 413
-    /// halves the batch; one event alone that is still too large stops
+    /// halves what was sent; one event alone that is still too large stops
     /// the sync. Events refused for the clock are held back (the cursor
     /// stops before the first) and stop the sync with [`CLOCK_MESSAGE`].
     async fn push_events(&self, local: &str, report: &mut SyncReport) -> Result<(), SyncError> {
-        let st = self.paired(local)?;
+        let st = self.state(local).await?;
         let mut after = st.pushed_seq;
         let mut batch = MAX_PUSH_EVENTS;
         loop {
-            let ids = self.store.identity_set(local)?;
-            let page = self.store.events_after(&ids, after, batch)?;
+            let id = local.to_string();
+            let page: EventPage = self
+                .blocking(move |i| {
+                    let ids = i.store.identity_set(&id)?;
+                    i.store.events_after(&ids, after, batch)
+                })
+                .await?;
             let Some(last) = page.last_seq else {
                 return Ok(());
             };
             if page.events.is_empty() {
                 // Only kinds this binary doesn't know: nothing to send.
                 after = last;
-                self.sync.set_pushed_seq(local, after)?;
+                self.set_pushed_seq(local, after).await?;
                 continue;
             }
             let body = json!({"events": page.events});
@@ -549,8 +653,8 @@ impl SyncClient {
                     Some(&body),
                 )
                 .await?;
-            if status == StatusCode::PAYLOAD_TOO_LARGE && batch > 1 {
-                batch = (batch / 2).max(1);
+            if status == StatusCode::PAYLOAD_TOO_LARGE && page.read > 1 {
+                batch = (page.read / 2).max(1);
                 continue;
             }
             if !status.is_success() {
@@ -569,109 +673,37 @@ impl SyncClient {
                 .extend(resp.rejected.into_iter().filter(|r| r.reason != BAD_CLOCK));
             if let Some(i) = held {
                 let upto = if i == 0 { after } else { page.seqs[i - 1] };
-                self.sync.set_pushed_seq(local, upto)?;
+                self.set_pushed_seq(local, upto).await?;
                 return Err(SyncError::Clock);
             }
             after = last;
-            self.sync.set_pushed_seq(local, after)?;
+            self.set_pushed_seq(local, after).await?;
             if page.read < batch {
                 return Ok(());
             }
         }
     }
 
-    /// The profile's working files whose text differs from what last went
-    /// up. A file never synced that still holds its starter text stays.
-    fn pending_files(
-        &self,
-        local: &str,
-        skipped: &mut Vec<String>,
-    ) -> anyhow::Result<Vec<Pending>> {
-        let set = self.modules.snapshot();
-        let now = now();
-        let mut out = Vec::new();
-        for m in &set.modules {
-            for l in m.lessons() {
-                match self.workspace.dir(local, m, l) {
-                    Ok(d) if d.is_dir() => {}
-                    _ => continue,
-                }
-                for name in stored_names(l) {
-                    if let Some(p) = self.pending_file(local, m, l, name, now, skipped)? {
-                        out.push(p);
-                    }
-                }
-            }
-        }
-        Ok(out)
+    async fn set_pushed_seq(&self, local: &str, seq: i64) -> Result<(), SyncError> {
+        let id = local.to_string();
+        self.blocking(move |i| i.sync.set_pushed_seq(&id, seq))
+            .await
     }
 
-    fn pending_file(
-        &self,
-        local: &str,
-        m: &Module,
-        l: &Lesson,
-        name: &str,
-        now: i64,
-        skipped: &mut Vec<String>,
-    ) -> anyhow::Result<Option<Pending>> {
-        let place = format!("{name} in {}/{}", m.id, l.key);
-        let Ok(path) = self.workspace.synced_path(local, m, l, name) else {
-            skipped.push(format!("{place} can't be read safely, so it can't sync"));
-            return Ok(None);
-        };
-        let (bytes, meta) = match fs::read(&path).and_then(|b| Ok((b, fs::metadata(&path)?))) {
-            Ok(r) => r,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => {
-                skipped.push(format!("{place} can't be read: {e}"));
-                return Ok(None);
-            }
-        };
-        let Ok(content) = String::from_utf8(bytes) else {
-            skipped.push(format!("{place} isn't text, so it can't sync"));
-            return Ok(None);
-        };
-        if content.len() > MAX_FILE_BYTES {
-            skipped.push(format!(
-                "{place} is over {} KB, so it can't sync",
-                MAX_FILE_BYTES / 1024
-            ));
-            return Ok(None);
-        }
-        let key = FileKey {
-            local_learner_id: local.to_string(),
-            module_id: m.id.clone(),
-            lesson_key: l.key.clone(),
-            revision: i64::from(l.revision),
-            name: name.to_string(),
-        };
-        let sha = digest(&content);
-        let mark = self.sync.file_mark(&key)?;
-        if mark.as_ref().and_then(|m| m.pushed_sha256.as_deref()) == Some(sha.as_str()) {
-            return Ok(None);
-        }
-        if mark.is_none() && starter(l, name).as_deref() == Some(content.as_str()) {
-            return Ok(None);
-        }
-        let push = FilePush {
-            module_id: key.module_id.clone(),
-            lesson_key: key.lesson_key.clone(),
-            revision: key.revision,
-            name: key.name.clone(),
-            edited_at: edited_at(&meta, now),
-            base_seq: mark.and_then(|m| m.base_seq),
-            content,
-        };
-        Ok(Some(Pending { key, push, sha }))
-    }
-
-    /// Changed working files, in batches of at most 200 files and 8 MB. A
-    /// 413 or 422 splits the batch in two; a file that is refused alone
-    /// is skipped with the server's reason.
+    /// Changed working files and deletions, in batches of at most 200
+    /// files and 8 MB. A 413 or 422 splits the batch in two; a file that is
+    /// refused alone is skipped with the server's reason.
     async fn push_files(&self, local: &str, report: &mut SyncReport) -> Result<(), SyncError> {
-        let st = self.paired(local)?;
-        let pending = self.pending_files(local, &mut report.skipped)?;
+        let st = self.state(local).await?;
+        let id = local.to_string();
+        let (pending, skipped) = self
+            .blocking(move |i| {
+                let mut skipped = Vec::new();
+                let pending = i.pending_files(&id, &mut skipped)?;
+                Ok((pending, skipped))
+            })
+            .await?;
+        report.skipped.extend(skipped);
         let mut queue: Vec<Vec<Pending>> = Vec::new();
         let mut chunk: Vec<Pending> = Vec::new();
         let mut bytes = 0;
@@ -725,36 +757,62 @@ impl SyncClient {
                 return Err(refusal(status, &v));
             }
             let resp: PushResponse = parse(v)?;
-            for (p, outcome) in chunk.iter().zip(resp.files) {
-                let base_seq = match outcome {
-                    crate::accounts::files::PutOutcome::Stored { seq } => {
+            let mut marks = Vec::with_capacity(chunk.len());
+            for (p, outcome) in chunk.into_iter().zip(resp.files) {
+                let mark = match (&p.sha, outcome) {
+                    // A deletion applied: the tombstone's seq.
+                    (None, PutOutcome::Deleted { seq }) => {
                         report.pushed_files += 1;
-                        Some(seq)
+                        FileMark {
+                            base_seq: Some(seq),
+                            pushed_sha256: None,
+                        }
                     }
-                    crate::accounts::files::PutOutcome::Unchanged { seq } => Some(seq),
-                    // The pull brings the winner and the `.conflict` copy;
-                    // until then the base stays, and what was sent is safe.
-                    crate::accounts::files::PutOutcome::Conflict { .. } => {
+                    // The server kept a newer version: it comes back down
+                    // with the next pull.
+                    (None, _) => FileMark {
+                        base_seq: p.push.base_seq,
+                        pushed_sha256: None,
+                    },
+                    (Some(sha), PutOutcome::Conflict { .. }) => {
+                        // The pull brings the winner and the `.conflict`
+                        // copy; until then the base stays, and what was
+                        // sent is safe.
                         report.conflicts += 1;
-                        p.push.base_seq
+                        FileMark {
+                            base_seq: p.push.base_seq,
+                            pushed_sha256: Some(sha.clone()),
+                        }
+                    }
+                    (Some(sha), outcome) => {
+                        if matches!(outcome, PutOutcome::Stored { .. }) {
+                            report.pushed_files += 1;
+                        }
+                        FileMark {
+                            base_seq: Some(outcome.seq()),
+                            pushed_sha256: Some(sha.clone()),
+                        }
                     }
                 };
-                self.sync.set_file_mark(
-                    &p.key,
-                    &FileMark {
-                        base_seq,
-                        pushed_sha256: Some(p.sha.clone()),
-                    },
-                )?;
+                marks.push((p.key, mark));
             }
+            self.blocking(move |i| {
+                for (key, mark) in &marks {
+                    i.sync.set_file_mark(key, mark)?;
+                }
+                Ok(())
+            })
+            .await?;
         }
         Ok(())
     }
 
     /// The profile's preferences, when saved here since they last went up.
     async fn push_prefs(&self, local: &str, report: &mut SyncReport) -> Result<(), SyncError> {
-        let st = self.paired(local)?;
-        let Some((prefs, updated_at, pushed)) = self.sync.prefs(local)? else {
+        let st = self.state(local).await?;
+        let id = local.to_string();
+        let Some((prefs, updated_at, pushed)) = self.blocking(move |i| i.sync.prefs(&id)).await?
+        else {
             return Ok(());
         };
         if pushed == Some(updated_at) {
@@ -779,18 +837,33 @@ impl SyncClient {
         }
         // Stored, older than the server's (the pull brings those) or refused
         // with its reason: either way not sent again until the next save.
-        self.sync.prefs_pushed(local, updated_at)?;
-        Ok(())
+        let id = local.to_string();
+        self.blocking(move |i| i.sync.prefs_pushed(&id, updated_at))
+            .await
     }
 
-    /// Pulls every page past the cursors. Returns how many files were left
-    /// alone because they changed here. A page over the response cap is
-    /// asked for again smaller, down to one item.
+    /// Pulls pages past the cursors, at most [`MAX_PAGES`] of them. Returns
+    /// how many files were left alone because they changed here. A page
+    /// over the response cap is asked for again smaller, down to one item;
+    /// cursors that go backwards, or a "more" that doesn't move them, stop
+    /// the pull ([`SyncError::Stalled`]).
     async fn pull(&self, local: &str, report: &mut SyncReport) -> Result<usize, SyncError> {
+        let id = local.to_string();
+        let waiting = self.blocking(move |i| i.apply_waiting(&id)).await?;
+        report.pulled_files += waiting.written;
+        report.skipped.extend(waiting.skipped);
         let mut limit = MAX_PULL;
         let mut kept = 0;
+        let mut pages = 0;
         loop {
-            let st = self.paired(local)?;
+            let st = self.state(local).await?;
+            if pages == MAX_PAGES {
+                return Err(SyncError::Stalled(format!(
+                    "The server had more than {MAX_PAGES} pages for one sync; the rest follows \
+                     shortly"
+                )));
+            }
+            pages += 1;
             let path = format!(
                 "{PULL}?events_after={}&files_after={}&limit={limit}",
                 st.events_after, st.files_after
@@ -809,38 +882,269 @@ impl SyncClient {
                 return Err(refusal(status, &v));
             }
             let page: PullResponse = parse(v)?;
-            let new = self.store.append_all(&page.events)?;
-            report.pulled_events += new.iter().filter(|n| **n).count();
-            for f in &page.files {
-                match self.apply_file(local, f)? {
-                    Applied::Written => report.pulled_files += 1,
-                    Applied::KeptLocal => kept += 1,
-                    Applied::Skipped => {}
-                }
+            let backwards = page.events_next < st.events_after || page.files_next < st.files_after;
+            let stuck = page.more
+                && page.events_next == st.events_after
+                && page.files_next == st.files_after;
+            if backwards || stuck {
+                return Err(SyncError::Stalled(
+                    "The server's sync answers aren't moving forward, so sync has paused"
+                        .to_string(),
+                ));
             }
-            if let Some(p) = &page.prefs {
-                if let Ok(prefs) = serde_json::from_value::<Prefs>(p.json.clone()) {
-                    self.sync.take_server_prefs(local, &prefs, p.updated_at)?;
-                }
-            }
-            self.sync
-                .set_cursors(local, page.events_next, page.files_next)?;
-            if !page.more {
+            let more = page.more;
+            let id = local.to_string();
+            let outcome = self.blocking(move |i| i.apply_page(&id, page)).await?;
+            report.pulled_events += outcome.new_events;
+            report.refused_pulled += outcome.refused_events;
+            report.pulled_files += outcome.written;
+            report.skipped.extend(outcome.skipped);
+            kept += outcome.kept;
+            if !more {
                 return Ok(kept);
             }
         }
     }
+}
+
+impl Inner {
+    fn status(&self, local: &str) -> anyhow::Result<Value> {
+        let Some(st) = self.sync.state(local)? else {
+            return Ok(json!({
+                "state": "unpaired", "server_url": null, "user": null,
+                "last_ok_at": null, "queued": 0, "error": null,
+            }));
+        };
+        let ids = self.store.identity_set(local)?;
+        let queued = self
+            .store
+            .count_after(&ids, &self.device_id, st.pushed_seq)?;
+        let state = match (&st.last_error, st.offline) {
+            (Some(_), true) => "offline",
+            (Some(_), false) => "error",
+            (None, _) => "online",
+        };
+        Ok(json!({
+            "state": state,
+            "server_url": st.server_url,
+            "user": st.server_user_name,
+            "last_ok_at": st.last_ok_at,
+            "queued": queued,
+            "error": st.last_error,
+        }))
+    }
+
+    /// Stores one pull page: its events (but none naming another profile
+    /// on this computer), its files, its preferences, then the cursors.
+    fn apply_page(&self, local: &str, page: PullResponse) -> anyhow::Result<PageOutcome> {
+        let mut out = PageOutcome::default();
+        let others: HashSet<String> = self
+            .store
+            .learners()?
+            .into_iter()
+            .map(|l| l.id)
+            .filter(|id| id != local)
+            .collect();
+        let names_other = |e: &Event| {
+            let side = |k: &str| e.detail.get(k).and_then(Value::as_str);
+            others.contains(&e.learner_id)
+                || (e.kind == EventKind::LearnerLinked
+                    && [side("local_id"), side("server_id")]
+                        .into_iter()
+                        .flatten()
+                        .any(|id| others.contains(id)))
+        };
+        let (refused, events): (Vec<Event>, Vec<Event>) =
+            page.events.into_iter().partition(names_other);
+        out.refused_events = refused.len();
+        out.new_events = self
+            .store
+            .append_all(&events)?
+            .into_iter()
+            .filter(|n| *n)
+            .count();
+        for f in &page.files {
+            self.apply_one(local, f, &mut out)?;
+        }
+        if let Some(PrefsPush { json, updated_at }) = &page.prefs {
+            if let Ok(prefs) = serde_json::from_value::<Prefs>(json.clone()) {
+                self.sync.take_server_prefs(local, &prefs, *updated_at)?;
+            }
+        }
+        self.sync
+            .set_cursors(local, page.events_next, page.files_next)?;
+        Ok(out)
+    }
+
+    /// One pulled file into `out`. A file this computer can't write is
+    /// skipped with its reason; it doesn't stop the sync.
+    fn apply_one(&self, local: &str, f: &WorkFile, out: &mut PageOutcome) -> anyhow::Result<()> {
+        match self.apply_file(local, f) {
+            Ok(Applied::Written) => out.written += 1,
+            Ok(Applied::KeptLocal) => out.kept += 1,
+            Ok(Applied::Skipped) => {}
+            Ok(Applied::Waiting) => self.sync.add_pending(local, f)?,
+            Err(e) => out.skipped.push(format!(
+                "{} in {}/{} from the server couldn't be written here: {e:#}",
+                f.name, f.module_id, f.lesson_key
+            )),
+        }
+        Ok(())
+    }
+
+    /// Applies the files that were waiting for their module or lesson and
+    /// now have it; the rest keep waiting.
+    fn apply_waiting(&self, local: &str) -> anyhow::Result<PageOutcome> {
+        let mut out = PageOutcome::default();
+        for f in self.sync.pending(local)? {
+            let mut one = PageOutcome::default();
+            match self.apply_file(local, &f) {
+                Ok(Applied::Waiting) => continue,
+                Ok(Applied::Written) => one.written += 1,
+                Ok(Applied::KeptLocal) => one.kept += 1,
+                Ok(Applied::Skipped) => {}
+                Err(e) => one.skipped.push(format!(
+                    "{} in {}/{} couldn't be written here: {e:#}",
+                    f.name, f.module_id, f.lesson_key
+                )),
+            }
+            self.sync.remove_pending(local, &f)?;
+            out.written += one.written;
+            out.kept += one.kept;
+            out.skipped.extend(one.skipped);
+        }
+        Ok(out)
+    }
+
+    /// The profile's working files whose text differs from what last went
+    /// up, and files deleted here since they last synced. A file never
+    /// synced that still holds its starter text stays.
+    fn pending_files(
+        &self,
+        local: &str,
+        skipped: &mut Vec<String>,
+    ) -> anyhow::Result<Vec<Pending>> {
+        let set = self.modules.snapshot();
+        let now = now();
+        let mut out = Vec::new();
+        for m in &set.modules {
+            for l in m.lessons() {
+                match self.workspace.dir(local, m, l) {
+                    Ok(d) if d.is_dir() => {}
+                    _ => continue,
+                }
+                for own in stored_names(l) {
+                    for name in [own.to_string(), conflict_name(own)] {
+                        if let Some(p) = self.pending_file(local, m, l, &name, now, skipped)? {
+                            out.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn pending_file(
+        &self,
+        local: &str,
+        m: &Module,
+        l: &Lesson,
+        name: &str,
+        now: i64,
+        skipped: &mut Vec<String>,
+    ) -> anyhow::Result<Option<Pending>> {
+        let place = format!("{name} in {}/{}", m.id, l.key);
+        let Ok(path) = self.workspace.synced_path(local, m, l, name) else {
+            skipped.push(format!("{place} can't be read safely, so it can't sync"));
+            return Ok(None);
+        };
+        let key = FileKey {
+            local_learner_id: local.to_string(),
+            module_id: m.id.clone(),
+            lesson_key: l.key.clone(),
+            revision: i64::from(l.revision),
+            name: name.to_string(),
+        };
+        let found = match fs::read(&path).and_then(|b| Ok((b, fs::metadata(&path)?))) {
+            Ok(r) => Some(r),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => {
+                skipped.push(format!("{place} can't be read: {e}"));
+                return Ok(None);
+            }
+        };
+        let mark = self.sync.file_mark(&key)?;
+        let Some((bytes, meta)) = found else {
+            // Gone since it last synced: the deletion goes up.
+            let Some(mark) = mark.filter(|m| m.pushed_sha256.is_some()) else {
+                return Ok(None);
+            };
+            let push = FilePush {
+                module_id: key.module_id.clone(),
+                lesson_key: key.lesson_key.clone(),
+                revision: key.revision,
+                name: key.name.clone(),
+                content: String::new(),
+                edited_at: now,
+                base_seq: mark.base_seq,
+                deleted: true,
+            };
+            return Ok(Some(Pending {
+                key,
+                push,
+                sha: None,
+            }));
+        };
+        // A `.conflict` copy only ever goes up as a deletion.
+        if name.ends_with(CONFLICT_SUFFIX) {
+            return Ok(None);
+        }
+        let Ok(content) = String::from_utf8(bytes) else {
+            skipped.push(format!("{place} isn't text, so it can't sync"));
+            return Ok(None);
+        };
+        if content.len() > MAX_FILE_BYTES {
+            skipped.push(format!(
+                "{place} is over {} KB, so it can't sync",
+                MAX_FILE_BYTES / 1024
+            ));
+            return Ok(None);
+        }
+        let sha = digest(&content);
+        if mark.as_ref().and_then(|m| m.pushed_sha256.as_deref()) == Some(sha.as_str()) {
+            return Ok(None);
+        }
+        if mark.is_none() && starter(l, name).as_deref() == Some(content.as_str()) {
+            return Ok(None);
+        }
+        let push = FilePush {
+            module_id: key.module_id.clone(),
+            lesson_key: key.lesson_key.clone(),
+            revision: key.revision,
+            name: key.name.clone(),
+            edited_at: edited_at(&meta, now),
+            base_seq: mark.and_then(|m| m.base_seq),
+            content,
+            deleted: false,
+        };
+        Ok(Some(Pending {
+            key,
+            push,
+            sha: Some(sha),
+        }))
+    }
 
     /// Writes one pulled file into the profile's working copy, through the
-    /// checked join. Files of modules, lessons or revisions this app
-    /// doesn't have are skipped.
+    /// checked join. Another revision of an installed lesson is skipped; a
+    /// file of a module or lesson not installed waits.
     fn apply_file(&self, local: &str, f: &WorkFile) -> anyhow::Result<Applied> {
         let set = self.modules.snapshot();
         let Some(m) = set.modules.iter().find(|m| m.id == f.module_id) else {
-            return Ok(Applied::Skipped);
+            return Ok(Applied::Waiting);
         };
         let Some(l) = m.lesson(&f.lesson_key) else {
-            return Ok(Applied::Skipped);
+            return Ok(Applied::Waiting);
         };
         if i64::from(l.revision) != f.revision || !may_store(l, &f.name) {
             return Ok(Applied::Skipped);
@@ -852,15 +1156,7 @@ impl SyncClient {
         let path = self
             .workspace
             .synced_path(local, m, l, &f.name)
-            .map_err(|e| anyhow::anyhow!("{}/{}: {e}", m.id, l.key))?;
-        if f.name.ends_with(CONFLICT_SUFFIX) {
-            if f.deleted {
-                remove_if_present(&path)?;
-            } else {
-                fs::write(&path, &f.content)?;
-            }
-            return Ok(Applied::Written);
-        }
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         let key = FileKey {
             local_learner_id: local.to_string(),
             module_id: m.id.clone(),
@@ -868,6 +1164,25 @@ impl SyncClient {
             revision: f.revision,
             name: f.name.clone(),
         };
+        if f.name.ends_with(CONFLICT_SUFFIX) {
+            // Kept as the server has it; the mark lets a local dismissal
+            // go up as a deletion.
+            let pushed_sha256 = if f.deleted {
+                remove_if_present(&path)?;
+                None
+            } else {
+                fs::write(&path, &f.content)?;
+                Some(digest(&f.content))
+            };
+            self.sync.set_file_mark(
+                &key,
+                &FileMark {
+                    base_seq: Some(f.seq),
+                    pushed_sha256,
+                },
+            )?;
+            return Ok(Applied::Written);
+        }
         let mark = self.sync.file_mark(&key)?;
         let here = match fs::read_to_string(&path) {
             Ok(c) => Some(c),

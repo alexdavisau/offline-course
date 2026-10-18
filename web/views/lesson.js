@@ -585,6 +585,14 @@ function conflictNotices(id, key, names, ctx) {
       };
       const useIt = async () => {
         const f = await api.readFile(id, key, copy);
+        if (name === "answers.toml") {
+          // Answer boxes go back through the answers route.
+          if (!Array.isArray(f.answers)) throw new Error("The other device's answers can't be read.");
+          const current = await api.readAnswers(id, key);
+          await api.writeAnswers(id, key, f.answers, current.seq ?? null);
+          await api.dismissFile(id, key, copy);
+          return;
+        }
         // Saved against the file as it stands, so it replaces it outright.
         const current = await api.readFile(id, key, name);
         await api.writeFile(id, key, name, f.content, current.seq ?? null);

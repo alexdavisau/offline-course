@@ -95,11 +95,15 @@ impl Workspace {
         if name == ANSWERS_FILE {
             return Err(WorkspaceError::NotEditable(name.to_string()));
         }
-        // Another device's version of an editable file, kept by sync, can
-        // be read (and is written only through `synced_path`).
-        let own = name.strip_suffix(CONFLICT_SUFFIX).unwrap_or(name);
-        let conflict = own != name;
-        if (conflict || name != "answer.txt") && !l.editable.iter().any(|e| e == own) {
+        // Another device's version of a stored file (an editable file,
+        // `answer.txt` or `answers.toml`), kept by sync, can be read and
+        // dismissed; it is written only through `synced_path`.
+        let allowed = if name.ends_with(CONFLICT_SUFFIX) {
+            crate::work_store::may_store(l, name)
+        } else {
+            name == "answer.txt" || l.editable.iter().any(|e| e == name)
+        };
+        if !allowed {
             return Err(WorkspaceError::NotEditable(name.to_string()));
         }
         safe_join_existing(&self.dir(learner_id, m, l)?, name)

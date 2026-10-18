@@ -324,12 +324,12 @@ impl WorkStore {
                     Ok(d) if d.is_dir() => d,
                     _ => return Ok(vec![]),
                 };
-                Ok(l.editable
-                    .iter()
+                Ok(stored_names(l)
+                    .into_iter()
                     .filter(|e| {
                         safe_join_existing(&dir, &conflict_name(e)).is_ok_and(|p| p.is_file())
                     })
-                    .cloned()
+                    .map(str::to_string)
                     .collect())
             }
             WorkStore::Db(files) => Ok(files
@@ -349,12 +349,12 @@ impl WorkStore {
         l: &Lesson,
         name: &str,
     ) -> Result<(), WorkError> {
-        let Some(base) = name.strip_suffix(CONFLICT_SUFFIX) else {
+        if !is_conflict(name) {
             return Err(WorkError::NotEditable(name.to_string()));
-        };
+        }
         match self {
             WorkStore::Disk(ws) => {
-                if !l.editable.iter().any(|e| e == base) {
+                if !may_store(l, name) {
                     return Err(WorkError::NotEditable(name.to_string()));
                 }
                 let dir = ws.dir(learner, m, l)?;

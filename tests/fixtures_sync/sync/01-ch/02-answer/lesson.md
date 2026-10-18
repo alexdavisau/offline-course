@@ -1,6 +1,5 @@
 +++
 work_area = "answer"
-project = true
 
 [check]
 type = "answer"

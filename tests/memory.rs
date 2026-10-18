@@ -377,6 +377,7 @@ async fn seq_cursor_returns_only_newer() {
             // The second notes.md write has no base, so it conflicts.
             PutOutcome::Conflict { winner_seq, .. } => seqs.push(winner_seq),
             PutOutcome::Unchanged { .. } => panic!("unchanged"),
+            PutOutcome::Deleted { .. } => panic!("deleted"),
         }
     }
     // Someone else's writes share no cursor and never show.

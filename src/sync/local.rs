@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::accounts::files::WorkFile;
 use crate::accounts::prefs::Prefs;
 
 /// One paired profile.
@@ -126,6 +127,16 @@ impl SyncStore {
                  pushed_sha256 TEXT,
                  PRIMARY KEY (local_learner_id, module_id, lesson_key, revision, name)
              );
+             CREATE TABLE IF NOT EXISTS pending_files (
+                 local_learner_id TEXT NOT NULL,
+                 module_id TEXT NOT NULL,
+                 lesson_key TEXT NOT NULL,
+                 revision INTEGER NOT NULL,
+                 name TEXT NOT NULL,
+                 seq INTEGER NOT NULL,
+                 json TEXT NOT NULL,
+                 PRIMARY KEY (local_learner_id, module_id, lesson_key, revision, name)
+             );
              CREATE TABLE IF NOT EXISTS local_prefs (
                  local_learner_id TEXT PRIMARY KEY,
                  json TEXT NOT NULL,
@@ -164,8 +175,9 @@ impl SyncStore {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Records a new pairing with fresh cursors. `false` when the profile
-    /// is already paired (nothing changes).
+    /// Records a new pairing with fresh cursors, and no file marks or
+    /// pending files from any earlier pairing. `false` when the profile is
+    /// already paired (nothing changes).
     pub fn add(
         &self,
         local: &str,
@@ -174,24 +186,78 @@ impl SyncStore {
         user_name: &str,
         token: &str,
     ) -> anyhow::Result<bool> {
-        let n = self.conn().execute(
-            "INSERT OR IGNORE INTO sync_state
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let paired = tx
+            .prepare("SELECT 1 FROM sync_state WHERE local_learner_id = ?1")?
+            .exists([local])?;
+        if paired {
+            return Ok(false);
+        }
+        forget_files(&tx, local)?;
+        tx.execute(
+            "INSERT INTO sync_state
                  (local_learner_id, server_url, server_user_id, server_user_name, device_token)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![local, server_url, user_id, user_name, token],
         )?;
-        Ok(n == 1)
+        tx.commit()?;
+        Ok(true)
     }
 
-    /// Forgets the pairing and the file marks. Events, files and
-    /// preferences stay.
+    /// Forgets the pairing, the file marks and the pending files. Events,
+    /// files and preferences stay.
     pub fn remove(&self, local: &str) -> anyhow::Result<bool> {
         let conn = self.conn();
-        conn.execute("DELETE FROM file_sync WHERE local_learner_id = ?1", [local])?;
+        forget_files(&conn, local)?;
         Ok(conn.execute(
             "DELETE FROM sync_state WHERE local_learner_id = ?1",
             [local],
         )? == 1)
+    }
+
+    /// Keeps a pulled file whose module or lesson isn't installed here, to
+    /// apply when it is. A later change to the same file replaces it.
+    pub fn add_pending(&self, local: &str, f: &WorkFile) -> anyhow::Result<()> {
+        self.conn().execute(
+            "INSERT INTO pending_files
+                 (local_learner_id, module_id, lesson_key, revision, name, seq, json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (local_learner_id, module_id, lesson_key, revision, name)
+             DO UPDATE SET seq = excluded.seq, json = excluded.json
+             WHERE excluded.seq > pending_files.seq",
+            params![
+                local,
+                f.module_id,
+                f.lesson_key,
+                f.revision,
+                f.name,
+                f.seq,
+                serde_json::to_string(f)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The profile's pending files, oldest change first.
+    pub fn pending(&self, local: &str) -> anyhow::Result<Vec<WorkFile>> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare("SELECT json FROM pending_files WHERE local_learner_id = ?1 ORDER BY seq")?;
+        let rows: Vec<String> = stmt
+            .query_map([local], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        rows.iter().map(|j| Ok(serde_json::from_str(j)?)).collect()
+    }
+
+    /// A pending file was applied, or is no longer wanted.
+    pub fn remove_pending(&self, local: &str, f: &WorkFile) -> anyhow::Result<()> {
+        self.conn().execute(
+            "DELETE FROM pending_files WHERE local_learner_id = ?1 AND module_id = ?2
+               AND lesson_key = ?3 AND revision = ?4 AND name = ?5 AND seq = ?6",
+            params![local, f.module_id, f.lesson_key, f.revision, f.name, f.seq],
+        )?;
+        Ok(())
     }
 
     pub fn set_pushed_seq(&self, local: &str, seq: i64) -> anyhow::Result<()> {
@@ -316,8 +382,9 @@ impl SyncStore {
         Ok(())
     }
 
-    /// The server's preferences, kept only when later than the local ones
-    /// (the last writer wins). They need no push. `true` when kept.
+    /// The server's preferences, kept unless the local ones are later (the
+    /// last writer wins; a tie goes to the server, which keeps its own on a
+    /// tie too, so both sides agree). They need no push. `true` when kept.
     pub fn take_server_prefs(
         &self,
         local: &str,
@@ -333,7 +400,7 @@ impl SyncStore {
              ON CONFLICT (local_learner_id) DO UPDATE SET
                  json = excluded.json, updated_at = excluded.updated_at,
                  pushed_at = excluded.updated_at
-             WHERE excluded.updated_at > local_prefs.updated_at",
+             WHERE excluded.updated_at >= local_prefs.updated_at",
             params![local, serde_json::to_string(prefs)?, updated_at],
         )?;
         Ok(n == 1)
@@ -349,4 +416,14 @@ impl SyncStore {
         )?;
         Ok(())
     }
+}
+
+/// Drops a profile's file marks and pending files.
+fn forget_files(conn: &Connection, local: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM file_sync WHERE local_learner_id = ?1", [local])?;
+    conn.execute(
+        "DELETE FROM pending_files WHERE local_learner_id = ?1",
+        [local],
+    )?;
+    Ok(())
 }

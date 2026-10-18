@@ -1252,3 +1252,82 @@ async fn device_request_with_a_foreign_origin_is_refused() {
     assert_eq!(s.pull(&token, "?limit=0").await.0, StatusCode::BAD_REQUEST);
     assert_eq!(s.pull(&token, "?limit=5000").await.0, StatusCode::OK);
 }
+
+/// A device's deletion (`deleted: true`) applies through the store's soft
+/// delete only when the device had seen the stored version; a newer one is
+/// kept and re-stamped so the device pulls it back. A deletion carries no
+/// content, and a `.conflict` copy can be deleted but never written.
+#[tokio::test]
+async fn pushed_deletions_apply_only_from_the_seen_version() {
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let token = s.pair(&alex, "local-a").await;
+    let now = s.now();
+    let (status, v) = s
+        .push(
+            &token,
+            json!({"files": [file("notes.md", "v1", now, None)]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let first = v["files"][0]["seq"].as_i64().unwrap();
+    let (_, v) = s
+        .push(
+            &token,
+            json!({"files": [file("notes.md", "v2", now, Some(first))]}),
+        )
+        .await;
+    let second = v["files"][0]["seq"].as_i64().unwrap();
+
+    let gone = |base: Option<i64>| {
+        let mut f = file("notes.md", "", now, base);
+        f["deleted"] = json!(true);
+        f
+    };
+    // Stale base: kept, under a new seq.
+    let (status, v) = s.push(&token, json!({"files": [gone(Some(first))]})).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["files"][0]["outcome"], "unchanged");
+    let restamped = v["files"][0]["seq"].as_i64().unwrap();
+    assert!(restamped > second);
+    let files = &s.server().files;
+    assert_eq!(
+        files
+            .get(&alex.id, "mem", "03-notes", 1, "notes.md")
+            .unwrap()
+            .unwrap()
+            .content,
+        "v2"
+    );
+    // Seen version: a tombstone the next pull carries.
+    let (_, v) = s
+        .push(&token, json!({"files": [gone(Some(restamped))]}))
+        .await;
+    assert_eq!(v["files"][0]["outcome"], "deleted", "{v}");
+    assert!(files
+        .get(&alex.id, "mem", "03-notes", 1, "notes.md")
+        .unwrap()
+        .is_none());
+    let (_, pulled) = s.pull(&token, &format!("?files_after={restamped}")).await;
+    assert_eq!(pulled["files"][0]["deleted"], true, "{pulled}");
+
+    // A deletion with content, and a written `.conflict`, are refused.
+    let mut bad = gone(None);
+    bad["content"] = json!("x");
+    let (status, _) = s.push(&token, json!({"files": [bad]})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = s
+        .push(
+            &token,
+            json!({"files": [file("notes.md.conflict", "x", now, None)]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut dismiss = file("notes.md.conflict", "", now, None);
+    dismiss["deleted"] = json!(true);
+    let (status, v) = s.push(&token, json!({"files": [dismiss]})).await;
+    assert_eq!(
+        (status, &v["files"][0]["outcome"]),
+        (StatusCode::OK, &json!("unchanged"))
+    );
+}

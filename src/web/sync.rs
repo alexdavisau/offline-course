@@ -305,9 +305,15 @@ fn check_push(
                     ),
                 )
             })?;
+        if f.deleted && !f.content.is_empty() {
+            return Err(error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("A deletion of {} carries no content", f.name),
+            ));
+        }
         // `may_store` also admits a `.conflict` twin, which only the
-        // store itself writes.
-        if !may_store(lesson, &f.name) || f.name.ends_with(CONFLICT_SUFFIX) {
+        // store itself writes; a device may only delete one.
+        if !may_store(lesson, &f.name) || (f.name.ends_with(CONFLICT_SUFFIX) && !f.deleted) {
             return Err(error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!(
@@ -545,6 +551,23 @@ fn apply_push(
         }
         let mut files = Vec::with_capacity(body.files.len());
         for f in &body.files {
+            if f.deleted {
+                let outcome = server
+                    .files
+                    .delete_in(
+                        conn,
+                        &user.id,
+                        &f.module_id,
+                        &f.lesson_key,
+                        f.revision,
+                        &f.name,
+                        f.edited_at,
+                        f.base_seq,
+                    )
+                    .map_err(file_error)?;
+                files.push(outcome);
+                continue;
+            }
             let outcome = server
                 .files
                 .put_in(

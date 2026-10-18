@@ -1004,7 +1004,8 @@ async fn refused_batches_shrink_without_looping() {
     assert_eq!(status, StatusCode::OK);
 
     let report = local.sync(&me).await;
-    // 26 attempts and the link went up; the batch went 1000, 500, … 7.
+    // 26 attempts and the link went up. Each 413 halves what was sent:
+    // 26, then 13, then 6s fit.
     assert_eq!(report.pushed_events, 26, "{report:?}");
     let pushes = seen.lock().unwrap().pushes.clone();
     let event_pushes: Vec<_> = pushes.iter().filter(|p| p.0 > 0).collect();
@@ -1013,11 +1014,11 @@ async fn refused_batches_shrink_without_looping() {
         .filter(|p| p.2 == StatusCode::PAYLOAD_TOO_LARGE)
         .map(|p| p.0)
         .collect();
-    assert_eq!(refused, vec![26, 26, 26, 26, 26, 26, 15], "{pushes:?}");
+    assert_eq!(refused, vec![26, 13], "{pushes:?}");
     assert!(event_pushes
         .iter()
         .filter(|p| p.2 == StatusCode::OK)
-        .all(|p| p.0 <= 7));
+        .all(|p| p.0 <= 6));
     // Files: both together (422), then each alone; answer.txt is skipped.
     let file_pushes: Vec<(usize, StatusCode)> = pushes
         .iter()
@@ -1074,4 +1075,455 @@ async fn clock_refusal_reaches_the_learner() {
         "held back, to go once the clock is right"
     );
     assert!(!server.event_ids(&alex).contains(&ahead.event_id));
+}
+
+// ---------- review round 1 ----------
+
+async fn answer_check(local: &Local, who: &Learner, text: &str) {
+    let (status, v) = local
+        .send(
+            "POST",
+            "/api/lessons/sync/02-answer/check",
+            Some(who),
+            true,
+            Some(json!({ "answer": text })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+}
+
+async fn save_boxes(local: &Local, who: &Learner, one: &str) {
+    let (status, v) = local
+        .send(
+            "PUT",
+            "/api/lessons/sync/03-boxes/answers",
+            Some(who),
+            true,
+            Some(json!({ "answers": [one, "two"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+}
+
+/// A `.conflict` copy of `answer.txt` or `answers.toml` is listed, read and
+/// dismissed locally like any other, and the dismissal reaches the server
+/// and the other device as a tombstone.
+#[tokio::test(flavor = "multi_thread")]
+async fn answer_conflict_copies_are_listed_read_and_dismissed() {
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    let (a, b) = (Local::new(), Local::new());
+    let (pa, pb) = (a.profile("Alex"), b.profile("Alex"));
+    a.pair(&server, &alex, &pa).await;
+    b.pair(&server, &alex, &pb).await;
+    let answer = "/api/lessons/sync/02-answer";
+    let boxes = "/api/lessons/sync/03-boxes";
+    // The same synced base on both sides.
+    answer_check(&a, &pa, "base").await;
+    save_boxes(&a, &pa, "base").await;
+    a.sync(&pa).await;
+    b.sync(&pb).await;
+    // A first, B later; neither has seen the other's.
+    answer_check(&a, &pa, "from A").await;
+    save_boxes(&a, &pa, "from A").await;
+    let lesson_dir = |local: &Local, who: &Learner, key: &str| {
+        local
+            .data
+            .path()
+            .join("work")
+            .join(&who.id)
+            .join("sync")
+            .join(key)
+    };
+    let back = SystemTime::now() - Duration::from_secs(60);
+    for (key, name) in [("02-answer", "answer.txt"), ("03-boxes", "answers.toml")] {
+        std::fs::File::options()
+            .write(true)
+            .open(lesson_dir(&a, &pa, key).join(name))
+            .unwrap()
+            .set_modified(back)
+            .unwrap();
+    }
+    answer_check(&b, &pb, "from B").await;
+    save_boxes(&b, &pb, "from B").await;
+    a.sync(&pa).await;
+    assert_eq!(b.sync(&pb).await.conflicts, 2);
+    a.sync(&pa).await;
+
+    for (local, who) in [(&a, &pa), (&b, &pb)] {
+        let (_, l) = local.send("GET", answer, Some(who), false, None).await;
+        assert_eq!(l["conflicts"], json!(["answer.txt"]));
+        let (_, l) = local.send("GET", boxes, Some(who), false, None).await;
+        assert_eq!(l["conflicts"], json!(["answers.toml"]));
+        let (status, f) = local
+            .send(
+                "GET",
+                &format!("{answer}/files/answer.txt.conflict"),
+                Some(who),
+                false,
+                None,
+            )
+            .await;
+        assert_eq!(
+            (status, f["content"].as_str()),
+            (StatusCode::OK, Some("from A"))
+        );
+        let (status, f) = local
+            .send(
+                "GET",
+                &format!("{boxes}/files/answers.toml.conflict"),
+                Some(who),
+                false,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{f}");
+        assert_eq!(f["answers"], json!(["from A", "two"]), "parsed for Use it");
+    }
+
+    // Dismissed on A: gone there, then on the server, then on B.
+    for path in [
+        format!("{answer}/files/answer.txt.conflict"),
+        format!("{boxes}/files/answers.toml.conflict"),
+    ] {
+        let (status, _) = a.send("DELETE", &path, Some(&pa), true, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{path}");
+    }
+    a.sync(&pa).await;
+    let files = &server.server().files;
+    assert!(files
+        .get(&alex.id, "sync", "02-answer", 1, "answer.txt.conflict")
+        .unwrap()
+        .is_none());
+    assert!(files
+        .get(&alex.id, "sync", "03-boxes", 1, "answers.toml.conflict")
+        .unwrap()
+        .is_none());
+    b.sync(&pb).await;
+    for key in ["02-answer", "03-boxes"] {
+        let (_, l) = b
+            .send(
+                "GET",
+                &format!("/api/lessons/sync/{key}"),
+                Some(&pb),
+                false,
+                None,
+            )
+            .await;
+        assert_eq!(l["conflicts"], json!([]), "{key}");
+    }
+}
+
+/// A local Reset reaches the server: files it removed go up as deletions,
+/// files it restored go up as their starter text.
+#[tokio::test(flavor = "multi_thread")]
+async fn local_reset_reaches_the_server() {
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    let local = Local::new();
+    let me = local.profile("Alex");
+    local.pair(&server, &alex, &me).await;
+    local.save(&me, "main.py", "print(\"mine\")\n").await;
+    let (status, _) = local
+        .send(
+            "POST",
+            "/api/lessons/sync/02-answer/check",
+            None,
+            true,
+            Some(json!({"answer": "nope"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    local.sync(&me).await;
+    let files = &server.server().files;
+    assert!(files
+        .get(&alex.id, "sync", "02-answer", 1, "answer.txt")
+        .unwrap()
+        .is_some());
+
+    for key in ["01-code", "02-answer"] {
+        let (status, _) = local
+            .send(
+                "POST",
+                &format!("/api/lessons/sync/{key}/reset"),
+                None,
+                true,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let report = local.sync(&me).await;
+    assert_eq!(report.pushed_files, 2, "{report:?}");
+    assert!(files
+        .get(&alex.id, "sync", "02-answer", 1, "answer.txt")
+        .unwrap()
+        .is_none());
+    let main = files
+        .get(&alex.id, "sync", "01-code", 1, "main.py")
+        .unwrap()
+        .unwrap();
+    assert_eq!(main.content, "print(\"hello\")\n", "the starter");
+    // Nothing more to send.
+    assert_eq!(local.sync(&me).await.pushed_files, 0);
+}
+
+/// Files for a module this computer doesn't have wait, and are written when
+/// the module arrives.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_for_missing_modules_wait_for_the_module() {
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    let data = tempfile::tempdir().unwrap();
+    let empty = tempfile::tempdir().unwrap();
+    let (none, errors) = load_modules(empty.path());
+    let modules = Arc::new(SharedModules::new(none, errors));
+    let state = AppState::local(modules.clone(), data.path(), LOCAL_PORT).unwrap();
+    let client = state.sync.clone().unwrap();
+    let me = state.store.create_learner("Alex").unwrap();
+    client
+        .pair(&server.url, &server.key(&alex), &me, "laptop")
+        .await
+        .unwrap();
+    server
+        .server()
+        .files
+        .save(
+            &alex.id,
+            "sync",
+            "01-code",
+            1,
+            "main.py",
+            "print(\"phone\")\n",
+            None,
+        )
+        .unwrap();
+    client.sync_once(&me.id).await.unwrap();
+    let path = data
+        .path()
+        .join(format!("work/{}/sync/01-code/main.py", me.id));
+    assert!(!path.exists());
+    assert_eq!(client.sync_store().pending(&me.id).unwrap().len(), 1);
+
+    let (loaded, errors) = load_modules(Path::new(MODULES));
+    modules.swap(loaded, errors);
+    client.modules_changed().await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "print(\"phone\")\n"
+    );
+    assert!(client.sync_store().pending(&me.id).unwrap().is_empty());
+}
+
+/// What a scripted device API saw.
+#[derive(Default)]
+struct Script {
+    pulls: usize,
+    pushed_learners: Vec<String>,
+}
+
+/// A device API whose pull answers come from `pull(n, query)` (n counts
+/// from 1) after `delay`; pushes are accepted and their learners noted.
+async fn scripted_server(
+    pull: impl Fn(usize, &str) -> Value + Send + Sync + 'static,
+    delay: Duration,
+) -> (String, Arc<std::sync::Mutex<Script>>) {
+    use axum::routing::{get, post};
+    let log = Arc::new(std::sync::Mutex::new(Script::default()));
+    let pull = Arc::new(pull);
+    let (pull_log, push_log) = (log.clone(), log.clone());
+    let router = Router::new()
+        .route(
+            "/api/sync/pair",
+            post(|| async {
+                axum::Json(json!({"device_token": "t", "user": {"id": "u-x", "display_name": "X"}}))
+            }),
+        )
+        .route(
+            "/api/sync/unpair",
+            post(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/api/sync/push",
+            post(move |axum::Json(body): axum::Json<Value>| {
+                let log = push_log.clone();
+                async move {
+                    let events = body["events"].as_array().cloned().unwrap_or_default();
+                    let files = body["files"].as_array().map_or(0, Vec::len);
+                    log.lock().unwrap().pushed_learners.extend(
+                        events
+                            .iter()
+                            .map(|e| e["learner_id"].as_str().unwrap().to_string()),
+                    );
+                    let outcomes: Vec<Value> = (1..=files)
+                        .map(|i| json!({"outcome": "stored", "seq": i}))
+                        .collect();
+                    axum::Json(json!({
+                        "accepted": events.len(), "duplicate": 0, "rejected": [],
+                        "files": outcomes, "prefs": null,
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/api/sync/pull",
+            get(move |uri: axum::http::Uri| {
+                let (log, pull) = (pull_log.clone(), pull.clone());
+                async move {
+                    tokio::time::sleep(delay).await;
+                    let n = {
+                        let mut l = log.lock().unwrap();
+                        l.pulls += 1;
+                        l.pulls
+                    };
+                    axum::Json(pull(n, uri.query().unwrap_or("")))
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (url, log)
+}
+
+fn page(events: Value, events_next: i64, files_next: i64, more: bool) -> Value {
+    json!({
+        "events": events, "events_next": events_next, "files": [],
+        "files_next": files_next, "prefs": null, "more": more,
+    })
+}
+
+/// A pulled `learner_linked` (or any event) naming another profile on this
+/// computer is not stored: an unpaired profile is never joined to the
+/// paired one, and its events never leave.
+#[tokio::test(flavor = "multi_thread")]
+async fn pulled_link_never_merges_an_unpaired_profile() {
+    let local = Local::new();
+    let me = local.profile("Alex");
+    let other = local.profile("Sam");
+    let (me_id, other_id) = (me.id.clone(), other.id.clone());
+    let device = local.state.device_id.clone();
+    let (url, log) = scripted_server(
+        move |n, _| {
+            if n > 1 {
+                return page(json!([]), 3, 0, false);
+            }
+            let link = |local_id: &str, server_id: &str, id: &str| {
+                let mut e = event(&me_id, "phone", EventKind::LearnerLinked, "");
+                e.event_id = id.into();
+                e.detail = json!({"local_id": local_id, "server_id": server_id});
+                e
+            };
+            let mut theirs = event(&other_id, &device, EventKind::Passed, "02-answer");
+            theirs.event_id = "e-other".into();
+            page(
+                json!([
+                    link(&me_id, &other_id, "l-1"),
+                    link(&other_id, "u-x", "l-2"),
+                    theirs,
+                ]),
+                3,
+                0,
+                false,
+            )
+        },
+        Duration::ZERO,
+    )
+    .await;
+    local
+        .client()
+        .pair(&url, "KEY", &me, "laptop")
+        .await
+        .unwrap();
+    let report = local.sync(&me).await;
+    assert_eq!(report.refused_pulled, 3, "{report:?}");
+    let stored = local.state.store.events_for(&me.id).unwrap();
+    assert!(stored
+        .iter()
+        .all(|e| !["l-1", "l-2", "e-other"].contains(&e.event_id.as_str())));
+    assert_eq!(
+        local.state.store.identity_set(&me.id).unwrap(),
+        vec![me.id.clone(), "u-x".to_string()]
+    );
+    let (_, progress) = local
+        .send("GET", "/api/progress", Some(&me), false, None)
+        .await;
+    assert_eq!(progress["xp"], 0, "{progress}");
+
+    // The unpaired profile's new work stays here.
+    local.record(&other, EventKind::Hinted, "02-answer");
+    local.sync(&me).await;
+    let pushed = log.lock().unwrap().pushed_learners.clone();
+    assert!(
+        !pushed.is_empty() && pushed.iter().all(|l| l == &me.id),
+        "{pushed:?}"
+    );
+}
+
+/// A server that keeps saying `more: true` can't hold the client: a pull
+/// reads at most `MAX_PAGES` pages, a page that doesn't move the cursors
+/// (or moves them backwards) stops at once, and both back off.
+#[tokio::test(flavor = "multi_thread")]
+async fn endless_more_is_bounded() {
+    use trainer::sync::client::MAX_PAGES;
+    // Cursors move forward, but there is always more.
+    let (url, log) =
+        scripted_server(|n, _| page(json!([]), n as i64, 0, true), Duration::ZERO).await;
+    let local = Local::new();
+    let me = local.profile("Alex");
+    local
+        .client()
+        .pair(&url, "KEY", &me, "laptop")
+        .await
+        .unwrap();
+    match local.client().sync_once(&me.id).await {
+        Err(e @ SyncError::Stalled(_)) => assert!(e.backs_off()),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log.lock().unwrap().pulls, MAX_PAGES);
+
+    // Cursors that stand still, or go backwards.
+    for next in [0, -5] {
+        let (url, log) =
+            scripted_server(move |_, _| page(json!([]), next, 0, true), Duration::ZERO).await;
+        let local = Local::new();
+        let me = local.profile("Alex");
+        local
+            .client()
+            .pair(&url, "KEY", &me, "laptop")
+            .await
+            .unwrap();
+        let r = local.client().sync_once(&me.id).await;
+        assert!(matches!(r, Err(SyncError::Stalled(_))), "{next}: {r:?}");
+        assert_eq!(log.lock().unwrap().pulls, 1, "{next}");
+        let st = local.client().sync_store().state(&me.id).unwrap().unwrap();
+        assert_eq!((st.events_after, st.files_after), (0, 0), "cursors kept");
+    }
+}
+
+/// Unpairing stops a sync that is waiting on the server, at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn unpair_cancels_an_inflight_sync() {
+    let (url, _) =
+        scripted_server(|_, _| page(json!([]), 0, 0, false), Duration::from_secs(8)).await;
+    let local = Local::new();
+    let me = local.profile("Alex");
+    local
+        .client()
+        .pair(&url, "KEY", &me, "laptop")
+        .await
+        .unwrap();
+    let client = local.client().clone();
+    let id = me.id.clone();
+    let syncing = tokio::spawn(async move { client.sync_once(&id).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let started = std::time::Instant::now();
+    assert!(local.client().unpair(&me.id).await.unwrap());
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(matches!(syncing.await.unwrap(), Err(SyncError::Cancelled)));
+    assert!(local.client().sync_store().state(&me.id).unwrap().is_none());
 }

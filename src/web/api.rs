@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use super::prefs::{game_off, hide_game};
 use super::{error, resolve_learner, ApiError, AppRole, AppState, ModuleSet};
+use crate::accounts::files::conflict_name;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
 use crate::check::files::safe_join;
@@ -459,7 +460,13 @@ async fn read_file(
         .read(&who.id, t.module(), t.lesson(), &name)
         .map_err(work_error)?;
     // `seq` (null for a starter) goes back as `base_seq` on the next save.
-    Ok(Json(json!({"name": name, "content": content, "seq": seq})).into_response())
+    let mut body = json!({"name": name, "content": content, "seq": seq});
+    // Another device's answer boxes: parsed, so "Use it" can save them
+    // through the answers route.
+    if name == conflict_name(ANSWERS_FILE) {
+        body["answers"] = json!(parse_answers_file(&content).ok());
+    }
+    Ok(Json(body).into_response())
 }
 
 #[derive(Deserialize)]

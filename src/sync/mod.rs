@@ -63,6 +63,11 @@ pub struct FilePush {
     pub edited_at: i64,
     #[serde(default)]
     pub base_seq: Option<i64>,
+    /// The device deleted the file (a dismissed `.conflict` copy, or a
+    /// file its Reset removed); `content` is empty. Applied only when
+    /// `base_seq` is the stored version's.
+    #[serde(default)]
+    pub deleted: bool,
 }
 
 /// The learner's preferences and when they were saved (Unix seconds).

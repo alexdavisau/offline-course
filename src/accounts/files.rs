@@ -79,13 +79,17 @@ pub enum PutOutcome {
     /// The stored content was already this; nothing was written. `seq` is
     /// the stored one, so the device can move its base forward.
     Unchanged { seq: i64 },
+    /// A device's deletion was applied: the row is a tombstone at `seq`.
+    Deleted { seq: i64 },
 }
 
 impl PutOutcome {
     /// The `seq` the name holds after this write.
     pub fn seq(&self) -> i64 {
         match self {
-            PutOutcome::Stored { seq } | PutOutcome::Unchanged { seq } => *seq,
+            PutOutcome::Stored { seq }
+            | PutOutcome::Unchanged { seq }
+            | PutOutcome::Deleted { seq } => *seq,
             PutOutcome::Conflict { winner_seq, .. } => *winner_seq,
         }
     }
@@ -310,6 +314,52 @@ impl FileStore {
             device_id,
         };
         write(conn, &place, name, incoming, base_seq)
+    }
+
+    /// A device's deletion of `name` (a dismissed `.conflict` copy, or a
+    /// file a local Reset removed), inside the caller's open write
+    /// transaction. It applies only when the device had seen the stored
+    /// version (`base_seq` is its `seq`): the row becomes a tombstone under
+    /// a new `seq` ([`PutOutcome::Deleted`]). A newer version the device
+    /// hadn't seen is kept and re-stamped under a new `seq`, so the device
+    /// pulls it back ([`PutOutcome::Unchanged`] with that `seq`). With no
+    /// live row nothing changes (`Unchanged`, `seq` 0 when there was none).
+    #[allow(clippy::too_many_arguments)]
+    pub fn delete_in(
+        &self,
+        conn: &Connection,
+        user: &str,
+        module: &str,
+        key: &str,
+        revision: i64,
+        name: &str,
+        edited_at: i64,
+        base_seq: Option<i64>,
+    ) -> Result<PutOutcome, FileError> {
+        check_edited_at(edited_at, self.now())?;
+        let place = Place {
+            user,
+            module,
+            key,
+            revision,
+        };
+        let stored = match fetch(conn, &place, name)? {
+            Some(f) if !f.deleted => f,
+            Some(f) => return Ok(PutOutcome::Unchanged { seq: f.seq }),
+            None => return Ok(PutOutcome::Unchanged { seq: 0 }),
+        };
+        if base_seq == Some(stored.seq) {
+            tombstone(conn, &place, name, edited_at)?;
+            let seq = fetch(conn, &place, name)?.map_or(0, |f| f.seq);
+            return Ok(PutOutcome::Deleted { seq });
+        }
+        let kept = Edit {
+            content: &stored.content,
+            edited_at: stored.edited_at,
+            device_id: &stored.device_id,
+        };
+        let seq = upsert(conn, &place, name, &kept)?;
+        Ok(PutOutcome::Unchanged { seq })
     }
 
     /// An edit made in the server's own pages: [`put`](Self::put) stamped

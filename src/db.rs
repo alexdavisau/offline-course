@@ -17,21 +17,31 @@ use rusqlite::Connection;
 pub const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
 /// Opens (creating if needed) the database at `path` and its parent
-/// directory. On unix the file is mode 0600, including one that already
-/// existed with a looser mode.
+/// directory. On unix the file and its `-wal` and `-shm` files are mode
+/// 0600, including ones that already existed with a looser mode.
+///
+/// The file is never opened outside SQLite. On POSIX, closing any
+/// descriptor to a file drops every fcntl lock the process holds on it, so
+/// an `open` + `close` here would silently release another connection's
+/// locks; an outside reader (`sync-audit`, `sqlite3`) then deletes the WAL
+/// that connection is still writing, and its later writes are lost.
+/// Permissions are set by path (`chmod`), which opens nothing.
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
-    restrict(path)?;
     let conn = Connection::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+    // Before anything is written, so the WAL and shared-memory files SQLite
+    // creates next take the database file's owner-only mode.
+    restrict(path)?;
     // The timeout first: switching to WAL takes a lock another process may hold.
     conn.busy_timeout(BUSY_TIMEOUT)?;
     let mode: String = retry_busy(|| conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0)))?;
     if !mode.eq_ignore_ascii_case("wal") {
         anyhow::bail!("{} did not switch to WAL (got {mode})", path.display());
     }
+    restrict_companions(path)?;
     Ok(conn)
 }
 
@@ -65,18 +75,32 @@ fn retry_busy<T>(mut f: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result
     }
 }
 
-/// Creates `path` as 0600 if absent and tightens it if present. SQLite
-/// gives its `-wal` and `-shm` files the database file's mode.
+/// `path` plus `suffix` (`-wal`, `-shm`).
+fn companion(path: &Path, suffix: &str) -> std::path::PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(suffix);
+    p.into()
+}
+
+/// Tightens the `-wal` and `-shm` files to 0600 when they exist.
+fn restrict_companions(path: &Path) -> anyhow::Result<()> {
+    for suffix in ["-wal", "-shm"] {
+        let p = companion(path, suffix);
+        if p.exists() {
+            restrict(&p)?;
+        }
+    }
+    Ok(())
+}
+
+/// Makes an existing `path` 0600, by path: `stat` and `chmod` only, never
+/// an `open` (see [`open`]).
 #[cfg(unix)]
 fn restrict(path: &Path) -> anyhow::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(path)
-        .with_context(|| format!("cannot create {}", path.display()))?;
-    let perms = fs::metadata(path)?.permissions();
+    use std::os::unix::fs::PermissionsExt;
+    let perms = fs::metadata(path)
+        .with_context(|| format!("cannot read {}", path.display()))?
+        .permissions();
     if perms.mode() & 0o777 != 0o600 {
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))
             .with_context(|| format!("cannot make {} owner-only", path.display()))?;
