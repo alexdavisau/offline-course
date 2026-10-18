@@ -16,7 +16,9 @@ use serde_json::{json, Value};
 
 use super::prefs::{game_off, hide_game};
 use super::trust::{refuse_untrusted, Action};
-use super::{error, resolve_learner, ApiError, AppRole, AppState, ModuleSet};
+use super::{
+    error, resolve_learner, ApiError, ApiJson, AppRole, AppState, ModuleSet, OptionalJson,
+};
 use crate::accounts::files::conflict_name;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
@@ -245,7 +247,10 @@ struct NewLearner {
 /// Adds a profile (local role, design §3.11) and switches this browser to
 /// it. The first is the learner of a fresh install; a later one is another
 /// person's profile on the same computer, with its own progress.
-async fn create_learner(State(state): State<AppState>, Json(body): Json<NewLearner>) -> ApiResult {
+async fn create_learner(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<NewLearner>,
+) -> ApiResult {
     let name = body.name.trim().to_string();
     if name.is_empty() {
         return Err(error(StatusCode::BAD_REQUEST, "name must not be empty"));
@@ -518,7 +523,7 @@ async fn write_file(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, key, name)): Path<(String, String, String)>,
-    Json(body): Json<FileBody>,
+    ApiJson(body): ApiJson<FileBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
@@ -614,7 +619,7 @@ async fn check(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
-    body: Option<Json<CheckBody>>,
+    OptionalJson(body): OptionalJson<CheckBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
@@ -624,7 +629,7 @@ async fn check(
         answer,
         answers,
         base_seq,
-    } = body.map(|Json(b)| b).unwrap_or_default();
+    } = body.unwrap_or_default();
     // `answers` belongs to answers lessons only; other lessons ignore it.
     let answers = answers.filter(|_| answer_items(t.lesson()).is_some());
     if let Some(a) = &answers {
@@ -738,7 +743,7 @@ async fn write_answers(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
-    Json(body): Json<AnswersBody>,
+    ApiJson(body): ApiJson<AnswersBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = answers_lesson(&state, &id, &key)?;

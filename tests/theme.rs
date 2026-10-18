@@ -492,3 +492,54 @@ fn symlinked_themes_root_is_rejected() {
     assert!(store.asset_path("mine", "theme.toml").is_none());
     assert!(!outside.path().join("fresh").exists());
 }
+
+/// A real theme folder whose `theme.toml` is a link to a file elsewhere:
+/// refused everywhere, and the other file's text never shows.
+#[tokio::test]
+async fn symlinked_theme_toml_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let secret = arcade().replace("Arcade", "OutsideSecret");
+    std::fs::write(outside.path().join("other.toml"), &secret).unwrap();
+    let t = dir.path().join("themes/mine");
+    std::fs::create_dir_all(&t).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("other.toml"), t.join("theme.toml")).unwrap();
+    let store = ThemeStore::new(dir.path());
+    let listed = store.list().into_iter().find(|t| t.name == "mine").unwrap();
+    assert!(listed.error.is_some(), "listed as broken: {listed:?}");
+    assert!(!format!("{listed:?}").contains("OutsideSecret"));
+    assert!(store.get("mine").is_err());
+    assert!(store.source("mine").is_err());
+    assert!(store.export("mine").is_err());
+    assert!(store.set_active("mine").is_err());
+    assert!(store.upload_logo("mine", b"\x89PNG\r\n\x1a\n").is_err());
+
+    let app = router(dir.path());
+    for p in ["/api/themes/mine", "/api/themes"] {
+        let (_, _, body) = fetch(&app, p).await;
+        assert!(!body.contains("OutsideSecret"), "{p}: {body}");
+    }
+    assert_ne!(fetch(&app, "/api/themes/mine").await.0, StatusCode::OK);
+}
+
+/// A theme whose `fonts/` is a link: a font upload is refused and writes
+/// nothing through it, and a theme naming a font there doesn't load.
+#[test]
+fn symlinked_fonts_dir_upload_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("a.woff2"), b"wOF2").unwrap();
+    let t = dir.path().join("themes/mine");
+    std::fs::create_dir_all(&t).unwrap();
+    std::fs::write(t.join("theme.toml"), arcade()).unwrap();
+    std::os::unix::fs::symlink(outside.path(), t.join("fonts")).unwrap();
+    let store = ThemeStore::new(dir.path());
+    let mut woff2 = b"wOF2".to_vec();
+    woff2.resize(64, 0);
+    assert!(store.upload_font("mine", "b.woff2", &woff2).is_err());
+    assert!(!outside.path().join("b.woff2").exists());
+    let with_font = arcade().replace("body = \"IBM Plex Sans\"", "body = \"fonts/a.woff2\"");
+    assert_ne!(with_font, arcade());
+    let err = store.check("mine", &with_font).unwrap_err();
+    assert!(err[0].contains("has not been uploaded"), "{err:?}");
+}

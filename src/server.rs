@@ -372,36 +372,36 @@ impl FromStr for PublicOrigin {
     }
 }
 
-/// `host`, `host:port`, `[v6]` or `[v6]:port`.
-fn split_host_port(authority: &str) -> anyhow::Result<(&str, Option<u16>)> {
+/// `host`, `host:port`, `[v6]` or `[v6]:port`. A v6 host comes back in
+/// its canonical form (`[0:0::1]` is `[::1]`), as a browser sends it.
+fn split_host_port(authority: &str) -> anyhow::Result<(String, Option<u16>)> {
     let (host, port) = if authority.starts_with('[') {
         let end = authority
             .find(']')
             .ok_or_else(|| anyhow!("unclosed [ in host"))?;
         let (host, after) = authority.split_at(end + 1);
-        host[1..end]
+        let addr = host[1..end]
             .parse::<std::net::Ipv6Addr>()
             .map_err(|_| anyhow!("{host} is not an IPv6 address"))?;
-        match after {
-            "" => (host, None),
-            p => (
-                host,
-                Some(
-                    p.strip_prefix(':')
-                        .ok_or_else(|| anyhow!("unexpected text after {host}"))?,
-                ),
+        let port = match after {
+            "" => None,
+            p => Some(
+                p.strip_prefix(':')
+                    .ok_or_else(|| anyhow!("unexpected text after {host}"))?,
             ),
-        }
+        };
+        (format!("[{addr}]"), port)
     } else {
-        match authority.split_once(':') {
+        let (host, port) = match authority.split_once(':') {
             Some((h, p)) => (h, Some(p)),
             None => (authority, None),
+        };
+        let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
+        if host.is_empty() || !host.chars().all(valid) {
+            bail!("{host:?} is not a host name");
         }
+        (host.to_string(), port)
     };
-    let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':');
-    if host.is_empty() || !host.chars().all(valid) {
-        bail!("{host:?} is not a host name");
-    }
     let port = match port {
         None => None,
         Some(p) => match p.parse::<u16>() {
@@ -462,6 +462,19 @@ impl FromStr for IpNet {
                 _ => bail!("{p:?} is not a prefix length of 0 to {max}"),
             },
         };
+        // `::ffff:a.b.c.d/n` is the IPv4 range `a.b.c.d/(n - 96)`: peers are
+        // compared in their canonical (IPv4) form, so it must be too.
+        if let IpAddr::V6(v6) = addr {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                if prefix < 96 {
+                    bail!("{s:?} is an IPv4-mapped range; its prefix must be 96 to 128");
+                }
+                return Ok(IpNet {
+                    addr: IpAddr::V4(v4),
+                    prefix: prefix - 96,
+                });
+            }
+        }
         Ok(IpNet { addr, prefix })
     }
 }
@@ -612,6 +625,10 @@ mod tests {
         assert_eq!(o.host_header(), "192.168.1.22:8747");
         let o: PublicOrigin = "http://[::1]:8080".parse().unwrap();
         assert_eq!(o.origin(), "http://[::1]:8080");
+        let o: PublicOrigin = "http://[0:0::1]:8080".parse().unwrap();
+        assert_eq!(o.origin(), "http://[::1]:8080");
+        let o: PublicOrigin = "http://[FD00::A]".parse().unwrap();
+        assert_eq!(o.host_header(), "[fd00::a]");
     }
 
     #[test]
@@ -628,6 +645,9 @@ mod tests {
             "http://host:",
             "http://",
             "http://[::1",
+            "http://a]b",
+            "http://a:b:c",
+            "http://a[b",
         ] {
             assert!(bad.parse::<PublicOrigin>().is_err(), "{bad}");
         }
@@ -644,6 +664,13 @@ mod tests {
         let v6: IpNet = "fd00::/8".parse().unwrap();
         assert!(v6.contains("fd12::1".parse().unwrap()));
         assert!(!v6.contains("10.0.0.1".parse().unwrap()));
+        let mapped: IpNet = "::ffff:172.18.0.0/112".parse().unwrap();
+        assert!(mapped.contains("172.18.3.4".parse().unwrap()));
+        assert!(mapped.contains("::ffff:172.18.3.4".parse().unwrap()));
+        assert!(!mapped.contains("172.19.0.1".parse().unwrap()));
+        let host: IpNet = "::ffff:10.0.0.1".parse().unwrap();
+        assert_eq!((host.addr, host.prefix), ("10.0.0.1".parse().unwrap(), 32));
+        assert!("::ffff:10.0.0.0/95".parse::<IpNet>().is_err());
         let one: IpNet = "::1".parse().unwrap();
         assert_eq!(one.prefix, 128);
         for bad in [

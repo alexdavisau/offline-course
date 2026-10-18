@@ -275,7 +275,11 @@ pub fn app(state: AppState) -> Router {
     // own sync controls are `/api/sync-client/*`).
     let mut devices = Router::new();
     if !state.is_server() {
-        learner = learner.merge(sync_client::routes()).merge(trust::routes());
+        learner = learner
+            .merge(sync_client::routes())
+            .merge(trust::routes())
+            // A wrong method is a JSON 405, as on the server.
+            .method_not_allowed_fallback(method_not_allowed);
     }
     if state.is_server() {
         devices = sync::routes();
@@ -349,6 +353,35 @@ where
                 Err(error(r.status(), message))
             }
         }
+    }
+}
+
+/// An optional [`ApiJson`] body: an empty body with no content type is
+/// `None`; anything else must be JSON of the right shape, with the same
+/// `{"error": ...}` rejections.
+pub(crate) struct OptionalJson<T>(pub Option<T>);
+
+impl<T, S> axum::extract::FromRequest<S> for OptionalJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, ApiError> {
+        let no_type = !req.headers().contains_key(header::CONTENT_TYPE);
+        let (parts, body) = req.into_parts();
+        // Read through `Bytes`, which keeps axum's default body limit.
+        let req = Request::from_parts(parts.clone(), body);
+        let bytes = axum::body::Bytes::from_request(req, state)
+            .await
+            .map_err(|r| error(r.status(), "The request body couldn't be read"))?;
+        if no_type && bytes.is_empty() {
+            return Ok(OptionalJson(None));
+        }
+        let req = Request::from_parts(parts, axum::body::Body::from(bytes));
+        let ApiJson(v) = ApiJson::from_request(req, state).await?;
+        Ok(OptionalJson(Some(v)))
     }
 }
 
@@ -440,7 +473,8 @@ fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
     let (hosts, origins) = allowed_hosts_and_origins(state);
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
-    if !host.is_some_and(|h| hosts.iter().any(|a| a == h)) {
+    // Host names are case-insensitive (RFC 9110 §4.2.3).
+    if !host.is_some_and(|h| hosts.iter().any(|a| a.eq_ignore_ascii_case(h))) {
         return Err(error(StatusCode::FORBIDDEN, "forbidden host"));
     }
     // Fail closed: state-changing methods and WebSocket upgrades must carry an
@@ -497,8 +531,9 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
-/// Embedded `web/` files; unknown non-API paths get `index.html` (client-side routing).
-async fn assets(uri: Uri) -> Response {
+/// Embedded `web/` files; unknown non-API paths get `index.html` (client-side
+/// routing). Only `GET` and `HEAD`: any other method is a JSON 405.
+async fn assets(method: Method, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     // Unmatched theme-asset paths are 404s, never the SPA shell.
     if path.starts_with("theme-assets/") {
@@ -509,6 +544,10 @@ async fn assets(uri: Uri) -> Response {
     }
     if path == "api" || path.starts_with("api/") {
         return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
+    }
+    // The shell and the static files are only ever read.
+    if !matches!(method, Method::GET | Method::HEAD) {
+        return method_not_allowed().await.into_response();
     }
     let (name, file) = match Assets::get(path).filter(|_| !path.is_empty()) {
         Some(f) => (path, f),

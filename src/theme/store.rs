@@ -156,15 +156,9 @@ impl ThemeStore {
             bail!("{name} is a reserved name; rename the folder");
         }
         let dir = self.user_dir_checked(name).map_err(|e| anyhow!("{e}"))?;
-        let path = dir.join("theme.toml");
-        let meta = std::fs::metadata(&path).map_err(|_| anyhow!("no theme called {name}"))?;
-        if meta.len() as usize > MAX_THEME_BYTES {
-            bail!("themes/{name}/theme.toml is larger than 64 KB");
-        }
-        let src = std::fs::read_to_string(&path)
-            .with_context(|| format!("cannot read {}", path.display()))?;
+        let src = read_theme_toml(&dir, name)?;
         let mut t = parse_theme(name, &src).map_err(join_diags)?;
-        if let Some(p) = missing_font(&t, |p| dir.join(p).is_file()) {
+        if let Some(p) = missing_font(&t, |p| contained_file(&dir, p).is_some()) {
             bail!("themes/{name}/{p} does not exist");
         }
         t.logo = ["logo.png", "logo.webp"]
@@ -211,6 +205,23 @@ impl ThemeStore {
         // Resolves every component: a symlinked `fonts/` must not escape the theme.
         contained_file(&self.user_dir_checked(name).ok()?, rel)
     }
+}
+
+/// A user theme's `theme.toml`: a regular file of at most 64 KB. A link is
+/// refused (never followed), so it can't show another file's text.
+fn read_theme_toml(dir: &Path, name: &str) -> anyhow::Result<String> {
+    let path = dir.join("theme.toml");
+    let meta = std::fs::symlink_metadata(&path).map_err(|_| anyhow!("no theme called {name}"))?;
+    if meta.file_type().is_symlink() {
+        bail!("themes/{name}/theme.toml is a symbolic link; it must be a real file");
+    }
+    if !meta.is_file() {
+        bail!("no theme called {name}");
+    }
+    if meta.len() as usize > MAX_THEME_BYTES {
+        bail!("themes/{name}/theme.toml is larger than 64 KB");
+    }
+    std::fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))
 }
 
 /// The first `fonts/<file>.woff2` the theme names that `exists` rejects.
@@ -419,7 +430,7 @@ impl ThemeStore {
     fn existing_user_dir(&self, name: &str) -> Result<PathBuf, StoreError> {
         Self::writable_name(name)?;
         let dir = self.user_dir_checked(name)?;
-        if !dir.join("theme.toml").is_file() {
+        if !is_regular(&dir.join("theme.toml")) {
             return Err(StoreError::NotFound(name.to_string()));
         }
         Ok(dir)
@@ -433,15 +444,8 @@ impl ThemeStore {
         if let Some(f) = Builtins::get(&format!("{name}/theme.toml")) {
             return Ok(String::from_utf8(f.data.into_owned())?);
         }
-        let path = self
-            .user_dir_checked(name)
-            .map_err(|e| anyhow!("{e}"))?
-            .join("theme.toml");
-        let meta = std::fs::metadata(&path).map_err(|_| anyhow!("no theme called {name}"))?;
-        if meta.len() as usize > MAX_THEME_BYTES {
-            bail!("themes/{name}/theme.toml is larger than 64 KB");
-        }
-        Ok(std::fs::read_to_string(path)?)
+        let dir = self.user_dir_checked(name).map_err(|e| anyhow!("{e}"))?;
+        read_theme_toml(&dir, name)
     }
 
     /// Validates `src` as theme `name` without saving: the TOML rules, plus
@@ -452,7 +456,7 @@ impl ThemeStore {
         let dir = self
             .user_dir_checked(name)
             .map_err(|e| vec![e.to_string()])?;
-        match missing_font(&t, |p| is_regular(&dir.join(p))) {
+        match missing_font(&t, |p| contained_file(&dir, p).is_some()) {
             Some(p) => Err(vec![format!(
                 "themes/{name}/theme.toml: {p} has not been uploaded"
             )]),

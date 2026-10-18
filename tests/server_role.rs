@@ -482,12 +482,23 @@ async fn server_guard_accepts_https_public_origin() {
         "https://trainer.herpaderpa.cc",
     );
     assert_eq!(send(&s.app, wrong_port).await.0, StatusCode::FORBIDDEN);
+    // Host names are case-insensitive; the Origin is matched as sent.
+    let upper = hint("TRAINER.herpaderpa.cc", "https://trainer.herpaderpa.cc");
+    assert_eq!(send(&s.app, upper).await.0, StatusCode::NO_CONTENT);
+    let other = hint("TRAINER.example.org", "https://trainer.herpaderpa.cc");
+    assert_eq!(send(&s.app, other).await.0, StatusCode::FORBIDDEN);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn healthz_ok_and_fails_when_data_dir_unwritable() {
     use std::os::unix::fs::PermissionsExt;
+    // Root writes through 0555, so the unwritable half can't be shown.
+    // SAFETY: geteuid has no preconditions and can't fail.
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("skipped: running as root, which can write to a read-only folder");
+        return;
+    }
     let s = server();
     // The in-container healthcheck: loopback Host, no Origin, no session.
     let probe = || {
