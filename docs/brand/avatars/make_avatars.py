@@ -74,9 +74,14 @@ UNDER = {
   <path d="M318 190 L346 250 L376 188" fill="#e9ecf1" stroke="#c9ced6" stroke-width="3" stroke-linejoin="round"/>
   <path d="M346 250 L346 330" stroke="#c9ced6" stroke-width="3"/>
   <circle cx="356" cy="272" r="3" fill="#c9ced6"/><circle cx="356" cy="298" r="3" fill="#c9ced6"/>
-  <rect x="396" y="236" width="34" height="26" rx="3" fill="#fff" stroke="#c9ced6" stroke-width="3"/>
-  <path d="M404 238 L404 222" stroke="#4a9fd8" stroke-width="4" stroke-linecap="round"/>
-  <path d="M414 238 L414 218" stroke="#ff7a3d" stroke-width="4" stroke-linecap="round"/>''',
+  <!-- breast pocket with a pocket protector and pens, moved into the frame -->
+  <path d="M366 250 L366 238 Q366 234 370 234 L370 222 L373 222 L373 234" fill="none"/>
+  <rect x="368" y="226" width="5" height="22" rx="2" fill="#2f5bd3"/>
+  <rect x="376" y="222" width="5" height="26" rx="2" fill="#d33"/>
+  <rect x="384" y="228" width="5" height="20" rx="2" fill="#222"/>
+  <circle cx="370.5" cy="226" r="2.6" fill="#1d3f9a"/><circle cx="378.5" cy="222" r="2.6" fill="#9e1f1f"/>
+  <rect x="362" y="246" width="34" height="28" rx="3" fill="#fff" stroke="#c9ced6" stroke-width="3"/>
+  <path d="M362 248 L362 262 L396 262 L396 248 Q379 244 362 248 Z" fill="#9fd3f0" fill-opacity="0.9" stroke="#5a9ccc" stroke-width="2"/>''',
 }
 
 def avatar(name: str) -> str:
