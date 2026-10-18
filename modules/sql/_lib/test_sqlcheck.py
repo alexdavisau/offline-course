@@ -391,3 +391,39 @@ class FromData(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FinalFix(unittest.TestCase):
+    def test_decimal_text_matches_the_number(self):
+        q = dict(COUNT, rows=[(15,)])
+        self.assertIsNone(whole("SELECT printf('%.1f', 15);", q))
+        self.assertIsNone(whole("SELECT '15.00';", q))
+        rate = dict(COUNT, rows=[(2.5,)])
+        self.assertIsNone(whole("SELECT printf('%.1f', 2.5);", rate))
+
+    def test_text_without_a_decimal_point_stays_text(self):
+        self.assertEqual(sqlcheck.cell("0800"), "0800")
+        self.assertEqual(sqlcheck.cell("2000"), "2000")
+        self.assertEqual(sqlcheck.cell("abc"), "abc")
+        self.assertEqual(sqlcheck.cell("1.2.3"), "1.2.3")
+        self.assertEqual(sqlcheck.cell("20."), "20.")
+        self.assertEqual(sqlcheck.cell("20.50"), "20.5")
+        self.assertEqual(sqlcheck.cell("-3.0"), "-3")
+
+    def test_nudge_keyed_85_fires_on_text_85_0(self):
+        q = dict(COUNT, nudges={"85": "keyed"})
+        self.assertEqual(
+            whole("SELECT '85.0';", q), "your query shows the row (85), which isn't part of the answer: keyed"
+        )
+
+    def test_nudge_fires_in_either_column_order(self):
+        q = dict(COUNT, rows=[(3, 1)], columns=("a", "b"), sources=(None, None), nudges={("4", "NULL"): "keyed"})
+        for sql in ("SELECT 4, NULL;", "SELECT NULL, 4;"):
+            self.assertTrue(whole(sql, q).endswith(": keyed"), sql)
+
+    def test_number_keys_work(self):
+        for key in (4, 4.0, (4,), (4, "x")):
+            row = "SELECT 4, 'x';" if key == (4, "x") else "SELECT 4;"
+            rows = [(3, "y")] if key == (4, "x") else [(3,)]
+            q = dict(COUNT, rows=rows, columns=("a", "b")[: len(rows[0])], sources=(None,) * len(rows[0]), nudges={key: "keyed"})
+            self.assertTrue(whole(row, q).endswith(": keyed"), key)

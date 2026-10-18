@@ -21,9 +21,10 @@ Each question is a dict:
     aliases   (optional) column names the learner must use, any case, any order
     require   (optional) [(regex, message)]: the query text (comments removed) must match each
     forbid    (optional) [(regex, message)]: the query text (comments removed) must match none
-    nudges    (optional) {row: message}: row is a learner row as text cells, a tuple (or a bare
-              string for a one-cell row); "85.0" and "85" are the same key. When the rows are wrong and the result has that row,
-              the message replaces wrong_rows
+    nudges    (optional) {row: message}: row is a learner row's cells, a tuple (or a bare cell
+              for a one-cell row), text or numbers; "85.0", 85.0 and 85 are the same key, and
+              the key matches the row in any column order. When the rows are wrong and the
+              result has that row, the message replaces wrong_rows
     labels    (main_query only) {label: (number, nudge)}: see below
     from_data (optional) True: once the answer is right, the query is run again on a thinned
               copy of the seed (every second row of every table deleted), and it fails with
@@ -43,7 +44,8 @@ place of "Question N". With `labels`, the query returns rows of (label, number) 
 q1:<label> (that label's row, once, with its number) and q1:shape (two columns, each label once,
 nothing else). Neither prints the figure.
 
-Cells are compared as text, the way sql_rows does it: NULL is "NULL", and 16.0 matches 16.
+Cells are compared as text, the way sql_rows does it: NULL is "NULL", 16.0 matches 16, and
+text that is plainly a decimal ("15.0", from printf) matches the number.
 Columns may come in any order and are found by their values, so an alias never fails correct
 work (unless the question asks for one with `aliases`). A header that matches one of `columns`
 must label that column: "AS units" on the order count fails, whatever order the columns are in.
@@ -69,9 +71,18 @@ WHOLE = "your query"
 FROM_DATA = "count from the data, don't type the numbers in"
 
 
+# Text that is plainly a decimal number, such as printf('%.1f', ...) output.
+DECIMAL_TEXT = re.compile(r"-?\d+\.\d+")
+
+
 def cell(v):
+    """A value as the text it is compared by. Text that is plainly a decimal ("15.0", "20.50")
+    counts as that number, the way sql_rows does it; other text (a postcode such as "0800")
+    stays as it is."""
     if v is None:
         return "NULL"
+    if isinstance(v, str) and DECIMAL_TEXT.fullmatch(v):
+        v = float(v)
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
     return str(v)
@@ -253,16 +264,24 @@ def grade(label, q, text, seed_sql, no_query, many):
     # row listed in q["nudges"] is named first, with its own nudge instead of wrong_rows.
     wanted = {tuple(sorted(r)) for r in want}
     extra = [r for r in actual if tuple(sorted(r)) not in wanted]
-    nudges = {tuple(norm(c) for c in ((k,) if isinstance(k, str) else k)): v for k, v in q.get("nudges", {}).items()}
+    nudges = {nudge_key(k): v for k, v in q.get("nudges", {}).items()}
     for r in extra:
-        if r in nudges:
-            return f"{label} shows the row {show(r)}, which isn't part of the answer: {nudges[r]}"
+        key = tuple(sorted(r))
+        if key in nudges:
+            return f"{label} shows the row {show(r)}, which isn't part of the answer: {nudges[key]}"
     for r in extra:
         msg = f"{label} shows the row {show(r)}, which isn't part of the answer"
         if "wrong_rows" in q:
             msg += f": {q['wrong_rows']}"
         return msg
     return f"{label} doesn't show the right rows: check which columns you chose"
+
+
+def nudge_key(k):
+    """A nudges key as the sorted text cells it matches, so it fires in any column order. A key
+    is a tuple of cells or one bare cell (text or a number)."""
+    cells = k if isinstance(k, tuple) else (k,)
+    return tuple(sorted(norm(cell(c)) for c in cells))
 
 
 def thinned(seed_sql, condition="rowid % 2 = 0"):

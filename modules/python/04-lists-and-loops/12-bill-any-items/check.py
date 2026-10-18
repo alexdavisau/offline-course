@@ -134,7 +134,7 @@ elif goal in ("total", "costs"):
     for bill in BILLS:
         m = checkkit.load_with(path, values(bill), label(bill))
         want = {"total": sum(p * q for _, p, q in bill)} if goal == "total" else {"costs": [p * q for _, p, q in bill]}
-        msgs = checkkit.expect_values(m, want)
+        msgs = checkkit.expect_values(m, want, exact_type=False)
         if msgs:
             fails = [f"{label(bill)}, {msgs[0]}"]
             break

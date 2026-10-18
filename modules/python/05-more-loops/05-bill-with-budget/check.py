@@ -181,7 +181,7 @@ elif goal == "totals":
     for items, budget in BILLS:
         _, costs, total, _ = work_out(items, budget)
         m = checkkit.load_with(path, values(items, budget), label(items, budget))
-        msgs = checkkit.expect_values(m, {"total": total, "costs": costs})
+        msgs = checkkit.expect_values(m, {"total": total, "costs": costs}, exact_type=False)
         if msgs:
             fails = [f"{label(items, budget)}, {msgs[0]}"]
             break
@@ -189,12 +189,12 @@ elif goal == "friends":
     for items, budget in BILLS:
         want, _, total, friends = work_out(items, budget)
         m = checkkit.load_with(path, values(items, budget), label(items, budget))
-        msgs = checkkit.expect_values(m, {"friends": friends})
+        msgs = checkkit.expect_values(m, {"friends": friends}, exact_type=False)
         if msgs:
             to_pay = total - (total // 10 if total >= 5000 else 0)
             fails = [
-                f"{label(items, budget)}, {msgs[0]}: the bill should come to {to_pay} cents to pay, and the fewest "
-                f"friends so nobody pays more than {MAX_SHARE} cents is {friends}"
+                f"{label(items, budget)}, {msgs[0]}: the bill should come to {to_pay} cents to pay; find the fewest "
+                f"friends so nobody pays more than {MAX_SHARE} cents"
             ]
             break
         got = printed(items, budget)

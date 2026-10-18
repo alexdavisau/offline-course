@@ -200,24 +200,50 @@ def expect_output(printed, expected_lines, label):
     return f"{label}, main.py should print {_quote_lines(expected_lines)} but it printed {_quote_lines(got)}"
 
 
-def expect_equal(actual, expected, label):
-    """Return a fail message if actual differs from expected (value or type), else None."""
-    if type(actual) is type(expected) and actual == expected:
-        return None
-    return (
-        f"{label}: expected {expected!r} ({type(expected).__name__}) "
-        f"but got {actual!r} ({type(actual).__name__})"
-    )
+# How a type is named in "should be ..." messages.
+_KINDS = {
+    int: "a whole number (int)",
+    float: "a decimal (float)",
+    str: "text (str)",
+    bool: "True or False (bool)",
+    list: "a list",
+    tuple: "a tuple",
+    dict: "a dict",
+    type(None): "None",
+}
 
 
-def expect_values(module, expected):
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def expect_equal(actual, expected, label, exact_type=True):
+    """Return a fail message if actual differs from expected (value or type), else None.
+
+    The message never shows the expected value: a check must not show the answer. It names
+    the expected type when the types differ, and otherwise says the learner's value isn't
+    right. With exact_type=False an int and a float compare by value (7.0 passes for 7),
+    but a bool never stands in for a number.
+    """
+    if type(actual) is type(expected) or (not exact_type and _is_number(actual) and _is_number(expected)):
+        if actual == expected:
+            return None
+        msg = f"{label} is {actual!r}, which isn't right"
+        if isinstance(expected, str):
+            msg += " — check spelling, capitals and spaces"
+        return msg
+    kind = _KINDS.get(type(expected), f"a {type(expected).__name__}")
+    return f"{label} should be {kind}, but it's {actual!r} ({type(actual).__name__})"
+
+
+def expect_values(module, expected, exact_type=True):
     """Fail messages for each name in `expected` that is missing or has the wrong value or type."""
     fails = []
     for name, want in expected.items():
         if not hasattr(module, name):
             fails.append(f"{name} isn't defined in main.py")
             continue
-        msg = expect_equal(getattr(module, name), want, name)
+        msg = expect_equal(getattr(module, name), want, name, exact_type)
         if msg:
             fails.append(msg)
     return fails
@@ -286,12 +312,12 @@ def has_node(path, node_type):
     return any(isinstance(n, node_type) for n in ast.walk(tree))
 
 
-def expect_computed(module, path, expected):
+def expect_computed(module, path, expected, exact_type=True):
     """Like expect_values, and each right value must also be calculated, not typed in."""
     computed = computed_names(path)
     fails = []
     for name, want in expected.items():
-        msg = expect_values(module, {name: want})
+        msg = expect_values(module, {name: want}, exact_type)
         if msg:
             fails.extend(msg)
         elif name not in computed:

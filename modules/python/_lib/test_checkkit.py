@@ -223,3 +223,55 @@ class FailClosed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpectEqual(unittest.TestCase):
+    CASES = [
+        (7.0, 7), (8, 7), ("7", 7), (True, 1), (9.5, 29 / 3), (10, 29 / 3), ("Sam", "sam"),
+        ("Hello world", "Hello, world"), (None, "x"), ([1, 2], [1, 2, 3]), (3, "3"),
+    ]
+
+    def test_no_message_shows_the_expected_value(self):
+        for actual, expected in self.CASES:
+            for exact in (True, False):
+                msg = checkkit.expect_equal(actual, expected, "x", exact)
+                if msg is None:
+                    self.assertFalse(exact)  # 7.0 for 7 passes by value
+                    continue
+                self.assertNotIn(repr(expected), msg.replace(repr(actual), ""), (actual, expected, msg))
+
+    def test_type_messages(self):
+        self.assertEqual(checkkit.expect_equal(7.0, 7, "boxes"), "boxes should be a whole number (int), but it's 7.0 (float)")
+        self.assertEqual(checkkit.expect_equal(7, 7.5, "average"), "average should be a decimal (float), but it's 7 (int)")
+        self.assertEqual(checkkit.expect_equal(17, "17", "age"), "age should be text (str), but it's 17 (int)")
+        self.assertEqual(checkkit.expect_equal(1, True, "ok"), "ok should be True or False (bool), but it's 1 (int)")
+
+    def test_value_messages(self):
+        self.assertEqual(checkkit.expect_equal(8, 7, "boxes"), "boxes is 8, which isn't right")
+        self.assertEqual(
+            checkkit.expect_equal("sam", "Sam", "name"), "name is 'sam', which isn't right — check spelling, capitals and spaces"
+        )
+        self.assertIsNone(checkkit.expect_equal("Sam", "Sam", "name"))
+        self.assertIsNone(checkkit.expect_equal(7, 7, "boxes"))
+
+    def test_exact_type_off_compares_numbers_by_value(self):
+        self.assertIsNone(checkkit.expect_equal(7.0, 7, "total", exact_type=False))
+        self.assertIsNone(checkkit.expect_equal(7, 7.0, "total", exact_type=False))
+        self.assertEqual(checkkit.expect_equal(7.5, 7, "total", exact_type=False), "total is 7.5, which isn't right")
+        self.assertIsNotNone(checkkit.expect_equal(True, 1, "total", exact_type=False))
+        self.assertIsNotNone(checkkit.expect_equal(1, True, "flag", exact_type=False))
+        self.assertIsNotNone(checkkit.expect_equal("7", 7, "total", exact_type=False))
+
+    def test_exact_type_passes_through(self):
+        class M:
+            total = 6050.0
+
+        self.assertEqual(checkkit.expect_values(M, {"total": 6050}), ["total should be a whole number (int), but it's 6050.0 (float)"])
+        self.assertEqual(checkkit.expect_values(M, {"total": 6050}, exact_type=False), [])
+        p = write("price = 6050.0\ntotal = price * 1\n")
+        try:
+            m = checkkit.load_module(p)
+            self.assertEqual(checkkit.expect_computed(m, p, {"total": 6050}, exact_type=False), [])
+            self.assertEqual(len(checkkit.expect_computed(m, p, {"total": 6050})), 1)
+        finally:
+            os.unlink(p)
