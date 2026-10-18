@@ -44,6 +44,22 @@ enum Command {
         #[arg(long)]
         learner: String,
     },
+    /// Ask a running server whether it is healthy: exits 0 when
+    /// `/healthz` answers 200 with `"ok": true`, otherwise 1 (the image's
+    /// HEALTHCHECK; distroless has no shell or curl)
+    Healthcheck {
+        #[arg(long, default_value = "http://127.0.0.1:8747/healthz")]
+        url: String,
+    },
+    /// Copy progress.db while the server runs (SQLite online backup), then
+    /// check the copy with `PRAGMA integrity_check`
+    Backup {
+        #[arg(long)]
+        data_dir: String,
+        /// The copy to write; its directory is created (0750) if missing
+        #[arg(long)]
+        to: PathBuf,
+    },
     /// Validate one or more module paths
     Validate {
         #[arg(required = true)]
@@ -84,6 +100,22 @@ fn main() {
                 }
             }
         }
+        Command::Healthcheck { url } => match healthcheck(&url) {
+            Ok(()) => println!("healthy"),
+            Err(e) => {
+                eprintln!("unhealthy: {e:#}");
+                std::process::exit(1);
+            }
+        },
+        Command::Backup { data_dir, to } => {
+            match trainer::progress::backup(&expand_home(&data_dir), &to) {
+                Ok(()) => println!("backed up to {}", to.display()),
+                Err(e) => {
+                    eprintln!("error: {e:#}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Command::Validate { paths } => {
             let mut failed = false;
             for path in &paths {
@@ -113,6 +145,23 @@ fn expand_home(p: &str) -> PathBuf {
         }
         _ => PathBuf::from(p),
     }
+}
+
+/// `GET url` with the sync client: healthy only on 200 with `"ok": true`.
+fn healthcheck(url: &str) -> anyhow::Result<()> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let (status, body) = rt.block_on(trainer::sync::http::Client::new().request(
+        hyper::Method::GET,
+        url,
+        None,
+        None,
+    ))?;
+    if status != hyper::StatusCode::OK || body.get("ok") != Some(&serde_json::Value::Bool(true)) {
+        anyhow::bail!("HTTP {status}: {body}");
+    }
+    Ok(())
 }
 
 fn run_local(

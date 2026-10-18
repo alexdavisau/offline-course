@@ -539,3 +539,120 @@ pub fn device_id(data_dir: &Path) -> std::io::Result<String> {
     fs::write(&path, &id)?;
     Ok(id)
 }
+
+/// Copies `{data_dir}/progress.db` to `to` while the server keeps writing,
+/// then checks the copy (`trainer backup`).
+///
+/// The copy uses SQLite's online backup in a single step: one read
+/// transaction sees one consistent snapshot, and under WAL it never blocks
+/// the writer (a step-by-step copy would restart on every write). The
+/// source is opened only through [`crate::db::open`]. `to`'s parent is
+/// created (0750) when missing; the copy is written beside `to` under a
+/// temporary name, made owner-only before any page lands (it holds password
+/// hashes and token hashes), switched to a single self-contained file,
+/// checked with `PRAGMA integrity_check`, and only then renamed into place.
+pub fn backup(data_dir: &Path, to: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let source = data_dir.join("progress.db");
+    // A stat, not an open: `db::open` would create an empty database.
+    if !source.is_file() {
+        anyhow::bail!("there is no database at {}", source.display());
+    }
+    let parent = to
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    create_private_dir(parent)?;
+    let name = to
+        .file_name()
+        .with_context(|| format!("{} is not a file name", to.display()))?;
+    let tmp = parent.join(format!(
+        ".{}.partial-{}",
+        name.to_string_lossy(),
+        uuid::Uuid::new_v4()
+    ));
+    let result = copy_checked(&source, &tmp).and_then(|()| {
+        fs::rename(&tmp, to).with_context(|| format!("cannot write {}", to.display()))
+    });
+    if result.is_err() {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            let mut p = tmp.as_os_str().to_owned();
+            p.push(suffix);
+            let _ = fs::remove_file(std::path::PathBuf::from(p));
+        }
+    }
+    result
+}
+
+fn copy_checked(source: &Path, tmp: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use rusqlite::backup::{Backup, StepResult};
+
+    let src = crate::db::open(source)?;
+    let mut dst =
+        Connection::open(tmp).with_context(|| format!("cannot create {}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(tmp, fs::Permissions::from_mode(0o600))
+            .with_context(|| format!("cannot make {} owner-only", tmp.display()))?;
+    }
+    {
+        let copy = Backup::new(&src, &mut dst)?;
+        let deadline = std::time::Instant::now() + crate::db::BUSY_TIMEOUT;
+        loop {
+            match copy.step(-1)? {
+                StepResult::Done => break,
+                StepResult::More | StepResult::Busy | StepResult::Locked
+                    if std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                r => anyhow::bail!("the backup did not finish ({r:?})"),
+            }
+        }
+    }
+    drop(src);
+    // The copy carries the source's WAL flag; make it one portable file.
+    let _: String = dst.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
+    let problems: Vec<String> = {
+        let mut stmt = dst.prepare("PRAGMA integrity_check")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    if problems != ["ok"] {
+        anyhow::bail!(
+            "the copy failed its integrity check: {}",
+            problems.join("; ")
+        );
+    }
+    dst.close().map_err(|(_, e)| e)?;
+    Ok(())
+}
+
+/// `create_dir_all` with mode 0750 for every directory it creates (the
+/// last one set explicitly, whatever the umask).
+fn create_private_dir(dir: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o750);
+    }
+    builder
+        .create(dir)
+        .with_context(|| format!("cannot create {}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o750))
+            .with_context(|| format!("cannot set the mode of {}", dir.display()))?;
+    }
+    Ok(())
+}
