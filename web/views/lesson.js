@@ -949,7 +949,9 @@ export async function lessonView({ id, key, preview }, ctx) {
         ...sol.files.flatMap((f) =>
           f.deleted
             ? [h("p", { class: "solution-name" }, h("code", {}, f.name), " (deleted)")]
-            : [h("p", { class: "solution-name" }, h("code", {}, f.name), f.new ? " (new)" : ""), h("pre", {}, f.content)],
+            : f.binary
+              ? [h("p", { class: "solution-name" }, h("code", {}, f.name), " (new, not text)")]
+              : [h("p", { class: "solution-name" }, h("code", {}, f.name), f.new ? " (new)" : ""), h("pre", {}, f.content)],
         ),
       );
       answerBox.hidden = false;

@@ -493,3 +493,47 @@ class CallSweep(unittest.TestCase):
             p, _ = write(source), None
             self.addCleanup(os.unlink, p)
             self.assertIs(checkkit.calls_name(p, "f"), want, source)
+
+
+class LoadSweep(unittest.TestCase):
+    """Final fix: load_module and load_with/run_with hide stderr, have no dangling ': ' and let
+    KeyboardInterrupt through, as call does."""
+
+    def path(self, source):
+        p = write(source)
+        self.addCleanup(os.unlink, p)
+        return p
+
+    def loaders(self, p):
+        return (
+            ("load_module", lambda: checkkit.load_module(p), "main.py failed when it was loaded: "),
+            ("load_with", lambda: checkkit.load_with(p, {"x": 2}), "with x = 2, main.py stopped with an error: "),
+            ("run_with", lambda: checkkit.run_with(p, {"x": 2}), "with x = 2, main.py stopped with an error: "),
+        )
+
+    def test_stderr_at_import_is_captured_not_shown(self):
+        p = self.path("import sys\nx = 1\nprint('err', file=sys.stderr)\nprint('out')\n")
+        for name, fn, _ in self.loaders(p):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                fn()
+            self.assertEqual(err.getvalue(), "", name)
+        self.assertEqual(checkkit.run_with(p, {"x": 2}), "out\n")
+
+    def test_empty_exception_message_has_no_dangling_colon(self):
+        for raise_line, tail in (("raise ValueError", "ValueError"), ("raise ValueError('')", "ValueError"),
+                                 ("raise ValueError('bad')", "ValueError: bad")):
+            p = self.path(f"x = 1\n{raise_line}\n")
+            for name, fn, start in self.loaders(p):
+                self.assertEqual(stopped(fn), [start + tail], (name, raise_line))
+
+    def test_keyboard_interrupt_propagates(self):
+        p = self.path("x = 1\nraise KeyboardInterrupt\n")
+        for name, fn, _ in self.loaders(p):
+            with self.assertRaises(KeyboardInterrupt, msg=name):
+                fn()
+
+    def test_exit_is_still_reported(self):
+        p = self.path("import sys\nx = 1\nsys.exit(3)\n")
+        self.assertEqual(stopped(lambda: checkkit.load_module(p)), ["main.py called exit() while loading — remove it"])
+        self.assertEqual(stopped(lambda: checkkit.load_with(p, {"x": 2})), ["with x = 2, main.py called exit() — remove it"])

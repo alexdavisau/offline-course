@@ -862,7 +862,8 @@ async fn run(
 /// is gone from the finished work, so it's named with `"deleted": true` and
 /// its starter content is never shown. After them come the solution's files
 /// that aren't starter files, with `"new": true`, so a move shows where the
-/// file went.
+/// file went; one that isn't UTF-8 text also has `"binary": true` and no
+/// content.
 fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
     let sol = m
         .root
@@ -919,8 +920,13 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
     }
     if l.work_area != WorkArea::Answer {
         for name in new_solution_files(l, &sol)? {
-            let content = std::fs::read_to_string(sol.join(&name))?;
-            files.push(json!({"name": name, "content": content, "new": true}));
+            match String::from_utf8(std::fs::read(sol.join(&name))?) {
+                Ok(content) => files.push(json!({"name": name, "content": content, "new": true})),
+                // Not text (an image, say): named, never shown.
+                Err(_) => {
+                    files.push(json!({"name": name, "content": "", "new": true, "binary": true}))
+                }
+            }
         }
     }
     Ok(files)
@@ -928,8 +934,9 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
 
 /// The solution's files that aren't starter files, such as a file a terminal
 /// task creates or moves (`archive/letter.txt`), as `/`-separated paths in
-/// order. Names starting with `.` (`.removed`, a `.keep` placeholder) are
-/// left out, and links are never followed.
+/// order. Names starting with `.` (`.removed`, a `.keep` placeholder) and
+/// `__pycache__` folders are left out, as bundles leave them out, and links
+/// are never followed.
 fn new_solution_files(l: &Lesson, sol: &std::path::Path) -> io::Result<Vec<String>> {
     fn walk(dir: &std::path::Path, prefix: &str, out: &mut Vec<String>) -> io::Result<()> {
         for e in std::fs::read_dir(dir)? {
@@ -937,7 +944,7 @@ fn new_solution_files(l: &Lesson, sol: &std::path::Path) -> io::Result<Vec<Strin
             let Some(name) = e.file_name().to_str().map(str::to_string) else {
                 continue;
             };
-            if name.starts_with('.') {
+            if name.starts_with('.') || name == "__pycache__" {
                 continue;
             }
             let rel = format!("{prefix}{name}");

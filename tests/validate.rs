@@ -104,10 +104,10 @@ fn cli_exit_codes() {
 #[test]
 fn command_check_validates_via_relative_path() {
     // A command check runs with cwd = work dir, so relative MODULE_DIR/LESSON_DIR would break.
-    let base = tempfile::Builder::new()
-        .prefix("tmp-rel-")
-        .tempdir_in("target")
-        .unwrap();
+    // The module lives in the system temp dir and is reached by a relative path from the
+    // test's cwd, so the test needs no `./target` (a worktree with its own CARGO_TARGET_DIR
+    // has none) and leaves nothing in the repo.
+    let base = tempfile::tempdir().unwrap();
     let root = base.path().join("mod");
     let lesson = root.join("01-a/01-x");
     let sol = root.join("solutions/01-a/01-x");
@@ -125,13 +125,34 @@ fn command_check_validates_via_relative_path() {
     )
     .unwrap();
     fs::write(sol.join("ok.txt"), "x\n").unwrap();
-    let rel = Path::new("target")
-        .join(base.path().file_name().unwrap())
-        .join("mod");
+    let rel = relative_from_cwd(&root);
     assert!(rel.is_relative());
+    assert!(rel.join("module.toml").is_file(), "{rel:?}");
     let r = validate_module(&rel);
     assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
     assert_eq!(r.lessons_checked, 1);
+}
+
+/// `path` as a relative path from the current directory (`../../..` up to
+/// the common ancestor, then down), with symlinks such as macOS's `/var`
+/// resolved on both sides.
+#[cfg(feature = "local")]
+fn relative_from_cwd(path: &Path) -> std::path::PathBuf {
+    let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+    let there = path.canonicalize().unwrap();
+    let common = here
+        .components()
+        .zip(there.components())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut rel = std::path::PathBuf::new();
+    for _ in common..here.components().count() {
+        rel.push("..");
+    }
+    for c in there.components().skip(common) {
+        rel.push(c);
+    }
+    rel
 }
 
 #[test]

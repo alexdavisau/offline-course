@@ -54,7 +54,8 @@ def _parse(path):
 def load_module(path):
     """Import the learner's file. Any problem becomes one readable fail line.
 
-    Infinite loops at import time are stopped by the check's timeout_secs, not here.
+    What the file prints is swallowed, and so is what it writes to stderr. Infinite loops at
+    import time are stopped by the check's timeout_secs, not here.
     """
     problem = None
     module = None
@@ -64,7 +65,7 @@ def load_module(path):
             problem = f"couldn't load {path}"
         else:
             module = importlib.util.module_from_spec(spec)
-            with contextlib.redirect_stdout(io.StringIO()):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 spec.loader.exec_module(module)
     except FileNotFoundError:
         problem = f"couldn't find {path} — has it been saved?"
@@ -72,8 +73,9 @@ def load_module(path):
         problem = _syntax_message(e)
     except SystemExit:
         problem = "main.py called exit() while loading — remove it"
-    except BaseException as e:
-        problem = f"main.py failed when it was loaded: {type(e).__name__}: {e}"
+    except Exception as e:
+        detail = f": {e}" if str(e) else ""
+        problem = f"main.py failed when it was loaded: {type(e).__name__}{detail}"
     if problem is not None:
         _stop(problem)
     return module
@@ -159,12 +161,13 @@ def _exec_with(path, values, label):
     printed = io.StringIO()
     problem = None
     try:
-        with contextlib.redirect_stdout(printed):
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
             exec(compile(tree, path, "exec"), module.__dict__)
     except SystemExit:
         problem = f"{label}, main.py called exit() — remove it"
-    except BaseException as e:
-        problem = f"{label}, main.py stopped with an error: {type(e).__name__}: {e}"
+    except Exception as e:
+        detail = f": {e}" if str(e) else ""
+        problem = f"{label}, main.py stopped with an error: {type(e).__name__}{detail}"
     if problem is not None:
         _stop(problem)
     return module, printed.getvalue()
@@ -175,8 +178,8 @@ def load_with(path, values, label=None):
 
     The first top-level `name = ...` line for each name gets the new value; the rest
     of the file runs as written. A value can be a number, string, True/False or None, or
-    a list, tuple or dict of those (nested is fine): {"prices": [4, 7, 9]}. Prints are swallowed. A problem becomes a fail line
-    starting "with age = 18" (or `label`).
+    a list, tuple or dict of those (nested is fine): {"prices": [4, 7, 9]}. Prints and stderr
+    are swallowed. A problem becomes a fail line starting "with age = 18" (or `label`).
     """
     return _exec_with(path, values, label)[0]
 
@@ -399,9 +402,10 @@ def call(module, name, args=(), kwargs=None, label=None):
     """Call the learner's function `name` and return (value, printed).
 
     `module` comes from load_module or load_with. What the function prints is captured and
-    returned, never shown; what it writes to stderr is captured and dropped. Any problem becomes one readable fail line and the script stops:
-    no such function, a name that isn't a function, arguments that don't fit its parameters
-    (the line names the learner's own parameters, never an answer), or a crash inside it.
+    returned, never shown; what it writes to stderr is captured and dropped. Any problem
+    becomes one readable fail line and the script stops: no such function, a name that isn't
+    a function, arguments that don't fit its parameters (the line names the learner's own
+    parameters, never an answer), or a crash inside it.
     `label` stands in for the call text ("share(5445, 3)") at the start of those lines.
 
     There is no per-call timeout, as with load_with: an infinite loop inside the function is
