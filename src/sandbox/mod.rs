@@ -8,7 +8,7 @@
 //!   `sitecustomize.py` (it moves the program to `/work`);
 //! - `/tmp`, an empty writable folder (`tempfile` needs one; `TMPDIR=/tmp`);
 //! - the job's own mounts (`/work`, `/module`, `/runner`), copied into
-//!   `scratch_dir/<uuid>/`, which is removed after the run.
+//!   `scratch_dir/<slot>/<uuid>/`, which is removed after the run.
 //!
 //! Nothing else of the host is reachable: no other path, no socket, no
 //! process, and none of the server's environment. One `Sandbox` per scratch
@@ -22,11 +22,27 @@
 //! - memory: `memory_bytes` of linear memory;
 //! - handles (files, directories, streams): `MAX_HANDLES`, so a guest can't
 //!   use up the server's file descriptors;
-//! - scratch space: `scratch_budget_bytes` for its whole run folder, checked
-//!   about every 100 ms and once more at the end ([`WROTE_TOO_MUCH`]); the
-//!   scratch folder must be a tmpfs big enough for every slot's budget, so a
-//!   fast writer that overshoots between checks still hits `ENOSPC`, not the
-//!   server's disk;
+//! - scratch space: each slot has its own folder, `scratch_dir/0` …
+//!   `scratch_dir/<slots-1>`, and a run in slot k writes only in its own. On
+//!   the server each slot folder is its **own size-capped tmpfs**, so the
+//!   kernel enforces the cap, unlinked-but-open files and any depth
+//!   included, and one learner can't fill another's space. `Sandbox::new`
+//!   refuses to start otherwise (see [`SandboxConfig::dev_scratch`]). The
+//!   compose form, for 4 slots:
+//!   ```yaml
+//!   tmpfs:
+//!     - /sandbox/0:size=24m,mode=0700,uid=1000,gid=1000
+//!     - /sandbox/1:size=24m,mode=0700,uid=1000,gid=1000
+//!     - /sandbox/2:size=24m,mode=0700,uid=1000,gid=1000
+//!     - /sandbox/3:size=24m,mode=0700,uid=1000,gid=1000
+//!   ```
+//!   On top of that, and as the only limit in a dev run, the run folder is
+//!   measured about every 100 ms and once more at the end against
+//!   `scratch_budget_bytes` ([`WROTE_TOO_MUCH`]). The walk uses directory
+//!   handles (`openat`/`fstatat`), so path length doesn't matter; it adds the
+//!   unlinked files still open on the slot's file system; and it fails
+//!   closed: any error, or nesting deeper than `MAX_WALK_DEPTH`, counts as
+//!   over budget;
 //! - output: `OUTPUT_CAP` per stream.
 //!
 //! Nothing reads `/work` back yet. Any later readback must use
@@ -90,6 +106,9 @@ const DISK_CHECK: Duration = Duration::from_millis(100);
 /// What each file or folder costs against the budget beyond its bytes: a
 /// tmpfs page. It also bounds one check's walk to budget / 4 KiB entries.
 const ENTRY_COST: u64 = 4096;
+/// Folders nested deeper than this in a run folder count as over budget, so
+/// one walk holds at most this many directory handles.
+const MAX_WALK_DEPTH: usize = 64;
 /// Linux's `TMPFS_MAGIC`.
 #[cfg(target_os = "linux")]
 const TMPFS_MAGIC: i64 = 0x0102_1994;
@@ -98,17 +117,21 @@ const TMPFS_MAGIC: i64 = 0x0102_1994;
 /// `sitecustomize`, mounted read-only at the standard library's
 /// `site-packages`, starts the program in `/work` when there is one, as a
 /// native run starts in the working copy. `site` runs it before the program,
-/// and it adds no frame to any traceback. It also makes stdout line-buffered,
-/// so lines printed before a timeout or a trap are kept: the guest's buffer
-/// is lost with the guest.
+/// and it adds no frame to any traceback.
+///
+/// stdout stays block-buffered, as in a native run into a pipe: line
+/// buffering made printing 3-15 times slower (one host call per line).
+/// Whatever the guest has written reaches the capped pipe in the same host
+/// call, so it is all kept on an exit, a trap or a timeout. What is still in
+/// Python's own buffer (the last few KiB not yet flushed) lives in the
+/// guest's memory and is lost with it, exactly as a native `python3` killed
+/// at its timeout loses it.
 const SITECUSTOMIZE: &str = r#"# Written by the trainer's sandbox: start in the working folder, as a
-# native run does (WASI itself always starts at /), and keep each printed
-# line even if the program is stopped.
-import os, sys
+# native run does. WASI itself always starts at /.
+import os
 if os.environ.get('WORK_DIR'):
     os.chdir(os.environ['WORK_DIR'])
-sys.stdout.reconfigure(line_buffering=True)
-del os, sys
+del os
 "#;
 
 /// The only variables a job may add; the sandbox sets the rest itself.
@@ -118,7 +141,8 @@ const JOB_ENV: [&str; 2] = ["MODULE_DIR", "LESSON_DIR"];
 pub struct SandboxConfig {
     /// Holds `python.wasm` and `lib/python3.X/`.
     pub runtime_dir: PathBuf,
-    /// A private folder (a tmpfs on the server) for the runs' files.
+    /// A private folder for the runs' files, holding one folder per slot,
+    /// `0` … `<slots-1>`. On the server each is its own sized tmpfs.
     pub scratch_dir: PathBuf,
     /// Runs at once.
     pub slots: usize,
@@ -132,7 +156,9 @@ pub struct SandboxConfig {
     pub slot_wait: Duration,
     /// The most one run's scratch folder may hold.
     pub scratch_budget_bytes: u64,
-    /// Accept a scratch folder that isn't a sized tmpfs (dev and tests only).
+    /// Dev and tests only (`serve --sandbox-dev-scratch`): accept slot
+    /// folders that aren't each their own sized tmpfs, and make missing ones.
+    /// The budget walk is then the only limit on a run's scratch space.
     pub dev_scratch: bool,
 }
 
@@ -183,6 +209,9 @@ pub struct Sandbox {
     engine: Engine,
     pre: InstancePre<RunState>,
     slots: Semaphore,
+    /// The slot folders, and which of them are free.
+    slot_dirs: Vec<PathBuf>,
+    free_slots: std::sync::Mutex<Vec<usize>>,
     /// `runtime_dir/lib`, preopened at `/lib`.
     lib_dir: PathBuf,
     /// `/lib/python3.X/site-packages`, where `SITECUSTOMIZE` is mounted.
@@ -224,21 +253,44 @@ impl Sandbox {
         if cfg.slots == 0 {
             bail!("the sandbox needs at least one slot");
         }
+        let slot_dirs: Vec<PathBuf> = (0..cfg.slots)
+            .map(|k| cfg.scratch_dir.join(k.to_string()))
+            .collect();
+        let hint = || {
+            format!(
+                "mount its own tmpfs of at least {} MiB at each of {}/0 … {}/{} \
+                 (compose: tmpfs: [\"{}/0:size=24m,mode=0700,uid=1000,gid=1000\", …]), \
+                 or pass --sandbox-dev-scratch for a dev run",
+                cfg.scratch_budget_bytes.div_ceil(1 << 20),
+                cfg.scratch_dir.display(),
+                cfg.scratch_dir.display(),
+                cfg.slots - 1,
+                cfg.scratch_dir.display(),
+            )
+        };
+        for d in &slot_dirs {
+            if d.is_dir() {
+                continue;
+            }
+            if !cfg.dev_scratch {
+                bail!("scratch slot {} is missing: {}", d.display(), hint());
+            }
+            std::fs::create_dir(d)
+                .with_context(|| format!("could not make the scratch slot {}", d.display()))?;
+        }
         if !cfg.dev_scratch {
-            let need = cfg.scratch_budget_bytes.saturating_mul(cfg.slots as u64);
-            let fs = scratch_fs(&cfg.scratch_dir)?;
-            scratch_fits(&fs, need).map_err(|why| {
-                anyhow!(
-                    "scratch directory {} {why}: mount a tmpfs of at least {} MiB there \
-                     ({} slots × {} MiB), or pass --sandbox-dev-scratch for a dev run",
-                    cfg.scratch_dir.display(),
-                    need.div_ceil(1 << 20),
-                    cfg.slots,
-                    cfg.scratch_budget_bytes.div_ceil(1 << 20)
-                )
-            })?;
+            let root = scratch_fs(&cfg.scratch_dir)?;
+            let slots = slot_dirs
+                .iter()
+                .map(|d| Ok((d.clone(), scratch_fs(d)?)))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            slots_fit(&root, &slots, cfg.scratch_budget_bytes)
+                .map_err(|why| anyhow!("{why}: {}", hint()))?;
         }
         sweep(&cfg.scratch_dir)?;
+        for d in &slot_dirs {
+            sweep(d)?;
+        }
 
         let mut ec = Config::new();
         ec.async_support(true);
@@ -281,6 +333,8 @@ impl Sandbox {
 
         Ok(Arc::new(Self {
             slots: Semaphore::new(cfg.slots),
+            free_slots: std::sync::Mutex::new((0..cfg.slots).rev().collect()),
+            slot_dirs,
             cfg,
             engine,
             pre,
@@ -347,12 +401,21 @@ impl Sandbox {
             Ok(Err(_)) => return Err(SandboxError::Setup("the sandbox is shutting down".into())),
             Ok(Ok(p)) => p,
         };
-        let run_dir = RunDir::create(&self.cfg.scratch_dir)?;
-        self.run_in(&run_dir.path, job).await
-        // `run_dir` is removed here, after the store is gone.
+        let slot = SlotGuard::take(&self.free_slots)?;
+        let slot_dir = &self.slot_dirs[slot.index];
+        let run_dir = RunDir::create(slot_dir)?;
+        let slot_dev = device_of(slot_dir);
+        self.run_in(&run_dir.path, slot_dev, job).await
+        // `run_dir` is removed here, after the store is gone and before the
+        // slot is free again.
     }
 
-    async fn run_in(&self, run_dir: &Path, job: Job) -> Result<ProcessOutput, SandboxError> {
+    async fn run_in(
+        &self,
+        run_dir: &Path,
+        slot_dev: Option<u64>,
+        job: Job,
+    ) -> Result<ProcessOutput, SandboxError> {
         let setup = SandboxError::Setup;
         if job.argv.is_empty() {
             return Err(setup("there is no program to run".into()));
@@ -439,7 +502,7 @@ impl Sandbox {
             }
             if now >= next_check {
                 next_check = now + DISK_CHECK;
-                if dir_usage(&watched, budget) > budget {
+                if run_usage(&watched, slot_dev, budget) > budget {
                     over.store(true, Ordering::Relaxed);
                     return Err(anyhow!(WROTE_TOO_MUCH));
                 }
@@ -460,14 +523,14 @@ impl Sandbox {
             .map_err(|e| setup(format!("python.wasm has no entry point: {e:#}")))?;
         let result =
             tokio::time::timeout(deadline + WALL_GRACE, start.call_async(&mut store, ())).await;
+        // Checked once more at the end, while the guest's files are still
+        // open: a quick writer may finish between two checks.
+        let wrote_too_much =
+            over_budget.load(Ordering::Relaxed) || run_usage(run_dir, slot_dev, budget) > budget;
         drop(store);
 
         let (mut exit_code, mut timed_out, mut trapped) = (None, false, false);
         let mut too_many_files = false;
-        // Checked once more at the end: a quick writer may finish between
-        // two checks.
-        let wrote_too_much =
-            over_budget.load(Ordering::Relaxed) || dir_usage(run_dir, budget) > budget;
         match result {
             _ if wrote_too_much => {}
             Err(_) => timed_out = true,
@@ -494,7 +557,8 @@ impl Sandbox {
         let mut stderr = String::from_utf8_lossy(&err).into_owned();
         let note = if wrote_too_much {
             Some(format!(
-                "{WROTE_TOO_MUCH}: its files came to more than {} MiB",
+                "{WROTE_TOO_MUCH}: its files came to more than {} MiB, or were \
+                 nested too deeply to measure",
                 budget.div_ceil(1 << 20)
             ))
         } else if too_many_files {
@@ -626,46 +690,236 @@ fn make_folders_writable(path: &Path) {
     let _ = path;
 }
 
-/// What a run folder holds: each entry's bytes plus `ENTRY_COST`, never
-/// following links. Stops counting once past `limit`, so one check walks at
-/// most about `limit / ENTRY_COST` entries.
-fn dir_usage(root: &Path, limit: u64) -> u64 {
-    let mut total = 0u64;
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            let Ok(m) = e.path().symlink_metadata() else {
-                continue;
-            };
-            total = total.saturating_add(m.len()).saturating_add(ENTRY_COST);
-            if total > limit {
-                return total;
-            }
-            if m.is_dir() {
-                stack.push(e.path());
-            }
-        }
-    }
-    total
+/// A slot taken for one run, given back when dropped.
+struct SlotGuard<'a> {
+    index: usize,
+    free: &'a std::sync::Mutex<Vec<usize>>,
 }
 
-/// The file system under the scratch folder.
+impl<'a> SlotGuard<'a> {
+    /// Called with a semaphore permit held, so a slot is always free.
+    fn take(free: &'a std::sync::Mutex<Vec<usize>>) -> Result<Self, SandboxError> {
+        let index = free
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop()
+            .ok_or_else(|| SandboxError::Setup("no scratch slot is free".into()))?;
+        Ok(Self { index, free })
+    }
+}
+
+impl Drop for SlotGuard<'_> {
+    fn drop(&mut self) {
+        self.free
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(self.index);
+    }
+}
+
+/// The device a folder is on; `None` where that can't be told.
+fn device_of(dir: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(dir).ok().map(|m| m.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// What a run holds in scratch space: its folder's files, plus the unlinked
+/// files still open on the slot's file system. `u64::MAX` (over any budget)
+/// when anything can't be measured: the check fails closed.
+fn run_usage(run_dir: &Path, slot_dev: Option<u64>, limit: u64) -> u64 {
+    let Some(tree) = tree_usage(run_dir, limit) else {
+        return u64::MAX;
+    };
+    if tree > limit {
+        return tree;
+    }
+    match slot_dev.map(unlinked_open_bytes) {
+        Some(Some(open)) => tree.saturating_add(open),
+        Some(None) | None => u64::MAX,
+    }
+}
+
+/// A run folder's entries: each one's bytes plus `ENTRY_COST`, never
+/// following links, from directory handles (`openat`/`fstatat`), so a path
+/// of any length is measured. Stops once past `limit`, so one walk visits at
+/// most about `limit / ENTRY_COST` entries. `None` on any error and on
+/// nesting deeper than `MAX_WALK_DEPTH`.
+#[cfg(unix)]
+fn tree_usage(root: &Path, limit: u64) -> Option<u64> {
+    use std::ffi::{CStr, CString};
+    use std::os::unix::ffi::OsStrExt;
+
+    /// An open directory stream, closed when dropped.
+    struct Dir(*mut libc::DIR);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` came from a successful `fdopendir`.
+            unsafe { libc::closedir(self.0) };
+        }
+    }
+    fn open_at(parent: libc::c_int, name: &CStr) -> Option<Dir> {
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // SAFETY: `name` is a valid C string; the result is checked.
+        let fd = unsafe { libc::openat(parent, name.as_ptr(), flags) };
+        if fd < 0 {
+            return None;
+        }
+        // SAFETY: `fd` is an open directory; on failure it is closed here.
+        let d = unsafe { libc::fdopendir(fd) };
+        if d.is_null() {
+            unsafe { libc::close(fd) };
+            return None;
+        }
+        Some(Dir(d))
+    }
+
+    let root = CString::new(root.as_os_str().as_bytes()).ok()?;
+    let mut stack = vec![open_at(libc::AT_FDCWD, &root)?];
+    let mut total = 0u64;
+    while let Some(top) = stack.last() {
+        let dir = top.0;
+        set_errno(0);
+        // SAFETY: `dir` is an open stream owned by `stack`.
+        let ent = unsafe { libc::readdir(dir) };
+        if ent.is_null() {
+            if errno() != 0 {
+                return None;
+            }
+            stack.pop();
+            continue;
+        }
+        // SAFETY: `readdir` returned a valid entry with a NUL-terminated name.
+        let name = unsafe { CStr::from_ptr((*ent).d_name.as_ptr()) };
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        // SAFETY: `dir` is open, so its descriptor is valid.
+        let fd = unsafe { libc::dirfd(dir) };
+        // SAFETY: `st` is a writable `stat`; the result is checked.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatat(fd, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            return None;
+        }
+        let size = u64::try_from(st.st_size).ok()?;
+        total = total.saturating_add(size).saturating_add(ENTRY_COST);
+        if total > limit {
+            return Some(total);
+        }
+        if st.st_mode & libc::S_IFMT == libc::S_IFDIR {
+            if stack.len() >= MAX_WALK_DEPTH {
+                return None;
+            }
+            stack.push(open_at(fd, name)?);
+        }
+    }
+    Some(total)
+}
+
+#[cfg(not(unix))]
+fn tree_usage(_root: &Path, _limit: u64) -> Option<u64> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn set_errno(v: libc::c_int) {
+    // SAFETY: `__error` returns this thread's errno.
+    unsafe { *libc::__error() = v };
+}
+#[cfg(target_os = "macos")]
+fn errno() -> libc::c_int {
+    // SAFETY: as above.
+    unsafe { *libc::__error() }
+}
+#[cfg(target_os = "linux")]
+fn set_errno(v: libc::c_int) {
+    // SAFETY: `__errno_location` returns this thread's errno.
+    unsafe { *libc::__errno_location() = v };
+}
+#[cfg(target_os = "linux")]
+fn errno() -> libc::c_int {
+    // SAFETY: as above.
+    unsafe { *libc::__errno_location() }
+}
+
+/// The bytes of every unlinked regular file this process still has open on
+/// device `dev`: a guest that unlinks a file it keeps writing. On the server
+/// `dev` is the slot's own tmpfs, so this is exactly the run's; in a dev run
+/// it may also count another run's (over, never under). `None` when the open
+/// files can't be listed.
+#[cfg(unix)]
+fn unlinked_open_bytes(dev: u64) -> Option<u64> {
+    let list = if cfg!(target_os = "linux") {
+        "/proc/self/fd"
+    } else {
+        "/dev/fd"
+    };
+    let mut total = 0u64;
+    for e in std::fs::read_dir(list).ok()? {
+        let Ok(fd) = e.ok()?.file_name().to_string_lossy().parse::<libc::c_int>() else {
+            continue;
+        };
+        // SAFETY: `st` is a writable `stat`; a closed or reused descriptor
+        // only fails or describes another file, which the filter skips.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(fd, &mut st) } != 0 {
+            continue;
+        }
+        #[allow(clippy::unnecessary_cast)] // `st_dev` differs between platforms
+        let on_dev = st.st_dev as u64 == dev;
+        if on_dev && st.st_nlink == 0 && st.st_mode & libc::S_IFMT == libc::S_IFREG {
+            total = total.saturating_add(u64::try_from(st.st_size).unwrap_or(u64::MAX));
+        }
+    }
+    Some(total)
+}
+
+#[cfg(not(unix))]
+fn unlinked_open_bytes(_dev: u64) -> Option<u64> {
+    None
+}
+
+/// The file system under a scratch folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ScratchFs {
     kind: String,
     bytes: u64,
+    dev: u64,
 }
 
-/// Why `fs` can't hold every slot's scratch budget, if it can't.
-fn scratch_fits(fs: &ScratchFs, need: u64) -> Result<(), String> {
-    if fs.kind != "tmpfs" {
-        return Err(format!("is on {}, not a tmpfs", fs.kind));
-    }
-    if fs.bytes < need {
-        return Err(format!("is a tmpfs of only {} MiB", fs.bytes / (1 << 20)));
+/// Why the slot folders can't each hold one run's budget, if they can't:
+/// each must be a tmpfs of at least `budget`, on its own device, apart from
+/// the scratch folder itself and from every other slot.
+fn slots_fit(root: &ScratchFs, slots: &[(PathBuf, ScratchFs)], budget: u64) -> Result<(), String> {
+    for (i, (dir, fs)) in slots.iter().enumerate() {
+        let d = dir.display();
+        if fs.kind != "tmpfs" {
+            return Err(format!("scratch slot {d} is on {}, not a tmpfs", fs.kind));
+        }
+        if fs.bytes < budget {
+            return Err(format!(
+                "scratch slot {d} is a tmpfs of only {} MiB",
+                fs.bytes / (1 << 20)
+            ));
+        }
+        if fs.dev == root.dev {
+            return Err(format!(
+                "scratch slot {d} is not its own tmpfs (it shares the scratch folder's)"
+            ));
+        }
+        if let Some((other, _)) = slots[..i].iter().find(|(_, o)| o.dev == fs.dev) {
+            return Err(format!(
+                "scratch slots {} and {d} share one tmpfs",
+                other.display()
+            ));
+        }
     }
     Ok(())
 }
@@ -695,7 +949,8 @@ fn scratch_fs(dir: &Path) -> anyhow::Result<ScratchFs> {
         let name = unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) };
         name.to_string_lossy().into_owned()
     };
-    Ok(ScratchFs { kind, bytes })
+    let dev = device_of(dir).with_context(|| format!("could not inspect {}", dir.display()))?;
+    Ok(ScratchFs { kind, bytes, dev })
 }
 
 #[cfg(not(unix))]
@@ -703,6 +958,7 @@ fn scratch_fs(_dir: &Path) -> anyhow::Result<ScratchFs> {
     Ok(ScratchFs {
         kind: "an unsupported platform".into(),
         bytes: 0,
+        dev: 0,
     })
 }
 
@@ -710,20 +966,49 @@ fn scratch_fs(_dir: &Path) -> anyhow::Result<ScratchFs> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn scratch_must_be_a_big_enough_tmpfs() {
-        let fs = |kind: &str, mib: u64| ScratchFs {
+    fn fs(kind: &str, mib: u64, dev: u64) -> ScratchFs {
+        ScratchFs {
             kind: kind.into(),
             bytes: mib << 20,
-        };
-        assert_eq!(scratch_fits(&fs("tmpfs", 64), 64 << 20), Ok(()));
-        assert_eq!(scratch_fits(&fs("tmpfs", 128), 64 << 20), Ok(()));
-        assert!(scratch_fits(&fs("tmpfs", 63), 64 << 20)
-            .unwrap_err()
-            .contains("63 MiB"));
-        assert!(scratch_fits(&fs("apfs", 1 << 20), 64 << 20)
-            .unwrap_err()
-            .contains("apfs"));
+            dev,
+        }
+    }
+
+    fn slots(list: &[ScratchFs]) -> Vec<(PathBuf, ScratchFs)> {
+        list.iter()
+            .enumerate()
+            .map(|(k, f)| (PathBuf::from(format!("/sandbox/{k}")), f.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn each_slot_must_be_its_own_big_enough_tmpfs() {
+        let root = fs("overlay", 10_000, 1);
+        let budget = 16 << 20;
+        let good = slots(&[
+            fs("tmpfs", 24, 10),
+            fs("tmpfs", 24, 11),
+            fs("tmpfs", 16, 12),
+        ]);
+        assert_eq!(slots_fit(&root, &good, budget), Ok(()));
+
+        let small = slots(&[fs("tmpfs", 24, 10), fs("tmpfs", 15, 11)]);
+        let e = slots_fit(&root, &small, budget).unwrap_err();
+        assert!(e.contains("/sandbox/1") && e.contains("15 MiB"), "{e}");
+
+        let shared = slots(&[fs("tmpfs", 24, 10), fs("tmpfs", 24, 10)]);
+        let e = slots_fit(&root, &shared, budget).unwrap_err();
+        assert!(e.contains("share one tmpfs"), "{e}");
+
+        // Plain folders on one big tmpfs mounted at the scratch folder.
+        let root_tmpfs = fs("tmpfs", 64, 7);
+        let inside = slots(&[fs("tmpfs", 64, 7)]);
+        let e = slots_fit(&root_tmpfs, &inside, budget).unwrap_err();
+        assert!(e.contains("not its own tmpfs"), "{e}");
+
+        let disk = slots(&[fs("apfs", 100_000, 3)]);
+        let e = slots_fit(&root, &disk, budget).unwrap_err();
+        assert!(e.contains("apfs"), "{e}");
     }
 
     #[test]
@@ -732,6 +1017,7 @@ mod tests {
         let fs = scratch_fs(d.path()).unwrap();
         assert_ne!(fs.kind, "tmpfs");
         assert!(fs.bytes > 0);
+        assert_eq!(Some(fs.dev), device_of(d.path()));
     }
 
     #[test]
@@ -741,20 +1027,97 @@ mod tests {
         std::fs::write(d.path().join("a/f"), vec![0u8; 1000]).unwrap();
         let dir_len = std::fs::metadata(d.path().join("a")).unwrap().len();
         assert_eq!(
-            dir_usage(d.path(), u64::MAX),
-            dir_len + 1000 + 2 * ENTRY_COST
+            tree_usage(d.path(), u64::MAX),
+            Some(dir_len + 1000 + 2 * ENTRY_COST)
         );
         for i in 0..100 {
             std::fs::write(d.path().join(format!("g{i}")), b"").unwrap();
         }
-        assert!(dir_usage(d.path(), 10 * ENTRY_COST) <= 11 * ENTRY_COST + 1000);
+        let n = tree_usage(d.path(), 10 * ENTRY_COST).unwrap();
+        assert!(n > 10 * ENTRY_COST && n <= 11 * ENTRY_COST + 1000 + dir_len);
         #[cfg(unix)]
         {
             // A link is counted as itself, never followed.
             std::os::unix::fs::symlink("/", d.path().join("root")).unwrap();
-            let n = dir_usage(d.path(), u64::MAX);
-            assert!(n < 1000 + 103 * ENTRY_COST + 4096, "{n}");
+            let n = tree_usage(d.path(), u64::MAX).unwrap();
+            assert!(n < dir_len + 1000 + 103 * ENTRY_COST + 4096, "{n}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn usage_fails_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        // A folder it can't read.
+        let d = tempfile::tempdir().unwrap();
+        let locked = d.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(tree_usage(d.path(), u64::MAX), None);
+        assert_eq!(run_usage(d.path(), device_of(d.path()), u64::MAX), u64::MAX);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // A folder that doesn't exist.
+        assert_eq!(tree_usage(&d.path().join("gone"), u64::MAX), None);
+        // Nesting past MAX_WALK_DEPTH.
+        let mut p = d.path().join("n");
+        for _ in 0..MAX_WALK_DEPTH + 1 {
+            p.push("d");
+        }
+        std::fs::create_dir_all(&p).unwrap();
+        assert_eq!(tree_usage(d.path(), u64::MAX), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn usage_measures_paths_longer_than_path_max() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        // Made one step at a time from directory handles, as a guest can:
+        // the whole path (over 1,600 bytes) is longer than PATH_MAX.
+        let d = tempfile::tempdir().unwrap();
+        let name = CString::new("d".repeat(200)).unwrap();
+        let root = CString::new(d.path().as_os_str().as_bytes()).unwrap();
+        // SAFETY: plain libc calls on valid C strings; every result is checked.
+        unsafe {
+            let mut fd = libc::open(root.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY);
+            assert!(fd >= 0);
+            for _ in 0..8 {
+                assert_eq!(libc::mkdirat(fd, name.as_ptr(), 0o700), 0);
+                let next = libc::openat(fd, name.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY);
+                assert!(next >= 0);
+                libc::close(fd);
+                fd = next;
+            }
+            let big = CString::new("big").unwrap();
+            let f = libc::openat(fd, big.as_ptr(), libc::O_CREAT | libc::O_WRONLY, 0o600);
+            assert!(f >= 0);
+            let buf = vec![0u8; 100_000];
+            assert_eq!(libc::write(f, buf.as_ptr().cast(), buf.len()), 100_000);
+            libc::close(f);
+            libc::close(fd);
+        }
+        let n = tree_usage(d.path(), u64::MAX).unwrap();
+        assert!(n >= 100_000 + 9 * ENTRY_COST, "{n}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlinked_open_files_are_counted() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        let dev = device_of(d.path()).unwrap();
+        let before = unlinked_open_bytes(dev).unwrap();
+        let path = d.path().join("hidden");
+        let mut f = std::fs::File::create(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        f.write_all(&vec![0u8; 3 << 20]).unwrap();
+        let during = unlinked_open_bytes(dev).unwrap();
+        assert!(during >= before + (3 << 20), "{before} -> {during}");
+        drop(f);
+        assert!(
+            tree_usage(d.path(), u64::MAX).unwrap() < 4096,
+            "the walk can't see it"
+        );
     }
 
     #[cfg(unix)]

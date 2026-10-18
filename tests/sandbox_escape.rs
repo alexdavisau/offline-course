@@ -59,11 +59,26 @@ fn shared() -> &'static Shared {
     })
 }
 
+/// The scratch folder holds only the slot folders `0..N-1`, and they are
+/// empty: no run left anything behind.
 fn assert_scratch_empty(dir: &Path) {
-    let left: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
+    let mut left = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let e = e.unwrap();
+        let is_slot = e
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.parse::<usize>().is_ok());
+        if is_slot && e.file_type().unwrap().is_dir() {
+            left.extend(
+                std::fs::read_dir(e.path())
+                    .unwrap()
+                    .map(|e| e.unwrap().path()),
+            );
+        } else {
+            left.push(e.path());
+        }
+    }
     assert!(left.is_empty(), "scratch folder not empty: {left:?}");
 }
 
@@ -585,7 +600,11 @@ fn small() -> &'static Small {
     static S: OnceLock<Small> = OnceLock::new();
     S.get_or_init(|| {
         let scratch = tempfile::tempdir().unwrap();
-        let leftover = scratch.path().join(uuid::Uuid::new_v4().to_string());
+        // A leftover in slot 0, as a crash would leave it.
+        let leftover = scratch
+            .path()
+            .join("0")
+            .join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(leftover.join("work/deep")).unwrap();
         std::fs::write(leftover.join("work/deep/f.py"), "x").unwrap();
         // A folder the owner can't write into: a plain remove fails (M2).
@@ -630,11 +649,13 @@ async fn scratch_is_removed() {
         .await
         .unwrap();
     assert_eq!(o.exit_code, Some(0), "{o:?}");
-    let left: Vec<_> = std::fs::read_dir(s.scratch.path())
+    let mut left: Vec<_> = std::fs::read_dir(s.scratch.path())
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();
-    assert_eq!(left, vec![std::ffi::OsString::from("keep.txt")]);
+    left.sort();
+    assert_eq!(left, ["0", "keep.txt"].map(std::ffi::OsString::from));
+    assert_scratch_empty(&s.scratch.path().join("0"));
 }
 
 #[tokio::test]
@@ -749,7 +770,7 @@ fds = []
 for i in range(10000):
     fds.append(os.open('/tmp/f%d' % (i % 4), os.O_CREAT | os.O_RDONLY))
     if i % 10 == 0:
-        print(len(fds))
+        print(len(fds), flush=True)
 time.sleep(3)
 "#;
     let flood = tokio::spawn({
@@ -927,11 +948,169 @@ async fn high_exit_codes_are_reported() {
     }
 }
 
-// Review round 1, M5: output still in Python's buffer survives a timeout.
+// Review rounds 1 and 2, M5: everything the guest has written survives a
+// timeout. stdout is block-buffered, as natively into a pipe, so a print
+// that is still in Python's own buffer is lost with the guest, as it is when
+// the local app kills `python3` at its timeout.
 #[tokio::test]
-async fn buffered_output_survives_a_timeout() {
+async fn written_output_survives_a_timeout() {
     let _g = SERIAL.lock().await;
-    let o = py("print('before')\nwhile True: pass", &[], secs(1)).await;
+    let o = py(
+        "print('before', flush=True)\nwhile True: pass",
+        &[],
+        secs(1),
+    )
+    .await;
     assert!(o.timed_out, "{o:?}");
     assert_eq!(o.stdout, "before\n");
+    // 400,000 bytes printed without a flush: all but what is still in
+    // Python's buffer arrive (io.DEFAULT_BUFFER_SIZE, 128 KiB in 3.15, the
+    // same natively).
+    let o = py(
+        "import io, sys\nprint(io.DEFAULT_BUFFER_SIZE, file=sys.stderr)\n\
+         for i in range(40000): print('%9d' % i)\nwhile True: pass",
+        &[],
+        secs(1),
+    )
+    .await;
+    assert!(o.timed_out, "{o:?}");
+    let buffer: usize = o.stderr.trim().parse().expect(&o.stderr);
+    assert!(
+        o.stdout.len() >= 400_000 - buffer,
+        "kept {} bytes with a {buffer}-byte buffer",
+        o.stdout.len()
+    );
+    assert!(o.stdout.starts_with("        0\n        1\n"));
+    // Output from stderr, which Python never buffers, is all there.
+    let o = py(
+        "import sys\nfor i in range(1000): print(i, file=sys.stderr)\nwhile True: pass",
+        &[],
+        secs(1),
+    )
+    .await;
+    assert!(o.stderr.ends_with("999\n"), "{o:?}");
+}
+
+// Review round 2, I3 (a): a file that is open but unlinked still counts.
+#[tokio::test]
+async fn unlinked_open_files_count_against_the_budget() {
+    let _g = SERIAL.lock().await;
+    let code = r#"
+import os
+f = open('/tmp/hidden', 'wb')
+os.unlink('/tmp/hidden')
+chunk = b'x' * (1 << 20)
+for _ in range(1024):
+    f.write(chunk)
+    f.flush()
+print('wrote 1 GiB')
+"#;
+    let o = py(code, &[], secs(10)).await;
+    assert!(
+        o.exit_code.is_none() && o.stderr.contains(WROTE_TOO_MUCH),
+        "{o:?}"
+    );
+    assert!(!o.stdout.contains("wrote 1 GiB"), "{o:?}");
+}
+
+// Review round 2, I3 (b): paths past PATH_MAX, and depth by dir_fd, still
+// count.
+#[tokio::test]
+async fn deep_paths_count_against_the_budget() {
+    let _g = SERIAL.lock().await;
+    let long_path = r#"
+import os
+p = '/tmp'
+while len(p) < 1009:
+    p += '/' + 'd' * 50
+    os.mkdir(p)
+fd = os.open('/tmp', os.O_RDONLY)
+for part in p[len('/tmp/'):].split('/'):
+    nfd = os.open(part, os.O_RDONLY, dir_fd=fd)
+    os.close(fd)
+    fd = nfd
+out = os.open('big', os.O_CREAT | os.O_WRONLY, dir_fd=fd)
+chunk = b'x' * (1 << 20)
+for _ in range(512):
+    os.write(out, chunk)
+print('wrote 512 MiB')
+"#;
+    let deep = r#"
+import os
+fd = os.open('/tmp', os.O_RDONLY)
+for i in range(5020):
+    os.mkdir('d', dir_fd=fd)
+    nfd = os.open('d', os.O_RDONLY, dir_fd=fd)
+    os.close(fd)
+    fd = nfd
+out = os.open('big', os.O_CREAT | os.O_WRONLY, dir_fd=fd)
+chunk = b'x' * (1 << 20)
+for _ in range(512):
+    os.write(out, chunk)
+print('wrote 512 MiB')
+"#;
+    for code in [long_path, deep] {
+        let o = py(code, &[], secs(15)).await;
+        assert!(
+            o.exit_code.is_none() && o.stderr.contains(WROTE_TOO_MUCH),
+            "{o:?}"
+        );
+        assert!(!o.stdout.contains("wrote 512 MiB"), "{o:?}");
+    }
+}
+
+// Review round 2: printing runs at block-buffered speed, and output written
+// before a timeout is still kept (`written_output_survives_a_timeout`).
+#[tokio::test]
+async fn printing_is_fast() {
+    let _g = SERIAL.lock().await;
+    shared(); // compiled before the clock starts
+    let t = Instant::now();
+    let o = py("for i in range(300000): print(i)", &[], secs(10)).await;
+    let took = t.elapsed();
+    assert_eq!(o.exit_code, Some(0), "{o:?}");
+    assert!(o.stdout.ends_with("299999\n") || o.truncated, "{o:?}");
+    println!("300k lines took {took:?}");
+    assert!(took < secs(1), "300k lines took {took:?}");
+}
+
+// Review round 2, I3: each run uses only its own slot's scratch folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_run_uses_its_own_slot_folder() {
+    let _g = SERIAL.lock().await;
+    let s = shared();
+    let slots: Vec<PathBuf> = (0..s.sandbox.config().slots)
+        .map(|k| s.scratch.path().join(k.to_string()))
+        .collect();
+    assert!(slots.iter().all(|d| d.is_dir()), "slot folders made");
+    let sleeper = |sb: Arc<Sandbox>| {
+        tokio::spawn(async move {
+            sb.run(Job {
+                argv: vec![
+                    "python".into(),
+                    "-c".into(),
+                    "import time; time.sleep(1.5)".into(),
+                ],
+                env: Vec::new(),
+                mounts: Vec::new(),
+                deadline: secs(5),
+            })
+            .await
+        })
+    };
+    let a = sleeper(s.sandbox.clone());
+    let b = sleeper(s.sandbox.clone());
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let busy: Vec<usize> = slots
+        .iter()
+        .map(|d| std::fs::read_dir(d).unwrap().count())
+        .collect();
+    assert_eq!(busy.iter().sum::<usize>(), 2, "{busy:?}");
+    assert!(
+        busy.iter().all(|&n| n <= 1),
+        "two runs shared a slot: {busy:?}"
+    );
+    a.await.unwrap().unwrap();
+    b.await.unwrap().unwrap();
+    assert_scratch_empty(s.scratch.path());
 }

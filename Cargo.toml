@@ -39,6 +39,10 @@ http-body-util = "0.1"
 # default features give WASI preview1.
 wasmtime = { version = "36.0.18", default-features = false, features = ["cranelift", "async"], optional = true }
 wasmtime-wasi = { version = "36.0.18", optional = true }
+# Already in the lock through wasmtime-wasi (B1, Task 1's list): named directly
+# only for its `bytes` re-export, so the capped output stream can implement
+# `OutputStream` itself.
+wasmtime-wasi-io = { version = "36.0.18", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # A3: promoted from Cargo.lock. The no-echo password prompt (termios).
@@ -51,7 +55,7 @@ default = ["local"]
 local = ["dep:portable-pty"]
 # Learner Python (and, from Task 5, SQL) in a wasmtime WebAssembly sandbox.
 # The server image is built with `--no-default-features --features sandbox`.
-sandbox = ["dep:wasmtime", "dep:wasmtime-wasi"]
+sandbox = ["dep:wasmtime", "dep:wasmtime-wasi", "dep:wasmtime-wasi-io"]
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

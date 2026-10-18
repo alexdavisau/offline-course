@@ -5,6 +5,11 @@
 //! the guest then sees `EIO` (Task 1: a 3 MiB write raised `OSError: [Errno 29]
 //! I/O error`). That would turn a long print into a crash, so this stream
 //! accepts every write, as the local app's capped pipe reader does.
+//!
+//! It implements `OutputStream` itself, so a guest write lands in the buffer
+//! in the same host call. The default adapter over `AsyncWrite` hands each
+//! write to a background task, which made every small write cost about
+//! 20 µs, and it could still hold the last bytes when a run was stopped.
 
 use std::io;
 use std::pin::Pin;
@@ -13,6 +18,8 @@ use std::task::{Context, Poll};
 
 use tokio::io::AsyncWrite;
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
+use wasmtime_wasi::p2::{OutputStream, Pollable, StreamResult};
+use wasmtime_wasi_io::bytes::Bytes;
 
 #[derive(Default)]
 struct Captured {
@@ -65,10 +72,34 @@ impl IsTerminal for CappedPipe {
 }
 
 impl StdoutStream for CappedPipe {
-    // `p2_stream` keeps its default, which adapts this writer; preview1's
-    // `fd_write` goes through it.
+    // preview1's `fd_write` goes through this one.
+    fn p2_stream(&self) -> Box<dyn OutputStream> {
+        Box::new(self.clone())
+    }
+
     fn async_stream(&self) -> Box<dyn AsyncWrite + Send + Sync> {
         Box::new(self.clone())
+    }
+}
+
+#[wasmtime_wasi::async_trait]
+impl Pollable for CappedPipe {
+    async fn ready(&mut self) {}
+}
+
+impl OutputStream for CappedPipe {
+    fn write(&mut self, bytes: Bytes) -> StreamResult<()> {
+        self.push(&bytes);
+        Ok(())
+    }
+
+    fn flush(&mut self) -> StreamResult<()> {
+        Ok(())
+    }
+
+    fn check_write(&mut self) -> StreamResult<usize> {
+        // Always ready: what doesn't fit is dropped in `write`.
+        Ok(1 << 20)
     }
 }
 
