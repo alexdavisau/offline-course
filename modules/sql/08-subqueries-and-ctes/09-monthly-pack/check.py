@@ -23,8 +23,13 @@ PACK = "pack.sql"
 
 NOT_IN = (
     "if you used NOT IN: five food order lines are walk-ins, with no customer_id, and a NULL in "
-    "the list makes NOT IN unknown for everyone. Use NOT EXISTS, tied to each customer"
+    "the list makes NOT IN unknown for everyone, so use NOT EXISTS. If you used NOT EXISTS, tie "
+    "its inner query to each customer (o.customer_id = c.customer_id)"
 )
+
+# A comparison with a number literal, either way round (sales > 143.2, 143.2 < sales). No correct
+# Q2 compares with a number: the average must come from the data, in a subquery or a CTE.
+TYPED_AVERAGE = r"[<>]=?\s*-?\d|(?<![\w.])\d+(\.\d+)?\s*[<>]"
 
 QUESTIONS = {
     "1": {
@@ -64,6 +69,9 @@ QUESTIONS = {
         "too_few": "keep every suburb whose total is more than the average of the suburb totals: check that each total adds quantity times price over all its customers' lines",
         "wrong_rows": "a suburb's sales are the total of quantity times price over the order lines of the customers who live there",
         "aliases": ("suburb", "sales"),
+        # from_data alone misses a typed-in average: the suburb totals change on the thinned
+        # seed, so "sales > 143.2" changes too. The comparison itself must not be a number.
+        "forbid": [(TYPED_AVERAGE, "work the average of the suburb totals out in the query, with a subquery or a CTE, rather than typing a number in")],
         "from_data": True,
     },
     "3": {

@@ -19,7 +19,10 @@ A subquery that returns one row with one column gives a single value. It's calle
 
 ```sql
 SELECT name, minutes,
-       minutes - (SELECT AVG(minutes) FROM classes) AS above_average
+  minutes - (
+    SELECT AVG(minutes)
+    FROM classes
+  ) AS above_average
 FROM classes;
 ```
 
@@ -36,7 +39,9 @@ The order lines with a bigger quantity than the average order line:
 ```sql
 SELECT COUNT(*) AS big_lines
 FROM orders
-WHERE quantity > (SELECT AVG(quantity) FROM orders);
+WHERE quantity > (
+  SELECT AVG(quantity) FROM orders
+);
 ```
 
 Press **Run** to try queries like this one. Output:

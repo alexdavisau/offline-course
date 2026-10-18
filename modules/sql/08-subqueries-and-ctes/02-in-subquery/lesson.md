@@ -39,7 +39,11 @@ In **Validity: values outside an allowed list** you typed the list for `IN` your
 ```sql
 SELECT title
 FROM books
-WHERE book_id IN (SELECT book_id FROM loans WHERE returned IS NULL);
+WHERE book_id IN (
+  SELECT book_id
+  FROM loans
+  WHERE returned IS NULL
+);
 ```
 
 The inner query lists the books out on loan right now. The outer query keeps each book whose `book_id` is anywhere in that list.
@@ -53,7 +57,11 @@ The menu items that walk-ins have ordered:
 ```sql
 SELECT item_id, name
 FROM items
-WHERE item_id IN (SELECT item_id FROM orders WHERE customer_id IS NULL);
+WHERE item_id IN (
+  SELECT item_id
+  FROM orders
+  WHERE customer_id IS NULL
+);
 ```
 
 Press **Run** to try queries like this one. Output:

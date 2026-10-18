@@ -20,9 +20,10 @@ A subquery can also stand in `FROM`. Its result is a table you made for this one
 Give it a name with `AS`, so the outer query can name its columns:
 
 ```sql
-SELECT AVG(t.people) AS average_class
+SELECT AVG(t.people) AS avg_class
 FROM (
-  SELECT class_id, COUNT(*) AS people
+  SELECT class_id,
+    COUNT(*) AS people
   FROM bookings
   GROUP BY class_id
 ) AS t;
@@ -39,7 +40,8 @@ The most order lines on any one day:
 ```sql
 SELECT MAX(t.lines) AS busiest_day
 FROM (
-  SELECT date(ordered_at) AS day, COUNT(*) AS lines
+  SELECT date(ordered_at) AS day,
+    COUNT(*) AS lines
   FROM orders
   GROUP BY date(ordered_at)
 ) AS t;

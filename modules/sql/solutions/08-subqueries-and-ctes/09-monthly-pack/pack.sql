@@ -1,10 +1,15 @@
--- The monthly pack: three questions, one query each.
--- Write each query under its question and end it with a semicolon ;
--- Keep the three "-- Question" lines: the check uses them to find your answers.
+-- The monthly pack: three
+-- questions, one query each.
+-- Write each query under its
+-- question; end it with ;
+-- Keep the three "-- Question"
+-- lines: the check uses them.
 
--- Question 1: the top spender in each suburb.
--- suburb, name and spend (the total of quantity times price over their
--- order lines) of the customer who spends the most in each suburb.
+-- Question 1: the top spender
+-- in each suburb.
+-- suburb, name and spend (total
+-- of quantity times price) of
+-- each suburb's top spender.
 WITH customer_spend AS (
   SELECT c.customer_id, c.name, c.suburb, SUM(o.quantity * i.price) AS spend
   FROM orders AS o
@@ -22,9 +27,11 @@ SELECT s.suburb, s.name, s.spend
 FROM customer_spend AS s
 JOIN top_spend AS t ON t.suburb = s.suburb AND t.top = s.spend;
 
--- Question 2: suburbs above the average suburb.
--- suburb and sales (the total spend of the customers who live there),
--- for each suburb whose sales are more than the average suburb's sales.
+-- Question 2: suburbs above
+-- the average suburb.
+-- suburb and sales (total spend
+-- of its customers), where sales
+-- beat the average suburb's.
 WITH suburb_sales AS (
   SELECT c.suburb, SUM(o.quantity * i.price) AS sales
   FROM orders AS o
@@ -40,9 +47,11 @@ SELECT suburb, sales
 FROM suburb_sales
 WHERE sales > (SELECT avg_sales FROM average_sales);
 
--- Question 3: customers who never ordered food.
--- customer_id and name of every customer who has ordered something,
--- but never anything from the food category.
+-- Question 3: customers who
+-- never ordered food.
+-- customer_id and name of each
+-- customer who has ordered,
+-- but never from food.
 SELECT c.customer_id, c.name
 FROM customers AS c
 WHERE EXISTS (

@@ -28,7 +28,8 @@ A derived table works, but the inner query sits in the middle of the outer one, 
 
 ```sql
 WITH loan_counts AS (
-  SELECT member_id, COUNT(*) AS loans
+  SELECT member_id,
+    COUNT(*) AS loans
   FROM loans
   GROUP BY member_id
 )
@@ -47,9 +48,11 @@ The categories with more than 50 units sold:
 
 ```sql
 WITH category_units AS (
-  SELECT i.category, SUM(o.quantity) AS units
+  SELECT i.category,
+    SUM(o.quantity) AS units
   FROM orders AS o
-  JOIN items AS i ON o.item_id = i.item_id
+  JOIN items AS i
+    ON o.item_id = i.item_id
   GROUP BY i.category
 )
 SELECT category, units

@@ -29,10 +29,10 @@ QUESTION = {
     "ordered": False,
     "too_many": "keep customers with no cash order at all, including any who never ordered: a customer who has paid by card can have paid cash too",
     "too_few": (
-        "keep every customer with no cash order, including customers who never ordered. "
-        "If you used NOT IN: one cash order is a walk-in, with no customer_id, and a NULL in the list "
-        "makes NOT IN unknown for everyone, so use NOT EXISTS. If you used NOT EXISTS, tie its inner query "
-        "to each customer (o.customer_id = c.customer_id); with a LEFT JOIN, put the cash test in its ON"
+        "keep every customer with no cash order, including those who never ordered. NOT IN fails "
+        "here: one cash order is a walk-in, and its NULL customer_id makes NOT IN unknown for "
+        "everyone. Use NOT EXISTS, tied to each customer (o.customer_id = c.customer_id), or a "
+        "LEFT JOIN with the cash test in its ON"
     ),
     "wrong_rows": "keep the customers for whom no cash order exists",
 }

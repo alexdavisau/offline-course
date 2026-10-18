@@ -15,14 +15,15 @@ cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL
 
 ## Concept
 
-`EXISTS (subquery)` asks "is there at least one matching row?". `NOT EXISTS` flips it. Tie the subquery to the outer row, as in **What a correlated subquery is**. What it selects doesn't matter, so `SELECT 1` is usual:
+**What a correlated subquery is** showed what `EXISTS` and `NOT EXISTS` ask; here you write them. Tie the subquery to the outer row. What it selects doesn't matter, so `SELECT 1` is usual:
 
 ```sql
 SELECT m.name
 FROM members AS m
 WHERE NOT EXISTS (
   SELECT 1 FROM loans AS l
-  WHERE l.member_id = m.member_id AND l.overdue = 1
+  WHERE l.member_id = m.member_id
+    AND l.overdue = 1
 );
 ```
 
@@ -39,7 +40,9 @@ SELECT c.customer_id, c.name
 FROM customers AS c
 WHERE EXISTS (
   SELECT 1 FROM addresses AS a
-  WHERE a.customer_id = c.customer_id AND a.kind = 'work'
+  WHERE a.customer_id
+      = c.customer_id
+    AND a.kind = 'work'
 );
 ```
 

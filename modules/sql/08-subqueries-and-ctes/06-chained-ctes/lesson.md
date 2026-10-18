@@ -32,7 +32,8 @@ One `WITH` can name several queries. Separate them with commas, and write `WITH`
 
 ```sql
 WITH visit_counts AS (
-  SELECT member_id, COUNT(*) AS visits
+  SELECT member_id,
+    COUNT(*) AS visits
   FROM gym_visits
   GROUP BY member_id
 ),
@@ -55,17 +56,23 @@ The menu items that have sold more units than the average item:
 
 ```sql
 WITH item_units AS (
-  SELECT i.name, SUM(o.quantity) AS units
+  SELECT i.name,
+    SUM(o.quantity) AS units
   FROM orders AS o
-  JOIN items AS i ON o.item_id = i.item_id
+  JOIN items AS i
+    ON o.item_id = i.item_id
   GROUP BY i.item_id
 ),
 average_units AS (
-  SELECT AVG(units) AS avg_units FROM item_units
+  SELECT AVG(units) AS avg_units
+  FROM item_units
 )
 SELECT name, units
 FROM item_units
-WHERE units > (SELECT avg_units FROM average_units);
+WHERE units > (
+  SELECT avg_units
+  FROM average_units
+);
 ```
 
 Press **Run** to try queries like this one. Output:
