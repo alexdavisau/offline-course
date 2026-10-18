@@ -36,8 +36,8 @@ pub(super) enum Action {
     Check,
     Run,
     Preview,
-    /// Opening a lesson's terminal or Neovim pane. Only the local build
-    /// has a pane.
+    /// Opening a lesson's Neovim pane (a terminal pane never runs module
+    /// code, so it never asks). Only the local build has a pane.
     #[cfg_attr(not(feature = "local"), allow(dead_code))]
     Neovim,
 }

@@ -17,6 +17,10 @@ pub struct ValidationReport {
     pub diagnostics: Vec<Diagnostic>,
     /// Not problems: what this build couldn't check (no `local` feature).
     pub notes: Vec<String>,
+    /// Why some lessons' checks weren't run at all: a downloaded module's
+    /// code-running checks, which only the app runs, once the person has
+    /// trusted the module ([`downloaded_refusal`]). The CLI exits 2.
+    pub refused: Option<String>,
 }
 
 /// Whether this build can run the lesson's check against its starter and
@@ -34,8 +38,50 @@ fn io_failure(msg: String) -> CheckOutcome {
     }
 }
 
+/// Whether the starter path `name` passes through a symbolic link inside
+/// the lesson folder (the file itself or a folder above it). The lesson
+/// folder itself is trusted. A starter is copied as it is, so a link could
+/// copy in a file from anywhere on the computer.
+fn starter_is_linked(l: &Lesson, name: &str) -> bool {
+    let Ok(src) = safe_join(&l.dir, name) else {
+        return false; // reported as a path outside the lesson
+    };
+    let mut cur = l.dir.clone();
+    for c in src.strip_prefix(&l.dir).unwrap_or(&src).components() {
+        cur.push(c);
+        match fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// The starter files that pass through a symbolic link ([`starter_is_linked`]).
+fn linked_starters(l: &Lesson) -> Vec<&str> {
+    l.editable
+        .iter()
+        .map(String::as_str)
+        .filter(|name| starter_is_linked(l, name))
+        .collect()
+}
+
+fn linked_starter_message(name: &str) -> String {
+    format!(
+        "editable file \"{name}\" goes through a symbolic link: a starter must be a plain file in the lesson folder"
+    )
+}
+
 /// Copies the lesson's editable files into `work`; missing ones are skipped.
+/// A starter that goes through a symbolic link is refused, and nothing is
+/// copied.
 pub(crate) fn copy_starter(l: &Lesson, work: &Path) -> std::io::Result<()> {
+    if let Some(name) = linked_starters(l).first() {
+        return Err(std::io::Error::other(format!(
+            "starter {name} goes through a symbolic link"
+        )));
+    }
     for name in &l.editable {
         let src = safe_join(&l.dir, name).map_err(std::io::Error::other)?;
         if !src.is_file() {
@@ -118,6 +164,16 @@ fn is_downloaded(m: &Module) -> bool {
         && root.parent().is_some_and(|p| named(p, "modules"))
 }
 
+/// Why `trainer check` and `validate` don't run a downloaded module's
+/// code-running checks. Neither can ask for trust or reads the trust record:
+/// only the app runs that code, once the person has trusted the module.
+fn downloaded_refusal(m: &Module) -> String {
+    format!(
+        "{} was downloaded from a server, so its checks are code from elsewhere: trainer check and validate don't run them. Open the lesson in the app, which asks you to trust the module first",
+        m.root.display()
+    )
+}
+
 /// `trainer check`: runs one lesson's check on the folder `work` exactly as
 /// the app's **Check** does (the same [`with_context`], so the same
 /// `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and Neovim sandbox), for authors
@@ -158,10 +214,7 @@ pub fn check_lesson(
         ));
     }
     if l.check.runs_code() && is_downloaded(&m) {
-        return Err(CheckRefused::Refused(format!(
-            "{} was downloaded from a server, so its checks are code from elsewhere: trainer check doesn't run them. Open the lesson in the app, which asks you to trust the module first",
-            m.root.display()
-        )));
+        return Err(CheckRefused::Refused(downloaded_refusal(&m)));
     }
     let saved = || fs::read_to_string(work.join("answer.txt")).ok();
     let answer = match answer {
@@ -502,6 +555,13 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
                 ),
             });
         }
+        for name in linked_starters(l) {
+            out.push(Diagnostic {
+                file: l.file.clone(),
+                line: editable_line(l),
+                message: linked_starter_message(name),
+            });
+        }
         out.extend(image_problems(m, l));
         for msg in l.check.problems() {
             out.push(Diagnostic {
@@ -516,6 +576,11 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
     out
 }
 
+/// Validates the module at `root`: the static checks, then every lesson's
+/// check against its starter and its solution. A downloaded module
+/// (`<data>/modules/<id>@<version>`) gets the static checks and the checks
+/// that run nothing; its code-running checks are refused, as `trainer
+/// check` refuses them (`refused`).
 pub fn validate_module(root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,
@@ -525,12 +590,15 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 lessons_checked: 0,
                 diagnostics,
                 notes: vec![],
+                refused: None,
             }
         }
     };
+    let downloaded = is_downloaded(&m);
     let mut diagnostics = Vec::new();
     let mut lessons_checked = 0;
     let mut not_run = 0;
+    let mut refused = 0;
     for l in m.lessons() {
         lessons_checked += 1;
         let diag = |line, message: String| Diagnostic {
@@ -544,6 +612,9 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 format!("editable file \"{name}\" has no starter file in the lesson folder"),
             ));
         }
+        for name in linked_starters(l) {
+            diagnostics.push(diag(editable_line(l), linked_starter_message(name)));
+        }
         diagnostics.extend(image_problems(&m, l));
         for msg in l.check.problems() {
             diagnostics.push(diag(Some(l.check_line), msg));
@@ -551,6 +622,11 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         diagnostics.extend(removed_problems(&m, l));
         if !can_run_here(l) {
             not_run += 1;
+            continue;
+        }
+        if downloaded && l.check.runs_code() {
+            diagnostics.extend(answers_solution_problem(&m, l).map(|(d, _)| d));
+            refused += 1;
             continue;
         }
         if run_against_starter(&m, l).passed {
@@ -581,11 +657,19 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         1 => vec!["1 lesson not run: it needs the local build".to_string()],
         n => vec![format!("{n} lessons not run: they need the local build")],
     };
+    let refused = (refused > 0).then(|| {
+        let lessons = match refused {
+            1 => "1 lesson's check".to_string(),
+            n => format!("{n} lessons' checks"),
+        };
+        format!("{lessons} not run: {}", downloaded_refusal(&m))
+    });
     ValidationReport {
         module_id: Some(m.id.clone()),
         lessons_checked,
         diagnostics,
         notes,
+        refused,
     }
 }
 

@@ -515,6 +515,15 @@ async fn downloaded_lesson_mode_neovim_needs_trust() {
     // so the socket answers axum's upgrade rejection instead of a 409.
     let (status, v) = local.upgrade("/api/pty/hostile/05-nvim-lesson").await;
     assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{v}");
+
+    // A new version of the same module, from the same server, asks again.
+    let v2 = hostile_module(tmp.path(), "hostile", "0.2.0", &marks);
+    with_neovim_lessons(&v2);
+    local.install(&v2, ORIGIN_A);
+    let (status, v) = local.post(ready).await;
+    asks(status, &v, "hostile", "0.2.0", ORIGIN_A);
+    let (status, v) = local.upgrade("/api/pty/hostile/05-nvim-lesson").await;
+    asks(status, &v, "hostile", "0.2.0", ORIGIN_A);
 }
 
 #[tokio::test(flavor = "multi_thread")]

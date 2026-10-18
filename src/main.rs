@@ -132,7 +132,7 @@ fn main() {
             }
         }
         Command::Validate { paths } => {
-            let mut failed = false;
+            let (mut failed, mut refused) = (false, false);
             for path in &paths {
                 let r = trainer::validate::validate_module(path);
                 for d in &r.diagnostics {
@@ -142,12 +142,20 @@ fn main() {
                 for n in &r.notes {
                     println!("note: {id}: {n}");
                 }
-                if r.diagnostics.is_empty() {
-                    println!("ok: {id} — {} lessons", r.lessons_checked);
-                } else {
+                if let Some(why) = &r.refused {
+                    eprintln!("error: {id}: {why}");
+                    refused = true;
+                }
+                if !r.diagnostics.is_empty() {
                     println!("{} problems", r.diagnostics.len());
                     failed = true;
+                } else if r.refused.is_none() {
+                    println!("ok: {id} — {} lessons", r.lessons_checked);
                 }
+            }
+            // As `trainer check`: 2 when code was refused, 1 on problems.
+            if refused {
+                std::process::exit(2);
             }
             if failed {
                 std::process::exit(1);

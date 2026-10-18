@@ -845,3 +845,156 @@ fn editor_lua_fixture_validates_and_leaves_home_alone() {
     );
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
 }
+
+// ---- Downloaded modules (design §3.12) ----
+
+/// A module `mk` whose `01-code` check writes `marker` when it runs, and
+/// whose `02-say` lesson only compares an answer.
+#[cfg(feature = "local")]
+fn marker_module(root: &Path, marker: &Path) {
+    let code = root.join("01-a/01-code");
+    let say = root.join("01-a/02-say");
+    for d in [&code, &say] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::create_dir_all(root.join("solutions/01-a/01-code")).unwrap();
+    fs::create_dir_all(root.join("solutions/01-a/02-say")).unwrap();
+    fs::write(
+        root.join("module.toml"),
+        "id = \"mk\"\nversion = \"0.1.0\"\ntitle = \"Mk\"\nkind = \"tech\"\nsummary = \"s\"\n",
+    )
+    .unwrap();
+    fs::write(root.join("01-a/_chapter.md"), "# A\n").unwrap();
+    let body =
+        "# X\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\nok.\n";
+    fs::write(
+        code.join("lesson.md"),
+        format!(
+            "+++\nkey = \"code\"\nwork_area = \"terminal\"\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran >> '{}'; test -f ok.txt\"]\n+++\n{body}",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("solutions/01-a/01-code/ok.txt"), "x\n").unwrap();
+    fs::write(
+        say.join("lesson.md"),
+        format!("+++\nkey = \"say\"\nwork_area = \"answer\"\nproject = true\n\n[check]\ntype = \"answer\"\nexpected = \"hi\"\n+++\n{body}"),
+    )
+    .unwrap();
+    fs::write(root.join("solutions/01-a/02-say/answer.txt"), "hi\n").unwrap();
+}
+
+/// `validate` treats a download as `trainer check` does: its code-running
+/// checks are code from elsewhere, so they never run, and say why. The
+/// static checks and the checks that run nothing still do.
+#[cfg(feature = "local")]
+#[test]
+fn a_downloaded_module_s_code_is_never_run_by_validate() {
+    let data = tempfile::tempdir().unwrap();
+    let marker = data.path().join("marker");
+    let dl = data.path().join("modules/mk@0.1.0");
+    marker_module(&dl, &marker);
+
+    let r = validate_module(&dl);
+    assert!(!marker.exists(), "validate ran a downloaded module's check");
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.lessons_checked, 2);
+    let why = r.refused.expect("the refusal is reported");
+    assert!(why.starts_with("1 lesson's check not run: "), "{why}");
+    assert!(
+        why.contains("was downloaded from a server") && why.contains("trust the module first"),
+        "{why}"
+    );
+    // The answer lesson still ran: a broken solution is still found.
+    fs::write(dl.join("solutions/01-a/02-say/answer.txt"), "no\n").unwrap();
+    let r = validate_module(&dl);
+    assert!(
+        r.diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("solution fails")),
+        "{:?}",
+        r.diagnostics
+    );
+
+    // The CLI refuses as `trainer check` does: exit 2, the reason on stderr.
+    fs::write(dl.join("solutions/01-a/02-say/answer.txt"), "hi\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .arg("validate")
+        .arg(&dl)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("was downloaded from a server"), "{stderr}");
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("ok:"));
+    assert!(!marker.exists(), "the CLI ran a downloaded module's check");
+    assert!(!data.path().join("progress.db").exists());
+
+    // The same module in an author's folder runs as before.
+    let author = tempfile::tempdir().unwrap();
+    marker_module(author.path(), &marker);
+    let r = validate_module(author.path());
+    assert!(
+        r.diagnostics.is_empty() && r.refused.is_none(),
+        "{:?}",
+        r.diagnostics
+    );
+    assert!(marker.exists(), "an author's module runs its checks");
+}
+
+/// A starter that goes through a symbolic link (here its folder `config`)
+/// could copy any file on the computer into a working copy: `validate`
+/// reports it, and the app refuses to make the working copy.
+#[cfg(unix)]
+#[test]
+fn a_starter_through_a_symbolic_link_is_refused() {
+    let t = fixture_copy();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("secret.txt"), "private\n").unwrap();
+    let lesson = t.path().join("01-basics/02-file");
+    std::os::unix::fs::symlink(outside.path(), lesson.join("config")).unwrap();
+    edit(
+        &lesson.join("lesson.md"),
+        "editable = [\"notes.txt\"]",
+        "editable = [\"notes.txt\", \"config/secret.txt\"]",
+    );
+
+    let r = validate_module(t.path());
+    assert!(
+        r.diagnostics.iter().any(|d| d.message
+            == "editable file \"config/secret.txt\" goes through a symbolic link: a starter must be a plain file in the lesson folder"),
+        "{:?}",
+        r.diagnostics
+    );
+    let m = trainer::module::load_module(t.path()).unwrap();
+    assert!(
+        trainer::validate::static_problems(&m)
+            .iter()
+            .any(|d| d.message.contains("goes through a symbolic link")),
+        "a download gets the same static check"
+    );
+
+    let data = tempfile::tempdir().unwrap();
+    let ws = trainer::workspace::Workspace::new(data.path());
+    let l = m.lesson("02-file").unwrap();
+    for _ in 0..2 {
+        let e = ws.ensure("u1", &m, l).unwrap_err();
+        assert!(e.to_string().contains("symbolic link"), "{e}");
+    }
+    let dir = ws.dir("u1", &m, l).unwrap();
+    assert!(!dir.exists(), "a working copy was left behind");
+    assert!(find_named(data.path(), "secret.txt").is_empty());
+}
+
+fn find_named(dir: &Path, name: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            found.extend(find_named(&p, name));
+        } else if e.file_name() == name {
+            found.push(p);
+        }
+    }
+    found
+}

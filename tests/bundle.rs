@@ -394,11 +394,17 @@ async fn removed_lists_survive_download() {
     let m = lib.modules.into_iter().find(|m| m.id == "shell").unwrap();
     assert!(trainer::validate::static_problems(&m).is_empty());
 
-    // Validate and preview (which runs the check on the solution) pass.
+    // Validate finds no problem (it refuses to run a download's code, as
+    // `trainer check` does), and preview, which runs the check on the
+    // solution once the module is trusted, passes.
     #[cfg(feature = "local")]
     {
         let r = trainer::validate::validate_module(&installed);
         assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+        assert!(
+            r.refused.is_some(),
+            "a download's code-running checks are refused"
+        );
         for key in ["mv", "rm", "remove-a-folder", "tidy-the-downloads"] {
             let o = trainer::validate::run_against_solution(&m, m.lesson(key).unwrap()).unwrap();
             assert!(o.passed, "{key}: {:?}", o.failures);
