@@ -447,3 +447,49 @@ class Functions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CallSweep(unittest.TestCase):
+    """Plan 1g Task 6: call hides stderr, has no dangling ': ', lets KeyboardInterrupt through;
+    calls_name counts calls in the decorators and defaults of the function's own def."""
+
+    def module(self, source):
+        p = write(source)
+        self.addCleanup(os.unlink, p)
+        return p, checkkit.load_module(p)
+
+    def test_stderr_is_captured_not_shown(self):
+        _, m = self.module("import sys\ndef f():\n    print('out')\n    print('err', file=sys.stderr)\n    return 1\n")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(checkkit.call(m, "f"), (1, "out\n"))
+        self.assertEqual(err.getvalue(), "")
+
+    def test_empty_exception_message_has_no_dangling_colon(self):
+        _, m = self.module("def f():\n    raise ValueError\n\ndef g():\n    raise ValueError('')\n\ndef h():\n    raise ValueError('bad')\n")
+        self.assertEqual(stopped(checkkit.call, m, "f"), ["f() crashed: ValueError"])
+        self.assertEqual(stopped(checkkit.call, m, "g"), ["g() crashed: ValueError"])
+        self.assertEqual(stopped(checkkit.call, m, "h"), ["h() crashed: ValueError: bad"])
+
+    def test_keyboard_interrupt_is_not_a_learner_crash(self):
+        _, m = self.module("def f():\n    raise KeyboardInterrupt\n")
+        with self.assertRaises(KeyboardInterrupt):
+            checkkit.call(m, "f")
+
+    def test_exit_is_still_reported(self):
+        _, m = self.module("import sys\ndef f():\n    sys.exit(2)\n")
+        self.assertEqual(stopped(checkkit.call, m, "f"), ["f() called exit() — remove it"])
+
+    def test_calls_name_counts_own_decorators_and_defaults(self):
+        cases = {
+            "def f(n=0):\n    return n\n\ndef f(n=f()):\n    return n\n": True,
+            "def f(n=0):\n    return n\n\ndef f(*, n=f()):\n    return n\n": True,
+            "def f(g):\n    return g\n\n@f\ndef f(n):\n    return n\n": False,
+            "def wrap(g):\n    return g\n\n@wrap(f(1))\ndef f(n):\n    return n\n": True,
+            "def f(n=0):\n    return f(n - 1) if n else 0\n": False,
+            "def f(n=len('ab')):\n    return n\n": False,
+        }
+        for source, want in cases.items():
+            p, _ = write(source), None
+            self.addCleanup(os.unlink, p)
+            self.assertIs(checkkit.calls_name(p, "f"), want, source)

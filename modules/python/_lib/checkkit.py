@@ -372,16 +372,21 @@ def docstring_of(path, name):
 def calls_name(path, name):
     """True if the file calls `name(...)` anywhere outside its own top-level `def name`.
 
-    A recursive call inside that def doesn't count; a call inside any other def does. Only a
+    A recursive call inside that def doesn't count; a call inside any other def does, and so
+    does one in the def's own decorators or default values, which run with the main code. Only a
     plain call by name counts (not `obj.name(...)`).
     """
     tree = _parse(path)
     for top in tree.body:
         if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef)) and top.name == name:
-            continue
-        for n in ast.walk(top):
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == name:
-                return True
+            # Its body doesn't count, but its decorators and defaults run with the main code.
+            outside = top.decorator_list + top.args.defaults + [d for d in top.args.kw_defaults if d]
+        else:
+            outside = [top]
+        for part in outside:
+            for n in ast.walk(part):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == name:
+                    return True
     return False
 
 
@@ -394,7 +399,7 @@ def call(module, name, args=(), kwargs=None, label=None):
     """Call the learner's function `name` and return (value, printed).
 
     `module` comes from load_module or load_with. What the function prints is captured and
-    returned, never shown. Any problem becomes one readable fail line and the script stops:
+    returned, never shown; what it writes to stderr is captured and dropped. Any problem becomes one readable fail line and the script stops:
     no such function, a name that isn't a function, arguments that don't fit its parameters
     (the line names the learner's own parameters, never an answer), or a crash inside it.
     `label` stands in for the call text ("share(5445, 3)") at the start of those lines.
@@ -425,12 +430,13 @@ def call(module, name, args=(), kwargs=None, label=None):
     problem = None
     value = None
     try:
-        with contextlib.redirect_stdout(printed):
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
             value = fn(*args, **kwargs)
     except SystemExit:
         problem = f"{start} called exit() — remove it"
-    except BaseException as e:
-        problem = f"{start} crashed: {type(e).__name__}: {e}"
+    except Exception as e:
+        detail = f": {e}" if str(e) else ""
+        problem = f"{start} crashed: {type(e).__name__}{detail}"
     if problem is not None:
         _stop(problem)
     return value, printed.getvalue()
