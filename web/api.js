@@ -64,6 +64,10 @@ export const importTheme = (doc) => request("POST", "/api/themes/import", doc);
 // `tz` is minutes east of UTC, so streaks count the learner's own days.
 export const progress = (tz) => request("GET", `/api/progress?tz=${encodeURIComponent(tz)}`);
 export const getLearner = () => request("GET", "/api/learner");
+// The signed-in user's preferences (server role): {game, editor_font_px,
+// reduced_motion}, each null when left to the default. PUT replaces them.
+export const prefs = () => request("GET", "/api/prefs");
+export const savePrefs = (p) => request("PUT", "/api/prefs", p);
 // Who is signed in: {role: "server", id, username, display_name, roles} or
 // 401 on the server; {role: "local", roles, display_name} in the local app.
 export const me = () => request("GET", "/api/me");

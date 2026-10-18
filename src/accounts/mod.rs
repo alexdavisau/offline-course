@@ -1,8 +1,10 @@
 //! Server accounts (design §3.11): users, their roles and password hashes,
 //! kept in `progress.db` beside the event log.
 
+pub mod files;
 pub mod invite;
 pub mod password;
+pub mod prefs;
 pub mod ratelimit;
 pub mod session;
 pub mod token;

@@ -19,6 +19,7 @@ use crate::diag::Diagnostic;
 use crate::module::Module;
 use crate::progress::{Learner, ProgressStore};
 use crate::server::{ServerConfig, ServerHooks, ServerState};
+use crate::work_store::WorkStore;
 use crate::workspace::Workspace;
 
 pub mod api;
@@ -86,7 +87,11 @@ pub struct AppState {
     pub modules: Arc<SharedModules>,
     /// Locks internally; no outer Mutex needed.
     pub store: Arc<ProgressStore>,
+    /// Run and the terminal's working copies (local role only).
     pub workspace: Arc<Workspace>,
+    /// Working files and answer drafts: `workspace` in the local role, the
+    /// database on the server, which never writes `{data}/work`.
+    pub work: WorkStore,
     pub device_id: String,
     /// The port actually bound: the local app's, or the server's `bind` port.
     pub port: u16,
@@ -120,6 +125,7 @@ impl AppState {
         let server = ServerState::open(config, hooks)
             .with_context(|| format!("cannot open accounts in {}", data_dir.display()))?;
         Ok(AppState {
+            work: WorkStore::Db(server.files.clone()),
             server: Some(server),
             ..state
         })
@@ -136,10 +142,12 @@ impl AppState {
             .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
         let device_id = crate::progress::device_id(data_dir)
             .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
+        let workspace = Arc::new(Workspace::new(data_dir));
         Ok(AppState {
             modules,
             store: Arc::new(store),
-            workspace: Arc::new(Workspace::new(data_dir)),
+            work: WorkStore::Disk(workspace.clone()),
+            workspace,
             device_id,
             port,
             data_dir: data_dir.to_path_buf(),

@@ -1002,7 +1002,8 @@ button.outline { background: transparent; border-color: var(--line); font-weight
   color: var(--text);
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 13.5px;
+  /* The learner's editor font size preference, when set. */
+  font-size: var(--editor-font-px, 13.5px);
   line-height: 1.75;
 }
 
@@ -1484,6 +1485,18 @@ select:focus-visible { border-color: var(--accent); }
   button.primary:active:not(:disabled), a.button.primary:active { transform: none; }
   .pass-tick { animation: none; }
 }
+
+/* The same, chosen on the account page whatever the device says. */
+.reduced-motion button.primary:active:not(:disabled), .reduced-motion a.button.primary:active { transform: none; }
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+.prefs-form { display: flex; flex-direction: column; gap: 8px; }
+.prefs-form .font-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.prefs-form select { width: auto; }
 
 /* The narrowest phones (390 px) with a sign-out button: tighten the header row. */
 @media (max-width: 430px) {

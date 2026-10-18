@@ -67,6 +67,9 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // Server role only, public: the link's secret travels in the body.
     (Method::POST, "/api/invite/lookup"),
     (Method::POST, "/api/invite/redeem"),
+    // Per-user memory (Task 7): preferences, and dismissing a `.conflict`.
+    (Method::PUT, "/api/prefs"),
+    (Method::DELETE, "/api/lessons/{id}/{key}/files/{*name}"),
 ];
 
 /// Server-role `/api/sync/*`: device token in `Authorization`, never a cookie.

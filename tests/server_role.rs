@@ -282,7 +282,7 @@ async fn answer_lesson_checks_on_server() {
     .await;
     assert_eq!(v["passed"], false, "{v}");
 
-    // Drafts are not kept yet: PUT is accepted, GET shows the starter.
+    // Drafts are kept in the database (Task 7), never in a working copy.
     let (status, _) = send(
         &s.app,
         json_req(
@@ -292,10 +292,10 @@ async fn answer_lesson_checks_on_server() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
     let (status, v) = send(&s.app, get("/api/lessons/srv/02-answers/answers")).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(v["answers"], json!([]));
+    assert_eq!(v["answers"], json!(["one"]));
     let (status, _) = send(
         &s.app,
         json_req("POST", "/api/lessons/srv/01-answer/reset", json!({})),

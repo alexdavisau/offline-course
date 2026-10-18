@@ -15,7 +15,9 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context};
 use serde::Deserialize;
 
+use crate::accounts::files::FileStore;
 use crate::accounts::invite::InviteStore;
+use crate::accounts::prefs::PrefsStore;
 use crate::accounts::ratelimit::RateLimiter;
 use crate::accounts::session::SessionStore;
 use crate::accounts::{AccountStore, Clock, SystemClock};
@@ -149,6 +151,9 @@ pub struct ServerState {
     pub accounts: Arc<AccountStore>,
     pub sessions: Arc<SessionStore>,
     pub invites: InviteStore,
+    /// Working files and answer drafts, per user (never on disk).
+    pub files: Arc<FileStore>,
+    pub prefs: PrefsStore,
     pub limiter: RateLimiter,
     pub verify_gate: Arc<VerifyGate>,
     pub clock: Arc<dyn Clock>,
@@ -156,7 +161,7 @@ pub struct ServerState {
 }
 
 impl ServerState {
-    /// Opens the account, session and invite tables in
+    /// Opens the account, session, invite, working-file and prefs tables in
     /// `{data_dir}/progress.db`.
     pub fn open(config: ServerConfig, hooks: ServerHooks) -> anyhow::Result<Arc<Self>> {
         let db = config.data_dir.join("progress.db");
@@ -168,11 +173,16 @@ impl ServerState {
         )?);
         let invites =
             InviteStore::open(&db, accounts.clone(), sessions.clone(), hooks.clock.clone())?;
+        let device_id = crate::progress::device_id(&config.data_dir)?;
+        let files = Arc::new(FileStore::open(&db, hooks.clock.clone(), &device_id)?);
+        let prefs = PrefsStore::open(&db)?;
         Ok(Arc::new(ServerState {
             config,
             accounts,
             sessions,
             invites,
+            files,
+            prefs,
             limiter: RateLimiter::new(),
             verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
             clock: hooks.clock,

@@ -15,4 +15,5 @@ pub mod theme;
 pub mod validate;
 pub mod watch;
 pub mod web;
+pub mod work_store;
 pub mod workspace;

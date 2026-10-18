@@ -19,7 +19,9 @@ const view = document.getElementById("view");
 const brand = document.getElementById("brand");
 const headerEnd = document.getElementById("topbar-end");
 
-let theme; // /api/theme, read once: switching themes reloads the page
+let siteTheme; // /api/theme as the admin set it
+let theme; // siteTheme with the user's preferences applied
+let prefs = {}; // /api/prefs (server role, signed in); {} otherwise
 let me; // /api/me; undefined = not yet asked; {role: "server"} without id = signed out
 let afterLogin = null; // the page asked for before the sign-in page took over
 let learner; // undefined = not yet asked; null = first run
@@ -33,16 +35,45 @@ const DEFAULT_THEME = { name: "arcade", display_name: "Arcade", game: true, mode
 
 async function loadTheme() {
   try {
-    theme = await api.theme();
+    siteTheme = await api.theme();
   } catch {
-    theme = DEFAULT_THEME;
+    siteTheme = DEFAULT_THEME;
   }
-  document.body.classList.toggle("game-on", !!theme.game);
-  document.body.classList.toggle("game-off", !theme.game);
+  applyPrefs();
   const logo = theme.logo_url ? h("img", { class: "logo", src: `${theme.logo_url}?v=${Date.now()}`, alt: "", width: 28, height: 28 }) : icon("mark", 28);
   // Built-in themes are skins; a user theme is a brand, so its name leads.
   const name = theme.builtin === false && theme.display_name ? theme.display_name : "Training";
   brand.replaceChildren(logo, h("span", {}, name));
+}
+
+/** Applies the user's preferences: `game: false` turns the theme's game
+ * layer off for them only; the editor size and reduced motion style the page. */
+function applyPrefs() {
+  theme = { ...siteTheme, game: !!siteTheme.game && prefs.game !== false };
+  document.body.classList.toggle("game-on", theme.game);
+  document.body.classList.toggle("game-off", !theme.game);
+  document.body.classList.toggle("reduced-motion", prefs.reduced_motion === true);
+  const root = document.documentElement.style;
+  if (prefs.editor_font_px) root.setProperty("--editor-font-px", `${prefs.editor_font_px}px`);
+  else root.removeProperty("--editor-font-px");
+}
+
+async function loadPrefs() {
+  prefs = {};
+  if (!isServer() || !me.id) return;
+  try {
+    prefs = (await api.prefs()) || {};
+  } catch (e) {
+    if (e.status === 401) throw e;
+    // Defaults do; the page still works.
+  }
+}
+
+/** The account page saved new preferences. */
+function prefsSaved(saved) {
+  prefs = saved || {};
+  applyPrefs();
+  renderHeader();
 }
 
 /** Swaps in a fresh /theme.css, keeping the old sheet until the new one loads. */
@@ -113,6 +144,8 @@ function signedOut() {
   me = { role: "server" };
   learner = undefined;
   summary = null;
+  prefs = {};
+  if (siteTheme) applyPrefs();
   renderHeader();
   if (location.hash === "#/login") return route();
   if (!afterLogin) afterLogin = location.hash || "#/";
@@ -126,6 +159,8 @@ api.setUnauthorisedHandler(() => {
 
 async function signedIn() {
   me = await api.me();
+  await loadPrefs();
+  applyPrefs();
   learner = undefined;
   const to = afterLogin || "#/";
   afterLogin = null;
@@ -135,6 +170,8 @@ async function signedIn() {
 /** An invite or reset link was used: the new session is this browser's now. */
 async function invited() {
   me = await api.me();
+  await loadPrefs();
+  applyPrefs();
   learner = undefined;
   summary = null;
   afterLogin = null;
@@ -209,8 +246,12 @@ async function route() {
   };
 
   try {
-    if (theme === undefined) await loadTheme();
-    if (me === undefined) me = await loadMe();
+    if (siteTheme === undefined) await loadTheme();
+    if (me === undefined) {
+      me = await loadMe();
+      await loadPrefs();
+      applyPrefs();
+    }
     if (!live()) return;
     const first = parseHash().parts;
     // An invite or reset link opens whether or not someone is signed in here.
@@ -269,7 +310,7 @@ async function route() {
       show(await progressView({}, ctx));
     } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
       setNav(null);
-      show(accountView({ me, onSignOut: signOut }));
+      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved }));
     } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && isServer() && isAdmin()) {
       setNav(null);
       show(await adminUsersView({}, ctx));
