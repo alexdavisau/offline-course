@@ -287,6 +287,13 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// A database error inside a handler's transaction is a 500.
+impl From<rusqlite::Error> for ApiError {
+    fn from(e: rusqlite::Error) -> Self {
+        api::internal(e)
+    }
+}
+
 pub(crate) fn error(status: StatusCode, message: impl Into<String>) -> ApiError {
     ApiError {
         status,
@@ -351,9 +358,9 @@ fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
     let needs_origin = !matches!(*req.method(), Method::GET | Method::HEAD) || is_upgrade;
-    if is_device_request(state, req) {
-        return Ok(());
-    }
+    // A device request may leave Origin out; one it does send must still
+    // be allowed.
+    let needs_origin = needs_origin && !is_device_request(state, req);
     match headers.get(header::ORIGIN) {
         Some(origin)
             if !origin
@@ -372,8 +379,9 @@ fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
 
 /// A server-role `/api/sync/*` request from a device: it carries an
 /// `Authorization` header (any scheme) and no `Cookie`, so a browser's
-/// ambient credentials can't be riding on it, and it may skip the Origin
-/// rule. A request with a cookie never may.
+/// ambient credentials can't be riding on it, and it may leave Origin out.
+/// A foreign Origin is still refused, and a request with a cookie always
+/// needs an allowed Origin.
 fn is_device_request(state: &AppState, req: &Request) -> bool {
     let headers = req.headers();
     state.is_server()

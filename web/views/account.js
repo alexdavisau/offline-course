@@ -71,55 +71,73 @@ function localTime(unixSeconds) {
 }
 
 /** "Pair a device": a fresh key with its expiry and the address to pair
- * with, and the user's devices, each with Revoke. */
+ * with, and the user's live devices, each with Revoke. While a key is
+ * shown the list is checked every few seconds; the key goes away once a
+ * new device pairs or it expires. */
 function pairCard() {
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   const keyBox = h("div", { class: "pair-key", hidden: true });
   const list = h("ul", { class: "device-list" });
+  let known = new Set();
+  let watch = null;
 
+  function stopWatching() {
+    if (watch) clearInterval(watch);
+    watch = null;
+  }
+
+  function hideKey(message) {
+    stopWatching();
+    keyBox.hidden = true;
+    keyBox.replaceChildren();
+    status.textContent = message;
+  }
+
+  /** Draws the live devices; returns them (or null when they can't load). */
   async function showDevices() {
     let devices;
     try {
-      devices = await api.devices();
+      devices = (await api.devices()).filter((d) => !d.revoked);
     } catch (e) {
       list.replaceChildren(h("li", { class: "meta" }, `Couldn't load your devices: ${e.message}`));
-      return;
+      return null;
     }
     if (!devices.length) {
       list.replaceChildren(h("li", { class: "meta" }, "No devices paired yet."));
-      return;
+      return devices;
     }
     list.replaceChildren(
       ...devices.map((d) => {
-        const revoke = d.revoked
-          ? h("span", { class: "meta" }, "Revoked")
-          : h(
-              "button",
-              {
-                type: "button",
-                class: "outline",
-                onclick: async () => {
-                  revoke.disabled = true;
-                  try {
-                    await api.revokeDevice(d.id);
-                    status.textContent = `${d.name} can no longer sync.`;
-                  } catch (e) {
-                    status.textContent = `Not revoked: ${e.message}`;
-                  }
-                  showDevices();
-                },
-              },
-              "Revoke",
-            );
+        const revoke = h(
+          "button",
+          {
+            type: "button",
+            class: "outline",
+            onclick: async () => {
+              if (!window.confirm(`Stop ${d.name} syncing? It keeps its own copy; you can pair it again later.`)) return;
+              revoke.disabled = true;
+              try {
+                await api.revokeDevice(d.id);
+                status.textContent = `${d.name} can no longer sync.`;
+              } catch (e) {
+                status.textContent = `Not revoked: ${e.message}`;
+              }
+              showDevices();
+            },
+          },
+          "Revoke",
+        );
+        const synced = d.last_seen > d.created_at ? `last synced ${localTime(d.last_seen)}` : "not synced yet";
         return h(
           "li",
-          { class: d.revoked ? "device revoked" : "device" },
+          { class: "device" },
           h("span", { class: "device-name" }, d.name),
-          h("span", { class: "meta" }, `Paired ${localTime(d.created_at)} · last synced ${localTime(d.last_seen)}`),
+          h("span", { class: "meta" }, `Paired ${localTime(d.created_at)} · ${synced}`),
           revoke,
         );
       }),
     );
+    return devices;
   }
 
   async function makeKey() {
@@ -135,12 +153,23 @@ function pairCard() {
           : null,
       );
       keyBox.hidden = false;
+      stopWatching();
+      watch = setInterval(async () => {
+        if (!keyBox.isConnected) return stopWatching();
+        if (Date.now() / 1000 >= expires_at) return hideKey("That key has expired. Make a new one when you're ready.");
+        const devices = await showDevices();
+        const added = devices && devices.find((d) => !known.has(d.id));
+        if (devices) known = new Set(devices.map((d) => d.id));
+        if (added) hideKey(`Paired ${added.name}.`);
+      }, 4000);
     } catch (e) {
       status.textContent = e.message;
     }
   }
 
-  showDevices();
+  showDevices().then((devices) => {
+    if (devices) known = new Set(devices.map((d) => d.id));
+  });
   return h(
     "section",
     { class: "account-card" },

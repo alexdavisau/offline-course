@@ -13,7 +13,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::{unix_seconds, Clock};
@@ -270,6 +270,33 @@ impl FileStore {
         device_id: &str,
         base_seq: Option<i64>,
     ) -> Result<PutOutcome, FileError> {
+        let mut conn = self.conn();
+        // IMMEDIATE: the read, the size check and the write see one state.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let outcome = self.put_in(
+            &tx, user, module, key, revision, name, content, edited_at, device_id, base_seq,
+        )?;
+        tx.commit()?;
+        Ok(outcome)
+    }
+
+    /// [`put`](Self::put) inside the caller's open write transaction on
+    /// `conn` (any connection to `progress.db`), which the caller commits
+    /// or rolls back: a sync push applies its whole batch this way.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_in(
+        &self,
+        conn: &Connection,
+        user: &str,
+        module: &str,
+        key: &str,
+        revision: i64,
+        name: &str,
+        content: &str,
+        edited_at: i64,
+        device_id: &str,
+        base_seq: Option<i64>,
+    ) -> Result<PutOutcome, FileError> {
         check_edited_at(edited_at, self.now())?;
         let place = Place {
             user,
@@ -282,7 +309,7 @@ impl FileStore {
             edited_at,
             device_id,
         };
-        self.write(&place, name, incoming, base_seq)
+        write(conn, &place, name, incoming, base_seq)
     }
 
     /// An edit made in the server's own pages: [`put`](Self::put) stamped
@@ -312,63 +339,6 @@ impl FileStore {
             &device,
             base_seq,
         )
-    }
-
-    fn write(
-        &self,
-        place: &Place,
-        name: &str,
-        incoming: Edit,
-        base_seq: Option<i64>,
-    ) -> Result<PutOutcome, FileError> {
-        if name.ends_with(CONFLICT_SUFFIX) {
-            return Err(FileError::ConflictName(name.to_string()));
-        }
-        check_file_size(name, incoming.content)?;
-        let mut conn = self.conn();
-        // IMMEDIATE: the read, the size check and the write see one state.
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // A tombstone is no file: the write revives the row.
-        let stored = fetch(&tx, place, name)?.filter(|f| !f.deleted);
-        let stored = match stored {
-            Some(s) if s.content == incoming.content => {
-                return Ok(PutOutcome::Unchanged { seq: s.seq })
-            }
-            Some(s) if base_seq != Some(s.seq) => s,
-            _ => {
-                check_lesson_size(&tx, place, &[(name, incoming.content)])?;
-                let seq = upsert(&tx, place, name, &incoming)?;
-                tx.commit()?;
-                return Ok(PutOutcome::Stored { seq });
-            }
-        };
-        let loser_name = conflict_name(name);
-        let kept = Edit {
-            content: &stored.content,
-            edited_at: stored.edited_at,
-            device_id: &stored.device_id,
-        };
-        let incoming_wins = (incoming.edited_at, incoming.device_id)
-            >= (stored.edited_at, stored.device_id.as_str());
-        let (winner, loser) = if incoming_wins {
-            (incoming, kept)
-        } else {
-            (kept, incoming)
-        };
-        check_lesson_size(
-            &tx,
-            place,
-            &[(name, winner.content), (&loser_name, loser.content)],
-        )?;
-        // The winner takes a new seq even when it was already stored, so a
-        // device whose cursor is past its old seq still pulls the resolution.
-        let winner_seq = upsert(&tx, place, name, &winner)?;
-        upsert(&tx, place, &loser_name, &loser)?;
-        tx.commit()?;
-        Ok(PutOutcome::Conflict {
-            winner_seq,
-            loser_name,
-        })
     }
 
     /// Deletes one file, leaving a tombstone under a new `seq`; `false`
@@ -463,6 +433,60 @@ impl FileStore {
     }
 }
 
+/// The conflict rule of [`FileStore::put`], on `conn` inside an open
+/// write transaction; the caller commits.
+fn write(
+    conn: &Connection,
+    place: &Place,
+    name: &str,
+    incoming: Edit,
+    base_seq: Option<i64>,
+) -> Result<PutOutcome, FileError> {
+    if name.ends_with(CONFLICT_SUFFIX) {
+        return Err(FileError::ConflictName(name.to_string()));
+    }
+    check_file_size(name, incoming.content)?;
+    // A tombstone is no file: the write revives the row.
+    let stored = fetch(conn, place, name)?.filter(|f| !f.deleted);
+    let stored = match stored {
+        Some(s) if s.content == incoming.content => {
+            return Ok(PutOutcome::Unchanged { seq: s.seq })
+        }
+        Some(s) if base_seq != Some(s.seq) => s,
+        _ => {
+            check_lesson_size(conn, place, &[(name, incoming.content)])?;
+            let seq = upsert(conn, place, name, &incoming)?;
+            return Ok(PutOutcome::Stored { seq });
+        }
+    };
+    let loser_name = conflict_name(name);
+    let kept = Edit {
+        content: &stored.content,
+        edited_at: stored.edited_at,
+        device_id: &stored.device_id,
+    };
+    let incoming_wins =
+        (incoming.edited_at, incoming.device_id) >= (stored.edited_at, stored.device_id.as_str());
+    let (winner, loser) = if incoming_wins {
+        (incoming, kept)
+    } else {
+        (kept, incoming)
+    };
+    check_lesson_size(
+        conn,
+        place,
+        &[(name, winner.content), (&loser_name, loser.content)],
+    )?;
+    // The winner takes a new seq even when it was already stored, so a
+    // device whose cursor is past its old seq still pulls the resolution.
+    let winner_seq = upsert(conn, place, name, &winner)?;
+    upsert(conn, place, &loser_name, &loser)?;
+    Ok(PutOutcome::Conflict {
+        winner_seq,
+        loser_name,
+    })
+}
+
 /// One version of a file's text and who made it when.
 struct Edit<'a> {
     content: &'a str,
@@ -506,7 +530,7 @@ fn live_rows(conn: &Connection, p: &Place) -> rusqlite::Result<Vec<WorkFile>> {
 }
 
 /// The user's next `seq`.
-fn next_seq(tx: &Transaction, user: &str) -> rusqlite::Result<i64> {
+fn next_seq(tx: &Connection, user: &str) -> rusqlite::Result<i64> {
     tx.query_row(
         "INSERT INTO user_seq (user_id, seq) VALUES (?1, 1)
          ON CONFLICT (user_id) DO UPDATE SET seq = seq + 1
@@ -517,7 +541,7 @@ fn next_seq(tx: &Transaction, user: &str) -> rusqlite::Result<i64> {
 }
 
 /// Writes the row, live, under the user's next `seq`.
-fn upsert(tx: &Transaction, p: &Place, name: &str, e: &Edit) -> rusqlite::Result<i64> {
+fn upsert(tx: &Connection, p: &Place, name: &str, e: &Edit) -> rusqlite::Result<i64> {
     let seq = next_seq(tx, p.user)?;
     tx.execute(
         "INSERT INTO work_files (user_id, module_id, lesson_key, revision, name, content, edited_at, device_id, seq, deleted)
@@ -531,7 +555,7 @@ fn upsert(tx: &Transaction, p: &Place, name: &str, e: &Edit) -> rusqlite::Result
 }
 
 /// Turns a live row into a tombstone under a new `seq`; `false` if none.
-fn tombstone(tx: &Transaction, p: &Place, name: &str, at: i64) -> rusqlite::Result<bool> {
+fn tombstone(tx: &Connection, p: &Place, name: &str, at: i64) -> rusqlite::Result<bool> {
     if fetch(tx, p, name)?.is_none_or(|f| f.deleted) {
         return Ok(false);
     }
@@ -558,11 +582,7 @@ fn check_file_size(name: &str, content: &str) -> Result<(), FileError> {
 
 /// Refuses writes that would take the lesson revision over
 /// [`MAX_LESSON_BYTES`]. `writes` replace the rows of the same name.
-fn check_lesson_size(
-    tx: &Transaction,
-    p: &Place,
-    writes: &[(&str, &str)],
-) -> Result<(), FileError> {
+fn check_lesson_size(tx: &Connection, p: &Place, writes: &[(&str, &str)]) -> Result<(), FileError> {
     let mut stmt = tx.prepare(&format!(
         "SELECT name, length(CAST(content AS BLOB)) FROM work_files WHERE {PLACE} AND deleted = 0"
     ))?;

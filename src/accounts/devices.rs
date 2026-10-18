@@ -232,7 +232,7 @@ impl DeviceStore {
     }
 
     /// The live (unrevoked) device `token` belongs to. Use moves its
-    /// `last_seen`, written at most once a minute. Whether its user may
+    /// `last_seen`: on first use, then at most once a minute. Whether its user may
     /// still sync is the caller's question.
     pub fn authenticate(&self, token: &str) -> Result<Option<Device>, DeviceError> {
         let now = self.now();
@@ -249,12 +249,14 @@ impl DeviceStore {
         let Some(mut device) = device else {
             return Ok(None);
         };
-        if now - device.last_seen >= SEEN_EVERY_SECS {
+        // The first use is always written, so "not synced yet" is exact.
+        let first_use = device.last_seen == device.created_at;
+        if first_use || now - device.last_seen >= SEEN_EVERY_SECS {
             conn.execute(
                 "UPDATE devices SET last_seen = ?2 WHERE id = ?1",
-                params![device.id, now],
+                params![device.id, now.max(device.created_at + 1)],
             )?;
-            device.last_seen = now;
+            device.last_seen = now.max(device.created_at + 1);
         }
         Ok(Some(device))
     }

@@ -1,7 +1,7 @@
 use crate::module::{Lesson, Module};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
@@ -73,7 +73,7 @@ impl ProgressStore {
         let mut conn = crate::db::open(path)?;
         crate::db::create_schema(
             &mut conn,
-            "CREATE TABLE IF NOT EXISTS learners (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+            &"CREATE TABLE IF NOT EXISTS learners (id TEXT PRIMARY KEY, name TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS events (
                  event_id TEXT PRIMARY KEY,
                  learner_id TEXT NOT NULL,
@@ -87,7 +87,13 @@ impl ProgressStore {
                  seq INTEGER
              );
              CREATE INDEX IF NOT EXISTS events_learner ON events (learner_id);
-             CREATE INDEX IF NOT EXISTS events_kind ON events (kind);",
+             CREATE INDEX IF NOT EXISTS events_kind ON events (kind);
+             CREATE INDEX IF NOT EXISTS events_link_local ON events (LINK_LOCAL)
+                 WHERE kind = 'learner_linked';
+             CREATE INDEX IF NOT EXISTS events_link_server ON events (LINK_SERVER)
+                 WHERE kind = 'learner_linked';"
+                .replace("LINK_LOCAL", LINK_LOCAL)
+                .replace("LINK_SERVER", LINK_SERVER),
         )?;
         migrate_seq(&mut conn)?;
         Ok(ProgressStore {
@@ -235,33 +241,62 @@ impl ProgressStore {
         Ok(page)
     }
 
+    /// Runs `f` in one IMMEDIATE transaction on this store's connection,
+    /// committing only when it returns `Ok`. A sync push applies its
+    /// events, link claims, files and preferences in one of these, so a
+    /// failure anywhere leaves nothing applied.
+    pub fn write<R, E: From<rusqlite::Error>>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let r = f(&tx)?;
+        tx.commit()?;
+        Ok(r)
+    }
+
     /// The user a local learner id is linked to (server role).
     pub fn link_owner(&self, local_id: &str) -> anyhow::Result<Option<String>> {
-        Ok(self
-            .conn()
-            .query_row(
-                "SELECT user_id FROM learner_links WHERE local_id = ?1",
-                [local_id],
-                |r| r.get(0),
-            )
-            .optional()?)
+        link_owner(&self.conn(), local_id)
     }
 
     /// Links `local_id` to `user_id` unless it is already another user's:
     /// `true` when it is now (or was already) `user_id`'s (server role).
     pub fn claim_link(&self, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
-        let conn = self.conn();
-        conn.execute(
-            "INSERT OR IGNORE INTO learner_links (local_id, user_id) VALUES (?1, ?2)",
-            params![local_id, user_id],
-        )?;
-        let owner: String = conn.query_row(
+        claim_link(&self.conn(), local_id, user_id)
+    }
+}
+
+/// [`ProgressStore::link_owner`] on `conn` (inside a [`ProgressStore::write`]).
+pub fn link_owner(conn: &Connection, local_id: &str) -> anyhow::Result<Option<String>> {
+    Ok(conn
+        .query_row(
             "SELECT user_id FROM learner_links WHERE local_id = ?1",
             [local_id],
             |r| r.get(0),
-        )?;
-        Ok(owner == user_id)
-    }
+        )
+        .optional()?)
+}
+
+/// [`ProgressStore::claim_link`] on `conn` (inside a [`ProgressStore::write`]).
+pub fn claim_link(conn: &Connection, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
+    conn.execute(
+        "INSERT OR IGNORE INTO learner_links (local_id, user_id) VALUES (?1, ?2)",
+        params![local_id, user_id],
+    )?;
+    Ok(link_owner(conn, local_id)?.as_deref() == Some(user_id))
+}
+
+/// The learner a stored event belongs to, by `event_id`.
+pub fn event_owner(conn: &Connection, event_id: &str) -> anyhow::Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT learner_id FROM events WHERE event_id = ?1",
+            [event_id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 /// One page of [`ProgressStore::events_after`].
@@ -284,6 +319,10 @@ fn placeholders(n: usize) -> String {
 /// before it existed take their rowid, so the order they were written in
 /// is kept; any row still without one (written by an older binary since)
 /// is numbered above every existing `seq`. Then `seq` is made unique.
+///
+/// Known limit while an older binary shares the file: the rows it writes
+/// have no `seq`, so `events_after` (pull) skips them until the next open
+/// numbers them. They are not lost.
 fn migrate_seq(conn: &mut Connection) -> anyhow::Result<()> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let has_seq = tx
@@ -305,26 +344,38 @@ fn migrate_seq(conn: &mut Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn identity_set(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<String>> {
-    let mut links: HashMap<String, Vec<String>> = HashMap::new();
-    let mut stmt = conn.prepare("SELECT detail FROM events WHERE kind = 'learner_linked'")?;
-    let details = stmt.query_map([], |r| r.get::<_, String>(0))?;
-    for detail in details {
-        let Ok(detail) = serde_json::from_str::<serde_json::Value>(&detail?) else {
-            continue;
-        };
-        let side = |k: &str| detail.get(k).and_then(|v| v.as_str()).map(str::to_string);
-        if let (Some(a), Some(b)) = (side("local_id"), side("server_id")) {
-            links.entry(a.clone()).or_default().push(b.clone());
-            links.entry(b).or_default().push(a);
-        }
-    }
+/// A `learner_linked` event's `detail.local_id`, as indexed (NULL for a
+/// detail that isn't JSON, so one bad row can't break the index).
+const LINK_LOCAL: &str =
+    "(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.local_id') END)";
+/// The same for `detail.server_id`.
+const LINK_SERVER: &str =
+    "(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.server_id') END)";
+
+/// [`ProgressStore::identity_set`] on `conn`. Walks the links outward
+/// from `learner_id`, two indexed lookups per id reached, so the cost
+/// follows the size of this learner's set, not every link in the table.
+pub fn identity_set(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<String>> {
+    let mut by_local = conn.prepare(&format!(
+        "SELECT {LINK_SERVER} FROM events
+         WHERE kind = 'learner_linked' AND {LINK_LOCAL} = ?1"
+    ))?;
+    let mut by_server = conn.prepare(&format!(
+        "SELECT {LINK_LOCAL} FROM events
+         WHERE kind = 'learner_linked' AND {LINK_SERVER} = ?1"
+    ))?;
     let mut seen = BTreeSet::from([learner_id.to_string()]);
     let mut todo = vec![learner_id.to_string()];
     while let Some(id) = todo.pop() {
-        for next in links.get(&id).into_iter().flatten() {
-            if seen.insert(next.clone()) {
-                todo.push(next.clone());
+        for stmt in [&mut by_local, &mut by_server] {
+            let others = stmt.query_map([&id], |r| r.get::<_, rusqlite::types::Value>(0))?;
+            for other in others {
+                // Only a string id links; a number or a missing side doesn't.
+                if let rusqlite::types::Value::Text(other) = other? {
+                    if seen.insert(other.clone()) {
+                        todo.push(other);
+                    }
+                }
             }
         }
     }
@@ -336,8 +387,9 @@ fn identity_set(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<Strin
 
 /// Appends `e` under the next `seq` unless its `event_id` is stored:
 /// `true` when it was new. One statement, so the `seq` it takes is read
-/// and used under the same write lock.
-fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<bool> {
+/// and used under the same write lock. Inside a [`ProgressStore::write`]
+/// it joins the caller's transaction.
+pub fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<bool> {
     let n = conn.execute(
         &format!(
             "INSERT INTO events ({EVENT_COLUMNS}, seq)

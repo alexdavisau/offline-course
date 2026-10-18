@@ -405,8 +405,6 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .device .meta { flex: 1 1 14rem; }
 
-.device.revoked .device-name { color: var(--muted); }
-
 .account-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0; }
 
 .account-details dt { color: var(--muted); }

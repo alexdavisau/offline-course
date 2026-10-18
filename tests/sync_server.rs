@@ -40,6 +40,10 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+fn now() -> i64 {
+    trainer::accounts::unix_seconds(SystemTime::now())
+}
+
 /// One request's parts; `None` leaves the header out.
 #[derive(Default)]
 struct Call<'a> {
@@ -222,7 +226,7 @@ fn event(id: &str, learner: &str, kind: &str, detail: Value) -> Value {
         "lesson_id": "mem/01-answer",
         "kind": kind,
         "detail": detail,
-        "at": 1_700_000_000,
+        "at": now() - 3600,
     })
 }
 
@@ -498,8 +502,11 @@ async fn device_token_stored_hashed_and_revocable() {
     assert_eq!(s.pull(&token, "").await.0, StatusCode::UNAUTHORIZED);
 }
 
+/// Ruling (Alex, 2026-10-18), replacing the brief's re-enable test:
+/// disabling a user revokes their devices, and re-enabling them does not
+/// bring the tokens back.
 #[tokio::test]
-async fn disabled_user_device_token_rejected() {
+async fn disabled_user_device_tokens_revoked() {
     let s = Server::new();
     let alex = s.user("alex", &[UserRole::Learner]);
     let token = s.pair(&alex, "local-a").await;
@@ -511,27 +518,43 @@ async fn disabled_user_device_token_rejected() {
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(s.state.store.events_for(&alex.id).unwrap().is_empty());
-    // A disabled user's key can't pair a new device either.
     accounts.set_disabled(&alex.id, false).unwrap();
+    assert_eq!(
+        s.pull(&token, "").await.0,
+        StatusCode::UNAUTHORIZED,
+        "still revoked after re-enabling"
+    );
+    let list = s.server().devices.list(&alex.id).unwrap();
+    assert!(list.iter().all(|d| d.revoked));
+
+    // A disabled user's key can't pair a new device either.
     let key = s.key(&alex).await;
     accounts.set_disabled(&alex.id, true).unwrap();
     assert_eq!(
         s.pair_with(&key, "local-b").await.0,
         StatusCode::UNAUTHORIZED
     );
-
     accounts.set_disabled(&alex.id, false).unwrap();
+
+    // The admin's PATCH path (`update`) revokes too; pairing again works.
+    let token = s.pair(&alex, "local-a").await;
     assert_eq!(s.pull(&token, "").await.0, StatusCode::OK);
-    let (status, v) = s
-        .push(&token, json!({"events": [link("l1", "local-a", &alex.id)]}))
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(v["accepted"], 1);
+    let disable = trainer::accounts::UserChange {
+        disabled: Some(true),
+        ..Default::default()
+    };
+    accounts.update(&alex.id, &disable).unwrap();
+    let enable = trainer::accounts::UserChange {
+        disabled: Some(false),
+        ..Default::default()
+    };
+    accounts.update(&alex.id, &enable).unwrap();
+    assert_eq!(s.pull(&token, "").await.0, StatusCode::UNAUTHORIZED);
 }
 
 /// Decision (Task 8): a password change or reset revokes every device,
-/// because a reset is the "I lost my laptop" path. Disabling only
-/// refuses them (above).
+/// because a reset is the "I lost my laptop" path. So does disabling
+/// (above).
 #[tokio::test]
 async fn password_reset_revokes_device_tokens() {
     let s = Server::new();
@@ -1051,4 +1074,181 @@ async fn push_over_the_batch_limits_is_refused() {
     let (status, _) = s.push(&token, json!({"events": events})).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     assert!(s.state.store.events_for(&alex.id).unwrap().is_empty());
+}
+
+/// A push that fails on its third file applies nothing: no events, no
+/// link claims, no files and no preferences.
+#[tokio::test]
+async fn push_rejected_midway_applies_nothing() {
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let token = s.pair(&alex, "local-a").await;
+    let at = s.now() - 60;
+    let big = "x".repeat(300 * 1024);
+    let answer = |content: &str| {
+        json!({"module_id": "mem", "lesson_key": "01-answer", "revision": 1,
+            "name": "answer.txt", "content": content, "edited_at": at})
+    };
+    let batch = json!({
+        "events": [link("l1", "local-new", &alex.id), passed("p1", "local-new")],
+        "files": [file("notes.md", "one", at, None), answer("two"), file("answer.txt", &big, at, None)],
+        "prefs": {"json": {"game": false}, "updated_at": at},
+    });
+    let (status, v) = s.push(&token, batch).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{}", v["error"]);
+    assert!(s.state.store.events_for("local-new").unwrap().is_empty());
+    assert!(s.state.store.events_for(&alex.id).unwrap().is_empty());
+    assert_eq!(s.state.store.link_owner("local-new").unwrap(), None);
+    assert!(s.server().files.since(&alex.id, 0, 10).unwrap().is_empty());
+    assert!(s.server().prefs.get(&alex.id).unwrap().is_none());
+
+    // A refused file name or a bad clock partway through: the same.
+    for bad in [
+        file("main.py", "x", at, None),
+        file("notes.md", "x", 0, None),
+    ] {
+        let batch = json!({
+            "events": [link("l1", "local-new", &alex.id), passed("p1", "local-new")],
+            "files": [file("notes.md", "one", at, None), answer("two"), bad],
+        });
+        let (status, _) = s.push(&token, batch).await;
+        assert!(status.is_client_error(), "{status}");
+        assert_eq!(s.state.store.link_owner("local-new").unwrap(), None);
+        assert!(s.state.store.events_for("local-new").unwrap().is_empty());
+        assert!(s.server().files.since(&alex.id, 0, 10).unwrap().is_empty());
+    }
+
+    // The same good batch twice: stored, then all duplicates or unchanged.
+    let good = json!({
+        "events": [link("l1", "local-new", &alex.id), passed("p1", "local-new")],
+        "files": [answer("two")],
+    });
+    let (_, v) = s.push(&token, good.clone()).await;
+    assert_eq!(
+        (v["accepted"].as_u64(), v["duplicate"].as_u64()),
+        (Some(2), Some(0))
+    );
+    assert_eq!(v["files"][0]["outcome"], "stored");
+    let (_, v) = s.push(&token, good).await;
+    assert_eq!(
+        (v["accepted"].as_u64(), v["duplicate"].as_u64()),
+        (Some(0), Some(2))
+    );
+    assert_eq!(v["files"][0]["outcome"], "unchanged");
+}
+
+/// A `learner_linked` event that is refused claims nothing, and events
+/// riding on it are refused too, each with a reason.
+#[tokio::test]
+async fn rejected_link_claims_nothing() {
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let token = s.pair(&alex, "local-a").await;
+    let mut bad_carrier = link("l-carrier", "victim-1", &alex.id);
+    bad_carrier["learner_id"] = json!("not-mine");
+    let (status, v) = s
+        .push(
+            &token,
+            json!({"events": [
+                bad_carrier,
+                link("", "victim-2", &alex.id),
+                passed("rides-1", "victim-1"),
+                passed("rides-2", "victim-2"),
+            ]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["accepted"], 0, "{v}");
+    let rejected: Vec<&str> = v["rejected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["event_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(rejected, ["l-carrier", "", "rides-1", "rides-2"]);
+    for local in ["victim-1", "victim-2"] {
+        assert_eq!(s.state.store.link_owner(local).unwrap(), None, "{local}");
+        assert!(s.state.store.events_for(local).unwrap().is_empty());
+    }
+    assert_eq!(
+        s.state.store.identity_set(&alex.id).unwrap(),
+        [alex.id.as_str()]
+    );
+}
+
+/// Another learner's `event_id` is not reported back as synced.
+#[tokio::test]
+async fn foreign_event_id_is_rejected_not_duplicate() {
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let bea = s.user("bea", &[UserRole::Learner]);
+    let a = s.pair(&alex, "local-a").await;
+    let b = s.pair(&bea, "local-b").await;
+    s.push(&b, json!({"events": [passed("shared-id", &bea.id)]}))
+        .await;
+    let (_, v) = s
+        .push(&a, json!({"events": [passed("shared-id", &alex.id)]}))
+        .await;
+    assert_eq!(v["duplicate"], 0, "{v}");
+    assert_eq!(v["rejected"][0]["event_id"], "shared-id");
+    assert!(s.state.store.events_for(&alex.id).unwrap().is_empty());
+}
+
+/// Events are checked one by one: a bad time, an oversized detail or a
+/// kind this server doesn't know is refused on its own, and the rest of
+/// the batch is kept.
+#[tokio::test]
+async fn bad_events_are_refused_one_by_one() {
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let token = s.pair(&alex, "local-a").await;
+    let mut future = passed("future", &alex.id);
+    future["at"] = json!(now() + 3600);
+    let mut millis = passed("millis", &alex.id);
+    millis["at"] = json!(now() * 1000);
+    let mut zero = passed("zero", &alex.id);
+    zero["at"] = json!(0);
+    let huge = event(
+        "huge",
+        &alex.id,
+        "attempt",
+        json!({"x": "y".repeat(20 * 1024)}),
+    );
+    let newer = event("newer", &alex.id, "from_the_future", json!({}));
+    let (status, v) = s
+        .push(
+            &token,
+            json!({"events": [future, millis, zero, huge, newer, passed("ok", &alex.id)]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["accepted"], 1);
+    let rejected: Vec<&str> = v["rejected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["event_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(rejected, ["future", "millis", "zero", "huge", "newer"]);
+    assert_eq!(ids(&s.pull(&token, "").await.1["events"]), ["ok"]);
+}
+
+#[tokio::test]
+async fn device_request_with_a_foreign_origin_is_refused() {
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let token = s.pair(&alex, "local-a").await;
+    let (status, _) = s
+        .call(Call {
+            method: "POST",
+            path: "/api/sync/push",
+            origin: Some("http://evil.example"),
+            auth: Some(format!("Bearer {token}")),
+            body: Some(json!({"events": []})),
+            ..Call::default()
+        })
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(s.pull(&token, "?limit=0").await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(s.pull(&token, "?limit=5000").await.0, StatusCode::OK);
 }

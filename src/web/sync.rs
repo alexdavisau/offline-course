@@ -18,21 +18,27 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde_json::json;
+use rusqlite::Connection;
+use serde::Deserialize;
+use serde_json::{json, Value};
 
 use super::api::{internal, learner};
 use super::auth::{ip_bucket, server_state, too_many};
 use super::client_ip::{client_ip, Peer};
 use super::{error, ApiError, ApiJson, AppState};
 use crate::accounts::devices::{Device, DeviceError, MAX_DEVICE_NAME_CHARS};
-use crate::accounts::files::{check_edited_at, FileError, BAD_CLOCK, CONFLICT_SUFFIX};
-use crate::accounts::prefs::Prefs;
+use crate::accounts::files::{
+    check_edited_at, FileError, BAD_CLOCK, CONFLICT_SUFFIX, MAX_CLOCK_AHEAD_SECS, MAX_FILE_BYTES,
+};
+use crate::accounts::prefs::{set_if_newer_in, Prefs};
 use crate::accounts::{unix_seconds, User};
-use crate::progress::{Event, EventKind};
+use crate::progress::{
+    claim_link, event_owner, identity_set, insert_event, link_owner, Event, EventKind,
+};
 use crate::server::{Scheme, ServerState};
 use crate::sync::{
     FilePush, PairRequest, PairResponse, PairedUser, PrefsOutcome, PrefsPush, PullResponse,
-    PushRequest, PushResponse, Rejected, MAX_PULL, MAX_PUSH_EVENTS, MAX_PUSH_FILES,
+    PushResponse, Rejected, MAX_PULL, MAX_PUSH_EVENTS, MAX_PUSH_FILES,
 };
 use crate::work_store::may_store;
 
@@ -270,9 +276,12 @@ fn file_error(e: FileError) -> ApiError {
 }
 
 /// Refuses the whole push, before anything is written, when a file is not
-/// one its lesson keeps, or a file or the preferences carry a time outside
+/// one its lesson keeps (422: an unknown lesson, a revision the lesson
+/// never had, a name it doesn't keep or a `.conflict` twin), is over the
+/// file size cap (413), or a file or the preferences carry a time outside
 /// the clock window (400 "device clock looks wrong"). Returns the parsed
-/// preferences.
+/// preferences. The lesson size cap needs the stored files, so it is
+/// checked while applying, inside the push's transaction.
 fn check_push(
     state: &AppState,
     now: i64,
@@ -286,10 +295,14 @@ fn check_push(
             .iter()
             .find(|m| m.id == f.module_id)
             .and_then(|m| m.lesson(&f.lesson_key))
+            .filter(|l| (0..=i64::from(l.revision)).contains(&f.revision))
             .ok_or_else(|| {
                 error(
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    format!("No lesson {}/{} on the server", f.module_id, f.lesson_key),
+                    format!(
+                        "No lesson {}/{} at revision {} on the server",
+                        f.module_id, f.lesson_key, f.revision
+                    ),
                 )
             })?;
         // `may_store` also admits a `.conflict` twin, which only the
@@ -302,6 +315,13 @@ fn check_push(
                     f.name, f.module_id, f.lesson_key
                 ),
             ));
+        }
+        if f.content.len() > MAX_FILE_BYTES {
+            return Err(file_error(FileError::TooLarge(format!(
+                "{} is over {} KB, the most a working file can hold",
+                f.name,
+                MAX_FILE_BYTES / 1024
+            ))));
         }
         check_edited_at(f.edited_at, now).map_err(file_error)?;
     }
@@ -321,89 +341,263 @@ fn check_push(
     Ok(Some(parsed))
 }
 
+/// The push body as the server reads it: events one by one, so a kind
+/// from a newer client is refused on its own rather than failing the
+/// whole push. The client sends a [`crate::sync::PushRequest`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PushBody {
+    #[serde(default)]
+    events: Vec<Value>,
+    #[serde(default)]
+    files: Vec<FilePush>,
+    #[serde(default)]
+    prefs: Option<PrefsPush>,
+}
+
+/// The earliest event time accepted: 2020-01-01 (Unix seconds).
+const EARLIEST_EVENT_AT: i64 = 1_577_836_800;
+/// The largest event `detail`, as JSON.
+const MAX_DETAIL_BYTES: usize = 16 * 1024;
+
+/// One pushed event: parsed, or refused with its id and a reason.
+enum Pushed {
+    Event(Event),
+    Refused(Rejected),
+}
+
+fn refused(event_id: &str, reason: &str) -> Pushed {
+    Pushed::Refused(Rejected {
+        event_id: event_id.to_string(),
+        reason: reason.to_string(),
+    })
+}
+
+/// What is wrong with an event on its own, whoever pushes it: an
+/// implausible id, a time that is not Unix seconds between 2020 and five
+/// minutes from now, or an oversized `detail`.
+fn parse_event(v: Value, now: i64) -> Pushed {
+    let id = v
+        .get("event_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let Ok(e) = serde_json::from_value::<Event>(v) else {
+        return refused(&id, "this server doesn't know the event's kind or shape");
+    };
+    if !plausible_id(&e.event_id) {
+        return refused(&id, "an event_id is 1 to 128 characters");
+    }
+    if e.at < EARLIEST_EVENT_AT || e.at > now + MAX_CLOCK_AHEAD_SECS {
+        return refused(&id, BAD_CLOCK);
+    }
+    if e.detail.to_string().len() > MAX_DETAIL_BYTES {
+        return refused(&id, "the event's detail is too large");
+    }
+    Pushed::Event(e)
+}
+
 /// The `detail` string field `k` of an event.
 fn detail_str<'a>(e: &'a Event, k: &str) -> Option<&'a str> {
     e.detail.get(k).and_then(|v| v.as_str())
 }
 
-/// Sorts a batch into the events to store and the ones refused, each
-/// refused with its reason. A `learner_linked` event must link the
-/// device's own user (`server_id`) to a `local_id` that is neither
-/// another user's id nor already linked to another user; one that passes
-/// claims the link and joins the identity set first. Every event must
-/// then belong to the identity set.
-fn sort_events(
-    state: &AppState,
-    server: &ServerState,
-    user: &User,
-    events: Vec<Event>,
-) -> Result<(Vec<Event>, Vec<Rejected>), ApiError> {
-    let mut ids: HashSet<String> = state
-        .store
-        .identity_set(&user.id)
+fn is_user(conn: &Connection, id: &str) -> Result<bool, ApiError> {
+    Ok(conn
+        .prepare("SELECT 1 FROM users WHERE id = ?1")?
+        .exists([id])?)
+}
+
+/// What the push will do with each event, decided before anything is
+/// written, on the push's own transaction.
+struct Sorted {
+    /// New events to store, in order.
+    store: Vec<Event>,
+    /// Local ids whose links are stored (or were already): each is claimed.
+    claims: Vec<String>,
+    duplicate: usize,
+    rejected: Vec<Rejected>,
+}
+
+/// Decides every event of a batch. A `learner_linked` event counts only
+/// when it would be stored: it names this device's user as `server_id`,
+/// its `local_id` is neither another user's id nor linked to another user,
+/// and it is carried under the local id, the user or the identity set.
+/// Those links join the identity set; every other event must belong to
+/// it. An `event_id` already stored is a duplicate when the stored event
+/// is this learner's, and refused when it is someone else's.
+fn sort_events(conn: &Connection, user: &User, pushed: Vec<Pushed>) -> Result<Sorted, ApiError> {
+    let mut ids: HashSet<String> = identity_set(conn, &user.id)
         .map_err(internal)?
         .into_iter()
         .collect();
-    let mut refused: HashMap<String, &'static str> = HashMap::new();
-    for e in events.iter().filter(|e| e.kind == EventKind::LearnerLinked) {
+    let mut link_problems: HashMap<String, &'static str> = HashMap::new();
+    let mut linked: Vec<String> = Vec::new();
+    for e in pushed.iter().filter_map(|p| match p {
+        Pushed::Event(e) if e.kind == EventKind::LearnerLinked => Some(e),
+        _ => None,
+    }) {
         let local = detail_str(e, "local_id").filter(|l| plausible_id(l));
-        let reason = match local {
+        let problem = match local {
             _ if detail_str(e, "server_id") != Some(user.id.as_str()) => {
                 Some("a link must name this device's own account as server_id")
             }
             None => Some("a link needs a local_id"),
             Some(local) => {
-                let other_user =
-                    local != user.id && server.accounts.get(local).map_err(internal)?.is_some();
-                if other_user || !state.store.claim_link(local, &user.id).map_err(internal)? {
+                let owner = link_owner(conn, local).map_err(internal)?;
+                if (local != user.id && is_user(conn, local)?)
+                    || owner.is_some_and(|o| o != user.id)
+                {
                     Some(LINKED_ELSEWHERE)
+                } else if e.learner_id != local && !ids.contains(&e.learner_id) {
+                    Some("a link must be carried by its own local id or account")
                 } else {
-                    ids.insert(local.to_string());
+                    linked.push(local.to_string());
                     None
                 }
             }
         };
-        if let Some(reason) = reason {
-            refused.insert(e.event_id.clone(), reason);
+        if let Some(problem) = problem {
+            link_problems.insert(e.event_id.clone(), problem);
         }
     }
-    let mut keep = Vec::with_capacity(events.len());
-    let mut rejected = Vec::new();
-    for e in events {
-        let reason = if !plausible_id(&e.event_id) {
-            Some("an event_id is 1 to 128 characters")
-        } else if let Some(reason) = refused.get(&e.event_id) {
-            Some(*reason)
+    ids.extend(linked);
+
+    let mut sorted = Sorted {
+        store: Vec::new(),
+        claims: Vec::new(),
+        duplicate: 0,
+        rejected: Vec::new(),
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    for p in pushed {
+        let e = match p {
+            Pushed::Event(e) => e,
+            Pushed::Refused(r) => {
+                sorted.rejected.push(r);
+                continue;
+            }
+        };
+        let owner = event_owner(conn, &e.event_id).map_err(internal)?;
+        let problem = if let Some(problem) = link_problems.get(&e.event_id) {
+            Some(*problem)
         } else if !ids.contains(&e.learner_id) {
             Some("this event belongs to another learner")
+        } else if owner.as_ref().is_some_and(|o| !ids.contains(o)) {
+            Some("this event_id is already another learner's")
         } else {
             None
         };
-        match reason {
-            Some(reason) => rejected.push(Rejected {
+        if let Some(problem) = problem {
+            sorted.rejected.push(Rejected {
                 event_id: e.event_id,
-                reason: reason.to_string(),
-            }),
-            None => keep.push(e),
+                reason: problem.to_string(),
+            });
+            continue;
+        }
+        if e.kind == EventKind::LearnerLinked {
+            if let Some(local) = detail_str(&e, "local_id") {
+                sorted.claims.push(local.to_string());
+            }
+        }
+        if owner.is_some() || !seen.insert(e.event_id.clone()) {
+            sorted.duplicate += 1;
+        } else {
+            sorted.store.push(e);
         }
     }
-    Ok((keep, rejected))
+    Ok(sorted)
 }
 
-/// Stores a device's events, working files and preferences. Events are
-/// idempotent on `event_id`, so a retried push is harmless; refused ones
-/// come back in `rejected` and nothing of them is kept. Files go through
-/// the same conflict rule as a page save (`base_seq`), each answered in
-/// order. Preferences: the later `updated_at` wins.
+/// Applies a checked push in one IMMEDIATE transaction: the events and
+/// their link claims, then the files, then the preferences. Any failure
+/// (a lesson over its size cap is the one left to find) rolls all of it
+/// back.
+fn apply_push(
+    state: &AppState,
+    server: &ServerState,
+    auth: &DeviceAuth,
+    body: PushBody,
+    prefs: Option<Prefs>,
+    now: i64,
+) -> Result<PushResponse, ApiError> {
+    let user = &auth.user;
+    let pushed: Vec<Pushed> = body
+        .events
+        .into_iter()
+        .map(|v| parse_event(v, now))
+        .collect();
+    state.store.write(|conn| {
+        let sorted = sort_events(conn, user, pushed)?;
+        for local in &sorted.claims {
+            if !claim_link(conn, local, &user.id).map_err(internal)? {
+                return Err(error(StatusCode::CONFLICT, LINKED_ELSEWHERE));
+            }
+        }
+        let mut accepted = 0;
+        let mut duplicate = sorted.duplicate;
+        for e in &sorted.store {
+            if insert_event(conn, e).map_err(internal)? {
+                accepted += 1;
+            } else {
+                duplicate += 1;
+            }
+        }
+        let mut files = Vec::with_capacity(body.files.len());
+        for f in &body.files {
+            let outcome = server
+                .files
+                .put_in(
+                    conn,
+                    &user.id,
+                    &f.module_id,
+                    &f.lesson_key,
+                    f.revision,
+                    &f.name,
+                    &f.content,
+                    f.edited_at,
+                    &auth.device.client_device_id,
+                    f.base_seq,
+                )
+                .map_err(file_error)?;
+            files.push(outcome);
+        }
+        let prefs = match (prefs, &body.prefs) {
+            (Some(p), Some(pushed)) => {
+                let stored =
+                    set_if_newer_in(conn, &user.id, &p, pushed.updated_at).map_err(internal)?;
+                Some(if stored {
+                    PrefsOutcome::Stored
+                } else {
+                    PrefsOutcome::Older
+                })
+            }
+            _ => None,
+        };
+        Ok(PushResponse {
+            accepted,
+            duplicate,
+            rejected: sorted.rejected,
+            files,
+            prefs,
+        })
+    })
+}
+
+/// Stores a device's events, working files and preferences, all or
+/// nothing. Events are idempotent on `event_id`, so a retried push is
+/// harmless; each refused event comes back in `rejected` with its reason
+/// and nothing of it is kept, while the rest of the batch is. Files go
+/// through the same conflict rule as a page save (`base_seq`), each
+/// answered in order. Preferences: the later `updated_at` wins.
 ///
-/// A file the lesson doesn't keep (422) or a time outside the clock
-/// window (400) refuses the whole push before anything is written. A
-/// file over the size caps (413) is found while writing, after the
-/// events are stored; a retry repeats nothing.
+/// The whole push is refused, with nothing written, for a file the lesson
+/// doesn't keep (422), a file or lesson over its size cap (413) or a time
+/// outside the clock window (400).
 async fn push(
     State(state): State<AppState>,
     auth: DeviceAuth,
-    ApiJson(body): ApiJson<PushRequest>,
+    ApiJson(body): ApiJson<PushBody>,
 ) -> ApiResult {
     let server = server(&state)?;
     if body.events.len() > MAX_PUSH_EVENTS || body.files.len() > MAX_PUSH_FILES {
@@ -414,53 +608,12 @@ async fn push(
     }
     let now = unix_seconds(server.clock.now());
     let prefs = check_push(&state, now, &body.files, body.prefs.as_ref())?;
-    let user = &auth.user;
-
-    let (keep, rejected) = sort_events(&state, &server, user, body.events)?;
-    let fresh = state.store.append_all(&keep).map_err(internal)?;
-    let accepted = fresh.iter().filter(|new| **new).count();
-
-    let mut files = Vec::with_capacity(body.files.len());
-    for f in &body.files {
-        let outcome = server
-            .files
-            .put(
-                &user.id,
-                &f.module_id,
-                &f.lesson_key,
-                f.revision,
-                &f.name,
-                &f.content,
-                f.edited_at,
-                &auth.device.client_device_id,
-                f.base_seq,
-            )
-            .map_err(file_error)?;
-        files.push(outcome);
-    }
-
-    let prefs = match (prefs, &body.prefs) {
-        (Some(p), Some(pushed)) => {
-            let stored = server
-                .prefs
-                .set_if_newer(&user.id, &p, pushed.updated_at)
-                .map_err(internal)?;
-            Some(if stored {
-                PrefsOutcome::Stored
-            } else {
-                PrefsOutcome::Older
-            })
-        }
-        _ => None,
-    };
-    Ok(Json(PushResponse {
-        accepted,
-        duplicate: fresh.len() - accepted,
-        rejected,
-        files,
-        prefs,
-    })
-    .into_response())
+    // Up to 16 MB in one transaction: off the async threads.
+    let response =
+        tokio::task::spawn_blocking(move || apply_push(&state, &server, &auth, body, prefs, now))
+            .await
+            .map_err(internal)??;
+    Ok(Json(response).into_response())
 }
 
 /// A non-negative whole number query parameter, or `default`.
@@ -478,8 +631,8 @@ fn number(q: &HashMap<String, String>, name: &str, default: i64) -> Result<i64, 
 
 /// What changed for the device's user since its cursors: events of the
 /// user's identity set after `events_after`, working-file changes
-/// (tombstones included) after `files_after`, at most `limit` (1 to 1000,
-/// default 1000) of each, and the current preferences. `more` says a page
+/// (tombstones included) after `files_after`, at most `limit` (1 or more,
+/// capped at and defaulting to 1000) of each, and the current preferences. `more` says a page
 /// filled up; pull again from `events_next` and `files_next`.
 async fn pull(
     State(state): State<AppState>,
@@ -490,7 +643,15 @@ async fn pull(
     let events_after = number(&q, "events_after", 0)?;
     let files_after = number(&q, "files_after", 0)?;
     let max = i64::try_from(MAX_PULL).unwrap_or(i64::MAX);
-    let limit = number(&q, "limit", max)?.clamp(1, max) as usize;
+    let limit = match number(&q, "limit", max)? {
+        0 => {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                format!("limit must be 1 or more (at most {MAX_PULL} are returned)"),
+            ))
+        }
+        n => n.min(max) as usize,
+    };
     let user = &auth.user;
 
     let ids = state.store.identity_set(&user.id).map_err(internal)?;

@@ -289,7 +289,7 @@ impl AccountStore {
     /// Changes any of the display name, roles and disabled flag in one
     /// transaction, and returns the user as they now are. Refused with
     /// `LastAdmin` when it would leave no enabled admin. Disabling ends
-    /// the user's sessions.
+    /// the user's sessions and revokes their devices.
     pub fn update(&self, user_id: &str, change: &UserChange) -> Result<User, AccountError> {
         {
             let mut conn = self.conn();
@@ -320,6 +320,7 @@ impl AccountStore {
                 if disabled {
                     end_sessions(&tx, user_id)?;
                     revoke_links(&tx, user_id)?;
+                    revoke_devices(&tx, user_id)?;
                 }
             }
             if admins_before > 0 && usable_admins(&tx)? == 0 {
@@ -331,8 +332,9 @@ impl AccountStore {
         self.get(user_id)?.ok_or(AccountError::NotFound)
     }
 
-    /// Disabling a user also ends every session they have, in the same
-    /// transaction, so no request is served on one afterwards.
+    /// Disabling a user also ends every session they have and revokes every
+    /// paired device, in the same transaction, so no request is served on
+    /// one afterwards, even once they are enabled again.
     pub fn set_disabled(&self, user_id: &str, disabled: bool) -> Result<(), AccountError> {
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -344,6 +346,7 @@ impl AccountStore {
         if disabled {
             end_sessions(&tx, user_id)?;
             revoke_links(&tx, user_id)?;
+            revoke_devices(&tx, user_id)?;
         }
         tx.commit()?;
         Ok(())
@@ -488,9 +491,9 @@ fn end_sessions(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Revokes every paired device of `user_id` (a password change or reset).
-/// Disabling a user only refuses their devices, so re-enabling them
-/// brings their devices back.
+/// Revokes every paired device of `user_id`: on a password change or
+/// reset, and on disabling. Re-enabling a user does not bring a revoked
+/// device back; it pairs again.
 pub(crate) fn revoke_devices(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
     if has_table(conn, "devices")? {
         conn.execute(
