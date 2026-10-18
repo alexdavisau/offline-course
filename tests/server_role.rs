@@ -11,7 +11,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::accounts::UserRole;
-use trainer::module::load_modules;
+use trainer::module::{load_modules, WorkArea};
 use trainer::progress::EventKind;
 use trainer::server::{CookieSecure, IpNet, PublicOrigin, ServeArgs, ServerConfig};
 use trainer::web::{app, AppRole, AppState, SharedModules};
@@ -92,6 +92,9 @@ fn modules_dir() -> tempfile::TempDir {
         "work_area = \"answer\"\nproject = true\n\n[check]\ntype = \"answers\"\n\n\
          [[check.items]]\nlabel = \"Only\"\nexpected = \"one\"",
     );
+    let sol = loc.join("solutions/01-ch/01-answers");
+    std::fs::create_dir_all(&sol).unwrap();
+    std::fs::write(sol.join("answers.toml"), "answers = [\"one\"]\n").unwrap();
     root
 }
 
@@ -114,16 +117,22 @@ struct Server {
     /// The signed-in user, whose id the server records events under.
     user_id: String,
     data: tempfile::TempDir,
-    _modules: tempfile::TempDir,
+    _modules: Option<tempfile::TempDir>,
 }
 
 fn server_with(origins: &[&str]) -> Server {
     let modules = modules_dir();
+    let path = modules.path().to_path_buf();
+    server_over_with(&path, Some(modules), origins)
+}
+
+/// A server over the modules in `dir`; `keep` holds a fixture's folder.
+fn server_over_with(dir: &Path, keep: Option<tempfile::TempDir>, origins: &[&str]) -> Server {
     let data = tempfile::tempdir().unwrap();
-    let (loaded, errors) = load_modules(modules.path());
+    let (loaded, errors) = load_modules(dir);
     assert!(errors.is_empty(), "{errors:?}");
     let shared = Arc::new(SharedModules::new(loaded, errors));
-    let state = AppState::server(shared, config(data.path(), modules.path(), origins)).unwrap();
+    let state = AppState::server(shared, config(data.path(), dir, origins)).unwrap();
     let server = state.server.as_ref().unwrap();
     let user = server
         .accounts
@@ -145,7 +154,7 @@ fn server_with(origins: &[&str]) -> Server {
         state,
         user_id: user.id,
         data,
-        _modules: modules,
+        _modules: keep,
     }
 }
 
@@ -319,44 +328,155 @@ async fn answer_lesson_checks_on_server() {
     assert!(!s.data.path().join("work").exists());
 }
 
+/// The card for module `id` in `GET /api/modules`.
+async fn card(app: &Router, id: &str) -> Value {
+    let (_, cards) = send(app, get("/api/modules")).await;
+    cards
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("no card {id}: {cards}"))
+}
+
 #[tokio::test]
-async fn local_only_module_refused_on_server() {
+async fn answer_lessons_run_on_server_whatever_requires() {
     let s = server();
-    for req in acting_requests("loc", "01-answers", "answer.txt") {
+    let base = "/api/lessons/loc/01-answers";
+    let (status, v) = send(&s.app, get(base)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["runs_here"], true, "{v}");
+    assert_eq!(v["local_reason"], Value::Null);
+
+    // Its boxes are saved and read back.
+    let (status, v) = send(
+        &s.app,
+        json_req(
+            "PUT",
+            &format!("{base}/answers"),
+            json!({"answers": ["on"]}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let (status, v) = send(&s.app, get(&format!("{base}/answers"))).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["answers"], json!(["on"]));
+
+    // Hint, check, reveal and reset.
+    let (status, _) = send(&s.app, json_req("POST", &format!("{base}/hint"), json!({}))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, v) = send(
+        &s.app,
+        json_req(
+            "POST",
+            &format!("{base}/check"),
+            json!({"answers": ["one"]}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    let (status, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/solution"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["files"][0]["content"], "Only: one\n", "{v}");
+    let (status, _) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/reset"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, v) = send(&s.app, get(&format!("{base}/answers"))).await;
+    assert_eq!(v["answers"], json!([]), "{v}");
+
+    let events = s.state.store.events_for(&s.user_id).unwrap();
+    for kind in [EventKind::Hinted, EventKind::Passed, EventKind::Revealed] {
+        assert!(
+            events
+                .iter()
+                .any(|e| e.lesson_id == "loc/01-answers" && e.kind == kind),
+            "no {kind:?} event"
+        );
+    }
+
+    // `requires` is only a hint now: the card and the module page start.
+    let loc = card(&s.app, "loc").await;
+    assert_eq!(loc["runs_here"], true, "{loc}");
+    assert_eq!(loc["local_lessons"], 0, "{loc}");
+    let (_, detail) = send(&s.app, get("/api/modules/loc")).await;
+    assert_eq!(detail["runs_here"], true);
+    assert_eq!(detail["local_lessons"], 0);
+    assert_eq!(detail["chapters"][0]["lessons"][0]["runs_here"], true);
+    assert!(!s.data.path().join("work").exists());
+}
+
+#[tokio::test]
+async fn code_lessons_still_local_on_server() {
+    let s = server();
+    for req in acting_requests("srv", "04-command", "main.py") {
         assert_local_only(&s.app, req).await;
     }
-    let (status, v) = send(&s.app, get("/api/lessons/loc/01-answers/answers")).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{v}");
-
-    let (status, v) = send(&s.app, get("/api/lessons/loc/01-answers")).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(v["runs_here"], false);
-    assert!(v["local_reason"].is_string(), "{v}");
-
-    let (_, cards) = send(&s.app, get("/api/modules")).await;
-    let card = |id: &str| {
-        cards
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|m| m["id"] == id)
-            .cloned()
-            .unwrap()
-    };
-    assert_eq!(card("loc")["runs_here"], false);
-    assert_eq!(card("srv")["runs_here"], true);
-    let (_, detail) = send(&s.app, get("/api/modules/loc")).await;
-    assert_eq!(detail["runs_here"], false);
-    assert_eq!(detail["chapters"][0]["lessons"][0]["runs_here"], false);
-
-    // In `srv`, code lessons say so and answer lessons don't.
+    assert_local_only(&s.app, upgrade("/api/pty/srv/04-command")).await;
     let (_, v) = send(&s.app, get("/api/lessons/srv/04-command")).await;
     assert_eq!(v["runs_here"], false);
     assert_eq!(v["local_reason"], "this lesson runs code on your computer");
     let (_, v) = send(&s.app, get("/api/lessons/srv/01-answer")).await;
     assert_eq!(v["runs_here"], true);
     assert_eq!(v["local_reason"], Value::Null);
+
+    // `srv` has three answer lessons and three that run code or a terminal.
+    let srv = card(&s.app, "srv").await;
+    assert_eq!(srv["runs_here"], true, "{srv}");
+    assert_eq!(srv["total"], 6, "{srv}");
+    assert_eq!(srv["local_lessons"], 3, "{srv}");
+    let (_, detail) = send(&s.app, get("/api/modules/srv")).await;
+    assert_eq!(detail["local_lessons"], 3);
+    assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
     assert!(!s.data.path().join("work").exists());
+}
+
+/// Over the bundled modules, the server runs every `answer` lesson (all of
+/// whose checks are answer checks) and no other.
+#[tokio::test]
+async fn bundled_answer_lessons_all_run_on_server() {
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let s = server_over_with(&modules, None, &[ORIGIN]);
+    let set = s.state.modules.snapshot();
+    let (mut here, mut local) = (0, 0);
+    for m in set.modules.iter() {
+        let path = format!("/api/modules/{}", m.id);
+        let (status, detail) = send(&s.app, get(&path)).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        let rows: Vec<Value> = detail["chapters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| c["lessons"].as_array().unwrap().clone())
+            .collect();
+        let mut module_local = 0;
+        for (l, row) in m.lessons().zip(&rows) {
+            assert_eq!(row["key"], l.key.as_str());
+            let answer = l.work_area == WorkArea::Answer;
+            assert_eq!(row["runs_here"], answer, "{}/{}", m.id, l.key);
+            if answer {
+                here += 1;
+            } else {
+                local += 1;
+                module_local += 1;
+            }
+        }
+        assert_eq!(rows.len(), m.lessons().count(), "{}", m.id);
+        let c = card(&s.app, &m.id).await;
+        assert_eq!(c["local_lessons"], module_local, "{}", m.id);
+        assert_eq!(c["runs_here"], module_local < rows.len(), "{}", m.id);
+    }
+    assert_eq!(here, 115, "answer lessons");
+    assert_eq!(here + local, 265, "all lessons");
 }
 
 #[tokio::test]

@@ -70,7 +70,7 @@ glyph = "py"
 | `title` | yes | Shown on the library card and module page. |
 | `kind` | yes | A string. Use `"tech"` for technical modules. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
-| `requires` | no | A list, e.g. `["local"]`. Shown as "Needs: local" on the module page. Use `["local"]` for anything with an editor, terminal, Neovim or `command` check. |
+| `requires` | no | A list, e.g. `["local"]`. Shown as "Needs: local" on the module page. Use `["local"]` for anything with an editor, terminal, Neovim or `command` check. `requires` no longer blocks anything on a server; each lesson's work area and check decide (§8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
 | `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
 
@@ -770,6 +770,21 @@ with the starter copied into `$W` first, as above. A replay that types a mapping
 ```sh
 … nvim --headless -n -i NONE -c 'lua vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes([[3ji<lt>cmd>w<lt>cr><Esc>:wq<CR>]], true, true, true), "tx", false)' "$W/config/nvim/init.lua"
 ```
+
+### 8.3 Where lessons run
+
+The local app runs every lesson. A server never runs learner code, so it decides lesson by lesson from the work area and the check, whatever the module's `requires` says:
+
+| Work area | Check | On a server |
+| --- | --- | --- |
+| `answer` | `answer`, `answers`, or `criteria` made only of `answer` checks | Runs: check, save boxes, hint, reveal, reset |
+| `answer` | anything else | Local app only |
+| `editor` | any | Local app only |
+| `terminal`, `neovim` | any | Local app only |
+
+- **A local-only lesson** opens on the server with its text and a note to do it in the local app; every acting route on it (check, save, hint, reveal, reset, Run, the terminal) answers 409 "Do this in the local app".
+- **A module card** can be started when any of its lessons runs there. When some don't, it carries a **Best on a computer** tag and says how many run here ("12 of 52 lessons here; the rest in the local app"). A module none of whose lessons run there shows **Local app**.
+- So a mixed module, such as Python's concept lessons alongside its editor ones or a case module's no-SQL chapters, works on a phone for its `answer` lessons.
 
 ## 9. Starters and solutions
 
@@ -1473,7 +1488,7 @@ Notes:
 
 Work through this list for each module.
 
-- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs an editor, terminal, Neovim or a `command` check (§2); `glyph` and `accent` if you want them.
+- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs an editor, terminal, Neovim or a `command` check (§2, a hint only: §8.3); `glyph` and `accent` if you want them.
 - [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers`) check and `builds_on`.
 - [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.

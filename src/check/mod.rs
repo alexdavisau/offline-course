@@ -204,8 +204,9 @@ impl CheckSpec {
 
 /// Whether a lesson can be done in the server role, which never runs learner
 /// code (design §3.6): only an `answer` work area whose check is `answer`,
-/// `answers`, or `criteria` made only of `answer` checks. The error is the
-/// reason the lesson card gives for sending the learner to the local app.
+/// `answers`, or `criteria` made only of `answer` checks. The lesson alone
+/// decides: its module's `requires` doesn't. The error is the reason the
+/// lesson card gives for sending the learner to the local app.
 pub fn runs_on_server(l: &Lesson) -> Result<(), &'static str> {
     match l.work_area {
         WorkArea::Answer => {}

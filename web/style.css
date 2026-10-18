@@ -546,6 +546,12 @@ button.danger:hover:not(:disabled) { border-color: var(--fail); color: var(--fai
 
 .card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
+.card-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+
+.where { margin: 0; font-size: 13px; }
+
+.where .tag { margin-right: 2px; }
+
 .card-text { display: flex; flex-direction: column; gap: 4px; }
 
 .module-card h2 { font-size: 19px; font-weight: 600; }

@@ -632,7 +632,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
 
 /**
  * In place of the work area, for a lesson this server can't check (it runs
- * code, or its module needs the local app): the reason, and where to do it.
+ * code or a terminal): the reason, and where to do it.
  */
 /**
  * Another device's version of a file, kept by sync as `<name>.conflict`:

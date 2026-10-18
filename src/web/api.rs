@@ -139,36 +139,33 @@ pub(super) fn local_only() -> ApiError {
     error(StatusCode::CONFLICT, LOCAL_ONLY)
 }
 
-/// The reason a module's lessons can't be done in this role, if any. Only
-/// the server role refuses anything: a `requires = ["local"]` module.
-fn module_refusal(state: &AppState, m: &Module) -> Option<&'static str> {
-    (state.is_server() && m.requires.iter().any(|r| r == "local"))
-        .then_some("this module needs the local app")
-}
-
 /// Whether the lesson can be done here; the error is the reason shown on
-/// its card. Everything runs in the local role.
-fn runs_here(state: &AppState, m: &Module, l: &Lesson) -> Result<(), &'static str> {
-    if !state.is_server() {
-        return Ok(());
-    }
-    match module_refusal(state, m) {
-        Some(reason) => Err(reason),
-        None => runs_on_server(l),
+/// its card. Everything runs in the local role. On the server each lesson
+/// decides by its work area and check, whatever its module's `requires`.
+fn runs_here(state: &AppState, l: &Lesson) -> Result<(), &'static str> {
+    if state.is_server() {
+        runs_on_server(l)
+    } else {
+        Ok(())
     }
 }
 
-/// Whether a module card can be started here: in the server role, not a
-/// local-only module and at least one lesson the server can check.
+/// How many of a module's lessons can't be done here: none in the local
+/// role.
+fn local_lessons(state: &AppState, m: &Module) -> usize {
+    m.lessons().filter(|l| runs_here(state, l).is_err()).count()
+}
+
+/// Whether a module card can be started here: at least one of its lessons
+/// can be done here (any non-empty module, in the local role).
 fn module_runs_here(state: &AppState, m: &Module) -> bool {
-    !state.is_server()
-        || (module_refusal(state, m).is_none() && m.lessons().any(|l| runs_on_server(l).is_ok()))
+    !state.is_server() || m.lessons().any(|l| runs_here(state, l).is_ok())
 }
 
 /// Every acting route on a lesson calls this first: 409 when the lesson
 /// can't be done in this role.
 fn refuse_unless_runs_here(state: &AppState, t: &Target) -> Result<(), ApiError> {
-    runs_here(state, t.module(), t.lesson()).map_err(|_| local_only())
+    runs_here(state, t.lesson()).map_err(|_| local_only())
 }
 
 pub(super) fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, ApiError> {
@@ -280,6 +277,7 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "total": m.lessons().count(),
             "done": done.len(),
             "runs_here": module_runs_here(&state, m),
+            "local_lessons": local_lessons(&state, m),
             "version": m.version,
         }));
     }
@@ -360,7 +358,7 @@ async fn module_detail(
                         "title": l.title,
                         "done": done.contains(&l.key),
                         "project": l.project,
-                        "runs_here": runs_here(&state, m, l).is_ok(),
+                        "runs_here": runs_here(&state, l).is_ok(),
                     })
                 })
                 .collect();
@@ -371,6 +369,7 @@ async fn module_detail(
         "id": m.id,
         "title": m.title,
         "runs_here": module_runs_here(&state, m),
+        "local_lessons": local_lessons(&state, m),
         "chapters": chapters,
     }))
     .into_response())
@@ -453,7 +452,7 @@ async fn lesson(
         .iter()
         .map(|i| json!({"label": i.label, "optional": i.optional}))
         .collect();
-    let local_reason = runs_here(&state, m, l).err();
+    let local_reason = runs_here(&state, l).err();
     let who = resolve_learner(&state, &headers).map_err(internal)?;
     let conflicts = match &who {
         Some(who) if local_reason.is_none() => {
