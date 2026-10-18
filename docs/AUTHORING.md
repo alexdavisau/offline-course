@@ -412,7 +412,7 @@ An image that breaks a rule is never shown as an image, even when `validate` isn
 
 *Working in dark and light themes.* The app has dark and light themes, and the same image shows on both. Give every image its own solid background, light or dark, rather than a transparent one: black lines on a transparent background vanish on a dark theme, and white lines vanish on a light one. Use strong contrast between lines and background, text at least as large as the lesson text when shown at the width it's drawn at, and don't rely on colour alone to tell parts apart (label them). The app adds a thin border and rounded corners, so don't draw your own frame.
 
-**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work** (answer lessons instead show the lesson text with the answer boxes below it, in one scrolling column). Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**. (The bundled lessons aren't consistent yet: most bold **Run** and **Check** but write Reset and Reopen plainly, as in the examples in §12. New lessons bold every button.)
+**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work** (answer lessons instead show the lesson text with the answer boxes below it, in one scrolling column). Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**.
 
 ## 8. Work areas
 
@@ -532,10 +532,10 @@ and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` an
 | `run_with(path, values, label=None)` | what the file printed, with those values swapped in | You check printed output on several inputs, e.g. both sides of an `if`. Runs in the check's own process, so it never touches the working copy. |
 | `has_node(path, "For")` | `True`/`False` | The file has that kind of statement anywhere: `"For"`, `"While"`, `"Break"`, `"Continue"`, `"FunctionDef"` (a `def`, at any depth) or `"Return"` (or the class, `ast.For`). A list comprehension is not a `for` statement. Pairs with list swaps: swap in a new list to test the values, and require `For` so the learner can't hard-code the sum. |
 | `expect_output(printed, expected_lines, label)` | a message, or `None` | Comparing printed output with a list of lines. Spaces at line ends and blank lines at the end are ignored. The message reads `with age = 15, main.py should print "A" then "B" but it printed nothing`. |
-| `call(module, name, args=(), kwargs=None, label=None)` | `(value, printed)` | You call the learner's function with your own arguments, on a module from `load_module` or `load_with`. Its prints are captured and returned, never shown. Each problem is one fail line, and the script stops: `main.py has no function called share — check the spelling after def`; `share is a value, not a function`; `share(5445) doesn't fit share's parameters: it takes to_pay, friends` (the learner's own parameter names, never an answer); `share(5445, 3) crashed: ZeroDivisionError: division by zero`. `label` replaces the call text at the start of those lines (`with 5445 and 3, share crashed: …`). **No per-call timeout**, as with `load_with`: an infinite loop inside the function is stopped only by the check's `timeout_secs`. |
+| `call(module, name, args=(), kwargs=None, label=None)` | `(value, printed)` | You call the learner's function with your own arguments, on a module from `load_module` or `load_with`. Its prints are captured and returned, never shown; anything it writes to stderr is dropped. Each problem is one fail line, and the script stops: `main.py has no function called share — check the spelling after def`; `share is a value, not a function`; `share(5445) doesn't fit share's parameters: it takes to_pay, friends` (the learner's own parameter names, never an answer); `share(5445, 3) crashed: ZeroDivisionError: division by zero` (just `crashed: ValueError` when the error has no message). It catches the learner's errors (`Exception`) and `exit()`, not a `KeyboardInterrupt`. `label` replaces the call text at the start of those lines (`with 5445 and 3, share crashed: …`). **No per-call timeout**, as with `load_with`: an infinite loop inside the function is stopped only by the check's `timeout_secs`. |
 | `function_params(path, name)` | a list of `(parameter, default)` pairs, or `None` | You check a function's shape rather than its result: `[("to_pay", checkkit.NO_DEFAULT), ("friends", 4)]`. `NO_DEFAULT` marks a parameter with no default; `NOT_CONSTANT` marks a default that isn't a plain constant (`len(x)`). Positional-only, ordinary and keyword-only parameters are listed, not `*args`/`**kwargs`. `None` means there is no top-level `def` of that name (a `def` inside another `def` or a class doesn't count). Reads the AST, so it never runs the learner's code, and is fail-closed like `has_node`. |
 | `docstring_of(path, name)` | the docstring text, or `None` | You ask for a docstring on a top-level `def`. `None` if there is no docstring or no such `def`. Fail-closed like `has_node`. |
-| `calls_name(path, name)` | `True`/`False` | The file calls `name(...)` somewhere outside its own top-level `def name`, to prove the main code uses the function the learner wrote. A recursive call inside the `def` doesn't count; a call inside any other `def` does. Only a plain `name(...)` counts, not `obj.name(...)`. |
+| `calls_name(path, name)` | `True`/`False` | The file calls `name(...)` somewhere outside its own top-level `def name`, to prove the main code uses the function the learner wrote. A recursive call inside the `def` doesn't count; a call inside any other `def` does, and so does one in that `def`'s own decorators or default values, which run with the main code. Only a plain `name(...)` counts, not `obj.name(...)`. |
 
 Every helper that reads the learner's code is fail-closed: a missing file or a syntax error stops the script with the same readable line (`main.py has a syntax error on line 2: '(' was never closed`), so the order you call `has_node`, `function_params`, `docstring_of`, `calls_name`, `prints_name`, `computed_names`, `load_module` and `load_with` in never changes the message. Only `run_script` reports a syntax error in its own words, as Python's last traceback line.
 
@@ -642,10 +642,10 @@ It is run once per question, `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/che
 | `too_many`, `too_few` | The nudge after "returned 7 rows, expected 6". Say what to look at, never the answer. |
 | `wrong_rows` | Optional. Added after "shows the row (…), which isn't part of the answer". |
 | `aliases` | Optional. Column names the query must use, in any case and order. Only mentioned once the rows are right. Whether or not it's set, a header that matches one of `columns` must label that column: `SUM(quantity) AS orders, COUNT(*) AS units` fails with "the column named orders holds units' values — check which column each AS names". |
-| `require` | Optional. `[(regex, message)]`: the query text, with comments removed, must match each, for example `(r"\bfrom\b", "count from the data, don't type the number in")`. |
-| `forbid` | Optional. The mirror of `require`: `[(regex, message)]`, and the query text, with comments removed, must match none, for example `(r"\bnow\b", "your answer depends on today's date: use the fixed date the question gives")`. Checked after `require`. |
+| `require` | Optional. `[(regex, message)]`: the query text, with comments removed, must match each, for example `(r"\bfrom\b", "count from the data, don't type the number in")`. A function that takes the text and returns `True` for a match can stand in for the regex, for a test a regex can't say alone (table-aliases blanks string literals first, so an alias inside `'…'` never counts). |
+| `forbid` | Optional. The mirror of `require`: `[(regex, message)]` (or a function, as there), and the query text, with comments removed, must match none, for example `(r"\bnow\b", "your answer depends on today's date: use the fixed date the question gives")`. Checked after `require`. |
 | `nudges` | Optional. `{row: message}`, keyed on a row of the learner's result, for example `{("0.15",): "that's a rate; the question asks for a count", "85": "...", ("14", "9"): "..."}` (a bare cell keys a one-cell row). Cells may be text or numbers and are matched like result cells, so `"85.0"`, `85.0` and `85` are the same key; other text must match exactly. A key matches its row in any column order, so key each wrong row once. When the rows are wrong and the result holds that row, the failure is "shows the row (0.15), which isn't part of the answer: <message>", with the message in place of `wrong_rows`. It applies only once the column and row counts are right; before that, `too_many` and `too_few` speak. It can tell `3` from `0.15` where one `wrong_rows` can't. |
-| `from_data` | Optional. `True`: once the answer is right, the query is run again on a thinned copy of the seed (every second row of every table deleted, by rowid), and it fails with "count from the data, don't type the numbers in" if its result doesn't change. A real count or rate changes; a typed-in one doesn't, `FROM` or not (`SELECT 15 FROM t LIMIT 1`, `SELECT 15 AS "from"`), so use this rather than a `\bfrom\b` `require` in every lesson whose answer is a count. `{"thin": "<condition>", "each_row": True}` deletes the rows matching the condition instead (`DELETE … WHERE <condition>` in every table) and fails if **any** row of the result is unchanged, comparing row by row in result order, so one typed-in row among counted ones fails too (stack-results uses `rowid > 12`). Pick a thinning that changes every right figure, and check it: a right answer that the thinning leaves unchanged would fail. With `labels` it also applies, per label, with the default thinning. |
+| `from_data` | Optional. `True`: once the answer is right, the query is run again on a thinned copy of the seed (every second row of every table deleted, by rowid), and it fails if its result doesn't change. The failure suits the answer: "count from the data, don't type the numbers in" when every expected cell is a number, and "query the data, don't type the rows in" when any cell is text or NULL (ids with postcodes, labels, names). Add `"from_data_message": "…"` to the question dict to use your own line instead. A real count or rate changes; a typed-in one doesn't, `FROM` or not (`SELECT 15 FROM t LIMIT 1`, `SELECT 15 AS "from"`), so use this rather than a `\bfrom\b` `require` in every lesson whose answer is a count. `{"thin": "<condition>", "each_row": True}` deletes the rows matching the condition instead (`DELETE … WHERE <condition>` in every table) and fails if **any** row of the result is unchanged, comparing row by row in result order, so one typed-in row among counted ones fails too (stack-results uses `rowid > 12`). Pick a thinning that changes every right figure, and check it: a right answer that the thinning leaves unchanged would fail. With `labels` it also applies, per label, with the default thinning and the number wording (or `from_data_message`). |
 
 **`main_query`: a file that is one query.** For a lesson whose file holds a single query, with no `-- Question N` line, call `sqlcheck.main_query(query_file, seed, q)` with one question dict. It grades the whole file as that query, with the same dict and messages (`require`, `forbid`, `nudges`, aliases and so on), and says "your query" where a project says "Question 1" (a failed query reads "your query failed: …", not "your query: your query failed: …"). An empty file fails with "write a query first", as `sql_rows` does. The goal is `q1`:
 
@@ -764,7 +764,7 @@ x = 3
 x = x + 2
 ```
 
-Type the number (a whole number) in the answer box, then press Check. Press Reset to clear your answer.
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
@@ -783,7 +783,7 @@ Notes:
 - `match = "number"` accepts `5`, `5.0` and ` 5 `.
 - The idea (a variable) isn't Python-specific, so it comes before the Python lesson that uses it. The task is "predict the result", testing understanding, not recall.
 - The Example uses `apples` and `+ 6`; the task uses `x` and `+ 2`: the same pattern, a different answer.
-- No `## Hint` here, so no **Hint** button. The bundled text writes "press Check" and "Press Reset" without bold; new lessons bold them (§7). The check's `hint` still appears in the failure message.
+- No `## Hint` here, so no **Hint** button. The check's `hint` still appears in the failure message.
 
 ### 12.2 Editor lesson with Run (`editor` + `command`): `python/02-calculations/02-arithmetic/`
 
@@ -842,7 +842,7 @@ Three prices are set at the top of `main.py`. Below them, make two variables:
 
 Let Python do the sums: use the variable names, not numbers you've worked out yourself.
 
-Press **Run** to see the results, then press **Check**. Press Reset to go back to the starting file.
+Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
@@ -948,13 +948,13 @@ blue
 
 Delete the `eggs` line from `practice.txt`. Move to it, delete it with `dd`, then save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
-**Want more practice?** `:Tutor` lesson 2 is all about deleting. Leave it with `:q!`, then press Reopen.
+**Want more practice?** `:Tutor` lesson 2 is all about deleting. Leave it with `:q!`, then press **Reopen**.
 
 ## Hint
 
-If you deleted the wrong line, press `:q!` and `Enter` to quit without saving, then Reopen and try again.
+If you deleted the wrong line, press `:q!` and `Enter` to quit without saving, then **Reopen** and try again.
 
 ## Check
 
@@ -1084,7 +1084,7 @@ That means:
 - trim `- sunscreen sunscreen`, `- book (the one …)` and `DRAFT DRAFT - water bottle` down to the words above;
 - fix the spelling of `umbrela`.
 
-Save and quit with `:wq`, then press **Check**. Each goal ticks off on its own, so you can check part-way: save with `:w`, press **Check**, and carry on. Press Reset to start again.
+Save and quit with `:wq`, then press **Check**. Each goal ticks off on its own, so you can check part-way: save with `:w`, press **Check**, and carry on. Press **Reset** to start again.
 
 ## Hint
 

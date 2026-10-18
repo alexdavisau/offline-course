@@ -37,13 +37,13 @@ blue
 
 Delete the `eggs` line from `practice.txt`. Move to it, delete it with `dd`, then save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
-**Want more practice?** `:Tutor` lesson 2 is all about deleting. Leave it with `:q!`, then press Reopen.
+**Want more practice?** `:Tutor` lesson 2 is all about deleting. Leave it with `:q!`, then press **Reopen**.
 
 ## Hint
 
-If you deleted the wrong line, press `:q!` and `Enter` to quit without saving, then Reopen and try again.
+If you deleted the wrong line, press `:q!` and `Enter` to quit without saving, then **Reopen** and try again.
 
 ## Check
 

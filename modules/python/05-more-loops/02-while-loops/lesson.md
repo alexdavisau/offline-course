@@ -55,7 +55,7 @@ Copy it into `main.py` and press **Run** to see it for yourself.
 
 You're saving up for something. `main.py` sets the `goal` and how much you save each week (`weekly`), with `saved = 0` and `weeks = 0`, and ends by printing `weeks`.
 
-Write a `while` loop that runs while `saved` is less than `goal`. On each pass, add `weekly` to `saved` and add 1 to `weeks`. For the starter's values, Run must print:
+Write a `while` loop that runs while `saved` is less than `goal`. On each pass, add `weekly` to `saved` and add 1 to `weeks`. For the starter's values, **Run** must print:
 
 ```
 Weeks: 4
@@ -65,7 +65,7 @@ Press **Run**, then try other values of `goal` and `weekly`. Then press **Check*
 
 ## Hint
 
-If Run never finishes, `saved` isn't changing inside the loop: check that the line adding `weekly` is indented under the `while`.
+If **Run** never finishes, `saved` isn't changing inside the loop: check that the line adding `weekly` is indented under the `while`.
 
 ## Check
 

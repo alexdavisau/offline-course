@@ -103,7 +103,7 @@ Keep the same bill and the same receipt. Change the program so that:
 3. **Big quantities get a tag** after `cents`: ` (bulk)` for a quantity of 10 or more, ` (many)` for 5 to 9, and nothing otherwise. For example: `10 x Water: 1000 cents (bulk)`.
 4. **After the loop, everything works as before:** the `Total` line, 10% off from 5000 cents, `To pay`, `Free delivery` only when the total is over 8000 cents (before the discount), the split between 4 friends, and `Left over`.
 
-For the bill in `main.py`, Run must print the same eight lines as in the last project:
+For the bill in `main.py`, **Run** must print the same eight lines as in the last project:
 
 ```
 2 x Pizza: 3700 cents
@@ -124,7 +124,7 @@ prices = [1200, 100, 500, 10]
 quantities = [5, 10, 2, 1]
 ```
 
-Run must print:
+**Run** must print:
 
 ```
 5 x Pasta: 6000 cents (many)

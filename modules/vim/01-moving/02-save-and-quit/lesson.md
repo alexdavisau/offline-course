@@ -47,11 +47,11 @@ Neovim saves the file and closes.
 
 `practice.txt` holds the word `world`. Make it read `hello world`. Use Insert mode to type, then press `Esc` and save and quit with `:wq`.
 
-When Neovim has closed, press **Check**. If something goes wrong, press Reset to get the starting file back and open Neovim again.
+When Neovim has closed, press **Check**. If something goes wrong, press **Reset** to get the starting file back and open Neovim again.
 
 ## Hint
 
-If letters you typed turned into commands instead, you weren't in Insert mode. Quit without saving with `:q!`, press Reopen, and start again with `i`.
+If letters you typed turned into commands instead, you weren't in Insert mode. Quit without saving with `:q!`, press **Reopen**, and start again with `i`.
 
 ## Check
 

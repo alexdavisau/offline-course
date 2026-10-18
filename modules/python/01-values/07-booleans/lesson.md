@@ -40,11 +40,11 @@ Copy it into `main.py` and press **Run** to see it for yourself.
 
 In `main.py`, set `is_student` to true and `has_car` to false, using Python's `bool` values.
 
-Press **Run**. It should print `True` and then `False`. Then press **Check**. Press Reset to go back to the starting file.
+Press **Run**. It should print `True` and then `False`. Then press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-If Run says *name 'true' is not defined*, use a capital letter: `True`.
+If **Run** says *name 'true' is not defined*, use a capital letter: `True`.
 
 ## Check
 

@@ -47,7 +47,7 @@ Change `main.py` so that it prints exactly this, and nothing else:
 Hello, world
 ```
 
-Press **Run** to see what your program prints. When it looks right, press **Check**. Press Reset to go back to the starting file.
+Press **Run** to see what your program prints. When it looks right, press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 

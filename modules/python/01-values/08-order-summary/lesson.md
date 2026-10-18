@@ -87,7 +87,7 @@ Each fact gets a label line, then its value on the line below. The label is text
    | `price_2` | `600` |
    | `loyalty_card` | `True` |
 
-2. **Print the summary.** Run must print exactly these lines:
+2. **Print the summary.** **Run** must print exactly these lines:
 
    ```
    Order summary

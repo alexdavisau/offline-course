@@ -51,7 +51,7 @@ Copy it into `main.py` and press **Run** to see it for yourself. Then add a thir
 
 `main.py` sets `tools`. Write a `for` loop that prints `Tool: ` and then the tool's name, one line for each tool. After the loop, print `Done` once.
 
-For the starter's list, Run must print:
+For the starter's list, **Run** must print:
 
 ```
 Tool: saw

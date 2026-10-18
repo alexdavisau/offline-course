@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)(it[’']?s\s+)?operational(\s+metadata)?'''
+expected = '''(?i)(it(['’]?s|\s+is)\s+)?operational(\s+metadata)?'''
 match = "regex"
 hint = "it describes what happened when the table last ran, not its structure or its meaning."
 +++
@@ -40,4 +40,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be operational (also accepted: Operational, operational metadata, it's operational, with a straight or curly apostrophe). Technical (the row count tempts) and business fail.
+The answer must be operational (also accepted: Operational, operational metadata, it's operational, with a straight or curly apostrophe, and it is operational). Technical (the row count tempts) and business fail.

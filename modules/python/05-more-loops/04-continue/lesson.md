@@ -44,7 +44,7 @@ The `0` order is skipped, and the loop carries on to the `5`. Copy it into `main
 
 `main.py` sets a player's `scores`, one per round. A score of `-1` means they missed that round. It also sets `played = 0` and ends by printing it.
 
-Loop over the scores. Skip each `-1` with `continue`. For every other score, print `Score: <score>` and add 1 to `played`. For the starter's list, Run must print:
+Loop over the scores. Skip each `-1` with `continue`. For every other score, print `Score: <score>` and add 1 to `played`. For the starter's list, **Run** must print:
 
 ```
 Score: 7

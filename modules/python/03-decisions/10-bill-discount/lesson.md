@@ -89,7 +89,7 @@ Keep the three items, the total and the friends exactly as they are. Then:
 
    Then the `Each of` and `Left over` lines, as before.
 
-For the bill in `main.py`, Run must print exactly these eight lines:
+For the bill in `main.py`, **Run** must print exactly these eight lines:
 
 ```
 2 x Pizza: 3700 cents

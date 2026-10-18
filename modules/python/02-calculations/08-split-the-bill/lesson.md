@@ -96,7 +96,7 @@ Total: $7 and 50 cents
 3. **Split it.** Store `friends = 4`. Each friend pays the same number of **whole dollars**, so make two variables:
    - `each`: the whole dollars each friend pays. One dollar from every friend is `friends * 100` cents, so whole division by that gives the dollars each.
    - `left_over`: the cents still to pay after that, using a remainder.
-4. **Print the receipt.** Run must print exactly these six lines:
+4. **Print the receipt.** **Run** must print exactly these six lines:
 
    ```
    2 x Pizza: 3700 cents
@@ -109,7 +109,7 @@ Total: $7 and 50 cents
 
    Print each line with an f-string, as in *Putting variables into text*. Each `{ }` slot holds a variable name, so store every number you print (such as each item's cost) in a variable first.
 
-Press **Run** as you go to see what your program prints. Press **Check** to see which goals you've reached; they tick off one at a time. Press Reset to go back to the starting file.
+Press **Run** as you go to see what your program prints. Press **Check** to see which goals you've reached; they tick off one at a time. Press **Reset** to go back to the starting file.
 
 ## Hint
 

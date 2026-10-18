@@ -43,7 +43,7 @@ Copy it into `main.py` and press **Run**. Then indent `print(pile)` and press **
 
 ## Try it
 
-`main.py` sets `prices` and ends with `print(total)`. Above that line, make `total` the sum of `prices`, using a `for` loop. For the starter's list, Run must print exactly one line:
+`main.py` sets `prices` and ends with `print(total)`. Above that line, make `total` the sum of `prices`, using a `for` loop. For the starter's list, **Run** must print exactly one line:
 
 ```
 28
@@ -53,7 +53,7 @@ Press **Run**, then press **Check**. Press **Reset** to go back to the starting 
 
 ## Hint
 
-If Run prints only the last price, `total = 0` is inside the loop, so it's set back to 0 on every pass. Move it above the `for` line.
+If **Run** prints only the last price, `total = 0` is inside the loop, so it's set back to 0 on every pass. Move it above the `for` line.
 
 ## Check
 
