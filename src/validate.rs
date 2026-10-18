@@ -9,6 +9,7 @@ use crate::check::{run_check, CheckContext, CheckOutcome, CheckSpec};
 use crate::diag::Diagnostic;
 use crate::image::{alt_text, image_ref, lesson_image, AssetProblem, ImageRef};
 use crate::module::{load_module, Lesson, Module, WorkArea};
+use crate::nvim::NvimConfig;
 
 pub struct ValidationReport {
     pub module_id: Option<String>,
@@ -81,6 +82,7 @@ pub(crate) fn with_context<R>(
         work_dir: &work_dir,
         answer,
         answers,
+        nvim_lesson: l.nvim_config == NvimConfig::Lesson,
     }))
 }
 
@@ -628,5 +630,20 @@ mod tests {
         apply_removed(&work, &r).unwrap();
         assert!(!work.join("a.txt").exists() && !work.join("old").exists());
         assert!(work.join("keep.txt").exists() && base.path().join("outside.txt").exists());
+    }
+
+    /// Every check and Run goes through `with_context`, so this is where a
+    /// lesson-mode Neovim lesson's checks learn to use the sandbox.
+    #[test]
+    fn with_context_marks_lesson_mode_neovim() {
+        let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+        let work = tempfile::tempdir().unwrap();
+        for (cfg, want) in [(NvimConfig::Clean, false), (NvimConfig::Lesson, true)] {
+            let mut l = lesson(&["notes.txt"]);
+            l.work_area = crate::module::WorkArea::Neovim;
+            l.nvim_config = cfg;
+            let got = with_context(&m, &l, work.path(), None, None, |ctx| ctx.nvim_lesson);
+            assert_eq!(got, Ok(want), "{cfg:?}");
+        }
     }
 }

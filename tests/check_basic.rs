@@ -9,6 +9,7 @@ fn ctx<'a>(dir: &'a Path, answer: Option<&'a str>) -> CheckContext<'a> {
         work_dir: dir,
         answer,
         answers: None,
+        nvim_lesson: false,
     }
 }
 

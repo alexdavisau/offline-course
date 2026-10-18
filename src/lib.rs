@@ -6,6 +6,7 @@ pub mod frontmatter;
 pub mod game;
 pub mod image;
 pub mod module;
+pub mod nvim;
 pub mod process;
 pub mod progress;
 #[cfg(feature = "local")]

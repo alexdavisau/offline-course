@@ -11,6 +11,7 @@ fn ctx(dir: &Path) -> CheckContext<'_> {
         work_dir: dir,
         answer: None,
         answers: None,
+        nvim_lesson: false,
     }
 }
 
@@ -351,5 +352,51 @@ fn process_environment_is_allowlisted() {
     // so it is written into the script.
     let script = format!("WANT_PATH='{app_path}'\n{script}");
     let o = run(&script, 5);
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+// --- nvim_config = "lesson": the check's Neovim sandbox ------------------
+
+fn nvim_ctx(dir: &Path, nvim_lesson: bool) -> CheckContext<'_> {
+    CheckContext {
+        nvim_lesson,
+        ..ctx(dir)
+    }
+}
+
+/// A lesson-mode check gets exactly the six sandbox variables, all inside
+/// the working copy, so an `nvim` it runs loads the lesson's config and
+/// never the learner's own.
+#[test]
+fn lesson_mode_check_runs_in_the_sandbox() {
+    let d = tempfile::tempdir().unwrap();
+    let script = r#"
+w="$WORK_DIR"
+test "$XDG_CONFIG_HOME" = "$w/config" || echo '{"fail": "XDG_CONFIG_HOME"}'
+test "$XDG_DATA_HOME" = "$w/data" || echo '{"fail": "XDG_DATA_HOME"}'
+test "$XDG_STATE_HOME" = "$w/state" || echo '{"fail": "XDG_STATE_HOME"}'
+test "$XDG_CACHE_HOME" = "$w/cache" || echo '{"fail": "XDG_CACHE_HOME"}'
+test "$XDG_CONFIG_DIRS" = "$w/.xdg-none" || echo '{"fail": "XDG_CONFIG_DIRS"}'
+test "$XDG_DATA_DIRS" = "$w/.xdg-none" || echo '{"fail": "XDG_DATA_DIRS"}'
+test "$(env | grep -c '^XDG_')" = 6 || echo '{"fail": "other XDG variables"}'
+"#;
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), true));
+    assert!(o.passed, "{:?}", o.failures);
+    // The same script fails outside lesson mode, so it really tests something.
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
+    assert!(!o.passed);
+}
+
+/// A clean-mode check (every check today) still sees no XDG_* at all: the
+/// allowlist is unchanged.
+#[test]
+fn clean_mode_check_sees_no_xdg() {
+    // Make sure the app has one to leak (Rust's env lock makes this safe
+    // against other tests reading the environment).
+    std::env::set_var("XDG_TRAINER_PROBE", "leaked");
+    let d = tempfile::tempdir().unwrap();
+    let script =
+        r#"env | grep -q '^XDG_' && echo '{"fail": "an XDG variable reached the check"}'; exit 0"#;
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
     assert!(o.passed, "{:?}", o.failures);
 }

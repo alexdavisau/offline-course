@@ -113,7 +113,7 @@ async fn ws_rejects_non_pty_work_area() {
 
 #[tokio::test]
 async fn ws_rejects_neovim_without_editable() {
-    let modules = smoke_modules(&[("01-vim", "neovim", "")]);
+    let modules = smoke_modules(&[("01-vim", "neovim", "", "", "")]);
     let data = tempfile::tempdir().unwrap();
     let st = state(modules.path(), data.path(), 4747);
     st.store.create_learner("Alex").unwrap();
@@ -123,8 +123,10 @@ async fn ws_rejects_neovim_without_editable() {
 
 // --- Live smoke: real `trainer local`, raw WebSocket client --------------
 
-/// A temp module `smoke` with one chapter holding the given (key, work_area, editable) lessons.
-fn smoke_modules(lessons: &[(&str, &str, &str)]) -> tempfile::TempDir {
+/// A temp module `smoke` with one chapter holding the given lessons:
+/// (key, work_area, editable, extra front-matter line, starter text).
+/// An empty starter text means "text\n".
+fn smoke_modules(lessons: &[(&str, &str, &str, &str, &str)]) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let m = root.path().join("smoke");
     std::fs::create_dir_all(m.join("01-basics")).unwrap();
@@ -134,19 +136,31 @@ fn smoke_modules(lessons: &[(&str, &str, &str)]) -> tempfile::TempDir {
     )
     .unwrap();
     std::fs::write(m.join("01-basics/_chapter.md"), "# Basics\n").unwrap();
-    for (key, area, editable) in lessons {
+    for (key, area, editable, front, starter) in lessons {
         let dir = m.join("01-basics").join(key);
         std::fs::create_dir_all(&dir).unwrap();
         let editable_line = if editable.is_empty() {
             String::new()
         } else {
-            std::fs::write(dir.join(editable), "text\n").unwrap();
+            let file = dir.join(editable);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let text = if starter.is_empty() {
+                "text\n"
+            } else {
+                starter
+            };
+            std::fs::write(file, text).unwrap();
             format!("editable = [\"{editable}\"]\n")
+        };
+        let front = if front.is_empty() {
+            String::new()
+        } else {
+            format!("{front}\n")
         };
         std::fs::write(
             dir.join("lesson.md"),
             format!(
-                "+++\nwork_area = \"{area}\"\n{editable_line}\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# Shell\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nUse the shell.\n\n## Check\n\nAnswer `x`.\n"
+                "+++\nwork_area = \"{area}\"\n{front}{editable_line}\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# Shell\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nUse the shell.\n\n## Check\n\nAnswer `x`.\n"
             ),
         )
         .unwrap();
@@ -179,8 +193,15 @@ fn start_server_with(env: &[(&str, &Path)]) -> Server {
 
 fn start_server_env(env: &[(&str, &std::ffi::OsStr)]) -> Server {
     let modules = smoke_modules(&[
-        ("01-shell", "terminal", ""),
-        ("02-vim", "neovim", "notes.txt"),
+        ("01-shell", "terminal", "", "", ""),
+        ("02-vim", "neovim", "notes.txt", "", ""),
+        (
+            "03-cfg",
+            "neovim",
+            "config/nvim/init.lua",
+            "nvim_config = \"lesson\"",
+            "vim.fn.writefile({\"lesson\"}, \"marker.txt\")\n",
+        ),
     ]);
     let data = tempfile::tempdir().unwrap();
     ProgressStore::open(&data.path().join("progress.db"))
@@ -663,4 +684,85 @@ fn ws_neovim_environment_is_clean() {
     if cfg!(target_os = "macos") {
         assert_eq!(shell, "/bin/zsh -f");
     }
+}
+
+// --- nvim_config = "lesson" ---------------------------------------------
+
+/// A server whose app environment points Neovim at a learner config in two
+/// ways: `XDG_CONFIG_HOME` (tmp A) and `HOME/.config` (tmp B). Each writes a
+/// marker if it ever runs. Returns the server and both folders.
+fn start_server_with_user_configs() -> (Server, tempfile::TempDir, tempfile::TempDir) {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for (init, marker) in [
+        (a.path().join("nvim/init.lua"), a.path().join("user-marker")),
+        (
+            b.path().join(".config/nvim/init.lua"),
+            b.path().join("home-marker"),
+        ),
+    ] {
+        std::fs::create_dir_all(init.parent().unwrap()).unwrap();
+        std::fs::write(
+            &init,
+            format!(
+                "vim.fn.writefile({{'yes'}}, {:?})\n",
+                marker.display().to_string()
+            ),
+        )
+        .unwrap();
+    }
+    let srv = start_server_with(&[("XDG_CONFIG_HOME", a.path()), ("HOME", b.path())]);
+    (srv, a, b)
+}
+
+/// Opens `03-cfg`, waits for its `init.lua` on screen, quits with `:qa`, and
+/// returns the lesson's working copy (found by the marker its config writes).
+fn run_lesson_config_session(srv: &Server) -> std::path::PathBuf {
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/03-cfg");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.read_until(|o| o.contains("init.lua"));
+    ws.send(2, b":qa\r");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+    let markers = find_files(srv._data.path(), "marker.txt");
+    assert_eq!(
+        markers.len(),
+        1,
+        "the lesson's init.lua didn't run: {markers:?}"
+    );
+    markers[0].parent().unwrap().to_path_buf()
+}
+
+/// Needs `nvim` on PATH. `nvim_config = "lesson"` loads the working copy's
+/// `config/nvim/init.lua`, and neither of the learner's own configs.
+#[test]
+#[ignore]
+fn ws_neovim_lesson_config_loads_the_lesson_init() {
+    let (srv, a, b) = start_server_with_user_configs();
+    let work = run_lesson_config_session(&srv);
+    assert_eq!(
+        std::fs::read_to_string(work.join("marker.txt")).unwrap(),
+        "lesson\n"
+    );
+    assert!(
+        !a.path().join("user-marker").exists(),
+        "XDG_CONFIG_HOME init.lua ran"
+    );
+    assert!(
+        !b.path().join("home-marker").exists(),
+        "~/.config/nvim/init.lua ran"
+    );
+}
+
+/// Needs `nvim` on PATH. Neovim's own state (shada, log) goes into the
+/// working copy's `state/`, never the learner's home (F18).
+#[test]
+#[ignore]
+fn ws_neovim_lesson_state_stays_in_the_working_copy() {
+    let (srv, _a, b) = start_server_with_user_configs();
+    let work = run_lesson_config_session(&srv);
+    let shada = work.join("state/nvim/shada/main.shada");
+    assert!(shada.is_file(), "no {}", shada.display());
+    assert!(
+        !b.path().join(".local").exists(),
+        "Neovim wrote under HOME/.local"
+    );
 }

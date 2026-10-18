@@ -22,6 +22,7 @@ use tokio::sync::mpsc;
 use super::api::{internal, io_error, learner, local_only, Target};
 use super::{error, ApiError, AppState};
 use crate::module::{Lesson, WorkArea};
+use crate::nvim::{lesson_env, NvimConfig};
 use crate::pty::{clean_env, course_shell, PtySession};
 
 /// How long, in total, to keep forwarding output after the child exits. A
@@ -31,10 +32,19 @@ const DRAIN: Duration = Duration::from_millis(500);
 /// Neovim on `file`. `bg` is the page's scheme ("light" or "dark"): with it,
 /// Neovim picks its matching default colours and leaves the background to the
 /// terminal, which is painted in the theme's ground. Anything else is ignored.
-pub(super) fn nvim_command(file: &str, bg: Option<&str>) -> Vec<String> {
+/// `cfg` is the lesson's `nvim_config`: `Lesson` drops `--clean` and nothing
+/// else, so Neovim loads the working copy's config (see `environment`).
+/// Those `-c` commands run after `init.lua`, so in lesson mode they still
+/// override a learner's colour scheme in the pane.
+pub(super) fn nvim_command(file: &str, bg: Option<&str>, cfg: NvimConfig) -> Vec<String> {
+    let mut cmd = vec!["nvim".to_string()];
     // `--clean`: the learner's own config can't remap what a lesson
-    // teaches. `-n`: no swap file, so Reset or Reopen never meets E325.
-    let mut cmd = vec!["nvim".to_string(), "--clean".to_string(), "-n".to_string()];
+    // teaches. A lesson-mode config is the lesson's own, so it's loaded.
+    if cfg == NvimConfig::Clean {
+        cmd.push("--clean".to_string());
+    }
+    // `-n`: no swap file, so Reset or Reopen never meets E325.
+    cmd.push("-n".to_string());
     // `:!` and `:terminal` run the course shell too (Neovim splits 'shell' on
     // spaces), so the learner's zshrc and aliases stay out of those as well.
     cmd.push("--cmd".to_string());
@@ -65,11 +75,19 @@ pub(super) fn terminal_command() -> Vec<String> {
 }
 
 /// The child's environment: the allowlist from `clean_env`. A terminal gets
-/// the course prompt; Neovim also keeps XDG_* (where its state goes).
-fn environment(l: &Lesson) -> Vec<(String, String)> {
+/// the course prompt; a clean-mode Neovim also keeps XDG_* (where its state
+/// goes). A lesson-mode Neovim keeps none of the app's XDG_* and gets the
+/// sandbox in its working copy `cwd` instead (`crate::nvim::lesson_env`, the
+/// same folders its checks see).
+fn environment(l: &Lesson, cwd: &std::path::Path) -> Vec<(String, String)> {
     let shell = course_shell();
-    match l.work_area {
-        WorkArea::Terminal => clean_env(&shell, true, &[]),
+    match (l.work_area, l.nvim_config) {
+        (WorkArea::Terminal, _) => clean_env(&shell, true, &[]),
+        (WorkArea::Neovim, NvimConfig::Lesson) => {
+            let mut env = clean_env(&shell, false, &[]);
+            env.extend(lesson_env(cwd));
+            env
+        }
         _ => clean_env(&shell, false, &["XDG_"]),
     }
 }
@@ -79,7 +97,7 @@ fn command(l: &Lesson, bg: Option<&str>) -> Result<Vec<String>, ApiError> {
     match l.work_area {
         WorkArea::Terminal => Ok(terminal_command()),
         WorkArea::Neovim => match l.editable.first() {
-            Some(file) => Ok(nvim_command(file, bg)),
+            Some(file) => Ok(nvim_command(file, bg, l.nvim_config)),
             None => Err(error(
                 StatusCode::BAD_REQUEST,
                 "this Neovim lesson has no editable file",
@@ -120,7 +138,7 @@ pub(super) async fn session(
         .ensure(&who.id, t.module(), t.lesson())
         .map_err(io_error)?;
     // Spawn before upgrading so a missing program is a plain HTTP error.
-    let env = environment(t.lesson());
+    let env = environment(t.lesson(), &cwd);
     let pty = PtySession::spawn_clean(&cmd, &cwd, 80, 24, &env).map_err(internal)?;
     Ok(ws.on_upgrade(move |socket| bridge(socket, pty)))
 }
@@ -229,7 +247,10 @@ async fn bridge(mut socket: WebSocket, pty: PtySession) {
 
 #[cfg(test)]
 mod tests {
-    use super::{nvim_command, shell_setting, terminal_command};
+    use super::{environment, nvim_command, shell_setting, terminal_command};
+    use crate::module::{load_module, WorkArea};
+    use crate::nvim::{lesson_env, NvimConfig};
+    use std::path::Path;
 
     fn course_shell_setting() -> String {
         shell_setting(&crate::pty::course_shell().command().join(" "))
@@ -237,7 +258,7 @@ mod tests {
 
     #[test]
     fn neovim_runs_the_course_shell_for_bang_and_terminal() {
-        let cmd = nvim_command("notes.txt", None);
+        let cmd = nvim_command("notes.txt", None, NvimConfig::Clean);
         let at = cmd
             .iter()
             .position(|a| *a == course_shell_setting())
@@ -262,7 +283,7 @@ mod tests {
     #[test]
     fn neovim_follows_the_page_background() {
         for bg in ["light", "dark"] {
-            let cmd = nvim_command("notes.txt", Some(bg));
+            let cmd = nvim_command("notes.txt", Some(bg), NvimConfig::Clean);
             let set = format!("set background={bg}");
             let at = cmd.iter().position(|a| *a == set).expect("background set");
             assert_eq!(cmd[at - 1], "-c");
@@ -278,7 +299,7 @@ mod tests {
     #[test]
     fn unknown_background_is_left_to_neovim() {
         for bg in [None, Some("blue"), Some("light|set shell=x")] {
-            let cmd = nvim_command("notes.txt", bg);
+            let cmd = nvim_command("notes.txt", bg, NvimConfig::Clean);
             let shell = course_shell_setting();
             assert_eq!(
                 cmd,
@@ -286,5 +307,65 @@ mod tests {
                 "{bg:?}"
             );
         }
+    }
+
+    /// Lesson mode loads the working copy's config: no `--clean`, and
+    /// nothing else added to or taken from the clean-mode command.
+    #[test]
+    fn lesson_mode_drops_only_clean() {
+        let shell = course_shell_setting();
+        let file = "config/nvim/init.lua";
+        assert_eq!(
+            nvim_command(file, None, NvimConfig::Lesson),
+            ["nvim", "-n", "--cmd", &shell, "--", file]
+        );
+        let cmd = nvim_command(file, Some("dark"), NvimConfig::Lesson);
+        assert_eq!(
+            cmd,
+            [
+                "nvim",
+                "-n",
+                "--cmd",
+                &shell,
+                "-c",
+                "set background=dark",
+                "-c",
+                "highlight Normal guibg=NONE ctermbg=NONE",
+                "--",
+                file
+            ]
+        );
+        assert!(!cmd.iter().any(|a| a == "--clean"), "{cmd:?}");
+    }
+
+    fn neovim_lesson(cfg: NvimConfig) -> crate::module::Lesson {
+        let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+        let mut l = m.lesson("02-file").unwrap().clone();
+        l.work_area = WorkArea::Neovim;
+        l.nvim_config = cfg;
+        l
+    }
+
+    /// Lesson mode keeps none of the app's XDG_* and sets exactly the six
+    /// sandbox variables; clean mode is unchanged (it keeps XDG_*).
+    #[test]
+    fn lesson_mode_environment_is_the_sandbox() {
+        let work = Path::new("work/learner/m/k");
+        let env = environment(&neovim_lesson(NvimConfig::Lesson), work);
+        let mut xdg: Vec<_> = env
+            .iter()
+            .filter(|(k, _)| k.starts_with("XDG_"))
+            .cloned()
+            .collect();
+        let mut want = lesson_env(work);
+        xdg.sort();
+        want.sort();
+        assert_eq!(xdg, want);
+
+        let shell = crate::pty::course_shell();
+        assert_eq!(
+            environment(&neovim_lesson(NvimConfig::Clean), work),
+            crate::pty::clean_env(&shell, false, &["XDG_"])
+        );
     }
 }

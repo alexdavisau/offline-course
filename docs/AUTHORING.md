@@ -126,7 +126,7 @@ cmd = ["python3", "main.py"]
 | `editable` | editor and neovim: yes; terminal: when it needs files; answer: no | `editable = ["main.py"]` | The starter files copied into the learner's working copy, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a file of that name in the lesson folder (§9). The editor and Neovim open the **first** one, so order matters there; for terminal lessons order doesn't matter (§8.1). Leave it out for answer lessons. |
 | `project` | last lesson of each chapter | `project = true` | Marks the chapter's project. Defaults to `false`. |
 | `builds_on` | projects | `builds_on = ["variables", "arithmetic"]` | Keys of **earlier** lessons in this module that the lesson uses. The lesson screen lists their titles under "You'll use". Naming the lesson itself, a later lesson or a key that doesn't exist is an error. |
-| `nvim_config` | no | `nvim_config = "clean"` | Neovim lessons only. `"clean"` is the default and the only value accepted today (`"lesson"`, a per-lesson config, is planned). Usually leave it out. |
+| `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config (§8.2). Leave it out unless the lesson teaches Neovim configuration. |
 | `[check]` | yes | a table | How the lesson is checked (§5). |
 | `[run]` | no | a table | The Run button (§6). Editor lessons only. |
 
@@ -423,10 +423,10 @@ One per lesson.
 | `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
 | `terminal` | A real shell, the clean **course shell** (§8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
-| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal. **Reopen** after quitting. | Vim motions and editing. | `file_equals`, or `criteria` for projects |
+| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal (with `nvim_config = "lesson"`, `nvim -n` in a sandbox: §8.2). **Reopen** after quitting. | Vim motions and editing; Neovim configuration (§8.2). | `file_equals`, or `criteria` for projects |
 
 - **Editor highlighting** comes from the file extension: `.py`, `.sql`, `.rs`, `.lua`, `.toml`, `.md`. Anything else is plain text.
-- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**.
+- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**. A lesson with `nvim_config = "lesson"` drops `--clean` and loads the working copy's config instead (§8.2).
 - Terminal and Neovim open on phones with a notice that they work best on a computer with a keyboard.
 
 ### 8.1 Terminal lessons
@@ -448,7 +448,7 @@ One per lesson.
 - **Program:** `/bin/zsh -f` on macOS; elsewhere `bash --noprofile --norc` if bash is installed, else `/bin/sh`. None of them reads a startup file (`~/.zshrc`, `~/.bashrc`, `~/.profile`, `$ENV`), so there are no aliases (`ls` is the system's own `ls`: no icons, no colours), no custom key bindings and no plugins. It's not a login shell. zsh still reads `/etc/zshenv` if the machine's administrator created one (stock macOS has none), so a managed Mac may differ.
 - **Environment:** built from an allowlist, not inherited: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept. `TERM` is `xterm-256color`, `COLORTERM` is `truecolor` (the terminal draws 24-bit colour), `SHELL` names the course shell, and `PATH` is `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin` followed by the app's own `PATH` without its relative entries (`.`, `bin`). Everything else is dropped, including `EDITOR` and `VISUAL` (which would put zsh in vi mode), `CDPATH` (which would change where `cd` goes), `PROMPT_COMMAND` and `CLICOLOR_FORCE`. `INPUTRC` is `/dev/null`, macOS bash's "default shell is now zsh" notice is silenced, and `HISTFILE` is `/dev/null`, so the learner's real history is never written.
 - **Prompt:** the working folder's name then `$ ` (`apples $ `) in zsh and bash; just `$ ` in sh.
-- **Neovim lessons** get the same allowlist (plus `XDG_*`, where Neovim keeps its state), on top of `--clean`. Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
+- **Neovim lessons** get the same allowlist (plus `XDG_*`, where Neovim keeps its state), on top of `--clean`. With `nvim_config = "lesson"`, none of the app's `XDG_*` is kept: the sandbox's own six are set instead (§8.2). Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
 
 So:
 
@@ -461,6 +461,23 @@ So:
 2. **Check relative facts in a terminal lesson.** Have the learner run `pwd > here.txt` inside the target folder. The check then tests that `here.txt` exists **in that folder** (proof the learner went there), that it holds one line, that the line starts with `/`, and that it ends with the path relative to the working copy (`/garden/roses`). The solution's `here.txt` holds any made-up path with that ending, such as `/home/learner/work/garden/roses`.
 
 Option 2 accepts a typed-in path with the right ending. That's the limit of what can be checked, so put the real evidence in where the file is, not what it says, and say so in `## Check`.
+
+### 8.2 Neovim lessons with their own config (`nvim_config = "lesson"`)
+
+For lessons that teach Neovim configuration. Neovim runs as `nvim -n` (no `--clean`), with its XDG folders pointing into the lesson's working copy, so it loads the lesson's `init.lua` and never the learner's own `~/.config/nvim`:
+
+| Variable | Folder in the working copy | Holds |
+| --- | --- | --- |
+| `XDG_CONFIG_HOME` | `config/` | `config/nvim/init.lua`, `config/nvim/lua/*.lua` |
+| `XDG_DATA_HOME` | `data/` | `data/nvim/site/pack/<group>/{start,opt}/<plugin>/…` |
+| `XDG_STATE_HOME` | `state/` | Neovim's own shada and log. Never a starter or solution file. |
+| `XDG_CACHE_HOME` | `cache/` | Neovim's own cache. Never a starter or solution file. |
+| `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | `.xdg-none` (never created) | Nothing: no system or Homebrew folder joins the runtime path, so every machine sees the same one. |
+
+- **Starters** are ordinary `editable` files at those paths, such as `editable = ["config/nvim/init.lua"]`. The first one is the file Neovim opens.
+- **Checks get the same six variables.** A `command` check in such a lesson sees exactly these folders, so an `nvim` it runs loads the lesson's config, not the learner's. (A check in any other lesson sees no `XDG_*` at all.)
+- **The page's colours still win.** The pane's `set background=…` and `highlight Normal` run after `init.lua`, so a colour scheme set in the lesson's config is overridden in the pane. No lesson teaches colour schemes, so this is fine; don't write one that does.
+- **Reset** deletes the working copy, so it clears `state/` and `cache/` too.
 
 ## 9. Starters and solutions
 

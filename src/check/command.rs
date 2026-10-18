@@ -103,7 +103,9 @@ pub struct ProcessOutput {
 /// gets an allowlisted environment (see `crate::process::allowlisted`), not the
 /// app's own: the app's PATH unchanged (no minimal list in front, which on
 /// macOS would put the Xcode `python3` stub ahead of the learner's Python),
-/// `TERM=dumb`, and `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`. So PYTHONPATH,
+/// `TERM=dumb`, and `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; in a
+/// `nvim_config = "lesson"` lesson, also the Neovim sandbox's six XDG
+/// variables (`crate::nvim::lesson_env`). So PYTHONPATH,
 /// CDPATH and the app's tokens never reach a module's code. Shared by the `command`
 /// check and the lesson Run button. The error is a learner-readable reason.
 /// A build without the `local` feature never runs anything: it always refuses
@@ -140,6 +142,9 @@ fn spawn_and_wait(
         .env("TERM", "dumb");
     if let Some(path) = std::env::var_os("PATH") {
         command.env("PATH", path);
+    }
+    if ctx.nvim_lesson {
+        command.envs(crate::nvim::lesson_env(ctx.work_dir));
     }
     let mut child = command
         .args(&cmd[1..])
