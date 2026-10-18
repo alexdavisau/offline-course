@@ -27,6 +27,7 @@ pub mod client_ip;
 mod health;
 #[cfg(feature = "local")]
 mod pty;
+pub mod roles;
 mod theme;
 
 /// One load of the modules directory: what loaded and what did not.
@@ -175,16 +176,16 @@ pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<
 ///
 /// In the server role the learner router sits behind one session layer:
 /// every `/api/*` route needs a session except sign-in, sign-out, `/api/me`
-/// and reading themes. Static assets, `/theme.css`, `/theme-assets/*`,
-/// `/module-assets/*` and `/healthz` stay public.
+/// and reading themes. Admin and facilitator routes are mounted only from
+/// the tables in [`roles`], each behind its role. Static assets,
+/// `/theme.css`, `/theme-assets/*`, `/module-assets/*` and `/healthz` stay
+/// public.
 pub fn app(state: AppState) -> Router {
     #[cfg(feature = "local")]
     let pty_session = get(pty::session);
     #[cfg(not(feature = "local"))]
     let pty_session = get(no_pty);
-    let mut learner = api::routes(state.role)
-        .merge(theme::write_routes())
-        .route("/api/pty/{id}/{key}", pty_session);
+    let mut learner = api::routes(state.role).route("/api/pty/{id}/{key}", pty_session);
     if state.is_server() {
         learner = learner
             .route_layer(middleware::from_fn_with_state(
@@ -197,6 +198,8 @@ pub fn app(state: AppState) -> Router {
             .method_not_allowed_fallback(method_not_allowed);
     }
     learner
+        .merge(roles::admin_router(&state))
+        .merge(roles::facilitator_router(&state))
         .merge(api::public_routes())
         .merge(theme::public_routes())
         .merge(auth::routes(state.is_server()))
@@ -207,7 +210,7 @@ pub fn app(state: AppState) -> Router {
 }
 
 /// 405 for a path that exists without this method.
-async fn method_not_allowed() -> ApiError {
+pub(crate) async fn method_not_allowed() -> ApiError {
     error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")
 }
 

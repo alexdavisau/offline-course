@@ -40,7 +40,6 @@ pub fn routes(role: AppRole) -> Router<AppState> {
     Router::new()
         .route("/api/learner", learner)
         .route("/api/modules", get(list_modules))
-        .route("/api/load-errors", get(load_errors))
         .route("/api/modules/{id}", get(module_detail))
         .route("/api/lessons/{id}/{key}", get(lesson))
         .route(
@@ -265,7 +264,9 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
     Ok(Json(out).into_response())
 }
 
-async fn load_errors(State(state): State<AppState>) -> Json<Vec<String>> {
+/// Modules that failed to load: admin only in the server role (mounted
+/// from `roles::admin_handlers`).
+pub(super) async fn load_errors(State(state): State<AppState>) -> Json<Vec<String>> {
     Json(
         state
             .modules

@@ -282,7 +282,7 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     .into_response())
 }
 
-fn sign_in_first() -> ApiError {
+pub(super) fn sign_in_first() -> ApiError {
     error(StatusCode::UNAUTHORIZED, "Sign in first")
 }
 
@@ -291,15 +291,19 @@ fn sign_in_first() -> ApiError {
 /// `resolve_learner`, in a task-local for the rest of the request.
 pub(super) async fn require_session(
     State(state): State<AppState>,
-    mut req: Request,
+    req: Request,
     next: Next,
 ) -> Response {
     match current_user(&state, req.headers()) {
-        Ok(Some(user)) => {
-            req.extensions_mut().insert(user.clone());
-            SESSION_USER.scope(user, next.run(req)).await
-        }
+        Ok(Some(user)) => run_as(user, req, next).await,
         Ok(None) => sign_in_first().into_response(),
         Err(e) => internal(e).into_response(),
     }
+}
+
+/// Serves `req` as `user`: in its extensions and, for `current_user`, in
+/// the task-local, so the handler never looks the session up again.
+pub(super) async fn run_as(user: User, mut req: Request, next: Next) -> Response {
+    req.extensions_mut().insert(user.clone());
+    SESSION_USER.scope(user, next.run(req)).await
 }

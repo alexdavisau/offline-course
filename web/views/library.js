@@ -55,8 +55,18 @@ function moduleCard(m, index) {
   );
 }
 
+/** Modules that failed to load (admin only): a 403 means none to show. */
+async function loadErrors() {
+  try {
+    return await api.loadErrors();
+  } catch (e) {
+    if (e.status === 403) return [];
+    throw e;
+  }
+}
+
 export async function libraryView(_params, ctx) {
-  const [mods, errors] = await Promise.all([api.modules(), api.loadErrors()]);
+  const [mods, errors] = await Promise.all([api.modules(), ctx.admin ? loadErrors() : []]);
   const page = h("section", { class: "page library" });
 
   if (ctx.summary && ctx.summary.continue) page.append(continueBanner(ctx.summary.continue, mods));

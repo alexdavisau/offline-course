@@ -75,6 +75,9 @@ function renderHeader() {
   if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
   if (learner) end.push(h("span", { class: "learner" }, learner.name));
   if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
+  // The configurator is admin only (always the case in the local app).
+  const themeLink = document.querySelector('[data-nav="theme"]');
+  if (themeLink) themeLink.hidden = !isAdmin();
   document.body.classList.toggle("signed-out", isServer() && !me.id);
   document.body.classList.toggle("signed-in", isServer() && !!me.id);
   headerEnd.replaceChildren(...end);
@@ -84,6 +87,11 @@ function renderHeader() {
 
 function isServer() {
   return !!me && me.role === "server";
+}
+
+/** Whether /api/me lists the admin role (the local app's one learner does). */
+function isAdmin() {
+  return !!me && Array.isArray(me.roles) && me.roles.includes("admin");
 }
 
 async function loadMe() {
@@ -221,7 +229,7 @@ async function route() {
     await loadSummary();
     if (!live()) return;
     renderHeader();
-    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme };
+    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin() };
 
     const { parts, params } = parseHash();
     if (parts.length === 0) {
@@ -236,7 +244,7 @@ async function route() {
     } else if (parts[0] === "progress" && parts.length === 1) {
       setNav("progress");
       show(await progressView({}, ctx));
-    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2) {
+    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
       setNav("theme");
       show(await settingsView({ name: params.get("name") }, ctx));
     } else {

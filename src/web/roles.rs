@@ -1,0 +1,176 @@
+//! Role gating (design §3.9–3.11) and the route inventory.
+//!
+//! Every mutating route is classified in exactly one table here. Admin and
+//! facilitator routes are mounted only from [`admin_handlers`] and
+//! [`facilitator_handlers`], whose `(Method, path)` pairs must equal
+//! [`ADMIN_ROUTES`] and [`FACILITATOR_ROUTES`]; `tests/roles.rs` fails when
+//! a route is registered without a row.
+
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, MethodRouter};
+use axum::Router;
+
+use super::api::internal;
+use super::auth::{current_user, run_as, sign_in_first};
+use super::{api, error, method_not_allowed, theme, ApiError, AppState};
+use crate::accounts::UserRole;
+
+/// Routes that need the `admin` role in the server role.
+pub const ADMIN_ROUTES: &[(Method, &str)] = &[
+    (Method::PUT, "/api/themes/{name}"),
+    (Method::POST, "/api/themes/active"),
+    (Method::POST, "/api/themes/import"),
+    (Method::PUT, "/api/themes/{name}/logo"),
+    (Method::PUT, "/api/themes/{name}/fonts/{file}"),
+    (Method::POST, "/api/themes/{name}/duplicate"),
+    (Method::POST, "/api/themes/{name}/preview"),
+    (Method::GET, "/api/themes/{name}/export"),
+    (Method::GET, "/api/load-errors"),
+    // Phase 4 module install: gated before it exists.
+    (Method::POST, "/api/admin/modules"),
+];
+
+/// Facilitator controls (stubs, 501, design §3.10): the `facilitator` role.
+pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
+    (Method::GET, "/api/facilitator/board"),
+    (Method::POST, "/api/facilitator/hint"),
+    (Method::POST, "/api/facilitator/pause"),
+    (Method::POST, "/api/facilitator/reveal"),
+];
+
+/// Mutating routes open to any learner: public, or behind a session.
+pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
+    (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
+    (Method::POST, "/api/lessons/{id}/{key}/check"),
+    (Method::PUT, "/api/lessons/{id}/{key}/answers"),
+    (Method::POST, "/api/lessons/{id}/{key}/hint"),
+    (Method::POST, "/api/lessons/{id}/{key}/reset"),
+    // 409 on the server: learner code runs only in the local app.
+    (Method::POST, "/api/lessons/{id}/{key}/run"),
+    (Method::POST, "/api/lessons/{id}/{key}/solution"),
+    // 409 on the server, like `run`.
+    (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
+    // Local role only: the server's learners are accounts.
+    (Method::POST, "/api/learner"),
+    // Server role only.
+    (Method::POST, "/api/login"),
+    (Method::POST, "/api/logout"),
+];
+
+/// Server-role `/api/sync/*`: device token in `Authorization`, never a cookie.
+pub const SYNC_ROUTES: &[(Method, &str)] = &[];
+
+/// 401 without a live session, 403 without `role`; otherwise the request
+/// runs as the signed-in user. A no-op in the local role: one learner on
+/// 127.0.0.1, who may do everything (design §3.5).
+pub async fn require_role(
+    role: UserRole,
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !state.is_server() {
+        return next.run(req).await;
+    }
+    match current_user(&state, req.headers()) {
+        Ok(Some(user)) if user.has_role(role) => run_as(user, req, next).await,
+        Ok(Some(_)) => {
+            error(StatusCode::FORBIDDEN, "You don't have access to this").into_response()
+        }
+        Ok(None) => sign_in_first().into_response(),
+        Err(e) => internal(e).into_response(),
+    }
+}
+
+type Handlers = Vec<(Method, &'static str, MethodRouter<AppState>)>;
+
+/// The only place admin routes are mounted; must match [`ADMIN_ROUTES`].
+fn admin_handlers() -> Handlers {
+    let mut handlers = theme::admin_handlers();
+    handlers.push((Method::GET, "/api/load-errors", get(api::load_errors)));
+    handlers.push((Method::POST, "/api/admin/modules", post(not_built)));
+    handlers
+}
+
+/// The only place facilitator routes are mounted; must match
+/// [`FACILITATOR_ROUTES`].
+fn facilitator_handlers() -> Handlers {
+    vec![
+        (Method::GET, "/api/facilitator/board", get(not_built)),
+        (Method::POST, "/api/facilitator/hint", post(not_built)),
+        (Method::POST, "/api/facilitator/pause", post(not_built)),
+        (Method::POST, "/api/facilitator/reveal", post(not_built)),
+    ]
+}
+
+/// The admin routes behind `require_role(Admin)`. Same-path public `GET`s
+/// stay in the public router; this layer wraps only the admin methods.
+pub fn admin_router(state: &AppState) -> Router<AppState> {
+    gated(admin_handlers(), state, UserRole::Admin)
+}
+
+/// The facilitator routes behind `require_role(Facilitator)`.
+pub fn facilitator_router(state: &AppState) -> Router<AppState> {
+    gated(facilitator_handlers(), state, UserRole::Facilitator)
+}
+
+fn gated(handlers: Handlers, state: &AppState, role: UserRole) -> Router<AppState> {
+    let mut router = Router::new();
+    for (_, path, handler) in handlers {
+        router = router.route(path, handler);
+    }
+    router
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            move |s: State<AppState>, req: Request, next: Next| require_role(role, s, req, next),
+        ))
+        // `route_layer` also wraps each path's "method not allowed"
+        // answer; replacing it keeps a wrong method a 405 for anyone.
+        .method_not_allowed_fallback(method_not_allowed)
+}
+
+/// A reserved route whose feature is not built yet.
+async fn not_built() -> ApiError {
+    error(StatusCode::NOT_IMPLEMENTED, "Not built yet")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    fn pairs(handlers: Handlers) -> HashSet<(Method, &'static str)> {
+        let v: Vec<_> = handlers.into_iter().map(|(m, p, _)| (m, p)).collect();
+        let set: HashSet<_> = v.iter().cloned().collect();
+        assert_eq!(set.len(), v.len(), "a handler is listed twice");
+        set
+    }
+
+    fn table(rows: &[(Method, &'static str)]) -> HashSet<(Method, &'static str)> {
+        rows.iter().cloned().collect()
+    }
+
+    #[test]
+    fn admin_router_matches_table() {
+        assert_eq!(pairs(admin_handlers()), table(ADMIN_ROUTES));
+        assert_eq!(pairs(facilitator_handlers()), table(FACILITATOR_ROUTES));
+    }
+
+    #[test]
+    fn tables_do_not_overlap() {
+        let tables = [
+            ADMIN_ROUTES,
+            FACILITATOR_ROUTES,
+            LEARNER_MUTATIONS,
+            SYNC_ROUTES,
+        ];
+        let mut seen = HashSet::new();
+        for row in tables.iter().flat_map(|t| t.iter()) {
+            assert!(seen.insert(row.clone()), "{row:?} is in two tables");
+        }
+    }
+}

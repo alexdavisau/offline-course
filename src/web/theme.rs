@@ -5,9 +5,9 @@
 use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, FromRequest, Path, Request, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post, put, MethodRouter};
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -36,35 +36,49 @@ pub fn public_routes() -> Router<AppState> {
         .route("/api/themes/{name}", get(theme))
 }
 
-/// Changing themes. In the server role these sit behind a session (and
-/// become admin only in design §3.9).
-pub fn write_routes() -> Router<AppState> {
-    // Each body limit is enforced while the body streams in, before it is buffered.
+/// Changing themes: admin only in the server role, mounted from
+/// `roles::admin_handlers`. Each body limit is enforced while the body
+/// streams in, before it is buffered.
+pub(super) fn admin_handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> {
     let toml_limit = || DefaultBodyLimit::max(TOML_BODY_LIMIT);
-    Router::new()
-        .route("/api/themes/active", post(activate).layer(toml_limit()))
-        .route(
+    vec![
+        (
+            Method::PUT,
+            "/api/themes/{name}",
+            put(save).layer(toml_limit()),
+        ),
+        (
+            Method::POST,
+            "/api/themes/active",
+            post(activate).layer(toml_limit()),
+        ),
+        (
+            Method::POST,
             "/api/themes/import",
             post(import).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
-        )
-        .route("/api/themes/{name}", put(save).layer(toml_limit()))
-        .route(
-            "/api/themes/{name}/preview",
-            post(preview).layer(toml_limit()),
-        )
-        .route(
+        ),
+        (
+            Method::PUT,
             "/api/themes/{name}/logo",
             put(upload_logo).layer(DefaultBodyLimit::max(MAX_LOGO_BYTES)),
-        )
-        .route(
+        ),
+        (
+            Method::PUT,
             "/api/themes/{name}/fonts/{file}",
             put(upload_font).layer(DefaultBodyLimit::max(MAX_FONT_BYTES)),
-        )
-        .route("/api/themes/{name}/export", get(export))
-        .route(
+        ),
+        (
+            Method::POST,
             "/api/themes/{name}/duplicate",
             post(duplicate).layer(toml_limit()),
-        )
+        ),
+        (
+            Method::POST,
+            "/api/themes/{name}/preview",
+            post(preview).layer(toml_limit()),
+        ),
+        (Method::GET, "/api/themes/{name}/export", get(export)),
+    ]
 }
 
 async fn css(State(s): State<AppState>) -> Response {
