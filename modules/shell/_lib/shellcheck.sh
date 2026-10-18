@@ -163,3 +163,14 @@ stray_count() {
     done
     find "$_dir" -mindepth 1 -maxdepth 1 ! -name '.*' "$@" -exec printf . \; 2>/dev/null | wc -c | tr -d ' '
 }
+
+# holds PATH TEXT: a regular file at the relative PATH (exact names, as has_file)
+# whose contents are exactly the one line TEXT, with or without a final newline.
+# A copy or a move keeps a file's bytes, so this tells a moved or copied starter
+# file from one made by hand (empty, or with other text).
+holds() {
+    has_file "$1" || return 1
+    _c=$(cat "$1" 2>/dev/null; echo x)
+    [ "$_c" = "$2
+x" ] || [ "$_c" = "${2}x" ]
+}
