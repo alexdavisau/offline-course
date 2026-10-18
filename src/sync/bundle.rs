@@ -4,7 +4,7 @@
 //!
 //! A bundle comes from a server, so `install` treats it as hostile: every
 //! path is a plain relative path (no `..`, no root, no backslash, no
-//! dotfile, no symlink on the way), no two paths clash (case-insensitively,
+//! dotfile but a solution's `.removed` list, no symlink on the way), no two paths clash (case-insensitively,
 //! as on macOS), sizes are capped before and after decoding, files are
 //! written owner-writable and never executable, and nothing in it is run.
 //! The module is unpacked into a staging folder, loaded and checked
@@ -22,6 +22,7 @@ use crate::check::files::safe_join_existing;
 use crate::diag::Diagnostic;
 use crate::module::{downloads_dir, is_identifier, load_module, parse_version, Module};
 use crate::theme::base64;
+use crate::validate::REMOVED_FILE;
 
 /// The most file content (decoded) one bundle carries.
 pub const MAX_BUNDLE_BYTES: usize = 20 * 1024 * 1024;
@@ -82,6 +83,16 @@ impl From<io::Error> for BuildError {
     }
 }
 
+/// Whether `path` is a lesson solution's `.removed` list
+/// (`solutions/<chapter>/<lesson>/.removed`, AUTHORING §9): the one dotfile
+/// a bundle carries, because without it a solution that deletes a starter
+/// file fails once downloaded. Install checks it as `validate` does
+/// (`static_problems`), and it is only ever read.
+fn is_solution_removed_list(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    parts.len() == 4 && parts[0] == "solutions" && parts[3] == REMOVED_FILE
+}
+
 /// Why a bundle path is refused, or `None` for a plain relative path.
 fn path_problem(path: &str) -> Option<&'static str> {
     if path.is_empty() || path.len() > MAX_PATH_BYTES {
@@ -96,10 +107,13 @@ fn path_problem(path: &str) -> Option<&'static str> {
     if path.chars().any(char::is_control) || path.contains(':') {
         return Some("contains a character a module path can't");
     }
-    for part in path.split('/') {
-        match part {
+    let solution_list = is_solution_removed_list(path);
+    let parts: Vec<&str> = path.split('/').collect();
+    for (i, part) in parts.iter().enumerate() {
+        match *part {
             "" => return Some("has an empty part"),
             "." | ".." => return Some("contains `.` or `..`"),
+            p if p == REMOVED_FILE && solution_list && i == parts.len() - 1 => {}
             p if p.starts_with('.') => return Some("names a dotfile"),
             "__pycache__" => return Some("names __pycache__"),
             _ => {}
@@ -109,7 +123,8 @@ fn path_problem(path: &str) -> Option<&'static str> {
 }
 
 /// The files a bundle of `m` carries, as `(path, file, size)` in path
-/// order: everything in the module folder except dotfiles, `__pycache__/`
+/// order: everything in the module folder except dotfiles (a solution's
+/// `.removed` list is the one exception), `__pycache__/`
 /// and anything that isn't a plain file or folder (a symlink is never
 /// followed).
 pub fn files(m: &Module) -> Result<Vec<(String, PathBuf, u64)>, BuildError> {
@@ -129,12 +144,13 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf, u64)>) -> Resu
                 e.path().display()
             )));
         };
-        if name.starts_with('.') || name == "__pycache__" {
-            continue;
-        }
         let rel = format!("{prefix}{name}");
         // `DirEntry::file_type` doesn't follow links.
         let t = e.file_type()?;
+        let kept_dotfile = t.is_file() && is_solution_removed_list(&rel);
+        if (name.starts_with('.') && !kept_dotfile) || name == "__pycache__" {
+            continue;
+        }
         if t.is_dir() {
             walk(&e.path(), &format!("{rel}/"), out)?;
         } else if t.is_file() {
@@ -416,5 +432,23 @@ mod tests {
             assert_eq!(path_problem(good), None, "{good:?}");
         }
         assert!(path_problem(&"a".repeat(MAX_PATH_BYTES + 1)).is_some());
+    }
+
+    #[test]
+    fn only_a_solutions_removed_list_may_be_a_dotfile() {
+        assert_eq!(path_problem("solutions/02-ch/04-mv/.removed"), None);
+        for bad in [
+            ".removed",
+            "02-ch/04-mv/.removed",
+            "solutions/.removed",
+            "solutions/02-ch/.removed",
+            "solutions/02-ch/04-mv/sub/.removed",
+            "solutions/02-ch/04-mv/.removed/x",
+            "solutions/02-ch/04-mv/.removed2",
+            "solutions/02-ch/04-mv/.Removed",
+            "solutions/.git/04-mv/.removed",
+        ] {
+            assert!(path_problem(bad).is_some(), "{bad:?}");
+        }
     }
 }

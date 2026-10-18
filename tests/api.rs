@@ -2297,7 +2297,7 @@ async fn show_answer_skips_empty_stretch_boxes() {
 }
 
 #[tokio::test]
-async fn solution_names_removed_files_without_their_content() {
+async fn solution_names_removed_and_new_files() {
     let modules = fixture_copy();
     let lesson = modules.path().join("mini/01-basics/02-file");
     let md = std::fs::read_to_string(lesson.join("lesson.md")).unwrap();
@@ -2318,6 +2318,12 @@ async fn solution_names_removed_files_without_their_content() {
         "# the task deletes the old folder\nold\n",
     )
     .unwrap();
+    // Files the solution creates are listed after the starter's, as new;
+    // dotfiles (a .keep placeholder) are not.
+    let sol = modules.path().join("mini/solutions/01-basics/02-file");
+    std::fs::create_dir_all(sol.join("archive/empty")).unwrap();
+    std::fs::write(sol.join("archive/draft.txt"), "moved draft\n").unwrap();
+    std::fs::write(sol.join("archive/empty/.keep"), "").unwrap();
     let f = fixture_from(modules.path());
     f.state.store.create_learner("Alex").unwrap();
     let (status, v) = send(&f.app, reveal("/api/lessons/mini/02-file/solution")).await;
@@ -2326,7 +2332,8 @@ async fn solution_names_removed_files_without_their_content() {
         v,
         json!({"files": [
             {"name": "notes.txt", "content": "done\n"},
-            {"name": "old/draft.txt", "content": "", "deleted": true}
+            {"name": "old/draft.txt", "content": "", "deleted": true},
+            {"name": "archive/draft.txt", "content": "moved draft\n", "new": true}
         ]})
     );
 }

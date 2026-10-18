@@ -141,8 +141,9 @@ impl Removed {
 }
 
 /// Reads `sol/.removed`, if there is one. A listed path must stay inside the
-/// working copy, must not be `.removed` itself, and must be in the starter: an
-/// `editable` file, or a folder holding one.
+/// working copy, must not be `.removed` itself, must be in the starter (an
+/// `editable` file, or a folder holding one), and must not also be in the
+/// solution, whose copy the deletion would remove.
 pub(crate) fn removed_list(l: &Lesson, sol: &Path) -> Removed {
     let mut out = Removed::default();
     let text = match fs::read_to_string(sol.join(REMOVED_FILE)) {
@@ -181,6 +182,12 @@ pub(crate) fn removed_list(l: &Lesson, sol: &Path) -> Removed {
         } else if !starter.iter().any(|s| s.starts_with(&rel)) {
             problem(format!(
                 "{line} isn't in the starter — only an editable file, or a folder holding one, can be removed"
+            ));
+        } else if fs::symlink_metadata(sol.join(&rel)).is_ok() {
+            // Deleting runs after the overlay, so it would delete the
+            // solution's own file (or the files in the solution's folder).
+            problem(format!(
+                "{line} is also in the solution — removing it would delete the solution's own copy; keep it in one place only"
             ));
         } else {
             out.paths.push(rel);
@@ -565,6 +572,36 @@ mod tests {
         assert_eq!(lines(&r), vec![Some(1), Some(2), Some(3)], "{r:?}");
         assert!(r.problems[0].1.contains("isn't in the starter"), "{r:?}");
         assert!(r.paths.is_empty());
+    }
+
+    #[test]
+    fn a_path_the_solution_also_has_is_rejected() {
+        let sol = tempfile::tempdir().unwrap();
+        fs::create_dir_all(sol.path().join("old")).unwrap();
+        fs::write(sol.path().join("old/new.txt"), "n").unwrap();
+        fs::write(sol.path().join("a.txt"), "a").unwrap();
+        fs::write(sol.path().join(REMOVED_FILE), "a.txt\nold\nb.txt\n").unwrap();
+        let r = removed_list(&lesson(&["a.txt", "old/x.txt", "b.txt"]), sol.path());
+        assert_eq!(lines(&r), vec![Some(1), Some(2)], "{r:?}");
+        assert!(
+            r.problems
+                .iter()
+                .all(|(_, m)| m.contains("also in the solution")),
+            "{r:?}"
+        );
+        assert_eq!(r.paths, vec![PathBuf::from("b.txt")]);
+    }
+
+    #[test]
+    fn only_the_top_level_list_is_left_out_of_the_copy() {
+        let sol = tempfile::tempdir().unwrap();
+        fs::create_dir_all(sol.path().join("sub")).unwrap();
+        fs::write(sol.path().join(REMOVED_FILE), "a.txt\n").unwrap();
+        fs::write(sol.path().join("sub").join(REMOVED_FILE), "x\n").unwrap();
+        let work = tempfile::tempdir().unwrap();
+        copy_tree(sol.path(), work.path(), true).unwrap();
+        assert!(!work.path().join(REMOVED_FILE).exists());
+        assert!(work.path().join("sub").join(REMOVED_FILE).is_file());
     }
 
     #[test]

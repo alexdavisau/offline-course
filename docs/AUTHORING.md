@@ -437,10 +437,11 @@ One per lesson.
 
 - An empty folder can't be a starter. Give each folder at least one file; `editable = ["docs/notes.txt"]` creates `docs/`.
 - Order doesn't matter: the terminal opens in the working copy whatever the list says.
-- `editable` can be left out; the working copy then starts empty, and **Show answer** has nothing to show (the solution endpoint returns 404), so the Hint must carry the weight.
+- `editable` can be left out; the working copy then starts empty, and **Show answer** shows only the files the solution creates, marked "(new)" (§9). With none, it has nothing to show (the solution endpoint returns 404), so the Hint must carry the weight.
 - The terminal UI doesn't show the list. The learner finds the files with the commands you teach.
-- Files the learner creates don't need to be listed. If you do list one (with a starter, such as an empty placeholder), **Show answer** shows the solution's version of it, which is the only way to make Show answer useful in a terminal lesson. The placeholder must still fail the check.
-- **Show answer shows every `editable` file**, fixtures included. Keep the list short (two or three files) so the answer stays readable.
+- Files the learner creates don't need to be listed: **Show answer** lists every file the solution adds, marked "(new)" (§9). If you do list one (with a starter, such as an empty placeholder), Show answer shows the solution's version of it in the starter's place. The placeholder must still fail the check.
+- **Show answer shows every `editable` file**, fixtures included, then the solution's new files. Keep both short (two or three files each) so the answer stays readable.
+- **No dotfiles in a solution** other than `.removed`: a module download carries no other dotfile, so a `.keep` placeholder would vanish. Hold an empty folder open with a plain file instead (`recipes/soups/keep.txt`).
 
 **The course shell.** Terminal lessons never run the learner's own `$SHELL` or its startup files. Every learner gets the same clean shell:
 
@@ -477,9 +478,9 @@ Option 2 accepts a typed-in path with the right ending. That's the limit of what
   letter.txt
   ```
 
-  `validate` and preview delete these paths after laying the solution over the starter, then run the check. `.removed` itself is never copied into the working copy. `validate` reports, at the line in `.removed`, a path that leaves the working copy (`../x`, `/x`), one that isn't in the starter (it must be an `editable` file or a folder holding one), and `.removed` listing itself. A moved file needs both: its new place in the solution (`archive/letter.txt`) and its old place in `.removed`.
+  `validate` and preview delete these paths after laying the solution over the starter, then run the check. `.removed` itself is never copied into the working copy. `validate` reports, at the line in `.removed`, a path that leaves the working copy (`../x`, `/x`), one that isn't in the starter (it must be an `editable` file or a folder holding one), and `.removed` listing itself, and a path the solution also holds (the deletion would remove the solution's own file, or the files in its folder). `.removed` is the one dotfile a module download carries, at exactly `solutions/<chapter>/<lesson>/.removed`; install checks it the same way. A moved file needs both: its new place in the solution (`archive/letter.txt`) and its old place in `.removed`.
 
-**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. An `editable` file covered by `.removed` is listed as "(deleted)", with no content. It never shows other files (see §8.1 for terminal lessons).
+**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. An `editable` file covered by `.removed` is listed as "(deleted)", with no content. After the `editable` files come the solution's other files, in path order, each marked "(new)" with its path, so a move shows where the file went (`letter.txt (deleted)`, then `archive/letter.txt (new)`). `answer.txt`, `answers.toml` and names starting with `.` are never listed (see §8.1 for terminal lessons).
 
 **What `validate` runs, for every lesson:**
 

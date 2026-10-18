@@ -1,5 +1,5 @@
 # mkdir: a folder recipes in the work folder, with a folder soups inside it.
-# Names are case-exact. Files (such as the solution's .keep) are never looked at.
+# Names are case-exact. Files (such as the solution's keep.txt) are never looked at.
 . "$MODULE_DIR/_lib/shellcheck.sh"
 
 if has_dir recipes/soups; then
