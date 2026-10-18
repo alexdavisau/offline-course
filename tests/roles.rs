@@ -399,11 +399,56 @@ async fn local_role_theme_mutations_still_work() {
     assert_eq!(ThemeStore::new(data.path()).active().name, "copy");
 }
 
-/// Paths registered with a string literal anywhere under `src/web`.
+/// Path-like string literals in route-building source that are not
+/// routes, each with its reason. Anything else that starts with `/` must be
+/// in `ALL_ROUTES`.
+const NOT_ROUTES: &[(&str, &str)] = &[
+    (
+        "/",
+        "server.rs: an origin URL's empty path, when parsing public_origin",
+    ),
+    ("/data", "server.rs: the container's default data directory"),
+    (
+        "/app/modules",
+        "server.rs: the container's default modules directory",
+    ),
+    (
+        "/theme-assets/{}/logo",
+        "theme.rs: a format! string building a logo URL",
+    ),
+    ("/odd'path/sh", "web/pty.rs: a shell path in a unit test"),
+];
+
+/// Every plain string literal starting with `/` in `text`: a route path
+/// however it is mounted (inside `.route("…")`, from a const, or from a
+/// `(Method, path, handler)` tuple). Literals inside an escaped string
+/// (`\"/x\"`) are skipped; they are markup, not paths.
+fn path_literals(text: &str) -> BTreeSet<String> {
+    let re = regex::Regex::new(r#"(?:^|[^\\])"(/[^"\\\s]*)""#).unwrap();
+    re.captures_iter(text).map(|c| c[1].to_string()).collect()
+}
+
+/// The found literals that are neither a route in `ALL_ROUTES` nor an
+/// allowlisted non-route.
+fn unlisted(found: &BTreeSet<String>) -> Vec<String> {
+    let known: HashSet<&str> = ALL_ROUTES
+        .iter()
+        .map(|(_, p)| *p)
+        .chain(NOT_ROUTES.iter().map(|(p, _)| *p))
+        .collect();
+    found
+        .iter()
+        .filter(|p| !known.contains(p.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Path literals in every source file that can build routes: all of
+/// `src/web`, `src/server.rs`, and any other file under `src` that uses axum.
 fn registered_paths() -> BTreeSet<String> {
-    let re = regex::Regex::new(r#"\.route\(\s*"([^"]+)""#).unwrap();
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = BTreeSet::new();
-    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/web")];
+    let mut dirs = vec![src.clone()];
     while let Some(dir) = dirs.pop() {
         for entry in std::fs::read_dir(&dir).unwrap() {
             let p = entry.unwrap().path();
@@ -411,11 +456,38 @@ fn registered_paths() -> BTreeSet<String> {
                 dirs.push(p);
             } else if p.extension().is_some_and(|e| e == "rs") {
                 let text = std::fs::read_to_string(&p).unwrap();
-                found.extend(re.captures_iter(&text).map(|c| c[1].to_string()));
+                let builds_routes = p.starts_with(src.join("web"))
+                    || p == src.join("server.rs")
+                    || text.contains("axum");
+                if builds_routes {
+                    found.extend(path_literals(&text));
+                }
             }
         }
     }
     found
+}
+
+/// The scan sees a path however it is mounted: the review's break (an
+/// unlisted `POST /api/wipe` mounted from a const) and a tuple-mounted
+/// path both fail; listed paths and escaped markup do not.
+#[test]
+fn inventory_scan_catches_non_literal_paths() {
+    let fixture = r#"
+        const WIPE: &str = "/api/wipe";
+        fn routes() -> Router<AppState> {
+            Router::new()
+                .route(WIPE, post(reset))
+                .route("/api/progress", get(progress))
+        }
+        fn admin() -> Handlers {
+            vec![(Method::POST, "/api/users", post(create_user))]
+        }
+        const HTML: &str = "<img src=\"/module-assets/m/d.png\">";
+    "#;
+    let found = path_literals(fixture);
+    assert!(found.contains("/api/wipe"), "{found:?}");
+    assert_eq!(unlisted(&found), ["/api/users", "/api/wipe"]);
 }
 
 /// Whether the router answers `method` on `path` itself, rather than with
@@ -434,7 +506,10 @@ async fn answered_routes(paths: &BTreeSet<&'static str>) -> HashSet<(Method, &'s
         Method::PUT,
         Method::PATCH,
         Method::DELETE,
+        Method::OPTIONS,
+        Method::TRACE,
     ];
+    // HEAD is left out: axum answers it on every GET route by itself.
     let server = Server::new();
     let data = tempfile::tempdir().unwrap();
     let modules = tempfile::tempdir().unwrap();
@@ -461,15 +536,17 @@ async fn no_unlisted_mutating_route() {
     let all: HashSet<(Method, &str)> = ALL_ROUTES.iter().cloned().collect();
     let all_paths: BTreeSet<&str> = ALL_ROUTES.iter().map(|(_, p)| *p).collect();
 
-    // A path registered in the source must be in ALL_ROUTES.
-    let unlisted: Vec<String> = registered_paths()
-        .into_iter()
-        .filter(|p| !all_paths.contains(p.as_str()))
-        .collect();
+    // Every path literal in route-building source is a listed route or an
+    // allowlisted non-route, however the route is mounted.
+    let unlisted = unlisted(&registered_paths());
     assert!(
         unlisted.is_empty(),
         "add to ALL_ROUTES and classify: {unlisted:?}"
     );
+    // The allowlist holds no real route.
+    for (p, why) in NOT_ROUTES {
+        assert!(!all_paths.contains(p), "{p} is a route, not {why}");
+    }
 
     // Every classified row is a real route.
     let tables = [
