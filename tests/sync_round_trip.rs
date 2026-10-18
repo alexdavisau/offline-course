@@ -112,10 +112,19 @@ impl Server {
         }
     }
 
+    /// Answers again on the same port. Another test can bind the port while
+    /// this server is stopped, so binding is retried for up to 2 s.
     async fn restart(&mut self) {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", self.port))
-            .await
-            .unwrap();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        let listener = loop {
+            match tokio::net::TcpListener::bind(("127.0.0.1", self.port)).await {
+                Ok(l) => break l,
+                Err(_) if tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await
+                }
+                Err(e) => panic!("port {} taken by another test: {e}", self.port),
+            }
+        };
         self.task = Some(serve(self.state.clone(), listener));
     }
 

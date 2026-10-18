@@ -215,8 +215,20 @@ fn healthcheck_exit_codes() {
     let _ = child.wait();
     assert_eq!(healthy, 0);
     assert_eq!(not_found, 1);
-    assert_eq!(
-        healthcheck(&format!("http://127.0.0.1:{}/healthz", free_port())),
-        1
-    );
+    assert_eq!(nothing_answers(), 1);
+}
+
+/// The healthcheck's exit code for a port nothing answers on. A port found
+/// free can be taken by another test's server before the healthcheck runs,
+/// so the answer counts only if the port still refuses a connection
+/// afterwards; otherwise it's tried again on a new port.
+fn nothing_answers() -> i32 {
+    for _ in 0..3 {
+        let port = free_port();
+        let code = healthcheck(&format!("http://127.0.0.1:{port}/healthz"));
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            return code;
+        }
+    }
+    panic!("every free port was taken by another test before the healthcheck ran");
 }
