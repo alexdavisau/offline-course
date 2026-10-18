@@ -15,7 +15,7 @@ use axum::Router;
 
 use super::api::internal;
 use super::auth::{current_user, run_as, sign_in_first};
-use super::{api, auth, error, method_not_allowed, theme, ApiError, AppState};
+use super::{api, error, method_not_allowed, theme, users, ApiError, AppState};
 use crate::accounts::UserRole;
 
 /// Routes that need the `admin` role in the server role.
@@ -100,7 +100,7 @@ type Handlers = Vec<(Method, &'static str, MethodRouter<AppState>)>;
 fn admin_handlers() -> Handlers {
     let mut handlers = theme::admin_handlers();
     handlers.push((Method::GET, "/api/load-errors", get(api::load_errors)));
-    handlers.extend(auth::admin_user_handlers());
+    handlers.extend(users::admin_handlers());
     handlers.push((Method::POST, "/api/admin/modules", post(not_built)));
     handlers
 }

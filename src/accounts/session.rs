@@ -83,6 +83,40 @@ impl SessionStore {
         Ok((secret, session))
     }
 
+    /// Starts a session for `user_id` only while `password_hash` is still
+    /// their password and they are enabled, checked in the same statement
+    /// that inserts it. A sign-in whose password check overlapped a reset
+    /// gets `None` instead of a session that outlives the reset (the reset
+    /// commits its new hash and its session wipe together).
+    pub fn create_if_password(
+        &self,
+        user_id: &str,
+        password_hash: &str,
+    ) -> anyhow::Result<Option<(String, Session)>> {
+        let now = self.now();
+        let secret = new_secret();
+        let session = Session {
+            user_id: user_id.to_string(),
+            created_at: now,
+            expires_at: now + SESSION_TTL_SECS,
+        };
+        let conn = self.conn();
+        conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
+        let n = conn.execute(
+            "INSERT INTO sessions (id_digest, user_id, created_at, last_seen, expires_at)
+             SELECT ?1, ?2, ?3, ?3, ?4 FROM users
+             WHERE id = ?2 AND password_hash = ?5 AND disabled = 0",
+            params![
+                digest(&secret),
+                user_id,
+                now,
+                session.expires_at,
+                password_hash
+            ],
+        )?;
+        Ok((n == 1).then_some((secret, session)))
+    }
+
     /// The signed-in user, when `secret` names a live session of an
     /// enabled user. Use slides the expiry to 30 days from now, written at
     /// most once an hour. An expired session, or one whose user is gone

@@ -29,6 +29,7 @@ mod health;
 mod pty;
 pub mod roles;
 mod theme;
+mod users;
 
 /// One load of the modules directory: what loaded and what did not.
 pub struct ModuleSet {
@@ -218,6 +219,39 @@ pub(crate) async fn method_not_allowed() -> ApiError {
 #[cfg(not(feature = "local"))]
 async fn no_pty() -> ApiError {
     api::local_only()
+}
+
+/// `Json<T>` whose rejection (bad syntax, wrong shape, no JSON content
+/// type) is the usual `{"error": ...}` body with axum's status: 400, 422
+/// or 415. The message never echoes the body, which may hold a password.
+pub(crate) struct ApiJson<T>(pub T);
+
+impl<T, S> axum::extract::FromRequest<S> for ApiJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, ApiError> {
+        use axum::extract::rejection::JsonRejection;
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(v)) => Ok(ApiJson(v)),
+            Err(r) => {
+                let message = match &r {
+                    JsonRejection::JsonDataError(_) => {
+                        "The request is missing a field, or has one it shouldn't"
+                    }
+                    JsonRejection::JsonSyntaxError(_) => "The request body isn't valid JSON",
+                    JsonRejection::MissingJsonContentType(_) => {
+                        "Send the request body as application/json"
+                    }
+                    _ => "The request body couldn't be read",
+                };
+                Err(error(r.status(), message))
+            }
+        }
+    }
 }
 
 /// An error rendered as JSON `{"error": ...}` with its status.

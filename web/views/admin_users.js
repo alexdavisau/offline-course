@@ -63,7 +63,7 @@ export async function adminUsersView(_params, ctx) {
 
   function showLink(user, url, purpose) {
     const reset = purpose === "reset";
-    linkTitle.textContent = `${reset ? "Reset" : "Invite"} link for ${user.display_name}`;
+    linkTitle.textContent = `${reset ? "Reset" : "Invite"} link for ${user.display_name} (${user.username})`;
     linkInput.value = url;
     copied.textContent = "";
     linkNote.textContent = `Send this to ${user.display_name} yourself. It works once and expires in 7 days; making a new one stops this one working.${reset ? " Using it signs them out everywhere." : ""}`;
@@ -96,6 +96,13 @@ export async function adminUsersView(_params, ctx) {
         } catch (e) {
           addMsg.textContent = e.message;
           addMsg.hidden = false;
+          // The user may exist even though the invite step failed; show
+          // them, so "Invite link" on their card is the way to retry.
+          try {
+            await reload();
+          } catch {
+            // The error above is the one worth showing.
+          }
         }
         addButton.disabled = false;
       },

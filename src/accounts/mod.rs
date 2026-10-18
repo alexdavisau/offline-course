@@ -62,7 +62,8 @@ impl User {
 
 #[derive(Debug)]
 pub enum AccountError {
-    /// Another user has this username (compared case-insensitively).
+    /// Another user has this username, compared by [`username_key`]
+    /// (Unicode lowercase, so `Émile` and `émile` are the same name).
     UsernameTaken,
     /// The username is empty, too long or contains control characters.
     InvalidUsername,
@@ -123,6 +124,7 @@ impl AccountStore {
             "CREATE TABLE IF NOT EXISTS users (
                  id TEXT PRIMARY KEY,
                  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                 username_key TEXT NOT NULL,
                  display_name TEXT NOT NULL,
                  password_hash TEXT,
                  team_id TEXT,
@@ -135,6 +137,7 @@ impl AccountStore {
                  PRIMARY KEY (user_id, role)
              );",
         )?;
+        migrate_username_key(&mut conn)?;
         Ok(AccountStore {
             conn: Mutex::new(conn),
         })
@@ -177,9 +180,16 @@ impl AccountStore {
         // applies instead of a mid-transaction SQLITE_BUSY.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let inserted = tx.execute(
-            "INSERT INTO users (id, username, display_name, password_hash, team_id, created_at, disabled)
-             VALUES (?1, ?2, ?3, ?4, NULL, ?5, 0)",
-            params![user.id, user.username, user.display_name, hash, user.created_at],
+            "INSERT INTO users (id, username, username_key, display_name, password_hash, team_id, created_at, disabled)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, 0)",
+            params![
+                user.id,
+                user.username,
+                username_key(&user.username),
+                user.display_name,
+                hash,
+                user.created_at
+            ],
         );
         match inserted {
             Err(rusqlite::Error::SqliteFailure(e, _))
@@ -203,11 +213,26 @@ impl AccountStore {
         username: &str,
         password: &str,
     ) -> Result<Option<User>, AccountError> {
+        Ok(self
+            .verify_password_hash(username, password)?
+            .map(|(user, _)| user))
+    }
+
+    /// [`verify_password`](Self::verify_password), also returning the hash
+    /// that matched, so a session can be issued only while it is still the
+    /// user's password ([`SessionStore::create_if_password`]).
+    ///
+    /// [`SessionStore::create_if_password`]: session::SessionStore::create_if_password
+    pub fn verify_password_hash(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<Option<(User, String)>, AccountError> {
         let row: Option<(String, Option<String>)> = self
             .conn()
             .query_row(
-                "SELECT id, password_hash FROM users WHERE username = ?1",
-                [username],
+                "SELECT id, password_hash FROM users WHERE username_key = ?1",
+                [username_key(username)],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -221,7 +246,7 @@ impl AccountStore {
         if !password::verify(password, &hash) {
             return Ok(None);
         }
-        Ok(self.get(&id)?.filter(|u| !u.disabled))
+        Ok(self.get(&id)?.filter(|u| !u.disabled).map(|u| (u, hash)))
     }
 
     /// Replaces the user's password, after checking the policy, and ends
@@ -264,6 +289,7 @@ impl AccountStore {
         {
             let mut conn = self.conn();
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let admins_before = usable_admins(&tx)?;
             let exists = tx
                 .query_row("SELECT 1 FROM users WHERE id = ?1", [user_id], |_| Ok(()))
                 .optional()?
@@ -288,15 +314,10 @@ impl AccountStore {
                 )?;
                 if disabled {
                     end_sessions(&tx, user_id)?;
+                    revoke_links(&tx, user_id)?;
                 }
             }
-            let admins: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM users u JOIN user_roles r ON r.user_id = u.id
-                 WHERE r.role = 'admin' AND u.disabled = 0",
-                [],
-                |r| r.get(0),
-            )?;
-            if admins == 0 {
+            if admins_before > 0 && usable_admins(&tx)? == 0 {
                 // Dropping the transaction rolls the change back.
                 return Err(AccountError::LastAdmin);
             }
@@ -317,6 +338,7 @@ impl AccountStore {
         found(n)?;
         if disabled {
             end_sessions(&tx, user_id)?;
+            revoke_links(&tx, user_id)?;
         }
         tx.commit()?;
         Ok(())
@@ -379,20 +401,96 @@ pub struct UserChange {
     pub disabled: Option<bool>,
 }
 
-/// Deletes every session of `user_id`. The sessions table belongs to
-/// `SessionStore`; a tool that opened only the accounts may run before it
-/// exists, and then there is nothing to end.
-fn end_sessions(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
-    let has_sessions = conn
+/// The key usernames are unique by and looked up by: the std Unicode
+/// lowercase of the name, so `Émile`/`émile` and `ẞ`/`ß` are one name.
+///
+/// Known limits: this is lowercase, not full case folding (`SS` and `ß`
+/// stay distinct), and there is no Unicode normalisation, so a composed
+/// `é` (U+00E9) and a decomposed `e` + U+0301 are different names; NFC
+/// would need a new crate.
+pub fn username_key(username: &str) -> String {
+    username.to_lowercase()
+}
+
+/// Adds and fills `users.username_key` in a database made before it
+/// existed, then makes it unique. Runs in one IMMEDIATE transaction, so
+/// two processes opening the file can't both migrate.
+fn migrate_username_key(conn: &mut Connection) -> anyhow::Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let has_key = tx
+        .prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'username_key'")?
+        .exists([])?;
+    if !has_key {
+        tx.execute("ALTER TABLE users ADD COLUMN username_key TEXT", [])?;
+        let rows: Vec<(String, String)> = tx
+            .prepare("SELECT id, username FROM users")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        for (id, name) in rows {
+            tx.execute(
+                "UPDATE users SET username_key = ?2 WHERE id = ?1",
+                params![id, username_key(&name)],
+            )?;
+        }
+    }
+    tx.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS users_username_key ON users (username_key)",
+        [],
+    )
+    .map_err(|e| match e {
+        rusqlite::Error::SqliteFailure(f, _)
+            if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            anyhow::anyhow!(
+                "two accounts have usernames that differ only in case; rename one before upgrading"
+            )
+        }
+        e => e.into(),
+    })?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Enabled admins who can sign in (a password is set). An admin whose
+/// invite is still pending can't take over, so doesn't count.
+fn usable_admins(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM users u JOIN user_roles r ON r.user_id = u.id
+         WHERE r.role = 'admin' AND u.disabled = 0 AND u.password_hash IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )
+}
+
+/// Whether `table` exists. The sessions and invites tables belong to
+/// other stores; a tool that opened only the accounts may run first.
+fn has_table(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
+    Ok(conn
         .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'",
-            [],
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [table],
             |_| Ok(()),
         )
         .optional()?
-        .is_some();
-    if has_sessions {
+        .is_some())
+}
+
+/// Deletes every session of `user_id`.
+fn end_sessions(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    if has_table(conn, "sessions")? {
         conn.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+    }
+    Ok(())
+}
+
+/// Deletes `user_id`'s unused invite and reset links, so re-enabling a
+/// user doesn't bring an old link back to life.
+fn revoke_links(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    if has_table(conn, "invites")? {
+        conn.execute(
+            "DELETE FROM invites WHERE user_id = ?1 AND used_at IS NULL",
+            [user_id],
+        )?;
     }
     Ok(())
 }

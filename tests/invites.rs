@@ -735,3 +735,267 @@ async fn invite_secret_never_in_request_path() {
         .await;
     assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
 }
+
+// ---------- review round 1 ----------
+
+/// I1: usernames are one name whatever their case, beyond ASCII.
+#[tokio::test]
+async fn usernames_unique_across_unicode_case() {
+    let s = Server::new();
+    let (_, secret) = s.invite("Émile").await;
+    let body = |u: &str| json!({"username": u, "display_name": u, "roles": ["learner"]});
+    for twin in ["émile", "ÉMILE", "éMiLe"] {
+        let r = s
+            .post("/api/admin/users", Some(&s.admin_cookie), body(twin))
+            .await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{twin}: {}", r.body);
+    }
+    // Capital sharp s lowercases to ß, so these are one name too.
+    let r = s
+        .post("/api/admin/users", Some(&s.admin_cookie), body("STRAẞE"))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let r = s
+        .post("/api/admin/users", Some(&s.admin_cookie), body("straße"))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    // Recorded limit: std lowercase is not full case folding (SS ≠ ß).
+    let r = s
+        .post("/api/admin/users", Some(&s.admin_cookie), body("strasse"))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+
+    // Sign-in finds the account however the name is typed.
+    let pw = generated();
+    assert_eq!(s.redeem(&secret, &pw).await.status, StatusCode::NO_CONTENT);
+    for typed in ["Émile", "émile", "ÉMILE"] {
+        assert_eq!(s.login(typed, &pw).await, StatusCode::NO_CONTENT, "{typed}");
+    }
+
+    // `--create-admin` goes through the same check.
+    let data = s.state.data_dir.clone();
+    trainer::server::create_admin(&data, "Ádám", &generated()).unwrap();
+    assert!(trainer::server::create_admin(&data, "ádám", &generated()).is_err());
+}
+
+const OLD_USERS_SCHEMA: &str = "CREATE TABLE users (
+     id TEXT PRIMARY KEY,
+     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+     display_name TEXT NOT NULL,
+     password_hash TEXT,
+     team_id TEXT,
+     created_at INTEGER NOT NULL,
+     disabled INTEGER NOT NULL DEFAULT 0
+ );";
+
+fn old_db(names: &[&str]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = rusqlite::Connection::open(dir.path().join("progress.db")).unwrap();
+    conn.execute_batch(OLD_USERS_SCHEMA).unwrap();
+    for (i, n) in names.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO users (id, username, display_name, created_at) VALUES (?1, ?2, ?2, 0)",
+            rusqlite::params![format!("u{i}"), n],
+        )
+        .unwrap();
+    }
+    dir
+}
+
+/// I1: a database from before `username_key` is migrated on open.
+#[test]
+fn username_key_migrates_existing_rows() {
+    use trainer::accounts::AccountStore;
+    let dir = old_db(&["Émile", "sam"]);
+    let db = dir.path().join("progress.db");
+    let store = AccountStore::open(&db).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let keys: Vec<String> = conn
+        .prepare("SELECT username_key FROM users ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(keys, ["émile", "sam"]);
+    assert!(matches!(
+        store.create_user("ÉMILE", "x", None, &[UserRole::Learner]),
+        Err(trainer::accounts::AccountError::UsernameTaken)
+    ));
+    drop(store);
+    // Opening again is a no-op.
+    AccountStore::open(&db).unwrap();
+
+    // Two old rows that are one name refuse to open, saying why.
+    let dir = old_db(&["Émile", "émile"]);
+    let err = AccountStore::open(&dir.path().join("progress.db"))
+        .err()
+        .expect("a clash is refused");
+    assert!(err.to_string().contains("differ only in case"), "{err}");
+}
+
+/// M1: an admin whose invite is pending can't take over, so doesn't count.
+#[tokio::test]
+async fn pending_admin_does_not_count_as_last_admin() {
+    let s = Server::new();
+    let r = s
+        .post(
+            "/api/admin/users",
+            Some(&s.admin_cookie),
+            json!({"username": "bea", "display_name": "Bea", "roles": ["learner", "admin"]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let secret = secret_of(r.body["invite_url"].as_str().unwrap());
+    let ada = s.admin.id.clone();
+    let r = s
+        .patch(&ada, &s.admin_cookie, json!({"roles": ["learner"]}))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = s
+        .patch(&ada, &s.admin_cookie, json!({"disabled": true}))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    // Once bea has a password, ada may step down.
+    assert_eq!(
+        s.redeem(&secret, &generated()).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let r = s
+        .patch(&ada, &s.admin_cookie, json!({"roles": ["learner"]}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+/// M2: a sign-in whose password check overlaps a reset gets no session.
+/// The overlap is staged at the store: the old password is verified, the
+/// reset commits, then the session is asked for.
+#[tokio::test]
+async fn login_overlapping_a_reset_gets_no_session() {
+    let s = Server::new();
+    let old_pw = generated();
+    let sam = s.learner("sam", Some(&old_pw));
+    let srv = s.server();
+    let (user, hash) = srv
+        .accounts
+        .verify_password_hash("sam", &old_pw)
+        .unwrap()
+        .expect("the old password verifies");
+    let secret = srv
+        .invites
+        .issue(&sam.id, InvitePurpose::Reset, &s.admin.id)
+        .unwrap();
+    srv.invites.redeem(&secret, &generated()).unwrap();
+    assert!(srv
+        .sessions
+        .create_if_password(&user.id, &hash)
+        .unwrap()
+        .is_none());
+    // Without a reset in between, the same call starts a session.
+    let pw = generated();
+    let kim = s.learner("kim", Some(&pw));
+    let (_, hash) = srv
+        .accounts
+        .verify_password_hash("kim", &pw)
+        .unwrap()
+        .unwrap();
+    let (secret, _) = srv
+        .sessions
+        .create_if_password(&kim.id, &hash)
+        .unwrap()
+        .expect("a session");
+    assert_eq!(
+        s.me(&format!("trainer_session={secret}")).await.status,
+        StatusCode::OK
+    );
+    // A disabled user gets none either.
+    srv.accounts.set_disabled(&kim.id, true).unwrap();
+    assert!(srv
+        .sessions
+        .create_if_password(&kim.id, &hash)
+        .unwrap()
+        .is_none());
+}
+
+/// M3: disabling revokes unused links, so re-enabling doesn't revive them.
+#[tokio::test]
+async fn disabling_revokes_unused_links() {
+    let s = Server::new();
+    let (user, invite) = s.invite("sam").await;
+    let id = user["id"].as_str().unwrap();
+    let reset = s.link(id, "reset").await;
+    let r = s
+        .patch(id, &s.admin_cookie, json!({"disabled": true}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = s
+        .patch(id, &s.admin_cookie, json!({"disabled": false}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(s.lookup(&invite).await.status, GONE);
+    assert_eq!(s.lookup(&reset).await.status, GONE);
+    // The store-level switch does the same.
+    let fresh = s.link(id, "invite").await;
+    s.server().accounts.set_disabled(id, true).unwrap();
+    s.server().accounts.set_disabled(id, false).unwrap();
+    assert_eq!(s.lookup(&fresh).await.status, GONE);
+    // A new link after re-enabling works.
+    let again = s.link(id, "invite").await;
+    assert_eq!(s.lookup(&again).await.status, StatusCode::OK);
+}
+
+/// M4 and M6: the link panel names the username, and a failed create
+/// still reloads the list. (Checked in the browser too; see the report.)
+#[test]
+fn admin_users_ui_names_username_and_reloads_after_failed_create() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let js = std::fs::read_to_string(root.join("web/views/admin_users.js")).unwrap();
+    assert!(js.contains("link for ${user.display_name} (${user.username})"));
+    let catch = js
+        .split("addMsg.hidden = false;")
+        .nth(1)
+        .expect("the create form's catch");
+    let until_end = &catch[..catch.find("addButton.disabled = false").unwrap()];
+    assert!(until_end.contains("await reload()"), "{until_end}");
+}
+
+/// M5: malformed bodies get the `{"error": …}` JSON shape.
+#[tokio::test]
+async fn malformed_bodies_get_json_errors() {
+    let s = Server::new();
+    let r = s.post("/api/invite/lookup", None, json!({})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body["error"].is_string(), "{}", r.body);
+    let r = s.post("/api/login", None, json!({"username": "x"})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body["error"].is_string());
+    let r = s
+        .patch(&s.admin.id, &s.admin_cookie, json!({"colour": "red"}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body["error"].is_string());
+    // Bad syntax is a 400, the same shape, and never echoes the body.
+    let secret = generated();
+    let req = Request::post("/api/invite/redeem")
+        .header("host", LAN)
+        .header("origin", LAN_ORIGIN)
+        .header("content-type", "application/json")
+        .body(Body::from(format!("{{\"secret\": \"{secret}\", ")))
+        .unwrap();
+    let res = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(v["error"].is_string());
+    assert!(!String::from_utf8_lossy(&bytes).contains(&secret));
+}
+
+/// M7: user management lives in `src/web/users.rs`, not in auth.rs.
+#[test]
+fn user_admin_handlers_live_in_users_rs() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let auth = std::fs::read_to_string(root.join("src/web/auth.rs")).unwrap();
+    let users = std::fs::read_to_string(root.join("src/web/users.rs")).unwrap();
+    assert!(!auth.contains("/api/admin/users"));
+    assert!(users.contains("\"/api/admin/users\""));
+}
