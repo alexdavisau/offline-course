@@ -679,3 +679,130 @@ fn removed_list_problems_are_reported_at_their_lines() {
         "{statics:?}"
     );
 }
+
+// ---- Neovim config lessons (AUTHORING §8.2) ----
+
+const NVIMCFG: &str = "tests/fixtures_nvim/nvimcfg";
+
+/// The fixture proves §8.2's recipe: every lesson-mode check fails on its
+/// starter and passes on its solution, through a real headless Neovim.
+#[cfg(feature = "local")]
+#[test]
+fn nvim_config_fixture_validates_with_failing_starters_and_passing_solutions() {
+    let r = validate_module(Path::new(NVIMCFG));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.lessons_checked, 3);
+    let m = trainer::module::load_module(Path::new(NVIMCFG)).unwrap();
+    let keys: Vec<&str> = m.lessons().map(|l| l.key.as_str()).collect();
+    assert_eq!(keys, ["opts", "plug", "proj"]);
+    for l in m.lessons() {
+        let starter = trainer::validate::run_against_starter(&m, l);
+        assert!(!starter.passed, "{}: {starter:?}", l.key);
+        assert!(
+            starter.failures.iter().all(|f| !f.contains("crashed")),
+            "{}: the starter should fail on its own terms: {starter:?}",
+            l.key
+        );
+        let solved = trainer::validate::run_against_solution(&m, l).unwrap();
+        assert!(solved.passed, "{}: {solved:?}", l.key);
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .args(["validate", NVIMCFG])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "ok: nvimcfg — 3 lessons\n"
+    );
+}
+
+/// Fail-closed (F12, F20): Neovim exits 0 even when the check script
+/// errors, so the recipe ends in `cquit 3`. A check.lua that crashes must
+/// fail the solution as a crash, never pass it.
+#[cfg(feature = "local")]
+#[test]
+fn a_crashing_nvim_check_fails_the_solution() {
+    let t = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(NVIMCFG), t.path());
+    let check = t.path().join("01-config/01-opts/check.lua");
+    fs::write(&check, "local x = nil\nx.y = 1\nvim.cmd(\"qall!\")\n").unwrap();
+    let r = validate_module(t.path());
+    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    assert_eq!(msgs.len(), 1, "{msgs:?}");
+    assert!(
+        msgs[0].contains("solution fails: the check script crashed"),
+        "{msgs:?}"
+    );
+    // A missing check script is a crash too.
+    fs::remove_file(&check).unwrap();
+    let r = validate_module(t.path());
+    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    assert!(
+        msgs.len() == 1 && msgs[0].contains("solution fails: the check script crashed"),
+        "{msgs:?}"
+    );
+}
+
+#[cfg(not(feature = "local"))]
+#[test]
+fn nvim_config_fixture_is_not_run_without_the_local_build() {
+    let r = validate_module(Path::new(NVIMCFG));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.notes, ["3 lessons not run: they need the local build"]);
+}
+
+/// The fenced block straight after the line `caption` in `section`.
+fn block_after(section: &str, caption: &str) -> String {
+    let mut lines = section.lines().skip_while(|l| *l != caption);
+    assert!(
+        lines.next().is_some(),
+        "no caption {caption:?} in AUTHORING §8.2"
+    );
+    let mut lines = lines.skip_while(|l| l.is_empty());
+    let fence = lines.next().unwrap_or_default();
+    assert!(
+        fence.starts_with("```"),
+        "{caption:?} isn't followed by a fenced block"
+    );
+    let mut out = String::new();
+    for l in lines.by_ref() {
+        if l == "```" {
+            return out;
+        }
+        out.push_str(l);
+        out.push('\n');
+    }
+    panic!("{caption:?}: the fenced block is never closed");
+}
+
+/// AUTHORING §8.2's recipe is the fixture's, byte for byte, so the doc a
+/// module author follows is the one `cargo test` runs.
+#[test]
+fn authoring_nvim_recipe_matches_the_tested_fixture() {
+    let doc = fs::read_to_string("docs/AUTHORING.md").unwrap();
+    let start = doc.find("\n### 8.2 ").expect("AUTHORING has §8.2");
+    let end = start + doc[start..].find("\n## 9. ").expect("§9 follows §8.2");
+    let section = &doc[start..end];
+    let read = |p: &str| fs::read_to_string(Path::new(NVIMCFG).join(p)).unwrap();
+
+    let helper = block_after(section, "**`_lib/nvimcheck.lua`:**");
+    assert_eq!(helper, read("_lib/nvimcheck.lua"));
+    let check = block_after(section, "**A lesson's `check.lua`:**");
+    assert_eq!(check, read("01-config/01-opts/check.lua"));
+    for (caption, lesson) in [
+        (
+            "**The check, in `lesson.md`:**",
+            "01-config/01-opts/lesson.md",
+        ),
+        (
+            "**A goal's check, in a project's `lesson.md`:**",
+            "01-config/03-proj/lesson.md",
+        ),
+    ] {
+        let block = block_after(section, caption);
+        assert!(
+            read(lesson).contains(&block),
+            "{caption}: {lesson} doesn't hold this block:\n{block}"
+        );
+    }
+}

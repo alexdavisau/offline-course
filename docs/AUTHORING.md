@@ -126,7 +126,7 @@ cmd = ["python3", "main.py"]
 | `editable` | editor and neovim: yes; terminal: when it needs files; answer: no | `editable = ["main.py"]` | The starter files copied into the learner's working copy, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a file of that name in the lesson folder (§9). The editor and Neovim open the **first** one, so order matters there; for terminal lessons order doesn't matter (§8.1). Leave it out for answer lessons. |
 | `project` | last lesson of each chapter | `project = true` | Marks the chapter's project. Defaults to `false`. |
 | `builds_on` | projects | `builds_on = ["variables", "arithmetic"]` | Keys of **earlier** lessons in this module that the lesson uses. The lesson screen lists their titles under "You'll use". Naming the lesson itself, a later lesson or a key that doesn't exist is an error. |
-| `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config (§8.2). Leave it out unless the lesson teaches Neovim configuration. |
+| `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config, in a sandbox of XDG folders inside the working copy; its checks use the §8.2 recipe. Use it only for lessons about Neovim's own config and plugins (§8.2); motion and editing lessons leave it out. |
 | `[check]` | yes | a table | How the lesson is checked (§5). |
 | `[run]` | no | a table | The Run button (§6). Editor lessons only. |
 
@@ -241,7 +241,7 @@ timeout_secs = 15
 It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
-- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens;
+- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (§8.2);
 - **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:
@@ -423,10 +423,10 @@ One per lesson.
 | `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
 | `terminal` | A real shell, the clean **course shell** (§8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
-| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal (with `nvim_config = "lesson"`, `nvim -n` in a sandbox: §8.2). **Reopen** after quitting. | Vim motions and editing; Neovim configuration (§8.2). | `file_equals`, or `criteria` for projects |
+| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal (with `nvim_config = "lesson"`, `nvim -n` in a sandbox: §8.2). **Reopen** after quitting. | Vim motions and editing; Neovim configuration (§8.2). | `file_equals`, or `criteria` for projects. Lesson mode: `command` with the §8.2 recipe |
 
 - **Editor highlighting** comes from the file extension: `.py`, `.sql`, `.rs`, `.lua`, `.toml`, `.md`. Anything else is plain text.
-- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**. A lesson with `nvim_config = "lesson"` drops `--clean` and loads the working copy's config instead (§8.2).
+- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**. A lesson with `nvim_config = "lesson"` drops `--clean` and loads the working copy's config instead; the learner saves with `:wq` and presses **Reopen** to start Neovim again with the change, then **Check**. Its checks start a headless Neovim through the §8.2 recipe; try them with `trainer check`.
 - Terminal and Neovim open on phones with a notice that they work best on a computer with a keyboard.
 
 ### 8.1 Terminal lessons
@@ -462,22 +462,204 @@ So:
 
 Option 2 accepts a typed-in path with the right ending. That's the limit of what can be checked, so put the real evidence in where the file is, not what it says, and say so in `## Check`.
 
-### 8.2 Neovim lessons with their own config (`nvim_config = "lesson"`)
+### 8.2 Neovim config lessons (`nvim_config = "lesson"`)
 
-For lessons that teach Neovim configuration. Neovim runs as `nvim -n` (no `--clean`), with its XDG folders pointing into the lesson's working copy, so it loads the lesson's `init.lua` and never the learner's own `~/.config/nvim`:
+**When to use it.** For lessons about Neovim's own config and plugins: options, keymaps, autocommands, `require`, packages. Motion and editing lessons stay `"clean"` (leave `nvim_config` out), so no config can change what they teach.
+
+**The sandbox.** Neovim runs as `nvim -n` (no `--clean`), with its XDG folders pointing into the lesson's working copy, so it loads the lesson's `init.lua` and never the learner's own `~/.config/nvim`:
 
 | Variable | Folder in the working copy | Holds |
 | --- | --- | --- |
-| `XDG_CONFIG_HOME` | `config/` | `config/nvim/init.lua`, `config/nvim/lua/*.lua` |
-| `XDG_DATA_HOME` | `data/` | `data/nvim/site/pack/<group>/{start,opt}/<plugin>/…` |
+| `XDG_CONFIG_HOME` | `config/` | `config/nvim/init.lua` (the learner's config), `config/nvim/lua/*.lua`, and optionally `config/nvim/pack/…` |
+| `XDG_DATA_HOME` | `data/` | `data/nvim/site/pack/<group>/{start,opt}/<plugin>/…` (plugins the lesson ships) |
 | `XDG_STATE_HOME` | `state/` | Neovim's own shada and log. Never a starter or solution file. |
 | `XDG_CACHE_HOME` | `cache/` | Neovim's own cache. Never a starter or solution file. |
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | `.xdg-none` (never created) | Nothing: no system or Homebrew folder joins the runtime path, so every machine sees the same one. |
 
-- **Starters** are ordinary `editable` files at those paths, such as `editable = ["config/nvim/init.lua"]`. The first one is the file Neovim opens.
-- **Checks get the same six variables.** A `command` check in such a lesson sees exactly these folders, so an `nvim` it runs loads the lesson's config, not the learner's. (A check in any other lesson sees no `XDG_*` at all.)
-- **The page's colours still win.** The pane's `set background=…` and `highlight Normal` run after `init.lua`, so a colour scheme set in the lesson's config is overridden in the pane. No lesson teaches colour schemes, so this is fine; don't write one that does.
-- **Reset** deletes the working copy, so it clears `state/` and `cache/` too.
+**Starters are `editable` files at those paths, and only `editable` files reach the sandbox.** The working copy is made by copying the files listed in `editable` (§9), and nothing else in the lesson folder, so every file Neovim must find at start is listed, plugin files included:
+
+```toml
+editable = [
+  "config/nvim/init.lua",
+  "data/nvim/site/pack/course/opt/greet/lua/greet/init.lua",
+  "data/nvim/site/pack/course/opt/greet/plugin/greet.lua",
+]
+```
+
+- `config/nvim/init.lua` comes **first**: Neovim opens `editable[0]`.
+- A plugin the lesson ships goes under `data/nvim/site/pack/<group>/start/<name>/` (loads at start) or `…/opt/<name>/` (waits for `:packadd`). `config/nvim/pack/<group>/{start,opt}/<name>/` works the same (F11, F23). List each of its files. A file left out of `editable` is never copied, and the plugin is simply missing.
+- `state/` and `cache/` are never listed, and nothing in a solution goes there.
+- **Show answer** lists every `editable` file, shipped plugins included, so keep a shipped plugin to two or three short files.
+
+**What the learner sees.** The Neovim panel opens `editable[0]` with the lesson's config already loaded. A change takes effect only when Neovim starts again: after `:wq`, press **Reopen**. Every Try it says so. Opening the panel runs the module's starter config and plugins, so a module downloaded from a server asks the learner to trust it first, as **Run** does. **Reset** deletes the working copy, which clears `state/` and `cache/` too. The panel's own colours are set after `init.lua`, so a colour scheme in the lesson's config is overridden: don't write a lesson about colour schemes.
+
+**The check recipe.** A check gets the same six variables, so an `nvim` it runs loads the lesson's config, never the learner's. (A check in any other lesson sees no `XDG_*` at all.) Neovim exits 0 even when `init.lua` or the check script fails (F12), so the recipe ends in `cquit 3`: the check script quits Neovim itself when it's done, and if it crashes, or is missing, Neovim reaches `cquit 3` and exits 3, which fails as "the check script crashed: …" (F20). `-n -i NONE` and `NVIM_LOG_FILE=/dev/null` stop the check writing a swap file, shada or log into the working copy. Copy it exactly:
+
+**The check, in `lesson.md`:**
+
+```toml
+[check]
+type = "command"
+run = ["sh", "-c", "NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+timeout_secs = 10
+```
+
+A project gives each goal the same command with `GOAL=<name>` in front, and one `check.lua` reads `os.getenv("GOAL")`:
+
+**A goal's check, in a project's `lesson.md`:**
+
+```toml
+[[check.items]]
+name = "line numbers show in a file"
+[check.items.check]
+type = "command"
+run = ["sh", "-c", "GOAL=numbers NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+timeout_secs = 10
+```
+
+Every check script uses the helper `_lib/nvimcheck.lua`. Copy this file into your module's `_lib/` **unchanged** (decision 14: one copy per module; `cargo test` fails if a module's copy differs from this one). It provides:
+
+- `fail(msg)`: prints one fail line, through `vim.json.encode`, so any message is safely escaped;
+- `start_error()`: the error that stopped the config at start-up, as `init.lua:2: <Neovim's message>` (the path trimmed to the file and line), or `nil` (F12);
+- `press(keys)`: types keys as the learner would, mappings included, `<Space>`, `<CR>` and `<Esc>` written as in a mapping, and waits until they're done (F15);
+- `scratch(lines, ext)`: opens a new file outside the working copy (from `vim.fn.tempname()`) holding `lines`, and returns its path; `ext` defaults to `"txt"`;
+- `done()`: ends the check with `vim.cmd("qall!")`. Always the last line (F20).
+
+It also turns a learner's mapping or command that quits Neovim during the check (`<cmd>q!<cr>`) into a fail line, since that exit would otherwise be a silent 0.
+
+**`_lib/nvimcheck.lua`:**
+
+```lua
+-- nvimcheck: helpers for the check.lua of a nvim_config = "lesson" lesson.
+-- Load it with dofile(os.getenv("MODULE_DIR") .. "/_lib/nvimcheck.lua").
+-- Every fail line goes through vim.json.encode, so any message is safe.
+local M = {}
+
+local finished = false
+
+-- Neovim exits 0 when a mapping or command in the learner's config quits it,
+-- which would pass a check that never finished. Say so instead. A crash
+-- (the recipe's cquit 3) exits non-zero and stays a crash.
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  callback = function()
+    if not finished and vim.v.exiting == 0 then
+      M.fail("Neovim quit before the check finished: something in your config quits Neovim")
+    end
+  end,
+})
+
+-- One problem for the learner.
+function M.fail(msg)
+  io.stdout:write(vim.json.encode({ fail = msg }), "\n")
+end
+
+-- The error that stopped the config at start-up, as "init.lua:2: <message>",
+-- or nil. Neovim still starts after one, so always look here first.
+function M.start_error()
+  local text = vim.v.errmsg or ""
+  if text == "" then
+    return nil
+  end
+  local first = text:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")
+  local at, what = first:match("^%S-([^/%s]+%.lua:%d+): (.*)$")
+  if at then
+    return at .. ": " .. (what:gsub(":$", ""))
+  end
+  -- A vim.cmd() error starts in Neovim's own code; the config's line is in
+  -- the stack traceback.
+  at = text:match("\n%s*%S-([^/%s]+%.lua:%d+): in ")
+  what = first:match("Vim%b():E%d+:.*$") or first:match("Vim:E%d+:.*$") or first
+  return at and (at .. ": " .. what) or what
+end
+
+-- Presses keys as if typed, mappings included, and waits until they're done.
+-- Insert mode is always ended afterwards, so test what the keys did.
+function M.press(keys)
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "tx", false)
+end
+
+-- Opens a new file outside the working copy holding lines (a list of text)
+-- and returns its path. ext is the file's extension, "txt" by default.
+function M.scratch(lines, ext)
+  local path = vim.fn.tempname() .. "." .. (ext or "txt")
+  vim.fn.writefile(lines, path)
+  vim.cmd.edit(vim.fn.fnameescape(path))
+  return path
+end
+
+-- Ends the check. Always the last line.
+function M.done()
+  finished = true
+  vim.cmd("qall!")
+end
+
+return M
+```
+
+A lesson's `check.lua` sits in the lesson folder (never in `editable`) and loads the helper by `MODULE_DIR`:
+
+**A lesson's `check.lua`:**
+
+```lua
+-- Checks the options lesson: line numbers on, and tabs 4 columns wide.
+local nc = dofile(os.getenv("MODULE_DIR") .. "/_lib/nvimcheck.lua")
+
+local err = nc.start_error()
+if err then
+  nc.fail("Neovim stopped reading your config at " .. err)
+  return nc.done()
+end
+if vim.o.number ~= true then
+  nc.fail("line numbers are still off: set number to true, without quotes")
+end
+if vim.o.tabstop ~= 4 then
+  nc.fail("tabs aren't the width the task asks for: give tabstop a number, without quotes")
+end
+nc.done()
+```
+
+`return nc.done()` stops the script there, so nothing after it runs on a config that didn't load.
+
+**Try every check with `trainer check`.** It runs one lesson's check on a folder exactly as **Check** does (the same `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and sandbox), prints `{"passed": …, "failures": […], "criteria": …}`, and exits 0 on a pass, 1 on a fail and 2 on a usage or load error. It never touches the app's data folder or progress, and it doesn't copy starters: `--work` must be a folder you made. The routine, from the repository (`cargo run -q -- check` if `trainer` isn't installed), is two lines: copy the starter, then apply your variant and check it:
+
+```sh
+L=modules/<id>/<chapter>/<lesson>; W=/tmp/nvim-try; rm -rf "$W" && mkdir -p "$W" && cp -R "$L/config" "$W/" && { [ ! -d "$L/data" ] || cp -R "$L/data" "$W/"; }
+printf 'vim.o.number = true\nvim.o.tabstop = "4"\n' > "$W/config/nvim/init.lua" && trainer check modules/<id> <key> --work "$W"
+```
+
+For the solution, lay it over the starter instead of the `printf`: `cp -R modules/<id>/solutions/<chapter>/<lesson>/. "$W/"`. An answer lesson takes `--answer "<text>"` and any empty folder. A downloaded module's code-running checks are refused (the app asks for trust; `trainer check` can't), and so is every code-running check in a build without `local`.
+
+**Rules.**
+
+- **Report the start-up error first.** Neovim keeps going after an error in `init.lua`, with the rest of the file skipped (F12), so every check, and every goal of a project, starts with `start_error()` and stops there if there is one.
+- **Test behaviour, not spelling.** Press the keys and look at what happened; write a scratch file and read it back from disk. Never compare a mapping's right-hand side with the text you expect: `<cmd>w<cr>`, `:w<CR>`, `:write<cr>` and a Lua function all save.
+- **Never write into the working copy** (F17). Use `scratch()` for files, keep the recipe's flags, and never use `vim.loader` in a starter or a solution (it writes `cache/nvim/luac/*`). The one exception is Neovim's own: at start it creates the empty folder `data/nvim/` if it's missing, in the panel and in a check alike; it never writes a file there.
+- **Accept every form that works.** `vim.opt.tabstop = 4` and `vim.cmd("set ts=4")` as well as `vim.o.tabstop = 4` (F13); `vim.cmd.packadd("x")` and `vim.cmd("packadd x")` (F8); a plugin under `data/nvim/site/pack` or `config/nvim/pack` (F11, F23).
+- **No fail message gives the value away** or pastes the learner's file. Neovim's own error text in `start_error()` is fine.
+- **Never run a bare `nvim`.** With no XDG variables, Neovim reads your own `~/.config/nvim` (F3). Use `nvim --clean …`, the sandbox form (`env -i HOME=<fake home> PATH="$PATH" XDG_CONFIG_HOME=<dir>/config XDG_DATA_HOME=<dir>/data XDG_STATE_HOME=<dir>/state XDG_CACHE_HOME=<dir>/cache XDG_CONFIG_DIRS=<dir>/.xdg-none XDG_DATA_DIRS=<dir>/.xdg-none nvim …`), or `trainer check`.
+
+**Verified Neovim behaviours an author will trip over** (Neovim 0.12):
+
+- **F6, the runtime path.** A start package is **not** in the `'runtimepath'` option string, but **is** in `vim.api.nvim_list_runtime_paths()`. After `:packadd`, the opt plugin is in the option too. Teach "the folders Neovim searches" with `nvim_list_runtime_paths()`, never by reading the option.
+- **F9, a `:packadd` typo.** Inside `init.lua`, `vim.cmd.packadd("gret")` raises `E919: Directory not found in 'packpath'`. The same typo after start-up is silent. A Hint must not claim a typo is always reported.
+- **F12, errors still exit 0.** A syntax error stops the whole file; a runtime error stops the rest of it (`number` set, then `tabstop = "four"` fails, and the lines after it never run). The message is on stderr and in `vim.v.errmsg`, which is what `start_error()` reads. Neovim still opens, so a learner may not notice: the check must say so.
+- **F13, text needs quotes.** `vim.o.signcolumn = yes` (no quotes) is **silently** ignored: `yes` is an unset Lua name, so the value is `nil`, and `signcolumn` stays `auto`. Give that its own message ("signcolumn is still auto: text needs quotes"). `vim.o.number = "true"` errors (`expected boolean, got string`), and so does `vim.o.Number` (`Unknown option 'Number'`).
+- **F14, leader order.** `vim.g.mapleader` must be set **before** the mappings that use `<leader>`: a mapping made earlier uses `\`, and Space then the key does nothing. Name that in the message. `vim.g.mapleader = "<Space>"` is the literal text `<Space>`, not a space (F24).
+- **F16, `print` under `-l`.** `nvim -l main.lua` writes `print` output to **stderr**, not stdout, and without `--clean` it can `require` the learner's own installed plugins.
+- **`press()` always ends Insert mode.** It types with `feedkeys(…, "tx")`, which leaves Insert mode once the keys run out, so the mode afterwards is always Normal, mapping or not. Test what the keys did instead: after `press("ihello jkdd")`, a working `jk` mapping leaves an empty line (`dd` ran in Normal mode), and a missing one leaves `hello jkdd`.
+- **A config that quits Neovim at start-up passes silently.** If `init.lua` itself runs `vim.cmd("qall!")` or `os.exit()`, Neovim exits 0 before the check script loads, so no check can report it. Never put a quit in a starter or a solution.
+
+**Editor Lua lessons.** A plain-Lua lesson (no Neovim panel) is an `editor` lesson on `main.lua` with `[run] cmd = ["nvim", "--clean", "-l", "main.lua"]`: never plain `-l`, which can load the learner's plugins (F16). `print` output arrives on stderr, which **Run** shows, and which the check must read (a `command` check that runs the same `nvim --clean -l` and looks at stderr).
+
+**Plugins: first-party only.** A plugin the lesson ships is written for the course, with a one-line header comment saying so (`-- greet: a tiny plugin written for this course.`). A third-party plugin needs Alex's approval first, and a vendored one carries its LICENSE file inside its own folder (`data/nvim/site/pack/vendor/opt/<name>/LICENSE`, listed in `editable` like its other files). No plugin manager: the course is offline.
+
+**Key replays in lesson mode** (§13). Replay the keys inside the sandbox form, never with `--clean`, because `--clean` skips the config being tested (F2):
+
+```sh
+W=/tmp/nvim-replay; env -i HOME="$W/home" PATH="$PATH" XDG_CONFIG_HOME="$W/config" XDG_DATA_HOME="$W/data" XDG_STATE_HOME="$W/state" XDG_CACHE_HOME="$W/cache" XDG_CONFIG_DIRS="$W/.xdg-none" XDG_DATA_DIRS="$W/.xdg-none" nvim --headless -n -i NONE -c 'call feedkeys("ihello jk:wq\r", "tx")' "$W/notes.txt"
+```
+
+with the starter copied into `$W` first, as above.
 
 ## 9. Starters and solutions
 
@@ -725,6 +907,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Language: Alation courses use Alation's terms.** The Alation track uses the product's own words, exactly as the product UI names them: "data quality rule" or "check", "steward", "trust flags", "domains", "data products" in Alation's sense. Foundations stays platform-neutral, because other catalogues may follow, but each foundations lesson names the Alation term once, e.g. "(in Alation, this is a *trust flag*)", so the two tracks connect.
 - **Keys:** written explicitly, no number prefix, unique in the module, `revision = 1` for new lessons. Never rename an existing key.
 - **Vim and Neovim tasks** must be solvable with the motions taught so far. Prove it with a headless key replay (§13).
+- **A module may build on another module's chapters.** It names them in `summary` and in its first lesson's Concept, and its lessons may then use those chapters' keys and ideas without teaching them again. Anything else still needs a home lesson in this module.
 - **Cases (`kind = "case"`) may hand learners scaffolded SQL.** A case is an applied event, not a course, and its audience may never have written SQL. So a clue's starter may use syntax no lesson has taught (a `JOIN`, `GROUP BY`, `COUNT(DISTINCT …)`), provided the clue's Concept explains in plain words what the query does ("Reading the query"). The edit the learner is asked to make must use only skills from SQL chapter 1 (`SELECT`, `WHERE`, comparisons, `AND`/`OR`, `ORDER BY`, `LIMIT`) or syntax spelled out in that case's own Concept. A case may also offer a no-SQL route: a sibling chapter of `answer` lessons over printed query output, which works on a phone.
 
 ## 12. Annotated examples
@@ -1191,6 +1374,9 @@ Work through this list for each module.
 - [ ] No Concept snippet uses the Try it's names or data: compare the identifiers and numbers in each Concept's code with the Try it and the starter, and rename any overlap.
 - [ ] Every numeric answer or result the learner works out names its form in the Try it or the box label ("a whole number", "to one decimal place", "in minutes"), without giving the value, and its check accepts the equivalent forms (`85` and `85.0`) (§11).
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
+- [ ] Every check was tried with `trainer check` (§8.2) against the correct variants and the mistakes, on a folder made from the starter.
+- [ ] Lesson-mode checks (`nvim_config = "lesson"`) were run on a broken `init.lua`, once with a syntax error and once with a runtime error: each reports the start-up error first, and none reads "the check script printed a malformed fail line".
+- [ ] No bare `nvim` was run: only `nvim --clean`, the sandbox form or `trainer check` (§8.2).
 - [ ] Every edge a task states (inclusive dates, `>=` thresholds) has a row on it in the seed, or the check can't fail the off-by-one. Look each edge up in the data before you write the question.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:
 
@@ -1198,7 +1384,7 @@ Work through this list for each module.
   mkdir -p /tmp/replay && cp modules/vim/01-moving/05-delete-lines/practice.txt /tmp/replay/ && cd /tmp/replay && nvim --clean -n --headless -c 'call feedkeys("jjdd:wq\r", "tx")' practice.txt && diff practice.txt <repo>/modules/vim/solutions/01-moving/05-delete-lines/practice.txt
   ```
 
-  Use only keys taught by that lesson or earlier ones.
+  Use only keys taught by that lesson or earlier ones. In a lesson-mode lesson, replay inside the sandbox form instead, never with `--clean` (§8.2).
 - [ ] Preview a lesson in the app: `cargo run -- local --modules <dir> --port 4800`, open a lesson and add `?preview=1` to its route (e.g. `#/l/<id>/<key>?preview=1`) for a button that runs the check against the solution. Check that it reads well at phone width too.
 - [ ] Finally:
 

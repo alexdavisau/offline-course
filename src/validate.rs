@@ -99,6 +99,79 @@ pub(crate) fn run_in(
         .unwrap_or_else(io_failure)
 }
 
+/// Why `trainer check` ran nothing.
+#[derive(Debug)]
+pub enum CheckRefused {
+    /// The module doesn't load; printed like `validate` prints them.
+    Load(Vec<Diagnostic>),
+    /// A usage problem or a refusal, as one line.
+    Refused(String),
+}
+
+/// Whether the module sits in a data folder's downloads,
+/// `<data>/modules/<id>@<version>`, where the local app keeps modules it
+/// downloaded from a server.
+fn is_downloaded(m: &Module) -> bool {
+    let root = fs::canonicalize(&m.root).unwrap_or_else(|_| m.root.clone());
+    let named = |p: &Path, want: &str| p.file_name().is_some_and(|n| n == want);
+    named(&root, &format!("{}@{}", m.id, m.version))
+        && root.parent().is_some_and(|p| named(p, "modules"))
+}
+
+/// `trainer check`: runs one lesson's check on the folder `work` exactly as
+/// the app's **Check** does (the same [`with_context`], so the same
+/// `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and Neovim sandbox), for authors
+/// trying their checks on correct variants and mistakes. It never touches a
+/// data folder, a progress store or the network, and never copies starters.
+///
+/// `answer` is an answer lesson's answer; without it, the folder's
+/// `answer.txt` is read, as the app reads the working copy. An answers
+/// lesson reads `answers.toml` from the folder.
+///
+/// Refused, as the app refuses: a code-running check in a build without
+/// `local` (the server build), and a code-running check of a downloaded
+/// module, which the app runs only once the person has trusted it.
+/// `trainer check` can't ask and doesn't read the trust record, so it never
+/// runs a downloaded module's code.
+pub fn check_lesson(
+    root: &Path,
+    key: &str,
+    work: &Path,
+    answer: Option<&str>,
+) -> Result<CheckOutcome, CheckRefused> {
+    let m = load_module(root).map_err(CheckRefused::Load)?;
+    let Some(l) = m.lesson(key) else {
+        return Err(CheckRefused::Refused(format!(
+            "{} has no lesson with key \"{key}\"",
+            m.id
+        )));
+    };
+    if !work.is_dir() {
+        return Err(CheckRefused::Refused(format!(
+            "{} isn't a folder: make the working copy first (copy the lesson's starter files into it)",
+            work.display()
+        )));
+    }
+    if l.check.runs_code() && !cfg!(feature = "local") {
+        return Err(CheckRefused::Refused(
+            crate::process::LOCAL_ONLY.to_string(),
+        ));
+    }
+    if l.check.runs_code() && is_downloaded(&m) {
+        return Err(CheckRefused::Refused(format!(
+            "{} was downloaded from a server, so its checks are code from elsewhere: trainer check doesn't run them. Open the lesson in the app, which asks you to trust the module first",
+            m.root.display()
+        )));
+    }
+    let saved = || fs::read_to_string(work.join("answer.txt")).ok();
+    let answer = match answer {
+        Some(a) => Some(a.to_string()),
+        None if l.work_area == WorkArea::Answer => saved(),
+        None => None,
+    };
+    Ok(run_in(&m, l, work, answer.as_deref(), None))
+}
+
 pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
     let work = match tempfile::tempdir() {
         Ok(t) => t,
