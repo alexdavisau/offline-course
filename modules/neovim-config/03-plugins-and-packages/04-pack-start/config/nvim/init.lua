@@ -1,0 +1,1 @@
+-- This lesson's config. The plugin you make goes in its own file.
