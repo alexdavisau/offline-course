@@ -19,7 +19,8 @@ Each question is a dict:
     order     (ordered) how the question words the order, for "right rows, wrong order"
     wrong_rows  (optional) appended to the "shows a row that isn't part of the answer" message
     aliases   (optional) column names the learner must use, any case, any order
-    require   (optional) [(regex, message)]: the query text (comments removed) must match each
+    require   (optional) [(regex, message)]: the query text (comments removed) must match each.
+              A function of that text, returning True for a match, may stand in for the regex
     forbid    (optional) [(regex, message)]: the query text (comments removed) must match none
     nudges    (optional) {row: message}: row is a learner row's cells, a tuple (or a bare cell
               for a one-cell row), text or numbers; "85.0", 85.0 and 85 are the same key, and
@@ -34,6 +35,8 @@ Each question is a dict:
               (DELETE ... WHERE <condition>, in every table) and fails when any one row of the
               result is unchanged, row by row in result order, so one typed-in row among
               counted ones fails too. Choose a thinning that changes every right figure
+    from_data_message  (optional) replaces the from_data failure. Without it, an answer of
+              numbers only says FROM_DATA and one with any text or NULL cell says FROM_DATA_ROWS
 
 A single query that fills its whole file is graded with main_query instead of main:
 
@@ -67,8 +70,11 @@ sys.dont_write_bytecode = True
 # The label a whole-file query (main_query) is graded under, in place of "Question N".
 WHOLE = "your query"
 
-# The failure for a right answer that doesn't depend on the data (from_data).
+# The failure for a right answer that doesn't depend on the data (from_data): FROM_DATA when
+# every expected cell is a number, FROM_DATA_ROWS when any is text or NULL (ids with postcodes,
+# labels, names). A question's own from_data_message replaces either.
 FROM_DATA = "count from the data, don't type the numbers in"
+FROM_DATA_ROWS = "query the data, don't type the rows in"
 
 
 # Text that is plainly a decimal number, such as printf('%.1f', ...) output.
@@ -192,13 +198,20 @@ def failed_prefix(label):
     return "your query failed" if label == WHOLE else f"{label}: your query failed"
 
 
+def text_matches(pattern, text):
+    """True when text matches pattern: a regex (any case), or a function taking the text."""
+    if callable(pattern):
+        return bool(pattern(text))
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
 def text_problem(label, q, sql):
     """A fail message when the query text lacks something in q["require"] or has something in q["forbid"]."""
     for pattern, message in q.get("require", ()):
-        if not re.search(pattern, strip_comments(sql), re.IGNORECASE):
+        if not text_matches(pattern, strip_comments(sql)):
             return f"{label}: {message}"
     for pattern, message in q.get("forbid", ()):
-        if re.search(pattern, strip_comments(sql), re.IGNORECASE):
+        if text_matches(pattern, strip_comments(sql)):
             return f"{label}: {message}"
     return None
 
@@ -330,7 +343,18 @@ def data_problem(label, q, text, seed_sql):
         ignores = any_row_unchanged(sql, seed_sql, condition) if how.get("each_row") else same_when_thinned(sql, seed_sql, condition=condition)
     else:
         ignores = same_when_thinned(sql, seed_sql)
-    return f"{label}: {FROM_DATA}" if ignores else None
+    return f"{label}: {from_data_message(q)}" if ignores else None
+
+
+def from_data_message(q):
+    """The from_data failure for question q: its own from_data_message, else FROM_DATA when every
+    expected cell is a number (int or float, not bool), else FROM_DATA_ROWS. A labels question
+    (no rows) holds numbers."""
+    if "from_data_message" in q:
+        return q["from_data_message"]
+    cells = [c for r in q.get("rows", ()) for c in r]
+    numeric = all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in cells)
+    return FROM_DATA if numeric else FROM_DATA_ROWS
 
 
 def label_goal(q, which, text, seed_sql, no_query="write a query first", many="your query should be one query, but there's more than one"):
@@ -371,7 +395,7 @@ def label_goal(q, which, text, seed_sql, no_query="write a query first", many="y
             return [norm(r[1]) for r in rows if len(r) > 1 and r[0] == which]
 
         if same_when_thinned(statements(text)[0], seed_sql, value):
-            return f"the {which} row: {FROM_DATA}"
+            return f"the {which} row: {from_data_message(q)}"
     return None
 
 

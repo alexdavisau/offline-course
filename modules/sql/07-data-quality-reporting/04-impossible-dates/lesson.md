@@ -31,7 +31,8 @@ Dates written year, month, day compare correctly with `<` and `>`, as in **Dates
 ```sql
 SELECT loan_id, lent, returned
 FROM loans
-WHERE returned > '2026-03-16' OR returned < lent;
+WHERE returned > '2026-03-16'
+  OR returned < lent;
 ```
 
 When the date a row depends on is in another table, join that table on its key first, then compare the two dates.
@@ -43,9 +44,11 @@ Some scorecards count an impossible date as a validity failure, since the value 
 Orders placed before the customer joined the loyalty scheme:
 
 ```sql
-SELECT o.order_id, o.ordered_at, c.joined
+SELECT o.order_id, o.ordered_at,
+  c.joined
 FROM orders AS o
-JOIN customers AS c ON c.customer_id = o.customer_id
+JOIN customers AS c
+  ON c.customer_id = o.customer_id
 WHERE o.ordered_at < c.joined;
 ```
 

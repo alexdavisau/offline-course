@@ -36,7 +36,8 @@ The pattern must describe the **whole** value: `'[A-Z][0-9][0-9]'` matches `B12`
 ```sql
 SELECT book_id, shelf
 FROM books
-WHERE shelf NOT GLOB '[A-Z][0-9][0-9]';
+WHERE shelf
+  NOT GLOB '[A-Z][0-9][0-9]';
 ```
 
 As with `NOT IN`, a NULL is never returned. (You may meet `LIKE`, another pattern test; this course uses `GLOB`.)

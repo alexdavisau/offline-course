@@ -27,7 +27,8 @@ Join on the key, then keep the rows where the copies differ, with `<>`:
 ```sql
 SELECT l.loan_id, l.title, b.title
 FROM loans AS l
-JOIN books AS b ON b.book_id = l.book_id
+JOIN books AS b
+  ON b.book_id = l.book_id
 WHERE l.title <> b.title;
 ```
 
@@ -40,10 +41,14 @@ If either side is NULL, `<>` isn't true, so the row isn't returned. A missing va
 The suburb is stored in `customers`, and each address has a suburb too. Here they are compared for **work** addresses:
 
 ```sql
-SELECT c.name, c.suburb AS lives_in, a.suburb AS address_suburb
+SELECT c.name,
+  c.suburb AS lives_in,
+  a.suburb AS address_suburb
 FROM customers AS c
-JOIN addresses AS a ON a.customer_id = c.customer_id
-WHERE a.kind = 'work' AND c.suburb <> a.suburb;
+JOIN addresses AS a
+  ON a.customer_id = c.customer_id
+WHERE a.kind = 'work'
+  AND c.suburb <> a.suburb;
 ```
 
 Output:

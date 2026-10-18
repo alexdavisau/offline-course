@@ -44,9 +44,11 @@ An inner join drops a row that has no partner. Sometimes you need every row, par
 `LEFT JOIN` keeps every row of the first table, the one named before `LEFT JOIN`. Where the second table has no matching row, its columns come back as NULL.
 
 ```sql
-SELECT m.name, COUNT(v.visit_id) AS visits
+SELECT m.name,
+  COUNT(v.visit_id) AS visits
 FROM members AS m
-LEFT JOIN visits AS v ON v.member_id = m.member_id
+LEFT JOIN visits AS v
+  ON v.member_id = m.member_id
 GROUP BY m.member_id;
 ```
 
@@ -59,9 +61,11 @@ Counting a column from the second table gives 0 for a member with no visits, bec
 How often each tea has been ordered, including teas nobody has ordered:
 
 ```sql
-SELECT i.name, COUNT(o.order_id) AS times_ordered
+SELECT i.name,
+  COUNT(o.order_id) AS times_ordered
 FROM items AS i
-LEFT JOIN orders AS o ON o.item_id = i.item_id
+LEFT JOIN orders AS o
+  ON o.item_id = i.item_id
 WHERE i.category = 'tea'
 GROUP BY i.item_id;
 ```

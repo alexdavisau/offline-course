@@ -23,7 +23,8 @@ Two pieces make it:
 - `COUNT(*)` counts all the rows.
 
 ```sql
-SELECT 100.0 * SUM(phone IS NULL) / COUNT(*) AS missing_pct
+SELECT 100.0 * SUM(phone IS NULL)
+  / COUNT(*) AS missing_pct
 FROM members;
 ```
 
@@ -36,7 +37,10 @@ Start with `100.0`, not `100`. As **Arithmetic in a query** showed, dividing one
 The percentage of order lines that came from walk-ins, who have no `customer_id`, rounded to one decimal place:
 
 ```sql
-SELECT ROUND(100.0 * SUM(customer_id IS NULL) / COUNT(*), 1) AS walk_in_pct
+SELECT ROUND(
+  100.0 * SUM(customer_id IS NULL)
+    / COUNT(*),
+  1) AS walk_in_pct
 FROM orders;
 ```
 
@@ -60,4 +64,4 @@ Count the missing emails inside the `SELECT`, with `SUM(email IS NULL)`, not wit
 
 ## Check
 
-The check script grades the whole file as one query. It must return one row holding 15 (3 of 20 customers), as `15`, `15.0` or rounded. `100.0 * SUM(email IS NULL) / COUNT(*)`, `100.0 * (COUNT(*) - COUNT(email)) / COUNT(*)`, `AVG(email IS NULL) * 100`, `100 - 100.0 * COUNT(email) / COUNT(*)`, the `CASE WHEN` sum, `ROUND(…, 1)` round any of them, and `100 * SUM(...) / COUNT(*)` (whole-number division happens to come out even here) pass. A typed-in number fails, `FROM` or not (`SELECT 15;`, `SELECT 15 FROM customers LIMIT 1`): the check runs the query again with every second row of every table deleted, and a right answer that doesn't change fails with "count from the data". Each typical mistake gets its own nudge, and no message prints the answer: the count (3), the fraction (0.15), the dropped remainder of `SUM(...) / COUNT(*) * 100.0` (0), the inverted rate (85), a `WHERE email IS NULL` or `COUNT(email IS NULL)` (100: the nudge names both, since `COUNT` counts a false comparison too), `COUNT(email)` (17) and `COUNT(*)` (20).
+The check script grades the whole file as one query. It must return one row holding 15 (3 of 20 customers), as `15`, `15.0` or rounded. `100.0 * SUM(email IS NULL) / COUNT(*)`, `100.0 * (COUNT(*) - COUNT(email)) / COUNT(*)`, `AVG(email IS NULL) * 100`, `100 - 100.0 * COUNT(email) / COUNT(*)`, the `CASE WHEN` sum, `ROUND(…, 1)` round any of them, `printf('%.1f', …)`, `printf('%.2f', …)` and `printf('%d', …)` (text such as `'15.0'` compares as the number), and `100 * SUM(...) / COUNT(*)` (whole-number division happens to come out even here) pass. A typed-in number fails, `FROM` or not (`SELECT 15;`, `SELECT 15 FROM customers LIMIT 1`): the check runs the query again with every second row of every table deleted, and a right answer that doesn't change fails with "count from the data". Each typical mistake gets its own nudge, and no message prints the answer: the count (3), the fraction (0.15), the dropped remainder of `SUM(...) / COUNT(*) * 100.0` (0), the inverted rate (85), a `WHERE email IS NULL` or `COUNT(email IS NULL)` (100: the nudge names both, since `COUNT` counts a false comparison too), `COUNT(email)` (17) and `COUNT(*)` (20).

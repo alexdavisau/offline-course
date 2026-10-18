@@ -29,7 +29,8 @@ This chapter and **Data quality reporting** write rules of five kinds: **complet
 Rule: every menu item's price is above zero. The rule's opposite is "the price is zero or less":
 
 ```sql
-SELECT * FROM items WHERE price <= 0;
+SELECT * FROM items
+WHERE price <= 0;
 ```
 
 This query returns no rows at all, so every item follows the rule: it passes.

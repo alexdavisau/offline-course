@@ -20,7 +20,8 @@ A scorecard wants one number per rule, not a list of repeats. For uniqueness, th
 Take the number of rows and subtract the number of different keys. `COUNT(DISTINCT …)`, from **Spotting fan-out with COUNT(DISTINCT)**, counts the different keys:
 
 ```sql
-SELECT COUNT(*) - COUNT(DISTINCT isbn) AS surplus
+SELECT COUNT(*)
+  - COUNT(DISTINCT isbn) AS surplus
 FROM books;
 ```
 
@@ -29,7 +30,8 @@ FROM books;
 `COUNT(DISTINCT …)` takes one value. When the key is two columns, join them into one text with `||`, from **Joining text**, with a separator between them:
 
 ```sql
-COUNT(DISTINCT member_id || '-' || year)
+COUNT(DISTINCT
+  member_id || '-' || year)
 ```
 
 The separator stops different pairs running together: without it, member 1 in year 23 and member 12 in year 3 would both become `123`.
@@ -39,7 +41,8 @@ The separator stops different pairs running together: without it, member 1 in ye
 The menu has six coffees. How many of their prices are repeats?
 
 ```sql
-SELECT COUNT(*) - COUNT(DISTINCT price) AS surplus
+SELECT COUNT(*)
+  - COUNT(DISTINCT price) AS surplus
 FROM items
 WHERE category = 'coffee';
 ```

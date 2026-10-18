@@ -27,9 +27,16 @@ NOT_IN = (
     "its inner query to each customer (o.customer_id = c.customer_id)"
 )
 
-# A comparison with a number literal, either way round (sales > 143.2, 143.2 < sales). No correct
-# Q2 compares with a number: the average must come from the data, in a subquery or a CTE.
-TYPED_AVERAGE = r"[<>]=?\s*-?\d|(?<![\w.])\d+(\.\d+)?\s*[<>]"
+# A comparison with a number literal, either way round (sales > 143.2, 143.2 < sales), also when
+# the number is wrapped or signed (> (143.2), > +143.2, > (SELECT 143.2), (143.2) < sales) or is
+# the low end of a BETWEEN. No correct Q2 compares with a number: the average must come from the
+# data, in a subquery or a CTE. LIMIT 5 and ROUND(sales, 1) aren't comparisons, so they pass.
+NUMBER = r"[+-]?\d+(?:\.\d+)?"
+TYPED_AVERAGE = (
+    r"(?:[<>]=?|\bbetween\b)[\s(+]*(?:select\b[\s(+]*)?-?\d"
+    rf"|(?<![\w.]){NUMBER}\s*[<>]"
+    rf"|\(\s*(?:select\s+)?{NUMBER}\s*\)\s*[<>]"
+)
 
 QUESTIONS = {
     "1": {

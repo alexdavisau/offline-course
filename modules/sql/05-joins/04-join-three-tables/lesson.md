@@ -27,10 +27,13 @@ cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL
 Each `JOIN` adds one more table, and each needs its own `ON`:
 
 ```sql
-SELECT l.loan_id, m.name AS member, b.title AS book
+SELECT l.loan_id, m.name AS member,
+  b.title AS book
 FROM loans AS l
-JOIN members AS m ON l.member_id = m.member_id
-JOIN books AS b ON l.book_id = b.book_id;
+JOIN members AS m
+  ON l.member_id = m.member_id
+JOIN books AS b
+  ON l.book_id = b.book_id;
 ```
 
 Here `loans` sits in the middle: it holds two foreign keys, one pointing at `members` and one at `books`. Each `ON` matches one of them with the key it points at.
@@ -40,11 +43,16 @@ As in **Joining two tables**, a column name that two of the tables share needs i
 ## Example
 
 ```sql
-SELECT o.order_id, c.name AS customer, i.name AS item
+SELECT o.order_id,
+  c.name AS customer,
+  i.name AS item
 FROM orders AS o
-JOIN customers AS c ON o.customer_id = c.customer_id
-JOIN items AS i ON o.item_id = i.item_id
-WHERE o.order_id >= 8 AND o.order_id <= 10;
+JOIN customers AS c
+  ON o.customer_id = c.customer_id
+JOIN items AS i
+  ON o.item_id = i.item_id
+WHERE o.order_id >= 8
+  AND o.order_id <= 10;
 ```
 
 Output:

@@ -29,7 +29,9 @@ A **join** lets one query use columns from two tables. (This is a different idea
 ```sql
 SELECT loans.loan_id, members.name
 FROM loans
-JOIN members ON loans.member_id = members.member_id;
+JOIN members
+  ON loans.member_id =
+     members.member_id;
 ```
 
 - `JOIN` names the second table.
@@ -43,9 +45,11 @@ Each result row is one pair of rows whose keys match. A row with no partner on t
 The item name for each of the first three orders:
 
 ```sql
-SELECT orders.order_id, items.name, orders.quantity
+SELECT orders.order_id, items.name,
+  orders.quantity
 FROM orders
-JOIN items ON orders.item_id = items.item_id
+JOIN items
+  ON orders.item_id = items.item_id
 WHERE orders.order_id <= 3;
 ```
 

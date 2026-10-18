@@ -47,9 +47,11 @@ The sales pack had no dollar figures, because the prices are in `items` and the 
 One step of the pattern, on different data: the units paid for in cash, per category.
 
 ```sql
-SELECT i.category, SUM(o.quantity) AS cash_units
+SELECT i.category,
+  SUM(o.quantity) AS cash_units
 FROM orders AS o
-JOIN items AS i ON o.item_id = i.item_id
+JOIN items AS i
+  ON o.item_id = i.item_id
 WHERE o.paid_by = 'cash'
 GROUP BY i.category;
 ```
@@ -81,7 +83,7 @@ If a suburb's number looks too high, count customers, not address rows.
 
 ## Check
 
-Three named goals, one per question. Each finds the query under its `-- Question N` line in `spend.sql`, runs it on the café data and compares the rows in any order. Typed-in rows fail, `FROM` or not: the check runs each query again with every second row of every table deleted, and a right answer that doesn't change fails with "count from the data". Capitals, spacing, a missing `;`, any table aliases, `JOIN` or `INNER JOIN`, either side of each `=` first and the order of the columns don't matter. The column names must be the ones the question gives.
+Three named goals, one per question. Each finds the query under its `-- Question N` line in `spend.sql`, runs it on the café data and compares the rows in any order. Typed-in rows fail, `FROM` or not: the check runs each query again with every second row of every table deleted, and a right answer that doesn't change fails with "query the data, don't type the rows in". Capitals, spacing, a missing `;`, any table aliases, `JOIN` or `INNER JOIN`, either side of each `=` first and the order of the columns don't matter. The column names must be the ones the question gives.
 
 - **question 1: spend per customer:** 19 rows, one per customer who ordered, named `name` and `spend` (Sam Lee 82.0 is customer 3, 54.5 is customer 10). `GROUP BY c.customer_id` with or without `c.name`, and `SUM(i.price * o.quantity)`, pass. Grouping by name (18 rows), joining `addresses` too (totals of customers 1, 10, 12 and 14 doubled, or only 10 rows with an inner join), not multiplying by price, and keeping walk-ins (a row with no name) fail.
 - **question 2: customers who never ordered:** one row, customer 20, Tom Davies. `NOT EXISTS` passes, and so does `NOT IN` once the walk-ins' NULL `customer_id` values are left out of its list (with them in, `NOT IN` returns no rows and fails, correctly). An inner join or `= NULL` (no rows), no `WHERE` (113 rows) and `IS NOT NULL` (19 rows) fail.
