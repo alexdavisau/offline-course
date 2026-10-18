@@ -44,12 +44,11 @@ ACC = {
   <rect x="326" y="200" width="22" height="9" rx="2" fill="#e9e4d3" transform="rotate(-25 337 204)"/>
   <path d="M322 214 Q342 232 362 218" stroke="#b33" stroke-width="2.5" fill="none"/>''',
 "detective": '''
-  <!-- deerstalker: crown, front and back peaks, tied ear flaps -->
+  <!-- deerstalker: crown, front and back peaks, tied bow on top -->
   <path d="M180 112 Q178 66 250 60 Q322 66 320 112 Z" fill="#9a7650"/>
   <path d="M250 60 L250 112 M214 70 Q222 92 220 112 M286 70 Q278 92 280 112" stroke="#7a5c38" stroke-width="2.5" fill="none"/>
   <path d="M180 112 Q150 114 138 126 Q172 128 200 118 Z" fill="#8a6644"/>
   <path d="M320 112 Q350 112 362 124 Q330 128 300 118 Z" fill="#8a6644"/>
-  <path d="M196 96 Q186 120 200 136 L212 118 Z" fill="#8a6644"/>
   <path d="M250 62 l-6 -8 l12 0 Z" fill="#7a5c38"/>
   <path d="M232 64 Q250 52 268 64" stroke="#7a5c38" stroke-width="3" fill="none"/>
   <circle cx="300" cy="215" r="24" fill="#cfe9f7" fill-opacity="0.6" stroke="#5a4a3a" stroke-width="7"/>
@@ -57,9 +56,7 @@ ACC = {
 "scientist": '''
   <rect x="246" y="112" width="46" height="34" rx="8" fill="none" stroke="#222" stroke-width="5"/>
   <path d="M246 126 L210 120" stroke="#222" stroke-width="4"/>
-  <rect x="300" y="196" width="70" height="56" rx="6" fill="#fff" stroke="#4a6fd8" stroke-width="3"/>
-  <rect x="310" y="226" width="10" height="18" fill="#4a9fd8"/><rect x="326" y="214" width="10" height="30" fill="#ff7a3d"/><rect x="342" y="206" width="10" height="38" fill="#3f8f3f"/>
-  <path d="M308 222 L330 210 L356 200" stroke="#222" stroke-width="2" fill="none"/>''',
+''',
 "teacher": '''
   <path d="M182 92 L250 66 L318 92 L250 116 Z" fill="#2b2b2b"/>
   <path d="M214 102 L214 118 Q250 132 286 118 L286 102" fill="#3a3a3a"/>
@@ -68,8 +65,25 @@ ACC = {
   <circle cx="382" cy="168" r="5" fill="#d33"/>''',
 }
 
+# Layers drawn under the head (after the body, spikes and neck),
+# so clothing never covers Terry's face.
+UNDER = {
+"scientist": '''
+  <!-- white lab coat over his body, with lapels, a pocket and pens -->
+  <path d="M262 230 Q270 196 312 190 L420 186 Q492 200 492 262 L492 330 L262 330 Z" fill="#fbfbfb" stroke="#c9ced6" stroke-width="3"/>
+  <path d="M318 190 L346 250 L376 188" fill="#e9ecf1" stroke="#c9ced6" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M346 250 L346 330" stroke="#c9ced6" stroke-width="3"/>
+  <circle cx="356" cy="272" r="3" fill="#c9ced6"/><circle cx="356" cy="298" r="3" fill="#c9ced6"/>
+  <rect x="396" y="236" width="34" height="26" rx="3" fill="#fff" stroke="#c9ced6" stroke-width="3"/>
+  <path d="M404 238 L404 222" stroke="#4a9fd8" stroke-width="4" stroke-linecap="round"/>
+  <path d="M414 238 L414 218" stroke="#ff7a3d" stroke-width="4" stroke-linecap="round"/>''',
+}
+
 def avatar(name: str) -> str:
     inner = body(BASE)
+    if name in UNDER:
+        cut = inner.index("<!-- head (upper)")
+        inner = inner[:cut] + UNDER[name] + "\n      " + inner[cut:]
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 50 260 260" role="img" '
             f'aria-label="Terry avatar: {name}">\n'
             f'  <rect x="140" y="50" width="260" height="260" rx="40" fill="{BG[name]}"/>\n'

@@ -15,6 +15,15 @@
       <path d="M330 186 l12 -20 l12 20 z M362 182 l12 -22 l12 22 z M396 186 l12 -20 l12 20 z M430 196 l11 -18 l11 18 z" fill="#3f8f3f"/>
       <!-- neck -->
       <path d="M300 200 Q 300 260 340 270 L 360 210 Z" fill="#5fb85f"/>
+      
+  <!-- white lab coat over his body, with lapels, a pocket and pens -->
+  <path d="M262 230 Q270 196 312 190 L420 186 Q492 200 492 262 L492 330 L262 330 Z" fill="#fbfbfb" stroke="#c9ced6" stroke-width="3"/>
+  <path d="M318 190 L346 250 L376 188" fill="#e9ecf1" stroke="#c9ced6" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M346 250 L346 330" stroke="#c9ced6" stroke-width="3"/>
+  <circle cx="356" cy="272" r="3" fill="#c9ced6"/><circle cx="356" cy="298" r="3" fill="#c9ced6"/>
+  <rect x="396" y="236" width="34" height="26" rx="3" fill="#fff" stroke="#c9ced6" stroke-width="3"/>
+  <path d="M404 238 L404 222" stroke="#4a9fd8" stroke-width="4" stroke-linecap="round"/>
+  <path d="M414 238 L414 218" stroke="#ff7a3d" stroke-width="4" stroke-linecap="round"/>
       <!-- head (upper) -->
       <path d="M160 150 Q 160 100 230 100 L 300 100 Q 340 100 340 145 L 340 200 Q 280 196 200 192 Q 160 190 160 150 Z" fill="#5fb85f"/>
       <!-- mouth inside -->
@@ -41,8 +50,6 @@
     
   <rect x="246" y="112" width="46" height="34" rx="8" fill="none" stroke="#222" stroke-width="5"/>
   <path d="M246 126 L210 120" stroke="#222" stroke-width="4"/>
-  <rect x="300" y="196" width="70" height="56" rx="6" fill="#fff" stroke="#4a6fd8" stroke-width="3"/>
-  <rect x="310" y="226" width="10" height="18" fill="#4a9fd8"/><rect x="326" y="214" width="10" height="30" fill="#ff7a3d"/><rect x="342" y="206" width="10" height="38" fill="#3f8f3f"/>
-  <path d="M308 222 L330 210 L356 200" stroke="#222" stroke-width="2" fill="none"/>
+
   </g>
 </svg>
