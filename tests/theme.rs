@@ -6,10 +6,8 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 use trainer::module::load_modules;
-use trainer::progress::ProgressStore;
 use trainer::theme::{contrast, contrast_warnings, mix, parse_theme, ThemeStore};
 use trainer::web::{app, AppState, SharedModules};
-use trainer::workspace::Workspace;
 
 const HOST: &str = "127.0.0.1:4747";
 
@@ -119,14 +117,8 @@ fn user_theme_may_not_reuse_a_builtin_name() {
 
 fn router(data: &Path) -> axum::Router {
     let (modules, load_errors) = load_modules(Path::new("tests/fixtures"));
-    app(AppState {
-        modules: Arc::new(SharedModules::new(modules, load_errors)),
-        store: Arc::new(ProgressStore::open(&data.join("progress.db")).unwrap()),
-        workspace: Arc::new(Workspace::new(data)),
-        device_id: "dev-test".into(),
-        port: 4747,
-        data_dir: data.to_path_buf(),
-    })
+    let modules = Arc::new(SharedModules::new(modules, load_errors));
+    app(AppState::local(modules, data, 4747).unwrap())
 }
 
 async fn fetch(app: &axum::Router, path: &str) -> (StatusCode, String, String) {

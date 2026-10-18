@@ -4,8 +4,11 @@ pub mod frontmatter;
 pub mod game;
 pub mod image;
 pub mod module;
+pub mod process;
 pub mod progress;
+#[cfg(feature = "local")]
 pub mod pty;
+pub mod server;
 pub mod theme;
 pub mod validate;
 pub mod watch;

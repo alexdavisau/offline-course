@@ -848,6 +848,15 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 
 .answer-card p { margin: 0; font-size: 14px; }
 
+/* A lesson this server can't check (it runs code): no work area, a pointer. */
+.local-only-card { gap: 6px; padding: 18px 20px; }
+
+.local-only-card p { margin: 0; }
+
+.local-only-title { font-weight: 600; }
+
+.tag-local { background: var(--surface); border-color: var(--line); }
+
 .work-head {
   display: flex;
   align-items: center;

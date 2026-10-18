@@ -1,3 +1,5 @@
+#![cfg(feature = "local")]
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 use trainer::check::{run_check, CheckContext, CheckOutcome, CheckSpec, Criterion};

@@ -1,32 +1,28 @@
 use super::{CheckContext, CheckOutcome};
 use serde::Serialize;
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Mutex, MutexGuard};
-use std::thread;
-use std::time::{Duration, Instant};
+#[cfg(feature = "local")]
+use {
+    crate::process::{allowlisted, spawn_lock},
+    std::io::Read,
+    std::process::{Command, Stdio},
+    std::sync::mpsc::{self, Receiver},
+    std::thread,
+    std::time::{Duration, Instant},
+};
 
+// Spawning children is the `local` build's job; the server build has none of it.
+#[cfg(feature = "local")]
 const OUTPUT_CAP: usize = 1024 * 1024;
+#[cfg(feature = "local")]
 const POLL: Duration = Duration::from_millis(50);
 /// How long, in total across both pipes, to wait for them to close after the
 /// child was killed on timeout. A grandchild can hold the pipe open; we then
 /// stop waiting rather than hang, and report the output as lost.
+#[cfg(feature = "local")]
 const READER_GRACE: Duration = Duration::from_millis(500);
 
-/// Held while creating a child's pipes and spawning it. On platforms without
-/// `pipe2` (macOS) a pipe is made close-on-exec only after it is created, so
-/// a child spawned by another thread in that window inherits it and holds it
-/// open: the first process then never sees EOF. Every spawn that makes pipes
-/// or ptys takes this lock.
-static SPAWN_LOCK: Mutex<()> = Mutex::new(());
-
-/// Takes the process-wide spawn lock (poisoning is harmless: it guards no data).
-pub fn spawn_lock() -> MutexGuard<'static, ()> {
-    SPAWN_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// What a reader thread hands back once its pipe closes (or fails).
+#[cfg(feature = "local")]
 struct Drained {
     kept: Vec<u8>,
     truncated: bool,
@@ -36,6 +32,7 @@ struct Drained {
 /// Reads a pipe to EOF on a thread, keeping at most `OUTPUT_CAP` bytes and
 /// discarding the rest (it must keep draining so the child never blocks).
 /// The buffer, and whether anything was discarded, is sent once the pipe closes.
+#[cfg(feature = "local")]
 fn spawn_reader<R: Read + Send + 'static>(mut pipe: R) -> Receiver<Drained> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
@@ -70,6 +67,7 @@ fn spawn_reader<R: Read + Send + 'static>(mut pipe: R) -> Receiver<Drained> {
 /// Waits for a reader until the shared `deadline`. Returns the text, whether
 /// it was truncated, and whether it was lost (the reader timed out or failed),
 /// so lost output is never mistaken for empty output.
+#[cfg(feature = "local")]
 fn collect(rx: Receiver<Drained>, deadline: Instant) -> (String, bool, bool) {
     let left = deadline.saturating_duration_since(Instant::now());
     match rx.recv_timeout(left) {
@@ -102,13 +100,30 @@ pub struct ProcessOutput {
 }
 
 /// Runs `cmd` in the working copy, killing it after `timeout_secs`. The child
-/// gets an allowlisted environment (see `crate::pty::allowlisted`), not the
+/// gets an allowlisted environment (see `crate::process::allowlisted`), not the
 /// app's own: the app's PATH unchanged (no minimal list in front, which on
 /// macOS would put the Xcode `python3` stub ahead of the learner's Python),
 /// `TERM=dumb`, and `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`. So PYTHONPATH,
 /// CDPATH and the app's tokens never reach a module's code. Shared by the `command`
 /// check and the lesson Run button. The error is a learner-readable reason.
+/// A build without the `local` feature never runs anything: it always refuses
+/// with "Do this in the local app".
 pub fn run_process(
+    cmd: &[String],
+    timeout_secs: u64,
+    ctx: &CheckContext,
+) -> Result<ProcessOutput, String> {
+    #[cfg(not(feature = "local"))]
+    {
+        let _ = (cmd, timeout_secs, ctx);
+        Err(crate::process::LOCAL_ONLY.to_string())
+    }
+    #[cfg(feature = "local")]
+    spawn_and_wait(cmd, timeout_secs, ctx)
+}
+
+#[cfg(feature = "local")]
+fn spawn_and_wait(
     cmd: &[String],
     timeout_secs: u64,
     ctx: &CheckContext,
@@ -121,7 +136,7 @@ pub fn run_process(
     let mut command = Command::new(program);
     command
         .env_clear()
-        .envs(crate::pty::allowlisted(&[]))
+        .envs(allowlisted(&[]))
         .env("TERM", "dumb");
     if let Some(path) = std::env::var_os("PATH") {
         command.env("PATH", path);

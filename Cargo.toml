@@ -21,11 +21,17 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 anyhow = "1"
-portable-pty = "0.8"
+portable-pty = { version = "0.8", optional = true }
 axum = { version = "0.8", features = ["ws"] }
 pulldown-cmark = "0.12"
 rust-embed = "8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+
+[features]
+default = ["local"]
+# Learner-code paths: the PTY, Run, `command` and `sql_rows` checks and
+# author preview. The server image is built without it.
+local = ["dep:portable-pty"]
 
 [dev-dependencies]
 http-body-util = "0.1"

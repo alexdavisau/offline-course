@@ -1,0 +1,429 @@
+//! The `serve` role (design §3.5–3.6): its configuration and startup.
+//!
+//! The server is reached through public origins (the LAN address, the
+//! tunnel's https name) and may sit behind trusted proxies. Both come from
+//! the `[server]` table of `{data_dir}/config.toml`, and `trainer serve`
+//! flags replace them.
+
+use std::fmt;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::Arc;
+
+use anyhow::{anyhow, bail, Context};
+use serde::Deserialize;
+
+/// Where `trainer serve` listens unless `--bind` says otherwise.
+pub const DEFAULT_BIND: &str = "0.0.0.0:8747";
+/// The data directory inside the container.
+pub const DEFAULT_DATA_DIR: &str = "/data";
+/// The bundled modules inside the container.
+pub const DEFAULT_MODULES_DIR: &str = "/app/modules";
+
+/// `trainer serve` flags. A list flag given at all replaces that list from
+/// `config.toml`; one never given leaves the file's list in place.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct ServeArgs {
+    /// Address and port to listen on [default: 0.0.0.0:8747]
+    #[arg(long)]
+    pub bind: Option<SocketAddr>,
+    /// Where progress, accounts and `config.toml` live [default: /data]
+    #[arg(long)]
+    pub data_dir: Option<String>,
+    /// The modules directory [default: /app/modules]
+    #[arg(long)]
+    pub modules: Option<PathBuf>,
+    /// A URL learners reach the server by, e.g. https://trainer.example.org (repeatable)
+    #[arg(long = "public-origin", value_name = "URL")]
+    pub public_origins: Vec<String>,
+    /// A proxy whose X-Forwarded-For is believed: ADDR or ADDR/N (repeatable)
+    #[arg(long = "trusted-proxy", value_name = "ADDR[/N]")]
+    pub trusted_proxies: Vec<String>,
+    /// Create an admin account with this username, then exit
+    #[arg(long, value_name = "USERNAME")]
+    pub create_admin: Option<String>,
+    /// Read the new admin's password from standard input
+    #[arg(long, requires = "create_admin")]
+    pub password_stdin: bool,
+}
+
+/// What the server role knows beyond the local app's state. Accounts and
+/// sessions join it in later tasks.
+pub struct ServerState {
+    pub config: ServerConfig,
+}
+
+impl ServerState {
+    pub fn new(config: ServerConfig) -> Arc<Self> {
+        Arc::new(ServerState { config })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerConfig {
+    pub bind: SocketAddr,
+    pub public_origins: Vec<PublicOrigin>,
+    pub trusted_proxies: Vec<IpNet>,
+    pub cookie_secure: CookieSecure,
+    pub data_dir: PathBuf,
+    pub modules_dir: PathBuf,
+}
+
+/// When session cookies carry `Secure`. `Auto` decides per request (Task 4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CookieSecure {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+/// The `[server]` table of `config.toml`; other tables (`[theme]`) are not ours.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct FileServer {
+    #[serde(default)]
+    public_origins: Option<Vec<String>>,
+    #[serde(default)]
+    trusted_proxies: Option<Vec<String>>,
+    #[serde(default)]
+    cookie_secure: Option<CookieSecure>,
+}
+
+#[derive(Deserialize, Default)]
+struct FileConfig {
+    #[serde(default)]
+    server: Option<FileServer>,
+}
+
+impl ServerConfig {
+    /// Reads `{data_dir}/config.toml` (absent is fine) and applies `overrides`.
+    pub fn load(data_dir: &Path, overrides: ServeArgs) -> anyhow::Result<Self> {
+        let path = data_dir.join("config.toml");
+        let file = match std::fs::read_to_string(&path) {
+            Ok(text) => toml::from_str::<FileConfig>(&text)
+                .with_context(|| format!("{} is not a valid config", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileConfig::default(),
+            Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+        };
+        let file = file.server.unwrap_or_default();
+        let origins = if overrides.public_origins.is_empty() {
+            file.public_origins.unwrap_or_default()
+        } else {
+            overrides.public_origins
+        };
+        let proxies = if overrides.trusted_proxies.is_empty() {
+            file.trusted_proxies.unwrap_or_default()
+        } else {
+            overrides.trusted_proxies
+        };
+        let public_origins = origins
+            .iter()
+            .map(|o| o.parse().with_context(|| format!("public origin {o:?}")))
+            .collect::<anyhow::Result<Vec<PublicOrigin>>>()?;
+        let trusted_proxies = proxies
+            .iter()
+            .map(|p| p.parse().with_context(|| format!("trusted proxy {p:?}")))
+            .collect::<anyhow::Result<Vec<IpNet>>>()?;
+        let bind = match overrides.bind {
+            Some(b) => b,
+            None => DEFAULT_BIND.parse().expect("valid default bind"),
+        };
+        Ok(ServerConfig {
+            bind,
+            public_origins,
+            trusted_proxies,
+            cookie_secure: file.cookie_secure.unwrap_or_default(),
+            data_dir: data_dir.to_path_buf(),
+            modules_dir: overrides
+                .modules
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_MODULES_DIR)),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    Http,
+    Https,
+}
+
+impl Scheme {
+    fn as_str(self) -> &'static str {
+        match self {
+            Scheme::Http => "http",
+            Scheme::Https => "https",
+        }
+    }
+
+    fn default_port(self) -> u16 {
+        match self {
+            Scheme::Http => 80,
+            Scheme::Https => 443,
+        }
+    }
+}
+
+/// A URL the server is reached by: scheme, host and port only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicOrigin {
+    pub scheme: Scheme,
+    /// Lower case; an IPv6 address keeps its brackets.
+    pub host: String,
+    /// `None` for the scheme's default port.
+    pub port: Option<u16>,
+}
+
+impl PublicOrigin {
+    /// What a browser sends as `Host`: `host[:port]`.
+    pub fn host_header(&self) -> String {
+        match self.port {
+            Some(p) => format!("{}:{p}", self.host),
+            None => self.host.clone(),
+        }
+    }
+
+    /// What a browser sends as `Origin`: `scheme://host[:port]`.
+    pub fn origin(&self) -> String {
+        format!("{}://{}", self.scheme.as_str(), self.host_header())
+    }
+}
+
+impl fmt::Display for PublicOrigin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.origin())
+    }
+}
+
+impl FromStr for PublicOrigin {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        let (scheme, rest) = s
+            .split_once("://")
+            .ok_or_else(|| anyhow!("must start with http:// or https://"))?;
+        let scheme = match scheme.to_ascii_lowercase().as_str() {
+            "http" => Scheme::Http,
+            "https" => Scheme::Https,
+            other => bail!("scheme {other:?} is not http or https"),
+        };
+        if rest.contains('?') {
+            bail!("must not have a query");
+        }
+        if rest.contains('#') {
+            bail!("must not have a fragment");
+        }
+        let (authority, path) = match rest.find('/') {
+            Some(i) => rest.split_at(i),
+            None => (rest, ""),
+        };
+        if !(path.is_empty() || path == "/") {
+            bail!("must not have a path");
+        }
+        if authority.contains('@') {
+            bail!("must not have a user name or password");
+        }
+        let (host, port) = split_host_port(authority)?;
+        let port = port.filter(|p| *p != scheme.default_port());
+        Ok(PublicOrigin {
+            scheme,
+            host: host.to_ascii_lowercase(),
+            port,
+        })
+    }
+}
+
+/// `host`, `host:port`, `[v6]` or `[v6]:port`.
+fn split_host_port(authority: &str) -> anyhow::Result<(&str, Option<u16>)> {
+    let (host, port) = if authority.starts_with('[') {
+        let end = authority
+            .find(']')
+            .ok_or_else(|| anyhow!("unclosed [ in host"))?;
+        let (host, after) = authority.split_at(end + 1);
+        host[1..end]
+            .parse::<std::net::Ipv6Addr>()
+            .map_err(|_| anyhow!("{host} is not an IPv6 address"))?;
+        match after {
+            "" => (host, None),
+            p => (
+                host,
+                Some(
+                    p.strip_prefix(':')
+                        .ok_or_else(|| anyhow!("unexpected text after {host}"))?,
+                ),
+            ),
+        }
+    } else {
+        match authority.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (authority, None),
+        }
+    };
+    let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':');
+    if host.is_empty() || !host.chars().all(valid) {
+        bail!("{host:?} is not a host name");
+    }
+    let port = match port {
+        None => None,
+        Some(p) => match p.parse::<u16>() {
+            Ok(n) if n != 0 && p.bytes().all(|b| b.is_ascii_digit()) => Some(n),
+            _ => bail!("{p:?} is not a port"),
+        },
+    };
+    Ok((host, port))
+}
+
+/// An address range: `a.b.c.d`, `a.b.c.d/n`, or an IPv6 address with an
+/// optional `/n`. A bare address is `/32` (IPv4) or `/128` (IPv6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IpNet {
+    pub addr: IpAddr,
+    pub prefix: u8,
+}
+
+impl IpNet {
+    /// Whether `ip` is in the range. An IPv4-mapped IPv6 address
+    /// (`::ffff:a.b.c.d`, as a dual-stack socket reports a v4 peer) counts as
+    /// its IPv4 address.
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        match (self.addr, ip.to_canonical()) {
+            (IpAddr::V4(net), IpAddr::V4(ip)) => {
+                let mask = u32::MAX
+                    .checked_shl(32 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u32::from(net) & mask == u32::from(ip) & mask
+            }
+            (IpAddr::V6(net), IpAddr::V6(ip)) => {
+                let mask = u128::MAX
+                    .checked_shl(128 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u128::from(net) & mask == u128::from(ip) & mask
+            }
+            _ => false,
+        }
+    }
+}
+
+impl FromStr for IpNet {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        let (addr, prefix) = match s.split_once('/') {
+            Some((a, p)) => (a, Some(p)),
+            None => (s, None),
+        };
+        let addr: IpAddr = addr
+            .parse()
+            .map_err(|_| anyhow!("{addr:?} is not an IP address"))?;
+        let max = if addr.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            None => max,
+            Some(p) => match p.parse::<u8>() {
+                Ok(n) if n <= max && p.bytes().all(|b| b.is_ascii_digit()) => n,
+                _ => bail!("{p:?} is not a prefix length of 0 to {max}"),
+            },
+        };
+        Ok(IpNet { addr, prefix })
+    }
+}
+
+/// Runs the server role until it is stopped.
+pub fn run(config: ServerConfig) -> anyhow::Result<()> {
+    use crate::web::{app, AppState, SharedModules};
+
+    if config.public_origins.is_empty() {
+        eprintln!(
+            "warning: no public origins configured; only 127.0.0.1:{} is allowed",
+            config.bind.port()
+        );
+    }
+    let (loaded, load_errors) = crate::module::load_modules(&config.modules_dir);
+    for d in &load_errors {
+        println!("{d}");
+    }
+    println!(
+        "loaded {} modules from {} ({} problems)",
+        loaded.len(),
+        config.modules_dir.display(),
+        load_errors.len()
+    );
+    let modules = Arc::new(SharedModules::new(loaded, load_errors));
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(config.bind)
+            .await
+            .with_context(|| format!("cannot bind {}", config.bind))?;
+        let mut config = config;
+        // `--bind …:0` binds a free port; the guard needs the real one.
+        config.bind = listener.local_addr()?;
+        let origins: Vec<String> = config.public_origins.iter().map(|o| o.origin()).collect();
+        println!("Training server is listening on {}", config.bind);
+        if !origins.is_empty() {
+            println!("Public origins: {}", origins.join(", "));
+        }
+        let state = AppState::server(modules, config)?;
+        axum::serve(listener, app(state)).await?;
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins_normalise_default_ports() {
+        let o: PublicOrigin = "HTTPS://Trainer.Example.org:443/".parse().unwrap();
+        assert_eq!(o.host_header(), "trainer.example.org");
+        assert_eq!(o.origin(), "https://trainer.example.org");
+        let o: PublicOrigin = "http://192.168.1.22:8747".parse().unwrap();
+        assert_eq!(o.host_header(), "192.168.1.22:8747");
+        let o: PublicOrigin = "http://[::1]:8080".parse().unwrap();
+        assert_eq!(o.origin(), "http://[::1]:8080");
+    }
+
+    #[test]
+    fn origins_reject_extras() {
+        for bad in [
+            "http://u:p@host",
+            "http://host/x",
+            "http://host?x",
+            "http://host#x",
+            "ftp://host",
+            "host:80",
+            "http://host:0",
+            "http://host:99999",
+            "http://host:",
+            "http://",
+            "http://[::1",
+        ] {
+            assert!(bad.parse::<PublicOrigin>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ipnet_ranges() {
+        let n: IpNet = "10.0.0.0/8".parse().unwrap();
+        assert!(n.contains("10.200.1.1".parse().unwrap()));
+        assert!(!n.contains("11.0.0.1".parse().unwrap()));
+        assert!(n.contains("::ffff:10.1.2.3".parse().unwrap()));
+        let all: IpNet = "0.0.0.0/0".parse().unwrap();
+        assert!(all.contains("8.8.8.8".parse().unwrap()));
+        let v6: IpNet = "fd00::/8".parse().unwrap();
+        assert!(v6.contains("fd12::1".parse().unwrap()));
+        assert!(!v6.contains("10.0.0.1".parse().unwrap()));
+        let one: IpNet = "::1".parse().unwrap();
+        assert_eq!(one.prefix, 128);
+        for bad in [
+            "10.0.0.0/33",
+            "fd00::/129",
+            "nope",
+            "10.0.0.0/",
+            "10.0.0.0/+8",
+        ] {
+            assert!(bad.parse::<IpNet>().is_err(), "{bad}");
+        }
+    }
+}

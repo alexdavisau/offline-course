@@ -1,6 +1,10 @@
-//! Local HTTP app: router, identity seam, Host/Origin guard and embedded assets.
+//! The HTTP app for both roles: router, identity seam, Host/Origin guard and
+//! embedded assets.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+
+use anyhow::Context;
 
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -14,9 +18,12 @@ use serde_json::json;
 use crate::diag::Diagnostic;
 use crate::module::Module;
 use crate::progress::{Learner, ProgressStore};
+use crate::server::{ServerConfig, ServerState};
 use crate::workspace::Workspace;
 
 pub mod api;
+mod health;
+#[cfg(feature = "local")]
 mod pty;
 mod theme;
 
@@ -53,6 +60,23 @@ impl SharedModules {
     }
 }
 
+/// Which app this process is: the single-learner local app, or the shared
+/// server that never runs learner code (design §3.5–3.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppRole {
+    Local,
+    Server,
+}
+
+impl AppRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AppRole::Local => "local",
+            AppRole::Server => "server",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub modules: Arc<SharedModules>,
@@ -60,9 +84,55 @@ pub struct AppState {
     pub store: Arc<ProgressStore>,
     pub workspace: Arc<Workspace>,
     pub device_id: String,
+    /// The port actually bound: the local app's, or the server's `bind` port.
     pub port: u16,
     /// Where progress, workspaces, `config.toml` and user themes live.
-    pub data_dir: std::path::PathBuf,
+    pub data_dir: PathBuf,
+    pub role: AppRole,
+    /// The server role's configuration; `None` in the local role.
+    pub server: Option<Arc<ServerState>>,
+}
+
+impl AppState {
+    /// The local app on `port`, keeping its data in `data_dir`.
+    pub fn local(modules: Arc<SharedModules>, data_dir: &Path, port: u16) -> anyhow::Result<Self> {
+        Self::open(modules, data_dir, port, AppRole::Local, None)
+    }
+
+    /// The server role, keeping its data in `config.data_dir`.
+    pub fn server(modules: Arc<SharedModules>, config: ServerConfig) -> anyhow::Result<Self> {
+        let data_dir = config.data_dir.clone();
+        let port = config.bind.port();
+        let server = ServerState::new(config);
+        Self::open(modules, &data_dir, port, AppRole::Server, Some(server))
+    }
+
+    fn open(
+        modules: Arc<SharedModules>,
+        data_dir: &Path,
+        port: u16,
+        role: AppRole,
+        server: Option<Arc<ServerState>>,
+    ) -> anyhow::Result<Self> {
+        let store = ProgressStore::open(&data_dir.join("progress.db"))
+            .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
+        let device_id = crate::progress::device_id(data_dir)
+            .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
+        Ok(AppState {
+            modules,
+            store: Arc::new(store),
+            workspace: Arc::new(Workspace::new(data_dir)),
+            device_id,
+            port,
+            data_dir: data_dir.to_path_buf(),
+            role,
+            server,
+        })
+    }
+
+    pub fn is_server(&self) -> bool {
+        self.role == AppRole::Server
+    }
 }
 
 #[derive(RustEmbed)]
@@ -80,12 +150,23 @@ pub fn resolve_learner(state: &AppState, _headers: &HeaderMap) -> anyhow::Result
 /// Every route must be added before the `.layer(guard)` call below: routes
 /// added after it are not guarded.
 pub fn app(state: AppState) -> Router {
+    #[cfg(feature = "local")]
+    let pty_session = get(pty::session);
+    #[cfg(not(feature = "local"))]
+    let pty_session = get(no_pty);
     api::routes()
         .merge(theme::routes())
-        .route("/api/pty/{id}/{key}", get(pty::session))
+        .route("/api/pty/{id}/{key}", pty_session)
+        .route("/healthz", get(health::healthz))
         .fallback(assets)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
+}
+
+/// A build without the `local` feature has no terminal: the route only refuses.
+#[cfg(not(feature = "local"))]
+async fn no_pty() -> ApiError {
+    api::local_only()
 }
 
 /// An error rendered as JSON `{"error": ...}` with its status.
@@ -105,12 +186,6 @@ pub(crate) fn error(status: StatusCode, message: impl Into<String>) -> ApiError 
         status,
         message: message.into(),
     }
-}
-
-fn allowed(value: Option<&str>, port: u16, scheme: &str) -> bool {
-    value.is_some_and(|v| {
-        v == format!("{scheme}127.0.0.1:{port}") || v == format!("{scheme}localhost:{port}")
-    })
 }
 
 /// Runs [`check_request`] and marks every response, rejections included,
@@ -134,11 +209,33 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     res
 }
 
+/// The Host values and Origins a request may carry, by role. Local: the
+/// loopback names on the bound port, over http. Server: each public origin
+/// exactly (scheme, host and port), plus Host `127.0.0.1:<bind port>` for the
+/// in-container healthcheck, which sends no Origin.
+fn allowed_hosts_and_origins(state: &AppState) -> (Vec<String>, Vec<String>) {
+    let port = state.port;
+    match &state.server {
+        Some(server) if state.is_server() => {
+            let origins = &server.config.public_origins;
+            let mut hosts: Vec<String> = origins.iter().map(|o| o.host_header()).collect();
+            hosts.push(format!("127.0.0.1:{port}"));
+            (hosts, origins.iter().map(|o| o.origin()).collect())
+        }
+        _ => {
+            let hosts = vec![format!("127.0.0.1:{port}"), format!("localhost:{port}")];
+            let origins = hosts.iter().map(|h| format!("http://{h}")).collect();
+            (hosts, origins)
+        }
+    }
+}
+
 /// Blocks DNS rebinding (foreign Host) and cross-site requests (foreign Origin).
 fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
+    let (hosts, origins) = allowed_hosts_and_origins(state);
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
-    if !allowed(host, state.port, "") {
+    if !host.is_some_and(|h| hosts.iter().any(|a| a == h)) {
         return Err(error(StatusCode::FORBIDDEN, "forbidden host"));
     }
     // Fail closed: state-changing methods and WebSocket upgrades must carry an
@@ -149,7 +246,11 @@ fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
     let needs_origin = !matches!(*req.method(), Method::GET | Method::HEAD) || is_upgrade;
     match headers.get(header::ORIGIN) {
-        Some(origin) if !allowed(origin.to_str().ok(), state.port, "http://") => {
+        Some(origin)
+            if !origin
+                .to_str()
+                .is_ok_and(|o| origins.iter().any(|a| a == o)) =>
+        {
             return Err(error(StatusCode::FORBIDDEN, "forbidden origin"));
         }
         None if needs_origin => {

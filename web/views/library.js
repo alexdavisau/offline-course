@@ -30,7 +30,9 @@ function loadProblems(errors) {
 }
 
 function moduleCard(m, index) {
-  const status = moduleStatus(m.done, m.total);
+  // `false` on the server for a module whose lessons all run code.
+  const here = m.runs_here !== false;
+  const status = here ? moduleStatus(m.done, m.total) : { key: "local", label: "Local app" };
   return h(
     "article",
     { class: `card module-card is-${status.key}`, "data-module": m.id },
@@ -42,12 +44,14 @@ function moduleCard(m, index) {
       h("h2", {}, h("a", { href: moduleHref(m.id) }, m.title)),
       m.summary ? h("p", { class: "summary" }, m.summary) : null,
     ),
-    h(
-      "div",
-      { class: "card-foot" },
-      progressBar(m.done, m.total, `${m.title}: ${m.done} of ${m.total} lessons done`),
-      h("span", { class: "count" }, `${m.done} / ${m.total}`),
-    ),
+    here
+      ? h(
+          "div",
+          { class: "card-foot" },
+          progressBar(m.done, m.total, `${m.title}: ${m.done} of ${m.total} lessons done`),
+          h("span", { class: "count" }, `${m.done} / ${m.total}`),
+        )
+      : h("div", { class: "card-foot" }, h("span", { class: "muted" }, "Do this in the local app")),
   );
 }
 

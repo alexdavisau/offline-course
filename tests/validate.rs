@@ -100,6 +100,7 @@ fn cli_exit_codes() {
     assert_eq!(none.status.code(), Some(2));
 }
 
+#[cfg(feature = "local")]
 #[test]
 fn command_check_validates_via_relative_path() {
     // A command check runs with cwd = work dir, so relative MODULE_DIR/LESSON_DIR would break.

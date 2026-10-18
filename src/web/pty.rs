@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use super::api::{internal, io_error, learner, Target};
+use super::api::{internal, io_error, learner, local_only, Target};
 use super::{error, ApiError, AppState};
 use crate::module::{Lesson, WorkArea};
 use crate::pty::{clean_env, course_shell, PtySession};
@@ -104,6 +104,10 @@ pub(super) async fn session(
     Query(q): Query<SessionQuery>,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
+    // No lesson's terminal runs on the server (design §3.6).
+    if state.is_server() {
+        return Err(local_only());
+    }
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
     let cmd = command(t.lesson(), q.bg.as_deref())?;

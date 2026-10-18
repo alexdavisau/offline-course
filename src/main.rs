@@ -33,6 +33,8 @@ enum Command {
         #[arg(long)]
         watch: bool,
     },
+    /// Run the shared training server (no learner code runs on it)
+    Serve(trainer::server::ServeArgs),
     /// Validate one or more module paths
     Validate {
         #[arg(required = true)]
@@ -51,6 +53,12 @@ fn main() {
             watch,
         } => {
             if let Err(e) = run_local(port, &modules, &expand_home(&data_dir), open, watch) {
+                eprintln!("error: {e:#}");
+                std::process::exit(1);
+            }
+        }
+        Command::Serve(args) => {
+            if let Err(e) = run_serve(args) {
                 eprintln!("error: {e:#}");
                 std::process::exit(1);
             }
@@ -106,11 +114,6 @@ fn run_local(
         load_errors.len()
     );
     let modules = Arc::new(SharedModules::new(loaded, load_errors));
-    let store = trainer::progress::ProgressStore::open(&data_dir.join("progress.db"))
-        .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
-    let device_id = trainer::progress::device_id(data_dir)
-        .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
-    let workspace = trainer::workspace::Workspace::new(data_dir);
 
     let rt = tokio::runtime::Runtime::new()?;
     let modules_dir = modules_dir.to_path_buf();
@@ -120,14 +123,7 @@ fn run_local(
             .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
-        let state = AppState {
-            modules: modules.clone(),
-            store: Arc::new(store),
-            workspace: Arc::new(workspace),
-            device_id,
-            port,
-            data_dir: data_dir.to_path_buf(),
-        };
+        let state = AppState::local(modules.clone(), data_dir, port)?;
         if watch {
             trainer::watch::spawn(
                 modules,
@@ -145,4 +141,17 @@ fn run_local(
         axum::serve(listener, app(state)).await?;
         Ok(())
     })
+}
+
+fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
+    if args.create_admin.is_some() {
+        anyhow::bail!("--create-admin is not available yet");
+    }
+    let data_dir = expand_home(
+        args.data_dir
+            .as_deref()
+            .unwrap_or(trainer::server::DEFAULT_DATA_DIR),
+    );
+    let config = trainer::server::ServerConfig::load(&data_dir, args)?;
+    trainer::server::run(config)
 }

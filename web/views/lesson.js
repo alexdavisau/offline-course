@@ -506,6 +506,31 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   };
 }
 
+/**
+ * In place of the work area, for a lesson this server can't check (it runs
+ * code, or its module needs the local app): the reason, and where to do it.
+ */
+function localOnlyArea(l) {
+  const reason = l.local_reason || "this lesson needs your computer";
+  const panel = h(
+    "div",
+    { class: "work-card local-only-card", role: "note" },
+    h("p", { class: "local-only-title" }, "Do this in the local app"),
+    h("p", { class: "muted" }, `You can read it here, but ${reason}.`),
+  );
+  const noop = () => {};
+  return {
+    panel,
+    answer: () => undefined,
+    beforeCheck: async () => {},
+    afterCheck: noop,
+    afterReset: async () => {},
+    setBusy: noop,
+    shown: noop,
+    dispose: noop,
+  };
+}
+
 // ---------- the screen ----------
 
 export async function lessonView({ id, key, preview }, ctx) {
@@ -516,6 +541,8 @@ export async function lessonView({ id, key, preview }, ctx) {
   const idx = flat.findIndex((x) => x.key === key);
   const next = idx >= 0 ? flat[idx + 1] : undefined;
   const game = !!ctx.theme.game;
+  // `false` on the server for a lesson that runs code: read-only, no actions.
+  const here = l.runs_here !== false;
 
   // The server's lesson text; its `# ` title moves into the header row.
   const content = h("div", { class: "lesson-body" });
@@ -561,7 +588,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const previewResult = h("section", { class: "goals preview-result", hidden: true });
   const checkBtn = h("button", { class: "primary check", onclick: () => runCheck() }, "Check");
   const resetBtn = h("button", { class: "text-button", onclick: () => runReset() }, "Reset");
-  const canRun = l.run && l.work_area === "editor";
+  const canRun = here && l.run && l.work_area === "editor";
   const runBtn = canRun ? h("button", { class: "secondary", onclick: () => runRun() }, "Run") : null;
   const runOutput = h("div", { class: "run-output", "aria-live": "polite", hidden: true });
 
@@ -570,7 +597,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   let hintBtn = null;
   let hintLabel = null;
   let hintRecorded = false;
-  if (l.hint_html) {
+  if (l.hint_html && here) {
     hintBox.innerHTML = l.hint_html; // server-rendered and escaped, like `html`
     neuterLinks(hintBox);
     prepareImages(hintBox, viewer);
@@ -607,7 +634,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const answerBtn = h("button", { class: "outline show-answer", hidden: true, onclick: () => showAnswer() }, "Show answer");
   const answerBox = h("div", { class: "solution", hidden: true });
   let revealed = false; // the answer is on screen; don't offer it again until Reset
-  const previewBtn = preview ? h("button", { class: "preview", onclick: () => runPreview() }, "Run check against solution") : null;
+  const previewBtn = preview && here ? h("button", { class: "preview", onclick: () => runPreview() }, "Run check against solution") : null;
 
   const showError = (e) => {
     if (e.status === 401) return ctx.lostLearner();
@@ -623,7 +650,9 @@ export async function lessonView({ id, key, preview }, ctx) {
   // In one column the boxes sit below the text: focusing one on load would
   // jump the page (and raise a phone's keyboard) before anything is read.
   const autofocus = () => !(stacked && phone.matches);
-  const wa = workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus });
+  const wa = here
+    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus })
+    : localOnlyArea(l);
   const busy = (on) => {
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
     wa.setBusy(on);
@@ -820,7 +849,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     h("div", { class: "outcome-region", "aria-live": "polite" }, goals, passBox),
     h("div", { class: "outcome-region", "aria-live": "polite" }, previewResult),
     status,
-    h("div", { class: "action-bar" }, runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), resetBtn),
+    here ? h("div", { class: "action-bar" }, runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), resetBtn) : null,
   );
   // The panels are tab panels only while the tabs show (phones); on wider
   // screens both sit side by side and the hidden tabs must not label them.

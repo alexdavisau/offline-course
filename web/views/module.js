@@ -14,6 +14,7 @@ function lessonRow(id, l) {
       h("span", { class: "visually-hidden" }, l.done ? "Done: " : "Not done: "),
       h("span", { class: "lesson-title" }, l.title),
       l.project ? projectBadge() : null,
+      l.runs_here === false ? h("span", { class: "tag tag-local" }, "Local app") : null,
     ),
   );
 }
@@ -24,7 +25,9 @@ export async function moduleView({ id }, _ctx) {
   const listed = mods[index] || { id, title: m.title };
   const lessons = m.chapters.flatMap((c) => c.lessons);
   const done = lessons.filter((l) => l.done).length;
-  const status = moduleStatus(done, lessons.length);
+  // `false` on the server for a module whose lessons all run code.
+  const here = m.runs_here !== false;
+  const status = here ? moduleStatus(done, lessons.length) : { key: "local", label: "Local app" };
 
   const page = h(
     "section",

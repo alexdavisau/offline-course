@@ -1,3 +1,5 @@
+#![cfg(feature = "local")]
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -12,7 +14,6 @@ use trainer::module::load_modules;
 use trainer::progress::ProgressStore;
 use trainer::pty::PtySession;
 use trainer::web::{app, AppState, SharedModules};
-use trainer::workspace::Workspace;
 
 // --- PtySession ---------------------------------------------------------
 
@@ -63,14 +64,8 @@ const ORIGIN: &str = "http://127.0.0.1:4747";
 
 fn state(modules_dir: &Path, data: &Path, port: u16) -> AppState {
     let (modules, load_errors) = load_modules(modules_dir);
-    AppState {
-        modules: Arc::new(SharedModules::new(modules, load_errors)),
-        store: Arc::new(ProgressStore::open(&data.join("progress.db")).unwrap()),
-        workspace: Arc::new(Workspace::new(data)),
-        device_id: "dev-test".into(),
-        port,
-        data_dir: data.to_path_buf(),
-    }
+    let modules = Arc::new(SharedModules::new(modules, load_errors));
+    AppState::local(modules, data, port).unwrap()
 }
 
 fn upgrade(path: &str, origin: &str) -> Request<Body> {

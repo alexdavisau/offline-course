@@ -18,10 +18,11 @@ use super::{error, resolve_learner, ApiError, AppState, ModuleSet};
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
 use crate::check::files::safe_join;
-use crate::check::{AnswerItem, CheckOutcome, CheckSpec};
+use crate::check::{runs_on_server, AnswerItem, CheckOutcome, CheckSpec};
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
+use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
 use crate::validate::{run_against_solution, run_in, with_context};
 use crate::workspace::WorkspaceError;
@@ -104,6 +105,43 @@ fn ws_error(e: WorkspaceError) -> ApiError {
         WorkspaceError::NotEditable(_) => error(StatusCode::FORBIDDEN, e.to_string()),
         WorkspaceError::Io(e) => io_error(e),
     }
+}
+
+/// 409 "Do this in the local app": the lesson needs the learner's computer.
+pub(super) fn local_only() -> ApiError {
+    error(StatusCode::CONFLICT, LOCAL_ONLY)
+}
+
+/// The reason a module's lessons can't be done in this role, if any. Only
+/// the server role refuses anything: a `requires = ["local"]` module.
+fn module_refusal(state: &AppState, m: &Module) -> Option<&'static str> {
+    (state.is_server() && m.requires.iter().any(|r| r == "local"))
+        .then_some("this module needs the local app")
+}
+
+/// Whether the lesson can be done here; the error is the reason shown on
+/// its card. Everything runs in the local role.
+fn runs_here(state: &AppState, m: &Module, l: &Lesson) -> Result<(), &'static str> {
+    if !state.is_server() {
+        return Ok(());
+    }
+    match module_refusal(state, m) {
+        Some(reason) => Err(reason),
+        None => runs_on_server(l),
+    }
+}
+
+/// Whether a module card can be started here: in the server role, not a
+/// local-only module and at least one lesson the server can check.
+fn module_runs_here(state: &AppState, m: &Module) -> bool {
+    !state.is_server()
+        || (module_refusal(state, m).is_none() && m.lessons().any(|l| runs_on_server(l).is_ok()))
+}
+
+/// Every acting route on a lesson calls this first: 409 when the lesson
+/// can't be done in this role.
+fn refuse_unless_runs_here(state: &AppState, t: &Target) -> Result<(), ApiError> {
+    runs_here(state, t.module(), t.lesson()).map_err(|_| local_only())
 }
 
 pub(super) fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, ApiError> {
@@ -208,6 +246,7 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "accent": m.accent,
             "total": m.lessons().count(),
             "done": done.len(),
+            "runs_here": module_runs_here(&state, m),
         }));
     }
     Ok(Json(out).into_response())
@@ -250,13 +289,20 @@ async fn module_detail(
                         "title": l.title,
                         "done": done.contains(&l.key),
                         "project": l.project,
+                        "runs_here": runs_here(&state, m, l).is_ok(),
                     })
                 })
                 .collect();
             json!({"title": c.title, "lessons": lessons})
         })
         .collect();
-    Ok(Json(json!({"id": m.id, "title": m.title, "chapters": chapters})).into_response())
+    Ok(Json(json!({
+        "id": m.id,
+        "title": m.title,
+        "runs_here": module_runs_here(&state, m),
+        "chapters": chapters,
+    }))
+    .into_response())
 }
 
 /// Lesson markdown to HTML. Modules are not fully trusted: raw HTML is shown
@@ -336,8 +382,12 @@ async fn lesson(
         .iter()
         .map(|i| json!({"label": i.label, "optional": i.optional}))
         .collect();
+    let local_reason = runs_here(&state, m, l).err();
     Ok(Json(json!({
         "title": l.title,
+        // `false`: the page shows "Do this in the local app" and `local_reason`.
+        "runs_here": local_reason.is_none(),
+        "local_reason": local_reason,
         "html": render(&shown, &m.id),
         "hint_html": hint.as_deref().map(|h| render(h, &m.id)),
         "work_area": l.work_area,
@@ -363,6 +413,12 @@ async fn read_file(
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
+    if state.is_server() {
+        // Until Task 7 stores work files, the server shows the starter and
+        // never creates a working copy.
+        refuse_unless_runs_here(&state, &t)?;
+        return Ok(Json(json!({"name": name, "content": starter_file(l, &name)?})).into_response());
+    }
     state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
     // A permitted file with no starter does not exist yet: the learner creates it.
     let content = match state.workspace.read(&who.id, m, l, &name) {
@@ -370,6 +426,23 @@ async fn read_file(
         r => r.map_err(ws_error)?,
     };
     Ok(Json(json!({"name": name, "content": content})).into_response())
+}
+
+/// A lesson file as it starts: the lesson folder's copy, or empty when it has
+/// none. Only files the learner may open (`answer.txt` or an editable file).
+fn starter_file(l: &Lesson, name: &str) -> Result<String, ApiError> {
+    if name == ANSWERS_FILE || (name != "answer.txt" && !l.editable.iter().any(|e| e == name)) {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            format!("{name} is not an editable file"),
+        ));
+    }
+    let path = safe_join(&l.dir, name).map_err(|e| error(StatusCode::BAD_REQUEST, e))?;
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(io_error(e)),
+    }
 }
 
 #[derive(Deserialize)]
@@ -385,7 +458,12 @@ async fn write_file(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
     let (m, l) = (t.module(), t.lesson());
+    if state.is_server() {
+        // Until Task 7 stores work files, the server keeps nothing.
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
     state
         .workspace
@@ -456,6 +534,7 @@ async fn check(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
     let CheckBody { answer, answers } = body.map(|Json(b)| b).unwrap_or_default();
     // `answers` belongs to answers lessons only; other lessons ignore it.
     let answers = answers.filter(|_| answer_items(t.lesson()).is_some());
@@ -464,9 +543,17 @@ async fn check(
     }
 
     let (ws, lid) = (state.workspace.clone(), who.id.clone());
+    let on_server = state.is_server();
     let (t, outcome) = tokio::task::spawn_blocking(move || {
         let run = || -> Result<CheckOutcome, ApiError> {
             let (m, l) = (t.module(), t.lesson());
+            if on_server {
+                // Only answer checks reach here (see `runs_on_server`), and
+                // they read the request body alone: no working copy is made
+                // or read, so the lesson folder stands in as the work dir.
+                let answers = answers.unwrap_or_default();
+                return Ok(run_in(m, l, &l.dir, answer.as_deref(), Some(&answers)));
+            }
             let dir = ws.ensure(&lid, m, l).map_err(io_error)?;
             if answer_items(l).is_some() {
                 // Saved first, so a reload shows what was checked. Without a
@@ -523,9 +610,11 @@ struct AnswersBody {
     answers: Vec<String>,
 }
 
-/// The lesson, if it is an answers lesson; otherwise 404.
+/// The lesson, if it is an answers lesson; otherwise 404. A lesson that
+/// can't be done in this role is a 409 first.
 fn answers_lesson(state: &AppState, id: &str, key: &str) -> Result<Target, ApiError> {
     let t = Target::find(state, id, key)?;
+    refuse_unless_runs_here(state, &t)?;
     if answer_items(t.lesson()).is_none() {
         return Err(error(
             StatusCode::NOT_FOUND,
@@ -545,6 +634,11 @@ async fn read_answers(
     let who = learner(&state, &headers)?;
     let t = answers_lesson(&state, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
+    if state.is_server() {
+        // Until Task 7 stores drafts, the server always shows the starter:
+        // every box empty.
+        return Ok(Json(json!({ "answers": [], "problem": null })).into_response());
+    }
     state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
     // A file that can't be read is reported, so the page can say so before
     // its next save replaces it.
@@ -570,6 +664,10 @@ async fn write_answers(
     let t = answers_lesson(&state, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     checked_answers(l, &body.answers)?;
+    if state.is_server() {
+        // Until Task 7 stores drafts, the server keeps nothing.
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
     state
         .workspace
@@ -586,6 +684,7 @@ async fn hint(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
     let detail = json!({"revision": t.lesson().revision});
     state
         .store
@@ -629,6 +728,10 @@ async fn run(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    // Run executes learner code, which the server never does.
+    if state.is_server() {
+        return Err(local_only());
+    }
     if t.lesson().run.is_none() {
         return Err(error(
             StatusCode::NOT_FOUND,
@@ -729,6 +832,7 @@ async fn solution(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
     let files = solution_files(t.module(), t.lesson()).map_err(io_error)?;
     if files.is_empty() {
         return Err(error(
@@ -756,6 +860,11 @@ async fn reset(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
+    if state.is_server() {
+        // The server keeps no working copy to reset (until Task 7).
+        return Ok(Json(json!({"ok": true})).into_response());
+    }
     state
         .workspace
         .reset(&who.id, t.module(), t.lesson())
@@ -769,6 +878,10 @@ async fn preview_check(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let t = Target::find(&state, &id, &key)?;
+    // Preview runs the lesson's check, whatever it is: never on the server.
+    if state.is_server() {
+        return Err(local_only());
+    }
     let res = tokio::task::spawn_blocking(move || run_against_solution(t.module(), t.lesson()))
         .await
         .map_err(internal)?;

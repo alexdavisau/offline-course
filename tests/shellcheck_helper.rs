@@ -1,6 +1,8 @@
 //! Runs the POSIX sh tests that sit next to `modules/shell/_lib/shellcheck.sh`,
 //! under every shell that's installed: `sh` always; `bash`, `dash` and `zsh` when present.
 
+#![cfg(feature = "local")]
+
 use std::process::Command;
 
 #[test]

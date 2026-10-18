@@ -98,6 +98,12 @@ impl ProgressStore {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// `SELECT 1`: the database answers (the healthcheck).
+    pub fn ping(&self) -> anyhow::Result<()> {
+        self.conn().query_row("SELECT 1", [], |_| Ok(()))?;
+        Ok(())
+    }
+
     pub fn create_learner(&self, name: &str) -> anyhow::Result<Learner> {
         let learner = Learner {
             id: uuid::Uuid::new_v4().to_string(),

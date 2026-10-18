@@ -3,6 +3,8 @@
 //! Every row is (module, mode, clue or goal, file, content, expected).
 //! expected: "" means the check passes; otherwise the fail message must contain it.
 
+#![cfg(feature = "local")]
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;

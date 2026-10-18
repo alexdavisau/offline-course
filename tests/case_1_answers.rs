@@ -2,6 +2,8 @@
 //! natural phrasings pass, typical mistakes fail. Kept with the case so a later edit to a
 //! pattern can't quietly fail correct work.
 
+#![cfg(feature = "local")]
+
 use std::path::Path;
 use trainer::check::{run_check, CheckContext};
 use trainer::module::load_module;
