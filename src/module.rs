@@ -1,6 +1,7 @@
 use crate::check::CheckSpec;
 use crate::diag::Diagnostic;
 use crate::frontmatter::split_front_matter;
+use crate::nvim::NvimConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -44,6 +45,9 @@ pub struct Lesson {
     pub builds_on: Vec<String>,
     /// Line of the `builds_on` key, or of the first front-matter line if absent.
     pub builds_on_line: usize,
+    /// Which config a `neovim` lesson's Neovim starts with (`Clean` unless
+    /// the lesson says `nvim_config = "lesson"`).
+    pub nvim_config: NvimConfig,
 }
 
 /// A lesson's `[run]` table: what the Run button executes in the working copy.
@@ -139,8 +143,8 @@ struct RawLesson {
     project: bool,
     #[serde(default)]
     builds_on: Vec<String>,
-    /// Which Neovim config a `neovim` lesson starts with. Only "clean" for
-    /// now; "lesson" (a config shipped with the lesson) is queued (§3.3).
+    /// Which Neovim config a `neovim` lesson starts with: "clean" (the
+    /// default) or "lesson", the working copy's own `config/` (§3.3).
     #[serde(default)]
     nvim_config: Option<String>,
 }
@@ -381,13 +385,20 @@ fn load_lesson(
         .map(|i| fm.toml_first_line + i)
         .unwrap_or(fm.toml_first_line);
 
-    if let Some(cfg) = raw.as_ref().and_then(|r| r.nvim_config.as_deref()) {
-        if cfg != "clean" {
-            diags.push(diag(
+    let mut nvim_config = NvimConfig::Clean;
+    if let Some(r) = raw.as_ref().filter(|r| r.nvim_config.is_some()) {
+        let line = Some(key_line(&fm.toml, "nvim_config", fm.toml_first_line));
+        match r.nvim_config.as_deref() {
+            Some("clean") => {}
+            Some("lesson") => nvim_config = NvimConfig::Lesson,
+            _ => diags.push(diag(
                 &file,
-                Some(key_line(&fm.toml, "nvim_config", fm.toml_first_line)),
-                format!("nvim_config \"{cfg}\" is not supported yet — only \"clean\" is"),
-            ));
+                line,
+                "nvim_config must be \"clean\" or \"lesson\"",
+            )),
+        }
+        if r.work_area != WorkArea::Neovim {
+            diags.push(diag(&file, line, "nvim_config is only for neovim lessons"));
         }
     }
     if let Some(r) = raw
@@ -522,6 +533,7 @@ fn load_lesson(
         project_line: key_line(&fm.toml, "project", fm.toml_first_line),
         builds_on: raw.builds_on,
         builds_on_line: key_line(&fm.toml, "builds_on", fm.toml_first_line),
+        nvim_config,
     })
 }
 

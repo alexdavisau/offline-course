@@ -1,6 +1,6 @@
 #![cfg(feature = "local")]
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -113,7 +113,7 @@ async fn ws_rejects_non_pty_work_area() {
 
 #[tokio::test]
 async fn ws_rejects_neovim_without_editable() {
-    let modules = smoke_modules(&[("01-vim", "neovim", "")]);
+    let modules = smoke_modules(&[("01-vim", "neovim", "", "", "")]);
     let data = tempfile::tempdir().unwrap();
     let st = state(modules.path(), data.path(), 4747);
     st.store.create_learner("Alex").unwrap();
@@ -123,8 +123,10 @@ async fn ws_rejects_neovim_without_editable() {
 
 // --- Live smoke: real `trainer local`, raw WebSocket client --------------
 
-/// A temp module `smoke` with one chapter holding the given (key, work_area, editable) lessons.
-fn smoke_modules(lessons: &[(&str, &str, &str)]) -> tempfile::TempDir {
+/// A temp module `smoke` with one chapter holding the given lessons:
+/// (key, work_area, editable, extra front-matter line, starter text).
+/// An empty starter text means "text\n".
+fn smoke_modules(lessons: &[(&str, &str, &str, &str, &str)]) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let m = root.path().join("smoke");
     std::fs::create_dir_all(m.join("01-basics")).unwrap();
@@ -134,19 +136,32 @@ fn smoke_modules(lessons: &[(&str, &str, &str)]) -> tempfile::TempDir {
     )
     .unwrap();
     std::fs::write(m.join("01-basics/_chapter.md"), "# Basics\n").unwrap();
-    for (key, area, editable) in lessons {
+    for (key, area, editable, front, starter) in lessons {
         let dir = m.join("01-basics").join(key);
         std::fs::create_dir_all(&dir).unwrap();
         let editable_line = if editable.is_empty() {
             String::new()
         } else {
-            std::fs::write(dir.join(editable), "text\n").unwrap();
+            let file = dir.join(editable);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let text = if starter.is_empty() {
+                "text\n"
+            } else {
+                starter
+            };
+            std::fs::write(file, text).unwrap();
             format!("editable = [\"{editable}\"]\n")
+        };
+        // A table (`[run]`) goes after the plain keys.
+        let (front, table) = match *front {
+            "" => (String::new(), String::new()),
+            f if f.starts_with('[') => (String::new(), format!("{f}\n")),
+            f => (format!("{f}\n"), String::new()),
         };
         std::fs::write(
             dir.join("lesson.md"),
             format!(
-                "+++\nwork_area = \"{area}\"\n{editable_line}\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# Shell\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nUse the shell.\n\n## Check\n\nAnswer `x`.\n"
+                "+++\nwork_area = \"{area}\"\n{front}{editable_line}{table}\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# Shell\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nUse the shell.\n\n## Check\n\nAnswer `x`.\n"
             ),
         )
         .unwrap();
@@ -178,44 +193,108 @@ fn start_server_with(env: &[(&str, &Path)]) -> Server {
 }
 
 fn start_server_env(env: &[(&str, &std::ffi::OsStr)]) -> Server {
+    try_start_server_on(0, env).unwrap()
+}
+
+/// Starts `trainer local` on `port` (0: the server picks a free one) and
+/// returns once it is serving, or an error if it never starts.
+fn try_start_server_on(port: u16, env: &[(&str, &std::ffi::OsStr)]) -> Result<Server, String> {
     let modules = smoke_modules(&[
-        ("01-shell", "terminal", ""),
-        ("02-vim", "neovim", "notes.txt"),
+        ("01-shell", "terminal", "", "", ""),
+        ("02-vim", "neovim", "notes.txt", "", ""),
+        (
+            "03-cfg",
+            "neovim",
+            "config/nvim/init.lua",
+            "nvim_config = \"lesson\"",
+            "vim.fn.writefile({\"lesson\"}, \"marker.txt\")\n",
+        ),
+        (
+            "04-lua",
+            "editor",
+            "main.lua",
+            "[run]\ncmd = [\"nvim\", \"--clean\", \"-l\", \"main.lua\"]",
+            "print(\"hi from lua\")\n",
+        ),
     ]);
     let data = tempfile::tempdir().unwrap();
     ProgressStore::open(&data.path().join("progress.db"))
         .unwrap()
         .create_learner("Alex")
         .unwrap();
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let child = Command::new(env!("CARGO_BIN_EXE_trainer"))
+    // The tests pass port 0, and the bound port is read from the server's own
+    // output. Picking a free port here and passing it on raced with the other
+    // tests, which could be handed the same port: the loser's server exited,
+    // and its test then talked to another test's server.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trainer"))
         .args(["local", "--port", &port.to_string(), "--modules"])
         .arg(modules.path())
         .arg("--data-dir")
         .arg(data.path())
         .env("SHELL", "/bin/sh")
         .envs(env.iter().copied())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(Instant::now() < deadline, "server did not start");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    Server {
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    let port: u16 = loop {
+        line.clear();
+        if out.read_line(&mut line).unwrap() == 0 {
+            let _ = child.wait();
+            return Err("server did not start".into());
+        }
+        if let Some(url) = line
+            .trim()
+            .strip_prefix("Training is running at http://127.0.0.1:")
+        {
+            break url.trim_end_matches('/').parse().unwrap();
+        }
+    };
+    // Keep reading, so a chatty server never blocks on a full pipe.
+    std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
+    Ok(Server {
         child,
         port,
         _modules: modules,
         _data: data,
+    })
+}
+
+/// A server that can't bind its port must be reported, never handed back:
+/// a test given such a server would talk to whatever holds the port, such as
+/// another test's server with other modules, data and environment.
+#[test]
+fn server_helper_reports_a_server_that_cannot_bind() {
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    if let Ok(mut srv) = try_start_server_on(port, &[]) {
+        panic!(
+            "the helper returned a server on a port it could not bind (child: {:?})",
+            srv.child.try_wait()
+        );
     }
 }
 
-struct Ws(TcpStream);
+/// A raw WebSocket client on a test server's `port`.
+struct Ws {
+    s: TcpStream,
+    port: u16,
+}
+
+/// How long Neovim may take to draw its first screen. Far more than it
+/// needs warm (well under a second), because the first run after a build
+/// is slower: 5 s was once too little (Plan 1h final review N2).
+const FIRST_SCREEN: Duration = Duration::from_secs(15);
+
+/// The last `n` bytes of `out`, for a failure message.
+fn tail(out: &str, n: usize) -> &str {
+    let mut at = out.len().saturating_sub(n);
+    while !out.is_char_boundary(at) {
+        at += 1;
+    }
+    &out[at..]
+}
 
 enum Frame {
     Text(String),
@@ -242,7 +321,7 @@ impl Ws {
         }
         let head = String::from_utf8_lossy(&head);
         assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-        Ws(s)
+        Ws { s, port }
     }
 
     fn send(&mut self, opcode: u8, payload: &[u8]) {
@@ -252,7 +331,7 @@ impl Ws {
         f.push(0x80 | payload.len() as u8);
         f.extend_from_slice(&mask);
         f.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
-        self.0.write_all(&f).unwrap();
+        self.s.write_all(&f).unwrap();
     }
 
     fn recv(&mut self) -> Frame {
@@ -261,19 +340,19 @@ impl Ws {
 
     fn try_recv(&mut self) -> std::io::Result<Frame> {
         let mut h = [0u8; 2];
-        self.0.read_exact(&mut h)?;
+        self.s.read_exact(&mut h)?;
         let mut len = (h[1] & 0x7f) as usize;
         if len == 126 {
             let mut l = [0u8; 2];
-            self.0.read_exact(&mut l)?;
+            self.s.read_exact(&mut l)?;
             len = u16::from_be_bytes(l) as usize;
         } else if len == 127 {
             let mut l = [0u8; 8];
-            self.0.read_exact(&mut l)?;
+            self.s.read_exact(&mut l)?;
             len = u64::from_be_bytes(l) as usize;
         }
         let mut payload = vec![0u8; len];
-        self.0.read_exact(&mut payload)?;
+        self.s.read_exact(&mut payload)?;
         Ok(match h[0] & 0x0f {
             1 => Frame::Text(String::from_utf8(payload).unwrap()),
             2 => Frame::Binary(payload),
@@ -282,17 +361,50 @@ impl Ws {
         })
     }
 
-    /// Reads output until `done(output)` holds; panics on a text or close frame.
+    /// Reads output until `done(output)` holds, with at most 5 s between
+    /// frames; panics on a text or close frame, or a timeout.
     fn read_until(&mut self, done: impl Fn(&str) -> bool) -> String {
+        self.read_until_by(done, None)
+    }
+
+    /// Waits for Neovim's first screen, which shows `want`, for up to
+    /// [`FIRST_SCREEN`] in all.
+    fn first_screen(&mut self, want: &str) -> String {
+        self.read_until_by(|o| o.contains(want), Some(Instant::now() + FIRST_SCREEN))
+    }
+
+    /// [`read_until`](Self::read_until), or with a `deadline` for the whole
+    /// wait instead of the 5 s per frame.
+    fn read_until_by(&mut self, done: impl Fn(&str) -> bool, deadline: Option<Instant>) -> String {
         let mut out = String::new();
+        let started = Instant::now();
         while !done(&out) {
-            match self.try_recv() {
+            if let Some(d) = deadline {
+                let left = d.saturating_duration_since(Instant::now());
+                // A zero timeout means "block forever", so never pass one.
+                let left = left.max(Duration::from_millis(1));
+                self.s.set_read_timeout(Some(left)).unwrap();
+            }
+            let got = self.try_recv();
+            let port = self.port;
+            let last = tail(&out, 200);
+            match got {
                 Ok(Frame::Binary(b)) => out.push_str(&String::from_utf8_lossy(&b)),
-                Ok(Frame::Text(t)) => panic!("unexpected text frame {t}; output so far {out:?}"),
-                Ok(Frame::Close) => panic!("closed early; output so far {out:?}"),
-                Err(e) => panic!("{e}; output so far {out:?}"),
+                Ok(Frame::Text(t)) => {
+                    panic!("server on port {port}: unexpected text frame {t}; last output {last:?}")
+                }
+                Ok(Frame::Close) => {
+                    panic!("server on port {port}: closed early; last output {last:?}")
+                }
+                Err(e) => panic!(
+                    "server on port {port}: {e} after {:?}; last 200 bytes of output {last:?}",
+                    started.elapsed()
+                ),
             }
         }
+        self.s
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         out
     }
 
@@ -419,7 +531,7 @@ fn ws_neovim_wq_exits_zero() {
     let srv = start_server();
     let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
     ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
-    ws.read_until(|o| o.contains("notes.txt"));
+    ws.first_screen("notes.txt");
     ws.send(2, b"ihello from nvim\x1b:wq\r");
     assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
 }
@@ -437,7 +549,7 @@ fn ws_neovim_creates_no_swap_file() {
     ]);
     let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
     ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
-    ws.read_until(|o| o.contains("notes.txt"));
+    ws.first_screen("notes.txt");
     let swap = state.path().join("nvim/swap");
     let files: Vec<_> = std::fs::read_dir(&swap)
         .map(|d| d.map(|e| e.unwrap().file_name()).collect())
@@ -468,7 +580,7 @@ fn ws_neovim_ignores_user_config() {
     let srv = start_server_with(&[("XDG_CONFIG_HOME", config.path())]);
     let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
     ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
-    ws.read_until(|o| o.contains("notes.txt"));
+    ws.first_screen("notes.txt");
     ws.send(2, b":wq\r");
     assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
     assert!(!marker.exists(), "user init.lua ran");
@@ -649,7 +761,7 @@ fn ws_neovim_environment_is_clean() {
     ]);
     let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
     ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
-    ws.read_until(|o| o.contains("notes.txt"));
+    ws.first_screen("notes.txt");
     ws.send(
         2,
         b":call writefile([$COURSE_TEST_SECRET, $EDITOR, $COLORTERM, &shell], 'env.txt')\r:wq\r",
@@ -663,4 +775,191 @@ fn ws_neovim_environment_is_clean() {
     if cfg!(target_os = "macos") {
         assert_eq!(shell, "/bin/zsh -f");
     }
+}
+
+// --- nvim_config = "lesson" ---------------------------------------------
+
+/// A server whose app environment points Neovim at a learner config in two
+/// ways: `XDG_CONFIG_HOME` (tmp A) and `HOME/.config` (tmp B). Each writes a
+/// marker if it ever runs. Returns the server and both folders.
+fn start_server_with_user_configs() -> (Server, tempfile::TempDir, tempfile::TempDir) {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for (init, marker) in [
+        (a.path().join("nvim/init.lua"), a.path().join("user-marker")),
+        (
+            b.path().join(".config/nvim/init.lua"),
+            b.path().join("home-marker"),
+        ),
+    ] {
+        std::fs::create_dir_all(init.parent().unwrap()).unwrap();
+        std::fs::write(
+            &init,
+            format!(
+                "vim.fn.writefile({{'yes'}}, {:?})\n",
+                marker.display().to_string()
+            ),
+        )
+        .unwrap();
+    }
+    let srv = start_server_with(&[("XDG_CONFIG_HOME", a.path()), ("HOME", b.path())]);
+    (srv, a, b)
+}
+
+/// Opens `03-cfg`, waits for its `init.lua` on screen, quits with `:qa`, and
+/// returns the lesson's working copy (found by the marker its config writes).
+fn run_lesson_config_session(srv: &Server) -> std::path::PathBuf {
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/03-cfg");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.first_screen("init.lua");
+    ws.send(2, b":qa\r");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+    let markers = find_files(srv._data.path(), "marker.txt");
+    assert_eq!(
+        markers.len(),
+        1,
+        "the lesson's init.lua didn't run: {markers:?}"
+    );
+    markers[0].parent().unwrap().to_path_buf()
+}
+
+/// Needs `nvim` on PATH. `nvim_config = "lesson"` loads the working copy's
+/// `config/nvim/init.lua`, and neither of the learner's own configs.
+#[test]
+#[ignore]
+fn ws_neovim_lesson_config_loads_the_lesson_init() {
+    let (srv, a, b) = start_server_with_user_configs();
+    let work = run_lesson_config_session(&srv);
+    assert_eq!(
+        std::fs::read_to_string(work.join("marker.txt")).unwrap(),
+        "lesson\n"
+    );
+    assert!(
+        !a.path().join("user-marker").exists(),
+        "XDG_CONFIG_HOME init.lua ran"
+    );
+    assert!(
+        !b.path().join("home-marker").exists(),
+        "~/.config/nvim/init.lua ran"
+    );
+}
+
+/// Needs `nvim` on PATH. Neovim's own state (shada, log) goes into the
+/// working copy's `state/`, never the learner's home (F18).
+#[test]
+#[ignore]
+fn ws_neovim_lesson_state_stays_in_the_working_copy() {
+    let (srv, _a, b) = start_server_with_user_configs();
+    let work = run_lesson_config_session(&srv);
+    let shada = work.join("state/nvim/shada/main.shada");
+    assert!(shada.is_file(), "no {}", shada.display());
+    assert!(
+        !b.path().join(".local").exists(),
+        "Neovim wrote under HOME/.local"
+    );
+}
+
+// --- Clean mode keeps out the system folders and Neovim's log -------------
+
+/// `dir/<sub>/plugin/m.lua`, which writes `dir/<marker>` if it ever runs.
+fn marker_plugin(dir: &Path, sub: &str, marker: &str) -> std::path::PathBuf {
+    let plugin = dir.join(sub).join("plugin/m.lua");
+    std::fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+    let marker = dir.join(marker);
+    std::fs::write(
+        &plugin,
+        format!(
+            "vim.fn.writefile({{'yes'}}, {:?})\n",
+            marker.display().to_string()
+        ),
+    )
+    .unwrap();
+    marker
+}
+
+/// Needs `nvim` on PATH. A clean-mode pane (every Vim lesson) loads no
+/// plugin from the app's `XDG_CONFIG_DIRS` or `XDG_DATA_DIRS`, where
+/// `/etc/xdg`, Homebrew's `share/nvim/site` or a terminal's own folder
+/// would otherwise add theirs, and still opens the lesson's file.
+#[test]
+#[ignore]
+fn ws_neovim_clean_mode_skips_the_system_folders() {
+    let (config_dirs, data_dirs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let sys_config = marker_plugin(config_dirs.path(), "nvim", "sys-config-marker");
+    let sys_data = marker_plugin(data_dirs.path(), "nvim/site", "sys-data-marker");
+    let srv = start_server_with(&[
+        ("XDG_CONFIG_DIRS", config_dirs.path()),
+        ("XDG_DATA_DIRS", data_dirs.path()),
+    ]);
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.first_screen("notes.txt");
+    ws.send(2, b"ihello\x1b:wq\r");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+    assert!(!sys_config.exists(), "a plugin in XDG_CONFIG_DIRS ran");
+    assert!(!sys_data.exists(), "a plugin in XDG_DATA_DIRS ran");
+    let notes = find_files(srv._data.path(), "notes.txt");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(std::fs::read_to_string(&notes[0]).unwrap(), "hellotext\n");
+}
+
+/// Every `nvim.log` under `dirs`.
+fn logs_in(dirs: &[&Path]) -> Vec<std::path::PathBuf> {
+    dirs.iter()
+        .flat_map(|d| find_files(d, "nvim.log"))
+        .collect()
+}
+
+/// Needs `nvim` on PATH. A clean-mode pane writes no `nvim.log` into the
+/// learner's state folder (the app's `XDG_STATE_HOME`, or `HOME/.local/state`
+/// without one). The test client never answers Neovim's terminal query, so
+/// Neovim always has a warning to log as it quits.
+#[test]
+#[ignore]
+fn ws_neovim_clean_mode_writes_no_log() {
+    let (home, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let srv = start_server_with(&[("HOME", home.path()), ("XDG_STATE_HOME", state.path())]);
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/02-vim");
+    ws.send(1, br#"{"resize":{"cols":100,"rows":30}}"#);
+    ws.first_screen("notes.txt");
+    ws.send(2, b":wq\r");
+    assert_eq!(ws.exited_frame(Duration::from_secs(5)), r#"{"exited":0}"#);
+    let logs = logs_in(&[home.path(), state.path(), srv._data.path()]);
+    assert!(logs.is_empty(), "Neovim wrote its log: {logs:?}");
+}
+
+/// `POST path` to the server on `port`, as the page does: the status and body.
+fn post(port: u16, path: &str) -> (u16, String) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    write!(
+        s,
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
+         Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+    )
+    .unwrap();
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, body.to_string())
+}
+
+/// Needs `nvim` on PATH. An editor Lua lesson's **Run**
+/// (`nvim --clean -l main.lua`) writes no `nvim.log`: its environment has no
+/// XDG_*, so without `NVIM_LOG_FILE` Neovim opens one under
+/// `HOME/.local/state/nvim`.
+#[test]
+#[ignore]
+fn editor_lua_run_writes_no_log() {
+    let (home, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let srv = start_server_with(&[("HOME", home.path()), ("XDG_STATE_HOME", state.path())]);
+    let (status, body) = post(srv.port, "/api/lessons/smoke/04-lua/run");
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("hi from lua"), "the Run didn't run: {body}");
+    assert!(
+        !home.path().join(".local").exists(),
+        "Neovim wrote under HOME/.local"
+    );
+    let logs = logs_in(&[home.path(), state.path(), srv._data.path()]);
+    assert!(logs.is_empty(), "Neovim wrote its log: {logs:?}");
 }

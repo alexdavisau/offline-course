@@ -1,0 +1,6 @@
+id = "nvimcfg"
+version = "0.1.0"
+title = "Neovim config fixture"
+kind = "tech"
+summary = "Proves AUTHORING §8.2's check recipe for nvim_config = \"lesson\" lessons."
+requires = ["local"]

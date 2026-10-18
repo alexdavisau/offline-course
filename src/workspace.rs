@@ -69,7 +69,12 @@ impl Workspace {
         let dir = self.dir(learner_id, m, l)?;
         if !dir.exists() {
             fs::create_dir_all(&dir)?;
-            copy_starter(l, &dir)?;
+            // A refused or half-made copy is removed, so the next try
+            // doesn't find a working copy without its starters.
+            if let Err(e) = copy_starter(l, &dir) {
+                let _ = fs::remove_dir_all(&dir);
+                return Err(e);
+            }
         }
         Ok(dir)
     }

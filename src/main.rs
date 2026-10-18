@@ -65,6 +65,21 @@ enum Command {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
     },
+    /// Run one lesson's check on a folder, as the app's Check does, and
+    /// print the outcome as JSON: exits 0 on a pass, 1 on a fail and 2 on a
+    /// usage or load error. Copies no starters and touches no data folder
+    Check {
+        /// The module folder
+        module: PathBuf,
+        /// The lesson's key
+        key: String,
+        /// The working copy to check (it must exist)
+        #[arg(long)]
+        work: PathBuf,
+        /// An answer lesson's answer (else the folder's answer.txt)
+        #[arg(long)]
+        answer: Option<String>,
+    },
 }
 
 fn main() {
@@ -117,7 +132,7 @@ fn main() {
             }
         }
         Command::Validate { paths } => {
-            let mut failed = false;
+            let (mut failed, mut refused) = (false, false);
             for path in &paths {
                 let r = trainer::validate::validate_module(path);
                 for d in &r.diagnostics {
@@ -127,15 +142,54 @@ fn main() {
                 for n in &r.notes {
                     println!("note: {id}: {n}");
                 }
-                if r.diagnostics.is_empty() {
-                    println!("ok: {id} — {} lessons", r.lessons_checked);
-                } else {
+                if let Some(why) = &r.refused {
+                    eprintln!("error: {id}: {why}");
+                    refused = true;
+                }
+                if !r.diagnostics.is_empty() {
                     println!("{} problems", r.diagnostics.len());
                     failed = true;
+                } else if r.refused.is_none() {
+                    println!("ok: {id} — {} lessons", r.lessons_checked);
                 }
+            }
+            // As `trainer check`: 2 when code was refused, 1 on problems.
+            if refused {
+                std::process::exit(2);
             }
             if failed {
                 std::process::exit(1);
+            }
+        }
+        Command::Check {
+            module,
+            key,
+            work,
+            answer,
+        } => {
+            use trainer::validate::{check_lesson, CheckRefused};
+            match check_lesson(&module, &key, &work, answer.as_deref()) {
+                Ok(outcome) => {
+                    match serde_json::to_string(&outcome) {
+                        Ok(json) => println!("{json}"),
+                        Err(e) => {
+                            eprintln!("error: {e}");
+                            std::process::exit(2);
+                        }
+                    }
+                    std::process::exit(if outcome.passed { 0 } else { 1 });
+                }
+                Err(CheckRefused::Load(diagnostics)) => {
+                    for d in &diagnostics {
+                        println!("{d}");
+                    }
+                    println!("{} problems", diagnostics.len());
+                    std::process::exit(2);
+                }
+                Err(CheckRefused::Refused(msg)) => {
+                    eprintln!("error: {msg}");
+                    std::process::exit(2);
+                }
             }
         }
     }

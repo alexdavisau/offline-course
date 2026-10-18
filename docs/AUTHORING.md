@@ -126,7 +126,7 @@ cmd = ["python3", "main.py"]
 | `editable` | editor and neovim: yes; terminal: when it needs files; answer: no | `editable = ["main.py"]` | The starter files copied into the learner's working copy, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a file of that name in the lesson folder (§9). The editor and Neovim open the **first** one, so order matters there; for terminal lessons order doesn't matter (§8.1). Leave it out for answer lessons. |
 | `project` | last lesson of each chapter | `project = true` | Marks the chapter's project. Defaults to `false`. |
 | `builds_on` | projects | `builds_on = ["variables", "arithmetic"]` | Keys of **earlier** lessons in this module that the lesson uses. The lesson screen lists their titles under "You'll use". Naming the lesson itself, a later lesson or a key that doesn't exist is an error. |
-| `nvim_config` | no | `nvim_config = "clean"` | Neovim lessons only. `"clean"` is the default and the only value accepted today (`"lesson"`, a per-lesson config, is planned). Usually leave it out. |
+| `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config, in a sandbox of XDG folders inside the working copy; its checks use the §8.2 recipe. Use it only for lessons about Neovim's own config and plugins (§8.2); motion and editing lessons leave it out. |
 | `[check]` | yes | a table | How the lesson is checked (§5). |
 | `[run]` | no | a table | The Run button (§6). Editor lessons only. |
 
@@ -154,14 +154,18 @@ hint = "work out the right-hand side first, then store it."
 | `match` | no | `"exact"` (default), `"case_insensitive"`, `"regex"` or `"number"`. |
 | `hint` | no | Added after a failure: `you answered "7", which isn't right — <hint>`. Write it lowercase-first with a full stop, as above. |
 
-The learner's answer has surrounding spaces trimmed. An empty answer fails with "type an answer first" (and the UI doesn't count it as an attempt). People answer in sentences, so in `case_insensitive` and `number` modes trailing `.`, `!` and `?` and one pair of wrapping quotes (`"…"`, `'…'`, `` `…` ``, `“…”`, `‘…’`) are ignored on both sides: `"True."` matches `true`, `5 customers.` matches `5`. `exact` keeps them.
+The learner's answer has surrounding spaces trimmed. An empty answer fails with "type an answer first" (and the UI doesn't count it as an attempt). People answer in sentences, so in `case_insensitive`, `number` and `regex` modes trailing `.`, `!` and `?` and one pair of wrapping quotes (`"…"`, `'…'`, `` `…` ``, `“…”`, `‘…’`) are ignored (on both sides, except in `regex`, whose `expected` is a pattern): `"True."` matches `true`, `5 customers.` matches `5`, and `"no"` matches the pattern `(?i)no`. `exact` keeps them.
 
 | `match` | Passes when |
 | --- | --- |
 | `exact` | the trimmed answer equals `expected` character for character. `expected` itself is not trimmed, so don't put spaces round it. |
 | `case_insensitive` | the same, ignoring upper and lower case. |
-| `regex` | the **whole** trimmed answer matches `expected` (it's wrapped as `^(?:expected)[.!?]*$`, so trailing sentence punctuation is always accepted and you never add it yourself; Rust regex syntax). Use it to accept several forms, e.g. `expected = "[\"']?73[\"']?"` accepts `73`, `"73"` and `'73'`. Write regexes as TOML literal strings `'…'`: they need no escaping of backslashes or `"`. |
+| `regex` | the **whole** trimmed answer matches `expected` (it's wrapped as `^(?:expected)[.!?]*$`, so trailing sentence punctuation is always accepted and you never add it yourself; Rust regex syntax). The answer is tried as typed and then with one pair of wrapping quotes removed, so `(?i)no` accepts `no`, `"no"` and `'No'`: don't add quote classes such as `[\"']?` yourself. Use it to accept several forms, e.g. `expected = '(?i)(the\s+)?config(\s+folder)?'` accepts `config`, `the config folder` and `"Config"`. Write regexes as TOML literal strings `'…'`: they need no escaping of backslashes or `"`. |
 | `number` | both are numbers and differ by at most 1e-9, so `10`, `10.0` and ` 10 ` all match `"10"`. The answer may also be English number words from zero to one thousand (`ten`, `forty-five`, `forty five`, `one hundred and five`, any capitals), and may be followed by up to three words made only of letters, hyphenated or not (`10 customers`, `forty active customers`, `16 give-ups`). No part of a trailing word may be a number word or one of `and`, `or`, `half` and `quarter`, so `5 or 6`, `five or six`, `752 and-a-half` and `752 give-or-take-ten` fail. Also accepted: one leading hedge word from `about`, `around`, `roughly`, `approximately`, `exactly`, `only` and `just` (`about 752`; not `almost` or `nearly`, which change the value); a trailing `of [the] <number>` before the words, where the first number is the value (`752 of the 3075 deliveries`); a letter unit glued to the digits (`36h`, `44hrs`, `3days`); one leading `$` and one trailing `%` (`$4.50`, `75.5%`), also with a space (`$ 20`, `75 %`); and thousands commas (`1,000`, `$1,000.50`, `1,000 customers`), though not a comma in any other place (`1,00`, `10,5` and `1,0000` fail). Fractions in words (`a quarter of an hour`) aren't supported: ask in a fixed unit ("in minutes") instead. Use it for every numeric answer, and don't add regexes for units, symbols or number words: `number` already accepts them. |
+
+**Word answers: people write sentences.** A learner asked "which mode?" may type `Normal`, `normal mode` or `You're in Normal mode`. In `regex` mode, accept a short lead-in and tail around the word: `(?i)((you[’']?re|it[’']?s|you are|it is)\s+)?(in\s+)?normal(\s+mode)?` (phones type `’` as often as `'`; a pattern holding `'` goes in a TOML `'''…'''` string, as a `'…'` one can't hold it). For a yes/no question, accept the word followed by a reason, and spell out the likely phrasings that don't start with it: `(?i)(no\b|not\s+(yet|until)\b).*` accepts `no`, `No, not yet` and `not until a restart`. Don't accept a bare `not\b.*` or `.*no.*`: `not sure` and `I don't know` would pass. Try the sentences as well as the words (§13).
+
+**Path and name answers too.** Accept the same short lead-in (`it's`, `the one in`, `the file`) and, for a file, the path with or without its extension. For a home folder, accept `~` and `$HOME` as well as the full path. A pattern that accepts a shorter answer (`plugin/`) must accept every longer correct one (`plugin/clock`, `plugin/clock.lua`). Accept, as for word answers, a reason after it: end the pattern with `(\s*[,;(—-].*|\s+(because|since|as|as it|runs)\b.*)?`, so `plugin/clock.lua, because nothing calls require` passes. Only a separator or `because`/`since` may start the tail, so `plugin/clock.lua and lua/clock/init.lua` still fails.
 
 Answer lessons need `solutions/<chapter>/<lesson>/answer.txt` holding a right answer (§9).
 
@@ -241,7 +245,7 @@ timeout_secs = 15
 It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
-- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens;
+- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (§8.2); in every other lesson it gets `NVIM_LOG_FILE=/dev/null`, so a `nvim --clean` that a check or **Run** starts writes no log into the learner's home folder;
 - **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:
@@ -251,7 +255,7 @@ It runs with:
 ```
 
 - Any `{"fail": "…"}` lines: the check fails, and each message is shown to the learner.
-- No fail lines and exit code 0: the check passes. A **fail line** is any stdout line that starts with `{"fail"` (spaces before it are allowed); every other line is ignored, including learner output such as `{'a': 1}` or other JSON like `{"a": 1}`.
+- No fail lines and exit code 0: the check passes (in a `nvim_config = "lesson"` lesson, only if stdout also has the done line `{"done": true}`: §8.2). A **fail line** is any stdout line that starts with `{"fail"` (spaces before it are allowed); every other line is ignored, including learner output such as `{'a': 1}` or other JSON like `{"a": 1}`.
 - No fail lines and a non-zero exit code: it fails with `the check script crashed: <last line of stderr>`. So a script should report problems as fail lines and exit 0, never crash on the learner's mistake.
 - The program can't be started: `couldn't run <program> — is it installed?`.
 - Its output can't be read to the end (for example a background process it started still holds stdout open after the timeout): `the check script's output couldn't be read`. A check never passes on output it didn't see, so don't leave background jobs running.
@@ -292,7 +296,7 @@ file = "practice.txt"
 expected = "…"
 ```
 
-Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11). Name goals as outcomes, in a few words: "total calculated (not typed in)".
+Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11). Name goals as outcomes, in a few words: "total calculated (not typed in)". Goal names are plain text (no Markdown); the app capitalises their first letter, so refer to them in messages exactly as named.
 
 A common shape: one check script that takes the goal as its first argument, with one item per goal (§12.4).
 
@@ -412,7 +416,9 @@ An image that breaks a rule is never shown as an image, even when `validate` isn
 
 *Working in dark and light themes.* The app has dark and light themes, and the same image shows on both. Give every image its own solid background, light or dark, rather than a transparent one: black lines on a transparent background vanish on a dark theme, and white lines vanish on a light one. Use strong contrast between lines and background, text at least as large as the lesson text when shown at the width it's drawn at, and don't rely on colour alone to tell parts apart (label them). The app adds a thin border and rounded corners, so don't draw your own frame.
 
-**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work** (answer lessons instead show the lesson text with the answer boxes below it, in one scrolling column). Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**.
+**Writing.** Australian English, plain, friendly and short. Explain each new term the first time it appears. Never say "on the right" or "on the left": on phones and tablets the lesson and the work area are two tabs, **Lesson** and **Work** (answer lessons instead show the lesson text with the answer boxes below it, in one scrolling column). Say "the editor", "the terminal" or "the Neovim panel". **Button names are always bold**, spelt as on screen: **Run**, **Check**, **Reset**, **Reopen**, **Hint**, **Show answer**. **Name a chapter by its title in bold** (**Your config file**), never by its number ("chapter 1", "ch1"), in lesson text, goal names and starter comments alike: the folder number is for authors, and a learner may meet the chapters out of order. A chapter title inside a goal name is plain text, since goal names have no Markdown.
+
+**Keep inline code short.** Inline code doesn't wrap well on a phone: keep an inline span under about 35 characters. A longer command or path goes in its own fenced block, which scrolls inside itself.
 
 ## 8. Work areas
 
@@ -423,10 +429,10 @@ One per lesson.
 | `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
 | `terminal` | A real shell, the clean **course shell** (§8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
-| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal. **Reopen** after quitting. | Vim motions and editing. | `file_equals`, or `criteria` for projects |
+| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal (with `nvim_config = "lesson"`, `nvim -n` in a sandbox: §8.2). **Reopen** after quitting. | Vim motions and editing; Neovim configuration (§8.2). | `file_equals`, or `criteria` for projects. Lesson mode: `command` with the §8.2 recipe |
 
 - **Editor highlighting** comes from the file extension: `.py`, `.sql`, `.rs`, `.lua`, `.toml`, `.md`. Anything else is plain text.
-- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**.
+- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**. A lesson with `nvim_config = "lesson"` drops `--clean` and loads the working copy's config instead; the learner saves with `:wq` and presses **Reopen** to start Neovim again with the change, then **Check**. Its checks start a headless Neovim through the §8.2 recipe; try them with `trainer check`.
 - Terminal and Neovim open on phones with a notice that they work best on a computer with a keyboard.
 
 ### 8.1 Terminal lessons
@@ -448,7 +454,7 @@ One per lesson.
 - **Program:** `/bin/zsh -f` on macOS; elsewhere `bash --noprofile --norc` if bash is installed, else `/bin/sh`. None of them reads a startup file (`~/.zshrc`, `~/.bashrc`, `~/.profile`, `$ENV`), so there are no aliases (`ls` is the system's own `ls`: no icons, no colours), no custom key bindings and no plugins. It's not a login shell. zsh still reads `/etc/zshenv` if the machine's administrator created one (stock macOS has none), so a managed Mac may differ.
 - **Environment:** built from an allowlist, not inherited: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept. `TERM` is `xterm-256color`, `COLORTERM` is `truecolor` (the terminal draws 24-bit colour), `SHELL` names the course shell, and `PATH` is `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin` followed by the app's own `PATH` without its relative entries (`.`, `bin`). Everything else is dropped, including `EDITOR` and `VISUAL` (which would put zsh in vi mode), `CDPATH` (which would change where `cd` goes), `PROMPT_COMMAND` and `CLICOLOR_FORCE`. `INPUTRC` is `/dev/null`, macOS bash's "default shell is now zsh" notice is silenced, and `HISTFILE` is `/dev/null`, so the learner's real history is never written.
 - **Prompt:** the working folder's name then `$ ` (`apples $ `) in zsh and bash; just `$ ` in sh.
-- **Neovim lessons** get the same allowlist (plus `XDG_*`, where Neovim keeps its state), on top of `--clean`. Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
+- **Neovim lessons** get the same allowlist (plus the app's `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`), on top of `--clean`. `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS` point at `<working copy>/.xdg-none`, a folder that's never made, so no plugin from `/etc/xdg`, Homebrew's `share/nvim/site` or a terminal's own folder loads, and `NVIM_LOG_FILE` is `/dev/null`, so Neovim writes no log. With `nvim_config = "lesson"`, none of the app's `XDG_*` is kept: the sandbox's own six are set instead (§8.2). Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
 
 So:
 
@@ -461,6 +467,309 @@ So:
 2. **Check relative facts in a terminal lesson.** Have the learner run `pwd > here.txt` inside the target folder. The check then tests that `here.txt` exists **in that folder** (proof the learner went there), that it holds one line, that the line starts with `/`, and that it ends with the path relative to the working copy (`/garden/roses`). The solution's `here.txt` holds any made-up path with that ending, such as `/home/learner/work/garden/roses`.
 
 Option 2 accepts a typed-in path with the right ending. That's the limit of what can be checked, so put the real evidence in where the file is, not what it says, and say so in `## Check`.
+
+### 8.2 Neovim config lessons (`nvim_config = "lesson"`)
+
+**When to use it.** For lessons about Neovim's own config and plugins: options, keymaps, autocommands, `require`, packages. Motion and editing lessons stay `"clean"` (leave `nvim_config` out), so no config can change what they teach.
+
+The F-numbers in this section (F2, F12, …) name facts measured on Neovim 0.12.6. Each one is explained under **Verified Neovim behaviours** below, so this section reads on its own.
+
+**The sandbox.** Neovim runs as `nvim -n` (no `--clean`), with its XDG folders pointing into the lesson's working copy, so it loads the lesson's `init.lua` and never the learner's own `~/.config/nvim`:
+
+| Variable | Folder in the working copy | Holds |
+| --- | --- | --- |
+| `XDG_CONFIG_HOME` | `config/` | `config/nvim/init.lua` (the learner's config), `config/nvim/lua/*.lua`, and optionally `config/nvim/pack/…` |
+| `XDG_DATA_HOME` | `data/` | `data/nvim/site/pack/<group>/{start,opt}/<plugin>/…` (plugins the lesson ships) |
+| `XDG_STATE_HOME` | `state/` | Neovim's own shada and log. Never a starter or solution file. |
+| `XDG_CACHE_HOME` | `cache/` | Neovim's own cache. Never a starter or solution file. |
+| `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | `.xdg-none` (never created) | Nothing: no system or Homebrew folder joins the runtime path, so every machine sees the same one. |
+
+**Starters are `editable` files at those paths, and only `editable` files reach the sandbox.** The working copy is made by copying the files listed in `editable` (§9), and nothing else in the lesson folder, so every file Neovim must find at start is listed, plugin files included:
+
+```toml
+editable = [
+  "config/nvim/init.lua",
+  "data/nvim/site/pack/course/opt/greet/lua/greet/init.lua",
+  "data/nvim/site/pack/course/opt/greet/plugin/greet.lua",
+]
+```
+
+- `config/nvim/init.lua` comes **first**: Neovim opens `editable[0]`.
+- A plugin the lesson ships goes under `data/nvim/site/pack/<group>/start/<name>/` (loads at start) or `…/opt/<name>/` (waits for `:packadd`). `config/nvim/pack/<group>/{start,opt}/<name>/` works the same (F11, F23). List each of its files. A file left out of `editable` is never copied, and the plugin is simply missing.
+- `state/` and `cache/` are never listed, and nothing in a solution goes there.
+- **Show answer** lists every `editable` file, shipped plugins included, so keep a shipped plugin to two or three short files.
+
+**What the learner sees.** The Neovim panel opens `editable[0]` with the lesson's config already loaded. A change takes effect only when Neovim starts again: after `:wq`, press **Reopen**. Every Try it says so. Opening the panel runs the module's starter config and plugins, so a module downloaded from a server asks the learner to trust it first, as **Run** does. **Reset** deletes the working copy, which clears `state/` and `cache/` too. The panel's own colours are set after `init.lua`, so a colour scheme in the lesson's config is overridden: don't write a lesson about colour schemes.
+
+- **Neovim's current folder is the working copy**, so paths in a Try it are relative to it: `:e config/nvim/lua/settings.lua`, `:e data/nvim/site/pack/mine/start/hello/plugin/hello.lua`.
+- **A Try it that opens a second file says how to come back**: `:e config/nvim/init.lua`, or `:wq` then **Reopen** (which opens `editable[0]` again). Never leave the learner in the second file with no way back stated.
+- **A starter that errors at start says so.** When a lesson's starter is meant to fail (a `setup` before its `:packadd`), the Try it says that Neovim shows the error at the bottom and waits for `Enter` before the file opens.
+- **Replay the Try it's try-it-out steps too, on the solution.** A step such as "go to the empty line at the bottom" must still be true after the task is done, use only allowed keys, and leave the config passing. Prefer a scratch file (`:e test.txt`) to editing `init.lua` for a test drive. A test drive before pack-start (the home of `:e`) runs in `init.lua` on a comment line; "prefer `:e test.txt`" applies once `:e` has its home.
+
+**The check recipe.** A check gets the same six variables, so an `nvim` it runs loads the lesson's config, never the learner's. (A check in any other lesson sees no `XDG_*` at all.) Neovim exits 0 even when `init.lua` or the check script fails (F12), so the recipe ends in `cquit 3`: the check script quits Neovim itself when it's done, and if it crashes, or is missing, Neovim reaches `cquit 3` and exits 3, which fails as "the check script crashed: …" (F20). `-n -i NONE` and `NVIM_LOG_FILE=/dev/null` stop the check writing a swap file, shada or log into the working copy. In a lesson-mode lesson, a `command` check also **passes only when its output includes the done line** `{"done": true}`, which the helper's `done()` prints last. Neovim exits 0 when the learner's config quits it, at start-up (`vim.cmd("qall!")`, `os.exit(0)`, `cquit 0`, an autocommand that quits) or during the check (a mapping that runs `os.exit()`), so without the done line those would pass. They fail as "the check didn't finish — does your init.lua quit or exit?". Any other script a lesson-mode check runs must print that line last too. Copy the recipe exactly:
+
+**The check, in `lesson.md`:**
+
+```toml
+[check]
+type = "command"
+run = ["sh", "-c", "NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+timeout_secs = 10
+```
+
+A project gives each goal the same command with `GOAL=<name>` in front, and one `check.lua` reads `os.getenv("GOAL")`:
+
+**A goal's check, in a project's `lesson.md`:**
+
+```toml
+[[check.items]]
+name = "line numbers show in a file"
+[check.items.check]
+type = "command"
+run = ["sh", "-c", "GOAL=numbers NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+timeout_secs = 10
+```
+
+Every check script uses the helper `_lib/nvimcheck.lua`. Copy this file into your module's `_lib/` **unchanged** (decision 14: one copy per module; `cargo test` fails if a module's copy differs from this one). A module may keep its own Lua helpers in `_lib/` beside `nvimcheck.lua`, which stays unchanged. Load `nvimcheck.lua` once per check. Each `dofile` adds its own `VimLeavePre` autocommand, so a helper that needs it takes it from the caller or exports its copy. It provides:
+
+- `fail(msg)`: prints one fail line, through `vim.json.encode`, so any message is safely escaped;
+- `start_error()`: the error that stopped the config at start-up, as `init.lua:2: <Neovim's message>` (the path trimmed to the file and line), or `nil` (F12). Only an error with a file and line counts, so a `silent!` command that failed (which still sets `v:errmsg`) isn't reported;
+- `press(keys)`: types keys as the learner would, mappings included, `<Space>`, `<CR>` and `<Esc>` written as in a mapping, and waits until they're done (F15);
+- `scratch(lines, ext)`: opens a new file outside the working copy (from `vim.fn.tempname()`) holding `lines`, and returns its path; `ext` defaults to `"txt"`;
+- `done()`: prints the done line, then ends the check with `vim.cmd("qall!")`. Always the last line (F20). Without it the check fails.
+
+When a mapping or command in the learner's config quits Neovim during the check (`<cmd>q!<cr>`, `cquit 0`), the helper also prints a plainer fail line: "Neovim quit before the check finished: something in your config quits Neovim". It can't see `os.exit()`, which skips autocommands; that one fails as "the check didn't finish".
+
+**`_lib/nvimcheck.lua`:**
+
+```lua
+-- nvimcheck: helpers for the check.lua of a nvim_config = "lesson" lesson.
+-- Load it with dofile(os.getenv("MODULE_DIR") .. "/_lib/nvimcheck.lua").
+-- Every fail line goes through vim.json.encode, so any message is safe.
+local M = {}
+
+local finished = false
+
+-- A check passes only once done() has printed the done line, so anything
+-- that ends Neovim early fails. When a mapping or command quits Neovim
+-- during the check, say so more plainly. A crash (the recipe's cquit 3)
+-- exits non-zero and stays a crash. os.exit() skips this; the missing done
+-- line still fails it.
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  callback = function()
+    if not finished and vim.v.exiting == 0 then
+      M.fail("Neovim quit before the check finished: something in your config quits Neovim")
+    end
+  end,
+})
+
+-- One problem for the learner.
+function M.fail(msg)
+  io.stdout:write(vim.json.encode({ fail = msg }), "\n")
+end
+
+-- The error that stopped the config at start-up, as "init.lua:2: <message>",
+-- or nil. Neovim still starts after one, so always look here first. Only an
+-- error with a file and line counts: a silent! command also sets
+-- v:errmsg, but the config carried on.
+function M.start_error()
+  local text = vim.v.errmsg or ""
+  local first = text:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")
+  local at, what = first:match("^%S-([^/%s]+%.lua:%d+): (.*)$")
+  if at then
+    return at .. ": " .. (what:gsub(":$", ""))
+  end
+  -- A vim.cmd() error starts in Neovim's own code; the config's line is in
+  -- the stack traceback.
+  at = text:match("\n%s*%S-([^/%s]+%.lua:%d+): in ")
+  what = first:match("Vim%b():E%d+:.*$") or first:match("Vim:E%d+:.*$") or first
+  return at and (at .. ": " .. what) or nil
+end
+
+-- Presses keys as if typed, mappings included, and waits until they're done.
+-- Insert mode is always ended afterwards, so test what the keys did.
+function M.press(keys)
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "tx", false)
+end
+
+-- Opens a new file outside the working copy holding lines (a list of text)
+-- and returns its path. ext is the file's extension, "txt" by default.
+function M.scratch(lines, ext)
+  local path = vim.fn.tempname() .. "." .. (ext or "txt")
+  vim.fn.writefile(lines, path)
+  vim.cmd.edit(vim.fn.fnameescape(path))
+  return path
+end
+
+-- Ends the check: prints the done line, without which the check fails,
+-- then quits. Always the last line.
+function M.done()
+  finished = true
+  io.stdout:write(vim.json.encode({ done = true }), "\n")
+  vim.cmd("qall!")
+end
+
+return M
+```
+
+A lesson's `check.lua` sits in the lesson folder (never in `editable`) and loads the helper by `MODULE_DIR`:
+
+**A lesson's `check.lua`:**
+
+```lua
+-- Checks the options lesson: line numbers on, and tabs 4 columns wide.
+local nc = dofile(os.getenv("MODULE_DIR") .. "/_lib/nvimcheck.lua")
+
+local err = nc.start_error()
+if err then
+  local file, line, what = err:match("^(.-):(%d+): (.*)$")
+  nc.fail("Neovim stopped reading " .. file .. " at line " .. line .. ": " .. what)
+  return nc.done()
+end
+if vim.o.number ~= true then
+  nc.fail("line numbers are still off: set number to true, without quotes")
+end
+if vim.o.tabstop ~= 4 then
+  nc.fail("tabs aren't the width the task asks for: give tabstop a number, without quotes")
+end
+nc.done()
+```
+
+`return nc.done()` stops the script there, so nothing after it runs on a config that didn't load. A script that ends without `done()` fails as "the check script crashed: it ended without calling done()". A crashing one fails as "the check script crashed: <the Lua error>", the line before the stack traceback; to see the whole traceback, run the recipe's `nvim …` command in the sandbox form with the working copy as the current folder.
+
+**Try every check with `trainer check`.** It runs one lesson's check on a folder exactly as **Check** does (the same `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and sandbox), prints `{"passed": …, "failures": […], "criteria": …}`, and exits 0 on a pass, 1 on a fail and 2 on a usage or load error. It never touches the app's data folder or progress, and it doesn't copy starters: `--work` must be a folder you made. `trainer check` needs no special environment: it sets the sandbox itself (a fake `HOME` is still wise for any other `nvim` you run). The routine, from the repository (`cargo run -q -- check` if `trainer` isn't installed), is two lines: copy the starter, then apply your variant and check it. List the lesson's `editable` paths after `in`, exactly as `lesson.md` has them: like the app, the routine copies only those, so a plugin file missing from `editable` is missing here too:
+
+```sh
+L=modules/<id>/<chapter>/<lesson>; W=/tmp/nvim-try; rm -rf "$W"; for f in config/nvim/init.lua data/nvim/site/pack/course/opt/greet/plugin/greet.lua; do mkdir -p "$W/$(dirname "$f")" && cp "$L/$f" "$W/$f"; done
+printf 'vim.o.number = true\nvim.o.tabstop = "4"\n' > "$W/config/nvim/init.lua" && trainer check modules/<id> <key> --work "$W"
+```
+
+**Keep `--work` folders outside the module folder**: `/tmp/nvim-try` as above, or the scratch folder you were given. Never make them inside `modules/<id>/`, where they would ship with the module (or be read as a chapter). The same goes for key-replay copies and probe files.
+
+For the solution, lay it over the starter instead of the `printf`: `cp -R modules/<id>/solutions/<chapter>/<lesson>/. "$W/"`. An answer lesson takes `--answer "<text>"` and any empty folder. A downloaded module's code-running checks are refused (the app asks for trust; `trainer check` can't), and so is every code-running check in a build without `local`. `validate` treats a downloaded module (a folder `<data>/modules/<id>@<version>`) the same way: it runs the static checks and the checks that run nothing, then says which checks it didn't run and why, and exits 2. A module folder anywhere else is an author's, and runs as before.
+
+**Rules.**
+
+- **Report the start-up error first.** Neovim keeps going after an error in `init.lua`, with the rest of the file skipped (F12), so every check, and every goal of a project, starts with `start_error()` and stops there if there is one. In a project, the goal "starts without errors" shows Neovim's message; every other goal fails with one line pointing to that goal ("fix the start-up error first: see starts without errors"), so the message appears once. `start_error()` can name a file other than `init.lua` (`settings.lua:4`, a plugin's file): word the lead-in from the file name. Word the start-up lead-in as "Neovim stopped reading <file> at line N: <message>" (F12), as the sample `check.lua` above does. For an error inside a required file, name the innermost file and line.
+- **A goal tests its own part, alone.** When a project goal says *where* something lives (a file, a plugin, a function), prove the thing comes from there: reset what it sets, then run that part again (`package.loaded.settings = nil; require("settings")`, with the options first set back to Neovim's defaults). A goal that only reads the final state passes when the same lines sit somewhere else, so "settings in lua/settings.lua" would pass with an empty `settings.lua` and the options still in `init.lua`. For a `plugin/` file, clear what it sets and re-run the start scripts listed by `vim.fn.getscriptinfo()`. Try the variant "the part is empty, and the effect comes from elsewhere": it must fail that goal. "A goal tests its own part, alone" applies to a lesson's single check as well as to project goals.
+- **A running project tests a carried-over goal the same way in every chapter.** After any reset, judge the result with the earlier chapter's own goal check (the same helper), not a new value comparison, so work that passed before still passes.
+- **A follow-on failure names its cause.** When a goal fails only because another goal failed (`<leader>w` does nothing because the leader isn't Space), say so and name that goal ("the leader isn't Space yet: see the leader goal"), rather than suggest a fix the learner already made.
+- **A check may read the learner's files to choose its wording, never to pass.** Reading `init.lua` to tell "text needs quotes" from "not the value the task gives" is fine; a pass always comes from what Neovim did.
+- **Test behaviour, not spelling.** Press the keys and look at what happened; write a scratch file and read it back from disk. Never compare a mapping's right-hand side with the text you expect: `<cmd>w<cr>`, `:w<CR>`, `:write<cr>` and a Lua function all save.
+- **Never write into the working copy** (F17). Use `scratch()` for files, keep the recipe's flags, and never use `vim.loader` in a starter or a solution (it writes `cache/nvim/luac/*`). The one exception is Neovim's own: at start it creates the empty folder `data/nvim/` if it's missing, in the panel and in a check alike; it never writes a file there.
+- **Accept every form that works.** `vim.opt.tabstop = 4` and `vim.cmd("set ts=4")` as well as `vim.o.tabstop = 4` (F13); `vim.cmd.packadd("x")` and `vim.cmd("packadd x")` (F8); a plugin under `data/nvim/site/pack` or `config/nvim/pack` (F11, F23).
+- **No fail message gives the value away** or pastes the learner's file. Neovim's own error text in `start_error()` is fine.
+- **Never run a bare `nvim`.** With no XDG variables, Neovim reads your own `~/.config/nvim` (F3). Use `nvim --clean …`, the sandbox form (`env -i HOME=<fake home> PATH="$PATH" XDG_CONFIG_HOME=<dir>/config XDG_DATA_HOME=<dir>/data XDG_STATE_HOME=<dir>/state XDG_CACHE_HOME=<dir>/cache XDG_CONFIG_DIRS=<dir>/.xdg-none XDG_DATA_DIRS=<dir>/.xdg-none nvim …`), or `trainer check`.
+
+**Verified Neovim behaviours an author will trip over** (Neovim 0.12):
+
+The other F-numbers cited in this section, in a line each:
+
+| Fact | What was measured |
+| --- | --- |
+| F2 | `nvim --clean` ignores the lesson's `init.lua` even with the XDG variables set, so lesson mode drops `--clean`. |
+| F3 | With no XDG variables set, Neovim reads `$HOME/.config/nvim/init.lua`: the learner's own config. |
+| F8 | `:packadd greet` finds `pack/*/opt/greet` under the sandbox's data folder; `vim.cmd.packadd("greet")` and `vim.cmd("packadd greet")` both work. |
+| F11 | `pack/*/opt/<name>` under `config/nvim/pack` works with `:packadd` too. |
+| F15 | Checks can test behaviour headless: `nvim_feedkeys(…, "tx")` runs mappings (`<Space>h` sets a flag; `jk` leaves Insert mode), and a `BufWritePre` trim on a temp file is on disk after `:write`. |
+| F17 | A probe run with `-n -i NONE` and `NVIM_LOG_FILE=/dev/null`, and no `vim.loader`, writes nothing into the working copy; `vim.loader.enable()` writes `cache/nvim/luac/*`. |
+| F20 | `-c "luafile X" -c "cquit 3"`, where X ends with `qall!`: a good X exits 0; a crashing or missing X exits 3. |
+| F23 | A start package under `config/nvim/pack/<group>/start/` loads at start too. |
+| F24 | `vim.g.mapleader = "<Space>"` is the literal text `<Space>`, so `<leader>n` isn't Space then `n`; `Q` mapped to `":w"` without `<cr>` never writes the file. |
+
+- **F6, the runtime path.** A start package is **not** in the `'runtimepath'` option string, but **is** in `vim.api.nvim_list_runtime_paths()`. After `:packadd`, the opt plugin is in the option too. Teach "the folders Neovim searches" with `nvim_list_runtime_paths()`, never by reading the option.
+- **F9, a `:packadd` typo.** Inside `init.lua`, `vim.cmd.packadd("gret")` raises `E919: Directory not found in 'packpath'`. The same typo after start-up is silent. A Hint must not claim a typo is always reported.
+- **F12, errors still exit 0.** A syntax error stops the whole file; a runtime error stops the rest of it (`number` set, then `tabstop = "four"` fails, and the lines after it never run). The message is on stderr and in `vim.v.errmsg`, which is what `start_error()` reads. Neovim still opens, so a learner may not notice: the check must say so.
+- **F13, text needs quotes.** `vim.o.signcolumn = yes` (no quotes) is **silently** ignored: `yes` is an unset Lua name, so the value is `nil`, and `signcolumn` stays `auto`. Give that its own message ("signcolumn is still auto: text needs quotes"), but only when the option is still its default (`auto`) and the config names it. A quoted but different value (`"no"`) gets "signcolumn isn't the value the task gives", without the value. Where the task is a behaviour ("always shown"), accept every value that does it (`yes` and `yes:<n>`). `vim.o.number = "true"` errors (`expected boolean, got string`), and so does `vim.o.Number` (`Unknown option 'Number'`). The same holds for any text value, an option or a plugin choice: when the value is still the default and the learner's file names the choice, say "text needs quotes" rather than "not set" (`setup({ name = Sam })` leaves greet's default name, because `Sam` is an unset Lua name).
+- **F14, leader order.** `vim.g.mapleader` must be set **before** the mappings that use `<leader>`: a mapping made earlier uses `\`, and Space then the key does nothing. Name that in the message. `vim.g.mapleader = "<Space>"` is the literal text `<Space>`, not a space (F24).
+- **F16, `print` under `-l`.** `nvim -l main.lua` writes `print` output to **stderr**, not stdout, and without `--clean` it can `require` the learner's own installed plugins.
+- **`press()` always ends Insert mode.** It types with `feedkeys(…, "tx")`, which leaves Insert mode once the keys run out, so the mode afterwards is always Normal, mapping or not. Test what the keys did instead: after `press("ihello jkdd")`, a working `jk` mapping leaves an empty line (`dd` ran in Normal mode), and a missing one leaves `hello jkdd`.
+- **F28, `press()` with `<Tab>` writes a file.** In Neovim 0.12, `<Tab>` in Insert mode loads the snippet and LSP code, which creates `state/nvim/lsp.log` in the working copy, even with the recipe's flags. Test tab width with `vim.fn.strdisplaywidth("\t")` (8 by default, 4 after `tabstop = 4`) and indents with `>>`, never by pressing `<Tab>`.
+- **`vim.fn.readfile` throws on a missing file.** A `BufWritePre` autocommand that errors aborts the write, so the scratch file never reaches the disk. Read it back with `pcall(vim.fn.readfile, path)` or check `filereadable` first, and give the failure its own message ("writing a file gave an error: check your autocommand"). A check must survive an aborted write: it fails with that message, never with "the check script crashed".
+- **F15, the trim test.** Put the trim test's lines into a new buffer (`nvim_buf_set_lines`), not a file that is then `:edit`ed, or a `BufReadPost` autocommand would pass.
+- **Enter after a `--` comment line continues the comment in Lua files** (`formatoptions` is `jcroql`: Enter on `-- c`, then typing `abc`, gives `-- abc`). Starters give empty lines under comments, and a Try it that has the learner press Enter says to type only code lines.
+- **Neovim 0.12 has default mappings** (`:help default-mappings`, e.g. Visual-mode `Q`). When asking "is it mapped in another mode?", ignore Visual modes or compare with a starter baseline.
+- **A headless replay never shows the start-up "Press ENTER" prompt**, so drop that `Enter` from the replay.
+- **In a replay, type a literal `<` as `<lt>`**, and pass `do_lt = true` (`nvim_replace_termcodes(keys, true, true, true)`): `<lt>cmd>w<lt>cr>` then types `<cmd>w<cr>`. With `do_lt = false` it types `<lt>` itself, and a bare `<cmd>` becomes the key, not the text. (A `call feedkeys("…", "tx")` replay types `<cmd>` as plain text and needs neither.) `press()` uses `do_lt = false`, so a check can't type a literal `<…>` with it.
+- **`silent!` still sets `v:errmsg`.** `vim.cmd("silent! colorscheme nosuch")` leaves an error in `v:errmsg` although the config carried on. `start_error()` ignores a message with no file and line, but don't use `silent!` in a starter or a solution: hide a failure with `pcall` instead.
+
+**Editor Lua lessons.** A plain-Lua lesson (no Neovim panel) is an `editor` lesson on `main.lua` with `[run] cmd = ["nvim", "--clean", "-l", "main.lua"]`: never plain `-l`, which can load the learner's plugins (F16). `print` output arrives on **stderr**, which **Run** shows and the check must read. The check is a Lua script run the same way, with `NVIM_LOG_FILE=/dev/null` so Neovim writes no log into the learner's home folder. It runs the learner's file with `vim.system`, reads its stderr, and writes fail lines to stdout with `io.stdout:write` (its own `print` would go to stderr). An editor lesson isn't lesson mode, so it needs no done line: a crash under `-l` exits 1 and fails as a crash.
+
+**The check, in an editor Lua lesson's `lesson.md`:**
+
+```toml
+[check]
+type = "command"
+run = ["sh", "-c", "NVIM_LOG_FILE=/dev/null exec nvim --clean -l \"$LESSON_DIR/check.lua\""]
+timeout_secs = 10
+```
+
+**An editor Lua lesson's `check.lua`:**
+
+```lua
+-- Checks the print lesson: main.lua prints "Tabs are <width> columns wide",
+-- worked out from width. Runs as nvim --clean -l, where print goes to
+-- stderr, so fail lines are written to stdout with io.stdout:write.
+local function fail(msg)
+  io.stdout:write(vim.json.encode({ fail = msg }), "\n")
+end
+
+-- Runs a Lua file the way Run does, and returns what it printed (stderr)
+-- and its exit code. NVIM_LOG_FILE keeps Neovim's log out of the home folder.
+local function run(path, cwd)
+  local r = vim.system({ "nvim", "--clean", "-l", path }, {
+    cwd = cwd,
+    env = { NVIM_LOG_FILE = "/dev/null" },
+  }):wait()
+  return r.stderr or "", r.code
+end
+
+local function has_line(text, want)
+  for line in text:gmatch("[^\n]+") do
+    if vim.trim(line) == want then
+      return true
+    end
+  end
+  return false
+end
+
+local work = os.getenv("WORK_DIR")
+local printed, code = run("main.lua", work)
+if code ~= 0 then
+  fail("main.lua stopped with an error: " .. (printed:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")))
+elseif not has_line(printed, "Tabs are 4 columns wide") then
+  fail("main.lua doesn't print the sentence yet: check the spaces around width")
+else
+  -- The same file with another width must print the new number.
+  local text = table.concat(vim.fn.readfile(work .. "/main.lua"), "\n")
+  local changed, n = text:gsub("(local%s+width%s*=%s*)%d+", "%16", 1)
+  if n == 0 then
+    fail("keep the line local width = 4 at the top of main.lua")
+  else
+    local copy = vim.fn.tempname() .. ".lua"
+    vim.fn.writefile(vim.split(changed, "\n"), copy)
+    if not has_line(run(copy, work), "Tabs are 6 columns wide") then
+      fail("join width into the sentence with .., don't type the number in")
+    end
+  end
+end
+```
+
+It also changes `width` in a temporary copy and runs that, so a typed-in `4` fails. Test every value the task says to compute that way.
+
+**Plugins: first-party only.** A plugin the lesson ships is written for the course, with a one-line header comment saying so (`-- greet: a tiny plugin written for this course.`). A third-party plugin needs Alex's approval first, and a vendored one carries its LICENSE file inside its own folder (`data/nvim/site/pack/vendor/opt/<name>/LICENSE`, listed in `editable` like its other files). No plugin manager: the course is offline.
+
+**Key replays in lesson mode** (§13). Replay the keys inside the sandbox form, never with `--clean`, because `--clean` skips the config being tested (F2):
+
+```sh
+W=/tmp/nvim-replay; env -i HOME="$W/home" PATH="$PATH" XDG_CONFIG_HOME="$W/config" XDG_DATA_HOME="$W/data" XDG_STATE_HOME="$W/state" XDG_CACHE_HOME="$W/cache" XDG_CONFIG_DIRS="$W/.xdg-none" XDG_DATA_DIRS="$W/.xdg-none" nvim --headless -n -i NONE -c 'call feedkeys("ihello jk:wq\r", "tx")' "$W/notes.txt"
+```
+
+with the starter copied into `$W` first, as above. A replay that types a mapping's `<cmd>…<cr>` writes each literal `<` as `<lt>`, with `do_lt = true`:
+
+```sh
+… nvim --headless -n -i NONE -c 'lua vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes([[3ji<lt>cmd>w<lt>cr><Esc>:wq<CR>]], true, true, true), "tx", false)' "$W/config/nvim/init.lua"
+```
 
 ## 9. Starters and solutions
 
@@ -684,7 +993,8 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Syntax counts as an idea.** A symbol the learner must type, such as the shell's `>` (save output to a file) or `..` (the folder above), needs a home lesson before any task uses it. Either give it its own lesson, or teach it in the Concept of the lesson whose idea it belongs to (`..` in the `cd` lesson). After that, any later lesson may use it, in any work area, without explaining it again. A Try it never needs syntax that no earlier lesson and not its own Concept has taught.
 - **Concept lessons come first.** An idea that isn't specific to the tool (what a variable is, what a mode is, what a folder is) gets its own `answer` lesson first, checked by **predicting the result**: "after `x = 3` then `x = x + 2`, what is `x`?". The applied lesson after it spends its Concept only on the tool's syntax.
 - **Concept snippets never use the Try it's names or data.** A code line in the Concept (`for card in deck:`) uses neutral names and values, as the Example does. If the Concept's snippet reads `while saved < goal:` and the Try it asks for exactly that loop over `saved` and `goal`, the Concept is the answer.
-- **The Example is close to the task but not its answer.** Show exactly what the learner will see: code and its output, keys and the resulting file, a command and what it prints.
+- **The Example is close to the task but not its answer.** Show exactly what the learner will see: code and its output, keys and the resulting file, a command and what it prints. In a concept (predict-the-result) lesson the Example's result must **differ** from the Try it's answer, and the Example must not be the Try it with the names swapped. Change a number so the result differs (`apples` gives 10 where `x` gives 5, §12.1), or show the contrasting case (`start/` where the Try it asks about `opt/`; one file where the Try it has two). If the learner could answer by copying the Example's bold result, or by swapping the names in it, rewrite it.
+- **A concept lesson's Try it isn't a later lesson's answer.** Its snippet shouldn't be the next applied lesson's answer with one key changed (`jj` in the concept, `jk` in the task): pick a visibly different case (`<F2>`), so the concept tests the idea and doesn't hand over the task.
 - **Try it says where, what, and how to know it's done** (press **Run**, save with `:wq`, then press **Check**) and mentions **Reset**.
 - **Hint:** one nudge for the most likely mistake, without giving the answer away.
 - **Check:** says in plain words what is tested. A project's Check also names the lessons it draws on, by title.
@@ -698,7 +1008,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 
   | Unit | Target | Hard limit | Notes |
   | --- | --- | --- | --- |
-  | Lesson | 3–8 minutes | — | Concept of 150 words or fewer. One idea. A concept (answer) lesson takes about 2–3 minutes |
+  | Lesson | 3–8 minutes | — | Concept of 150 words or fewer, counting prose and code alike. One idea. A concept (answer) lesson takes about 2–3 minutes |
   | Chapter | 6–10 lessons including the project, about 45–60 minutes | 12 lessons | Over 12, split at an idea boundary. Each chapter still ends in a project |
   | Chapter project | 15–30 minutes | — | Combines the chapter's main ideas |
   | Module | 3–8 chapters | — | A module is a course you can name, such as "Python basics". A longer subject becomes a second module |
@@ -708,6 +1018,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Language: Alation courses use Alation's terms.** The Alation track uses the product's own words, exactly as the product UI names them: "data quality rule" or "check", "steward", "trust flags", "domains", "data products" in Alation's sense. Foundations stays platform-neutral, because other catalogues may follow, but each foundations lesson names the Alation term once, e.g. "(in Alation, this is a *trust flag*)", so the two tracks connect.
 - **Keys:** written explicitly, no number prefix, unique in the module, `revision = 1` for new lessons. Never rename an existing key.
 - **Vim and Neovim tasks** must be solvable with the motions taught so far. Prove it with a headless key replay (§13).
+- **A module may build on another module's chapters.** It names them in `summary` and in its first lesson's Concept, and its lessons may then use those chapters' keys and ideas without teaching them again. Anything else still needs a home lesson in this module.
 - **Cases (`kind = "case"`) may hand learners scaffolded SQL.** A case is an applied event, not a course, and its audience may never have written SQL. So a clue's starter may use syntax no lesson has taught (a `JOIN`, `GROUP BY`, `COUNT(DISTINCT …)`), provided the clue's Concept explains in plain words what the query does ("Reading the query"). The edit the learner is asked to make must use only skills from SQL chapter 1 (`SELECT`, `WHERE`, comparisons, `AND`/`OR`, `ORDER BY`, `LIMIT`) or syntax spelled out in that case's own Concept. A case may also offer a no-SQL route: a sibling chapter of `answer` lessons over printed query output, which works on a phone.
 
 ## 12. Annotated examples
@@ -743,7 +1054,7 @@ Read `=` as "store", not "equals". This line means "store 3 in the box called `x
 
 A box holds one value at a time. Storing a new value replaces the old one.
 
-The right-hand side of `=` is always worked out first, and then the result is stored. So `x = x + 1` makes sense: take what's in `x`, add 1, and put the result back in `x`.
+The right-hand side of `=` is always worked out first, and then the result is stored. So `n = n + 1` makes sense: take what's in `n`, add 1, and put the result back in `n`.
 
 ## Example
 
@@ -783,7 +1094,8 @@ Notes:
 - No `editable`: answer lessons don't have starter files.
 - `match = "number"` accepts `5`, `5.0` and ` 5 `.
 - The idea (a variable) isn't Python-specific, so it comes before the Python lesson that uses it. The task is "predict the result", testing understanding, not recall.
-- The Example uses `apples` and `+ 6`; the task uses `x` and `+ 2`: the same pattern, a different answer.
+- The Example uses `apples` and `+ 6`; the task uses `x` and `+ 2`: the same pattern, a different answer (10, not 5), as §11 requires. Swapping the names alone would not do.
+- The Concept's snippet uses `n`, never the Try it's `x` (§11).
 - No `## Hint` here, so no **Hint** button. The check's `hint` still appears in the failure message.
 
 ### 12.2 Editor lesson with Run (`editor` + `command`): `python/02-calculations/02-arithmetic/`
@@ -1167,13 +1479,22 @@ Work through this list for each module.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
 - [ ] Every lesson has `# Title`, `## Concept`, `## Example`, `## Try it` and `## Check`, and follows §11: one idea, nothing used before it's taught, the Example isn't the answer, Try it mentions **Reset**, every button name is bold.
 - [ ] No "on the right" or "on the left"; Australian English. `grep -rn -i "on the right\|on the left" <module folder>` prints nothing (use the path to your module, wherever it is).
+- [ ] Chapters are named by title, never by number: `grep -rn -i "chapter [0-9]\|\bch[0-9]" <module folder>` prints nothing (§7).
 - [ ] Top-level keys sit above `[check]`, and `[run]` comes last (`validate` reports an unknown or misplaced key; fix the file, don't rename the key to make it go away).
 - [ ] Every fail message is escaped (§5.5). Run each check script by hand on a broken working copy: no failure may read "the check script printed a malformed fail line".
 - [ ] Every image is in `assets/`, has alt text that says what it shows, and reads well on a dark and a light theme (solid background, no transparent one) (§7).
 - [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons, `answers.toml` for answers lessons).
+- [ ] Every operator or symbol in a Try it snippet (`*`, `..`, `#`) appears in this lesson's Concept or an earlier one; list them per lesson (§11).
 - [ ] No Concept snippet uses the Try it's names or data: compare the identifiers and numbers in each Concept's code with the Try it and the starter, and rename any overlap.
+- [ ] Concept lessons: the Example's result is not the Try it's answer. Write the two values side by side for every concept lesson; if they're equal, or the Example is the Try it with names swapped, rewrite the Example (§11).
+- [ ] No concept lesson's Try it is a later lesson's answer with one key or name changed (§11).
+- [ ] For each project goal that names a file or a location, a variant with that file empty and the effect produced elsewhere fails that goal (§8.2).
 - [ ] Every numeric answer or result the learner works out names its form in the Try it or the box label ("a whole number", "to one decimal place", "in minutes"), without giving the value, and its check accepts the equivalent forms (`85` and `85.0`) (§11).
+- [ ] For every `regex` answer, try `It's <answer>`, the answer with a short reason after it (`config/nvim, because it comes first`), and each shorter or longer correct form (§5.1).
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
+- [ ] Every check was tried with `trainer check` (§8.2) against the correct variants and the mistakes, on a folder made from the starter.
+- [ ] Lesson-mode checks (`nvim_config = "lesson"`) were run on a broken `init.lua`, once with a syntax error and once with a runtime error: each reports the start-up error first, and none reads "the check script printed a malformed fail line"; and once with an autocommand or mapping whose action errors (a function name in quotes): no check may crash.
+- [ ] No bare `nvim` was run: only `nvim --clean`, the sandbox form or `trainer check` (§8.2).
 - [ ] Every edge a task states (inclusive dates, `>=` thresholds) has a row on it in the seed, or the check can't fail the off-by-one. Look each edge up in the data before you write the question.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:
 
@@ -1181,8 +1502,8 @@ Work through this list for each module.
   mkdir -p /tmp/replay && cp modules/vim/01-moving/05-delete-lines/practice.txt /tmp/replay/ && cd /tmp/replay && nvim --clean -n --headless -c 'call feedkeys("jjdd:wq\r", "tx")' practice.txt && diff practice.txt <repo>/modules/vim/solutions/01-moving/05-delete-lines/practice.txt
   ```
 
-  Use only keys taught by that lesson or earlier ones.
-- [ ] Preview a lesson in the app: `cargo run -- local --modules <dir> --port 4800`, open a lesson and add `?preview=1` to its route (e.g. `#/l/<id>/<key>?preview=1`) for a button that runs the check against the solution. Check that it reads well at phone width too.
+  Use only keys taught by that lesson or earlier ones. In a lesson-mode lesson, replay inside the sandbox form instead, never with `--clean` (§8.2). Replay the Try it's test-drive steps too, starting from the solution (§8.2). A replay may differ from the solution by blank lines only.
+- [ ] Preview a lesson in the app: `cargo run -- local --modules <dir> --port 4800`, open a lesson and add `?preview=1` to its route (e.g. `#/l/<id>/<key>?preview=1`) for a button that runs the check against the solution. Check that it reads well at phone width too (390×844: no sideways scroll, controls at least 44 px tall), and `document.documentElement.scrollWidth` is 390 on every answer and editor lesson (check each one, not a sample). If you have no browser, say so when you hand the module over: the reviewer does this check.
 - [ ] Finally:
 
   ```sh

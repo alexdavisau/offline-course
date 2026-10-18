@@ -2,6 +2,8 @@
 //! downloaded from a server runs no code on this computer (command and
 //! `sql_rows` checks, `[run]`, preview) until the person trusts that
 //! version from that server. Bundled modules and answer lessons never ask.
+//! A lesson-mode Neovim lesson (`nvim_config = "lesson"`) asks too: opening
+//! the pane runs the module's own `init.lua` and plugins.
 #![cfg(feature = "local")]
 
 use std::fs;
@@ -103,6 +105,33 @@ fn hostile_module(dir: &Path, id: &str, version: &str, marks: &Marks) -> PathBuf
     root
 }
 
+/// Adds two Neovim lessons to `root`: `05-nvim-lesson` (`nvim_config =
+/// "lesson"`, whose starter `init.lua` would run when the pane opens) and
+/// `06-nvim-clean` (clean mode, which runs nothing from the module).
+fn with_neovim_lessons(root: &Path) {
+    for (key, front, file) in [
+        (
+            "05-nvim-lesson",
+            "nvim_config = \"lesson\"\n",
+            "config/nvim/init.lua",
+        ),
+        ("06-nvim-clean", "", "notes.txt"),
+    ] {
+        let dir = root.join("01-ch").join(key);
+        let path = dir.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "-- starter\n").unwrap();
+        fs::write(
+            dir.join("lesson.md"),
+            format!(
+                "+++\nwork_area = \"neovim\"\n{front}editable = [\"{file}\"]\n\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# Neovim\n\n## Concept\n\nA concept.\n\n## Example\n\nAn example.\n\n## Try it\n\nTry it.\n\n## Check\n\nChecked.\n"
+            ),
+        )
+        .unwrap();
+    }
+    load_module(root).unwrap();
+}
+
 struct Local {
     app: Router,
     state: AppState,
@@ -161,6 +190,27 @@ impl Local {
             .oneshot(req.body(Body::empty()).unwrap())
             .await
             .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// The pane's WebSocket upgrade request, as a browser sends it.
+    async fn upgrade(&self, path: &str) -> (StatusCode, Value) {
+        let req = Request::get(path)
+            .header("host", HOST)
+            .header("origin", ORIGIN)
+            .header("cookie", format!("{PROFILE_COOKIE}={}", self.who.id))
+            .header("connection", "upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+            .body(Body::empty())
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         (
@@ -427,4 +477,101 @@ async fn trust_route_needs_origin_and_is_local_only() {
         .unwrap();
     let res = app(server).oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloaded_lesson_mode_neovim_needs_trust() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marks = Marks::new(tmp.path());
+    let root = hostile_module(tmp.path(), "hostile", "0.1.0", &marks);
+    with_neovim_lessons(&root);
+    let local = Local::new(None);
+    local.install(&root, ORIGIN_A);
+
+    let ready = "/api/pty/hostile/05-nvim-lesson/ready";
+    let (status, v) = local.post(ready).await;
+    asks(status, &v, "hostile", "0.1.0", ORIGIN_A);
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("This module came from http://192.168.1.22:8747. Opening Neovim with this lesson's config"),
+        "{v}"
+    );
+    // The socket refuses too, before it upgrades or starts Neovim: a
+    // browser can't read a refused upgrade's body, so this is the second
+    // line, behind `ready`.
+    let (status, v) = local.upgrade("/api/pty/hostile/05-nvim-lesson").await;
+    asks(status, &v, "hostile", "0.1.0", ORIGIN_A);
+    assert!(
+        !local.data.path().join("work").exists(),
+        "a working copy was made before trust"
+    );
+
+    assert_eq!(local.trust("hostile", "0.1.0").await.0, StatusCode::OK);
+    let (status, v) = local.post(ready).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{v}");
+    // Trusted: past the gate. A `oneshot` request can't really upgrade,
+    // so the socket answers axum's upgrade rejection instead of a 409.
+    let (status, v) = local.upgrade("/api/pty/hostile/05-nvim-lesson").await;
+    assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{v}");
+
+    // A new version of the same module, from the same server, asks again.
+    let v2 = hostile_module(tmp.path(), "hostile", "0.2.0", &marks);
+    with_neovim_lessons(&v2);
+    local.install(&v2, ORIGIN_A);
+    let (status, v) = local.post(ready).await;
+    asks(status, &v, "hostile", "0.2.0", ORIGIN_A);
+    let (status, v) = local.upgrade("/api/pty/hostile/05-nvim-lesson").await;
+    asks(status, &v, "hostile", "0.2.0", ORIGIN_A);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloaded_clean_mode_neovim_never_prompts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marks = Marks::new(tmp.path());
+    let root = hostile_module(tmp.path(), "hostile", "0.1.0", &marks);
+    with_neovim_lessons(&root);
+    let local = Local::new(None);
+    local.install(&root, ORIGIN_A);
+    let store = local.state.sync.as_ref().unwrap().sync_store();
+    assert!(!store.is_trusted("hostile", "0.1.0", ORIGIN_A).unwrap());
+
+    // Clean mode runs nothing from the module until the learner types it.
+    let (status, v) = local.post("/api/pty/hostile/06-nvim-clean/ready").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{v}");
+    let (status, v) = local.upgrade("/api/pty/hostile/06-nvim-clean").await;
+    assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bundled_lesson_mode_neovim_never_prompts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marks = Marks::new(tmp.path());
+    let dev = tmp.path().join("dev");
+    fs::create_dir_all(&dev).unwrap();
+    let root = hostile_module(&dev, "hostile", "0.1.0", &marks);
+    with_neovim_lessons(&root);
+    let local = Local::new(Some(&dev));
+    let (status, v) = local.post("/api/pty/hostile/05-nvim-lesson/ready").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{v}");
+    let (status, v) = local.upgrade("/api/pty/hostile/05-nvim-lesson").await;
+    assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ready_needs_origin_and_a_real_lesson() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marks = Marks::new(tmp.path());
+    let root = hostile_module(tmp.path(), "hostile", "0.1.0", &marks);
+    with_neovim_lessons(&root);
+    let local = Local::new(None);
+    local.install(&root, ORIGIN_A);
+    let (status, _) = local
+        .send("POST", "/api/pty/hostile/05-nvim-lesson/ready", false)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "missing origin");
+    let (status, v) = local.post("/api/pty/hostile/99-none/ready").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{v}");
+    assert_ne!(v["error"], "no such endpoint", "the route isn't mounted");
 }

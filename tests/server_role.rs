@@ -217,6 +217,7 @@ fn acting_requests(id: &str, key: &str, file: &str) -> Vec<Request<Body>> {
         json_req("POST", &format!("{base}/hint"), json!({})),
         json_req("POST", &format!("{base}/preview-check"), json!({})),
         upgrade(&format!("/api/pty/{id}/{key}")),
+        json_req("POST", &format!("/api/pty/{id}/{key}/ready"), json!({})),
     ]
 }
 
@@ -239,6 +240,8 @@ async fn server_role_never_runs_learner_code() {
             json!({}),
         ),
         upgrade("/api/pty/srv/06-shell"),
+        // The pane's trust preflight answers as the socket does.
+        json_req("POST", "/api/pty/srv/06-shell/ready", json!({})),
     ] {
         assert_local_only(&s.app, req).await;
     }

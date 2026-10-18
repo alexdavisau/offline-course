@@ -1,0 +1,1 @@
+-- Line numbers on. Then greet: set it up, and map <leader>g to say hello.

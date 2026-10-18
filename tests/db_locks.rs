@@ -36,19 +36,35 @@ impl Drop for App {
 impl App {
     /// Starts `trainer <args>` and waits for the line naming its address.
     fn start(args: &[&str], ready: &str) -> App {
+        Self::try_start(args, ready).unwrap_or_else(|e| panic!("trainer exited: {e}"))
+    }
+
+    /// [`start`](Self::start), or the app's stderr if it exits first.
+    fn try_start(args: &[&str], ready: &str) -> Result<App, String> {
         let mut child = Command::new(BIN)
             .args(args)
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
+        // Drained on its own thread so the app never blocks on a full pipe;
+        // read back only when the app exits before it's ready.
+        let mut err = child.stderr.take().unwrap();
+        let stderr = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = err.read_to_string(&mut text);
+            text
+        });
         let mut out = BufReader::new(child.stdout.take().unwrap());
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut line = String::new();
         let port = loop {
             assert!(Instant::now() < deadline, "trainer never said {ready:?}");
             line.clear();
-            assert!(out.read_line(&mut line).unwrap() > 0, "trainer exited");
+            if out.read_line(&mut line).unwrap() == 0 {
+                let _ = child.wait();
+                return Err(stderr.join().unwrap_or_default());
+            }
             if let Some(rest) = line.trim().strip_prefix(ready) {
                 let addr = rest
                     .trim()
@@ -62,7 +78,36 @@ impl App {
             let mut sink = Vec::new();
             let _ = out.read_to_end(&mut sink);
         });
-        App { child, port }
+        Ok(App { child, port })
+    }
+
+    /// `trainer serve` on a free port. `--public-origin` must name the port
+    /// up front, so it can't be `--bind …:0`: a port picked free here can be
+    /// taken by another test before the app binds it, so an app that exits
+    /// with "address in use" is started again on a new port, up to 3 times.
+    fn serve_on_a_free_port(dir: &str) -> App {
+        let mut last = String::new();
+        for _ in 0..3 {
+            let bind = format!("127.0.0.1:{}", free_port());
+            let origin = format!("http://{bind}");
+            let args = [
+                "serve",
+                "--data-dir",
+                dir,
+                "--modules",
+                MODULES,
+                "--bind",
+                &bind,
+                "--public-origin",
+                &origin,
+            ];
+            match Self::try_start(&args, "Training server is listening on") {
+                Ok(app) => return app,
+                Err(e) if e.contains("in use") => last = e,
+                Err(e) => panic!("trainer serve exited: {e}"),
+            }
+        }
+        panic!("no free port after 3 tries: {last}");
     }
 
     /// Stops it the hard way: committed writes must survive that too.
@@ -235,25 +280,8 @@ fn second_reader_does_not_lose_writes_server() {
     assert!(out.status.success());
     let admin = String::from_utf8(out.stdout).unwrap().trim().to_string();
 
-    let port = free_port();
-    let bind = format!("127.0.0.1:{port}");
-    let origin = format!("http://{bind}");
-    let start = || {
-        App::start(
-            &[
-                "serve",
-                "--data-dir",
-                &dir,
-                "--modules",
-                MODULES,
-                "--bind",
-                &bind,
-                "--public-origin",
-                &origin,
-            ],
-            "Training server is listening on",
-        )
-    };
+    // A new port at each start (the restart too): the origin goes with it.
+    let start = || App::serve_on_a_free_port(&dir);
     let sign_in = |app: &App| {
         let (status, cookie, v) = app.send(
             "POST",

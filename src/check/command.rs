@@ -103,7 +103,10 @@ pub struct ProcessOutput {
 /// gets an allowlisted environment (see `crate::process::allowlisted`), not the
 /// app's own: the app's PATH unchanged (no minimal list in front, which on
 /// macOS would put the Xcode `python3` stub ahead of the learner's Python),
-/// `TERM=dumb`, and `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`. So PYTHONPATH,
+/// `TERM=dumb`, and `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; in a
+/// `nvim_config = "lesson"` lesson, also the Neovim sandbox's six XDG
+/// variables (`crate::nvim::lesson_env`), and otherwise
+/// `NVIM_LOG_FILE=/dev/null` (`crate::nvim::NO_LOG`). So PYTHONPATH,
 /// CDPATH and the app's tokens never reach a module's code. Shared by the `command`
 /// check and the lesson Run button. The error is a learner-readable reason.
 /// A build without the `local` feature never runs anything: it always refuses
@@ -140,6 +143,16 @@ fn spawn_and_wait(
         .env("TERM", "dumb");
     if let Some(path) = std::env::var_os("PATH") {
         command.env("PATH", path);
+    }
+    if ctx.nvim_lesson {
+        let sandbox = crate::nvim::lesson_env(ctx.work_dir)
+            .map_err(|e| format!("couldn't set up Neovim's folders: {e}"))?;
+        command.envs(sandbox);
+    } else {
+        // A clean-mode Neovim (`nvim --clean -l main.lua`) has no XDG_* here,
+        // so it would open its log under the learner's HOME.
+        let (var, value) = crate::nvim::NO_LOG;
+        command.env(var, value);
     }
     let mut child = command
         .args(&cmd[1..])
@@ -250,12 +263,41 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
         return CheckOutcome::from_failures(failures);
     }
     if p.exit_code != Some(0) {
-        let last = stderr
-            .lines()
-            .map(str::trim)
-            .rfind(|l| !l.is_empty())
-            .unwrap_or("no error output");
-        return fail(format!("the check script crashed: {last}"));
+        if ctx.nvim_lesson && p.exit_code == Some(3) && stderr.trim().is_empty() {
+            // The recipe's `cquit 3`, reached with nothing reported.
+            return fail("the check script crashed: it ended without calling done()");
+        }
+        return fail(format!("the check script crashed: {}", crash_line(&stderr)));
+    }
+    // Neovim exits 0 when the learner's config quits it, before or during
+    // the check, so a lesson-mode check passes only once its script said it
+    // finished (AUTHORING §8.2).
+    if ctx.nvim_lesson && !stdout.lines().any(is_done_line) {
+        return fail(DIDNT_FINISH);
     }
     CheckOutcome::from_failures(vec![])
+}
+
+/// A lesson-mode check that never printed the done line.
+pub const DIDNT_FINISH: &str = "the check didn't finish — does your init.lua quit or exit?";
+
+/// Whether `line` is exactly `{"done": true}`, which `nvimcheck.lua`'s
+/// `done()` prints last (spacing free, no other keys).
+fn is_done_line(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line.trim())
+        .is_ok_and(|v| v == serde_json::json!({ "done": true }))
+}
+
+/// The line of a crash's stderr that says what went wrong: the last one, or
+/// for a Lua error, the last one before its `stack traceback:`.
+fn crash_line(stderr: &str) -> &str {
+    let lines: Vec<&str> = stderr.lines().map(str::trim).collect();
+    let end = lines
+        .iter()
+        .rposition(|l| *l == "stack traceback:")
+        .unwrap_or(lines.len());
+    let last = |n: usize| lines[..n].iter().rfind(|l| !l.is_empty()).copied();
+    last(end)
+        .or_else(|| last(lines.len()))
+        .unwrap_or("no error output")
 }

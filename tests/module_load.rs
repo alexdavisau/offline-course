@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
 use trainer::module::{load_module, load_modules};
+use trainer::nvim::NvimConfig;
 
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
@@ -255,18 +256,47 @@ fn neovim_lesson(extra: &str) -> tempfile::TempDir {
 
 #[test]
 fn nvim_config_clean_is_accepted() {
-    load_module(neovim_lesson("").path()).unwrap();
-    load_module(neovim_lesson("nvim_config = \"clean\"").path()).unwrap();
+    for extra in ["", "nvim_config = \"clean\""] {
+        let m = load_module(neovim_lesson(extra).path()).unwrap();
+        assert_eq!(m.lesson("02-file").unwrap().nvim_config, NvimConfig::Clean);
+    }
 }
 
 #[test]
-fn nvim_config_other_values_are_not_supported_yet() {
-    let tmp = neovim_lesson("nvim_config = \"lesson\"");
+fn nvim_config_lesson_loads_on_a_neovim_lesson() {
+    let m = load_module(neovim_lesson("nvim_config = \"lesson\"").path()).unwrap();
+    assert_eq!(m.lesson("02-file").unwrap().nvim_config, NvimConfig::Lesson);
+}
+
+/// Replaces the old `nvim_config_other_values_are_not_supported_yet`:
+/// "lesson" is accepted now, and anything else names both values.
+#[test]
+fn nvim_config_must_be_clean_or_lesson() {
+    let tmp = neovim_lesson("nvim_config = \"mine\"");
     let errs = load_module(tmp.path()).unwrap_err();
     assert!(
         errs.iter()
             .any(|d| d.to_string().contains("02-file/lesson.md:3:")
-                && d.message.contains("\"lesson\" is not supported yet")),
+                && d.message
+                    .contains("nvim_config must be \"clean\" or \"lesson\"")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn nvim_config_is_only_for_neovim_lessons() {
+    let tmp = fixture_copy();
+    let p = tmp.path().join("01-basics/02-file/lesson.md");
+    let s = fs::read_to_string(&p).unwrap().replace(
+        "work_area = \"editor\"",
+        "work_area = \"editor\"\nnvim_config = \"lesson\"",
+    );
+    fs::write(&p, s).unwrap();
+    let errs = load_module(tmp.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.to_string().contains("02-file/lesson.md:3:")
+                && d.message.contains("nvim_config is only for neovim lessons")),
         "{errs:?}"
     );
 }

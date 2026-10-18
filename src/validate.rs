@@ -9,6 +9,7 @@ use crate::check::{run_check, CheckContext, CheckOutcome, CheckSpec};
 use crate::diag::Diagnostic;
 use crate::image::{alt_text, image_ref, lesson_image, AssetProblem, ImageRef};
 use crate::module::{load_module, Lesson, Module, WorkArea};
+use crate::nvim::NvimConfig;
 
 pub struct ValidationReport {
     pub module_id: Option<String>,
@@ -16,6 +17,10 @@ pub struct ValidationReport {
     pub diagnostics: Vec<Diagnostic>,
     /// Not problems: what this build couldn't check (no `local` feature).
     pub notes: Vec<String>,
+    /// Why some lessons' checks weren't run at all: a downloaded module's
+    /// code-running checks, which only the app runs, once the person has
+    /// trusted the module ([`downloaded_refusal`]). The CLI exits 2.
+    pub refused: Option<String>,
 }
 
 /// Whether this build can run the lesson's check against its starter and
@@ -33,8 +38,50 @@ fn io_failure(msg: String) -> CheckOutcome {
     }
 }
 
+/// Whether the starter path `name` passes through a symbolic link inside
+/// the lesson folder (the file itself or a folder above it). The lesson
+/// folder itself is trusted. A starter is copied as it is, so a link could
+/// copy in a file from anywhere on the computer.
+fn starter_is_linked(l: &Lesson, name: &str) -> bool {
+    let Ok(src) = safe_join(&l.dir, name) else {
+        return false; // reported as a path outside the lesson
+    };
+    let mut cur = l.dir.clone();
+    for c in src.strip_prefix(&l.dir).unwrap_or(&src).components() {
+        cur.push(c);
+        match fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// The starter files that pass through a symbolic link ([`starter_is_linked`]).
+fn linked_starters(l: &Lesson) -> Vec<&str> {
+    l.editable
+        .iter()
+        .map(String::as_str)
+        .filter(|name| starter_is_linked(l, name))
+        .collect()
+}
+
+fn linked_starter_message(name: &str) -> String {
+    format!(
+        "editable file \"{name}\" goes through a symbolic link: a starter must be a plain file in the lesson folder"
+    )
+}
+
 /// Copies the lesson's editable files into `work`; missing ones are skipped.
+/// A starter that goes through a symbolic link is refused, and nothing is
+/// copied.
 pub(crate) fn copy_starter(l: &Lesson, work: &Path) -> std::io::Result<()> {
+    if let Some(name) = linked_starters(l).first() {
+        return Err(std::io::Error::other(format!(
+            "starter {name} goes through a symbolic link"
+        )));
+    }
     for name in &l.editable {
         let src = safe_join(&l.dir, name).map_err(std::io::Error::other)?;
         if !src.is_file() {
@@ -81,6 +128,7 @@ pub(crate) fn with_context<R>(
         work_dir: &work_dir,
         answer,
         answers,
+        nvim_lesson: l.nvim_config == NvimConfig::Lesson,
     }))
 }
 
@@ -95,6 +143,86 @@ pub(crate) fn run_in(
 ) -> CheckOutcome {
     with_context(m, l, work, answer, answers, |ctx| run_check(&l.check, ctx))
         .unwrap_or_else(io_failure)
+}
+
+/// Why `trainer check` ran nothing.
+#[derive(Debug)]
+pub enum CheckRefused {
+    /// The module doesn't load; printed like `validate` prints them.
+    Load(Vec<Diagnostic>),
+    /// A usage problem or a refusal, as one line.
+    Refused(String),
+}
+
+/// Whether the module sits in a data folder's downloads,
+/// `<data>/modules/<id>@<version>`, where the local app keeps modules it
+/// downloaded from a server.
+fn is_downloaded(m: &Module) -> bool {
+    let root = fs::canonicalize(&m.root).unwrap_or_else(|_| m.root.clone());
+    let named = |p: &Path, want: &str| p.file_name().is_some_and(|n| n == want);
+    named(&root, &format!("{}@{}", m.id, m.version))
+        && root.parent().is_some_and(|p| named(p, "modules"))
+}
+
+/// Why `trainer check` and `validate` don't run a downloaded module's
+/// code-running checks. Neither can ask for trust or reads the trust record:
+/// only the app runs that code, once the person has trusted the module.
+fn downloaded_refusal(m: &Module) -> String {
+    format!(
+        "{} was downloaded from a server, so its checks are code from elsewhere: trainer check and validate don't run them. Open the lesson in the app, which asks you to trust the module first",
+        m.root.display()
+    )
+}
+
+/// `trainer check`: runs one lesson's check on the folder `work` exactly as
+/// the app's **Check** does (the same [`with_context`], so the same
+/// `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and Neovim sandbox), for authors
+/// trying their checks on correct variants and mistakes. It never touches a
+/// data folder, a progress store or the network, and never copies starters.
+///
+/// `answer` is an answer lesson's answer; without it, the folder's
+/// `answer.txt` is read, as the app reads the working copy. An answers
+/// lesson reads `answers.toml` from the folder.
+///
+/// Refused, as the app refuses: a code-running check in a build without
+/// `local` (the server build), and a code-running check of a downloaded
+/// module, which the app runs only once the person has trusted it.
+/// `trainer check` can't ask and doesn't read the trust record, so it never
+/// runs a downloaded module's code.
+pub fn check_lesson(
+    root: &Path,
+    key: &str,
+    work: &Path,
+    answer: Option<&str>,
+) -> Result<CheckOutcome, CheckRefused> {
+    let m = load_module(root).map_err(CheckRefused::Load)?;
+    let Some(l) = m.lesson(key) else {
+        return Err(CheckRefused::Refused(format!(
+            "{} has no lesson with key \"{key}\"",
+            m.id
+        )));
+    };
+    if !work.is_dir() {
+        return Err(CheckRefused::Refused(format!(
+            "{} isn't a folder: make the working copy first (copy the lesson's starter files into it)",
+            work.display()
+        )));
+    }
+    if l.check.runs_code() && !cfg!(feature = "local") {
+        return Err(CheckRefused::Refused(
+            crate::process::LOCAL_ONLY.to_string(),
+        ));
+    }
+    if l.check.runs_code() && is_downloaded(&m) {
+        return Err(CheckRefused::Refused(downloaded_refusal(&m)));
+    }
+    let saved = || fs::read_to_string(work.join("answer.txt")).ok();
+    let answer = match answer {
+        Some(a) => Some(a.to_string()),
+        None if l.work_area == WorkArea::Answer => saved(),
+        None => None,
+    };
+    Ok(run_in(&m, l, work, answer.as_deref(), None))
 }
 
 pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
@@ -427,6 +555,13 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
                 ),
             });
         }
+        for name in linked_starters(l) {
+            out.push(Diagnostic {
+                file: l.file.clone(),
+                line: editable_line(l),
+                message: linked_starter_message(name),
+            });
+        }
         out.extend(image_problems(m, l));
         for msg in l.check.problems() {
             out.push(Diagnostic {
@@ -441,6 +576,11 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
     out
 }
 
+/// Validates the module at `root`: the static checks, then every lesson's
+/// check against its starter and its solution. A downloaded module
+/// (`<data>/modules/<id>@<version>`) gets the static checks and the checks
+/// that run nothing; its code-running checks are refused, as `trainer
+/// check` refuses them (`refused`).
 pub fn validate_module(root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,
@@ -450,12 +590,15 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 lessons_checked: 0,
                 diagnostics,
                 notes: vec![],
+                refused: None,
             }
         }
     };
+    let downloaded = is_downloaded(&m);
     let mut diagnostics = Vec::new();
     let mut lessons_checked = 0;
     let mut not_run = 0;
+    let mut refused = 0;
     for l in m.lessons() {
         lessons_checked += 1;
         let diag = |line, message: String| Diagnostic {
@@ -469,6 +612,9 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 format!("editable file \"{name}\" has no starter file in the lesson folder"),
             ));
         }
+        for name in linked_starters(l) {
+            diagnostics.push(diag(editable_line(l), linked_starter_message(name)));
+        }
         diagnostics.extend(image_problems(&m, l));
         for msg in l.check.problems() {
             diagnostics.push(diag(Some(l.check_line), msg));
@@ -476,6 +622,11 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         diagnostics.extend(removed_problems(&m, l));
         if !can_run_here(l) {
             not_run += 1;
+            continue;
+        }
+        if downloaded && l.check.runs_code() {
+            diagnostics.extend(answers_solution_problem(&m, l).map(|(d, _)| d));
+            refused += 1;
             continue;
         }
         if run_against_starter(&m, l).passed {
@@ -506,11 +657,19 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         1 => vec!["1 lesson not run: it needs the local build".to_string()],
         n => vec![format!("{n} lessons not run: they need the local build")],
     };
+    let refused = (refused > 0).then(|| {
+        let lessons = match refused {
+            1 => "1 lesson's check".to_string(),
+            n => format!("{n} lessons' checks"),
+        };
+        format!("{lessons} not run: {}", downloaded_refusal(&m))
+    });
     ValidationReport {
         module_id: Some(m.id.clone()),
         lessons_checked,
         diagnostics,
         notes,
+        refused,
     }
 }
 
@@ -628,5 +787,20 @@ mod tests {
         apply_removed(&work, &r).unwrap();
         assert!(!work.join("a.txt").exists() && !work.join("old").exists());
         assert!(work.join("keep.txt").exists() && base.path().join("outside.txt").exists());
+    }
+
+    /// Every check and Run goes through `with_context`, so this is where a
+    /// lesson-mode Neovim lesson's checks learn to use the sandbox.
+    #[test]
+    fn with_context_marks_lesson_mode_neovim() {
+        let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+        let work = tempfile::tempdir().unwrap();
+        for (cfg, want) in [(NvimConfig::Clean, false), (NvimConfig::Lesson, true)] {
+            let mut l = lesson(&["notes.txt"]);
+            l.work_area = crate::module::WorkArea::Neovim;
+            l.nvim_config = cfg;
+            let got = with_context(&m, &l, work.path(), None, None, |ctx| ctx.nvim_lesson);
+            assert_eq!(got, Ok(want), "{cfg:?}");
+        }
     }
 }

@@ -62,3 +62,22 @@ fn casecheck_engine_holds_no_case_tables() {
         );
     }
 }
+
+/// A Neovim config module's `_lib/nvimcheck.lua` is AUTHORING §8.2's
+/// reference copy, which `tests/fixtures_nvim/nvimcfg` runs: a module copies
+/// it unchanged, so its checks keep the tested fail-closed behaviour.
+#[test]
+fn nvimcheck_is_the_tested_reference_in_every_module() {
+    let reference = read("tests/fixtures_nvim/nvimcfg/_lib/nvimcheck.lua");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    for e in fs::read_dir(&root).unwrap() {
+        let copy = e.unwrap().path().join("_lib/nvimcheck.lua");
+        if copy.exists() {
+            assert!(
+                fs::read(&copy).unwrap() == reference,
+                "{} differs from tests/fixtures_nvim/nvimcfg/_lib/nvimcheck.lua: copy the reference unchanged (AUTHORING §8.2)",
+                copy.display()
+            );
+        }
+    }
+}

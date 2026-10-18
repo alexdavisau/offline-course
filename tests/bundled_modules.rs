@@ -33,7 +33,7 @@ fn every_bundled_module_validates() {
 #[test]
 fn bundled_lessons_have_stable_keys() {
     use trainer::module::load_module;
-    for id in ["python", "vim"] {
+    for id in ["python", "vim", "neovim-config"] {
         let m = load_module(&Path::new("modules").join(id)).unwrap();
         for l in m.lessons() {
             let text = fs::read_to_string(&l.file).unwrap();
@@ -56,7 +56,11 @@ fn bundled_lessons_have_stable_keys() {
 /// Design §3.9: bundled modules name their card glyph.
 #[test]
 fn bundled_modules_set_their_glyph() {
-    for (dir, glyph) in [("modules/python", "py"), ("modules/vim", "vi")] {
+    for (dir, glyph) in [
+        ("modules/python", "py"),
+        ("modules/vim", "vi"),
+        ("modules/neovim-config", "nv"),
+    ] {
         let m = trainer::module::load_module(Path::new(dir)).unwrap();
         assert_eq!(m.glyph.as_deref(), Some(glyph), "{dir}");
     }

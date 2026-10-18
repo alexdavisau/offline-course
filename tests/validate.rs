@@ -679,3 +679,322 @@ fn removed_list_problems_are_reported_at_their_lines() {
         "{statics:?}"
     );
 }
+
+// ---- Neovim config lessons (AUTHORING §8.2) ----
+
+const NVIMCFG: &str = "tests/fixtures_nvim/nvimcfg";
+
+/// The fixture proves §8.2's recipe: every lesson-mode check fails on its
+/// starter and passes on its solution, through a real headless Neovim.
+#[cfg(feature = "local")]
+#[test]
+fn nvim_config_fixture_validates_with_failing_starters_and_passing_solutions() {
+    let r = validate_module(Path::new(NVIMCFG));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.lessons_checked, 3);
+    let m = trainer::module::load_module(Path::new(NVIMCFG)).unwrap();
+    let keys: Vec<&str> = m.lessons().map(|l| l.key.as_str()).collect();
+    assert_eq!(keys, ["opts", "plug", "proj"]);
+    for l in m.lessons() {
+        let starter = trainer::validate::run_against_starter(&m, l);
+        assert!(!starter.passed, "{}: {starter:?}", l.key);
+        assert!(
+            starter.failures.iter().all(|f| !f.contains("crashed")),
+            "{}: the starter should fail on its own terms: {starter:?}",
+            l.key
+        );
+        let solved = trainer::validate::run_against_solution(&m, l).unwrap();
+        assert!(solved.passed, "{}: {solved:?}", l.key);
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .args(["validate", NVIMCFG])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "ok: nvimcfg — 3 lessons\n"
+    );
+}
+
+/// Fail-closed (F12, F20): Neovim exits 0 even when the check script
+/// errors, so the recipe ends in `cquit 3`. A check.lua that crashes must
+/// fail the solution as a crash, never pass it.
+#[cfg(feature = "local")]
+#[test]
+fn a_crashing_nvim_check_fails_the_solution() {
+    let t = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(NVIMCFG), t.path());
+    let check = t.path().join("01-config/01-opts/check.lua");
+    fs::write(&check, "local x = nil\nx.y = 1\nvim.cmd(\"qall!\")\n").unwrap();
+    let r = validate_module(t.path());
+    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    assert_eq!(msgs.len(), 1, "{msgs:?}");
+    assert!(
+        msgs[0].contains("solution fails: the check script crashed"),
+        "{msgs:?}"
+    );
+    // A missing check script is a crash too.
+    fs::remove_file(&check).unwrap();
+    let r = validate_module(t.path());
+    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    assert!(
+        msgs.len() == 1 && msgs[0].contains("solution fails: the check script crashed"),
+        "{msgs:?}"
+    );
+}
+
+#[cfg(not(feature = "local"))]
+#[test]
+fn nvim_config_fixture_is_not_run_without_the_local_build() {
+    let r = validate_module(Path::new(NVIMCFG));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.notes, ["3 lessons not run: they need the local build"]);
+}
+
+/// The fenced block straight after the line `caption` in `section`.
+fn block_after(section: &str, caption: &str) -> String {
+    let mut lines = section.lines().skip_while(|l| *l != caption);
+    assert!(
+        lines.next().is_some(),
+        "no caption {caption:?} in AUTHORING §8.2"
+    );
+    let mut lines = lines.skip_while(|l| l.is_empty());
+    let fence = lines.next().unwrap_or_default();
+    assert!(
+        fence.starts_with("```"),
+        "{caption:?} isn't followed by a fenced block"
+    );
+    let mut out = String::new();
+    for l in lines.by_ref() {
+        if l == "```" {
+            return out;
+        }
+        out.push_str(l);
+        out.push('\n');
+    }
+    panic!("{caption:?}: the fenced block is never closed");
+}
+
+/// AUTHORING §8.2's recipe is the fixture's, byte for byte, so the doc a
+/// module author follows is the one `cargo test` runs.
+#[test]
+fn authoring_nvim_recipe_matches_the_tested_fixture() {
+    let doc = fs::read_to_string("docs/AUTHORING.md").unwrap();
+    let start = doc.find("\n### 8.2 ").expect("AUTHORING has §8.2");
+    let end = start + doc[start..].find("\n## 9. ").expect("§9 follows §8.2");
+    let section = &doc[start..end];
+    let read = |p: &str| fs::read_to_string(Path::new(NVIMCFG).join(p)).unwrap();
+
+    let helper = block_after(section, "**`_lib/nvimcheck.lua`:**");
+    assert_eq!(helper, read("_lib/nvimcheck.lua"));
+    let check = block_after(section, "**A lesson's `check.lua`:**");
+    assert_eq!(check, read("01-config/01-opts/check.lua"));
+    let lua = |p: &str| fs::read_to_string(Path::new(NVIMLUA).join(p)).unwrap();
+    assert_eq!(
+        block_after(section, "**An editor Lua lesson's `check.lua`:**"),
+        lua("01-lua/01-print/check.lua")
+    );
+    let lua_check = block_after(
+        section,
+        "**The check, in an editor Lua lesson's `lesson.md`:**",
+    );
+    assert!(
+        lua("01-lua/01-print/lesson.md").contains(&lua_check),
+        "the editor Lua lesson doesn't hold this block:\n{lua_check}"
+    );
+    for (caption, lesson) in [
+        (
+            "**The check, in `lesson.md`:**",
+            "01-config/01-opts/lesson.md",
+        ),
+        (
+            "**A goal's check, in a project's `lesson.md`:**",
+            "01-config/03-proj/lesson.md",
+        ),
+    ] {
+        let block = block_after(section, caption);
+        assert!(
+            read(lesson).contains(&block),
+            "{caption}: {lesson} doesn't hold this block:\n{block}"
+        );
+    }
+}
+
+const NVIMLUA: &str = "tests/fixtures_nvim/nvimlua";
+
+/// §8.2's editor Lua recipe (`nvim --clean -l`, `print` on stderr) passes
+/// its solution, fails its starter, and writes nothing into the home folder.
+#[cfg(feature = "local")]
+#[test]
+fn editor_lua_fixture_validates_and_leaves_home_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .env("HOME", home.path())
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CACHE_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .args(["validate", NVIMLUA])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "ok: nvimlua — 1 lessons\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+}
+
+// ---- Downloaded modules (design §3.12) ----
+
+/// A module `mk` whose `01-code` check writes `marker` when it runs, and
+/// whose `02-say` lesson only compares an answer.
+#[cfg(feature = "local")]
+fn marker_module(root: &Path, marker: &Path) {
+    let code = root.join("01-a/01-code");
+    let say = root.join("01-a/02-say");
+    for d in [&code, &say] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::create_dir_all(root.join("solutions/01-a/01-code")).unwrap();
+    fs::create_dir_all(root.join("solutions/01-a/02-say")).unwrap();
+    fs::write(
+        root.join("module.toml"),
+        "id = \"mk\"\nversion = \"0.1.0\"\ntitle = \"Mk\"\nkind = \"tech\"\nsummary = \"s\"\n",
+    )
+    .unwrap();
+    fs::write(root.join("01-a/_chapter.md"), "# A\n").unwrap();
+    let body =
+        "# X\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\nok.\n";
+    fs::write(
+        code.join("lesson.md"),
+        format!(
+            "+++\nkey = \"code\"\nwork_area = \"terminal\"\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran >> '{}'; test -f ok.txt\"]\n+++\n{body}",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("solutions/01-a/01-code/ok.txt"), "x\n").unwrap();
+    fs::write(
+        say.join("lesson.md"),
+        format!("+++\nkey = \"say\"\nwork_area = \"answer\"\nproject = true\n\n[check]\ntype = \"answer\"\nexpected = \"hi\"\n+++\n{body}"),
+    )
+    .unwrap();
+    fs::write(root.join("solutions/01-a/02-say/answer.txt"), "hi\n").unwrap();
+}
+
+/// `validate` treats a download as `trainer check` does: its code-running
+/// checks are code from elsewhere, so they never run, and say why. The
+/// static checks and the checks that run nothing still do.
+#[cfg(feature = "local")]
+#[test]
+fn a_downloaded_module_s_code_is_never_run_by_validate() {
+    let data = tempfile::tempdir().unwrap();
+    let marker = data.path().join("marker");
+    let dl = data.path().join("modules/mk@0.1.0");
+    marker_module(&dl, &marker);
+
+    let r = validate_module(&dl);
+    assert!(!marker.exists(), "validate ran a downloaded module's check");
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.lessons_checked, 2);
+    let why = r.refused.expect("the refusal is reported");
+    assert!(why.starts_with("1 lesson's check not run: "), "{why}");
+    assert!(
+        why.contains("was downloaded from a server") && why.contains("trust the module first"),
+        "{why}"
+    );
+    // The answer lesson still ran: a broken solution is still found.
+    fs::write(dl.join("solutions/01-a/02-say/answer.txt"), "no\n").unwrap();
+    let r = validate_module(&dl);
+    assert!(
+        r.diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("solution fails")),
+        "{:?}",
+        r.diagnostics
+    );
+
+    // The CLI refuses as `trainer check` does: exit 2, the reason on stderr.
+    fs::write(dl.join("solutions/01-a/02-say/answer.txt"), "hi\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .arg("validate")
+        .arg(&dl)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("was downloaded from a server"), "{stderr}");
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("ok:"));
+    assert!(!marker.exists(), "the CLI ran a downloaded module's check");
+    assert!(!data.path().join("progress.db").exists());
+
+    // The same module in an author's folder runs as before.
+    let author = tempfile::tempdir().unwrap();
+    marker_module(author.path(), &marker);
+    let r = validate_module(author.path());
+    assert!(
+        r.diagnostics.is_empty() && r.refused.is_none(),
+        "{:?}",
+        r.diagnostics
+    );
+    assert!(marker.exists(), "an author's module runs its checks");
+}
+
+/// A starter that goes through a symbolic link (here its folder `config`)
+/// could copy any file on the computer into a working copy: `validate`
+/// reports it, and the app refuses to make the working copy.
+#[cfg(unix)]
+#[test]
+fn a_starter_through_a_symbolic_link_is_refused() {
+    let t = fixture_copy();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("secret.txt"), "private\n").unwrap();
+    let lesson = t.path().join("01-basics/02-file");
+    std::os::unix::fs::symlink(outside.path(), lesson.join("config")).unwrap();
+    edit(
+        &lesson.join("lesson.md"),
+        "editable = [\"notes.txt\"]",
+        "editable = [\"notes.txt\", \"config/secret.txt\"]",
+    );
+
+    let r = validate_module(t.path());
+    assert!(
+        r.diagnostics.iter().any(|d| d.message
+            == "editable file \"config/secret.txt\" goes through a symbolic link: a starter must be a plain file in the lesson folder"),
+        "{:?}",
+        r.diagnostics
+    );
+    let m = trainer::module::load_module(t.path()).unwrap();
+    assert!(
+        trainer::validate::static_problems(&m)
+            .iter()
+            .any(|d| d.message.contains("goes through a symbolic link")),
+        "a download gets the same static check"
+    );
+
+    let data = tempfile::tempdir().unwrap();
+    let ws = trainer::workspace::Workspace::new(data.path());
+    let l = m.lesson("02-file").unwrap();
+    for _ in 0..2 {
+        let e = ws.ensure("u1", &m, l).unwrap_err();
+        assert!(e.to_string().contains("symbolic link"), "{e}");
+    }
+    let dir = ws.dir("u1", &m, l).unwrap();
+    assert!(!dir.exists(), "a working copy was left behind");
+    assert!(find_named(data.path(), "secret.txt").is_empty());
+}
+
+fn find_named(dir: &Path, name: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            found.extend(find_named(&p, name));
+        } else if e.file_name() == name {
+            found.push(p);
+        }
+    }
+    found
+}

@@ -11,6 +11,7 @@ fn ctx(dir: &Path) -> CheckContext<'_> {
         work_dir: dir,
         answer: None,
         answers: None,
+        nvim_lesson: false,
     }
 }
 
@@ -352,4 +353,163 @@ fn process_environment_is_allowlisted() {
     let script = format!("WANT_PATH='{app_path}'\n{script}");
     let o = run(&script, 5);
     assert!(o.passed, "{:?}", o.failures);
+}
+
+// --- nvim_config = "lesson": the check's Neovim sandbox ------------------
+
+fn nvim_ctx(dir: &Path, nvim_lesson: bool) -> CheckContext<'_> {
+    CheckContext {
+        nvim_lesson,
+        ..ctx(dir)
+    }
+}
+
+/// A lesson-mode check gets exactly the six sandbox variables, all inside
+/// the working copy, so an `nvim` it runs loads the lesson's config and
+/// never the learner's own.
+#[test]
+fn lesson_mode_check_runs_in_the_sandbox() {
+    let d = tempfile::tempdir().unwrap();
+    let script = r#"
+w="$WORK_DIR"
+test "$XDG_CONFIG_HOME" = "$w/config" || echo '{"fail": "XDG_CONFIG_HOME"}'
+test "$XDG_DATA_HOME" = "$w/data" || echo '{"fail": "XDG_DATA_HOME"}'
+test "$XDG_STATE_HOME" = "$w/state" || echo '{"fail": "XDG_STATE_HOME"}'
+test "$XDG_CACHE_HOME" = "$w/cache" || echo '{"fail": "XDG_CACHE_HOME"}'
+test "$XDG_CONFIG_DIRS" = "$w/.xdg-none" || echo '{"fail": "XDG_CONFIG_DIRS"}'
+test "$XDG_DATA_DIRS" = "$w/.xdg-none" || echo '{"fail": "XDG_DATA_DIRS"}'
+test "$(env | grep -c '^XDG_')" = 6 || echo '{"fail": "other XDG variables"}'
+echo '{"done": true}'
+"#;
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), true));
+    assert!(o.passed, "{:?}", o.failures);
+    // The same script fails outside lesson mode, so it really tests something.
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
+    assert!(!o.passed);
+}
+
+/// Sets an environment variable of this test process until dropped.
+struct EnvVar(&'static str);
+
+impl EnvVar {
+    fn set(name: &'static str, value: &str) -> Self {
+        std::env::set_var(name, value);
+        EnvVar(name)
+    }
+}
+
+impl Drop for EnvVar {
+    fn drop(&mut self) {
+        std::env::remove_var(self.0);
+    }
+}
+
+/// A clean-mode check (every check today) still sees no XDG_* at all: the
+/// allowlist is unchanged.
+#[test]
+fn clean_mode_check_sees_no_xdg() {
+    // Make sure the app has one to leak. std's environment lock only keeps
+    // the set and other tests' reads from racing in memory; it doesn't hide
+    // the variable from them. Every other test here runs its child through
+    // the allowlist, which drops XDG_*, so none of them sees it, and the
+    // guard removes it when this test ends, pass or fail.
+    let _probe = EnvVar::set("XDG_TRAINER_PROBE", "leaked");
+    let d = tempfile::tempdir().unwrap();
+    let script =
+        r#"env | grep -q '^XDG_' && echo '{"fail": "an XDG variable reached the check"}'; exit 0"#;
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+/// Outside lesson mode, every check and Run gets `NVIM_LOG_FILE=/dev/null`:
+/// its environment has no XDG_*, so a `nvim --clean` in it would open its
+/// log under the learner's `~/.local/state`. A lesson-mode check's log goes
+/// to the sandbox's `state/`, and the §8.2 recipe sets the variable itself.
+#[test]
+fn clean_mode_check_turns_the_neovim_log_off() {
+    let d = tempfile::tempdir().unwrap();
+    let script = r#"test "$NVIM_LOG_FILE" = /dev/null || echo '{"fail": "NVIM_LOG_FILE"}'; echo '{"done": true}'"#;
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
+    assert!(o.passed, "{:?}", o.failures);
+    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), true));
+    assert!(!o.passed, "lesson mode keeps its own log setting");
+}
+
+/// A lesson-mode check passes only once its script says it finished, with
+/// the done line `nvimcheck.lua`'s `done()` prints: Neovim exits 0 when the
+/// learner's config quits it, before or during the check, and that must
+/// never read as a pass.
+#[test]
+fn lesson_mode_check_needs_the_done_line() {
+    let d = tempfile::tempdir().unwrap();
+    let missing = run_check(&sh("echo hello; exit 0", 5), &nvim_ctx(d.path(), true));
+    assert!(!missing.passed);
+    assert_eq!(
+        missing.failures,
+        vec!["the check didn't finish — does your init.lua quit or exit?"]
+    );
+    for done in [
+        r#"{"done":true}"#,
+        r#"{"done": true}"#,
+        r#"  {"done": true}"#,
+    ] {
+        let script = format!("echo hello; echo '{done}'");
+        let o = run_check(&sh(&script, 5), &nvim_ctx(d.path(), true));
+        assert!(o.passed, "{done}: {:?}", o.failures);
+    }
+    // Not a done line: another value, or another key alongside.
+    for not_done in [
+        r#"{"done": false}"#,
+        r#"{"done": true, "x": 1}"#,
+        r#"{"done": "true"}"#,
+    ] {
+        let script = format!("echo '{not_done}'");
+        let o = run_check(&sh(&script, 5), &nvim_ctx(d.path(), true));
+        assert!(!o.passed, "{not_done}");
+    }
+    // Fail lines still win, and a crash is still a crash.
+    let o = run_check(
+        &sh(
+            r#"echo '{"fail": "number is off"}'; echo '{"done": true}'"#,
+            5,
+        ),
+        &nvim_ctx(d.path(), true),
+    );
+    assert_eq!(o.failures, vec!["number is off"]);
+    let o = run_check(&sh("echo boom >&2; exit 3", 5), &nvim_ctx(d.path(), true));
+    assert_eq!(o.failures, vec!["the check script crashed: boom"]);
+    // Every other check is unchanged: no done line needed.
+    let o = run_check(&sh("echo hello; exit 0", 5), &nvim_ctx(d.path(), false));
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+/// The recipe's `cquit 3` with nothing on stderr: the script ran to its end
+/// without calling `done()`.
+#[test]
+fn lesson_mode_exit_3_without_output_names_done() {
+    let d = tempfile::tempdir().unwrap();
+    let o = run_check(&sh("exit 3", 5), &nvim_ctx(d.path(), true));
+    assert_eq!(
+        o.failures,
+        vec!["the check script crashed: it ended without calling done()"]
+    );
+    let o = run_check(&sh("exit 3", 5), &nvim_ctx(d.path(), false));
+    assert_eq!(
+        o.failures,
+        vec!["the check script crashed: no error output"]
+    );
+}
+
+/// A Lua error ends stderr with its stack traceback; the crash message
+/// quotes the error itself, the line before `stack traceback:`.
+#[test]
+fn a_lua_crash_names_the_error_not_the_traceback() {
+    let script = r#"printf 'E5113: Lua chunk: check.lua:2: attempt to index a nil value\nstack traceback:\n\tcheck.lua:2: in main chunk\n' >&2; exit 3"#;
+    let o = run(script, 5);
+    assert_eq!(
+        o.failures,
+        vec![
+            "the check script crashed: E5113: Lua chunk: check.lua:2: attempt to index a nil value"
+        ]
+    );
 }

@@ -110,6 +110,10 @@ pub struct CheckContext<'a> {
     /// The boxes of an `answers` check, in item order. `None` reads them
     /// from `answers.toml` in the working copy.
     pub answers: Option<&'a [String]>,
+    /// A `nvim_config = "lesson"` lesson: its processes get the Neovim
+    /// sandbox (`crate::nvim::lesson_env`) on top of the allowlist, so an
+    /// `nvim` a check runs loads the lesson's config, never the learner's.
+    pub nvim_lesson: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

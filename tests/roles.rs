@@ -73,6 +73,8 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
     (Method::GET, "/api/pty/{id}/{key}"),
+    // The pane's trust preflight: in both roles, like the socket.
+    (Method::POST, "/api/pty/{id}/{key}/ready"),
     // Local profiles and sync controls (local role).
     (Method::GET, "/api/profiles"),
     (Method::POST, "/api/profiles/{id}/use"),
