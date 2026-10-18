@@ -18,10 +18,12 @@ use serde_json::json;
 use crate::diag::Diagnostic;
 use crate::module::Module;
 use crate::progress::{Learner, ProgressStore};
-use crate::server::{ServerConfig, ServerState};
+use crate::server::{ServerConfig, ServerHooks, ServerState};
 use crate::workspace::Workspace;
 
 pub mod api;
+pub mod auth;
+pub mod client_ip;
 mod health;
 #[cfg(feature = "local")]
 mod pty;
@@ -101,10 +103,24 @@ impl AppState {
 
     /// The server role, keeping its data in `config.data_dir`.
     pub fn server(modules: Arc<SharedModules>, config: ServerConfig) -> anyhow::Result<Self> {
+        Self::server_with(modules, config, ServerHooks::default())
+    }
+
+    /// The server role with its clock and log replaced (tests).
+    pub fn server_with(
+        modules: Arc<SharedModules>,
+        config: ServerConfig,
+        hooks: ServerHooks,
+    ) -> anyhow::Result<Self> {
         let data_dir = config.data_dir.clone();
         let port = config.bind.port();
-        let server = ServerState::new(config);
-        Self::open(modules, &data_dir, port, AppRole::Server, Some(server))
+        let state = Self::open(modules, &data_dir, port, AppRole::Server, None)?;
+        let server = ServerState::open(config, hooks)
+            .with_context(|| format!("cannot open accounts in {}", data_dir.display()))?;
+        Ok(AppState {
+            server: Some(server),
+            ..state
+        })
     }
 
     fn open(
@@ -139,24 +155,47 @@ impl AppState {
 #[folder = "web/"]
 struct Assets;
 
-/// The identity seam (design §3.5). In the local role there is one learner;
-/// a login-based role replaces only this function. `Ok(None)` means first run;
-/// a store failure is an error, never mistaken for "no learner".
-pub fn resolve_learner(state: &AppState, _headers: &HeaderMap) -> anyhow::Result<Option<Learner>> {
+/// The identity seam (design §3.5). In the local role there is one learner.
+/// In the server role it is the signed-in user, from the session cookie.
+/// `Ok(None)` means first run (local) or no live session (server); a store
+/// failure is an error, never mistaken for "no learner".
+pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<Option<Learner>> {
+    if state.is_server() {
+        return Ok(auth::current_user(state, headers)?.map(|u| Learner {
+            id: u.id,
+            name: u.display_name,
+        }));
+    }
     Ok(state.store.learners()?.into_iter().next())
 }
 
 /// All routes, API and assets alike, sit behind the Host/Origin guard.
 /// Every route must be added before the `.layer(guard)` call below: routes
 /// added after it are not guarded.
+///
+/// In the server role the learner router sits behind one session layer:
+/// every `/api/*` route needs a session except sign-in, sign-out, `/api/me`
+/// and reading themes. `GET /api/learner` refuses without one by itself
+/// (see `api::public_routes`). Static assets, `/theme.css`, `/theme-assets/*`,
+/// `/module-assets/*` and `/healthz` stay public.
 pub fn app(state: AppState) -> Router {
     #[cfg(feature = "local")]
     let pty_session = get(pty::session);
     #[cfg(not(feature = "local"))]
     let pty_session = get(no_pty);
-    api::routes()
-        .merge(theme::routes())
-        .route("/api/pty/{id}/{key}", pty_session)
+    let mut learner = api::routes()
+        .merge(theme::write_routes())
+        .route("/api/pty/{id}/{key}", pty_session);
+    if state.is_server() {
+        learner = learner.route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_session,
+        ));
+    }
+    learner
+        .merge(api::public_routes(state.role))
+        .merge(theme::public_routes())
+        .merge(auth::routes(state.is_server()))
         .route("/healthz", get(health::healthz))
         .fallback(assets)
         .layer(middleware::from_fn_with_state(state.clone(), guard))

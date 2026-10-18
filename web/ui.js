@@ -52,6 +52,10 @@ const ICONS = {
   close: () => [
     svg("path", { d: "M4 4l8 8M12 4l-8 8", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" }),
   ],
+  // Sign out: an arrow leaving a door.
+  "sign-out": () => [
+    svg("path", { d: "M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6.5", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
   circle: () => [svg("circle", { cx: 8, cy: 8, r: 5.5, fill: "none", stroke: "currentColor", "stroke-width": 1.5 })],
   bulb: () => [
     svg("path", { d: "M8 2a4 4 0 0 0-2.5 7.1V11h5V9.1A4 4 0 0 0 8 2zM6 13.5h4", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" }),

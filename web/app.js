@@ -10,12 +10,15 @@ import { moduleView } from "./views/module.js";
 import { lessonView } from "./views/lesson.js";
 import { progressView } from "./views/progress.js";
 import { settingsView } from "./views/settings.js";
+import { loginView } from "./views/login.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
 const headerEnd = document.getElementById("topbar-end");
 
 let theme; // /api/theme, read once: switching themes reloads the page
+let me; // /api/me; undefined = not yet asked; {role: "server"} without id = signed out
+let afterLogin = null; // the page asked for before the sign-in page took over
 let learner; // undefined = not yet asked; null = first run
 let summary = null; // /api/progress for the header chips and the continue banner
 let seq = 0; // bumps on every navigation so slow views never render stale
@@ -71,7 +74,59 @@ function renderHeader() {
   const end = [];
   if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
   if (learner) end.push(h("span", { class: "learner" }, learner.name));
+  if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
+  document.body.classList.toggle("signed-out", isServer() && !me.id);
+  document.body.classList.toggle("signed-in", isServer() && !!me.id);
   headerEnd.replaceChildren(...end);
+}
+
+// ---------- signing in (server role) ----------
+
+function isServer() {
+  return !!me && me.role === "server";
+}
+
+async function loadMe() {
+  try {
+    return await api.me();
+  } catch (e) {
+    if (e.status === 401) return { role: "server" };
+    throw e;
+  }
+}
+
+/** Forget who was signed in and show the sign-in page, then come back here. */
+function signedOut() {
+  me = { role: "server" };
+  learner = undefined;
+  summary = null;
+  renderHeader();
+  if (location.hash === "#/login") return route();
+  if (!afterLogin) afterLogin = location.hash || "#/";
+  location.hash = "#/login";
+}
+
+// A session can end at any request (expired, signed out elsewhere, disabled).
+api.setUnauthorisedHandler(() => {
+  if (isServer()) signedOut();
+});
+
+async function signedIn() {
+  me = await api.me();
+  learner = undefined;
+  const to = afterLogin || "#/";
+  afterLogin = null;
+  location.hash = to;
+}
+
+async function signOut() {
+  try {
+    await api.logout();
+  } catch {
+    // The cookie is cleared or already gone; show the sign-in page either way.
+  }
+  afterLogin = null;
+  signedOut();
 }
 
 /** Re-reads progress after a pass so the XP and streak chips keep up. */
@@ -131,6 +186,24 @@ async function route() {
 
   try {
     if (theme === undefined) await loadTheme();
+    if (me === undefined) me = await loadMe();
+    if (!live()) return;
+    const onLogin = parseHash().parts[0] === "login";
+    if (isServer() && !me.id) {
+      if (!onLogin) {
+        afterLogin = location.hash || "#/";
+        location.hash = "#/login";
+        return;
+      }
+      renderHeader();
+      setNav(null);
+      return show(loginView({ onSignedIn: signedIn }));
+    }
+    if (onLogin) {
+      // Already signed in (or the local app, which has no sign-in).
+      location.hash = "#/";
+      return;
+    }
     if (learner === undefined) {
       try {
         learner = await api.getLearner();
@@ -172,7 +245,9 @@ async function route() {
     }
   } catch (e) {
     if (e.status === 401) {
-      // The learner vanished (e.g. a fresh data dir): ask again.
+      // Server: the unauthorised handler has gone to the sign-in page.
+      if (isServer()) return;
+      // Local: the learner vanished (e.g. a fresh data dir): ask again.
       learner = undefined;
       if (live()) return route();
       return;

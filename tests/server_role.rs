@@ -5,11 +5,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{header, HeaderValue, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use trainer::accounts::UserRole;
 use trainer::module::load_modules;
 use trainer::progress::EventKind;
 use trainer::server::{CookieSecure, IpNet, PublicOrigin, ServeArgs, ServerConfig};
@@ -106,8 +107,12 @@ fn config(data: &Path, modules: &Path, origins: &[&str]) -> ServerConfig {
 }
 
 struct Server {
+    /// The app as a signed-in learner sees it: every request carries the
+    /// session cookie.
     app: Router,
     state: AppState,
+    /// The signed-in user, whose id the server records events under.
+    user_id: String,
     data: tempfile::TempDir,
     _modules: tempfile::TempDir,
 }
@@ -119,10 +124,26 @@ fn server_with(origins: &[&str]) -> Server {
     assert!(errors.is_empty(), "{errors:?}");
     let shared = Arc::new(SharedModules::new(loaded, errors));
     let state = AppState::server(shared, config(data.path(), modules.path(), origins)).unwrap();
-    state.store.create_learner("Alex").unwrap();
+    let server = state.server.as_ref().unwrap();
+    let user = server
+        .accounts
+        .create_user("alex", "Alex", None, &[UserRole::Learner])
+        .unwrap();
+    let (secret, _) = server.sessions.create(&user.id).unwrap();
+    let cookie: HeaderValue = format!("trainer_session={secret}").parse().unwrap();
+    let app = app(state.clone()).layer(axum::middleware::map_request(
+        move |mut req: Request<Body>| {
+            let cookie = cookie.clone();
+            async move {
+                req.headers_mut().insert(header::COOKIE, cookie);
+                req
+            }
+        },
+    ));
     Server {
-        app: app(state.clone()),
+        app,
         state,
+        user_id: user.id,
         data,
         _modules: modules,
     }
@@ -232,8 +253,7 @@ async fn server_role_never_runs_learner_code() {
             assert_local_only(&s.app, req).await;
         }
     }
-    let learner = &s.state.store.learners().unwrap()[0];
-    assert!(s.state.store.events_for(&learner.id).unwrap().is_empty());
+    assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
     assert!(!s.data.path().join("work").exists());
 }
 
@@ -283,8 +303,7 @@ async fn answer_lesson_checks_on_server() {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    let learner = &s.state.store.learners().unwrap()[0];
-    let events = s.state.store.events_for(&learner.id).unwrap();
+    let events = s.state.store.events_for(&s.user_id).unwrap();
     for key in ["01-answer", "02-answers", "03-criteria"] {
         let lesson_id = format!("srv/{key}");
         assert!(

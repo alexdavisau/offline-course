@@ -14,6 +14,10 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context};
 use serde::Deserialize;
 
+use crate::accounts::ratelimit::RateLimiter;
+use crate::accounts::session::SessionStore;
+use crate::accounts::{AccountStore, Clock, SystemClock};
+
 /// Where `trainer serve` listens unless `--bind` says otherwise.
 pub const DEFAULT_BIND: &str = "0.0.0.0:8747";
 /// The data directory inside the container.
@@ -48,15 +52,51 @@ pub struct ServeArgs {
     pub password_stdin: bool,
 }
 
-/// What the server role knows beyond the local app's state. Accounts and
-/// sessions join it in later tasks.
+/// Where the server role writes its auth log lines (failed logins). The
+/// real server prints them to standard error; tests capture them.
+pub type LogSink = Arc<dyn Fn(String) + Send + Sync>;
+
+/// The time and log the server role uses; tests replace both.
+#[derive(Clone)]
+pub struct ServerHooks {
+    pub clock: Arc<dyn Clock>,
+    pub log: LogSink,
+}
+
+impl Default for ServerHooks {
+    fn default() -> Self {
+        ServerHooks {
+            clock: Arc::new(SystemClock),
+            log: Arc::new(|line| eprintln!("{line}")),
+        }
+    }
+}
+
+/// What the server role knows beyond the local app's state: its config,
+/// accounts, sessions and the login rate limiter.
 pub struct ServerState {
     pub config: ServerConfig,
+    pub accounts: Arc<AccountStore>,
+    pub sessions: SessionStore,
+    pub limiter: RateLimiter,
+    pub clock: Arc<dyn Clock>,
+    pub log: LogSink,
 }
 
 impl ServerState {
-    pub fn new(config: ServerConfig) -> Arc<Self> {
-        Arc::new(ServerState { config })
+    /// Opens the account and session tables in `{data_dir}/progress.db`.
+    pub fn open(config: ServerConfig, hooks: ServerHooks) -> anyhow::Result<Arc<Self>> {
+        let db = config.data_dir.join("progress.db");
+        let accounts = Arc::new(AccountStore::open(&db)?);
+        let sessions = SessionStore::open(&db, accounts.clone(), hooks.clock.clone())?;
+        Ok(Arc::new(ServerState {
+            config,
+            accounts,
+            sessions,
+            limiter: RateLimiter::new(),
+            clock: hooks.clock,
+            log: hooks.log,
+        }))
     }
 }
 
@@ -70,7 +110,8 @@ pub struct ServerConfig {
     pub modules_dir: PathBuf,
 }
 
-/// When session cookies carry `Secure`. `Auto` decides per request (Task 4).
+/// When session cookies carry `Secure`. `Auto` decides per request: yes
+/// for a request that reached us over https (see `web::auth::cookie_secure`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CookieSecure {
@@ -455,7 +496,9 @@ pub fn run(config: ServerConfig) -> anyhow::Result<()> {
             println!("Public origins: {}", origins.join(", "));
         }
         let state = AppState::server(modules, config)?;
-        axum::serve(listener, app(state)).await?;
+        // The peer address feeds the client-IP rule and the login limiter.
+        let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
+        axum::serve(listener, service).await?;
         Ok(())
     })
 }

@@ -183,7 +183,7 @@ main { flex: 1; min-height: 0; }
   gap: 24px;
 }
 
-.page.narrow { max-width: 28rem; padding-top: 4rem; }
+.page.narrow { max-width: 28rem; width: 100%; padding-top: 4rem; }
 
 .page > * { margin: 0; }
 
@@ -266,6 +266,17 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 .first-run label { font-size: 1.1rem; }
 
 .first-run button { align-self: flex-start; margin-top: 0.25rem; }
+
+/* ---------- sign-in (server) ---------- */
+
+.login label { font-size: 1rem; margin-bottom: -0.25rem; }
+
+/* Nothing to navigate to until signed in. */
+.signed-out .topbar nav { visibility: hidden; }
+
+.signout { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
+
+.login input { width: 100%; }
 
 /* ---------- shared bits ---------- */
 
@@ -1324,6 +1335,11 @@ select:focus-visible { border-color: var(--accent); }
   .topbar nav a { padding: 0 8px; }
   .topbar-end { margin-left: auto; }
   .learner, .topbar-end .streak-chip, .topbar-end .xp-chip { display: none; }
+  .topbar-end { flex-wrap: nowrap; gap: 6px; }
+  .topbar nav a { white-space: nowrap; }
+  /* Phones: the sign-out button is its icon (labelled for screen readers). */
+  .signout { padding: 0; width: 36px; height: 36px; justify-content: center; flex: none; }
+  .signout-text { display: none; }
   .game-on .compact-chip { display: inline-flex; }
   .page { padding: 20px 16px 40px; gap: 20px; }
   .continue { padding: 20px; gap: 16px; }
@@ -1379,4 +1395,10 @@ select:focus-visible { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   button.primary:active:not(:disabled), a.button.primary:active { transform: none; }
   .pass-tick { animation: none; }
+}
+
+/* The narrowest phones (390 px) with a sign-out button: tighten the header row. */
+@media (max-width: 430px) {
+  .signed-in .topbar nav a { padding: 0 5px; }
+  .signed-in .compact-chip { padding: 4px 7px; gap: 6px; }
 }

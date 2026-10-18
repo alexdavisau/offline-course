@@ -24,25 +24,30 @@ const TOML_BODY_LIMIT: usize = 128 * 1024;
 /// TOML, a 512 KB logo and six 1 MB fonts, base64-encoded (4/3), with slack.
 const IMPORT_BODY_LIMIT: usize = 9 * 1024 * 1024;
 
-pub fn routes() -> Router<AppState> {
-    // server role: admin only (design §3.9) — every /api/themes mutation below.
-    // Each body limit is enforced while the body streams in, before it is buffered.
-    let toml_limit = || DefaultBodyLimit::max(TOML_BODY_LIMIT);
+/// Reading the active theme and the theme list needs no session: the
+/// sign-in page is themed too.
+pub fn public_routes() -> Router<AppState> {
     Router::new()
         .route("/theme.css", get(css))
         .route("/api/theme", get(active))
         .route("/theme-assets/{name}/logo", get(logo))
         .route("/theme-assets/{name}/fonts/{file}", get(font))
         .route("/api/themes", get(list))
+        .route("/api/themes/{name}", get(theme))
+}
+
+/// Changing themes. In the server role these sit behind a session (and
+/// become admin only in design §3.9).
+pub fn write_routes() -> Router<AppState> {
+    // Each body limit is enforced while the body streams in, before it is buffered.
+    let toml_limit = || DefaultBodyLimit::max(TOML_BODY_LIMIT);
+    Router::new()
         .route("/api/themes/active", post(activate).layer(toml_limit()))
         .route(
             "/api/themes/import",
             post(import).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
-        .route(
-            "/api/themes/{name}",
-            get(theme).put(save).layer(toml_limit()),
-        )
+        .route("/api/themes/{name}", put(save).layer(toml_limit()))
         .route(
             "/api/themes/{name}/preview",
             post(preview).layer(toml_limit()),

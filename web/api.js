@@ -7,6 +7,13 @@ export class ApiError extends Error {
   }
 }
 
+// Called on a 401 from any endpoint but sign-in and /api/me (the server
+// role sets it to show the sign-in page).
+let onUnauthorised = null;
+export function setUnauthorisedHandler(fn) {
+  onUnauthorised = fn;
+}
+
 async function request(method, path, body, raw) {
   const init = { method, headers: {} };
   if (raw !== undefined) {
@@ -28,6 +35,7 @@ async function request(method, path, body, raw) {
   } catch {
     // Non-JSON body; fall through with null.
   }
+  if (res.status === 401 && onUnauthorised && path !== "/api/login" && path !== "/api/me") onUnauthorised();
   if (!res.ok) {
     const err = new ApiError(res.status, (data && data.error) || `request failed (${res.status})`);
     err.diagnostics = (data && data.diagnostics) || [];
@@ -56,6 +64,11 @@ export const importTheme = (doc) => request("POST", "/api/themes/import", doc);
 // `tz` is minutes east of UTC, so streaks count the learner's own days.
 export const progress = (tz) => request("GET", `/api/progress?tz=${encodeURIComponent(tz)}`);
 export const getLearner = () => request("GET", "/api/learner");
+// Who is signed in: {role: "server", id, username, display_name, roles} or
+// 401 on the server; {role: "local", roles, display_name} in the local app.
+export const me = () => request("GET", "/api/me");
+export const login = (username, password) => request("POST", "/api/login", { username, password });
+export const logout = () => request("POST", "/api/logout");
 export const createLearner = (name) => request("POST", "/api/learner", { name });
 export const modules = () => request("GET", "/api/modules");
 export const loadErrors = () => request("GET", "/api/load-errors");

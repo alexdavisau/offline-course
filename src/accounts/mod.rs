@@ -2,6 +2,8 @@
 //! kept in `progress.db` beside the event log.
 
 pub mod password;
+pub mod ratelimit;
+pub mod session;
 pub mod token;
 
 use std::fmt;
@@ -346,8 +348,46 @@ const DUMMY_HASH: &str =
     "$argon2id$v=19$m=19456,t=2,p=1$nzg9oeWlAp2fB2QwLFsHPQ$vgi5gEu8ShHj79IlWNoXj5bGsAR+MnLPG6HUhg5xNMY";
 
 fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    unix_seconds(std::time::SystemTime::now())
+}
+
+/// `t` as whole seconds since the Unix epoch (0 before it).
+pub fn unix_seconds(t: std::time::SystemTime) -> i64 {
+    t.duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+/// Where sessions and the login rate limiter get the time, so tests can
+/// move it.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> std::time::SystemTime;
+}
+
+/// The real time.
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> std::time::SystemTime {
+        std::time::SystemTime::now()
+    }
+}
+
+/// A clock that only moves when told to (tests).
+pub struct ManualClock(Mutex<std::time::SystemTime>);
+
+impl ManualClock {
+    pub fn new(start: std::time::SystemTime) -> Self {
+        ManualClock(Mutex::new(start))
+    }
+
+    pub fn advance(&self, by: std::time::Duration) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) += by;
+    }
+}
+
+impl Clock for ManualClock {
+    fn now(&self) -> std::time::SystemTime {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
