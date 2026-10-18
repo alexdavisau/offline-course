@@ -1,0 +1,2 @@
+-- This lesson's config. It needs no change: the task is a new file.
+-- Open it with :e and its path, and save it with :w ++p.

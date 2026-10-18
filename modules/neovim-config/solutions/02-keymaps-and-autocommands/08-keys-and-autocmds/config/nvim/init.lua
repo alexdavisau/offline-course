@@ -1,0 +1,27 @@
+-- My Neovim config.
+
+-- Chapter 1: options.
+vim.o.number = true
+vim.o.relativenumber = true
+vim.o.tabstop = 4
+vim.o.shiftwidth = 4
+vim.o.expandtab = true
+vim.o.signcolumn = "yes"
+
+-- A ready-made function: it removes spaces and tabs at the ends of lines.
+local function trim_spaces()
+  local view = vim.fn.winsaveview()
+  vim.cmd([[keeppatterns %s/\s\+$//e]])
+  vim.fn.winrestview(view)
+end
+
+-- 1. Space as the leader:
+vim.g.mapleader = " "
+
+-- 2. Mappings: <leader>w saves, <leader>n switches relative numbers, jk leaves Insert mode:
+vim.keymap.set("n", "<leader>w", "<cmd>w<cr>")
+vim.keymap.set("n", "<leader>n", "<cmd>set relativenumber!<cr>")
+vim.keymap.set("i", "jk", "<Esc>")
+
+-- 3. Trailing spaces trimmed on every save:
+vim.api.nvim_create_autocmd("BufWritePre", { callback = trim_spaces })
