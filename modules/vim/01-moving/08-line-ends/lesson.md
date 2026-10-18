@@ -38,7 +38,7 @@ With the cursor on the `a` of `and`, `d$` leaves `    apples ` and `d0` leaves `
 
 Line 2 of `practice.txt` reads `TODO: buy milk`. Make it read `buy milk`. Put the cursor on the `b` of `buy`, then delete back to the start of the line with `d0`. Save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
 ## Hint
 

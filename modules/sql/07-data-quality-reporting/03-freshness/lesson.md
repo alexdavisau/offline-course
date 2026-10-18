@@ -20,7 +20,8 @@ cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL
 Dates are stored as text, and text can't be subtracted. `julianday()` turns a date into a day number, and day numbers subtract properly:
 
 ```sql
-SELECT julianday('2026-01-31') - julianday('2026-01-01');
+SELECT julianday('2026-01-31')
+  - julianday('2026-01-01');
 ```
 
 That gives `30.0`, the days between them.
@@ -36,7 +37,9 @@ A rule then says how old the newest row may be, such as "no more than 7 days".
 How old is the newest order?
 
 ```sql
-SELECT julianday('2026-03-16') - julianday(date(MAX(ordered_at))) AS days_old
+SELECT julianday('2026-03-16')
+  - julianday(date(MAX(ordered_at)))
+  AS days_old
 FROM orders;
 ```
 

@@ -18,7 +18,8 @@ cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL
 `DISTINCT`, from **Calculations**, shows each value once. Inside `COUNT` it does the same job for counting: `COUNT(DISTINCT column)` counts the different values, however many rows each one has.
 
 ```sql
-SELECT COUNT(*), COUNT(DISTINCT member_id)
+SELECT COUNT(*),
+  COUNT(DISTINCT member_id)
 FROM visits;
 ```
 
@@ -32,9 +33,10 @@ How many order lines are there, and how many different menu items do they cover?
 
 ```sql
 SELECT COUNT(*) AS rows_returned,
-       COUNT(DISTINCT i.item_id) AS items
+  COUNT(DISTINCT i.item_id) AS items
 FROM orders AS o
-JOIN items AS i ON o.item_id = i.item_id;
+JOIN items AS i
+  ON o.item_id = i.item_id;
 ```
 
 Output:

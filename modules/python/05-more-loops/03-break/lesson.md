@@ -49,7 +49,7 @@ Search over
 - for a reading of `limit` or less, print `Reading: <reading>`;
 - at the **first** reading above `limit`, print `Too high: <reading>` and stop the loop with `break`.
 
-After the loop, print `Done` once. For the starter's values, Run must print:
+After the loop, print `Done` once. For the starter's values, **Run** must print:
 
 ```
 Reading: 3

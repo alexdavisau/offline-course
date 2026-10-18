@@ -38,9 +38,11 @@ You may also see `substr(ordered_at, 1, 10)`, which keeps the first 10 character
 ## Example
 
 ```sql
-SELECT order_id, date(ordered_at) AS day
+SELECT order_id,
+  date(ordered_at) AS day
 FROM orders
-WHERE order_id = 1 OR order_id = 40 OR order_id = 124;
+WHERE order_id = 1 OR order_id = 40
+  OR order_id = 124;
 ```
 
 Output:

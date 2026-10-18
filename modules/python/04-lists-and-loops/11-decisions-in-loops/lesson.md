@@ -40,7 +40,7 @@ The `if` asks its question four times, once per age, and counts only the two tha
 
 ## Try it
 
-`main.py` sets `temps`, a week of top temperatures, and `hot_days = 0`, and ends with `print(hot_days)`. In between, use a `for` loop and an `if` to count the **hot days**: the days at 30 or above. For the starter's list, Run must print:
+`main.py` sets `temps`, a week of top temperatures, and `hot_days = 0`, and ends with `print(hot_days)`. In between, use a `for` loop and an `if` to count the **hot days**: the days at 30 or above. For the starter's list, **Run** must print:
 
 ```
 3

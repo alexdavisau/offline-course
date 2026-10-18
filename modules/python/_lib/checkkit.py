@@ -7,6 +7,7 @@ No fail lines means the lesson passes.
 import ast
 import contextlib
 import importlib.util
+import inspect
 import io
 import json
 import subprocess
@@ -53,7 +54,8 @@ def _parse(path):
 def load_module(path):
     """Import the learner's file. Any problem becomes one readable fail line.
 
-    Infinite loops at import time are stopped by the check's timeout_secs, not here.
+    What the file prints is swallowed, and so is what it writes to stderr. Infinite loops at
+    import time are stopped by the check's timeout_secs, not here.
     """
     problem = None
     module = None
@@ -63,7 +65,7 @@ def load_module(path):
             problem = f"couldn't load {path}"
         else:
             module = importlib.util.module_from_spec(spec)
-            with contextlib.redirect_stdout(io.StringIO()):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 spec.loader.exec_module(module)
     except FileNotFoundError:
         problem = f"couldn't find {path} — has it been saved?"
@@ -71,8 +73,9 @@ def load_module(path):
         problem = _syntax_message(e)
     except SystemExit:
         problem = "main.py called exit() while loading — remove it"
-    except BaseException as e:
-        problem = f"main.py failed when it was loaded: {type(e).__name__}: {e}"
+    except Exception as e:
+        detail = f": {e}" if str(e) else ""
+        problem = f"main.py failed when it was loaded: {type(e).__name__}{detail}"
     if problem is not None:
         _stop(problem)
     return module
@@ -158,12 +161,13 @@ def _exec_with(path, values, label):
     printed = io.StringIO()
     problem = None
     try:
-        with contextlib.redirect_stdout(printed):
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
             exec(compile(tree, path, "exec"), module.__dict__)
     except SystemExit:
         problem = f"{label}, main.py called exit() — remove it"
-    except BaseException as e:
-        problem = f"{label}, main.py stopped with an error: {type(e).__name__}: {e}"
+    except Exception as e:
+        detail = f": {e}" if str(e) else ""
+        problem = f"{label}, main.py stopped with an error: {type(e).__name__}{detail}"
     if problem is not None:
         _stop(problem)
     return module, printed.getvalue()
@@ -174,8 +178,8 @@ def load_with(path, values, label=None):
 
     The first top-level `name = ...` line for each name gets the new value; the rest
     of the file runs as written. A value can be a number, string, True/False or None, or
-    a list, tuple or dict of those (nested is fine): {"prices": [4, 7, 9]}. Prints are swallowed. A problem becomes a fail line
-    starting "with age = 18" (or `label`).
+    a list, tuple or dict of those (nested is fine): {"prices": [4, 7, 9]}. Prints and stderr
+    are swallowed. A problem becomes a fail line starting "with age = 18" (or `label`).
     """
     return _exec_with(path, values, label)[0]
 
@@ -295,11 +299,12 @@ def prints_name(path, name):
     return False
 
 
-_NODE_TYPES = ("For", "While", "Break", "Continue")
+_NODE_TYPES = ("For", "While", "Break", "Continue", "FunctionDef", "Return")
 
 
 def has_node(path, node_type):
-    """True if the file has a statement of this kind anywhere: "For", "While", "Break" or "Continue".
+    """True if the file has a statement of this kind anywhere: "For", "While", "Break", "Continue",
+    "FunctionDef" (a def, at any depth) or "Return".
 
     Pass the name or the class (ast.For). A comprehension is not a `for` statement. A missing
     file or a syntax error stops the script with the same fail line as load_module.
@@ -310,6 +315,135 @@ def has_node(path, node_type):
         node_type = getattr(ast, node_type)
     tree = _parse(path)
     return any(isinstance(n, node_type) for n in ast.walk(tree))
+
+
+def _top_level_def(tree, name):
+    """The last top-level `def name` in the tree (the one Python would end up using), or None."""
+    found = None
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            found = node
+    return found
+
+
+class _Marker:
+    def __init__(self, text):
+        self._text = text
+
+    def __repr__(self):
+        return self._text
+
+
+NO_DEFAULT = _Marker("NO_DEFAULT")  # a parameter with no default value
+NOT_CONSTANT = _Marker("NOT_CONSTANT")  # a default that isn't a plain constant, e.g. len(x)
+
+
+def function_params(path, name):
+    """The parameters of the top-level `def name`, in order, as (parameter, default) pairs.
+
+    A parameter with no default gets NO_DEFAULT: [("to_pay", NO_DEFAULT), ("friends", 4)].
+    A default that isn't a plain constant (numbers, text, True/False, None, and lists, tuples
+    and dicts of those) gets NOT_CONSTANT. Positional-only, ordinary and keyword-only
+    parameters are listed; *args and **kwargs are not. Returns None if the file has no top-level
+    `def name` (a def inside another def or a class doesn't count). A missing file or a syntax
+    error stops the script with the same fail line as load_module.
+    """
+    node = _top_level_def(_parse(path), name)
+    if node is None:
+        return None
+    a = node.args
+    positional = a.posonlyargs + a.args
+    defaults = [NO_DEFAULT] * (len(positional) - len(a.defaults)) + list(a.defaults)
+    pairs = list(zip(positional, defaults)) + list(zip(a.kwonlyargs, [d or NO_DEFAULT for d in a.kw_defaults]))
+    out = []
+    for arg, default in pairs:
+        if default is not NO_DEFAULT:
+            try:
+                default = ast.literal_eval(default)
+            except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+                default = NOT_CONSTANT
+        out.append((arg.arg, default))
+    return out
+
+
+def docstring_of(path, name):
+    """The docstring of the top-level `def name`, or None if it has none or there is no such def."""
+    node = _top_level_def(_parse(path), name)
+    return None if node is None else ast.get_docstring(node)
+
+
+def calls_name(path, name):
+    """True if the file calls `name(...)` anywhere outside its own top-level `def name`.
+
+    A recursive call inside that def doesn't count; a call inside any other def does, and so
+    does one in the def's own decorators or default values, which run with the main code. Only a
+    plain call by name counts (not `obj.name(...)`).
+    """
+    tree = _parse(path)
+    for top in tree.body:
+        if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef)) and top.name == name:
+            # Its body doesn't count, but its decorators and defaults run with the main code.
+            outside = top.decorator_list + top.args.defaults + [d for d in top.args.kw_defaults if d]
+        else:
+            outside = [top]
+        for part in outside:
+            for n in ast.walk(part):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == name:
+                    return True
+    return False
+
+
+def _call_text(name, args, kwargs):
+    parts = [repr(a) for a in args] + [f"{k}={v!r}" for k, v in kwargs.items()]
+    return f"{name}({', '.join(parts)})"
+
+
+def call(module, name, args=(), kwargs=None, label=None):
+    """Call the learner's function `name` and return (value, printed).
+
+    `module` comes from load_module or load_with. What the function prints is captured and
+    returned, never shown; what it writes to stderr is captured and dropped. Any problem
+    becomes one readable fail line and the script stops: no such function, a name that isn't
+    a function, arguments that don't fit its parameters (the line names the learner's own
+    parameters, never an answer), or a crash inside it.
+    `label` stands in for the call text ("share(5445, 3)") at the start of those lines.
+
+    There is no per-call timeout, as with load_with: an infinite loop inside the function is
+    stopped only by the check's timeout_secs.
+    """
+    kwargs = dict(kwargs or {})
+    if not hasattr(module, name):
+        _stop(f"main.py has no function called {name} — check the spelling after def")
+    fn = getattr(module, name)
+    if not callable(fn):
+        _stop(f"{name} is a value, not a function")
+    shown = label or _call_text(name, args, kwargs)
+    start = f"{label}, {name}" if label else shown
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        sig = None
+    if sig is not None:
+        try:
+            sig.bind(*args, **kwargs)
+        except TypeError:
+            names = [p.name for p in sig.parameters.values()]
+            takes = ", ".join(names) if names else "no parameters"
+            _stop(f"{start} doesn't fit {name}'s parameters: it takes {takes}")
+    printed = io.StringIO()
+    problem = None
+    value = None
+    try:
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+            value = fn(*args, **kwargs)
+    except SystemExit:
+        problem = f"{start} called exit() — remove it"
+    except Exception as e:
+        detail = f": {e}" if str(e) else ""
+        problem = f"{start} crashed: {type(e).__name__}{detail}"
+    if problem is not None:
+        _stop(problem)
+    return value, printed.getvalue()
 
 
 def expect_computed(module, path, expected, exact_type=True):

@@ -76,7 +76,8 @@ In **Project: the address rule pack** you listed the bad rows, rule by rule. Now
 One row of a scorecard, for a different table:
 
 ```sql
-SELECT 'completeness' AS dimension, COUNT(*) AS bad_rows
+SELECT 'completeness' AS dimension,
+  COUNT(*) AS bad_rows
 FROM customers
 WHERE suburb IS NULL;
 ```

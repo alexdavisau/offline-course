@@ -46,11 +46,11 @@ Print the text `hi` in capitals by using the `upper` method on `"hi"`. **Run** s
 HI
 ```
 
-Then press **Check**. Press Reset to go back to the starting file.
+Then press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-If Run prints something like `<built-in method upper of str object at 0x…>`, the round brackets after `upper` are missing.
+If **Run** prints something like `<built-in method upper of str object at 0x…>`, the round brackets after `upper` are missing.
 
 ## Check
 

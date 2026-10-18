@@ -45,9 +45,9 @@ number three
 
 Make line 3 of `practice.txt` read `brown bread`. Move there with `j`, type the new word in Insert mode, then save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
-**Want more practice?** Neovim has a built-in tutorial. Type `:Tutor` and press `Enter`, then work through lesson 1. It replaces `practice.txt` on screen, so when you're done type `:q!` and press `Enter`, then press Reopen to come back here.
+**Want more practice?** Neovim has a built-in tutorial. Type `:Tutor` and press `Enter`, then work through lesson 1. It replaces `practice.txt` on screen, so when you're done type `:q!` and press `Enter`, then press **Reopen** to come back here.
 
 ## Hint
 

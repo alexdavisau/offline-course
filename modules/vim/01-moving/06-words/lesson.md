@@ -36,7 +36,7 @@ The line `the big red bus`, with the cursor on the `t` of `the`:
 
 On line 2 of `practice.txt`, delete the word `fox` and the space after it, using `dw`. Get there with `j` and `w`, then save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
 ## Hint
 

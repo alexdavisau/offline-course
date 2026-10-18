@@ -26,7 +26,7 @@ Use `:help }` to find the help for the `}` key. Read the tag on the line the cur
 
 The last line of `practice.txt` says `TAG`. Replace that word with the tag you found: go to the line, delete the word with `dw`, then type the tag in Insert mode. Save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
 ## Hint
 

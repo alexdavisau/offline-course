@@ -41,6 +41,9 @@ t "has_file wrong case" "$(yes_ has_file notes.txt)" no
 t "has_dir missing" "$(yes_ has_dir nothing/here)" no
 t "has_any_case" "$(yes_ has_any_case . recipes)" yes
 t "has_any_case none" "$(yes_ has_any_case . soups)" no
+t "has_dir_any_case folder" "$(yes_ has_dir_any_case . recipes)" yes
+t "has_dir_any_case file" "$(yes_ has_dir_any_case . notes.txt)" no
+t "has_dir_any_case none" "$(yes_ has_dir_any_case . soups)" no
 
 # is_blank
 : > empty.txt
@@ -120,5 +123,22 @@ mkdir -p s3
 lines"
 : > s3/keep
 t "stray newline name" "$(stray_count s3 'keep')" "1"
+
+# holds: one exact line, final newline optional; case-exact path.
+mkdir -p h1
+printf 'tax return\n' > h1/tax.pdf
+printf 'tax return' > h1/bare.pdf
+printf 'tax return\n\n' > h1/two.pdf
+printf 'tax return \n' > h1/space.pdf
+: > h1/empty.pdf
+t "holds newline" "$(yes_ holds h1/tax.pdf 'tax return')" yes
+t "holds no newline" "$(yes_ holds h1/bare.pdf 'tax return')" yes
+t "holds extra blank line" "$(yes_ holds h1/two.pdf 'tax return')" no
+t "holds extra space" "$(yes_ holds h1/space.pdf 'tax return')" no
+t "holds empty" "$(yes_ holds h1/empty.pdf 'tax return')" no
+t "holds other text" "$(yes_ holds h1/tax.pdf 'rates notice')" no
+t "holds missing" "$(yes_ holds h1/none.pdf 'tax return')" no
+t "holds wrong case" "$(yes_ holds h1/TAX.pdf 'tax return')" no
+t "holds folder" "$(yes_ holds h1 'tax return')" no
 
 if [ "$bad" -eq 0 ]; then echo "ok: shellcheck.sh"; else echo "$bad failed"; exit 1; fi

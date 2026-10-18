@@ -37,7 +37,7 @@ The line `a-b-c-d`, with the cursor on the `a`:
 
 Line 2 of `practice.txt` reads `name: Ada, role: engineer, city: Sydney`. Make it read `name: Ada` by deleting from the first comma to the end of the line. Use `f,` to land on the comma, then `D`. Save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
 ## Hint
 

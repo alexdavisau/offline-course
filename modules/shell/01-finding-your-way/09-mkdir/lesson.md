@@ -50,4 +50,4 @@ Make the outer folder first. Then make the inner one by putting the outer folder
 
 There must be a folder named exactly `recipes` in the work folder, and a folder named exactly `soups` inside it. Names are compared case-exactly, even on a computer whose disk ignores case. Anything else in the work folder is ignored. `mkdir -p recipes/soups`, or `cd recipes` then `mkdir soups`, also pass.
 
-The solution holds `recipes/soups/.keep`, because an empty folder can't be stored; the check never looks at files.
+The solution holds `recipes/soups/keep.txt`, because an empty folder can't be stored (and a dotfile such as `.keep` isn't carried in a module download); the check never looks at files, and **Show answer** lists it as new.

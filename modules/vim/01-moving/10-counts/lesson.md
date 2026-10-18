@@ -34,7 +34,7 @@ keep
 
 Delete the three lines of `practice.txt` that start with `remove`, all at once. From the top, move to the first of them with a count, then delete all three with a single count and `dd`. Save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
 ## Hint
 

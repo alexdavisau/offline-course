@@ -1,0 +1,3 @@
+# mv *.txt notes/ moves both .txt files out of the top
+shopping.txt
+jokes.txt

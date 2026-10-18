@@ -36,7 +36,7 @@ the end
 
 Delete the first line and the last line of `practice.txt`, so only the three colours are left. Use `gg` and `G` to get to them and `dd` to delete them. Then save and quit with `:wq`.
 
-Press **Check** when Neovim has closed. Press Reset to start again.
+Press **Check** when Neovim has closed. Press **Reset** to start again.
 
 ## Check
 

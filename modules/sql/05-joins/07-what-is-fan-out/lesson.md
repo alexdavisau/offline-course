@@ -25,7 +25,8 @@ Mia Thompson (customer 1) has 5 order lines and 2 address rows, her home and her
 ```sql
 SELECT o.order_id, a.kind
 FROM orders AS o
-JOIN addresses AS a ON o.customer_id = a.customer_id
+JOIN addresses AS a
+  ON o.customer_id = a.customer_id
 WHERE o.customer_id = 1;
 ```
 

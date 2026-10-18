@@ -2,14 +2,16 @@
 
 The rows must be right, and both tables must have a short name. The text test looks for each
 table name, straight after FROM, JOIN or a comma, followed by an alias (with or without AS): a
-word that isn't a keyword. Either may be quoted ("customers", `c`, [c]). A table name followed
-straight by JOIN, ON, WHERE, a comma or the end has no alias, and a table and alias inside a
-string literal don't count, since no FROM, JOIN or comma comes before them.
+word that isn't a keyword. Either may be quoted ("customers", "c", `c`, [c]). A table name
+followed straight by JOIN, ON, WHERE, a comma or the end has no alias. String literals ('...',
+with '' for a quote inside) are blanked before the test, so a table and alias inside a string
+never count, even after a comma or the word FROM in the same string ('x, customers c').
 
 Prints one {"fail": "..."} line per problem (none means pass) and always exits 0.
 """
 
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -19,9 +21,17 @@ import sqlcheck  # noqa: E402
 KEYWORDS = r"(?:as|join|inner|left|right|full|outer|cross|natural|on|using|where|group|order|limit|having|union|except|intersect)\b"
 
 
+# A string literal: '...' with '' for a quote inside; an unclosed one runs to the end.
+STRING = re.compile(r"'(?:[^']|'')*(?:'|$)", re.DOTALL)
+
+
 def alias(table):
-    """A regex for `table` followed by an alias, with or without AS."""
-    return rf"(?:\bfrom|\bjoin|,)\s*[\"`\[]?{table}[\"`\]]?\s+(?:as\s+)?(?!{KEYWORDS})[\"`\[]?[a-z_][a-z0-9_]*"
+    """A test for `table` followed by an alias, with or without AS, outside string literals."""
+    pattern = re.compile(
+        rf"(?:\bfrom|\bjoin|,)\s*[\"`\[]?{table}[\"`\]]?\s+(?:as\s+)?(?!{KEYWORDS})[\"`\[]?[a-z_][a-z0-9_]*",
+        re.IGNORECASE,
+    )
+    return lambda text: pattern.search(STRING.sub("''", text)) is not None
 
 
 NO_ALIAS = "give both tables a short name: write customers AS c and addresses AS a, then use c. and a. in front of the columns"

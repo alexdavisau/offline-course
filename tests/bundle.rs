@@ -347,3 +347,88 @@ fn invalid_module_bundle_not_installed() {
     b.files.retain(|f| f.path != "module.toml");
     refused(&b, "no module.toml");
 }
+
+/// The shell module's solutions delete starter files with `.removed`
+/// (AUTHORING §9). The list is the one dotfile a bundle carries, so a
+/// downloaded copy validates, previews and shows its answers as the
+/// bundled one does.
+#[tokio::test]
+async fn removed_lists_survive_download() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use http_body_util::BodyExt;
+    use std::sync::Arc;
+    use tower::ServiceExt;
+    use trainer::web::{app, AppState, SharedModules};
+
+    let src = Path::new("modules/shell");
+    let b = bundle::build(&load_module(src).unwrap()).unwrap();
+    let lists: Vec<&str> = b
+        .files
+        .iter()
+        .map(|f| f.path.as_str())
+        .filter(|p| p.ends_with("/.removed"))
+        .collect();
+    let on_disk: Vec<String> = tree(src)
+        .into_iter()
+        .filter(|p| p.ends_with("/.removed"))
+        .collect();
+    assert!(!on_disk.is_empty());
+    assert_eq!(lists, on_disk, "every solution's .removed travels");
+    assert!(
+        b.files.iter().all(|f| !f.path.ends_with(".DS_Store")),
+        "no other dotfile travels"
+    );
+
+    let data = tempfile::tempdir().unwrap();
+    let installed = bundle::install(data.path(), &b).unwrap();
+    for p in &on_disk {
+        assert_eq!(
+            fs::read(installed.join(p)).unwrap(),
+            fs::read(src.join(p)).unwrap()
+        );
+    }
+    let empty = tempfile::tempdir().unwrap();
+    let lib = load_library(empty.path(), Some(data.path()));
+    assert!(lib.errors.is_empty(), "{:?}", lib.errors);
+    let m = lib.modules.into_iter().find(|m| m.id == "shell").unwrap();
+    assert!(trainer::validate::static_problems(&m).is_empty());
+
+    // Validate and preview (which runs the check on the solution) pass.
+    #[cfg(feature = "local")]
+    {
+        let r = trainer::validate::validate_module(&installed);
+        assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+        for key in ["mv", "rm", "remove-a-folder", "tidy-the-downloads"] {
+            let o = trainer::validate::run_against_solution(&m, m.lesson(key).unwrap()).unwrap();
+            assert!(o.passed, "{key}: {:?}", o.failures);
+        }
+    }
+
+    // Show answer marks the moved file deleted and lists where it went.
+    let shared = Arc::new(SharedModules::new(vec![m], vec![]));
+    let state = AppState::local(shared, data.path(), 4747).unwrap();
+    state.store.create_learner("Alex").unwrap();
+    let res = app(state)
+        .oneshot(
+            Request::post("/api/lessons/shell/mv/solution")
+                .header("host", "127.0.0.1:4747")
+                .header("origin", "http://127.0.0.1:4747")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v: serde_json::Value =
+        serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(
+        v,
+        json!({"files": [
+            {"name": "letter.txt", "content": "", "deleted": true},
+            {"name": "archive/old.txt", "content": "Last year's notes\n"},
+            {"name": "archive/letter.txt", "content": "Dear Gran, thanks for the scarf.\n", "new": true}
+        ]})
+    );
+}

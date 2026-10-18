@@ -45,7 +45,8 @@ This is the chapter's project. There's no new idea in it: you'll handle missing 
 One step of the pattern, on different data: a line about each Glebe member.
 
 ```sql
-SELECT name || ' joined ' || joined AS line
+SELECT name || ' joined ' || joined
+  AS line
 FROM customers
 WHERE suburb = 'Glebe';
 ```

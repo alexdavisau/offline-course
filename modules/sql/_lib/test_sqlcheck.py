@@ -373,7 +373,7 @@ class FromData(unittest.TestCase):
         good = "SELECT 'all', COUNT(*) FROM t UNION ALL SELECT 'priced', COUNT(price) FROM t;"
         self.assertIsNone(whole(good, q))
         half = "SELECT 'all', COUNT(*) FROM t UNION ALL SELECT 'priced', 2;"
-        self.assertEqual(whole(half, q), "your query: " + sqlcheck.FROM_DATA)
+        self.assertEqual(whole(half, q), "your query: " + sqlcheck.FROM_DATA_ROWS)
         # The default thinning compares the whole result, so one typed row slips through:
         self.assertIsNone(whole(half, dict(q, from_data={"thin": "id = 3"})))
 
@@ -427,3 +427,117 @@ class FinalFix(unittest.TestCase):
             rows = [(3, "y")] if key == (4, "x") else [(3,)]
             q = dict(COUNT, rows=rows, columns=("a", "b")[: len(rows[0])], sources=(None,) * len(rows[0]), nudges={key: "keyed"})
             self.assertTrue(whole(row, q).endswith(": keyed"), key)
+
+
+class FromDataWording(unittest.TestCase):
+    """The from_data line suits the answer: numbers keep FROM_DATA, text rows say FROM_DATA_ROWS."""
+
+    def test_number_rows_keep_the_count_wording(self):
+        self.assertEqual(sqlcheck.FROM_DATA, "count from the data, don't type the numbers in")
+        q = dict(COUNT, from_data=True)
+        self.assertEqual(whole("SELECT 3;", q), "your query: count from the data, don't type the numbers in")
+        rate = dict(COUNT, rows=[(2.5, 1)], columns=("a", "b"), sources=(None, None), from_data=True)
+        self.assertEqual(whole("SELECT 2.5, 1;", rate), "your query: " + sqlcheck.FROM_DATA)
+
+    def test_text_rows_say_query_the_data(self):
+        self.assertEqual(sqlcheck.FROM_DATA_ROWS, "query the data, don't type the rows in")
+        for rows, sql in (
+            ([("bun",), ("pie",)], "SELECT 'bun' UNION ALL SELECT 'pie';"),
+            ([("bun", 2.5)], "SELECT 'bun', 2.5;"),
+            ([(1, None)], "SELECT 1, NULL;"),
+            ([(9, "3000")], "SELECT 9, '3000';"),
+        ):
+            q = dict(COUNT, rows=rows, columns=("a", "b")[: len(rows[0])], sources=(None,) * len(rows[0]), from_data=True)
+            self.assertEqual(whole(sql, q), "your query: " + sqlcheck.FROM_DATA_ROWS, sql)
+        text = "-- Question 1\nSELECT 'bun';\n"
+        q = dict(COUNT, rows=[("bun",)], from_data=True)
+        self.assertEqual(sqlcheck.check_question("1", q, text, SEED, "r.sql", "1"), "Question 1: " + sqlcheck.FROM_DATA_ROWS)
+
+    def test_each_row_mode_uses_the_same_rule(self):
+        q = {"rows": [("all", 3), ("priced", 2)], "columns": ("label", "n"), "sources": (None, None), "ordered": False,
+             "too_many": "x", "too_few": "y", "from_data": {"thin": "id = 3", "each_row": True}}
+        half = "SELECT 'all', COUNT(*) FROM t UNION ALL SELECT 'priced', 2;"
+        self.assertEqual(whole(half, q), "your query: " + sqlcheck.FROM_DATA_ROWS)
+
+    def test_from_data_message_overrides(self):
+        q = dict(COUNT, from_data=True, from_data_message="work it out from the table")
+        self.assertEqual(whole("SELECT 3;", q), "your query: work it out from the table")
+        self.assertIsNone(whole("SELECT COUNT(*) FROM t;", q))
+        lq = dict(LABELLED, from_data=True, from_data_message="count it")
+        real = "SELECT 'completeness', COUNT(*) - 2 FROM t UNION ALL SELECT 'uniqueness', 0.5;"
+        self.assertEqual(goal("uniqueness", real, lq), "the uniqueness row: count it")
+
+    def test_labels_keep_the_count_wording(self):
+        q = dict(LABELLED, from_data=True)
+        real = "SELECT 'completeness', COUNT(*) - 2 FROM t UNION ALL SELECT 'uniqueness', 0.5;"
+        self.assertEqual(goal("uniqueness", real, q), "the uniqueness row: count from the data, don't type the numbers in")
+
+
+class CallableTextTests(unittest.TestCase):
+    """require and forbid also take a function of the query text (comments removed)."""
+
+    def test_callable_require_and_forbid(self):
+        seen = []
+
+        def has_count(text):
+            seen.append(text)
+            return "count" in text.lower()
+
+        q = dict(COUNT, require=[(has_count, "count them")])
+        self.assertIsNone(whole("SELECT COUNT(*) FROM t; -- note", q))
+        self.assertEqual(seen[-1].strip(), "SELECT COUNT(*) FROM t;")
+        self.assertEqual(whole("SELECT 3 -- count\n;", q), "your query: count them")
+        q = dict(COUNT, forbid=[(lambda text: "where" in text.lower(), "no filter")])
+        self.assertEqual(whole("SELECT COUNT(*) FROM t WHERE 1;", q), "your query: no filter")
+        self.assertIsNone(whole("SELECT COUNT(*) FROM t;", q))
+
+
+class Scaled(unittest.TestCase):
+    """scaled: a right answer is run again on the seed with a change applied, and its key column
+    must keep the same values. A threshold worked out from the data moves with it; a typed one
+    doesn't. SEED's prices are 2.5, NULL and 4.0 (average 3.25): only pie is above average."""
+
+    SCALE = {"change": "UPDATE t SET price = price * 10", "column": 0, "message": "work the average out"}
+    ABOVE = {"rows": [("pie",)], "columns": ("name",), "sources": ("SELECT name FROM t",), "ordered": False,
+             "too_many": "too many", "too_few": "too few", "scaled": SCALE}
+
+    def test_worked_out_thresholds_pass(self):
+        for sql in (
+            "SELECT name FROM t WHERE price > (SELECT AVG(price) FROM t);",
+            "SELECT name FROM t WHERE price > (SELECT AVG(price) FROM t) AND id > 0;",
+            "SELECT name FROM t WHERE price > (SELECT AVG(price) FROM t) AND name <> '';",
+            "WITH a AS (SELECT AVG(price) AS v FROM t) SELECT name FROM t, a WHERE price > a.v;",
+            "SELECT name FROM t GROUP BY name HAVING COUNT(*) > 0 AND MAX(price) > (SELECT AVG(price) FROM t);",
+        ):
+            self.assertIsNone(whole(sql, self.ABOVE), sql)
+
+    def test_typed_thresholds_fail_with_the_message(self):
+        for sql in (
+            "SELECT name FROM t WHERE price > 3.25;",
+            "SELECT name FROM t WHERE price > (3.25);",
+            "SELECT name FROM t WHERE 3 < price;",
+            "SELECT name FROM t WHERE price BETWEEN 3.3 AND 99;",
+            "SELECT name FROM t WHERE price > (SELECT 3.25);",
+        ):
+            self.assertEqual(whole(sql, self.ABOVE), "your query: work the average out", sql)
+
+    def test_wrong_rows_keep_their_own_messages(self):
+        self.assertEqual(whole("SELECT name FROM t WHERE price > 1;", self.ABOVE), "your query returned 2 rows, expected 1: too many")
+
+    def test_column_is_the_questions_column_in_any_order(self):
+        # The price column changes on the scaled data; only the name column (0) is compared,
+        # wherever the learner puts it.
+        q = dict(self.ABOVE, rows=[("pie", 4.0)], columns=("name", "price"),
+                 sources=("SELECT name FROM t", "SELECT price FROM t"))
+        for sql in ("SELECT name, price FROM t WHERE price > (SELECT AVG(price) FROM t);",
+                    "SELECT price, name FROM t WHERE price > (SELECT AVG(price) FROM t);"):
+            self.assertIsNone(whole(sql, q), sql)
+        self.assertEqual(whole("SELECT price, name FROM t WHERE price > 3.25;", q), "your query: work the average out")
+
+    def test_projects_say_the_question(self):
+        text = "-- Question 1\nSELECT name FROM t WHERE price > 3.25;\n"
+        self.assertEqual(sqlcheck.check_question("1", self.ABOVE, text, SEED, "r.sql", "1"), "Question 1: work the average out")
+
+    def test_labels_with_scaled_is_an_author_error(self):
+        with self.assertRaises(ValueError):
+            goal("shape", GOOD, dict(LABELLED, scaled=self.SCALE))

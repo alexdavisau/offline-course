@@ -25,7 +25,8 @@ cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL
 `IN` tests whether a value is on a list:
 
 ```sql
-WHERE format IN ('hardback', 'paperback', 'ebook')
+WHERE format IN
+  ('hardback', 'paperback', 'ebook')
 ```
 
 `NOT` in front of a test flips it: true becomes false, and false becomes true. So `NOT IN` keeps the rows whose value is **not** on the list, the rows that break the rule:
@@ -33,7 +34,8 @@ WHERE format IN ('hardback', 'paperback', 'ebook')
 ```sql
 SELECT book_id, format
 FROM books
-WHERE format NOT IN ('hardback', 'paperback', 'ebook');
+WHERE format NOT IN (
+  'hardback', 'paperback', 'ebook');
 ```
 
 The list is the rule: leave an allowed value off, and good rows are flagged. Text must match exactly, capitals included.
@@ -47,7 +49,8 @@ Rule: a menu item's category is coffee, tea or food.
 ```sql
 SELECT name, category
 FROM items
-WHERE category NOT IN ('coffee', 'tea', 'food');
+WHERE category NOT IN
+  ('coffee', 'tea', 'food');
 ```
 
 Output:

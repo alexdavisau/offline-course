@@ -47,7 +47,8 @@ Money totals wait for a later chapter: the prices live in a different table from
 One step of the pattern, on different data: the items sold by each way of paying.
 
 ```sql
-SELECT paid_by AS method, SUM(quantity) AS units
+SELECT paid_by AS method,
+  SUM(quantity) AS units
 FROM orders
 GROUP BY paid_by;
 ```

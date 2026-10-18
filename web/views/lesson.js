@@ -946,7 +946,13 @@ export async function lessonView({ id, key, preview }, ctx) {
       const sol = await api.solution(id, key);
       answerBox.replaceChildren(
         h("p", { class: "solution-title" }, "Answer (read-only — your work is unchanged)"),
-        ...sol.files.flatMap((f) => [h("p", { class: "solution-name" }, h("code", {}, f.name)), h("pre", {}, f.content)]),
+        ...sol.files.flatMap((f) =>
+          f.deleted
+            ? [h("p", { class: "solution-name" }, h("code", {}, f.name), " (deleted)")]
+            : f.binary
+              ? [h("p", { class: "solution-name" }, h("code", {}, f.name), " (new, not text)")]
+              : [h("p", { class: "solution-name" }, h("code", {}, f.name), f.new ? " (new)" : ""), h("pre", {}, f.content)],
+        ),
       );
       answerBox.hidden = false;
       answerBtn.hidden = true;

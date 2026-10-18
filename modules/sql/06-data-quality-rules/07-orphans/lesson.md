@@ -27,7 +27,8 @@ To find orphans, keep every row of the child table with `LEFT JOIN`, then keep t
 ```sql
 SELECT l.loan_id, l.member_id
 FROM loans AS l
-LEFT JOIN members AS m ON m.member_id = l.member_id
+LEFT JOIN members AS m
+  ON m.member_id = l.member_id
 WHERE m.member_id IS NULL;
 ```
 
@@ -40,7 +41,8 @@ Orders whose customer doesn't exist. Walk-in orders have no `customer_id` on pur
 ```sql
 SELECT o.order_id, o.customer_id
 FROM orders AS o
-LEFT JOIN customers AS c ON c.customer_id = o.customer_id
+LEFT JOIN customers AS c
+  ON c.customer_id = o.customer_id
 WHERE c.customer_id IS NULL
   AND o.customer_id IS NOT NULL;
 ```

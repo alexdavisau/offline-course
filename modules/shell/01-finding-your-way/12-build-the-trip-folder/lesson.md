@@ -81,7 +81,7 @@ Press **Check** at any point: each goal ticks off on its own. Press **Reset** to
 
 ## Hint
 
-Make the folders first, from the outside in. You can make a file in a folder you're not in by putting the folder's path in front of its name, so you never have to move. **Show answer** shows only `head.txt` and `items.txt`, so the plan above is your guide.
+Make the folders first, from the outside in. You can make a file in a folder you're not in by putting the folder's path in front of its name, so you never have to move. **Show answer** shows `head.txt` and `items.txt`, then every file in the finished folders, marked new.
 
 ## Check
 

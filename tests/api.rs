@@ -2295,3 +2295,68 @@ async fn show_answer_skips_empty_stretch_boxes() {
         "{v}"
     );
 }
+
+#[tokio::test]
+async fn solution_names_removed_and_new_files() {
+    let modules = fixture_copy();
+    let lesson = modules.path().join("mini/01-basics/02-file");
+    let md = std::fs::read_to_string(lesson.join("lesson.md")).unwrap();
+    std::fs::write(
+        lesson.join("lesson.md"),
+        md.replace(
+            "editable = [\"notes.txt\"]",
+            "editable = [\"notes.txt\", \"old/draft.txt\"]",
+        ),
+    )
+    .unwrap();
+    std::fs::create_dir_all(lesson.join("old")).unwrap();
+    std::fs::write(lesson.join("old/draft.txt"), "starter secret\n").unwrap();
+    std::fs::write(
+        modules
+            .path()
+            .join("mini/solutions/01-basics/02-file/.removed"),
+        "# the task deletes the old folder\nold\n",
+    )
+    .unwrap();
+    // Files the solution creates are listed after the starter's, as new;
+    // dotfiles (a .keep placeholder) are not.
+    let sol = modules.path().join("mini/solutions/01-basics/02-file");
+    std::fs::create_dir_all(sol.join("archive/empty")).unwrap();
+    std::fs::write(sol.join("archive/draft.txt"), "moved draft\n").unwrap();
+    std::fs::write(sol.join("archive/empty/.keep"), "").unwrap();
+    let f = fixture_from(modules.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (status, v) = send(&f.app, reveal("/api/lessons/mini/02-file/solution")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"files": [
+            {"name": "notes.txt", "content": "done\n"},
+            {"name": "old/draft.txt", "content": "", "deleted": true},
+            {"name": "archive/draft.txt", "content": "moved draft\n", "new": true}
+        ]})
+    );
+}
+
+#[tokio::test]
+async fn solution_new_files_skip_pycache_and_name_binary_files() {
+    // Bundles never carry __pycache__, so Show answer doesn't list it either;
+    // a solution-only file that isn't UTF-8 text is named, not shown, and
+    // never turns Show answer into an error.
+    let modules = fixture_copy();
+    let sol = modules.path().join("mini/solutions/01-basics/02-file");
+    std::fs::create_dir_all(sol.join("__pycache__")).unwrap();
+    std::fs::write(sol.join("__pycache__/x.pyc"), [0x42u8, 0x0d, 0xff, 0x00]).unwrap();
+    std::fs::write(sol.join("photo.bin"), [0xffu8, 0xfe, 0x00, 0x80]).unwrap();
+    let f = fixture_from(modules.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (status, v) = send(&f.app, reveal("/api/lessons/mini/02-file/solution")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"files": [
+            {"name": "notes.txt", "content": "done\n"},
+            {"name": "photo.bin", "content": "", "new": true, "binary": true}
+        ]})
+    );
+}

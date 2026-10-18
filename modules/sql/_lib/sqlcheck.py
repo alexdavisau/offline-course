@@ -19,7 +19,8 @@ Each question is a dict:
     order     (ordered) how the question words the order, for "right rows, wrong order"
     wrong_rows  (optional) appended to the "shows a row that isn't part of the answer" message
     aliases   (optional) column names the learner must use, any case, any order
-    require   (optional) [(regex, message)]: the query text (comments removed) must match each
+    require   (optional) [(regex, message)]: the query text (comments removed) must match each.
+              A function of that text, returning True for a match, may stand in for the regex
     forbid    (optional) [(regex, message)]: the query text (comments removed) must match none
     nudges    (optional) {row: message}: row is a learner row's cells, a tuple (or a bare cell
               for a one-cell row), text or numbers; "85.0", 85.0 and 85 are the same key, and
@@ -34,6 +35,15 @@ Each question is a dict:
               (DELETE ... WHERE <condition>, in every table) and fails when any one row of the
               result is unchanged, row by row in result order, so one typed-in row among
               counted ones fails too. Choose a thinning that changes every right figure
+    from_data_message  (optional) replaces the from_data failure. Without it, an answer of
+              numbers only says FROM_DATA and one with any text or NULL cell says FROM_DATA_ROWS
+    scaled    (optional) {"change": "<SQL>", "column": i, "message": "..."}: once the answer is
+              right, the query is run again on the seed with change applied (say
+              "UPDATE items SET price = price * 10"), and it fails with message unless the
+              question's column i still holds the same values as in rows (as a set). For a
+              filter on a figure the data gives, such as "above the average": a threshold worked
+              out in the query moves with the data, a typed-in one doesn't. Choose a change that
+              keeps the right rows the same
 
 A single query that fills its whole file is graded with main_query instead of main:
 
@@ -67,8 +77,11 @@ sys.dont_write_bytecode = True
 # The label a whole-file query (main_query) is graded under, in place of "Question N".
 WHOLE = "your query"
 
-# The failure for a right answer that doesn't depend on the data (from_data).
+# The failure for a right answer that doesn't depend on the data (from_data): FROM_DATA when
+# every expected cell is a number, FROM_DATA_ROWS when any is text or NULL (ids with postcodes,
+# labels, names). A question's own from_data_message replaces either.
 FROM_DATA = "count from the data, don't type the numbers in"
+FROM_DATA_ROWS = "query the data, don't type the rows in"
 
 
 # Text that is plainly a decimal number, such as printf('%.1f', ...) output.
@@ -192,13 +205,20 @@ def failed_prefix(label):
     return "your query failed" if label == WHOLE else f"{label}: your query failed"
 
 
+def text_matches(pattern, text):
+    """True when text matches pattern: a regex (any case), or a function taking the text."""
+    if callable(pattern):
+        return bool(pattern(text))
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
 def text_problem(label, q, sql):
     """A fail message when the query text lacks something in q["require"] or has something in q["forbid"]."""
     for pattern, message in q.get("require", ()):
-        if not re.search(pattern, strip_comments(sql), re.IGNORECASE):
+        if not text_matches(pattern, strip_comments(sql)):
             return f"{label}: {message}"
     for pattern, message in q.get("forbid", ()):
-        if re.search(pattern, strip_comments(sql), re.IGNORECASE):
+        if text_matches(pattern, strip_comments(sql)):
             return f"{label}: {message}"
     return None
 
@@ -255,7 +275,12 @@ def grade(label, q, text, seed_sql, no_query, many):
     # column that holds the question's column i.
     fits = [p for p in perms if same([tuple(r[p[i]] for i in range(cols)) for r in actual], want, q["ordered"])]
     if fits:
-        return label_problem(label, names, q, fits) or alias_problem(label, names, q) or data_problem(label, q, text, seed_sql)
+        return (
+            label_problem(label, names, q, fits)
+            or alias_problem(label, names, q)
+            or data_problem(label, q, text, seed_sql)
+            or scale_problem(label, q, text, seed_sql, fits)
+        )
     for p in perms:
         moved = [tuple(r[i] for i in p) for r in actual]
         if sorted(moved) == sorted(want):
@@ -330,15 +355,48 @@ def data_problem(label, q, text, seed_sql):
         ignores = any_row_unchanged(sql, seed_sql, condition) if how.get("each_row") else same_when_thinned(sql, seed_sql, condition=condition)
     else:
         ignores = same_when_thinned(sql, seed_sql)
-    return f"{label}: {FROM_DATA}" if ignores else None
+    return f"{label}: {from_data_message(q)}" if ignores else None
+
+
+def scale_problem(label, q, text, seed_sql, fits):
+    """q["scaled"]'s message when the query, run on the seed with its change applied, no longer
+    gives the expected values in the question's key column, else None. fits: the column orders
+    under which the rows match (p[i] = the learner's column for the question's column i). A query
+    that fails on the changed data counts as not scaling."""
+    how = q.get("scaled")
+    if not how:
+        return None
+    col = how["column"]
+    want = {cell(r[col]) for r in q["rows"]}
+    db = sqlite3.connect(":memory:")
+    db.executescript(seed_sql)
+    try:
+        db.executescript(how["change"])
+        rows = [tuple(cell(v) for v in r) for r in db.execute(statements(text)[0]).fetchall()]
+    except sqlite3.Error:
+        rows = None
+    if rows is not None and any({r[p[col]] for r in rows} == want for p in fits):
+        return None
+    return f"{label}: {how['message']}"
+
+
+def from_data_message(q):
+    """The from_data failure for question q: its own from_data_message, else FROM_DATA when every
+    expected cell is a number (int or float, not bool), else FROM_DATA_ROWS. A labels question
+    (no rows) holds numbers."""
+    if "from_data_message" in q:
+        return q["from_data_message"]
+    cells = [c for r in q.get("rows", ()) for c in r]
+    numeric = all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in cells)
+    return FROM_DATA if numeric else FROM_DATA_ROWS
 
 
 def label_goal(q, which, text, seed_sql, no_query="write a query first", many="your query should be one query, but there's more than one"):
     """The fail message for goal q1:<which> of a labelled query (which = "shape" or a label).
     no_query and many replace the messages for an empty text and for more than one statement."""
     labels = q["labels"]
-    if q.get("require") or q.get("forbid"):
-        raise ValueError("a labels question can't use require or forbid: they would be ignored")
+    if q.get("require") or q.get("forbid") or q.get("scaled"):
+        raise ValueError("a labels question can't use require, forbid or scaled: they would be ignored")
     failure, _, names, rows = execute(WHOLE, text, seed_sql, no_query, many)
     if failure:
         return failure
@@ -371,7 +429,7 @@ def label_goal(q, which, text, seed_sql, no_query="write a query first", many="y
             return [norm(r[1]) for r in rows if len(r) > 1 and r[0] == which]
 
         if same_when_thinned(statements(text)[0], seed_sql, value):
-            return f"the {which} row: {FROM_DATA}"
+            return f"the {which} row: {from_data_message(q)}"
     return None
 
 

@@ -34,7 +34,8 @@ The NULLs a `LEFT JOIN` makes are a signal: they mark the rows of the first tabl
 ```sql
 SELECT m.member_id, m.name
 FROM members AS m
-LEFT JOIN visits AS v ON v.member_id = m.member_id
+LEFT JOIN visits AS v
+  ON v.member_id = m.member_id
 WHERE v.visit_id IS NULL;
 ```
 
@@ -49,7 +50,8 @@ Menu items that have never been ordered:
 ```sql
 SELECT i.item_id, i.name
 FROM items AS i
-LEFT JOIN orders AS o ON o.item_id = i.item_id
+LEFT JOIN orders AS o
+  ON o.item_id = i.item_id
 WHERE o.order_id IS NULL;
 ```
 

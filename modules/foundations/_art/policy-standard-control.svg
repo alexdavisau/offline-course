@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source for ../assets/policy-standard-control.png (foundations, lesson 06-governance/02-what-is-a-control).
+     Drawn by hand: the library's policy, standard, control and evidence, from the lesson's Example.
+     Rebuild from the repository root with:
+     cairosvg modules/foundations/_art/policy-standard-control.svg -o modules/foundations/assets/policy-standard-control.png -s 2
+     Solid light background so it reads on dark and light themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="520" viewBox="0 0 600 520" font-family="Helvetica, Arial, sans-serif">
+  <rect width="600" height="520" fill="#F8FAFC"/>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="6" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <!-- policy -->
+  <rect x="30" y="20" width="540" height="88" rx="10" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <text x="50" y="52" font-size="18" font-weight="bold" fill="#1E3A8A">POLICY: what we commit to</text>
+  <text x="50" y="86" font-size="18" fill="#111827">Members are told before a book is overdue.</text>
+  <line x1="300" y1="108" x2="300" y2="132" stroke="#475569" stroke-width="3" marker-end="url(#arrow)"/>
+  <!-- standard -->
+  <rect x="30" y="144" width="540" height="88" rx="10" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <text x="50" y="176" font-size="18" font-weight="bold" fill="#1E3A8A">STANDARD: exactly what that means</text>
+  <text x="50" y="210" font-size="18" fill="#111827">Every member has a phone number or an email.</text>
+  <line x1="300" y1="232" x2="300" y2="256" stroke="#475569" stroke-width="3" marker-end="url(#arrow)"/>
+  <!-- control -->
+  <rect x="30" y="268" width="540" height="112" rx="10" fill="#ECFDF5" stroke="#047857" stroke-width="3"/>
+  <text x="50" y="300" font-size="18" font-weight="bold" fill="#065F46">CONTROL: makes it happen</text>
+  <text x="50" y="334" font-size="18" fill="#111827">Each Friday a report lists members with</text>
+  <text x="50" y="360" font-size="18" fill="#111827">neither, and the desk contacts them.</text>
+  <line x1="300" y1="380" x2="300" y2="404" stroke="#475569" stroke-width="3" marker-end="url(#arrow)"/>
+  <!-- evidence -->
+  <rect x="30" y="416" width="540" height="88" rx="10" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <text x="50" y="448" font-size="18" font-weight="bold" fill="#1E3A8A">EVIDENCE: shows it's working</text>
+  <text x="50" y="482" font-size="18" fill="#111827">Last Friday's report, a tick by each name.</text>
+</svg>

@@ -40,17 +40,17 @@ Copy it into `main.py` and press **Run** to see both versions for yourself.
 
 ## Try it
 
-`main.py` sets `name` and `age`. Make a variable called `summary` with an f-string that uses both of them, so that Run prints exactly:
+`main.py` sets `name` and `age`. Make a variable called `summary` with an f-string that uses both of them, so that **Run** prints exactly:
 
 ```
 Sam is 17 years old.
 ```
 
-Then press **Check**. Press Reset to go back to the starting file.
+Then press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-If Run shows the braces, the `f` is missing or sits inside the quotes. It goes just before the opening quote.
+If **Run** shows the braces, the `f` is missing or sits inside the quotes. It goes just before the opening quote.
 
 ## Check
 

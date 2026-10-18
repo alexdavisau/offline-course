@@ -45,7 +45,8 @@ To test for a missing value, SQL has its own words:
 `IS NULL` is a condition like any other, so it joins others with `AND` and `OR`. To keep the rows where a column differs from something **and** the rows where it's missing, join two tests with `OR`:
 
 ```sql
-WHERE customer_id <> 3 OR customer_id IS NULL
+WHERE customer_id <> 3
+  OR customer_id IS NULL
 ```
 
 ## Example
@@ -55,7 +56,8 @@ Orders with no `customer_id` come from walk-ins, who have no loyalty card. The w
 ```sql
 SELECT order_id, quantity
 FROM orders
-WHERE customer_id IS NULL AND order_id <= 20;
+WHERE customer_id IS NULL
+  AND order_id <= 20;
 ```
 
 Output:

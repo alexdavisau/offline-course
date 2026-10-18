@@ -20,7 +20,8 @@ Writing a table's full name in front of every column gets long. An **alias** giv
 ```sql
 SELECT l.loan_id, m.name
 FROM loans AS l
-JOIN members AS m ON l.member_id = m.member_id;
+JOIN members AS m
+  ON l.member_id = m.member_id;
 ```
 
 `AS` may be left out: `FROM loans l` means the same.
@@ -34,8 +35,10 @@ This is the same `AS` you used to name columns, now naming a table.
 ```sql
 SELECT o.order_id, i.name
 FROM orders AS o
-JOIN items AS i ON o.item_id = i.item_id
-WHERE o.order_id >= 4 AND o.order_id <= 6;
+JOIN items AS i
+  ON o.item_id = i.item_id
+WHERE o.order_id >= 4
+  AND o.order_id <= 6;
 ```
 
 Output:
@@ -62,4 +65,4 @@ Both tables have a `suburb` column. The task is about where the address is, so f
 
 ## Check
 
-The check script grades the whole file as one query. Its rows must be the three addresses in Glebe with their customers' names (Sam Lee, Leo Fischer and Oliver Nguyen, all `home`), in any row order and either column order. Both tables must have an alias: `customers c`, `customers AS c`, quoted names (`"customers" c`), any alias names and any keyword case pass, and so does either table first. No alias on either table fails, even with the right rows, and so does an alias written only in a comment or a string. Filtering on `c.suburb` fails (5 rows: it finds customers who live in Glebe, with their other addresses), and `customers.name` after aliasing fails with SQLite's "no such column".
+The check script grades the whole file as one query. Its rows must be the three addresses in Glebe with their customers' names (Sam Lee, Leo Fischer and Oliver Nguyen, all `home`), in any row order and either column order. Both tables must have an alias: `customers c`, `customers AS c`, quoted names (`"customers" c`, `customers AS "c"`), any alias names and any keyword case pass, and so does either table first. No alias on either table fails, even with the right rows, and so does an alias written only in a comment or a string, even one like `'x, customers c'` that has a comma or FROM before it inside the string. Filtering on `c.suburb` fails (5 rows: it finds customers who live in Glebe, with their other addresses), and `customers.name` after aliasing fails with SQLite's "no such column".

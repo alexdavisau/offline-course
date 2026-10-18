@@ -29,7 +29,8 @@ WHERE pages NOT BETWEEN 1 AND 2000
 A range works on text too, compared character by character from the left. That's safe for codes that all have the same number of characters, such as postcodes stored as text. The Northern Territory's run from `'0800'` to `'0899'`, so a delivery firm's depots could be checked with:
 
 ```sql
-WHERE area_code NOT BETWEEN '0800' AND '0899'
+WHERE area_code
+  NOT BETWEEN '0800' AND '0899'
 ```
 
 Write the ends in quotes when the column holds text.

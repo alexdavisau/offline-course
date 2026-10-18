@@ -46,7 +46,7 @@ Copy it into `main.py` and press **Run** to see for yourself.
 
 In `main.py`, make a variable called `name` that holds the text `Sam`. Then print it, using the variable.
 
-Press **Run** to check the output, then press **Check**. Press Reset to go back to the starting file.
+Press **Run** to check the output, then press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 

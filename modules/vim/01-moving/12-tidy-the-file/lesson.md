@@ -64,7 +64,7 @@ REMOVE ME
 | You press | What happens |
 |---|---|
 | `dd` | `REMOVE ME` is gone |
-| `w` `w` then `D` | `- apples ` is left; Check ignores spaces at the end of a line |
+| `w` `w` then `D` | `- apples ` is left; **Check** ignores spaces at the end of a line |
 | `j` `0` `f(` `h` `D` | `- pears` is left |
 
 The file afterwards:
@@ -98,7 +98,7 @@ That means:
 - trim `- sunscreen sunscreen`, `- book (the one …)` and `DRAFT DRAFT - water bottle` down to the words above;
 - fix the spelling of `umbrela`.
 
-Save and quit with `:wq`, then press **Check**. Each goal ticks off on its own, so you can check part-way: save with `:w`, press **Check**, and carry on. Press Reset to start again.
+Save and quit with `:wq`, then press **Check**. Each goal ticks off on its own, so you can check part-way: save with `:w`, press **Check**, and carry on. Press **Reset** to start again.
 
 ## Hint
 

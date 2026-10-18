@@ -41,7 +41,7 @@ The heading and layout differ a little between Python versions. The sentence und
 
 `main.py` already asks for help on `str.zfill`. Press **Run** and read what `zfill` does. The number in its brackets is the width.
 
-Then add a variable called `answer`, holding the text you'd get from `"42".zfill(5)`. Press **Check** when you're done. Press Reset to go back to the starting file.
+Then add a variable called `answer`, holding the text you'd get from `"42".zfill(5)`. Press **Check** when you're done. Press **Reset** to go back to the starting file.
 
 ## Hint
 

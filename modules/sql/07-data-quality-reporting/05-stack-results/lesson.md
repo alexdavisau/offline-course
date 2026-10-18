@@ -41,14 +41,16 @@ Three rules on `customers`:
 
 ```sql
 SELECT 'suburb missing' AS rule,
-       COUNT(*) AS bad_rows
+  COUNT(*) AS bad_rows
 FROM customers WHERE suburb IS NULL
 UNION ALL
 SELECT 'email missing', COUNT(*)
 FROM customers WHERE email IS NULL
 UNION ALL
-SELECT 'email has capitals', COUNT(*)
-FROM customers WHERE email GLOB '*[A-Z]*';
+SELECT 'email has capitals',
+  COUNT(*)
+FROM customers
+WHERE email GLOB '*[A-Z]*';
 ```
 
 Press **Run** to try queries like this one. Output:
@@ -77,4 +79,4 @@ If SQLite says the `SELECT`s don't have the same number of result columns, one `
 
 ## Check
 
-The check script grades the whole file as one query. Its rows must be the three labels, each with its count (postcode missing 1, not a home address 4, future date 1), in any row order and either column order, with columns named `rule` and `bad_rows`. Labels are compared exactly, capitals and spaces included, and no failure prints the expected rows. `UNION` instead of `UNION ALL` (the rows differ here, so the same result), the rules in any order, `kind <> 'home'` or `!=`, and naming the columns again in later `SELECT`s pass. Each count must come from the data: the query is run again with the last few rows of every table deleted, and a row whose count doesn't change (a typed-in `1 AS bad_rows`) fails with "count from the data". Mistakes: a label with a capital or a typo (wrong row), no `AS` names (aliases message), one `SELECT` with no label (SQLite's "do not have the same number of result columns"), a `;` between the `SELECT`s ("should be one query"), and `kind = 'home'` (11, with its own nudge).
+The check script grades the whole file as one query. Its rows must be the three labels, each with its count (postcode missing 1, not a home address 4, future date 1), in any row order and either column order, with columns named `rule` and `bad_rows`. Labels are compared exactly, capitals and spaces included, and no failure prints the expected rows. `UNION` instead of `UNION ALL` (the rows differ here, so the same result), the rules in any order, `kind <> 'home'` or `!=`, and naming the columns again in later `SELECT`s pass. Each count must come from the data: the query is run again with the last few rows of every table deleted, and a row whose count doesn't change (a typed-in `1 AS bad_rows`) fails with "query the data, don't type the rows in". Mistakes: a label with a capital or a typo (wrong row), no `AS` names (aliases message), one `SELECT` with no label (SQLite's "do not have the same number of result columns"), a `;` between the `SELECT`s ("should be one query"), and `kind = 'home'` (11, with its own nudge).

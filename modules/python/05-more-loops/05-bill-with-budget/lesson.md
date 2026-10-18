@@ -95,7 +95,7 @@ Keep the receipt as it is, and add three rules:
 2. **Stop at the budget.** Before adding an item, check whether its cost would take `total` over `budget`. If it would, print `Over budget: <name> and anything after it left off (items kept: <n>)`, where `<n>` is how many costs are in `costs` so far (use `len`), and stop the loop with `break`, so neither it nor anything after it is added. Exactly reaching the budget is fine.
 3. **As few friends as needed.** Instead of always 4 friends, start with `friends = 1`, and use a `while` loop to add one more friend while `to_pay` is more than `friends * max_share`. So nobody pays more than $20 (2000 cents). Then split `to_pay` between them as before.
 
-The tags, the discount and free delivery work as before, on the items that made it onto the bill. For the bill in `main.py`, 3 friends are enough to keep everyone at $20 or less, so the `Each of` line now says 3, not 4. Run must print:
+The tags, the discount and free delivery work as before, on the items that made it onto the bill. For the bill in `main.py`, 3 friends are enough to keep everyone at $20 or less, so the `Each of` line now says 3, not 4. **Run** must print:
 
 ```
 2 x Pizza: 3700 cents

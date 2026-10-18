@@ -25,7 +25,8 @@ cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL
 To find repeats, group by the columns that should be unique. `GROUP BY` can take several columns, and then it makes one group for each different combination of their values. `HAVING` keeps the groups with more than one row:
 
 ```sql
-SELECT member_id, year, COUNT(*) AS copies
+SELECT member_id, year,
+  COUNT(*) AS copies
 FROM cards
 GROUP BY member_id, year
 HAVING COUNT(*) > 1;

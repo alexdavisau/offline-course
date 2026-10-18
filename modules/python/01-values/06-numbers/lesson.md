@@ -50,11 +50,11 @@ Press **Run** on your own code to see the types of your variables.
 
 In `main.py`, set `age` to the whole number `17` and `height` to the decimal `1.65`. The two `print` lines at the bottom are already there.
 
-When **Run** prints `<class 'int'>` and then `<class 'float'>`, press **Check**. Press Reset to go back to the starting file.
+When **Run** prints `<class 'int'>` and then `<class 'float'>`, press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-If Run says `<class 'str'>`, there are quotes around the number. If it says *age is not defined*, the variable is missing or spelt differently.
+If **Run** says `<class 'str'>`, there are quotes around the number. If it says *age is not defined*, the variable is missing or spelt differently.
 
 ## Check
 

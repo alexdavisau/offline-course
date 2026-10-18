@@ -42,7 +42,8 @@ A wrong join that runs anyway:
 ```sql
 SELECT o.order_id, c.name
 FROM orders AS o
-JOIN customers AS c ON o.item_id = c.customer_id
+JOIN customers AS c
+  ON o.item_id = c.customer_id
 WHERE o.order_id <= 3;
 ```
 

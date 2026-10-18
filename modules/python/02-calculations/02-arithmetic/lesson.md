@@ -50,7 +50,7 @@ Three prices are set at the top of `main.py`. Below them, make two variables:
 
 Let Python do the sums: use the variable names, not numbers you've worked out yourself.
 
-Press **Run** to see the results, then press **Check**. Press Reset to go back to the starting file.
+Press **Run** to see the results, then press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
