@@ -143,6 +143,19 @@ pub(crate) fn all_optional(what: &str) -> String {
 }
 
 impl CheckSpec {
+    /// Whether the check runs anything: `command`, `sql_rows`, or criteria
+    /// holding either. Answers and file comparisons only read.
+    pub fn runs_code(&self) -> bool {
+        match self {
+            CheckSpec::Command { .. } | CheckSpec::SqlRows { .. } => true,
+            CheckSpec::Criteria { items } => items.iter().any(|i| i.check.runs_code()),
+            CheckSpec::Answer { .. }
+            | CheckSpec::Answers { .. }
+            | CheckSpec::FileEquals { .. }
+            | CheckSpec::FileContains { .. } => false,
+        }
+    }
+
     /// Authoring mistakes visible without running anything (reported by `validate`).
     pub fn problems(&self) -> Vec<String> {
         match self {

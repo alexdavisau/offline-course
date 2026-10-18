@@ -17,7 +17,7 @@ serde = { version = "1", features = ["derive"] }
 regex = "1"
 serde_json = "1"
 toml = "0.8"
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup", "limits"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 anyhow = "1"

@@ -142,6 +142,20 @@ impl SyncStore {
                  json TEXT NOT NULL,
                  updated_at INTEGER NOT NULL,
                  pushed_at INTEGER
+             );
+             CREATE TABLE IF NOT EXISTS module_sources (
+                 module_id TEXT NOT NULL,
+                 version TEXT NOT NULL,
+                 server_origin TEXT NOT NULL,
+                 installed_at INTEGER NOT NULL,
+                 PRIMARY KEY (module_id, version)
+             );
+             CREATE TABLE IF NOT EXISTS module_trust (
+                 module_id TEXT NOT NULL,
+                 version TEXT NOT NULL,
+                 server_origin TEXT NOT NULL,
+                 trusted_at INTEGER NOT NULL,
+                 PRIMARY KEY (module_id, version, server_origin)
              );",
         )?;
         Ok(SyncStore {
@@ -417,6 +431,79 @@ impl SyncStore {
         Ok(())
     }
 }
+
+impl SyncStore {
+    /// Records which server a downloaded module version came from. Kept
+    /// here, not beside the module, so a bundle can't claim another origin.
+    pub fn set_module_source(
+        &self,
+        module_id: &str,
+        version: &str,
+        server_origin: &str,
+        at: i64,
+    ) -> anyhow::Result<()> {
+        self.conn().execute(
+            "INSERT INTO module_sources (module_id, version, server_origin, installed_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (module_id, version) DO UPDATE SET
+                 server_origin = excluded.server_origin, installed_at = excluded.installed_at",
+            params![module_id, version, server_origin, at],
+        )?;
+        Ok(())
+    }
+
+    /// The server a downloaded module version came from, or
+    /// [`UNKNOWN_ORIGIN`] for a folder with no record (copied in by hand,
+    /// or downloaded before origins were recorded).
+    pub fn module_source(&self, module_id: &str, version: &str) -> anyhow::Result<String> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT server_origin FROM module_sources WHERE module_id = ?1 AND version = ?2",
+                params![module_id, version],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| UNKNOWN_ORIGIN.to_string()))
+    }
+
+    /// The person agreed to run this module version's code, as downloaded
+    /// from `server_origin`. Per computer: the code runs as its user,
+    /// whichever profile is open.
+    pub fn trust_module(
+        &self,
+        module_id: &str,
+        version: &str,
+        server_origin: &str,
+        at: i64,
+    ) -> anyhow::Result<()> {
+        self.conn().execute(
+            "INSERT OR IGNORE INTO module_trust (module_id, version, server_origin, trusted_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![module_id, version, server_origin, at],
+        )?;
+        Ok(())
+    }
+
+    /// Whether this exact version, from this origin, is trusted.
+    pub fn is_trusted(
+        &self,
+        module_id: &str,
+        version: &str,
+        server_origin: &str,
+    ) -> anyhow::Result<bool> {
+        Ok(self
+            .conn()
+            .prepare(
+                "SELECT 1 FROM module_trust
+                 WHERE module_id = ?1 AND version = ?2 AND server_origin = ?3",
+            )?
+            .exists(params![module_id, version, server_origin])?)
+    }
+}
+
+/// The origin of a downloaded module with no `module_sources` row.
+pub const UNKNOWN_ORIGIN: &str = "unknown";
 
 /// Drops a profile's file marks and pending files.
 fn forget_files(conn: &Connection, local: &str) -> rusqlite::Result<()> {

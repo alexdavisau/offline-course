@@ -124,6 +124,8 @@ At `#/settings/theme`:
 
 **Sync from the local app.** Each local profile (one learner, chosen in **Profiles**) can be paired with one server account: make a pairing key on the server's account page, then enter the server address and the key under **Sync** in the local app. A paired profile syncs at start, every minute, two seconds after a change, and on **Sync now**. Its progress events, working files and preferences go both ways. When both devices change a file, the later edit keeps the name and the other is kept as `<name>.conflict`, which the lesson offers to use or dismiss. Unpairing keeps everything on the computer.
 
+**Downloaded modules ask before their code runs.** A module downloaded from a server can run commands on your computer: its command and SQL checks, **Run**, and the author preview. The first time one of those would run, the app asks "Trust "<title>" v<version> from <server>?". The answer is kept per module version and server in `progress.db`, so a new version, or the same version from another server, asks again. Modules from `--modules` and answer-only lessons never ask. SQL checks can't attach other database files either way.
+
 `trainer sync-audit --data-dir D --learner ID` prints a learner's event count and a digest of their event ids, so two stores can be compared after sync.
 
 **Known limit (2a):** sync is plain `http://` only, so the Mac pairs with the LAN address (`http://192.168.1.22:8747`) and syncs on the LAN. Off the LAN it shows as offline and catches up later. An `https://` address is refused ("HTTPS sync arrives with TLS on the server"): sync through `https://trainer.herpaderpa.cc` needs a TLS client crate, which is a new approval.

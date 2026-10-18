@@ -34,6 +34,7 @@ pub mod roles;
 mod sync;
 pub mod sync_client;
 mod theme;
+mod trust;
 mod users;
 
 /// One load of the modules directory: what loaded and what did not.
@@ -274,7 +275,7 @@ pub fn app(state: AppState) -> Router {
     // own sync controls are `/api/sync-client/*`).
     let mut devices = Router::new();
     if !state.is_server() {
-        learner = learner.merge(sync_client::routes());
+        learner = learner.merge(sync_client::routes()).merge(trust::routes());
     }
     if state.is_server() {
         devices = sync::routes();
@@ -355,11 +356,25 @@ where
 pub(crate) struct ApiError {
     status: StatusCode,
     message: String,
+    /// More fields beside `error`, for a page that acts on them.
+    extra: Option<(&'static str, serde_json::Value)>,
+}
+
+impl ApiError {
+    /// The same error with one more field in its body.
+    pub(crate) fn with(mut self, key: &'static str, value: serde_json::Value) -> Self {
+        self.extra = Some((key, value));
+        self
+    }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({ "error": self.message }))).into_response()
+        let mut body = json!({ "error": self.message });
+        if let Some((k, v)) = self.extra {
+            body[k] = v;
+        }
+        (self.status, Json(body)).into_response()
     }
 }
 
@@ -374,6 +389,7 @@ pub(crate) fn error(status: StatusCode, message: impl Into<String>) -> ApiError 
     ApiError {
         status,
         message: message.into(),
+        extra: None,
     }
 }
 

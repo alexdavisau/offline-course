@@ -687,17 +687,26 @@ impl SyncClient {
                 ),
             }]));
         }
+        // Where it came from, for the trust prompt before its code runs.
+        let origin = server_origin(&st.server_url)
+            .map(|o| o.origin())
+            .unwrap_or_else(|_| st.server_url.clone());
         let installed = tokio::task::spawn_blocking({
             let inner = self.inner.clone();
-            move || -> Result<std::path::PathBuf, Vec<Diagnostic>> {
-                let path = bundle::install(&inner.data_dir, &b)?;
+            move || -> Result<std::path::PathBuf, DownloadError> {
+                let path = bundle::install(&inner.data_dir, &b).map_err(DownloadError::Invalid)?;
+                // Recorded before the reload makes the module usable; a
+                // failure leaves it "unknown", which still asks.
+                let recorded = inner
+                    .sync
+                    .set_module_source(&b.id, &b.version, &origin, now());
                 inner.modules.reload();
+                recorded.map_err(|e| DownloadError::Sync(SyncError::Local(e)))?;
                 Ok(path)
             }
         })
         .await
-        .map_err(|e| SyncError::Local(e.into()))?
-        .map_err(DownloadError::Invalid)?;
+        .map_err(|e| SyncError::Local(e.into()))??;
         self.modules_changed().await?;
         Ok(installed)
     }

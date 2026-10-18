@@ -81,6 +81,7 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/sync-client/pair"),
     (Method::POST, "/api/sync-client/unpair"),
     (Method::POST, "/api/sync-client/download/{id}/{version}"),
+    (Method::POST, "/api/modules/{id}/{version}/trust"),
     // Device pairing (server role): the account side behind the session,
     // the device side behind `Authorization`.
     (Method::POST, "/api/account/pairing-keys"),

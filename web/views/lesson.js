@@ -56,6 +56,51 @@ function imageViewer() {
 }
 
 /**
+ * The trust question for a downloaded module (design §3.12): asked once per
+ * module version and server, before its checks or Run first run code on
+ * this computer. Focus starts on Cancel; Esc cancels.
+ */
+function trustDialog() {
+  const heading = h("h2", { id: "trust-title", class: "trust-title" });
+  const body = h("p", { id: "trust-body" });
+  const cancel = h("button", { type: "button", class: "outline" }, "Cancel");
+  const yes = h("button", { type: "button", class: "primary" }, "Trust and continue");
+  const dialog = h(
+    "dialog",
+    { class: "trust-dialog", "aria-labelledby": "trust-title", "aria-describedby": "trust-body" },
+    heading,
+    body,
+    h("p", { class: "trust-note" }, "Only continue if you trust that server. You won't be asked again for this version."),
+    h("div", { class: "trust-actions" }, cancel, yes),
+  );
+  let answer = null;
+  cancel.addEventListener("click", () => dialog.close("cancel"));
+  yes.addEventListener("click", () => dialog.close("trust"));
+  dialog.addEventListener("close", () => {
+    if (answer) answer(dialog.returnValue === "trust");
+    answer = null;
+  });
+  return {
+    dialog,
+    /** Resolves true when the person trusts `t` ({id, version, title, origin}). */
+    ask(t) {
+      const from = t.origin === "unknown" ? "a server this app has no record of" : t.origin;
+      heading.textContent = `Trust \u201c${t.title}\u201d v${t.version} from ${from}?`;
+      body.textContent = "This course runs commands on your computer when you check or run lessons.";
+      dialog.returnValue = "";
+      return new Promise((resolve) => {
+        answer = resolve;
+        dialog.showModal();
+        cancel.focus();
+      });
+    },
+    dispose() {
+      if (dialog.open) dialog.close();
+    },
+  };
+}
+
+/**
  * Lesson images: the server only writes `<img>` for the module's own
  * `/module-assets/` files; anything else is dropped to its alt text. Each
  * image not inside a link becomes a button that opens it full size.
@@ -654,6 +699,24 @@ export async function lessonView({ id, key, preview }, ctx) {
   content.innerHTML = l.html; // server-rendered and escaped; see api.rs `lesson`
   neuterLinks(content);
   const viewer = imageViewer();
+  const trust = trustDialog();
+  ctx.onLeave(() => trust.dispose());
+  const UNTRUSTED = Symbol("untrusted");
+  /**
+   * Runs `call`; when a downloaded module's code needs trust first, asks,
+   * records the answer and tries once more. UNTRUSTED when declined.
+   */
+  async function trusted(call) {
+    try {
+      return await call();
+    } catch (e) {
+      if (!e.needsTrust) throw e;
+      if (!(await trust.ask(e.needsTrust))) return UNTRUSTED;
+      await api.trustModule(e.needsTrust.id, e.needsTrust.version);
+      return await call();
+    }
+  }
+  const NOT_TRUSTED = "Nothing ran: this module's code isn't trusted on this computer.";
   ctx.onLeave(() => viewer.dispose());
   prepareImages(content, viewer);
   const h1 = content.querySelector("h1");
@@ -822,7 +885,11 @@ export async function lessonView({ id, key, preview }, ctx) {
     status.textContent = "Checking…";
     try {
       await wa.beforeCheck();
-      const out = await api.check(id, key, typed, wa.baseSeq());
+      const out = await trusted(() => api.check(id, key, typed, wa.baseSeq()));
+      if (out === UNTRUSTED) {
+        status.textContent = NOT_TRUSTED;
+        return;
+      }
       status.textContent = "";
       if (out.criteria || !out.passed) renderGoals(goals, l.goals, l.stretch, out, "Goals", GOAL_MSG);
       else goals.hidden = !l.goals.length; // a single check: the pass moment says it
@@ -854,7 +921,11 @@ export async function lessonView({ id, key, preview }, ctx) {
     status.textContent = "Running…";
     try {
       await wa.beforeCheck();
-      const out = await api.run(id, key);
+      const out = await trusted(() => api.run(id, key));
+      if (out === UNTRUSTED) {
+        status.textContent = NOT_TRUSTED;
+        return;
+      }
       status.textContent = "";
       renderRun(runOutput, out);
       showWork(runOutput);
@@ -912,7 +983,11 @@ export async function lessonView({ id, key, preview }, ctx) {
   async function runPreview() {
     busy(true);
     try {
-      const out = await api.previewCheck(id, key);
+      const out = await trusted(() => api.previewCheck(id, key));
+      if (out === UNTRUSTED) {
+        status.textContent = NOT_TRUSTED;
+        return;
+      }
       renderGoals(previewResult, l.goals, l.stretch, out, out.passed ? "Solution passes" : "Solution fails");
       showWork(previewResult);
     } catch (e) {
@@ -977,6 +1052,6 @@ export async function lessonView({ id, key, preview }, ctx) {
   ctx.onLeave(() => phone.removeEventListener("change", tabRoles));
   tabButtons.lesson.setAttribute("aria-controls", "panel-lesson");
   tabButtons.work.setAttribute("aria-controls", "panel-work");
-  root.append(...(stacked ? [] : [tabBar]), left, right, viewer.dialog);
+  root.append(...(stacked ? [] : [tabBar]), left, right, viewer.dialog, trust.dialog);
   return root;
 }

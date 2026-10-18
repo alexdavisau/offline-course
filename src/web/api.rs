@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::prefs::{game_off, hide_game};
+use super::trust::{refuse_untrusted, Action};
 use super::{error, resolve_learner, ApiError, AppRole, AppState, ModuleSet};
 use crate::accounts::files::conflict_name;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
@@ -618,6 +619,7 @@ async fn check(
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
     refuse_unless_runs_here(&state, &t)?;
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Check)?;
     let CheckBody {
         answer,
         answers,
@@ -818,6 +820,7 @@ async fn run(
             "this lesson has nothing to run",
         ));
     }
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Run)?;
     let ws = state.workspace.clone();
     let out = tokio::task::spawn_blocking(move || {
         let (m, l) = (t.module(), t.lesson());
@@ -958,6 +961,7 @@ async fn preview_check(
     if state.is_server() {
         return Err(local_only());
     }
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Preview)?;
     let res = tokio::task::spawn_blocking(move || run_against_solution(t.module(), t.lesson()))
         .await
         .map_err(internal)?;

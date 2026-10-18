@@ -685,3 +685,50 @@ fn decimal_text_compares_as_a_number() {
         assert!(!o.passed, "{sql}");
     }
 }
+
+/// No seed or query reaches a file on disk: `ATTACH` and `VACUUM INTO`
+/// both fail, and nothing is created (design §3.12, "ATTACH denied").
+#[test]
+fn attach_and_vacuum_into_are_refused() {
+    let f = fx();
+    let target = f.work.parent().unwrap().join("x.db");
+    let hostile = format!(
+        "ATTACH '{}' AS x;\nCREATE TABLE x.t(a);\n",
+        target.display()
+    );
+    fs::write(f.module.join("_shared/hostile.sql"), &hostile).unwrap();
+    let o = run(&f, "../../_shared/hostile.sql", "SELECT 1", "[[1]]", false);
+    assert!(!o.passed, "{o:?}");
+    assert!(o.failures[0].contains("seed"), "{o:?}");
+    assert!(!target.exists(), "the seed attached a file");
+
+    let o = run(
+        &f,
+        SEED_REL,
+        &hostile.replace(";\n", "; ").to_string(),
+        "[[1]]",
+        false,
+    );
+    assert!(!o.passed, "{o:?}");
+    assert!(!target.exists(), "the query attached a file");
+
+    let vacuum = format!("VACUUM INTO '{}'", target.display());
+    fs::write(
+        f.module.join("_shared/vacuum.sql"),
+        format!("{SEED}{vacuum};\n"),
+    )
+    .unwrap();
+    let o = run(&f, "../../_shared/vacuum.sql", "SELECT 1", "[[1]]", false);
+    assert!(!o.passed, "{o:?}");
+    assert!(!target.exists(), "VACUUM INTO wrote a file");
+
+    // The ordinary path still works.
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT id FROM t WHERE id = 1",
+        "[[1]]",
+        false,
+    );
+    assert!(o.passed, "{o:?}");
+}

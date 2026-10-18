@@ -39,6 +39,8 @@ async function request(method, path, body, raw) {
   if (!res.ok) {
     const err = new ApiError(res.status, (data && data.error) || `request failed (${res.status})`);
     err.diagnostics = (data && data.diagnostics) || [];
+    // A downloaded module's code wants the person's trust first: {id, version, title, origin}.
+    err.needsTrust = (data && data.needs_trust) || null;
     throw err;
   }
   return data;
@@ -103,6 +105,9 @@ export const unpair = () => request("POST", "/api/sync-client/unpair");
 // Downloads a module version from the paired server and installs it on this
 // computer; a module that fails its checks answers 422 with `diagnostics`.
 export const downloadModule = (id, version) => request("POST", `/api/sync-client/download/${seg(id)}/${seg(version)}`);
+// Trusts a downloaded module version's code, as it came from its server
+// (local app); asked once before its checks or Run first run.
+export const trustModule = (id, version) => request("POST", `/api/modules/${seg(id)}/${seg(version)}/trust`);
 export const modules = () => request("GET", "/api/modules");
 export const loadErrors = () => request("GET", "/api/load-errors");
 export const moduleDetail = (id) => request("GET", `/api/modules/${seg(id)}`);

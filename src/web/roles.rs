@@ -78,6 +78,8 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     (Method::POST, "/api/sync-client/unpair"),
     // Downloads a server module into `{data}/modules` (Task 10, local role).
     (Method::POST, "/api/sync-client/download/{id}/{version}"),
+    // Trusts a downloaded module's code before it first runs (local role).
+    (Method::POST, "/api/modules/{id}/{version}/trust"),
     // Device pairing, account side (Task 8, server role, session).
     (Method::POST, "/api/account/pairing-keys"),
     (Method::POST, "/api/account/devices/{id}/revoke"),

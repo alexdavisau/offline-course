@@ -337,6 +337,13 @@ fn run_query(conn: &Connection, sql: &str) -> Result<(Vec<String>, Rows), rusqli
     Ok((names, out))
 }
 
+/// Neither the seed nor the learner's query may reach a file: with no room
+/// for an attached database, `ATTACH` (and `VACUUM INTO`, which attaches
+/// its target) fails, so the check only ever touches its in-memory one.
+fn no_attached_databases(conn: &Connection) {
+    conn.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_ATTACHED, 0);
+}
+
 pub struct RowsSpec<'a> {
     pub seed: &'a str,
     pub query: &'a str,
@@ -390,6 +397,7 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
         Ok(c) => c,
         Err(e) => return fail(format!("couldn't open the SQL engine: {e}")),
     };
+    no_attached_databases(&conn);
     if let Err(e) = conn.execute_batch(&seed_sql) {
         return fail(format!(
             "seed {seed} failed to load: {}",
