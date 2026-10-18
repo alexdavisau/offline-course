@@ -470,8 +470,16 @@ Option 2 accepts a typed-in path with the right ending. That's the limit of what
 - **Answer lessons:** `solutions/<chapter>/<lesson>/answer.txt` holding one right answer (spaces round it are trimmed). Leave `editable` out: the app writes the learner's answer itself.
 - **Answers lessons** (§5.7): `solutions/<chapter>/<lesson>/answers.toml` with `answers = ["…", "…"]`, one string per box in order. The learner's boxes are kept in the same file in their working copy.
 - **Other lessons:** the files of a finished working copy. They're laid over a copy of the starter, so a file you don't include stays as the starter. Files that aren't in `editable` may be included too, e.g. a file a terminal task creates.
+- **Removed starter files: `.removed`.** The overlay can only add or replace files, so when the task deletes, moves or renames a starter file (`rm junk.txt`, `mv letter.txt archive/`), list what is gone in `solutions/<chapter>/<lesson>/.removed`, one path per line, relative to the working copy. A folder removes everything in it. `#` comments and blank lines are allowed:
 
-**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. It never shows other files (see §8.1 for terminal lessons).
+  ```
+  # mv letter.txt archive/ leaves no letter.txt at the top
+  letter.txt
+  ```
+
+  `validate` and preview delete these paths after laying the solution over the starter, then run the check. `.removed` itself is never copied into the working copy. `validate` reports, at the line in `.removed`, a path that leaves the working copy (`../x`, `/x`), one that isn't in the starter (it must be an `editable` file or a folder holding one), and `.removed` listing itself. A moved file needs both: its new place in the solution (`archive/letter.txt`) and its old place in `.removed`.
+
+**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. An `editable` file covered by `.removed` is listed as "(deleted)", with no content. It never shows other files (see §8.1 for terminal lessons).
 
 **What `validate` runs, for every lesson:**
 

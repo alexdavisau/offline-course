@@ -29,7 +29,7 @@ use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, Im
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
-use crate::validate::{run_against_solution, run_in, with_context};
+use crate::validate::{removed_list, run_against_solution, run_in, with_context};
 use crate::work_store::{Saved, WorkError};
 
 type ApiResult = Result<Response, ApiError>;
@@ -858,7 +858,9 @@ async fn run(
 
 /// The files Show answer reveals: `answer.txt` for answer lessons, else the
 /// editable files. A file the solution doesn't overlay is the starter, which
-/// is what the validator checks too.
+/// is what the validator checks too. A file the solution's `.removed` lists
+/// is gone from the finished work, so it's named with `"deleted": true` and
+/// its starter content is never shown.
 fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
     let sol = m
         .root
@@ -894,8 +896,13 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
         WorkArea::Answer => vec!["answer.txt"],
         _ => l.editable.iter().map(String::as_str).collect(),
     };
+    let removed = removed_list(l, &sol);
     let mut files = Vec::new();
     for name in names {
+        if l.work_area != WorkArea::Answer && removed.covers(name) {
+            files.push(json!({"name": name, "content": "", "deleted": true}));
+            continue;
+        }
         let bad = |e| io::Error::new(io::ErrorKind::InvalidInput, e);
         let from_sol = safe_join(&sol, name).map_err(bad)?;
         let path = if from_sol.is_file() {

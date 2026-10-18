@@ -1,10 +1,10 @@
 //! Module validation: every lesson's check must fail on the starter and pass on the solution.
 
 use std::fs;
-use std::path::{self, Path};
+use std::path::{self, Path, PathBuf};
 
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
-use crate::check::files::safe_join;
+use crate::check::files::{safe_join, safe_join_existing};
 use crate::check::{run_check, CheckContext, CheckOutcome, CheckSpec};
 use crate::diag::Diagnostic;
 use crate::image::{alt_text, image_ref, lesson_image, AssetProblem, ImageRef};
@@ -57,7 +57,7 @@ fn copy_tree(from: &Path, to: &Path, skip_answer: bool) -> std::io::Result<()> {
         let dest = safe_join(to, &name.to_string_lossy()).map_err(std::io::Error::other)?;
         if entry.file_type()?.is_dir() {
             copy_tree(&entry.path(), &dest, false)?;
-        } else if !(skip_answer && name == "answer.txt") {
+        } else if !(skip_answer && (name == "answer.txt" || name == REMOVED_FILE)) {
             fs::copy(entry.path(), dest)?;
         }
     }
@@ -109,12 +109,117 @@ pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
     run_in(m, l, work.path(), Some(""), Some(&[]))
 }
 
-pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
-    let sol = m
-        .root
+/// A solution's list of starter files and folders that the finished work no
+/// longer has (AUTHORING §9): one relative path per line, `#` comments and
+/// blank lines allowed. The overlay can only add or replace files, so a task
+/// that deletes, moves or renames a starter file says so here.
+pub const REMOVED_FILE: &str = ".removed";
+
+/// A lesson's `solutions/<chapter>/<lesson>/` folder.
+pub(crate) fn solution_dir(m: &Module, l: &Lesson) -> PathBuf {
+    m.root
         .join("solutions")
         .join(&l.chapter_dir)
-        .join(&l.lesson_dir);
+        .join(&l.lesson_dir)
+}
+
+/// The solution's `.removed` list, read and checked against the lesson.
+#[derive(Debug, Default)]
+pub(crate) struct Removed {
+    /// The usable entries, as relative paths with `.` parts dropped.
+    pub paths: Vec<PathBuf>,
+    /// Problems, each with its 1-based line in `.removed` where there is one.
+    pub problems: Vec<(Option<usize>, String)>,
+}
+
+impl Removed {
+    /// Whether the starter path `rel` (an `editable` entry) is removed, by
+    /// itself or with a folder that holds it.
+    pub fn covers(&self, rel: &str) -> bool {
+        safe_join(Path::new(""), rel).is_ok_and(|p| self.paths.iter().any(|r| p.starts_with(r)))
+    }
+}
+
+/// Reads `sol/.removed`, if there is one. A listed path must stay inside the
+/// working copy, must not be `.removed` itself, and must be in the starter: an
+/// `editable` file, or a folder holding one.
+pub(crate) fn removed_list(l: &Lesson, sol: &Path) -> Removed {
+    let mut out = Removed::default();
+    let text = match fs::read_to_string(sol.join(REMOVED_FILE)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return out,
+        Err(e) => {
+            out.problems
+                .push((None, format!("{REMOVED_FILE} can't be read: {e}")));
+            return out;
+        }
+    };
+    let starter: Vec<PathBuf> = l
+        .editable
+        .iter()
+        .filter_map(|e| safe_join(Path::new(""), e).ok())
+        .collect();
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut problem = |msg: String| out.problems.push((Some(i + 1), msg));
+        let rel = match safe_join(Path::new(""), line) {
+            Ok(p) => p,
+            Err(e) => {
+                problem(format!("{e} — list paths inside the working copy"));
+                continue;
+            }
+        };
+        if rel.as_os_str().is_empty() {
+            problem(format!(
+                "\"{line}\" names the whole working copy — list the starter files or folders that are gone"
+            ));
+        } else if rel == Path::new(REMOVED_FILE) {
+            problem(format!("{REMOVED_FILE} can't list itself"));
+        } else if !starter.iter().any(|s| s.starts_with(&rel)) {
+            problem(format!(
+                "{line} isn't in the starter — only an editable file, or a folder holding one, can be removed"
+            ));
+        } else {
+            out.paths.push(rel);
+        }
+    }
+    out
+}
+
+/// Deletes the removed paths from `work`. A path that is already gone is fine.
+fn apply_removed(work: &Path, removed: &Removed) -> std::io::Result<()> {
+    for rel in &removed.paths {
+        let p = safe_join_existing(work, &rel.to_string_lossy()).map_err(std::io::Error::other)?;
+        match fs::symlink_metadata(&p) {
+            Ok(md) if md.is_dir() => fs::remove_dir_all(&p)?,
+            Ok(_) => fs::remove_file(&p)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// `.removed` problems as diagnostics at that file's own lines.
+fn removed_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
+    let sol = solution_dir(m, l);
+    let file = sol.join(REMOVED_FILE);
+    removed_list(l, &sol)
+        .problems
+        .into_iter()
+        .map(|(line, message)| Diagnostic {
+            file: file.clone(),
+            line,
+            message,
+        })
+        .collect()
+}
+
+pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
+    let sol = solution_dir(m, l);
     if !sol.is_dir() {
         return Err(format!(
             "no solution in solutions/{}/{}/",
@@ -124,6 +229,8 @@ pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, Stri
     let work = tempfile::tempdir().map_err(|e| format!("cannot create temp dir: {e}"))?;
     copy_starter(l, work.path()).map_err(|e| format!("cannot copy starter: {e}"))?;
     copy_tree(&sol, work.path(), true).map_err(|e| format!("cannot copy solution: {e}"))?;
+    apply_removed(work.path(), &removed_list(l, &sol))
+        .map_err(|e| format!("cannot apply {REMOVED_FILE}: {e}"))?;
     let answer = fs::read_to_string(sol.join("answer.txt"))
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
@@ -322,6 +429,7 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
             });
         }
         out.extend(answers_solution_problem(m, l).map(|(d, _)| d));
+        out.extend(removed_problems(m, l));
     }
     out
 }
@@ -358,6 +466,7 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         for msg in l.check.problems() {
             diagnostics.push(diag(Some(l.check_line), msg));
         }
+        diagnostics.extend(removed_problems(&m, l));
         if !can_run_here(l) {
             not_run += 1;
             continue;
@@ -395,5 +504,92 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         lessons_checked,
         diagnostics,
         notes,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The mini fixture's editor lesson, with the given starter files.
+    fn lesson(editable: &[&str]) -> Lesson {
+        let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
+        let mut l = m.lesson("02-file").unwrap().clone();
+        l.editable = editable.iter().map(|s| s.to_string()).collect();
+        l
+    }
+
+    fn list(editable: &[&str], text: &str) -> Removed {
+        let sol = tempfile::tempdir().unwrap();
+        fs::write(sol.path().join(REMOVED_FILE), text).unwrap();
+        removed_list(&lesson(editable), sol.path())
+    }
+
+    fn lines(r: &Removed) -> Vec<Option<usize>> {
+        r.problems.iter().map(|(l, _)| *l).collect()
+    }
+
+    #[test]
+    fn no_file_is_an_empty_list() {
+        let sol = tempfile::tempdir().unwrap();
+        let r = removed_list(&lesson(&["a.txt"]), sol.path());
+        assert!(r.paths.is_empty() && r.problems.is_empty(), "{r:?}");
+    }
+
+    #[test]
+    fn files_and_folders_in_the_starter_are_accepted() {
+        let r = list(
+            &["a.txt", "old/b.txt", "old/c.txt"],
+            "# gone\n\na.txt\n./old/\n",
+        );
+        assert!(r.problems.is_empty(), "{r:?}");
+        assert_eq!(r.paths, vec![PathBuf::from("a.txt"), PathBuf::from("old")]);
+        assert!(r.covers("old/b.txt") && r.covers("a.txt") && !r.covers("keep.txt"));
+    }
+
+    #[test]
+    fn a_path_outside_the_working_copy_is_rejected() {
+        let r = list(&["a.txt"], "a.txt\n../a.txt\n/etc/hosts\n");
+        assert_eq!(lines(&r), vec![Some(2), Some(3)], "{r:?}");
+        assert!(
+            r.problems[0].1.contains("outside the working folder"),
+            "{r:?}"
+        );
+        assert!(r.problems[1].1.contains("must be a relative path"), "{r:?}");
+        assert_eq!(r.paths, vec![PathBuf::from("a.txt")]);
+    }
+
+    #[test]
+    fn a_path_not_in_the_starter_is_rejected() {
+        let r = list(&["a.txt", "old/b.txt"], "b.txt\nold/b\nol\n");
+        assert_eq!(lines(&r), vec![Some(1), Some(2), Some(3)], "{r:?}");
+        assert!(r.problems[0].1.contains("isn't in the starter"), "{r:?}");
+        assert!(r.paths.is_empty());
+    }
+
+    #[test]
+    fn removed_itself_and_the_whole_copy_are_rejected() {
+        let r = list(&[".removed", "a.txt"], ".removed\n./.removed\n.\n");
+        assert_eq!(lines(&r), vec![Some(1), Some(2), Some(3)], "{r:?}");
+        assert!(r.problems[0].1.contains("can't list itself"), "{r:?}");
+        assert!(r.problems[2].1.contains("whole working copy"), "{r:?}");
+    }
+
+    #[test]
+    fn applying_deletes_files_and_folders_only_inside_work() {
+        let base = tempfile::tempdir().unwrap();
+        let work = base.path().join("work");
+        fs::create_dir_all(work.join("old")).unwrap();
+        fs::write(work.join("a.txt"), "a").unwrap();
+        fs::write(work.join("old/b.txt"), "b").unwrap();
+        fs::write(work.join("keep.txt"), "k").unwrap();
+        fs::write(base.path().join("outside.txt"), "o").unwrap();
+        let r = Removed {
+            paths: vec!["a.txt".into(), "old".into(), "never-there.txt".into()],
+            problems: vec![],
+        };
+        apply_removed(&work, &r).unwrap();
+        assert!(!work.join("a.txt").exists() && !work.join("old").exists());
+        assert!(work.join("keep.txt").exists() && base.path().join("outside.txt").exists());
     }
 }

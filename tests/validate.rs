@@ -567,3 +567,94 @@ fn checks_that_run_nothing_are_always_validated() {
     let r = validate_module(Path::new("tests/fixtures/mini"));
     assert!(r.notes.is_empty(), "{:?}", r.notes);
 }
+
+/// A module with one terminal lesson whose check needs the starter file
+/// `gone.txt` deleted and `old/` removed, while `kept.txt` stays.
+fn removal_module() -> tempfile::TempDir {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path();
+    let lesson = root.join("01-a/01-tidy");
+    fs::create_dir_all(lesson.join("old")).unwrap();
+    fs::create_dir_all(root.join("solutions/01-a/01-tidy")).unwrap();
+    fs::write(
+        root.join("module.toml"),
+        "id = \"rm\"\nversion = \"0.1.0\"\ntitle = \"Rm\"\nkind = \"tech\"\nsummary = \"s\"\nrequires = [\"local\"]\n",
+    )
+    .unwrap();
+    fs::write(root.join("01-a/_chapter.md"), "# A\n").unwrap();
+    fs::write(
+        lesson.join("lesson.md"),
+        "+++\nkey = \"tidy\"\nwork_area = \"terminal\"\neditable = [\"gone.txt\", \"kept.txt\", \"old/a.txt\"]\nproject = true\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"if [ -e gone.txt ] || [ -e old ] || [ ! -f kept.txt ] || [ -e .removed ]; then echo '{\\\"fail\\\": \\\"not tidy\\\"}'; fi\"]\n+++\n# Tidy\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\ngone.txt and old are gone.\n",
+    )
+    .unwrap();
+    for f in ["gone.txt", "kept.txt", "old/a.txt"] {
+        fs::write(lesson.join(f), "x\n").unwrap();
+    }
+    t
+}
+
+fn removed_file(t: &tempfile::TempDir) -> std::path::PathBuf {
+    t.path().join("solutions/01-a/01-tidy/.removed")
+}
+
+#[cfg(feature = "local")]
+#[test]
+fn removed_list_lets_a_solution_delete_starter_files() {
+    let t = removal_module();
+    let r = validate_module(t.path());
+    assert!(
+        r.diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("solution fails")),
+        "without .removed the overlay keeps gone.txt: {:?}",
+        r.diagnostics
+    );
+    fs::write(
+        removed_file(&t),
+        "# deleted by the task\ngone.txt\n\nold/\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+}
+
+#[test]
+fn removed_list_problems_are_reported_at_their_lines() {
+    let t = removal_module();
+    fs::write(
+        removed_file(&t),
+        "gone.txt\n../outside.txt\nmissing.txt\n.removed\n",
+    )
+    .unwrap();
+    let r = validate_module(t.path());
+    let got: Vec<String> = r
+        .diagnostics
+        .iter()
+        .filter(|d| d.file.ends_with(".removed"))
+        .map(|d| d.to_string())
+        .collect();
+    assert_eq!(got.len(), 3, "{:?}", r.diagnostics);
+    assert!(
+        got[0].contains(".removed:2:") && got[0].contains("outside the working folder"),
+        "{got:?}"
+    );
+    assert!(
+        got[1].contains(".removed:3:") && got[1].contains("isn't in the starter"),
+        "{got:?}"
+    );
+    assert!(
+        got[2].contains(".removed:4:") && got[2].contains("can't list itself"),
+        "{got:?}"
+    );
+    // A downloaded module gets the same static check.
+    let m = trainer::module::load_module(t.path()).unwrap();
+    let statics = trainer::validate::static_problems(&m);
+    assert_eq!(
+        statics
+            .iter()
+            .filter(|d| d.file.ends_with(".removed"))
+            .count(),
+        3,
+        "{statics:?}"
+    );
+}

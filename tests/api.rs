@@ -2295,3 +2295,38 @@ async fn show_answer_skips_empty_stretch_boxes() {
         "{v}"
     );
 }
+
+#[tokio::test]
+async fn solution_names_removed_files_without_their_content() {
+    let modules = fixture_copy();
+    let lesson = modules.path().join("mini/01-basics/02-file");
+    let md = std::fs::read_to_string(lesson.join("lesson.md")).unwrap();
+    std::fs::write(
+        lesson.join("lesson.md"),
+        md.replace(
+            "editable = [\"notes.txt\"]",
+            "editable = [\"notes.txt\", \"old/draft.txt\"]",
+        ),
+    )
+    .unwrap();
+    std::fs::create_dir_all(lesson.join("old")).unwrap();
+    std::fs::write(lesson.join("old/draft.txt"), "starter secret\n").unwrap();
+    std::fs::write(
+        modules
+            .path()
+            .join("mini/solutions/01-basics/02-file/.removed"),
+        "# the task deletes the old folder\nold\n",
+    )
+    .unwrap();
+    let f = fixture_from(modules.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (status, v) = send(&f.app, reveal("/api/lessons/mini/02-file/solution")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"files": [
+            {"name": "notes.txt", "content": "done\n"},
+            {"name": "old/draft.txt", "content": "", "deleted": true}
+        ]})
+    );
+}
