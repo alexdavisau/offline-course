@@ -77,6 +77,14 @@ fn modules_dir() -> tempfile::TempDir {
         "work_area = \"terminal\"\neditable = [\"notes.txt\"]\nproject = true\n\n[check]\ntype = \"file_contains\"\nfile = \"notes.txt\"\nneedles = [\"x\"]",
     );
     std::fs::write(shell.join("notes.txt"), "\n").unwrap();
+    // An answer work area whose criteria include a command goal still runs
+    // code, so it stays local whatever its work area.
+    lesson(
+        &ch.join("07-answer-command"),
+        "work_area = \"answer\"\n\n[check]\ntype = \"criteria\"\n\n\
+         [[check.items]]\nname = \"Says hello\"\n[check.items.check]\ntype = \"answer\"\nexpected = \"hello\"\n\n\
+         [[check.items]]\nname = \"Runs\"\n[check.items.check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran\"]",
+    );
 
     let loc = root.path().join("loc");
     let ch = loc.join("01-ch");
@@ -418,9 +426,16 @@ async fn answer_lessons_run_on_server_whatever_requires() {
 #[tokio::test]
 async fn code_lessons_still_local_on_server() {
     let s = server();
-    for req in acting_requests("srv", "04-command", "main.py") {
-        assert_local_only(&s.app, req).await;
+    for key in ["04-command", "07-answer-command"] {
+        for req in acting_requests("srv", key, "main.py") {
+            assert_local_only(&s.app, req).await;
+        }
+        let (status, v) = send(&s.app, get(&format!("/api/lessons/srv/{key}/answers"))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{key}: {v}");
     }
+    let (_, v) = send(&s.app, get("/api/lessons/srv/07-answer-command")).await;
+    assert_eq!(v["runs_here"], false, "{v}");
+    assert_eq!(v["local_reason"], "this lesson runs code on your computer");
     assert_local_only(&s.app, upgrade("/api/pty/srv/04-command")).await;
     let (_, v) = send(&s.app, get("/api/lessons/srv/04-command")).await;
     assert_eq!(v["runs_here"], false);
@@ -429,13 +444,13 @@ async fn code_lessons_still_local_on_server() {
     assert_eq!(v["runs_here"], true);
     assert_eq!(v["local_reason"], Value::Null);
 
-    // `srv` has three answer lessons and three that run code or a terminal.
+    // `srv` has three answer lessons and four that run code or a terminal.
     let srv = card(&s.app, "srv").await;
     assert_eq!(srv["runs_here"], true, "{srv}");
-    assert_eq!(srv["total"], 6, "{srv}");
-    assert_eq!(srv["local_lessons"], 3, "{srv}");
+    assert_eq!(srv["total"], 7, "{srv}");
+    assert_eq!(srv["local_lessons"], 4, "{srv}");
     let (_, detail) = send(&s.app, get("/api/modules/srv")).await;
-    assert_eq!(detail["local_lessons"], 3);
+    assert_eq!(detail["local_lessons"], 4);
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
     assert!(!s.data.path().join("work").exists());
 }

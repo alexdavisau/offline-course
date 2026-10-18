@@ -180,7 +180,6 @@ export function moduleTile(m, index, size = "") {
   return tile;
 }
 
-/** Complete / In progress / New, from lesson counts. */
 /** The tag on a module some of whose lessons run only in the local app. */
 export function bestOnComputer() {
   return h("span", { class: "tag tag-local" }, "Best on a computer");
@@ -191,6 +190,7 @@ export function lessonsHere(here, total) {
   return `${here} of ${total} lessons here; the rest in the local app`;
 }
 
+/** Complete / In progress / New, from lesson counts. */
 export function moduleStatus(done, total) {
   if (total > 0 && done >= total) return { key: "complete", label: "Complete" };
   if (done > 0) return { key: "progress", label: "In progress" };

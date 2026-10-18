@@ -70,7 +70,7 @@ glyph = "py"
 | `title` | yes | Shown on the library card and module page. |
 | `kind` | yes | A string. Use `"tech"` for technical modules. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
-| `requires` | no | A list, e.g. `["local"]`. Shown as "Needs: local" on the module page. Use `["local"]` for anything with an editor, terminal, Neovim or `command` check. `requires` no longer blocks anything on a server; each lesson's work area and check decide (§8.3). |
+| `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for anything with an editor, terminal, Neovim or `command` check. `requires` no longer blocks anything on a server; each lesson's work area and check decide (§8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
 | `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
 

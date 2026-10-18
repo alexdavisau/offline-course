@@ -43,7 +43,6 @@ export async function moduleView({ id }, _ctx) {
         { class: "module-head-text" },
         h("h1", {}, m.title),
         listed.summary ? h("p", { class: "summary" }, listed.summary) : null,
-        listed.requires && listed.requires.length ? h("p", { class: "meta" }, `Needs: ${listed.requires.join(", ")}`) : null,
         local ? h("p", { class: "meta where" }, bestOnComputer(), " ", lessonsHere(lessons.length - local, lessons.length)) : null,
         h(
           "div",
