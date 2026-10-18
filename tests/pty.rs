@@ -1,6 +1,6 @@
 #![cfg(feature = "local")]
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -192,6 +192,12 @@ fn start_server_with(env: &[(&str, &Path)]) -> Server {
 }
 
 fn start_server_env(env: &[(&str, &std::ffi::OsStr)]) -> Server {
+    try_start_server_on(0, env).unwrap()
+}
+
+/// Starts `trainer local` on `port` (0: the server picks a free one) and
+/// returns once it is serving, or an error if it never starts.
+fn try_start_server_on(port: u16, env: &[(&str, &std::ffi::OsStr)]) -> Result<Server, String> {
     let modules = smoke_modules(&[
         ("01-shell", "terminal", "", "", ""),
         ("02-vim", "neovim", "notes.txt", "", ""),
@@ -208,31 +214,57 @@ fn start_server_env(env: &[(&str, &std::ffi::OsStr)]) -> Server {
         .unwrap()
         .create_learner("Alex")
         .unwrap();
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let child = Command::new(env!("CARGO_BIN_EXE_trainer"))
+    // The tests pass port 0, and the bound port is read from the server's own
+    // output. Picking a free port here and passing it on raced with the other
+    // tests, which could be handed the same port: the loser's server exited,
+    // and its test then talked to another test's server.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trainer"))
         .args(["local", "--port", &port.to_string(), "--modules"])
         .arg(modules.path())
         .arg("--data-dir")
         .arg(data.path())
         .env("SHELL", "/bin/sh")
         .envs(env.iter().copied())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(Instant::now() < deadline, "server did not start");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    Server {
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    let port: u16 = loop {
+        line.clear();
+        if out.read_line(&mut line).unwrap() == 0 {
+            let _ = child.wait();
+            return Err("server did not start".into());
+        }
+        if let Some(url) = line
+            .trim()
+            .strip_prefix("Training is running at http://127.0.0.1:")
+        {
+            break url.trim_end_matches('/').parse().unwrap();
+        }
+    };
+    // Keep reading, so a chatty server never blocks on a full pipe.
+    std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
+    Ok(Server {
         child,
         port,
         _modules: modules,
         _data: data,
+    })
+}
+
+/// A server that can't bind its port must be reported, never handed back:
+/// a test given such a server would talk to whatever holds the port, such as
+/// another test's server with other modules, data and environment.
+#[test]
+fn server_helper_reports_a_server_that_cannot_bind() {
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    if let Ok(mut srv) = try_start_server_on(port, &[]) {
+        panic!(
+            "the helper returned a server on a port it could not bind (child: {:?})",
+            srv.child.try_wait()
+        );
     }
 }
 
