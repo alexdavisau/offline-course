@@ -38,13 +38,20 @@ ACC = {
   <path d="M250 124 Q230 112 214 116" stroke="#6b4a2b" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.85"/>
   <circle cx="270" cy="130" r="23" fill="#9fd3f0" fill-opacity="0.45" stroke="#b07a3c" stroke-width="7"/>
   <path d="M258 118 l9 -4" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="0.85"/>
-  <path d="M330 175 L390 70 L392 130 L430 112 L370 205 Z" fill="#c8a165" stroke="#8a6a3a" stroke-width="4" stroke-linejoin="round"/>
-  <text x="372" y="150" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#8a6a3a" transform="rotate(118 372 150)">THIS WAY UP</text>''',
+  <!-- a small cardboard wing on his shoulder, tied on with string -->
+  <path d="M330 200 L372 128 L374 168 L396 158 L356 222 Z" fill="#c8a165" stroke="#8a6a3a" stroke-width="3.5" stroke-linejoin="round"/>
+  <text x="350" y="196" font-family="system-ui, sans-serif" font-size="8" font-weight="700" fill="#8a6a3a" transform="rotate(118 350 196)">THIS WAY UP</text>
+  <rect x="326" y="200" width="22" height="9" rx="2" fill="#e9e4d3" transform="rotate(-25 337 204)"/>
+  <path d="M322 214 Q342 232 362 218" stroke="#b33" stroke-width="2.5" fill="none"/>''',
 "detective": '''
-  <path d="M170 104 Q245 52 330 100 L326 112 Q245 84 172 116 Z" fill="#8a6b45"/>
-  <path d="M190 104 Q245 40 312 98 Z" fill="#a8845a"/>
-  <path d="M205 92 l16 -26 M245 70 l2 -26 M285 80 l14 -22" stroke="#7a5c38" stroke-width="3"/>
-  <path d="M160 116 Q150 100 176 98" stroke="#8a6b45" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <!-- deerstalker: crown, front and back peaks, tied ear flaps -->
+  <path d="M180 112 Q178 66 250 60 Q322 66 320 112 Z" fill="#9a7650"/>
+  <path d="M250 60 L250 112 M214 70 Q222 92 220 112 M286 70 Q278 92 280 112" stroke="#7a5c38" stroke-width="2.5" fill="none"/>
+  <path d="M180 112 Q150 114 138 126 Q172 128 200 118 Z" fill="#8a6644"/>
+  <path d="M320 112 Q350 112 362 124 Q330 128 300 118 Z" fill="#8a6644"/>
+  <path d="M196 96 Q186 120 200 136 L212 118 Z" fill="#8a6644"/>
+  <path d="M250 62 l-6 -8 l12 0 Z" fill="#7a5c38"/>
+  <path d="M232 64 Q250 52 268 64" stroke="#7a5c38" stroke-width="3" fill="none"/>
   <circle cx="300" cy="215" r="24" fill="#cfe9f7" fill-opacity="0.6" stroke="#5a4a3a" stroke-width="7"/>
   <path d="M318 233 L346 262" stroke="#5a4a3a" stroke-width="10" stroke-linecap="round"/>''',
 "scientist": '''

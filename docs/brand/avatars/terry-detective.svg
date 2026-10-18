@@ -39,10 +39,14 @@
       
 
     
-  <path d="M170 104 Q245 52 330 100 L326 112 Q245 84 172 116 Z" fill="#8a6b45"/>
-  <path d="M190 104 Q245 40 312 98 Z" fill="#a8845a"/>
-  <path d="M205 92 l16 -26 M245 70 l2 -26 M285 80 l14 -22" stroke="#7a5c38" stroke-width="3"/>
-  <path d="M160 116 Q150 100 176 98" stroke="#8a6b45" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <!-- deerstalker: crown, front and back peaks, tied ear flaps -->
+  <path d="M180 112 Q178 66 250 60 Q322 66 320 112 Z" fill="#9a7650"/>
+  <path d="M250 60 L250 112 M214 70 Q222 92 220 112 M286 70 Q278 92 280 112" stroke="#7a5c38" stroke-width="2.5" fill="none"/>
+  <path d="M180 112 Q150 114 138 126 Q172 128 200 118 Z" fill="#8a6644"/>
+  <path d="M320 112 Q350 112 362 124 Q330 128 300 118 Z" fill="#8a6644"/>
+  <path d="M196 96 Q186 120 200 136 L212 118 Z" fill="#8a6644"/>
+  <path d="M250 62 l-6 -8 l12 0 Z" fill="#7a5c38"/>
+  <path d="M232 64 Q250 52 268 64" stroke="#7a5c38" stroke-width="3" fill="none"/>
   <circle cx="300" cy="215" r="24" fill="#cfe9f7" fill-opacity="0.6" stroke="#5a4a3a" stroke-width="7"/>
   <path d="M318 233 L346 262" stroke="#5a4a3a" stroke-width="10" stroke-linecap="round"/>
   </g>
