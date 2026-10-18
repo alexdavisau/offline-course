@@ -10,8 +10,8 @@ use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
-use trainer::accounts::files::{FileError, FileStore, PutOutcome};
-use trainer::accounts::UserRole;
+use trainer::accounts::files::{FileError, FileStore, PutOutcome, WorkFile};
+use trainer::accounts::{ManualClock, UserRole};
 use trainer::module::load_modules;
 use trainer::server::{CookieSecure, ServerConfig};
 use trainer::web::{app, AppState, SharedModules};
@@ -19,6 +19,21 @@ use trainer::web::{app, AppState, SharedModules};
 const HOST: &str = "192.168.1.22:8747";
 const ORIGIN: &str = "http://192.168.1.22:8747";
 const KB: usize = 1024;
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+/// A plausible device `edited_at`: `n` seconds into a window that ended
+/// a few hours ago.
+/// Fixed once per run, so equal offsets are equal times (the tie tests).
+fn at(n: i64) -> i64 {
+    static START: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    START.get_or_init(|| now() - 10_000) + n
+}
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -192,18 +207,18 @@ async fn stale_base_with_different_content_keeps_both() {
         )
         .unwrap()
     };
-    let PutOutcome::Stored { seq: first } = put("A", 100, "dev-a", None) else {
+    let PutOutcome::Stored { seq: first } = put("A", at(100), "dev-a", None) else {
         panic!("first write is stored")
     };
     // Same base: a plain update.
-    let PutOutcome::Stored { seq: second } = put("A2", 110, "dev-a", Some(first)) else {
+    let PutOutcome::Stored { seq: second } = put("A2", at(110), "dev-a", Some(first)) else {
         panic!("a write on the current base is stored")
     };
     assert!(second > first);
 
     // Device B edited from the first base, later: it wins the name, and
     // A's version is kept as the conflict copy.
-    match put("B", 200, "dev-b", Some(first)) {
+    match put("B", at(200), "dev-b", Some(first)) {
         PutOutcome::Conflict {
             winner_seq,
             loser_name,
@@ -222,7 +237,7 @@ async fn stale_base_with_different_content_keeps_both() {
     assert_eq!(lost.content, "A2");
 
     // An older edit from a stale base loses the name but is kept.
-    match put("C", 50, "dev-c", Some(first)) {
+    match put("C", at(50), "dev-c", Some(first)) {
         PutOutcome::Conflict { loser_name, .. } => assert_eq!(loser_name, "notes.md.conflict"),
         other => panic!("expected a conflict, got {other:?}"),
     }
@@ -235,12 +250,12 @@ async fn stale_base_with_different_content_keeps_both() {
     assert_eq!(lost.content, "C");
 
     // A tie on edited_at goes to the higher device id, either way round.
-    put("D", 300, "dev-m", Some(won.seq));
+    put("D", at(300), "dev-m", Some(won.seq));
     let cur = f.get(u, "mem", "03-notes", 1, "notes.md").unwrap().unwrap();
-    put("E", 300, "dev-a", Some(first));
+    put("E", at(300), "dev-a", Some(first));
     let won = f.get(u, "mem", "03-notes", 1, "notes.md").unwrap().unwrap();
     assert_eq!(won.content, "D", "dev-m > dev-a");
-    put("F", 300, "dev-z", Some(cur.seq - 1));
+    put("F", at(300), "dev-z", Some(cur.seq - 1));
     let won = f.get(u, "mem", "03-notes", 1, "notes.md").unwrap().unwrap();
     assert_eq!(won.content, "F", "dev-z > dev-m");
 
@@ -276,7 +291,15 @@ async fn identical_content_is_unchanged_not_conflict() {
     let u = &s.user_id;
     let PutOutcome::Stored { seq } = f
         .put(
-            u, "mem", "03-notes", 1, "notes.md", "same", 100, "dev-a", None,
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "same",
+            at(100),
+            "dev-a",
+            None,
         )
         .unwrap()
     else {
@@ -285,10 +308,18 @@ async fn identical_content_is_unchanged_not_conflict() {
     // Another device, no base, the same text: nothing to keep twice.
     let out = f
         .put(
-            u, "mem", "03-notes", 1, "notes.md", "same", 200, "dev-b", None,
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "same",
+            at(200),
+            "dev-b",
+            None,
         )
         .unwrap();
-    assert_eq!(out, PutOutcome::Unchanged);
+    assert_eq!(out, PutOutcome::Unchanged { seq });
     let out = f
         .put(
             u,
@@ -297,12 +328,12 @@ async fn identical_content_is_unchanged_not_conflict() {
             1,
             "notes.md",
             "same",
-            300,
+            at(300),
             "dev-b",
             Some(seq - 1),
         )
         .unwrap();
-    assert_eq!(out, PutOutcome::Unchanged);
+    assert_eq!(out, PutOutcome::Unchanged { seq });
     assert!(f
         .get(u, "mem", "03-notes", 1, "notes.md.conflict")
         .unwrap()
@@ -315,7 +346,7 @@ async fn identical_content_is_unchanged_not_conflict() {
         seq
     );
     assert_eq!(
-        f.since(u, seq).unwrap().len(),
+        f.since(u, seq, 1000).unwrap().len(),
         0,
         "no new seq for an unchanged write"
     );
@@ -329,13 +360,23 @@ async fn seq_cursor_returns_only_newer() {
     let mut seqs = vec![];
     for (name, content) in [("notes.md", "1"), ("answer.txt", "2"), ("notes.md", "3")] {
         match f
-            .put(u, "mem", "03-notes", 1, name, content, 100, "dev-a", None)
+            .put(
+                u,
+                "mem",
+                "03-notes",
+                1,
+                name,
+                content,
+                at(100),
+                "dev-a",
+                None,
+            )
             .unwrap()
         {
             PutOutcome::Stored { seq } => seqs.push(seq),
             // The second notes.md write has no base, so it conflicts.
             PutOutcome::Conflict { winner_seq, .. } => seqs.push(winner_seq),
-            PutOutcome::Unchanged => panic!("unchanged"),
+            PutOutcome::Unchanged { .. } => panic!("unchanged"),
         }
     }
     // Someone else's writes share no cursor and never show.
@@ -346,13 +387,13 @@ async fn seq_cursor_returns_only_newer() {
         1,
         "notes.md",
         "x",
-        100,
+        at(100),
         "dev-x",
         None,
     )
     .unwrap();
 
-    let all = f.since(u, 0).unwrap();
+    let all = f.since(u, 0, 1000).unwrap();
     let got: Vec<i64> = all.iter().map(|w| w.seq).collect();
     let mut sorted = got.clone();
     sorted.sort();
@@ -360,11 +401,11 @@ async fn seq_cursor_returns_only_newer() {
     assert!(all.iter().all(|w| w.user_id == *u));
     assert_eq!(got.windows(2).filter(|w| w[0] == w[1]).count(), 0);
 
-    let after_first = f.since(u, seqs[0]).unwrap();
+    let after_first = f.since(u, seqs[0], 1000).unwrap();
     assert!(after_first.iter().all(|w| w.seq > seqs[0]));
     assert!(after_first.iter().any(|w| w.name == "answer.txt"));
     let last = *got.last().unwrap();
-    assert!(f.since(u, last).unwrap().is_empty());
+    assert!(f.since(u, last, 1000).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -417,7 +458,7 @@ async fn file_size_and_name_limits() {
             7,
             &format!("f{n}"),
             &big,
-            1,
+            at(1),
             "d",
             None,
         );
@@ -426,7 +467,17 @@ async fn file_size_and_name_limits() {
             "file {n}: {out:?}"
         );
     }
-    let out = f.put(&s.user_id, "mem", "01-answer", 7, "f8", "z", 1, "d", None);
+    let out = f.put(
+        &s.user_id,
+        "mem",
+        "01-answer",
+        7,
+        "f8",
+        "z",
+        at(1),
+        "d",
+        None,
+    );
     assert!(matches!(out, Err(FileError::TooLarge(_))), "{out:?}");
     // Replacing a file counts its new size, not both.
     let base = f
@@ -441,7 +492,7 @@ async fn file_size_and_name_limits() {
         7,
         "f0",
         "small",
-        2,
+        at(2),
         "d",
         Some(base),
     );
@@ -636,4 +687,385 @@ async fn server_never_writes_work_dir() {
     let (_, v) = s.get(NOTES).await;
     assert_eq!(v["content"], "# Notes\n", "reset brings the starter back");
     assert!(!s.data.path().join("work").exists());
+}
+
+/// The newest seq the user has, as a device's cursor after a full pull.
+fn cursor(f: &FileStore, user: &str) -> i64 {
+    f.since(user, 0, 10_000)
+        .unwrap()
+        .last()
+        .map_or(0, |w| w.seq)
+}
+
+fn named<'a>(rows: &'a [WorkFile], revision: i64, name: &str) -> Option<&'a WorkFile> {
+    rows.iter()
+        .find(|w| w.revision == revision && w.name == name)
+}
+
+/// Gives notes.md a conflict copy: "laptop" holds the name, "phone" is kept.
+fn make_conflict(f: &FileStore, u: &str) {
+    f.put(
+        u,
+        "mem",
+        "03-notes",
+        1,
+        "notes.md",
+        "phone",
+        at(100),
+        "phone",
+        None,
+    )
+    .unwrap();
+    let out = f
+        .put(
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "laptop",
+            at(200),
+            "laptop",
+            None,
+        )
+        .unwrap();
+    assert!(matches!(out, PutOutcome::Conflict { .. }), "{out:?}");
+}
+
+#[tokio::test]
+async fn device_past_cursor_sees_a_delete() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    make_conflict(f, u);
+    let n = cursor(f, u);
+
+    // Dismissing the conflict copy is a change other devices pull.
+    assert_eq!(
+        s.delete(&format!("{NOTES}.conflict")).await,
+        StatusCode::NO_CONTENT
+    );
+    let pulled = f.since(u, n, 1000).unwrap();
+    let gone = named(&pulled, 1, "notes.md.conflict").expect("a tombstone");
+    assert!(gone.deleted && gone.content.is_empty(), "{gone:?}");
+    assert!(gone.seq > n);
+    // Normal reads don't see it.
+    assert!(f
+        .get(u, "mem", "03-notes", 1, "notes.md.conflict")
+        .unwrap()
+        .is_none());
+    assert!(f
+        .list(u, "mem", "03-notes", 1)
+        .unwrap()
+        .iter()
+        .all(|w| !w.deleted));
+    let (status, _) = s.get(&format!("{NOTES}.conflict")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, lesson) = s.get("/api/lessons/mem/03-notes").await;
+    assert_eq!(lesson["conflicts"], json!([]));
+
+    // A deleted file written again comes back to life.
+    assert!(f.delete(u, "mem", "03-notes", 1, "notes.md").unwrap());
+    assert!(
+        !f.delete(u, "mem", "03-notes", 1, "notes.md").unwrap(),
+        "already gone"
+    );
+    let out = f
+        .put(
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "again",
+            at(300),
+            "phone",
+            None,
+        )
+        .unwrap();
+    assert!(matches!(out, PutOutcome::Stored { .. }), "{out:?}");
+    let back = f.get(u, "mem", "03-notes", 1, "notes.md").unwrap().unwrap();
+    assert_eq!((back.content.as_str(), back.deleted), ("again", false));
+}
+
+#[tokio::test]
+async fn device_past_cursor_sees_a_reset() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    make_conflict(f, u);
+    // The lesson moves to revision 2; revision 1's rows are now old.
+    s.set_revision("03-notes", 2);
+    let (status, v) = s.json("PUT", NOTES, json!({"content": "rev two"})).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let n = cursor(f, u);
+
+    let (status, _) = s
+        .json("POST", "/api/lessons/mem/03-notes/reset", json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let pulled = f.since(u, n, 1000).unwrap();
+    let current = named(&pulled, 2, "notes.md").expect("the reset file");
+    assert_eq!(
+        (current.content.as_str(), current.deleted),
+        ("# Notes\n", false)
+    );
+    for name in ["notes.md", "notes.md.conflict"] {
+        let old = named(&pulled, 1, name).unwrap_or_else(|| panic!("revision 1 {name}"));
+        assert!(old.deleted, "{old:?}");
+    }
+    assert!(pulled.iter().all(|w| w.seq > n));
+    assert!(
+        f.list(u, "mem", "03-notes", 1).unwrap().is_empty(),
+        "old revision pruned"
+    );
+}
+
+#[tokio::test]
+async fn device_past_cursor_sees_a_stored_wins_resolution() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    let PutOutcome::Stored { seq: newer } = f
+        .put(
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "newer",
+            at(200),
+            "laptop",
+            None,
+        )
+        .unwrap()
+    else {
+        panic!("stored")
+    };
+    let n = cursor(f, u);
+    assert_eq!(n, newer);
+    // An older edit from a device that never saw "newer": the stored one wins.
+    let out = f
+        .put(
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "older",
+            at(100),
+            "phone",
+            None,
+        )
+        .unwrap();
+    let PutOutcome::Conflict {
+        winner_seq,
+        loser_name,
+    } = out
+    else {
+        panic!("{out:?}")
+    };
+    assert!(winner_seq > n, "the winner is re-stamped");
+    let pulled = f.since(u, n, 1000).unwrap();
+    let won = named(&pulled, 1, "notes.md").expect("the winner is pulled again");
+    assert_eq!((won.content.as_str(), won.seq), ("newer", winner_seq));
+    assert_eq!(won.edited_at, at(200), "the winner keeps its own edit time");
+    assert_eq!(named(&pulled, 1, &loser_name).unwrap().content, "older");
+}
+
+#[test]
+fn edited_at_must_be_plausible_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let t: i64 = 1_790_000_000;
+    let start = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t as u64);
+    let f = FileStore::open(
+        &dir.path().join("p.db"),
+        Arc::new(ManualClock::new(start)),
+        "srv",
+    )
+    .unwrap();
+    let day = 24 * 60 * 60;
+    let put = |name: &str, at: i64| f.put("u", "mem", "03-notes", 1, name, "x", at, "dev", None);
+    for (why, at) in [
+        ("5 minutes and 1 second ahead", t + 301),
+        ("milliseconds", t * 1000),
+        ("zero", 0),
+        ("negative", -5),
+        ("400 days and 1 second old", t - 400 * day - 1),
+    ] {
+        let out = put("notes.md", at);
+        assert!(matches!(out, Err(FileError::BadClock)), "{why}: {out:?}");
+    }
+    assert_eq!(FileError::BadClock.to_string(), "device clock looks wrong");
+    for (name, at) in [("a", t + 300), ("b", t - 400 * day), ("c", t)] {
+        let out = put(name, at);
+        assert!(
+            matches!(out, Ok(PutOutcome::Stored { .. })),
+            "{name}: {out:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn old_tab_save_after_newer_edit_keeps_both() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    // The tab opens the starter (no seq), saves, and keeps the seq it got.
+    let (_, v) = s.get(NOTES).await;
+    assert_eq!(v["seq"], Value::Null, "{v}");
+    let (_, v) = s
+        .json(
+            "PUT",
+            NOTES,
+            json!({"content": "tab one", "base_seq": null}),
+        )
+        .await;
+    let tab_seq = v["seq"].as_i64().expect("a save returns its seq");
+    assert_eq!(v["conflict"], Value::Null);
+    let (_, v) = s.get(NOTES).await;
+    assert_eq!(v["seq"], json!(tab_seq));
+
+    // A laptop syncs a newer edit on that same base.
+    let out = f
+        .put(
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "laptop",
+            now(),
+            "laptop",
+            Some(tab_seq),
+        )
+        .unwrap();
+    assert!(matches!(out, PutOutcome::Stored { .. }), "{out:?}");
+
+    // The old tab saves again from its stale base: both versions are kept.
+    let (status, v) = s
+        .json(
+            "PUT",
+            NOTES,
+            json!({"content": "tab two", "base_seq": tab_seq}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["conflict"], "notes.md.conflict", "{v}");
+    let name = f.get(u, "mem", "03-notes", 1, "notes.md").unwrap().unwrap();
+    let copy = f
+        .get(u, "mem", "03-notes", 1, "notes.md.conflict")
+        .unwrap()
+        .unwrap();
+    let mut both = [name.content, copy.content];
+    both.sort();
+    assert_eq!(both, ["laptop".to_string(), "tab two".to_string()]);
+    assert_eq!(v["seq"], json!(name.seq));
+
+    // Answer drafts follow the same rule.
+    let answers = "/api/lessons/mem/02-answers/answers";
+    let (_, v) = s
+        .json(
+            "PUT",
+            answers,
+            json!({"answers": ["one"], "base_seq": null}),
+        )
+        .await;
+    let base = v["seq"].as_i64().unwrap();
+    let (_, v) = s.get(answers).await;
+    assert_eq!(v["seq"], json!(base));
+    f.put(
+        u,
+        "mem",
+        "02-answers",
+        1,
+        "answers.toml",
+        "answers = [\"two\"]\n",
+        now(),
+        "laptop",
+        Some(base),
+    )
+    .unwrap();
+    let (_, v) = s
+        .json(
+            "PUT",
+            answers,
+            json!({"answers": ["three"], "base_seq": base}),
+        )
+        .await;
+    assert_eq!(v["conflict"], "answers.toml.conflict", "{v}");
+}
+
+#[tokio::test]
+async fn only_the_store_makes_conflict_copies() {
+    let s = Server::new();
+    let (status, v) = s
+        .json(
+            "PUT",
+            &format!("{NOTES}.conflict"),
+            json!({"content": "fake"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{v}");
+    let out = s.files().put(
+        &s.user_id,
+        "mem",
+        "03-notes",
+        1,
+        "notes.md.conflict",
+        "x",
+        at(1),
+        "dev",
+        None,
+    );
+    assert!(matches!(out, Err(FileError::ConflictName(_))), "{out:?}");
+}
+
+#[tokio::test]
+async fn since_pages_by_limit() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    for (i, name) in ["notes.md", "answer.txt", "other"].iter().enumerate() {
+        f.put(
+            u,
+            "mem",
+            "03-notes",
+            1,
+            name,
+            "x",
+            at(i as i64),
+            "dev",
+            None,
+        )
+        .unwrap();
+    }
+    let first = f.since(u, 0, 2).unwrap();
+    assert_eq!(first.len(), 2);
+    let rest = f.since(u, first[1].seq, 2).unwrap();
+    assert_eq!(rest.len(), 1, "fewer than the limit: the end");
+    assert!(rest[0].seq > first[1].seq);
+}
+
+#[test]
+fn work_files_without_deleted_column_migrate() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("p.db");
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE work_files (
+                 user_id TEXT NOT NULL, module_id TEXT NOT NULL, lesson_key TEXT NOT NULL,
+                 revision INTEGER NOT NULL, name TEXT NOT NULL, content TEXT NOT NULL,
+                 edited_at INTEGER NOT NULL, device_id TEXT NOT NULL, seq INTEGER NOT NULL,
+                 PRIMARY KEY (user_id, module_id, lesson_key, revision, name));
+             INSERT INTO work_files VALUES ('u', 'mem', '03-notes', 1, 'notes.md', 'kept', 1, 'd', 1);",
+        )
+        .unwrap();
+    }
+    let clock = Arc::new(trainer::accounts::SystemClock);
+    let f = FileStore::open(&db, clock.clone(), "srv").unwrap();
+    let row = f
+        .get("u", "mem", "03-notes", 1, "notes.md")
+        .unwrap()
+        .unwrap();
+    assert_eq!((row.content.as_str(), row.deleted), ("kept", false));
+    drop(f);
+    // Opening again is a no-op.
+    FileStore::open(&db, clock, "srv").unwrap();
 }

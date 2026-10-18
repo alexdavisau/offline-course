@@ -3,12 +3,13 @@
 //! (design §3.11). The server's store never touches the filesystem beyond
 //! reading a lesson's starter files.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::accounts::files::{conflict_name, FileError, FileStore, CONFLICT_SUFFIX};
+use crate::accounts::files::{conflict_name, FileError, FileStore, PutOutcome, CONFLICT_SUFFIX};
 use crate::check::answer::{answers_file, parse_answers_file, ANSWERS_FILE};
 use crate::check::files::{safe_join, safe_join_existing};
 use crate::check::CheckSpec;
@@ -28,6 +29,8 @@ pub enum WorkError {
     TooLarge(String),
     /// The saved answers can't be read; the message is for the person.
     BadAnswers(String),
+    /// The device's `edited_at` is outside the allowed window.
+    BadClock,
     Io(io::Error),
     Db(FileError),
 }
@@ -38,6 +41,7 @@ impl fmt::Display for WorkError {
             WorkError::NotEditable(n) => write!(f, "{n} is not editable in this lesson"),
             WorkError::NotFound(n) => write!(f, "there is no {n}"),
             WorkError::TooLarge(msg) | WorkError::BadAnswers(msg) => write!(f, "{msg}"),
+            WorkError::BadClock => write!(f, "{}", crate::accounts::files::BAD_CLOCK),
             WorkError::Io(e) => write!(f, "{e}"),
             WorkError::Db(e) => write!(f, "{e}"),
         }
@@ -65,6 +69,8 @@ impl From<FileError> for WorkError {
     fn from(e: FileError) -> Self {
         match e {
             FileError::TooLarge(msg) => WorkError::TooLarge(msg),
+            FileError::BadClock => WorkError::BadClock,
+            FileError::ConflictName(n) => WorkError::NotEditable(n),
             e => WorkError::Db(e),
         }
     }
@@ -76,6 +82,32 @@ pub struct CheckInputs {
     pub answer: Option<String>,
     /// `None` lets an `answers` check read the working copy's file (local).
     pub answers: Option<Vec<String>>,
+    /// What saving the request's draft did; `None` when nothing was sent.
+    pub saved: Option<Saved>,
+}
+
+/// What a save did, for the page: the `seq` the name now holds (`None`
+/// on disk) and, after a conflict, where the other version was kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Saved {
+    pub seq: Option<i64>,
+    pub conflict: Option<String>,
+}
+
+impl From<PutOutcome> for Saved {
+    fn from(o: PutOutcome) -> Self {
+        let seq = Some(o.seq());
+        match o {
+            PutOutcome::Conflict { loser_name, .. } => Saved {
+                seq,
+                conflict: Some(loser_name),
+            },
+            _ => Saved {
+                seq,
+                conflict: None,
+            },
+        }
+    }
 }
 
 /// The lesson's own names the server stores for a learner: its editable
@@ -91,8 +123,9 @@ pub fn stored_names(l: &Lesson) -> Vec<&str> {
     names
 }
 
-/// Whether the server may store `name` for this lesson: one of
-/// [`stored_names`] or its `.conflict` twin.
+/// Whether the server may hold `name` for this lesson: one of
+/// [`stored_names`] or its `.conflict` twin. Only the store writes a twin
+/// (`FileStore::put` refuses one); the file routes may read and dismiss it.
 pub fn may_store(l: &Lesson, name: &str) -> bool {
     let base = name.strip_suffix(CONFLICT_SUFFIX).unwrap_or(name);
     stored_names(l).contains(&base)
@@ -124,40 +157,43 @@ pub enum WorkStore {
 }
 
 impl WorkStore {
-    /// A lesson file through the file routes (never `answers.toml`). A
-    /// file not saved yet reads as its starter, or empty.
+    /// A lesson file through the file routes (never `answers.toml`), with
+    /// the `seq` it is stored at (`None` on disk, or for a starter). A file
+    /// not saved yet reads as its starter, or empty.
     pub fn read(
         &self,
         learner: &str,
         m: &Module,
         l: &Lesson,
         name: &str,
-    ) -> Result<String, WorkError> {
+    ) -> Result<(String, Option<i64>), WorkError> {
         match self {
             WorkStore::Disk(ws) => {
                 ws.ensure(learner, m, l)?;
                 // A permitted file with no starter does not exist yet.
                 match ws.read(learner, m, l, name) {
                     Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
-                        Ok(String::new())
+                        Ok((String::new(), None))
                     }
-                    r => Ok(r?),
+                    r => Ok((r?, None)),
                 }
             }
             WorkStore::Db(files) => {
                 file_route_name(l, name)?;
                 if let Some(f) = files.get(learner, &m.id, &l.key, revision(l), name)? {
-                    return Ok(f.content);
+                    return Ok((f.content, Some(f.seq)));
                 }
                 if is_conflict(name) {
                     return Err(WorkError::NotFound(name.to_string()));
                 }
-                Ok(starter(l, name)?.unwrap_or_default())
+                Ok((starter(l, name)?.unwrap_or_default(), None))
             }
         }
     }
 
-    /// Saves a lesson file through the file routes (never `answers.toml`).
+    /// Saves a lesson file through the file routes (never `answers.toml`
+    /// or a `.conflict`). `base_seq` is the `seq` the page read; a stale
+    /// one keeps both versions (§3.11).
     pub fn write(
         &self,
         learner: &str,
@@ -165,69 +201,87 @@ impl WorkStore {
         l: &Lesson,
         name: &str,
         content: &str,
-    ) -> Result<(), WorkError> {
+        base_seq: Option<i64>,
+    ) -> Result<Saved, WorkError> {
         match self {
             WorkStore::Disk(ws) => {
                 ws.ensure(learner, m, l)?;
-                Ok(ws.write(learner, m, l, name, content)?)
+                ws.write(learner, m, l, name, content)?;
+                Ok(Saved::default())
             }
             WorkStore::Db(files) => {
                 file_route_name(l, name)?;
-                files.overwrite(learner, &m.id, &l.key, revision(l), name, content)?;
-                Ok(())
+                let out =
+                    files.save(learner, &m.id, &l.key, revision(l), name, content, base_seq)?;
+                Ok(out.into())
             }
         }
     }
 
-    /// The saved boxes' file text; `None` before the first save.
+    /// The saved boxes' file text and its `seq`; `None` before the first save.
     pub fn read_answers(
         &self,
         learner: &str,
         m: &Module,
         l: &Lesson,
-    ) -> Result<Option<String>, WorkError> {
+    ) -> Result<(Option<String>, Option<i64>), WorkError> {
         match self {
             WorkStore::Disk(ws) => {
                 ws.ensure(learner, m, l)?;
                 match ws.read_answers(learner, m, l) {
-                    Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-                    r => Ok(Some(r?)),
+                    Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+                        Ok((None, None))
+                    }
+                    r => Ok((Some(r?), None)),
                 }
             }
             WorkStore::Db(files) => {
                 answers_only(l)?;
-                Ok(files
-                    .get(learner, &m.id, &l.key, revision(l), ANSWERS_FILE)?
-                    .map(|f| f.content))
+                let f = files.get(learner, &m.id, &l.key, revision(l), ANSWERS_FILE)?;
+                Ok(match f {
+                    Some(f) => (Some(f.content), Some(f.seq)),
+                    None => (None, None),
+                })
             }
         }
     }
 
-    /// Saves the boxes, in item order, as `answers.toml`.
+    /// Saves the boxes, in item order, as `answers.toml`, from a page that
+    /// read them at `base_seq`.
     pub fn write_answers(
         &self,
         learner: &str,
         m: &Module,
         l: &Lesson,
         answers: &[String],
-    ) -> Result<(), WorkError> {
+        base_seq: Option<i64>,
+    ) -> Result<Saved, WorkError> {
         match self {
             WorkStore::Disk(ws) => {
                 ws.ensure(learner, m, l)?;
-                Ok(ws.write_answers(learner, m, l, answers)?)
+                ws.write_answers(learner, m, l, answers)?;
+                Ok(Saved::default())
             }
             WorkStore::Db(files) => {
                 answers_only(l)?;
                 let text = answers_file(answers);
-                files.overwrite(learner, &m.id, &l.key, revision(l), ANSWERS_FILE, &text)?;
-                Ok(())
+                let out = files.save(
+                    learner,
+                    &m.id,
+                    &l.key,
+                    revision(l),
+                    ANSWERS_FILE,
+                    &text,
+                    base_seq,
+                )?;
+                Ok(out.into())
             }
         }
     }
 
-    /// Discards the learner's edits. On the server each saved file is set
-    /// back to its starter (a write, so other devices hear of it) and
-    /// conflict copies are dropped.
+    /// Discards the learner's edits. On the server, in one transaction:
+    /// each saved file goes back to its starter (a write, so other devices
+    /// hear of it); conflict copies and older revisions become tombstones.
     pub fn reset(&self, learner: &str, m: &Module, l: &Lesson) -> Result<(), WorkError> {
         match self {
             WorkStore::Disk(ws) => {
@@ -235,19 +289,16 @@ impl WorkStore {
                 Ok(())
             }
             WorkStore::Db(files) => {
-                let rev = revision(l);
-                for f in files.list(learner, &m.id, &l.key, rev)? {
-                    if is_conflict(&f.name) {
-                        files.delete(learner, &m.id, &l.key, rev, &f.name)?;
-                        continue;
-                    }
-                    let start = if f.name == ANSWERS_FILE {
+                let mut starters = HashMap::new();
+                for name in stored_names(l) {
+                    let start = if name == ANSWERS_FILE {
                         answers_file(&[])
                     } else {
-                        starter(l, &f.name)?.unwrap_or_default()
+                        starter(l, name)?.unwrap_or_default()
                     };
-                    files.overwrite(learner, &m.id, &l.key, rev, &f.name, &start)?;
+                    starters.insert(name.to_string(), start);
                 }
+                files.reset(learner, &m.id, &l.key, revision(l), &starters)?;
                 Ok(())
             }
         }
@@ -283,7 +334,8 @@ impl WorkStore {
         }
     }
 
-    /// Dismisses a `.conflict` copy; any other name is refused.
+    /// Dismisses a `.conflict` copy; any other name is refused. On the
+    /// server it leaves a tombstone, so other devices drop theirs.
     pub fn dismiss(
         &self,
         learner: &str,
@@ -320,10 +372,11 @@ impl WorkStore {
         }
     }
 
-    /// Saves what a Check brought (so a reload shows what was checked) and
-    /// returns what the check reads. Without a body the saved draft is
-    /// checked. On the server the lesson folder stands in as the work dir:
-    /// only answer checks run there, and they read nothing from it.
+    /// Saves what a Check brought (so a reload shows what was checked),
+    /// from a page that read the draft at `base_seq`, and returns what the
+    /// check reads. Without a body the saved draft is checked. On the
+    /// server the lesson folder stands in as the work dir: only answer
+    /// checks run there, and they read nothing from it.
     pub fn check_inputs(
         &self,
         learner: &str,
@@ -331,20 +384,22 @@ impl WorkStore {
         l: &Lesson,
         answer: Option<String>,
         answers: Option<Vec<String>>,
+        base_seq: Option<i64>,
     ) -> Result<CheckInputs, WorkError> {
         let dir = match self {
             WorkStore::Disk(ws) => ws.ensure(learner, m, l)?,
             WorkStore::Db(_) => l.dir.clone(),
         };
         if is_answers(l) {
-            if let Some(a) = &answers {
-                self.write_answers(learner, m, l, a)?;
-            }
+            let saved = match &answers {
+                Some(a) => Some(self.write_answers(learner, m, l, a, base_seq)?),
+                None => None,
+            };
             let answers = match (self, answers) {
                 (_, Some(a)) => Some(a),
                 // The local check reads `answers.toml` itself.
                 (WorkStore::Disk(_), None) => None,
-                (WorkStore::Db(_), None) => Some(match self.read_answers(learner, m, l)? {
+                (WorkStore::Db(_), None) => Some(match self.read_answers(learner, m, l)?.0 {
                     Some(text) => parse_answers_file(&text)
                         .map_err(|e| WorkError::BadAnswers(e.to_string()))?,
                     None => vec![],
@@ -354,14 +409,15 @@ impl WorkStore {
                 dir,
                 answer: None,
                 answers,
+                saved,
             });
         }
-        let answer = match answer {
+        let (answer, saved) = match answer {
             Some(a) => {
-                self.save_answer(learner, m, l, &a)?;
-                Some(a)
+                let saved = self.save_answer(learner, m, l, &a, base_seq)?;
+                (Some(a), Some(saved))
             }
-            None => self.saved_answer(learner, m, l)?,
+            None => (self.saved_answer(learner, m, l)?, None),
         };
         // An answer check never reads `answers`; on the server it is given
         // empty so nothing could look for a file.
@@ -370,6 +426,7 @@ impl WorkStore {
             dir,
             answer,
             answers,
+            saved,
         })
     }
 
@@ -379,10 +436,14 @@ impl WorkStore {
         m: &Module,
         l: &Lesson,
         answer: &str,
-    ) -> Result<(), WorkError> {
+        base_seq: Option<i64>,
+    ) -> Result<Saved, WorkError> {
         match self {
-            WorkStore::Disk(ws) => Ok(ws.write(learner, m, l, ANSWER_FILE, answer)?),
-            WorkStore::Db(_) => self.write(learner, m, l, ANSWER_FILE, answer),
+            WorkStore::Disk(ws) => {
+                ws.write(learner, m, l, ANSWER_FILE, answer)?;
+                Ok(Saved::default())
+            }
+            WorkStore::Db(_) => self.write(learner, m, l, ANSWER_FILE, answer, base_seq),
         }
     }
 

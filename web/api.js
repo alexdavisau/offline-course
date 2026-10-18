@@ -92,16 +92,21 @@ export const lesson = (id, key) => request("GET", lessonPath(id, key));
 
 export const readFile = (id, key, name) =>
   request("GET", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`);
-export const writeFile = (id, key, name, content) =>
-  request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content });
+// Reads carry the `seq` the file is stored at (null for a starter or in the
+// local app); a save sends it back as `base_seq`, so a save from a page that
+// fell behind another device keeps both versions. A save answers
+// {ok, seq, conflict}: `conflict` names where the other version was kept.
+export const writeFile = (id, key, name, content, baseSeq = null) =>
+  request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq });
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
 // An array is a multi-answer lesson's boxes, in order, sent as `answers`.
-export const check = (id, key, answer) =>
-  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer } : { answer });
+// `baseSeq` is the saved draft's `seq`, as on a file save.
+export const check = (id, key, answer, baseSeq = null) =>
+  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq });
 // A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
 export const readAnswers = (id, key) => request("GET", `${lessonPath(id, key)}/answers`);
-export const writeAnswers = (id, key, answers) => request("PUT", `${lessonPath(id, key)}/answers`, { answers });
+export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq });
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.

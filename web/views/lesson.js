@@ -198,6 +198,7 @@ function workArea(kind, id, key, l, ctx) {
   const none = {
     panel,
     answer: () => undefined,
+    baseSeq: () => null, // the saved draft's seq, sent with Check
     beforeCheck: async () => {},
     afterCheck: () => {}, // the outcome is on screen
     afterReset: async () => {},
@@ -224,7 +225,30 @@ function workArea(kind, id, key, l, ctx) {
     panel.classList.add("answer-card");
     panel.append(h("label", { for: "answer" }, "Your answer"), input, h("p", { class: "muted" }, "Press Enter to check."));
     queueMicrotask(() => ctx.autofocus() && input.focus());
-    return { ...none, answer: () => input.value, afterReset: async () => (input.value = "") };
+    // On the server, Check saves the answer as a draft: send the seq it was
+    // read at, so another device's newer answer is kept, not replaced.
+    let seq = null;
+    const loadSeq = async () => {
+      if (!ctx.server) return;
+      const f = await api.readFile(id, key, "answer.txt");
+      seq = f.seq ?? null;
+      return f;
+    };
+    loadSeq().catch(() => {});
+    return {
+      ...none,
+      answer: () => input.value,
+      baseSeq: () => seq,
+      afterCheck: (out) => {
+        if ("seq" in out) seq = out.seq ?? null;
+        // Another device's answer holds the draft now: show it.
+        if (out.conflict) loadSeq().then((f) => f && ctx.live() && (input.value = f.content)).catch(() => {});
+      },
+      afterReset: async () => {
+        input.value = "";
+        await loadSeq().catch(() => {});
+      },
+    };
   }
 
   if (kind === "editor") {
@@ -240,10 +264,19 @@ function workArea(kind, id, key, l, ctx) {
     let loading = true; // no content yet: nothing to save, nothing to edit
     let busy = false; // a lesson request is in flight
     let refocus = false; // the editor had focus when the request started
+    let seq = null; // the stored seq the editor holds, sent back on save
     const save = async () => {
       if (loading) return;
-      await api.writeFile(id, key, file, cm.getValue());
-      state.textContent = "Saved";
+      const mine = cm.getValue();
+      const r = await api.writeFile(id, key, file, mine, seq);
+      seq = r.seq ?? null;
+      if (!r.conflict) {
+        state.textContent = "Saved";
+        return;
+      }
+      // Another device saved too: show what the file holds now.
+      await load();
+      state.textContent = cm.getValue() === mine ? `Saved · another device's version is kept as ${r.conflict}` : `Another device saved a newer version · yours is kept as ${r.conflict}`;
     };
     const saveNow = () => save().catch((e) => ctx.showError(e));
     const cm = CodeMirror(host, {
@@ -291,6 +324,7 @@ function workArea(kind, id, key, l, ctx) {
       loading = true;
       lock();
       const f = await api.readFile(id, key, file);
+      seq = f.seq ?? null;
       cm.setValue(f.content);
       cm.clearHistory(); // undo must not step back past the loaded file
       loading = false;
@@ -386,6 +420,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   let timer = null;
   let loading = true; // nothing to save until the saved answers are in
   let focusedOnce = false;
+  let seq = null; // the stored seq the boxes were read at, sent back on save
   const fields = l.answer_boxes.map((b, i) => {
     const input = h("input", {
       id: `answer-${i}`,
@@ -419,8 +454,18 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     clearTimeout(timer);
     timer = null;
     if (loading) return; // queued: saved once the load has merged it
-    await api.writeAnswers(id, key, values());
+    const mine = values();
+    const r = await api.writeAnswers(id, key, mine, seq);
+    seq = r.seq ?? null;
+    if (r.conflict) return conflicted(mine, r.conflict);
     if (ctx.live()) state.textContent = "· Saved";
+  };
+  /** Another device saved different answers: show what is stored now. */
+  const conflicted = async (mine, keptAs) => {
+    await load();
+    if (!ctx.live()) return;
+    const same = values().every((v, i) => v === (mine[i] || ""));
+    state.textContent = same ? `· Saved · another device's answers are kept as ${keptAs}` : `· Another device saved newer answers · yours are kept as ${keptAs}`;
   };
   const saveNow = () => save().catch((e) => ctx.live() && ctx.showError(e));
   const queueSave = () => {
@@ -439,6 +484,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     loading = true;
     touched.clear();
     const saved = await api.readAnswers(id, key);
+    seq = saved.seq ?? null;
     // Typing that happened during the load wins over the saved draft.
     inputs.forEach((x, i) => {
       if (!touched.has(i)) x.value = saved.answers[i] || "";
@@ -456,6 +502,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   return {
     ...none,
     answer: values,
+    baseSeq: () => seq,
     // Phones: the Work tab became visible.
     shown: focusFirstEmpty,
     // Check sends and saves the boxes itself: drop a pending save.
@@ -464,6 +511,8 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       timer = null;
     },
     afterCheck: (out) => {
+      if ("seq" in out) seq = out.seq ?? null;
+      if (out.conflict) conflicted(values(), out.conflict).catch((e) => ctx.live() && ctx.showError(e));
       if (!out.criteria) return;
       let target = null;
       let stretchTarget = null;
@@ -498,6 +547,9 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       });
       problem.hidden = true;
       state.textContent = "";
+      // Reset re-stamped the draft: pick up its new seq.
+      const saved = await api.readAnswers(id, key).catch(() => null);
+      if (saved) seq = saved.seq ?? null;
     },
     dispose: () => {
       // Leaving the lesson saves what was typed since the last save.
@@ -522,6 +574,7 @@ function localOnlyArea(l) {
   return {
     panel,
     answer: () => undefined,
+    baseSeq: () => null,
     beforeCheck: async () => {},
     afterCheck: noop,
     afterReset: async () => {},
@@ -651,7 +704,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   // jump the page (and raise a phone's keyboard) before anything is read.
   const autofocus = () => !(stacked && phone.matches);
   const wa = here
-    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus })
+    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server") })
     : localOnlyArea(l);
   const busy = (on) => {
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
@@ -717,7 +770,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     status.textContent = "Checking…";
     try {
       await wa.beforeCheck();
-      const out = await api.check(id, key, typed);
+      const out = await api.check(id, key, typed, wa.baseSeq());
       status.textContent = "";
       if (out.criteria || !out.passed) renderGoals(goals, l.goals, l.stretch, out, "Goals", GOAL_MSG);
       else goals.hidden = !l.goals.length; // a single check: the pass moment says it

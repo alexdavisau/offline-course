@@ -26,6 +26,7 @@ pub mod api;
 pub mod auth;
 pub mod client_ip;
 mod health;
+mod prefs;
 #[cfg(feature = "local")]
 mod pty;
 pub mod roles;
