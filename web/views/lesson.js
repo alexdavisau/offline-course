@@ -56,6 +56,51 @@ function imageViewer() {
 }
 
 /**
+ * The trust question for a downloaded module (design §3.12): asked once per
+ * module version and server, before its checks or Run first run code on
+ * this computer. Focus starts on Cancel; Esc cancels.
+ */
+function trustDialog() {
+  const heading = h("h2", { id: "trust-title", class: "trust-title" });
+  const body = h("p", { id: "trust-body" });
+  const cancel = h("button", { type: "button", class: "outline" }, "Cancel");
+  const yes = h("button", { type: "button", class: "primary" }, "Trust and continue");
+  const dialog = h(
+    "dialog",
+    { class: "trust-dialog", "aria-labelledby": "trust-title", "aria-describedby": "trust-body" },
+    heading,
+    body,
+    h("p", { class: "trust-note" }, "Only continue if you trust that server. You won't be asked again for this version."),
+    h("div", { class: "trust-actions" }, cancel, yes),
+  );
+  let answer = null;
+  cancel.addEventListener("click", () => dialog.close("cancel"));
+  yes.addEventListener("click", () => dialog.close("trust"));
+  dialog.addEventListener("close", () => {
+    if (answer) answer(dialog.returnValue === "trust");
+    answer = null;
+  });
+  return {
+    dialog,
+    /** Resolves true when the person trusts `t` ({id, version, title, origin}). */
+    ask(t) {
+      const from = t.origin === "unknown" ? "a server this app has no record of" : t.origin;
+      heading.textContent = `Trust \u201c${t.title}\u201d v${t.version} from ${from}?`;
+      body.textContent = "This course runs commands on your computer when you check or run lessons.";
+      dialog.returnValue = "";
+      return new Promise((resolve) => {
+        answer = resolve;
+        dialog.showModal();
+        cancel.focus();
+      });
+    },
+    dispose() {
+      if (dialog.open) dialog.close();
+    },
+  };
+}
+
+/**
  * Lesson images: the server only writes `<img>` for the module's own
  * `/module-assets/` files; anything else is dropped to its alt text. Each
  * image not inside a link becomes a button that opens it full size.
@@ -198,6 +243,7 @@ function workArea(kind, id, key, l, ctx) {
   const none = {
     panel,
     answer: () => undefined,
+    baseSeq: () => null, // the saved draft's seq, sent with Check
     beforeCheck: async () => {},
     afterCheck: () => {}, // the outcome is on screen
     afterReset: async () => {},
@@ -224,7 +270,30 @@ function workArea(kind, id, key, l, ctx) {
     panel.classList.add("answer-card");
     panel.append(h("label", { for: "answer" }, "Your answer"), input, h("p", { class: "muted" }, "Press Enter to check."));
     queueMicrotask(() => ctx.autofocus() && input.focus());
-    return { ...none, answer: () => input.value, afterReset: async () => (input.value = "") };
+    // On the server, Check saves the answer as a draft: send the seq it was
+    // read at, so another device's newer answer is kept, not replaced.
+    let seq = null;
+    const loadSeq = async () => {
+      if (!ctx.server) return;
+      const f = await api.readFile(id, key, "answer.txt");
+      seq = f.seq ?? null;
+      return f;
+    };
+    loadSeq().catch(() => {});
+    return {
+      ...none,
+      answer: () => input.value,
+      baseSeq: () => seq,
+      afterCheck: (out) => {
+        if ("seq" in out) seq = out.seq ?? null;
+        // Another device's answer holds the draft now: show it.
+        if (out.conflict) loadSeq().then((f) => f && ctx.live() && (input.value = f.content)).catch(() => {});
+      },
+      afterReset: async () => {
+        input.value = "";
+        await loadSeq().catch(() => {});
+      },
+    };
   }
 
   if (kind === "editor") {
@@ -240,10 +309,19 @@ function workArea(kind, id, key, l, ctx) {
     let loading = true; // no content yet: nothing to save, nothing to edit
     let busy = false; // a lesson request is in flight
     let refocus = false; // the editor had focus when the request started
+    let seq = null; // the stored seq the editor holds, sent back on save
     const save = async () => {
       if (loading) return;
-      await api.writeFile(id, key, file, cm.getValue());
-      state.textContent = "Saved";
+      const mine = cm.getValue();
+      const r = await api.writeFile(id, key, file, mine, seq);
+      seq = r.seq ?? null;
+      if (!r.conflict) {
+        state.textContent = "Saved";
+        return;
+      }
+      // Another device saved too: show what the file holds now.
+      await load();
+      state.textContent = cm.getValue() === mine ? `Saved · another device's version is kept as ${r.conflict}` : `Another device saved a newer version · yours is kept as ${r.conflict}`;
     };
     const saveNow = () => save().catch((e) => ctx.showError(e));
     const cm = CodeMirror(host, {
@@ -291,6 +369,7 @@ function workArea(kind, id, key, l, ctx) {
       loading = true;
       lock();
       const f = await api.readFile(id, key, file);
+      seq = f.seq ?? null;
       cm.setValue(f.content);
       cm.clearHistory(); // undo must not step back past the loaded file
       loading = false;
@@ -386,6 +465,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   let timer = null;
   let loading = true; // nothing to save until the saved answers are in
   let focusedOnce = false;
+  let seq = null; // the stored seq the boxes were read at, sent back on save
   const fields = l.answer_boxes.map((b, i) => {
     const input = h("input", {
       id: `answer-${i}`,
@@ -419,8 +499,18 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     clearTimeout(timer);
     timer = null;
     if (loading) return; // queued: saved once the load has merged it
-    await api.writeAnswers(id, key, values());
+    const mine = values();
+    const r = await api.writeAnswers(id, key, mine, seq);
+    seq = r.seq ?? null;
+    if (r.conflict) return conflicted(mine, r.conflict);
     if (ctx.live()) state.textContent = "· Saved";
+  };
+  /** Another device saved different answers: show what is stored now. */
+  const conflicted = async (mine, keptAs) => {
+    await load();
+    if (!ctx.live()) return;
+    const same = values().every((v, i) => v === (mine[i] || ""));
+    state.textContent = same ? `· Saved · another device's answers are kept as ${keptAs}` : `· Another device saved newer answers · yours are kept as ${keptAs}`;
   };
   const saveNow = () => save().catch((e) => ctx.live() && ctx.showError(e));
   const queueSave = () => {
@@ -439,6 +529,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     loading = true;
     touched.clear();
     const saved = await api.readAnswers(id, key);
+    seq = saved.seq ?? null;
     // Typing that happened during the load wins over the saved draft.
     inputs.forEach((x, i) => {
       if (!touched.has(i)) x.value = saved.answers[i] || "";
@@ -456,6 +547,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   return {
     ...none,
     answer: values,
+    baseSeq: () => seq,
     // Phones: the Work tab became visible.
     shown: focusFirstEmpty,
     // Check sends and saves the boxes itself: drop a pending save.
@@ -464,6 +556,8 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       timer = null;
     },
     afterCheck: (out) => {
+      if ("seq" in out) seq = out.seq ?? null;
+      if (out.conflict) conflicted(values(), out.conflict).catch((e) => ctx.live() && ctx.showError(e));
       if (!out.criteria) return;
       let target = null;
       let stretchTarget = null;
@@ -498,11 +592,92 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       });
       problem.hidden = true;
       state.textContent = "";
+      // Reset re-stamped the draft: pick up its new seq.
+      const saved = await api.readAnswers(id, key).catch(() => null);
+      if (saved) seq = saved.seq ?? null;
     },
     dispose: () => {
       // Leaving the lesson saves what was typed since the last save.
       if (timer) save().catch(() => {});
     },
+  };
+}
+
+/**
+ * In place of the work area, for a lesson this server can't check (it runs
+ * code, or its module needs the local app): the reason, and where to do it.
+ */
+/**
+ * Another device's version of a file, kept by sync as `<name>.conflict`:
+ * "Use it" makes it the file, "Dismiss" drops it. Either reloads the lesson.
+ */
+function conflictNotices(id, key, names, ctx) {
+  if (!names || !names.length) return null;
+  const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  return h(
+    "div",
+    { class: "conflicts" },
+    names.map((name) => {
+      const copy = `${name}.conflict`;
+      const msg = h("span", { class: "meta", role: "status" });
+      const act = async (fn) => {
+        try {
+          await fn();
+          reload();
+        } catch (e) {
+          if (ctx.live()) msg.textContent = e.message;
+        }
+      };
+      const useIt = async () => {
+        const f = await api.readFile(id, key, copy);
+        if (name === "answers.toml") {
+          // Answer boxes go back through the answers route.
+          if (!Array.isArray(f.answers)) throw new Error("The other device's answers can't be read.");
+          const current = await api.readAnswers(id, key);
+          await api.writeAnswers(id, key, f.answers, current.seq ?? null);
+          await api.dismissFile(id, key, copy);
+          return;
+        }
+        // Saved against the file as it stands, so it replaces it outright.
+        const current = await api.readFile(id, key, name);
+        await api.writeFile(id, key, name, f.content, current.seq ?? null);
+        await api.dismissFile(id, key, copy);
+      };
+      return h(
+        "p",
+        { class: "conflict-notice", role: "alert" },
+        "Your other device saved a different version. It's in ",
+        h("code", {}, copy),
+        ". ",
+        h("button", { type: "button", class: "outline", onclick: () => act(useIt) }, "Use it"),
+        " ",
+        h("button", { type: "button", class: "text-button", onclick: () => act(() => api.dismissFile(id, key, copy)) }, "Dismiss"),
+        " ",
+        msg,
+      );
+    }),
+  );
+}
+
+function localOnlyArea(l) {
+  const reason = l.local_reason || "this lesson needs your computer";
+  const panel = h(
+    "div",
+    { class: "work-card local-only-card", role: "note" },
+    h("p", { class: "local-only-title" }, "Do this in the local app"),
+    h("p", { class: "muted" }, `You can read it here, but ${reason}.`),
+  );
+  const noop = () => {};
+  return {
+    panel,
+    answer: () => undefined,
+    baseSeq: () => null,
+    beforeCheck: async () => {},
+    afterCheck: noop,
+    afterReset: async () => {},
+    setBusy: noop,
+    shown: noop,
+    dispose: noop,
   };
 }
 
@@ -516,12 +691,32 @@ export async function lessonView({ id, key, preview }, ctx) {
   const idx = flat.findIndex((x) => x.key === key);
   const next = idx >= 0 ? flat[idx + 1] : undefined;
   const game = !!ctx.theme.game;
+  // `false` on the server for a lesson that runs code: read-only, no actions.
+  const here = l.runs_here !== false;
 
   // The server's lesson text; its `# ` title moves into the header row.
   const content = h("div", { class: "lesson-body" });
   content.innerHTML = l.html; // server-rendered and escaped; see api.rs `lesson`
   neuterLinks(content);
   const viewer = imageViewer();
+  const trust = trustDialog();
+  ctx.onLeave(() => trust.dispose());
+  const UNTRUSTED = Symbol("untrusted");
+  /**
+   * Runs `call`; when a downloaded module's code needs trust first, asks,
+   * records the answer and tries once more. UNTRUSTED when declined.
+   */
+  async function trusted(call) {
+    try {
+      return await call();
+    } catch (e) {
+      if (!e.needsTrust) throw e;
+      if (!(await trust.ask(e.needsTrust))) return UNTRUSTED;
+      await api.trustModule(e.needsTrust.id, e.needsTrust.version);
+      return await call();
+    }
+  }
+  const NOT_TRUSTED = "Nothing ran: this module's code isn't trusted on this computer.";
   ctx.onLeave(() => viewer.dispose());
   prepareImages(content, viewer);
   const h1 = content.querySelector("h1");
@@ -561,7 +756,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const previewResult = h("section", { class: "goals preview-result", hidden: true });
   const checkBtn = h("button", { class: "primary check", onclick: () => runCheck() }, "Check");
   const resetBtn = h("button", { class: "text-button", onclick: () => runReset() }, "Reset");
-  const canRun = l.run && l.work_area === "editor";
+  const canRun = here && l.run && l.work_area === "editor";
   const runBtn = canRun ? h("button", { class: "secondary", onclick: () => runRun() }, "Run") : null;
   const runOutput = h("div", { class: "run-output", "aria-live": "polite", hidden: true });
 
@@ -570,7 +765,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   let hintBtn = null;
   let hintLabel = null;
   let hintRecorded = false;
-  if (l.hint_html) {
+  if (l.hint_html && here) {
     hintBox.innerHTML = l.hint_html; // server-rendered and escaped, like `html`
     neuterLinks(hintBox);
     prepareImages(hintBox, viewer);
@@ -607,7 +802,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const answerBtn = h("button", { class: "outline show-answer", hidden: true, onclick: () => showAnswer() }, "Show answer");
   const answerBox = h("div", { class: "solution", hidden: true });
   let revealed = false; // the answer is on screen; don't offer it again until Reset
-  const previewBtn = preview ? h("button", { class: "preview", onclick: () => runPreview() }, "Run check against solution") : null;
+  const previewBtn = preview && here ? h("button", { class: "preview", onclick: () => runPreview() }, "Run check against solution") : null;
 
   const showError = (e) => {
     if (e.status === 401) return ctx.lostLearner();
@@ -623,7 +818,9 @@ export async function lessonView({ id, key, preview }, ctx) {
   // In one column the boxes sit below the text: focusing one on load would
   // jump the page (and raise a phone's keyboard) before anything is read.
   const autofocus = () => !(stacked && phone.matches);
-  const wa = workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus });
+  const wa = here
+    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server") })
+    : localOnlyArea(l);
   const busy = (on) => {
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
     wa.setBusy(on);
@@ -688,7 +885,11 @@ export async function lessonView({ id, key, preview }, ctx) {
     status.textContent = "Checking…";
     try {
       await wa.beforeCheck();
-      const out = await api.check(id, key, typed);
+      const out = await trusted(() => api.check(id, key, typed, wa.baseSeq()));
+      if (out === UNTRUSTED) {
+        status.textContent = NOT_TRUSTED;
+        return;
+      }
       status.textContent = "";
       if (out.criteria || !out.passed) renderGoals(goals, l.goals, l.stretch, out, "Goals", GOAL_MSG);
       else goals.hidden = !l.goals.length; // a single check: the pass moment says it
@@ -720,7 +921,11 @@ export async function lessonView({ id, key, preview }, ctx) {
     status.textContent = "Running…";
     try {
       await wa.beforeCheck();
-      const out = await api.run(id, key);
+      const out = await trusted(() => api.run(id, key));
+      if (out === UNTRUSTED) {
+        status.textContent = NOT_TRUSTED;
+        return;
+      }
       status.textContent = "";
       renderRun(runOutput, out);
       showWork(runOutput);
@@ -778,7 +983,11 @@ export async function lessonView({ id, key, preview }, ctx) {
   async function runPreview() {
     busy(true);
     try {
-      const out = await api.previewCheck(id, key);
+      const out = await trusted(() => api.previewCheck(id, key));
+      if (out === UNTRUSTED) {
+        status.textContent = NOT_TRUSTED;
+        return;
+      }
       renderGoals(previewResult, l.goals, l.stretch, out, out.passed ? "Solution passes" : "Solution fails");
       showWork(previewResult);
     } catch (e) {
@@ -812,6 +1021,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const right = h(
     "div",
     { class: "work" },
+    here ? conflictNotices(id, key, l.conflicts, ctx) : null,
     wa.before,
     wa.panel,
     wa.after,
@@ -820,7 +1030,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     h("div", { class: "outcome-region", "aria-live": "polite" }, goals, passBox),
     h("div", { class: "outcome-region", "aria-live": "polite" }, previewResult),
     status,
-    h("div", { class: "action-bar" }, runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), resetBtn),
+    here ? h("div", { class: "action-bar" }, runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), resetBtn) : null,
   );
   // The panels are tab panels only while the tabs show (phones); on wider
   // screens both sit side by side and the hidden tabs must not label them.
@@ -842,6 +1052,6 @@ export async function lessonView({ id, key, preview }, ctx) {
   ctx.onLeave(() => phone.removeEventListener("change", tabRoles));
   tabButtons.lesson.setAttribute("aria-controls", "panel-lesson");
   tabButtons.work.setAttribute("aria-controls", "panel-work");
-  root.append(...(stacked ? [] : [tabBar]), left, right, viewer.dialog);
+  root.append(...(stacked ? [] : [tabBar]), left, right, viewer.dialog, trust.dialog);
   return root;
 }

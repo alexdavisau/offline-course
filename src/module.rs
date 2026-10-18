@@ -2,7 +2,7 @@ use crate::check::CheckSpec;
 use crate::diag::Diagnostic;
 use crate::frontmatter::split_front_matter;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -158,7 +158,7 @@ fn diag(file: &Path, line: Option<usize>, message: impl Into<String>) -> Diagnos
 }
 
 /// Lesson keys and module ids become URL segments and folder names.
-fn is_identifier(s: &str) -> bool {
+pub fn is_identifier(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
@@ -696,6 +696,13 @@ fn builds_on_errors(chapters: &[Chapter], failed: &HashSet<String>) -> Vec<Diagn
 }
 
 pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {
+    let (mods, diags, _) = load_folder(dir);
+    (mods, diags)
+}
+
+/// [`load_modules`], and every id a folder there claimed (with one of its
+/// folders), duplicates that loaded for neither included.
+fn load_folder(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>, HashMap<String, PathBuf>) {
     let mut mods = Vec::new();
     let mut diags = Vec::new();
     match sorted_subdirs(dir) {
@@ -709,6 +716,10 @@ pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {
         }
         Err(e) => diags.push(diag(dir, None, format!("cannot read modules dir: {e}"))),
     }
+    let claimed: HashMap<String, PathBuf> = mods
+        .iter()
+        .map(|m| (m.id.clone(), m.root.clone()))
+        .collect();
     // Two folders claiming one id would share progress and URLs; neither wins.
     let mut dupes = HashSet::new();
     for (i, m) in mods.iter().enumerate() {
@@ -726,7 +737,215 @@ pub fn load_modules(dir: &Path) -> (Vec<Module>, Vec<Diagnostic>) {
         }
     }
     mods.retain(|m| !dupes.contains(&m.id));
-    (mods, diags)
+    (mods, diags, claimed)
+}
+
+/// Where the local app keeps downloaded modules: `{data}/modules`, one
+/// `<id>@<version>` folder each.
+pub fn downloads_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("modules")
+}
+
+/// A module version, `MAJOR.MINOR.PATCH` compared numerically. Anything
+/// else (a pre-release, a missing part, a sign, a leading zero such as
+/// `01`, which would make `1.0.1` and `1.0.01` two names for one version)
+/// is `None`.
+pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = [0u64; 3];
+    let mut it = v.split('.');
+    for part in &mut parts {
+        let p = it.next()?;
+        if p.is_empty()
+            || !p.bytes().all(|b| b.is_ascii_digit())
+            || (p.len() > 1 && p.starts_with('0'))
+        {
+            return None;
+        }
+        *part = p.parse().ok()?;
+    }
+    it.next()
+        .is_none()
+        .then_some((parts[0], parts[1], parts[2]))
+}
+
+/// What the local app loads (design §3.4): its modules folder, plus the
+/// highest version of each downloaded module.
+pub struct Library {
+    pub modules: Vec<Module>,
+    pub errors: Vec<Diagnostic>,
+    /// Not problems: each older downloaded version, kept on disk unloaded.
+    pub notes: Vec<Diagnostic>,
+}
+
+/// One `{data}/modules/<id>@<version>` folder.
+struct Download {
+    id: String,
+    version: String,
+    parsed: Option<(u64, u64, u64)>,
+    path: PathBuf,
+}
+
+/// A staging folder older than this was left by an install that was cut
+/// short (a live one takes seconds).
+pub const STALE_STAGING: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Removes `path` if it is a real folder (never a link) last changed more
+/// than [`STALE_STAGING`] ago. Best effort: a failure leaves it for next time.
+fn sweep_stale_staging(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    let old = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age > STALE_STAGING);
+    if meta.is_dir() && old {
+        // `remove_dir_all` doesn't follow links inside the folder either.
+        let _ = fs::remove_dir_all(path);
+    }
+}
+
+/// The highest version of each module in `dir` (`<id>@<version>` folders).
+/// A version that doesn't parse sorts below every parsed one and is
+/// reported, never loaded; when the highest fails to load, the next one
+/// down is tried. Older versions stay on disk, each noted once.
+fn load_downloads(dir: &Path) -> Library {
+    let mut lib = Library {
+        modules: Vec::new(),
+        errors: Vec::new(),
+        notes: Vec::new(),
+    };
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return lib,
+        Err(e) => {
+            lib.errors
+                .push(diag(dir, None, format!("cannot read downloads: {e}")));
+            return lib;
+        }
+    };
+    let mut by_id: HashMap<String, Vec<Download>> = HashMap::new();
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        // `.staging-*`: an install in progress, or one that was cut short.
+        if name.starts_with('.') {
+            if name.starts_with(".staging-") {
+                sweep_stale_staging(&e.path());
+            }
+            continue;
+        }
+        let path = e.path();
+        // `file_type` doesn't follow links: a link is never loaded.
+        match e.file_type() {
+            Ok(t) if t.is_dir() => {}
+            Ok(t) if t.is_symlink() => {
+                lib.errors.push(diag(
+                    &path,
+                    None,
+                    "is a symbolic link; a downloaded module must be a real folder",
+                ));
+                continue;
+            }
+            _ => continue,
+        }
+        let Some((id, version)) = name
+            .split_once('@')
+            .filter(|(id, v)| is_identifier(id) && !v.is_empty())
+        else {
+            lib.errors.push(diag(
+                &path,
+                None,
+                "isn't a downloaded module folder (named <id>@<version>)",
+            ));
+            continue;
+        };
+        let parsed = parse_version(version);
+        if parsed.is_none() {
+            lib.errors.push(diag(
+                &path,
+                None,
+                format!("version \"{version}\" isn't MAJOR.MINOR.PATCH, so it isn't loaded"),
+            ));
+            continue;
+        }
+        by_id.entry(id.to_string()).or_default().push(Download {
+            id: id.to_string(),
+            version: version.to_string(),
+            parsed,
+            path,
+        });
+    }
+    let mut ids: Vec<String> = by_id.keys().cloned().collect();
+    ids.sort();
+    for id in ids {
+        let mut versions = by_id.remove(&id).unwrap_or_default();
+        versions.sort_by(|a, b| b.parsed.cmp(&a.parsed));
+        let mut loaded: Option<String> = None;
+        for d in versions {
+            if let Some(newer) = &loaded {
+                lib.notes.push(diag(
+                    &d.path,
+                    None,
+                    format!(
+                        "{} {} is an older download, kept on disk but not loaded ({newer} is)",
+                        d.id, d.version
+                    ),
+                ));
+                continue;
+            }
+            match load_module(&d.path) {
+                Ok(m) if m.id == d.id && m.version == d.version => {
+                    loaded = Some(m.version.clone());
+                    lib.modules.push(m);
+                }
+                Ok(m) => lib.errors.push(diag(
+                    &d.path.join("module.toml"),
+                    None,
+                    format!(
+                        "the folder says {}@{} but module.toml says {}@{}",
+                        d.id, d.version, m.id, m.version
+                    ),
+                )),
+                Err(mut e) => lib.errors.append(&mut e),
+            }
+        }
+    }
+    lib
+}
+
+/// The local app's library: `modules_dir`, plus the downloads in
+/// `{data_dir}/modules` when `data_dir` is given. A module id in both
+/// loads from `modules_dir` (an author's folder overrides a download), and
+/// the clash is reported once. Two folders in `modules_dir` with one id
+/// still load neither, and a download with that id doesn't load either.
+pub fn load_library(modules_dir: &Path, data_dir: Option<&Path>) -> Library {
+    let (mut modules, mut errors, claimed) = load_folder(modules_dir);
+    let mut notes = Vec::new();
+    if let Some(data) = data_dir {
+        let downloads = load_downloads(&downloads_dir(data));
+        errors.extend(downloads.errors);
+        notes = downloads.notes;
+        for m in downloads.modules {
+            match claimed.get(&m.id) {
+                Some(folder) => errors.push(diag(
+                    &m.root.join("module.toml"),
+                    None,
+                    format!(
+                        "module `{}` is also in {}, which wins over a download",
+                        m.id,
+                        folder.display()
+                    ),
+                )),
+                None => modules.push(m),
+            }
+        }
+    }
+    Library {
+        modules,
+        errors,
+        notes,
+    }
 }
 
 /// What the learner sees of a lesson body (design §3.7): the body without its

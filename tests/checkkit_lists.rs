@@ -1,5 +1,7 @@
 //! Runs the stdlib unittest suite that sits next to `checkkit.py`.
 
+#![cfg(feature = "local")]
+
 use std::process::Command;
 
 #[test]

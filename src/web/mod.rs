@@ -1,6 +1,10 @@
-//! Local HTTP app: router, identity seam, Host/Origin guard and embedded assets.
+//! The HTTP app for both roles: router, identity seam, Host/Origin guard and
+//! embedded assets.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+
+use anyhow::Context;
 
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -14,11 +18,24 @@ use serde_json::json;
 use crate::diag::Diagnostic;
 use crate::module::Module;
 use crate::progress::{Learner, ProgressStore};
+use crate::server::{ServerConfig, ServerHooks, ServerState};
+use crate::sync::client::SyncClient;
+use crate::work_store::WorkStore;
 use crate::workspace::Workspace;
 
 pub mod api;
+pub mod auth;
+pub mod client_ip;
+mod health;
+mod prefs;
+#[cfg(feature = "local")]
 mod pty;
+pub mod roles;
+mod sync;
+pub mod sync_client;
 mod theme;
+mod trust;
+mod users;
 
 /// One load of the modules directory: what loaded and what did not.
 pub struct ModuleSet {
@@ -26,22 +43,65 @@ pub struct ModuleSet {
     pub load_errors: Vec<Diagnostic>,
 }
 
+/// Where a reload reads from: the modules folder and, in the local app,
+/// the downloads in `{data}/modules` ([`crate::module::load_library`]).
+#[derive(Clone, Debug)]
+pub struct LibrarySource {
+    pub modules_dir: PathBuf,
+    pub data_dir: Option<PathBuf>,
+}
+
+impl LibrarySource {
+    pub fn load(&self) -> crate::module::Library {
+        crate::module::load_library(&self.modules_dir, self.data_dir.as_deref())
+    }
+}
+
 /// The swappable module set. A request takes one [`snapshot`](Self::snapshot)
 /// and uses it throughout, so a reload never changes a request midway.
-pub struct SharedModules(RwLock<Arc<ModuleSet>>);
+pub struct SharedModules {
+    set: RwLock<Arc<ModuleSet>>,
+    source: Option<LibrarySource>,
+}
 
 impl SharedModules {
     pub fn new(modules: Vec<Module>, load_errors: Vec<Diagnostic>) -> Self {
-        Self(RwLock::new(Arc::new(ModuleSet {
-            modules,
-            load_errors,
-        })))
+        Self {
+            set: RwLock::new(Arc::new(ModuleSet {
+                modules,
+                load_errors,
+            })),
+            source: None,
+        }
+    }
+
+    /// Loads `source` now, and again on every [`reload`](Self::reload).
+    /// Returns the set and the first load's notes (older downloads kept).
+    pub fn library(source: LibrarySource) -> (Self, Vec<Diagnostic>) {
+        let lib = source.load();
+        let mut set = Self::new(lib.modules, lib.errors);
+        set.source = Some(source);
+        (set, lib.notes)
+    }
+
+    /// Where reloads read from, if anywhere.
+    pub fn source(&self) -> Option<&LibrarySource> {
+        self.source.as_ref()
+    }
+
+    /// Loads the source again and swaps it in (a no-op without one).
+    /// Blocking: file reads.
+    pub fn reload(&self) {
+        if let Some(src) = &self.source {
+            let lib = src.load();
+            self.swap(lib.modules, lib.errors);
+        }
     }
 
     /// A cheap clone of the current set.
     pub fn snapshot(&self) -> Arc<ModuleSet> {
         // The lock guards a single pointer; a poisoned lock still holds a valid one.
-        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.set.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn swap(&self, modules: Vec<Module>, load_errors: Vec<Diagnostic>) {
@@ -49,7 +109,24 @@ impl SharedModules {
             modules,
             load_errors,
         });
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = new;
+        *self.set.write().unwrap_or_else(|e| e.into_inner()) = new;
+    }
+}
+
+/// Which app this process is: the single-learner local app, or the shared
+/// server that never runs learner code (design §3.5–3.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppRole {
+    Local,
+    Server,
+}
+
+impl AppRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AppRole::Local => "local",
+            AppRole::Server => "server",
+        }
     }
 }
 
@@ -58,45 +135,286 @@ pub struct AppState {
     pub modules: Arc<SharedModules>,
     /// Locks internally; no outer Mutex needed.
     pub store: Arc<ProgressStore>,
+    /// Run and the terminal's working copies (local role only).
     pub workspace: Arc<Workspace>,
+    /// Working files and answer drafts: `workspace` in the local role, the
+    /// database on the server, which never writes `{data}/work`.
+    pub work: WorkStore,
     pub device_id: String,
+    /// The port actually bound: the local app's, or the server's `bind` port.
     pub port: u16,
     /// Where progress, workspaces, `config.toml` and user themes live.
-    pub data_dir: std::path::PathBuf,
+    pub data_dir: PathBuf,
+    pub role: AppRole,
+    /// The server role's configuration; `None` in the local role.
+    pub server: Option<Arc<ServerState>>,
+    /// The local app's sync client; `None` in the server role.
+    pub sync: Option<Arc<SyncClient>>,
+}
+
+impl AppState {
+    /// The local app on `port`, keeping its data in `data_dir`.
+    pub fn local(modules: Arc<SharedModules>, data_dir: &Path, port: u16) -> anyhow::Result<Self> {
+        Self::open(modules, data_dir, port, AppRole::Local, None)
+    }
+
+    /// The server role, keeping its data in `config.data_dir`.
+    pub fn server(modules: Arc<SharedModules>, config: ServerConfig) -> anyhow::Result<Self> {
+        Self::server_with(modules, config, ServerHooks::default())
+    }
+
+    /// The server role with its clock and log replaced (tests).
+    pub fn server_with(
+        modules: Arc<SharedModules>,
+        config: ServerConfig,
+        hooks: ServerHooks,
+    ) -> anyhow::Result<Self> {
+        let data_dir = config.data_dir.clone();
+        let port = config.bind.port();
+        let state = Self::open(modules, &data_dir, port, AppRole::Server, None)?;
+        let server = ServerState::open(config, hooks)
+            .with_context(|| format!("cannot open accounts in {}", data_dir.display()))?;
+        Ok(AppState {
+            work: WorkStore::Db(server.files.clone()),
+            server: Some(server),
+            ..state
+        })
+    }
+
+    fn open(
+        modules: Arc<SharedModules>,
+        data_dir: &Path,
+        port: u16,
+        role: AppRole,
+        server: Option<Arc<ServerState>>,
+    ) -> anyhow::Result<Self> {
+        let db = data_dir.join("progress.db");
+        let store = match role {
+            AppRole::Local => ProgressStore::open(&db),
+            AppRole::Server => ProgressStore::open_server(&db),
+        }
+        .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
+        let device_id = crate::progress::device_id(data_dir)
+            .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
+        let workspace = Arc::new(Workspace::new(data_dir));
+        let store = Arc::new(store);
+        let sync = match role {
+            AppRole::Local => Some(Arc::new(
+                SyncClient::open(
+                    &db,
+                    store.clone(),
+                    workspace.clone(),
+                    modules.clone(),
+                    &device_id,
+                )
+                .with_context(|| format!("cannot open sync state in {}", data_dir.display()))?,
+            )),
+            AppRole::Server => None,
+        };
+        Ok(AppState {
+            sync,
+            modules,
+            store,
+            work: WorkStore::Disk(workspace.clone()),
+            workspace,
+            device_id,
+            port,
+            data_dir: data_dir.to_path_buf(),
+            role,
+            server,
+        })
+    }
+
+    pub fn is_server(&self) -> bool {
+        self.role == AppRole::Server
+    }
 }
 
 #[derive(RustEmbed)]
 #[folder = "web/"]
 struct Assets;
 
-/// The identity seam (design §3.5). In the local role there is one learner;
-/// a login-based role replaces only this function. `Ok(None)` means first run;
-/// a store failure is an error, never mistaken for "no learner".
-pub fn resolve_learner(state: &AppState, _headers: &HeaderMap) -> anyhow::Result<Option<Learner>> {
-    Ok(state.store.learners()?.into_iter().next())
+/// The identity seam (design §3.5). In the local role it is the profile the
+/// `trainer_profile` cookie names (§3.11), else the first one, so an
+/// install from before profiles carries on as it was. In the server role
+/// it is the signed-in user, from the session cookie. `Ok(None)` means
+/// first run (local) or no live session (server); a store failure is an
+/// error, never mistaken for "no learner".
+pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<Option<Learner>> {
+    if state.is_server() {
+        return Ok(auth::current_user(state, headers)?.map(|u| Learner {
+            id: u.id,
+            name: u.display_name,
+        }));
+    }
+    let learners = state.store.learners()?;
+    let chosen = auth::cookie_value(headers, sync_client::PROFILE_COOKIE)
+        .and_then(|id| learners.iter().position(|l| l.id == id))
+        .unwrap_or(0);
+    Ok(learners.into_iter().nth(chosen))
 }
 
 /// All routes, API and assets alike, sit behind the Host/Origin guard.
 /// Every route must be added before the `.layer(guard)` call below: routes
 /// added after it are not guarded.
+///
+/// In the server role the learner router sits behind one session layer:
+/// every `/api/*` route needs a session except sign-in, sign-out, `/api/me`
+/// and reading themes. Admin and facilitator routes are mounted only from
+/// the tables in [`roles`], each behind its role. Static assets,
+/// `/theme.css`, `/theme-assets/*`, `/module-assets/*` and `/healthz` stay
+/// public. `/api/sync/*` (server only) answers to a device's
+/// `Authorization` header instead of a session.
 pub fn app(state: AppState) -> Router {
-    api::routes()
-        .merge(theme::routes())
-        .route("/api/pty/{id}/{key}", get(pty::session))
+    #[cfg(feature = "local")]
+    let pty_session = get(pty::session);
+    #[cfg(not(feature = "local"))]
+    let pty_session = get(no_pty);
+    let mut learner = api::routes(state.role).route("/api/pty/{id}/{key}", pty_session);
+    // Device pairing and sync exist only on the server (the local app's
+    // own sync controls are `/api/sync-client/*`).
+    let mut devices = Router::new();
+    if !state.is_server() {
+        learner = learner
+            .merge(sync_client::routes())
+            .merge(trust::routes())
+            // A wrong method is a JSON 405, as on the server.
+            .method_not_allowed_fallback(method_not_allowed);
+    }
+    if state.is_server() {
+        devices = sync::routes();
+        learner = learner
+            .merge(sync::account_routes())
+            .route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_session,
+            ))
+            // `route_layer` also wraps each path's "method not allowed"
+            // answer; replacing that default afterwards keeps a wrong
+            // method a 405, session or not.
+            .method_not_allowed_fallback(method_not_allowed);
+    }
+    learner
+        .merge(roles::admin_router(&state))
+        .merge(roles::facilitator_router(&state))
+        .merge(api::public_routes())
+        .merge(theme::public_routes())
+        .merge(auth::routes(state.is_server()))
+        .merge(devices)
+        .route("/healthz", get(health::healthz))
         .fallback(assets)
+        // Inside the guard: only requests it let through prompt a sync.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            sync_client::nudge_after_change,
+        ))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
+}
+
+/// 405 for a path that exists without this method.
+pub(crate) async fn method_not_allowed() -> ApiError {
+    error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")
+}
+
+/// A build without the `local` feature has no terminal: the route only refuses.
+#[cfg(not(feature = "local"))]
+async fn no_pty() -> ApiError {
+    api::local_only()
+}
+
+/// `Json<T>` whose rejection (bad syntax, wrong shape, no JSON content
+/// type) is the usual `{"error": ...}` body with axum's status: 400, 422
+/// or 415. The message never echoes the body, which may hold a password.
+pub(crate) struct ApiJson<T>(pub T);
+
+impl<T, S> axum::extract::FromRequest<S> for ApiJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, ApiError> {
+        use axum::extract::rejection::JsonRejection;
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(v)) => Ok(ApiJson(v)),
+            Err(r) => {
+                let message = match &r {
+                    JsonRejection::JsonDataError(_) => {
+                        "The request is missing a field, or has one it shouldn't"
+                    }
+                    JsonRejection::JsonSyntaxError(_) => "The request body isn't valid JSON",
+                    JsonRejection::MissingJsonContentType(_) => {
+                        "Send the request body as application/json"
+                    }
+                    _ => "The request body couldn't be read",
+                };
+                Err(error(r.status(), message))
+            }
+        }
+    }
+}
+
+/// An optional [`ApiJson`] body: an empty body with no content type is
+/// `None`; anything else must be JSON of the right shape, with the same
+/// `{"error": ...}` rejections.
+pub(crate) struct OptionalJson<T>(pub Option<T>);
+
+impl<T, S> axum::extract::FromRequest<S> for OptionalJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, ApiError> {
+        let no_type = !req.headers().contains_key(header::CONTENT_TYPE);
+        let (parts, body) = req.into_parts();
+        // Read through `Bytes`, which keeps axum's default body limit.
+        let req = Request::from_parts(parts.clone(), body);
+        let bytes = axum::body::Bytes::from_request(req, state)
+            .await
+            .map_err(|r| error(r.status(), "The request body couldn't be read"))?;
+        if no_type && bytes.is_empty() {
+            return Ok(OptionalJson(None));
+        }
+        let req = Request::from_parts(parts, axum::body::Body::from(bytes));
+        let ApiJson(v) = ApiJson::from_request(req, state).await?;
+        Ok(OptionalJson(Some(v)))
+    }
 }
 
 /// An error rendered as JSON `{"error": ...}` with its status.
 pub(crate) struct ApiError {
     status: StatusCode,
     message: String,
+    /// More fields beside `error`, for a page that acts on them.
+    extra: Option<(&'static str, serde_json::Value)>,
+}
+
+impl ApiError {
+    /// The same error with one more field in its body.
+    pub(crate) fn with(mut self, key: &'static str, value: serde_json::Value) -> Self {
+        self.extra = Some((key, value));
+        self
+    }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({ "error": self.message }))).into_response()
+        let mut body = json!({ "error": self.message });
+        if let Some((k, v)) = self.extra {
+            body[k] = v;
+        }
+        (self.status, Json(body)).into_response()
+    }
+}
+
+/// A database error inside a handler's transaction is a 500.
+impl From<rusqlite::Error> for ApiError {
+    fn from(e: rusqlite::Error) -> Self {
+        api::internal(e)
     }
 }
 
@@ -104,13 +422,8 @@ pub(crate) fn error(status: StatusCode, message: impl Into<String>) -> ApiError 
     ApiError {
         status,
         message: message.into(),
+        extra: None,
     }
-}
-
-fn allowed(value: Option<&str>, port: u16, scheme: &str) -> bool {
-    value.is_some_and(|v| {
-        v == format!("{scheme}127.0.0.1:{port}") || v == format!("{scheme}localhost:{port}")
-    })
 }
 
 /// Runs [`check_request`] and marks every response, rejections included,
@@ -134,11 +447,34 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     res
 }
 
+/// The Host values and Origins a request may carry, by role. Local: the
+/// loopback names on the bound port, over http. Server: each public origin
+/// exactly (scheme, host and port), plus Host `127.0.0.1:<bind port>` for the
+/// in-container healthcheck, which sends no Origin.
+fn allowed_hosts_and_origins(state: &AppState) -> (Vec<String>, Vec<String>) {
+    let port = state.port;
+    match &state.server {
+        Some(server) if state.is_server() => {
+            let origins = &server.config.public_origins;
+            let mut hosts: Vec<String> = origins.iter().map(|o| o.host_header()).collect();
+            hosts.push(format!("127.0.0.1:{port}"));
+            (hosts, origins.iter().map(|o| o.origin()).collect())
+        }
+        _ => {
+            let hosts = vec![format!("127.0.0.1:{port}"), format!("localhost:{port}")];
+            let origins = hosts.iter().map(|h| format!("http://{h}")).collect();
+            (hosts, origins)
+        }
+    }
+}
+
 /// Blocks DNS rebinding (foreign Host) and cross-site requests (foreign Origin).
 fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
+    let (hosts, origins) = allowed_hosts_and_origins(state);
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
-    if !allowed(host, state.port, "") {
+    // Host names are case-insensitive (RFC 9110 §4.2.3).
+    if !host.is_some_and(|h| hosts.iter().any(|a| a.eq_ignore_ascii_case(h))) {
         return Err(error(StatusCode::FORBIDDEN, "forbidden host"));
     }
     // Fail closed: state-changing methods and WebSocket upgrades must carry an
@@ -148,8 +484,15 @@ fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
     let needs_origin = !matches!(*req.method(), Method::GET | Method::HEAD) || is_upgrade;
+    // A device request may leave Origin out; one it does send must still
+    // be allowed.
+    let needs_origin = needs_origin && !is_device_request(state, req);
     match headers.get(header::ORIGIN) {
-        Some(origin) if !allowed(origin.to_str().ok(), state.port, "http://") => {
+        Some(origin)
+            if !origin
+                .to_str()
+                .is_ok_and(|o| origins.iter().any(|a| a == o)) =>
+        {
             return Err(error(StatusCode::FORBIDDEN, "forbidden origin"));
         }
         None if needs_origin => {
@@ -158,6 +501,19 @@ fn check_request(state: &AppState, req: &Request) -> Result<(), ApiError> {
         _ => {}
     }
     Ok(())
+}
+
+/// A server-role `/api/sync/*` request from a device: it carries an
+/// `Authorization` header (any scheme) and no `Cookie`, so a browser's
+/// ambient credentials can't be riding on it, and it may leave Origin out.
+/// A foreign Origin is still refused, and a request with a cookie always
+/// needs an allowed Origin.
+fn is_device_request(state: &AppState, req: &Request) -> bool {
+    let headers = req.headers();
+    state.is_server()
+        && req.uri().path().starts_with("/api/sync/")
+        && headers.contains_key(header::AUTHORIZATION)
+        && !headers.contains_key(header::COOKIE)
 }
 
 fn content_type(path: &str) -> &'static str {
@@ -175,8 +531,9 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
-/// Embedded `web/` files; unknown non-API paths get `index.html` (client-side routing).
-async fn assets(uri: Uri) -> Response {
+/// Embedded `web/` files; unknown non-API paths get `index.html` (client-side
+/// routing). Only `GET` and `HEAD`: any other method is a JSON 405.
+async fn assets(method: Method, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     // Unmatched theme-asset paths are 404s, never the SPA shell.
     if path.starts_with("theme-assets/") {
@@ -187,6 +544,10 @@ async fn assets(uri: Uri) -> Response {
     }
     if path == "api" || path.starts_with("api/") {
         return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
+    }
+    // The shell and the static files are only ever read.
+    if !matches!(method, Method::GET | Method::HEAD) {
+        return method_not_allowed().await.into_response();
     }
     let (name, file) = match Assets::get(path).filter(|_| !path.is_empty()) {
         Some(f) => (path, f),

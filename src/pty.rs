@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context};
+
+use crate::process::{allowlisted, spawn_lock};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
 /// How often `wait` polls for exit. Polling (rather than a blocking wait that
@@ -102,22 +104,8 @@ fn path_from(app: &str) -> String {
         .join(":")
 }
 
-/// The variables a lesson's processes keep from the app's environment: HOME,
-/// USER, LOGNAME, LANG, LC_* and TMPDIR, plus any starting with one of
-/// `keep_prefixes`. Everything else is dropped. Shared by `clean_env` (the
-/// terminal and Neovim) and `run_process` (checks and **Run**).
-pub fn allowlisted(keep_prefixes: &[&str]) -> Vec<(String, String)> {
-    std::env::vars()
-        .filter(|(k, _)| {
-            matches!(k.as_str(), "HOME" | "USER" | "LOGNAME" | "LANG" | "TMPDIR")
-                || k.starts_with("LC_")
-                || keep_prefixes.iter().any(|p| k.starts_with(p))
-        })
-        .collect()
-}
-
 /// The environment for a lesson's terminal or Neovim, built from an allowlist
-/// rather than inherited (see `allowlisted`): EDITOR and VISUAL, which put zsh
+/// rather than inherited (see `crate::process::allowlisted`): EDITOR and VISUAL, which put zsh
 /// in vi mode, ENV, CDPATH, PROMPT_COMMAND, CLICOLOR_FORCE and the rest are
 /// dropped. TERM, COLORTERM (xterm.js draws 24-bit colour, so Neovim's
 /// `termguicolors` detection is the same on every machine), SHELL, PATH and,
@@ -190,7 +178,7 @@ impl PtySession {
     ) -> anyhow::Result<Self> {
         let (program, args) = cmd.split_first().ok_or_else(|| anyhow!("empty command"))?;
         // See `spawn_lock`: other children must not inherit this terminal's fds.
-        let spawned = crate::check::command::spawn_lock();
+        let spawned = spawn_lock();
         let pair = native_pty_system()
             .openpty(size(cols, rows))
             .context("cannot open a pseudo-terminal")?;
@@ -321,7 +309,7 @@ fn alive(pid: &str) -> bool {
 /// lock (see `spawn_lock`), which is released before the output is read.
 fn ps(args: &[&str]) -> Option<std::process::Output> {
     let child = {
-        let _spawned = crate::check::command::spawn_lock();
+        let _spawned = spawn_lock();
         Command::new("/bin/ps")
             .args(args)
             .stdin(Stdio::null())

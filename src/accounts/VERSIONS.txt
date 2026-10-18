@@ -1,0 +1,11 @@
+common_passwords.txt
+  Source:   SecLists, Passwords/Common-Credentials/10-million-password-list-top-100000.txt (MIT licence)
+  URL:      https://raw.githubusercontent.com/danielmiessler/SecLists/f0ab72480bfda61feaa9131f6ef2f08a0dea78d6/Passwords/Common-Credentials/10-million-password-list-top-100000.txt
+  Pinned:   commit f0ab72480bfda61feaa9131f6ef2f08a0dea78d6, the file's last revision. Upstream
+            commit 4ff3ff8 (2025-05-08) later removed it as a duplicate of
+            xato-net-10-million-passwords-100000.txt.
+  SHA-256:  e30e15faecc8db2d3181c3126e3b2c0cd5c187af10a5e4e83babfa157edab188 (download, 100,007 lines)
+  Fetched:  2026-10-18
+  Filter:   lines of 12 or more Unicode characters, kept verbatim and in order (489 entries);
+            policy compares case-insensitively.
+  SHA-256 of the filtered file: c4b6a5934b17e9f0ca70ceaa0ded142cacf308c160f01972de24f71d6899e1d9

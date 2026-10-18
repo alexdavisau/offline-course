@@ -33,6 +33,33 @@ enum Command {
         #[arg(long)]
         watch: bool,
     },
+    /// Run the shared training server (no learner code runs on it)
+    Serve(trainer::server::ServeArgs),
+    /// Count a learner's events and digest their ids (read-only, either
+    /// role), to compare two stores after sync
+    SyncAudit {
+        #[arg(long)]
+        data_dir: String,
+        /// The learner's id: a local profile's, or a server account's
+        #[arg(long)]
+        learner: String,
+    },
+    /// Ask a running server whether it is healthy: exits 0 when
+    /// `/healthz` answers 200 with `"ok": true`, otherwise 1 (the image's
+    /// HEALTHCHECK; distroless has no shell or curl)
+    Healthcheck {
+        #[arg(long, default_value = "http://127.0.0.1:8747/healthz")]
+        url: String,
+    },
+    /// Copy progress.db while the server runs (SQLite online backup), then
+    /// check the copy with `PRAGMA integrity_check`
+    Backup {
+        #[arg(long)]
+        data_dir: String,
+        /// The copy to write; its directory is created (0750) if missing
+        #[arg(long)]
+        to: PathBuf,
+    },
     /// Validate one or more module paths
     Validate {
         #[arg(required = true)]
@@ -55,6 +82,40 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Command::Serve(args) => {
+            if let Err(e) = run_serve(args) {
+                eprintln!("error: {e:#}");
+                std::process::exit(1);
+            }
+        }
+        Command::SyncAudit { data_dir, learner } => {
+            match trainer::sync::audit(&expand_home(&data_dir), &learner) {
+                Ok(a) => {
+                    println!("events: {}", a.events);
+                    println!("sha256: {}", a.sha256);
+                }
+                Err(e) => {
+                    eprintln!("error: {e:#}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Command::Healthcheck { url } => match healthcheck(&url) {
+            Ok(()) => println!("healthy"),
+            Err(e) => {
+                eprintln!("unhealthy: {e:#}");
+                std::process::exit(1);
+            }
+        },
+        Command::Backup { data_dir, to } => {
+            match trainer::progress::backup(&expand_home(&data_dir), &to) {
+                Ok(()) => println!("backed up to {}", to.display()),
+                Err(e) => {
+                    eprintln!("error: {e:#}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Command::Validate { paths } => {
             let mut failed = false;
             for path in &paths {
@@ -62,8 +123,11 @@ fn main() {
                 for d in &r.diagnostics {
                     println!("{d}");
                 }
+                let id = r.module_id.as_deref().unwrap_or("?");
+                for n in &r.notes {
+                    println!("note: {id}: {n}");
+                }
                 if r.diagnostics.is_empty() {
-                    let id = r.module_id.as_deref().unwrap_or("?");
                     println!("ok: {id} — {} lessons", r.lessons_checked);
                 } else {
                     println!("{} problems", r.diagnostics.len());
@@ -86,6 +150,23 @@ fn expand_home(p: &str) -> PathBuf {
     }
 }
 
+/// `GET url` with the sync client: healthy only on 200 with `"ok": true`.
+fn healthcheck(url: &str) -> anyhow::Result<()> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let (status, body) = rt.block_on(trainer::sync::http::Client::new().request(
+        hyper::Method::GET,
+        url,
+        None,
+        None,
+    ))?;
+    if status != hyper::StatusCode::OK || body.get("ok") != Some(&serde_json::Value::Bool(true)) {
+        anyhow::bail!("HTTP {status}: {body}");
+    }
+    Ok(())
+}
+
 fn run_local(
     port: u16,
     modules_dir: &Path,
@@ -93,24 +174,28 @@ fn run_local(
     open: bool,
     watch: bool,
 ) -> anyhow::Result<()> {
-    use trainer::web::{app, AppState, SharedModules};
+    use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
-    let (loaded, load_errors) = trainer::module::load_modules(modules_dir);
-    for d in &load_errors {
+    // The modules folder, plus the modules downloaded from a server.
+    let (modules, notes) = SharedModules::library(LibrarySource {
+        modules_dir: modules_dir.to_path_buf(),
+        data_dir: Some(data_dir.to_path_buf()),
+    });
+    let set = modules.snapshot();
+    for d in &set.load_errors {
         println!("{d}");
     }
+    for d in &notes {
+        println!("note: {d}");
+    }
     println!(
-        "loaded {} modules from {} ({} problems)",
-        loaded.len(),
+        "loaded {} modules from {} and its downloads ({} problems)",
+        set.modules.len(),
         modules_dir.display(),
-        load_errors.len()
+        set.load_errors.len()
     );
-    let modules = Arc::new(SharedModules::new(loaded, load_errors));
-    let store = trainer::progress::ProgressStore::open(&data_dir.join("progress.db"))
-        .with_context(|| format!("cannot open progress store in {}", data_dir.display()))?;
-    let device_id = trainer::progress::device_id(data_dir)
-        .with_context(|| format!("cannot read device id in {}", data_dir.display()))?;
-    let workspace = trainer::workspace::Workspace::new(data_dir);
+    drop(set);
+    let modules = Arc::new(modules);
 
     let rt = tokio::runtime::Runtime::new()?;
     let modules_dir = modules_dir.to_path_buf();
@@ -120,14 +205,11 @@ fn run_local(
             .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
-        let state = AppState {
-            modules: modules.clone(),
-            store: Arc::new(store),
-            workspace: Arc::new(workspace),
-            device_id,
-            port,
-            data_dir: data_dir.to_path_buf(),
-        };
+        let state = AppState::local(modules.clone(), data_dir, port)?;
+        // Paired profiles sync at start, every minute and after changes.
+        if let Some(sync) = &state.sync {
+            tokio::spawn(sync.clone().run_loop());
+        }
         if watch {
             trainer::watch::spawn(
                 modules,
@@ -145,4 +227,20 @@ fn run_local(
         axum::serve(listener, app(state)).await?;
         Ok(())
     })
+}
+
+fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
+    let data_dir = expand_home(
+        args.data_dir
+            .as_deref()
+            .unwrap_or(trainer::server::DEFAULT_DATA_DIR),
+    );
+    if let Some(username) = &args.create_admin {
+        let password = trainer::server::read_new_password(args.password_stdin)?;
+        let user = trainer::server::create_admin(&data_dir, username, &password)?;
+        println!("{}", user.id);
+        return Ok(());
+    }
+    let config = trainer::server::ServerConfig::load(&data_dir, args)?;
+    trainer::server::run(config)
 }

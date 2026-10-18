@@ -183,7 +183,7 @@ main { flex: 1; min-height: 0; }
   gap: 24px;
 }
 
-.page.narrow { max-width: 28rem; padding-top: 4rem; }
+.page.narrow { max-width: 28rem; width: 100%; padding-top: 4rem; }
 
 .page > * { margin: 0; }
 
@@ -267,6 +267,17 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .first-run button { align-self: flex-start; margin-top: 0.25rem; }
 
+/* ---------- sign-in (server) ---------- */
+
+.login label { font-size: 1rem; margin-bottom: -0.25rem; }
+
+/* Nothing to navigate to until signed in. */
+.signed-out .topbar nav { visibility: hidden; }
+
+.signout { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
+
+.login input { width: 100%; }
+
 /* ---------- shared bits ---------- */
 
 .banner {
@@ -280,6 +291,30 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 .banner ul { margin: 0.4rem 0 0; padding-left: 1.2rem; }
 
 .banner code { color: inherit; white-space: pre-wrap; }
+
+/* The offline fallback screen (views/offline.js): news, not a failure. */
+.banner.offline {
+  background: var(--xp-tint);
+  border-color: var(--xp);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 18px;
+}
+
+.offline-body { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+
+.offline-msg:not(:empty) { display: block; margin-top: 4px; }
+
+.remote-modules { margin-top: 28px; }
+
+.remote-modules > h2 { font-size: 19px; margin-bottom: 4px; }
+
+.remote-modules > p { margin: 0 0 14px; }
+
+.is-remote .card-foot { flex-wrap: wrap; }
 
 .bar { flex: 1; height: 6px; background: var(--track); border-radius: 999px; overflow: hidden; min-width: 4rem; }
 
@@ -359,6 +394,100 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
   vertical-align: middle;
   white-space: nowrap;
 }
+
+/* ---------- account, invite and user admin (server) ---------- */
+
+.account-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; text-decoration: none; color: var(--muted); }
+
+.account-link:hover { color: var(--text); }
+
+.account-page, .admin-users { max-width: 46rem; width: 100%; }
+
+.account-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.account-card > * { margin: 0; }
+
+.pair-key { display: flex; flex-direction: column; gap: 6px; }
+
+.pair-key > * { margin: 0; }
+
+.pair-key-value { font-family: var(--font-mono); font-size: 28px; letter-spacing: 0.12em; user-select: all; }
+
+.device-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+.device { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+
+.device .device-name { font-weight: 600; }
+
+.device .meta { flex: 1 1 14rem; }
+
+.account-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0; }
+
+.account-details dt { color: var(--muted); }
+
+.account-details dd { margin: 0; overflow-wrap: anywhere; }
+
+.invite .rules { margin: -0.25rem 0 0.25rem; padding-left: 1.25rem; }
+
+.invite input[readonly] { color: var(--muted); }
+
+.link-row { display: flex; gap: 10px; }
+
+.link-row input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 14px; }
+
+.link-row button { flex: none; }
+
+.field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+.field-pair label { display: block; margin-bottom: 4px; }
+
+.roles { display: flex; flex-wrap: wrap; gap: 4px 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
+
+.roles legend { padding: 0; margin-bottom: 4px; }
+
+.role-box { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+
+.role-box input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); }
+
+.add-user button[type="submit"] { align-self: flex-start; }
+
+.users-section { display: flex; flex-direction: column; gap: 12px; }
+
+.user-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+
+.user-row {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.user-row > * { margin: 0; }
+
+.user-row.is-disabled .user-name { color: var(--muted); }
+
+.user-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+
+.user-name { min-width: 0; overflow-wrap: anywhere; }
+
+.user-roles, .user-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.tag-disabled { background: var(--fail-tint); border-color: var(--fail); }
+
+button.danger { border-color: var(--fail); color: var(--fail); background: transparent; }
+
+button.danger:hover:not(:disabled) { border-color: var(--fail); color: var(--fail); background: var(--fail-tint); }
 
 /* ---------- library ---------- */
 
@@ -790,6 +919,27 @@ button.lesson-image:hover:not(:disabled) { border: 0; }
   .image-viewer[open] { display: block; overflow: auto; }
   .viewer-image { max-width: none; max-height: none; margin: auto; }
 }
+/* The trust question for a downloaded module's code. */
+.trust-dialog {
+  width: min(32rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--text);
+}
+.trust-dialog::backdrop { background: color-mix(in srgb, var(--ground) 70%, transparent); }
+.trust-title { margin: 0 0 12px; font-size: 1.15rem; overflow-wrap: anywhere; }
+.trust-dialog p { margin: 0 0 12px; }
+.trust-note { color: var(--muted); }
+.trust-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+.trust-actions button { min-height: 44px; min-width: 44px; }
+@media (max-width: 480px) {
+  .trust-actions { flex-direction: column-reverse; }
+  .trust-actions button { width: 100%; }
+}
 .viewer-close {
   position: fixed;
   top: 8px;
@@ -848,6 +998,15 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 
 .answer-card p { margin: 0; font-size: 14px; }
 
+/* A lesson this server can't check (it runs code): no work area, a pointer. */
+.local-only-card { gap: 6px; padding: 18px 20px; }
+
+.local-only-card p { margin: 0; }
+
+.local-only-title { font-weight: 600; }
+
+.tag-local, .tag-remote { background: var(--surface); border-color: var(--line); }
+
 .work-head {
   display: flex;
   align-items: center;
@@ -860,6 +1019,10 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 .file-tab { font-family: var(--font-mono); padding: 4px 10px; border-radius: var(--r-sm); background: var(--raised); }
 
 .save-state { color: var(--muted); }
+
+/* Sync kept another device's version of a file as `<name>.conflict`. */
+.conflicts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.conflict-notice { margin: 0; padding: 10px 12px; border: 1px solid var(--fail); border-radius: 8px; }
 
 .answer { font-family: var(--font-mono); font-size: 1.05rem; }
 
@@ -902,7 +1065,8 @@ button.outline { background: transparent; border-color: var(--line); font-weight
   color: var(--text);
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 13.5px;
+  /* The learner's editor font size preference, when set. */
+  font-size: var(--editor-font-px, 13.5px);
   line-height: 1.75;
 }
 
@@ -1315,6 +1479,16 @@ select:focus-visible { border-color: var(--accent); }
   .topbar nav a { padding: 0 8px; }
   .topbar-end { margin-left: auto; }
   .learner, .topbar-end .streak-chip, .topbar-end .xp-chip { display: none; }
+  /* Phones: the account link is its icon (labelled for screen readers). */
+  .learner.account-link { display: inline-flex; justify-content: center; width: 36px; flex: none; padding: 0; }
+  .account-name { display: none; }
+  /* With the account icon there, sign-out lives on the account page. */
+  .topbar-end:has(.account-link) .signout { display: none; }
+  .topbar-end { flex-wrap: nowrap; gap: 6px; }
+  .topbar nav a { white-space: nowrap; }
+  /* Phones: the sign-out button is its icon (labelled for screen readers). */
+  .signout { padding: 0; width: 36px; height: 36px; justify-content: center; flex: none; }
+  .signout-text { display: none; }
   .game-on .compact-chip { display: inline-flex; }
   .page { padding: 20px 16px 40px; gap: 20px; }
   .continue { padding: 20px; gap: 16px; }
@@ -1360,6 +1534,9 @@ select:focus-visible { border-color: var(--accent); }
 
 /* Phones (<= 700px): one column everywhere else. */
 @media (max-width: 700px) {
+  .field-pair { grid-template-columns: minmax(0, 1fr); }
+  .link-row { flex-direction: column; }
+  .link-row button { align-self: flex-start; }
   .path { flex-direction: column; align-items: stretch; }
   .step-arrow { display: none; }
   .step-card { width: 100%; }
@@ -1370,4 +1547,24 @@ select:focus-visible { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   button.primary:active:not(:disabled), a.button.primary:active { transform: none; }
   .pass-tick { animation: none; }
+}
+
+/* The same, chosen on the account page whatever the device says. */
+.reduced-motion button.primary:active:not(:disabled), .reduced-motion a.button.primary:active { transform: none; }
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+.prefs-form { display: flex; flex-direction: column; gap: 8px; }
+.prefs-form .font-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.prefs-form select { width: auto; }
+
+/* The narrowest phones (390 px) with a sign-out button: tighten the header row. */
+/* Signed in on the server, and always in the local app (whose header also
+   carries the Theme link), the header needs every pixel on a phone. */
+@media (max-width: 430px) {
+  .signed-in .topbar nav a, body:not(.signed-in):not(.signed-out) .topbar nav a { padding: 0 5px; }
+  .signed-in .compact-chip, body:not(.signed-in):not(.signed-out) .compact-chip { padding: 4px 7px; gap: 6px; }
 }

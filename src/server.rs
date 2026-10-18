@@ -1,0 +1,716 @@
+//! The `serve` role (design §3.5–3.6): its configuration and startup.
+//!
+//! The server is reached through public origins (the LAN address, the
+//! tunnel's https name) and may sit behind trusted proxies. Both come from
+//! the `[server]` table of `{data_dir}/config.toml`, and `trainer serve`
+//! flags replace them.
+
+use std::fmt;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use anyhow::{anyhow, bail, Context};
+use serde::Deserialize;
+
+use crate::accounts::devices::DeviceStore;
+use crate::accounts::files::FileStore;
+use crate::accounts::invite::InviteStore;
+use crate::accounts::prefs::PrefsStore;
+use crate::accounts::ratelimit::RateLimiter;
+use crate::accounts::session::SessionStore;
+use crate::accounts::{AccountStore, Clock, SystemClock};
+
+/// Where `trainer serve` listens unless `--bind` says otherwise.
+pub const DEFAULT_BIND: &str = "0.0.0.0:8747";
+/// The data directory inside the container.
+pub const DEFAULT_DATA_DIR: &str = "/data";
+/// The bundled modules inside the container.
+pub const DEFAULT_MODULES_DIR: &str = "/app/modules";
+
+/// `trainer serve` flags. A list flag given at all replaces that list from
+/// `config.toml`; one never given leaves the file's list in place.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct ServeArgs {
+    /// Address and port to listen on [default: 0.0.0.0:8747]
+    #[arg(long)]
+    pub bind: Option<SocketAddr>,
+    /// Where progress, accounts and `config.toml` live [default: /data]
+    #[arg(long)]
+    pub data_dir: Option<String>,
+    /// The modules directory [default: /app/modules]
+    #[arg(long)]
+    pub modules: Option<PathBuf>,
+    /// A URL learners reach the server by, e.g. https://trainer.example.org (repeatable)
+    #[arg(long = "public-origin", value_name = "URL")]
+    pub public_origins: Vec<String>,
+    /// A proxy whose X-Forwarded-For is believed: ADDR or ADDR/N (repeatable)
+    #[arg(long = "trusted-proxy", value_name = "ADDR[/N]")]
+    pub trusted_proxies: Vec<String>,
+    /// Create an admin account with this username, then exit
+    #[arg(long, value_name = "USERNAME")]
+    pub create_admin: Option<String>,
+    /// Read the new admin's password from standard input
+    #[arg(long, requires = "create_admin")]
+    pub password_stdin: bool,
+}
+
+/// Where the server role writes its auth log lines (failed logins). The
+/// real server prints them to standard error; tests capture them.
+pub type LogSink = Arc<dyn Fn(String) + Send + Sync>;
+
+/// The time and log the server role uses; tests replace both.
+#[derive(Clone)]
+pub struct ServerHooks {
+    pub clock: Arc<dyn Clock>,
+    pub log: LogSink,
+}
+
+impl Default for ServerHooks {
+    fn default() -> Self {
+        ServerHooks {
+            clock: Arc::new(SystemClock),
+            log: Arc::new(|line| eprintln!("{line}")),
+        }
+    }
+}
+
+/// How many password checks may run at once. Each Argon2id check holds
+/// about 19 MiB for a few hundred milliseconds, so this bounds both memory
+/// and CPU however many sign-ins arrive together.
+pub const MAX_CONCURRENT_VERIFIES: usize = 4;
+/// How long a sign-in waits for a free check before getting 503.
+pub const VERIFY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The global cap on concurrent password checks, with counters the tests
+/// read: how many checks ran, and the most that ran at once.
+pub struct VerifyGate {
+    slots: Arc<tokio::sync::Semaphore>,
+    running: AtomicUsize,
+    peak: AtomicUsize,
+    total: AtomicUsize,
+}
+
+/// One running password check; dropping it frees the slot. It is owned, so
+/// it moves into the blocking task and stays held until the check really
+/// ends, even if the request is dropped first.
+pub struct VerifySlot {
+    gate: Arc<VerifyGate>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+}
+
+impl Drop for VerifySlot {
+    fn drop(&mut self) {
+        self.gate.running.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl VerifyGate {
+    pub fn new(slots: usize) -> Self {
+        VerifyGate {
+            slots: Arc::new(tokio::sync::Semaphore::new(slots)),
+            running: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+            total: AtomicUsize::new(0),
+        }
+    }
+
+    /// A slot, or `None` when none frees up within `wait`. Waiting is
+    /// bounded by the caller's own limit: each waiter is one sign-in that
+    /// already holds its rate-limit reservations.
+    pub async fn enter(self: &Arc<Self>, wait: std::time::Duration) -> Option<VerifySlot> {
+        let permit = tokio::time::timeout(wait, self.slots.clone().acquire_owned())
+            .await
+            .ok()?
+            .ok()?;
+        let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(now, Ordering::SeqCst);
+        self.total.fetch_add(1, Ordering::SeqCst);
+        Some(VerifySlot {
+            gate: self.clone(),
+            _permit: permit,
+        })
+    }
+
+    /// The most checks that ran at the same time.
+    pub fn peak(&self) -> usize {
+        self.peak.load(Ordering::SeqCst)
+    }
+
+    /// How many checks have run.
+    pub fn total(&self) -> usize {
+        self.total.load(Ordering::SeqCst)
+    }
+}
+
+/// What the server role knows beyond the local app's state: its config,
+/// accounts, sessions, invite links and the login rate limiter.
+pub struct ServerState {
+    pub config: ServerConfig,
+    pub accounts: Arc<AccountStore>,
+    pub sessions: Arc<SessionStore>,
+    pub invites: InviteStore,
+    /// Working files and answer drafts, per user (never on disk).
+    pub files: Arc<FileStore>,
+    pub prefs: PrefsStore,
+    /// Pairing keys and paired devices' tokens.
+    pub devices: DeviceStore,
+    pub limiter: RateLimiter,
+    pub verify_gate: Arc<VerifyGate>,
+    pub clock: Arc<dyn Clock>,
+    pub log: LogSink,
+}
+
+impl ServerState {
+    /// Opens the account, session, invite, working-file, prefs and device tables in
+    /// `{data_dir}/progress.db`.
+    pub fn open(config: ServerConfig, hooks: ServerHooks) -> anyhow::Result<Arc<Self>> {
+        let db = config.data_dir.join("progress.db");
+        let accounts = Arc::new(AccountStore::open(&db)?);
+        let sessions = Arc::new(SessionStore::open(
+            &db,
+            accounts.clone(),
+            hooks.clock.clone(),
+        )?);
+        let invites =
+            InviteStore::open(&db, accounts.clone(), sessions.clone(), hooks.clock.clone())?;
+        let device_id = crate::progress::device_id(&config.data_dir)?;
+        let files = Arc::new(FileStore::open(&db, hooks.clock.clone(), &device_id)?);
+        let prefs = PrefsStore::open(&db)?;
+        let devices = DeviceStore::open(&db, hooks.clock.clone())?;
+        Ok(Arc::new(ServerState {
+            config,
+            accounts,
+            sessions,
+            invites,
+            files,
+            prefs,
+            devices,
+            limiter: RateLimiter::new(),
+            verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
+            clock: hooks.clock,
+            log: hooks.log,
+        }))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerConfig {
+    pub bind: SocketAddr,
+    pub public_origins: Vec<PublicOrigin>,
+    pub trusted_proxies: Vec<IpNet>,
+    pub cookie_secure: CookieSecure,
+    pub data_dir: PathBuf,
+    pub modules_dir: PathBuf,
+}
+
+/// When session cookies carry `Secure`. `Auto` decides per request: yes
+/// for a request that reached us over https (see `web::auth::cookie_secure`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CookieSecure {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+/// The `[server]` table of `config.toml`; other tables (`[theme]`) are not ours.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct FileServer {
+    #[serde(default)]
+    public_origins: Option<Vec<String>>,
+    #[serde(default)]
+    trusted_proxies: Option<Vec<String>>,
+    #[serde(default)]
+    cookie_secure: Option<CookieSecure>,
+}
+
+#[derive(Deserialize, Default)]
+struct FileConfig {
+    #[serde(default)]
+    server: Option<FileServer>,
+}
+
+impl ServerConfig {
+    /// Reads `{data_dir}/config.toml` (absent is fine) and applies `overrides`.
+    pub fn load(data_dir: &Path, overrides: ServeArgs) -> anyhow::Result<Self> {
+        let path = data_dir.join("config.toml");
+        let file = match std::fs::read_to_string(&path) {
+            Ok(text) => toml::from_str::<FileConfig>(&text)
+                .with_context(|| format!("{} is not a valid config", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileConfig::default(),
+            Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+        };
+        let file = file.server.unwrap_or_default();
+        let origins = if overrides.public_origins.is_empty() {
+            file.public_origins.unwrap_or_default()
+        } else {
+            overrides.public_origins
+        };
+        let proxies = if overrides.trusted_proxies.is_empty() {
+            file.trusted_proxies.unwrap_or_default()
+        } else {
+            overrides.trusted_proxies
+        };
+        let public_origins = origins
+            .iter()
+            .map(|o| o.parse().with_context(|| format!("public origin {o:?}")))
+            .collect::<anyhow::Result<Vec<PublicOrigin>>>()?;
+        let trusted_proxies = proxies
+            .iter()
+            .map(|p| p.parse().with_context(|| format!("trusted proxy {p:?}")))
+            .collect::<anyhow::Result<Vec<IpNet>>>()?;
+        let bind = match overrides.bind {
+            Some(b) => b,
+            None => DEFAULT_BIND.parse().expect("valid default bind"),
+        };
+        Ok(ServerConfig {
+            bind,
+            public_origins,
+            trusted_proxies,
+            cookie_secure: file.cookie_secure.unwrap_or_default(),
+            data_dir: data_dir.to_path_buf(),
+            modules_dir: overrides
+                .modules
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_MODULES_DIR)),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    Http,
+    Https,
+}
+
+impl Scheme {
+    fn as_str(self) -> &'static str {
+        match self {
+            Scheme::Http => "http",
+            Scheme::Https => "https",
+        }
+    }
+
+    fn default_port(self) -> u16 {
+        match self {
+            Scheme::Http => 80,
+            Scheme::Https => 443,
+        }
+    }
+}
+
+/// A URL the server is reached by: scheme, host and port only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicOrigin {
+    pub scheme: Scheme,
+    /// Lower case; an IPv6 address keeps its brackets.
+    pub host: String,
+    /// `None` for the scheme's default port.
+    pub port: Option<u16>,
+}
+
+impl PublicOrigin {
+    /// What a browser sends as `Host`: `host[:port]`.
+    pub fn host_header(&self) -> String {
+        match self.port {
+            Some(p) => format!("{}:{p}", self.host),
+            None => self.host.clone(),
+        }
+    }
+
+    /// What a browser sends as `Origin`: `scheme://host[:port]`.
+    pub fn origin(&self) -> String {
+        format!("{}://{}", self.scheme.as_str(), self.host_header())
+    }
+}
+
+impl fmt::Display for PublicOrigin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.origin())
+    }
+}
+
+impl FromStr for PublicOrigin {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        let (scheme, rest) = s
+            .split_once("://")
+            .ok_or_else(|| anyhow!("must start with http:// or https://"))?;
+        let scheme = match scheme.to_ascii_lowercase().as_str() {
+            "http" => Scheme::Http,
+            "https" => Scheme::Https,
+            other => bail!("scheme {other:?} is not http or https"),
+        };
+        if rest.contains('?') {
+            bail!("must not have a query");
+        }
+        if rest.contains('#') {
+            bail!("must not have a fragment");
+        }
+        let (authority, path) = match rest.find('/') {
+            Some(i) => rest.split_at(i),
+            None => (rest, ""),
+        };
+        if !(path.is_empty() || path == "/") {
+            bail!("must not have a path");
+        }
+        if authority.contains('@') {
+            bail!("must not have a user name or password");
+        }
+        let (host, port) = split_host_port(authority)?;
+        let port = port.filter(|p| *p != scheme.default_port());
+        Ok(PublicOrigin {
+            scheme,
+            host: host.to_ascii_lowercase(),
+            port,
+        })
+    }
+}
+
+/// `host`, `host:port`, `[v6]` or `[v6]:port`. A v6 host comes back in
+/// its canonical form (`[0:0::1]` is `[::1]`), as a browser sends it.
+fn split_host_port(authority: &str) -> anyhow::Result<(String, Option<u16>)> {
+    let (host, port) = if authority.starts_with('[') {
+        let end = authority
+            .find(']')
+            .ok_or_else(|| anyhow!("unclosed [ in host"))?;
+        let (host, after) = authority.split_at(end + 1);
+        let addr = host[1..end]
+            .parse::<std::net::Ipv6Addr>()
+            .map_err(|_| anyhow!("{host} is not an IPv6 address"))?;
+        let port = match after {
+            "" => None,
+            p => Some(
+                p.strip_prefix(':')
+                    .ok_or_else(|| anyhow!("unexpected text after {host}"))?,
+            ),
+        };
+        (format!("[{addr}]"), port)
+    } else {
+        let (host, port) = match authority.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (authority, None),
+        };
+        let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
+        if host.is_empty() || !host.chars().all(valid) {
+            bail!("{host:?} is not a host name");
+        }
+        (host.to_string(), port)
+    };
+    let port = match port {
+        None => None,
+        Some(p) => match p.parse::<u16>() {
+            Ok(n) if n != 0 && p.bytes().all(|b| b.is_ascii_digit()) => Some(n),
+            _ => bail!("{p:?} is not a port"),
+        },
+    };
+    Ok((host, port))
+}
+
+/// An address range: `a.b.c.d`, `a.b.c.d/n`, or an IPv6 address with an
+/// optional `/n`. A bare address is `/32` (IPv4) or `/128` (IPv6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IpNet {
+    pub addr: IpAddr,
+    pub prefix: u8,
+}
+
+impl IpNet {
+    /// Whether `ip` is in the range. An IPv4-mapped IPv6 address
+    /// (`::ffff:a.b.c.d`, as a dual-stack socket reports a v4 peer) counts as
+    /// its IPv4 address.
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        match (self.addr, ip.to_canonical()) {
+            (IpAddr::V4(net), IpAddr::V4(ip)) => {
+                let mask = u32::MAX
+                    .checked_shl(32 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u32::from(net) & mask == u32::from(ip) & mask
+            }
+            (IpAddr::V6(net), IpAddr::V6(ip)) => {
+                let mask = u128::MAX
+                    .checked_shl(128 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u128::from(net) & mask == u128::from(ip) & mask
+            }
+            _ => false,
+        }
+    }
+}
+
+impl FromStr for IpNet {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        let (addr, prefix) = match s.split_once('/') {
+            Some((a, p)) => (a, Some(p)),
+            None => (s, None),
+        };
+        let addr: IpAddr = addr
+            .parse()
+            .map_err(|_| anyhow!("{addr:?} is not an IP address"))?;
+        let max = if addr.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            None => max,
+            Some(p) => match p.parse::<u8>() {
+                Ok(n) if n <= max && p.bytes().all(|b| b.is_ascii_digit()) => n,
+                _ => bail!("{p:?} is not a prefix length of 0 to {max}"),
+            },
+        };
+        // `::ffff:a.b.c.d/n` is the IPv4 range `a.b.c.d/(n - 96)`: peers are
+        // compared in their canonical (IPv4) form, so it must be too.
+        if let IpAddr::V6(v6) = addr {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                if prefix < 96 {
+                    bail!("{s:?} is an IPv4-mapped range; its prefix must be 96 to 128");
+                }
+                return Ok(IpNet {
+                    addr: IpAddr::V4(v4),
+                    prefix: prefix - 96,
+                });
+            }
+        }
+        Ok(IpNet { addr, prefix })
+    }
+}
+
+/// `trainer serve --create-admin USERNAME`: creates a user with the
+/// learner and admin roles in `{data_dir}/progress.db` and returns it.
+/// Safe while the server is running (`db::open` waits for its locks).
+pub fn create_admin(
+    data_dir: &Path,
+    username: &str,
+    password: &str,
+) -> anyhow::Result<crate::accounts::User> {
+    use crate::accounts::{AccountStore, UserRole};
+    let store = AccountStore::open(&data_dir.join("progress.db"))?;
+    Ok(store.create_user(
+        username,
+        username,
+        Some(password),
+        &[UserRole::Learner, UserRole::Admin],
+    )?)
+}
+
+/// The new admin's password: one line from standard input when
+/// `from_stdin`, otherwise typed twice at the terminal with echo off.
+pub fn read_new_password(from_stdin: bool) -> anyhow::Result<String> {
+    use std::io::BufRead;
+    if from_stdin {
+        let mut line = String::new();
+        std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .context("cannot read the password from standard input")?;
+        let pw = line.strip_suffix('\n').unwrap_or(&line);
+        let pw = pw.strip_suffix('\r').unwrap_or(pw);
+        if pw.is_empty() {
+            bail!("no password on standard input");
+        }
+        return Ok(pw.to_string());
+    }
+    let first = prompt_hidden("New admin password: ")?;
+    let second = prompt_hidden("Repeat the password: ")?;
+    if first != second {
+        bail!("the passwords do not match");
+    }
+    Ok(first)
+}
+
+/// Reads one line from the terminal on stdin with echo turned off.
+#[cfg(unix)]
+fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
+    use std::io::{BufRead, Write};
+
+    /// The settings to put back, for the Ctrl-C handler. Written once
+    /// before the handler is installed, and only read after.
+    static mut SAVED: Option<libc::termios> = None;
+
+    /// Ctrl-C while echo is off: put the terminal back, then die of SIGINT
+    /// as before. tcsetattr, signal and raise are async-signal-safe.
+    extern "C" fn on_sigint(sig: libc::c_int) {
+        // SAFETY: SAVED was written before this handler was installed;
+        // the calls are async-signal-safe.
+        unsafe {
+            if let Some(t) = &*std::ptr::addr_of!(SAVED) {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, t);
+            }
+            libc::signal(sig, libc::SIG_DFL);
+            libc::raise(sig);
+        }
+    }
+
+    /// Puts the terminal and the SIGINT handler back however the read ends.
+    struct Restore(libc::termios, libc::sighandler_t);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            // SAFETY: fd 0 is a terminal (checked below) and `self.0` came
+            // from tcgetattr on it; `self.1` is the handler signal returned.
+            unsafe {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0);
+                libc::signal(libc::SIGINT, self.1);
+            }
+        }
+    }
+
+    // SAFETY: isatty only inspects the descriptor.
+    if unsafe { libc::isatty(libc::STDIN_FILENO) } != 1 {
+        bail!("standard input is not a terminal; pass --password-stdin");
+    }
+    // SAFETY: termios is plain data; tcgetattr fills it for a terminal fd.
+    let mut term: libc::termios = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut term) } != 0 {
+        bail!("cannot read the terminal settings");
+    }
+    // SAFETY: single-threaded here (before the runtime starts), and the
+    // handler is installed only after SAVED is written.
+    let old = unsafe {
+        *std::ptr::addr_of_mut!(SAVED) = Some(term);
+        libc::signal(libc::SIGINT, on_sigint as libc::sighandler_t)
+    };
+    let restore = Restore(term, old);
+    term.c_lflag &= !libc::ECHO;
+    term.c_lflag |= libc::ECHONL;
+    // SAFETY: as above; `term` is a valid termios for this terminal.
+    if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &term) } != 0 {
+        bail!("cannot turn off echo");
+    }
+    eprint!("{prompt}");
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    drop(restore);
+    let pw = line.trim_end_matches(['\n', '\r']).to_string();
+    if pw.is_empty() {
+        bail!("no password entered");
+    }
+    Ok(pw)
+}
+
+#[cfg(not(unix))]
+fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
+    bail!("pass --password-stdin on this platform")
+}
+
+/// Runs the server role until it is stopped.
+pub fn run(config: ServerConfig) -> anyhow::Result<()> {
+    use crate::web::{app, AppState, SharedModules};
+
+    if config.public_origins.is_empty() {
+        eprintln!(
+            "warning: no public origins configured; only 127.0.0.1:{} is allowed",
+            config.bind.port()
+        );
+    }
+    let (loaded, load_errors) = crate::module::load_modules(&config.modules_dir);
+    for d in &load_errors {
+        println!("{d}");
+    }
+    println!(
+        "loaded {} modules from {} ({} problems)",
+        loaded.len(),
+        config.modules_dir.display(),
+        load_errors.len()
+    );
+    let modules = Arc::new(SharedModules::new(loaded, load_errors));
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(config.bind)
+            .await
+            .with_context(|| format!("cannot bind {}", config.bind))?;
+        let mut config = config;
+        // `--bind …:0` binds a free port; the guard needs the real one.
+        config.bind = listener.local_addr()?;
+        let origins: Vec<String> = config.public_origins.iter().map(|o| o.origin()).collect();
+        let bound = config.bind;
+        // The stores first: a refused migration must not follow a
+        // "listening" line.
+        let state = AppState::server(modules, config)?;
+        println!("Training server is listening on {bound}");
+        if !origins.is_empty() {
+            println!("Public origins: {}", origins.join(", "));
+        }
+        // The peer address feeds the client-IP rule and the login limiter.
+        let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
+        axum::serve(listener, service).await?;
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins_normalise_default_ports() {
+        let o: PublicOrigin = "HTTPS://Trainer.Example.org:443/".parse().unwrap();
+        assert_eq!(o.host_header(), "trainer.example.org");
+        assert_eq!(o.origin(), "https://trainer.example.org");
+        let o: PublicOrigin = "http://192.168.1.22:8747".parse().unwrap();
+        assert_eq!(o.host_header(), "192.168.1.22:8747");
+        let o: PublicOrigin = "http://[::1]:8080".parse().unwrap();
+        assert_eq!(o.origin(), "http://[::1]:8080");
+        let o: PublicOrigin = "http://[0:0::1]:8080".parse().unwrap();
+        assert_eq!(o.origin(), "http://[::1]:8080");
+        let o: PublicOrigin = "http://[FD00::A]".parse().unwrap();
+        assert_eq!(o.host_header(), "[fd00::a]");
+    }
+
+    #[test]
+    fn origins_reject_extras() {
+        for bad in [
+            "http://u:p@host",
+            "http://host/x",
+            "http://host?x",
+            "http://host#x",
+            "ftp://host",
+            "host:80",
+            "http://host:0",
+            "http://host:99999",
+            "http://host:",
+            "http://",
+            "http://[::1",
+            "http://a]b",
+            "http://a:b:c",
+            "http://a[b",
+        ] {
+            assert!(bad.parse::<PublicOrigin>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ipnet_ranges() {
+        let n: IpNet = "10.0.0.0/8".parse().unwrap();
+        assert!(n.contains("10.200.1.1".parse().unwrap()));
+        assert!(!n.contains("11.0.0.1".parse().unwrap()));
+        assert!(n.contains("::ffff:10.1.2.3".parse().unwrap()));
+        let all: IpNet = "0.0.0.0/0".parse().unwrap();
+        assert!(all.contains("8.8.8.8".parse().unwrap()));
+        let v6: IpNet = "fd00::/8".parse().unwrap();
+        assert!(v6.contains("fd12::1".parse().unwrap()));
+        assert!(!v6.contains("10.0.0.1".parse().unwrap()));
+        let mapped: IpNet = "::ffff:172.18.0.0/112".parse().unwrap();
+        assert!(mapped.contains("172.18.3.4".parse().unwrap()));
+        assert!(mapped.contains("::ffff:172.18.3.4".parse().unwrap()));
+        assert!(!mapped.contains("172.19.0.1".parse().unwrap()));
+        let host: IpNet = "::ffff:10.0.0.1".parse().unwrap();
+        assert_eq!((host.addr, host.prefix), ("10.0.0.1".parse().unwrap(), 32));
+        assert!("::ffff:10.0.0.0/95".parse::<IpNet>().is_err());
+        let one: IpNet = "::1".parse().unwrap();
+        assert_eq!(one.prefix, 128);
+        for bad in [
+            "10.0.0.0/33",
+            "fd00::/129",
+            "nope",
+            "10.0.0.0/",
+            "10.0.0.0/+8",
+        ] {
+            assert!(bad.parse::<IpNet>().is_err(), "{bad}");
+        }
+    }
+}

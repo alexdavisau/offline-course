@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Path, Query, State};
@@ -14,30 +14,42 @@ use pulldown_cmark::{html, Event as Md, Options, Parser, Tag};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{error, resolve_learner, ApiError, AppState, ModuleSet};
+use super::prefs::{game_off, hide_game};
+use super::trust::{refuse_untrusted, Action};
+use super::{
+    error, resolve_learner, ApiError, ApiJson, AppRole, AppState, ModuleSet, OptionalJson,
+};
+use crate::accounts::files::conflict_name;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
 use crate::check::files::safe_join;
-use crate::check::{AnswerItem, CheckOutcome, CheckSpec};
+use crate::check::{runs_on_server, AnswerItem, CheckOutcome, CheckSpec};
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
+use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
 use crate::validate::{run_against_solution, run_in, with_context};
-use crate::workspace::WorkspaceError;
+use crate::work_store::{Saved, WorkError};
 
 type ApiResult = Result<Response, ApiError>;
 
-pub fn routes() -> Router<AppState> {
+/// The learner routes; in the server role they sit behind a session. The
+/// server has no `POST /api/learner`: its learners are accounts, and `GET`
+/// answers the signed-in user.
+pub fn routes(role: AppRole) -> Router<AppState> {
+    let learner = match role {
+        AppRole::Local => get(get_learner).post(create_learner),
+        AppRole::Server => get(get_learner),
+    };
     Router::new()
-        .route("/api/learner", get(get_learner).post(create_learner))
+        .route("/api/learner", learner)
         .route("/api/modules", get(list_modules))
-        .route("/api/load-errors", get(load_errors))
         .route("/api/modules/{id}", get(module_detail))
         .route("/api/lessons/{id}/{key}", get(lesson))
         .route(
             "/api/lessons/{id}/{key}/files/{*name}",
-            get(read_file).put(write_file),
+            get(read_file).put(write_file).delete(dismiss_file),
         )
         .route("/api/lessons/{id}/{key}/check", post(check))
         .route(
@@ -50,7 +62,12 @@ pub fn routes() -> Router<AppState> {
         .route("/api/lessons/{id}/{key}/run", post(run))
         .route("/api/lessons/{id}/{key}/solution", post(solution))
         .route("/api/lessons/{id}/{key}/preview-check", post(preview_check))
-        .route("/module-assets/{id}/{file}", get(module_asset))
+        .merge(super::prefs::routes())
+}
+
+/// Lesson images need no session: the module texts are not secret.
+pub fn public_routes() -> Router<AppState> {
+    Router::new().route("/module-assets/{id}/{file}", get(module_asset))
 }
 
 /// 404 for any module asset that isn't served, whatever the reason.
@@ -99,11 +116,59 @@ pub(super) fn io_error(e: io::Error) -> ApiError {
     }
 }
 
-fn ws_error(e: WorkspaceError) -> ApiError {
+fn work_error(e: WorkError) -> ApiError {
     match e {
-        WorkspaceError::NotEditable(_) => error(StatusCode::FORBIDDEN, e.to_string()),
-        WorkspaceError::Io(e) => io_error(e),
+        WorkError::NotEditable(_) => error(StatusCode::FORBIDDEN, e.to_string()),
+        WorkError::NotFound(_) => error(StatusCode::NOT_FOUND, e.to_string()),
+        WorkError::TooLarge(_) => error(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()),
+        WorkError::BadAnswers(_) => error(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+        WorkError::BadClock => error(StatusCode::BAD_REQUEST, e.to_string()),
+        WorkError::Io(e) => io_error(e),
+        WorkError::Db(e) => internal(e),
     }
+}
+
+/// A save's answer for the page: the `seq` the name now holds (null on
+/// disk) and, after a conflict, the name the other version was kept as.
+fn saved_json(saved: &Saved) -> Value {
+    json!({"ok": true, "seq": saved.seq, "conflict": saved.conflict})
+}
+
+/// 409 "Do this in the local app": the lesson needs the learner's computer.
+pub(super) fn local_only() -> ApiError {
+    error(StatusCode::CONFLICT, LOCAL_ONLY)
+}
+
+/// The reason a module's lessons can't be done in this role, if any. Only
+/// the server role refuses anything: a `requires = ["local"]` module.
+fn module_refusal(state: &AppState, m: &Module) -> Option<&'static str> {
+    (state.is_server() && m.requires.iter().any(|r| r == "local"))
+        .then_some("this module needs the local app")
+}
+
+/// Whether the lesson can be done here; the error is the reason shown on
+/// its card. Everything runs in the local role.
+fn runs_here(state: &AppState, m: &Module, l: &Lesson) -> Result<(), &'static str> {
+    if !state.is_server() {
+        return Ok(());
+    }
+    match module_refusal(state, m) {
+        Some(reason) => Err(reason),
+        None => runs_on_server(l),
+    }
+}
+
+/// Whether a module card can be started here: in the server role, not a
+/// local-only module and at least one lesson the server can check.
+fn module_runs_here(state: &AppState, m: &Module) -> bool {
+    !state.is_server()
+        || (module_refusal(state, m).is_none() && m.lessons().any(|l| runs_on_server(l).is_ok()))
+}
+
+/// Every acting route on a lesson calls this first: 409 when the lesson
+/// can't be done in this role.
+fn refuse_unless_runs_here(state: &AppState, t: &Target) -> Result<(), ApiError> {
+    runs_here(state, t.module(), t.lesson()).map_err(|_| local_only())
 }
 
 pub(super) fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, ApiError> {
@@ -168,6 +233,8 @@ impl Target {
 async fn get_learner(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     match resolve_learner(&state, &headers).map_err(internal)? {
         Some(l) => Ok(Json(l).into_response()),
+        // Server: no session. Local: the first run.
+        None if state.is_server() => Err(error(StatusCode::UNAUTHORIZED, "Sign in first")),
         None => Err(error(StatusCode::NOT_FOUND, "no learner")),
     }
 }
@@ -177,20 +244,24 @@ struct NewLearner {
     name: String,
 }
 
-/// Serialises check-then-create so two first-run requests cannot both succeed.
-static CREATE_LEARNER: Mutex<()> = Mutex::new(());
-
-async fn create_learner(State(state): State<AppState>, Json(body): Json<NewLearner>) -> ApiResult {
+/// Adds a profile (local role, design §3.11) and switches this browser to
+/// it. The first is the learner of a fresh install; a later one is another
+/// person's profile on the same computer, with its own progress.
+async fn create_learner(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<NewLearner>,
+) -> ApiResult {
     let name = body.name.trim().to_string();
     if name.is_empty() {
         return Err(error(StatusCode::BAD_REQUEST, "name must not be empty"));
     }
-    let _lock = CREATE_LEARNER.lock().unwrap_or_else(|e| e.into_inner());
-    if !state.store.learners().map_err(internal)?.is_empty() {
-        return Err(error(StatusCode::CONFLICT, "a learner already exists"));
-    }
     let l = state.store.create_learner(&name).map_err(internal)?;
-    Ok(Json(l).into_response())
+    let mut res = Json(&l).into_response();
+    res.headers_mut().insert(
+        header::SET_COOKIE,
+        super::sync_client::profile_cookie(&l.id)?,
+    );
+    Ok(res)
 }
 
 async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
@@ -208,12 +279,51 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "accent": m.accent,
             "total": m.lessons().count(),
             "done": done.len(),
+            "runs_here": module_runs_here(&state, m),
+            "version": m.version,
         }));
     }
+    out.extend(remote_modules(&state, &headers).await?);
     Ok(Json(out).into_response())
 }
 
-async fn load_errors(State(state): State<AppState>) -> Json<Vec<String>> {
+/// The local app's offer of the paired server's modules not on this
+/// computer, each `{remote: true}` with its version and download size.
+/// None while the server can't be reached (the offline screen shows only
+/// what is here), when unpaired, and on the server.
+async fn remote_modules(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError> {
+    let (Some(client), Some(who)) = (
+        state.sync.as_ref(),
+        resolve_learner(state, headers).map_err(internal)?,
+    ) else {
+        return Ok(vec![]);
+    };
+    let status = client.status(&who.id).await.map_err(internal)?;
+    if matches!(status["state"].as_str(), Some("unpaired" | "offline")) {
+        return Ok(vec![]);
+    }
+    Ok(client
+        .offered(&who.id)
+        .into_iter()
+        .map(|r| {
+            json!({
+                "id": r.id,
+                "version": r.version,
+                "title": r.title,
+                "summary": r.summary,
+                "requires": r.requires,
+                "glyph": r.glyph,
+                "accent": r.accent,
+                "size": r.size,
+                "remote": true,
+            })
+        })
+        .collect())
+}
+
+/// Modules that failed to load: admin only in the server role (mounted
+/// from `roles::admin_handlers`).
+pub(super) async fn load_errors(State(state): State<AppState>) -> Json<Vec<String>> {
     Json(
         state
             .modules
@@ -250,13 +360,20 @@ async fn module_detail(
                         "title": l.title,
                         "done": done.contains(&l.key),
                         "project": l.project,
+                        "runs_here": runs_here(&state, m, l).is_ok(),
                     })
                 })
                 .collect();
             json!({"title": c.title, "lessons": lessons})
         })
         .collect();
-    Ok(Json(json!({"id": m.id, "title": m.title, "chapters": chapters})).into_response())
+    Ok(Json(json!({
+        "id": m.id,
+        "title": m.title,
+        "runs_here": module_runs_here(&state, m),
+        "chapters": chapters,
+    }))
+    .into_response())
 }
 
 /// Lesson markdown to HTML. Modules are not fully trusted: raw HTML is shown
@@ -336,8 +453,23 @@ async fn lesson(
         .iter()
         .map(|i| json!({"label": i.label, "optional": i.optional}))
         .collect();
+    let local_reason = runs_here(&state, m, l).err();
+    let who = resolve_learner(&state, &headers).map_err(internal)?;
+    let conflicts = match &who {
+        Some(who) if local_reason.is_none() => {
+            state.work.conflicts(&who.id, m, l).map_err(work_error)?
+        }
+        _ => vec![],
+    };
+    let xp = match &who {
+        Some(who) if game_off(&state, who)? => Value::Null,
+        _ => json!(game::potential_xp(m, l, &events)),
+    };
     Ok(Json(json!({
         "title": l.title,
+        // `false`: the page shows "Do this in the local app" and `local_reason`.
+        "runs_here": local_reason.is_none(),
+        "local_reason": local_reason,
         "html": render(&shown, &m.id),
         "hint_html": hint.as_deref().map(|h| render(h, &m.id)),
         "work_area": l.work_area,
@@ -350,7 +482,9 @@ async fn lesson(
         "goals": goals,
         "stretch": stretch,
         "answer_boxes": answer_boxes,
-        "xp": game::potential_xp(m, l, &events),
+        // Files with a `.conflict` copy from another device (design §3.11).
+        "conflicts": conflicts,
+        "xp": xp,
     }))
     .into_response())
 }
@@ -362,36 +496,66 @@ async fn read_file(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
-    let (m, l) = (t.module(), t.lesson());
-    state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
-    // A permitted file with no starter does not exist yet: the learner creates it.
-    let content = match state.workspace.read(&who.id, m, l, &name) {
-        Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => String::new(),
-        r => r.map_err(ws_error)?,
-    };
-    Ok(Json(json!({"name": name, "content": content})).into_response())
+    refuse_unless_runs_here(&state, &t)?;
+    let (content, seq) = state
+        .work
+        .read(&who.id, t.module(), t.lesson(), &name)
+        .map_err(work_error)?;
+    // `seq` (null for a starter) goes back as `base_seq` on the next save.
+    let mut body = json!({"name": name, "content": content, "seq": seq});
+    // Another device's answer boxes: parsed, so "Use it" can save them
+    // through the answers route.
+    if name == conflict_name(ANSWERS_FILE) {
+        body["answers"] = json!(parse_answers_file(&content).ok());
+    }
+    Ok(Json(body).into_response())
 }
 
 #[derive(Deserialize)]
 struct FileBody {
     content: String,
+    /// The `seq` the page read; absent or null when it read the starter.
+    #[serde(default)]
+    base_seq: Option<i64>,
 }
 
 async fn write_file(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, key, name)): Path<(String, String, String)>,
-    Json(body): Json<FileBody>,
+    ApiJson(body): ApiJson<FileBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
-    let (m, l) = (t.module(), t.lesson());
-    state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
+    refuse_unless_runs_here(&state, &t)?;
+    let saved = state
+        .work
+        .write(
+            &who.id,
+            t.module(),
+            t.lesson(),
+            &name,
+            &body.content,
+            body.base_seq,
+        )
+        .map_err(work_error)?;
+    Ok(Json(saved_json(&saved)).into_response())
+}
+
+/// Dismisses another device's `.conflict` copy; only such a name.
+async fn dismiss_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key, name)): Path<(String, String, String)>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
     state
-        .workspace
-        .write(&who.id, m, l, &name, &body.content)
-        .map_err(ws_error)?;
-    Ok(Json(json!({"ok": true})).into_response())
+        .work
+        .dismiss(&who.id, t.module(), t.lesson(), &name)
+        .map_err(work_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Deserialize, Default)]
@@ -402,6 +566,9 @@ struct CheckBody {
     /// The boxes of an `answers` lesson, in item order.
     #[serde(default)]
     answers: Option<Vec<String>>,
+    /// The `seq` of the draft the page read, as on a file save.
+    #[serde(default)]
+    base_seq: Option<i64>,
 }
 
 /// The boxes of an `answers` lesson; `None` for any other lesson.
@@ -452,49 +619,48 @@ async fn check(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
-    body: Option<Json<CheckBody>>,
+    OptionalJson(body): OptionalJson<CheckBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
-    let CheckBody { answer, answers } = body.map(|Json(b)| b).unwrap_or_default();
+    refuse_unless_runs_here(&state, &t)?;
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Check)?;
+    let CheckBody {
+        answer,
+        answers,
+        base_seq,
+    } = body.unwrap_or_default();
     // `answers` belongs to answers lessons only; other lessons ignore it.
     let answers = answers.filter(|_| answer_items(t.lesson()).is_some());
     if let Some(a) = &answers {
         checked_answers(t.lesson(), a)?;
     }
 
-    let (ws, lid) = (state.workspace.clone(), who.id.clone());
+    let (work, lid) = (state.work.clone(), who.id.clone());
     let (t, outcome) = tokio::task::spawn_blocking(move || {
-        let run = || -> Result<CheckOutcome, ApiError> {
+        let run = || -> Result<(CheckOutcome, Option<Saved>), ApiError> {
             let (m, l) = (t.module(), t.lesson());
-            let dir = ws.ensure(&lid, m, l).map_err(io_error)?;
-            if answer_items(l).is_some() {
-                // Saved first, so a reload shows what was checked. Without a
-                // body the check reads the saved draft itself.
-                if let Some(a) = &answers {
-                    ws.write_answers(&lid, m, l, a).map_err(ws_error)?;
+            let inputs = match work.check_inputs(&lid, m, l, answer, answers, base_seq) {
+                Err(WorkError::BadAnswers(msg)) => {
+                    return Ok((CheckOutcome::from_failures(vec![msg]), None))
                 }
-                return Ok(run_in(m, l, &dir, None, answers.as_deref()));
-            }
-            let answer = match answer {
-                Some(a) => {
-                    ws.write(&lid, m, l, "answer.txt", &a).map_err(ws_error)?;
-                    Some(a)
-                }
-                None => match ws.read(&lid, m, l, "answer.txt") {
-                    Ok(a) => Some(a),
-                    Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => None,
-                    Err(e) => return Err(ws_error(e)),
-                },
+                r => r.map_err(work_error)?,
             };
-            Ok(run_in(m, l, &dir, answer.as_deref(), None))
+            let outcome = run_in(
+                m,
+                l,
+                &inputs.dir,
+                inputs.answer.as_deref(),
+                inputs.answers.as_deref(),
+            );
+            Ok((outcome, inputs.saved))
         };
         let outcome = run();
         (t, outcome)
     })
     .await
     .map_err(internal)?;
-    let outcome = outcome?;
+    let (outcome, saved) = outcome?;
 
     let attempt = json!({"passed": outcome.passed, "failures": outcome.failures});
     state
@@ -513,7 +679,14 @@ async fn check(
             .map_err(internal)?;
     }
     let mut body = serde_json::to_value(&outcome).map_err(internal)?;
-    body["xp_awarded"] = json!(xp_awarded);
+    if !game_off(&state, &who)? {
+        body["xp_awarded"] = json!(xp_awarded);
+    }
+    // The saved draft's `seq` for the next Check, and any conflict copy.
+    if let Some(saved) = saved {
+        body["seq"] = json!(saved.seq);
+        body["conflict"] = json!(saved.conflict);
+    }
     Ok(Json(body).into_response())
 }
 
@@ -521,11 +694,16 @@ async fn check(
 #[serde(deny_unknown_fields)]
 struct AnswersBody {
     answers: Vec<String>,
+    /// The `seq` the page read the boxes at, as on a file save.
+    #[serde(default)]
+    base_seq: Option<i64>,
 }
 
-/// The lesson, if it is an answers lesson; otherwise 404.
+/// The lesson, if it is an answers lesson; otherwise 404. A lesson that
+/// can't be done in this role is a 409 first.
 fn answers_lesson(state: &AppState, id: &str, key: &str) -> Result<Target, ApiError> {
     let t = Target::find(state, id, key)?;
+    refuse_unless_runs_here(state, &t)?;
     if answer_items(t.lesson()).is_none() {
         return Err(error(
             StatusCode::NOT_FOUND,
@@ -544,19 +722,20 @@ async fn read_answers(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = answers_lesson(&state, &id, &key)?;
-    let (m, l) = (t.module(), t.lesson());
-    state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
     // A file that can't be read is reported, so the page can say so before
     // its next save replaces it.
-    let (answers, problem) = match state.workspace.read_answers(&who.id, m, l) {
-        Ok(text) => match parse_answers_file(&text) {
+    let (saved, seq) = state
+        .work
+        .read_answers(&who.id, t.module(), t.lesson())
+        .map_err(work_error)?;
+    let (answers, problem) = match saved {
+        Some(text) => match parse_answers_file(&text) {
             Ok(a) => (a, None),
             Err(e) => (vec![], Some(e.to_string())),
         },
-        Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => (vec![], None),
-        Err(e) => return Err(ws_error(e)),
+        None => (vec![], None),
     };
-    Ok(Json(json!({ "answers": answers, "problem": problem })).into_response())
+    Ok(Json(json!({ "answers": answers, "problem": problem, "seq": seq })).into_response())
 }
 
 /// Saves the answer boxes as typed; practice, so it records no progress event.
@@ -564,18 +743,17 @@ async fn write_answers(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
-    Json(body): Json<AnswersBody>,
+    ApiJson(body): ApiJson<AnswersBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = answers_lesson(&state, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     checked_answers(l, &body.answers)?;
-    state.workspace.ensure(&who.id, m, l).map_err(io_error)?;
-    state
-        .workspace
-        .write_answers(&who.id, m, l, &body.answers)
-        .map_err(ws_error)?;
-    Ok(Json(json!({"ok": true})).into_response())
+    let saved = state
+        .work
+        .write_answers(&who.id, m, l, &body.answers, body.base_seq)
+        .map_err(work_error)?;
+    Ok(Json(saved_json(&saved)).into_response())
 }
 
 /// The learner opened the hint (design §3.9): recorded so the pass earns half XP.
@@ -586,6 +764,7 @@ async fn hint(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
     let detail = json!({"revision": t.lesson().revision});
     state
         .store
@@ -616,7 +795,14 @@ async fn progress(
     };
     let events = state.store.events_for(&who.id).map_err(internal)?;
     let set = state.modules.snapshot();
-    Ok(Json(game::summarise(&events, &set.modules, tz, now())).into_response())
+    let summary = game::summarise(&events, &set.modules, tz, now());
+    let mut body = serde_json::to_value(&summary).map_err(internal)?;
+    let game = !game_off(&state, &who)?;
+    if !game {
+        hide_game(&mut body);
+    }
+    body["game"] = json!(game);
+    Ok(Json(body).into_response())
 }
 
 /// The Run button (design §3.7): runs the lesson's `[run]` command in the
@@ -629,12 +815,17 @@ async fn run(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    // Run executes learner code, which the server never does.
+    if state.is_server() {
+        return Err(local_only());
+    }
     if t.lesson().run.is_none() {
         return Err(error(
             StatusCode::NOT_FOUND,
             "this lesson has nothing to run",
         ));
     }
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Run)?;
     let ws = state.workspace.clone();
     let out = tokio::task::spawn_blocking(move || {
         let (m, l) = (t.module(), t.lesson());
@@ -729,6 +920,7 @@ async fn solution(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
     let files = solution_files(t.module(), t.lesson()).map_err(io_error)?;
     if files.is_empty() {
         return Err(error(
@@ -756,10 +948,11 @@ async fn reset(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    refuse_unless_runs_here(&state, &t)?;
     state
-        .workspace
+        .work
         .reset(&who.id, t.module(), t.lesson())
-        .map_err(io_error)?;
+        .map_err(work_error)?;
     Ok(Json(json!({"ok": true})).into_response())
 }
 
@@ -769,6 +962,11 @@ async fn preview_check(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let t = Target::find(&state, &id, &key)?;
+    // Preview runs the lesson's check, whatever it is: never on the server.
+    if state.is_server() {
+        return Err(local_only());
+    }
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Preview)?;
     let res = tokio::task::spawn_blocking(move || run_against_solution(t.module(), t.lesson()))
         .await
         .map_err(internal)?;

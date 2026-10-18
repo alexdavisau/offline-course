@@ -100,6 +100,7 @@ fn cli_exit_codes() {
     assert_eq!(none.status.code(), Some(2));
 }
 
+#[cfg(feature = "local")]
 #[test]
 fn command_check_validates_via_relative_path() {
     // A command check runs with cwd = work dir, so relative MODULE_DIR/LESSON_DIR would break.
@@ -544,4 +545,25 @@ fn image_name_case_must_match_the_file() {
         "![A dog](assets/DOG.PNG)",
         "the file's name, assets/dog.png",
     );
+}
+
+/// A build without `local` runs no code, so it doesn't claim a code
+/// lesson's solution fails: it says how many lessons it couldn't run.
+#[cfg(not(feature = "local"))]
+#[test]
+fn no_local_build_notes_lessons_it_cannot_run() {
+    let r = validate_module(Path::new("modules/shell"));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.notes.len(), 1, "{:?}", r.notes);
+    assert!(
+        r.notes[0].ends_with("lessons not run: they need the local build"),
+        "{:?}",
+        r.notes
+    );
+}
+
+#[test]
+fn checks_that_run_nothing_are_always_validated() {
+    let r = validate_module(Path::new("tests/fixtures/mini"));
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
 }

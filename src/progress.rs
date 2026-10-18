@@ -1,7 +1,7 @@
 use crate::module::{Lesson, Module};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
@@ -70,12 +70,10 @@ pub struct ProgressStore {
 
 impl ProgressStore {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let conn = Connection::open(path)?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS learners (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+        let mut conn = crate::db::open(path)?;
+        crate::db::create_schema(
+            &mut conn,
+            &"CREATE TABLE IF NOT EXISTS learners (id TEXT PRIMARY KEY, name TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS events (
                  event_id TEXT PRIMARY KEY,
                  learner_id TEXT NOT NULL,
@@ -85,17 +83,47 @@ impl ProgressStore {
                  lesson_id TEXT NOT NULL,
                  kind TEXT NOT NULL,
                  detail TEXT NOT NULL,
-                 at INTEGER NOT NULL
+                 at INTEGER NOT NULL,
+                 seq INTEGER
              );
-             CREATE INDEX IF NOT EXISTS events_learner ON events (learner_id);",
+             CREATE INDEX IF NOT EXISTS events_learner ON events (learner_id);
+             CREATE INDEX IF NOT EXISTS events_kind ON events (kind);
+             CREATE INDEX IF NOT EXISTS events_link_local ON events (LINK_LOCAL)
+                 WHERE kind = 'learner_linked';
+             CREATE INDEX IF NOT EXISTS events_link_server ON events (LINK_SERVER)
+                 WHERE kind = 'learner_linked';"
+                .replace("LINK_LOCAL", LINK_LOCAL)
+                .replace("LINK_SERVER", LINK_SERVER),
         )?;
+        migrate_seq(&mut conn)?;
         Ok(ProgressStore {
             conn: Mutex::new(conn),
         })
     }
 
+    /// [`open`](Self::open), plus the server role's `learner_links` table:
+    /// which user each linked local learner id belongs to. It guards
+    /// uniqueness only; the identity set comes from the events.
+    pub fn open_server(path: &Path) -> anyhow::Result<Self> {
+        let store = Self::open(path)?;
+        crate::db::create_schema(
+            &mut store.conn(),
+            "CREATE TABLE IF NOT EXISTS learner_links (
+                 local_id TEXT PRIMARY KEY,
+                 user_id TEXT NOT NULL
+             );",
+        )?;
+        Ok(store)
+    }
+
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `SELECT 1`: the database answers (the healthcheck).
+    pub fn ping(&self) -> anyhow::Result<()> {
+        self.conn().query_row("SELECT 1", [], |_| Ok(()))?;
+        Ok(())
     }
 
     pub fn create_learner(&self, name: &str) -> anyhow::Result<Learner> {
@@ -122,40 +150,303 @@ impl ProgressStore {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Idempotent on `event_id`.
-    pub fn append(&self, e: &Event) -> anyhow::Result<()> {
+    /// Idempotent on `event_id`: `true` when the event was new.
+    pub fn append(&self, e: &Event) -> anyhow::Result<bool> {
         insert_event(&self.conn(), e)
     }
 
-    /// Reads the learner's history, lets `decide` look at it, then appends `e`,
-    /// all under one lock so overlapping requests cannot both see "first".
+    /// Appends `events` in one transaction, each idempotent on `event_id`.
+    /// Returns, per event, whether it was new.
+    pub fn append_all(&self, events: &[Event]) -> anyhow::Result<Vec<bool>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut new = Vec::with_capacity(events.len());
+        for e in events {
+            new.push(insert_event(&tx, e)?);
+        }
+        tx.commit()?;
+        Ok(new)
+    }
+
+    /// Reads the learner's history (their whole identity set), lets
+    /// `decide` look at it, then appends `e`, all under one lock so
+    /// overlapping requests cannot both see "first".
     pub fn append_after<R>(
         &self,
         e: &Event,
         decide: impl FnOnce(&[Event]) -> R,
     ) -> anyhow::Result<R> {
         let conn = self.conn();
-        let history = read_events(&conn, &e.learner_id)?;
+        let ids = identity_set(&conn, &e.learner_id)?;
+        let history = read_events(&conn, &ids)?;
         let r = decide(&history);
         insert_event(&conn, e)?;
         Ok(r)
     }
 
+    /// Every event of the learner's identity set (design §3.4): the
+    /// learner and every id linked to them, oldest first.
     pub fn events_for(&self, learner_id: &str) -> anyhow::Result<Vec<Event>> {
-        read_events(&self.conn(), learner_id)
+        let conn = self.conn();
+        let ids = identity_set(&conn, learner_id)?;
+        read_events(&conn, &ids)
     }
 
-    /// Keys of lessons with a Passed event at a revision >= the lesson's current one.
+    /// Keys of lessons with a Passed event at a revision >= the lesson's
+    /// current one, across the learner's identity set.
     pub fn done_lessons(&self, learner_id: &str, m: &Module) -> anyhow::Result<HashSet<String>> {
         Ok(done_keys(&self.events_for(learner_id)?, m))
     }
+
+    /// `learner_id` and every id joined to it by `learner_linked` events
+    /// (each joins `detail.local_id` and `detail.server_id`), followed
+    /// transitively. Both roles treat the set as one learner (§3.4). The
+    /// learner comes first; the rest are sorted.
+    pub fn identity_set(&self, learner_id: &str) -> anyhow::Result<Vec<String>> {
+        identity_set(&self.conn(), learner_id)
+    }
+
+    /// The ids one `learner_linked` event away from `id`, either way: for
+    /// a local profile, the accounts it is or was paired with.
+    pub fn linked_ids(&self, id: &str) -> anyhow::Result<Vec<String>> {
+        let conn = self.conn();
+        let mut out = Vec::new();
+        for sql in [
+            format!(
+                "SELECT {LINK_SERVER} FROM events WHERE kind = 'learner_linked' AND {LINK_LOCAL} = ?1"
+            ),
+            format!(
+                "SELECT {LINK_LOCAL} FROM events WHERE kind = 'learner_linked' AND {LINK_SERVER} = ?1"
+            ),
+        ] {
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map([id], |r| r.get::<_, rusqlite::types::Value>(0))?;
+            for v in rows {
+                if let rusqlite::types::Value::Text(other) = v? {
+                    out.push(other);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Up to `limit` events of `ids` with `seq > after`, in `seq` order,
+    /// and the `seq` to continue after: the last row read, which may be
+    /// an event of a kind this binary skips. `None` when nothing was read.
+    /// Fewer than `limit` rows read means there is no more.
+    pub fn events_after(
+        &self,
+        ids: &[String],
+        after: i64,
+        limit: usize,
+    ) -> anyhow::Result<EventPage> {
+        let conn = self.conn();
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let sql = format!(
+            "SELECT {EVENT_COLUMNS}, seq FROM events
+             WHERE learner_id IN ({}) AND seq > ? ORDER BY seq LIMIT ?",
+            placeholders(ids.len())
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let args = ids
+            .iter()
+            .map(|s| rusqlite::types::Value::from(s.clone()))
+            .chain([after.into(), limit.into()]);
+        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
+            Ok((event_row(r)?, r.get::<_, i64>(9)?))
+        })?;
+        let mut page = EventPage::default();
+        for row in rows {
+            let (event, seq) = row?;
+            page.read += 1;
+            page.last_seq = Some(seq);
+            if let Some(event) = event {
+                page.events.push(event);
+                page.seqs.push(seq);
+            }
+        }
+        Ok(page)
+    }
+
+    /// How many events of `ids` recorded by `device_id` have `seq > after`:
+    /// this device's events still to sync. Pulled events are left out.
+    pub fn count_after(
+        &self,
+        ids: &[String],
+        device_id: &str,
+        after: i64,
+    ) -> anyhow::Result<usize> {
+        let conn = self.conn();
+        let sql = format!(
+            "SELECT COUNT(*) FROM events WHERE learner_id IN ({}) AND device_id = ? AND seq > ?",
+            placeholders(ids.len())
+        );
+        let args = ids
+            .iter()
+            .map(|s| rusqlite::types::Value::from(s.clone()))
+            .chain([device_id.to_string().into(), after.into()]);
+        let n: i64 = conn.query_row(&sql, rusqlite::params_from_iter(args), |r| r.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
+    /// Runs `f` in one IMMEDIATE transaction on this store's connection,
+    /// committing only when it returns `Ok`. A sync push applies its
+    /// events, link claims, files and preferences in one of these, so a
+    /// failure anywhere leaves nothing applied.
+    pub fn write<R, E: From<rusqlite::Error>>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let r = f(&tx)?;
+        tx.commit()?;
+        Ok(r)
+    }
+
+    /// The user a local learner id is linked to (server role).
+    pub fn link_owner(&self, local_id: &str) -> anyhow::Result<Option<String>> {
+        link_owner(&self.conn(), local_id)
+    }
+
+    /// Links `local_id` to `user_id` unless it is already another user's:
+    /// `true` when it is now (or was already) `user_id`'s (server role).
+    pub fn claim_link(&self, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
+        claim_link(&self.conn(), local_id, user_id)
+    }
 }
 
-fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<()> {
+/// [`ProgressStore::link_owner`] on `conn` (inside a [`ProgressStore::write`]).
+pub fn link_owner(conn: &Connection, local_id: &str) -> anyhow::Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT user_id FROM learner_links WHERE local_id = ?1",
+            [local_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// [`ProgressStore::claim_link`] on `conn` (inside a [`ProgressStore::write`]).
+pub fn claim_link(conn: &Connection, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
     conn.execute(
-        "INSERT OR IGNORE INTO events
-         (event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT OR IGNORE INTO learner_links (local_id, user_id) VALUES (?1, ?2)",
+        params![local_id, user_id],
+    )?;
+    Ok(link_owner(conn, local_id)?.as_deref() == Some(user_id))
+}
+
+/// The learner a stored event belongs to, by `event_id`.
+pub fn event_owner(conn: &Connection, event_id: &str) -> anyhow::Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT learner_id FROM events WHERE event_id = ?1",
+            [event_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// One page of [`ProgressStore::events_after`].
+#[derive(Debug, Default)]
+pub struct EventPage {
+    pub events: Vec<Event>,
+    /// Each event's `seq`, in the same order.
+    pub seqs: Vec<i64>,
+    /// Rows read, skipped kinds included.
+    pub read: usize,
+    pub last_seq: Option<i64>,
+}
+
+const EVENT_COLUMNS: &str =
+    "event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at";
+
+fn placeholders(n: usize) -> String {
+    vec!["?"; n].join(", ")
+}
+
+/// Gives `events` its `seq` column (the sync cursor), once. Rows written
+/// before it existed take their rowid, so the order they were written in
+/// is kept; any row still without one (written by an older binary since)
+/// is numbered above every existing `seq`. Then `seq` is made unique.
+///
+/// Known limit while an older binary shares the file: the rows it writes
+/// have no `seq`, so `events_after` (pull) skips them until the next open
+/// numbers them. They are not lost.
+fn migrate_seq(conn: &mut Connection) -> anyhow::Result<()> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let has_seq = tx
+        .prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = 'seq'")?
+        .exists([])?;
+    if !has_seq {
+        tx.execute("ALTER TABLE events ADD COLUMN seq INTEGER", [])?;
+    }
+    let base: i64 = tx.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |r| r.get(0))?;
+    tx.execute(
+        "UPDATE events SET seq = ?1 + rowid WHERE seq IS NULL",
+        [base],
+    )?;
+    tx.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS events_seq ON events (seq)",
+        [],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// A `learner_linked` event's `detail.local_id`, as indexed (NULL for a
+/// detail that isn't JSON, so one bad row can't break the index).
+const LINK_LOCAL: &str =
+    "(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.local_id') END)";
+/// The same for `detail.server_id`.
+const LINK_SERVER: &str =
+    "(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.server_id') END)";
+
+/// [`ProgressStore::identity_set`] on `conn`. Walks the links outward
+/// from `learner_id`, two indexed lookups per id reached, so the cost
+/// follows the size of this learner's set, not every link in the table.
+pub fn identity_set(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<String>> {
+    let mut by_local = conn.prepare(&format!(
+        "SELECT {LINK_SERVER} FROM events
+         WHERE kind = 'learner_linked' AND {LINK_LOCAL} = ?1"
+    ))?;
+    let mut by_server = conn.prepare(&format!(
+        "SELECT {LINK_LOCAL} FROM events
+         WHERE kind = 'learner_linked' AND {LINK_SERVER} = ?1"
+    ))?;
+    let mut seen = BTreeSet::from([learner_id.to_string()]);
+    let mut todo = vec![learner_id.to_string()];
+    while let Some(id) = todo.pop() {
+        for stmt in [&mut by_local, &mut by_server] {
+            let others = stmt.query_map([&id], |r| r.get::<_, rusqlite::types::Value>(0))?;
+            for other in others {
+                // Only a string id links; a number or a missing side doesn't.
+                if let rusqlite::types::Value::Text(other) = other? {
+                    if seen.insert(other.clone()) {
+                        todo.push(other);
+                    }
+                }
+            }
+        }
+    }
+    seen.remove(learner_id);
+    let mut ids = vec![learner_id.to_string()];
+    ids.extend(seen);
+    Ok(ids)
+}
+
+/// Appends `e` under the next `seq` unless its `event_id` is stored:
+/// `true` when it was new. One statement, so the `seq` it takes is read
+/// and used under the same write lock. Inside a [`ProgressStore::write`]
+/// it joins the caller's transaction.
+pub fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<bool> {
+    let n = conn.execute(
+        &format!(
+            "INSERT INTO events ({EVENT_COLUMNS}, seq)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, COALESCE(MAX(seq), 0) + 1 FROM events
+             WHERE true
+             ON CONFLICT (event_id) DO NOTHING"
+        ),
         params![
             e.event_id,
             e.learner_id,
@@ -168,40 +459,43 @@ fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<()> {
             e.at
         ],
     )?;
-    Ok(())
+    Ok(n == 1)
 }
 
-fn read_events(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<Event>> {
-    let mut stmt = conn.prepare(
-        "SELECT event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at
-         FROM events WHERE learner_id = ?1 ORDER BY at, rowid",
-    )?;
-    let rows = stmt.query_map([learner_id], |r| {
-        let bad = |i: usize, msg: String| {
-            rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, msg.into())
-        };
-        let kind: String = r.get(6)?;
-        let detail: String = r.get(7)?;
-        // A kind from a newer binary sharing this data dir is skipped,
-        // not fatal: the event list only grows, so old readers must cope.
-        let Some(kind) = EventKind::parse(&kind) else {
-            return Ok(None);
-        };
-        let detail = serde_json::from_str(&detail).map_err(|e| bad(7, e.to_string()))?;
-        Ok(Some(Event {
-            event_id: r.get(0)?,
-            learner_id: r.get(1)?,
-            device_id: r.get(2)?,
-            module_id: r.get(3)?,
-            module_version: r.get(4)?,
-            lesson_id: r.get(5)?,
-            kind,
-            detail,
-            at: r.get(8)?,
-        }))
-    })?;
+fn read_events(conn: &Connection, ids: &[String]) -> anyhow::Result<Vec<Event>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {EVENT_COLUMNS} FROM events WHERE learner_id IN ({}) ORDER BY at, seq",
+        placeholders(ids.len())
+    ))?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids), event_row)?;
     let rows: Vec<Option<Event>> = rows.collect::<Result<_, _>>()?;
     Ok(rows.into_iter().flatten().collect())
+}
+
+/// An event from the first nine columns ([`EVENT_COLUMNS`]); `None` for a
+/// kind from a newer binary sharing this data dir. Such a row is skipped,
+/// not fatal: the event list only grows, so old readers must cope.
+fn event_row(r: &rusqlite::Row) -> rusqlite::Result<Option<Event>> {
+    let bad = |i: usize, msg: String| {
+        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, msg.into())
+    };
+    let kind: String = r.get(6)?;
+    let detail: String = r.get(7)?;
+    let Some(kind) = EventKind::parse(&kind) else {
+        return Ok(None);
+    };
+    let detail = serde_json::from_str(&detail).map_err(|e| bad(7, e.to_string()))?;
+    Ok(Some(Event {
+        event_id: r.get(0)?,
+        learner_id: r.get(1)?,
+        device_id: r.get(2)?,
+        module_id: r.get(3)?,
+        module_version: r.get(4)?,
+        lesson_id: r.get(5)?,
+        kind,
+        detail,
+        at: r.get(8)?,
+    }))
 }
 
 /// The `revision` an event was recorded against (0 when absent).
@@ -244,4 +538,121 @@ pub fn device_id(data_dir: &Path) -> std::io::Result<String> {
     fs::create_dir_all(data_dir)?;
     fs::write(&path, &id)?;
     Ok(id)
+}
+
+/// Copies `{data_dir}/progress.db` to `to` while the server keeps writing,
+/// then checks the copy (`trainer backup`).
+///
+/// The copy uses SQLite's online backup in a single step: one read
+/// transaction sees one consistent snapshot, and under WAL it never blocks
+/// the writer (a step-by-step copy would restart on every write). The
+/// source is opened only through [`crate::db::open`]. `to`'s parent is
+/// created (0750) when missing; the copy is written beside `to` under a
+/// temporary name, made owner-only before any page lands (it holds password
+/// hashes and token hashes), switched to a single self-contained file,
+/// checked with `PRAGMA integrity_check`, and only then renamed into place.
+pub fn backup(data_dir: &Path, to: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let source = data_dir.join("progress.db");
+    // A stat, not an open: `db::open` would create an empty database.
+    if !source.is_file() {
+        anyhow::bail!("there is no database at {}", source.display());
+    }
+    let parent = to
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    create_private_dir(parent)?;
+    let name = to
+        .file_name()
+        .with_context(|| format!("{} is not a file name", to.display()))?;
+    let tmp = parent.join(format!(
+        ".{}.partial-{}",
+        name.to_string_lossy(),
+        uuid::Uuid::new_v4()
+    ));
+    let result = copy_checked(&source, &tmp).and_then(|()| {
+        fs::rename(&tmp, to).with_context(|| format!("cannot write {}", to.display()))
+    });
+    if result.is_err() {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            let mut p = tmp.as_os_str().to_owned();
+            p.push(suffix);
+            let _ = fs::remove_file(std::path::PathBuf::from(p));
+        }
+    }
+    result
+}
+
+fn copy_checked(source: &Path, tmp: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use rusqlite::backup::{Backup, StepResult};
+
+    let src = crate::db::open(source)?;
+    let mut dst =
+        Connection::open(tmp).with_context(|| format!("cannot create {}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(tmp, fs::Permissions::from_mode(0o600))
+            .with_context(|| format!("cannot make {} owner-only", tmp.display()))?;
+    }
+    {
+        let copy = Backup::new(&src, &mut dst)?;
+        let deadline = std::time::Instant::now() + crate::db::BUSY_TIMEOUT;
+        loop {
+            match copy.step(-1)? {
+                StepResult::Done => break,
+                StepResult::More | StepResult::Busy | StepResult::Locked
+                    if std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                r => anyhow::bail!("the backup did not finish ({r:?})"),
+            }
+        }
+    }
+    drop(src);
+    // The copy carries the source's WAL flag; make it one portable file.
+    let _: String = dst.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
+    let problems: Vec<String> = {
+        let mut stmt = dst.prepare("PRAGMA integrity_check")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    if problems != ["ok"] {
+        anyhow::bail!(
+            "the copy failed its integrity check: {}",
+            problems.join("; ")
+        );
+    }
+    dst.close().map_err(|(_, e)| e)?;
+    Ok(())
+}
+
+/// `create_dir_all` with mode 0750 for every directory it creates (the
+/// last one set explicitly, whatever the umask).
+fn create_private_dir(dir: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o750);
+    }
+    builder
+        .create(dir)
+        .with_context(|| format!("cannot create {}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o750))
+            .with_context(|| format!("cannot set the mode of {}", dir.display()))?;
+    }
+    Ok(())
 }

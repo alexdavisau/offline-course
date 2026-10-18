@@ -1,4 +1,5 @@
-//! `--watch`: poll the modules directory and swap in a fresh module set.
+//! `--watch`: poll the modules directory and swap in a fresh module set
+//! (with the downloaded modules, when the set has a library source).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -85,8 +86,16 @@ pub fn spawn(modules: Arc<SharedModules>, dir: PathBuf, cfg: WatchConfig) {
                 }
                 now = next;
             }
-            let d = dir.clone();
-            let Ok((loaded, errors)) = tokio::task::spawn_blocking(move || load_modules(&d)).await
+            // The library's own source (downloads included), else `dir` alone.
+            let (d, source) = (dir.clone(), modules.source().cloned());
+            let Ok((loaded, errors)) = tokio::task::spawn_blocking(move || match source {
+                Some(src) => {
+                    let lib = src.load();
+                    (lib.modules, lib.errors)
+                }
+                None => load_modules(&d),
+            })
+            .await
             else {
                 continue;
             };

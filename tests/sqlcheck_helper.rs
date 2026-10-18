@@ -1,5 +1,7 @@
 //! Runs the stdlib unittest suite that sits next to `sqlcheck.py`.
 
+#![cfg(feature = "local")]
+
 use std::process::Command;
 
 #[test]

@@ -1,0 +1,9 @@
+.git
+target
+.superpowers
+**/__pycache__
+**/*.pyc
+.progress.json
+deploy
+tests
+docs

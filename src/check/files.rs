@@ -28,6 +28,27 @@ pub fn safe_join(base: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(out)
 }
 
+/// [`safe_join`], and also refuse when any component below `base` that
+/// already exists is a symlink (checked with `symlink_metadata`, so a link is
+/// never followed). `base` itself is trusted. A path that does not exist yet
+/// is fine: only what is there can be a link.
+pub fn safe_join_existing(base: &Path, rel: &str) -> Result<PathBuf, String> {
+    let joined = safe_join(base, rel)?;
+    let mut cur = base.to_path_buf();
+    for c in joined.strip_prefix(base).unwrap_or(&joined).components() {
+        cur.push(c);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(format!("{rel} passes through a symbolic link"));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(format!("{rel} could not be checked: {e}")),
+        }
+    }
+    Ok(joined)
+}
+
 fn normalise(s: &str) -> Vec<String> {
     let mut lines: Vec<String> = s
         .replace("\r\n", "\n")

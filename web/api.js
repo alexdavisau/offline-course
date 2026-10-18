@@ -7,6 +7,13 @@ export class ApiError extends Error {
   }
 }
 
+// Called on a 401 from any endpoint but sign-in and /api/me (the server
+// role sets it to show the sign-in page).
+let onUnauthorised = null;
+export function setUnauthorisedHandler(fn) {
+  onUnauthorised = fn;
+}
+
 async function request(method, path, body, raw) {
   const init = { method, headers: {} };
   if (raw !== undefined) {
@@ -28,9 +35,12 @@ async function request(method, path, body, raw) {
   } catch {
     // Non-JSON body; fall through with null.
   }
+  if (res.status === 401 && onUnauthorised && path !== "/api/login" && path !== "/api/me") onUnauthorised();
   if (!res.ok) {
     const err = new ApiError(res.status, (data && data.error) || `request failed (${res.status})`);
     err.diagnostics = (data && data.diagnostics) || [];
+    // A downloaded module's code wants the person's trust first: {id, version, title, origin}.
+    err.needsTrust = (data && data.needs_trust) || null;
     throw err;
   }
   return data;
@@ -56,7 +66,48 @@ export const importTheme = (doc) => request("POST", "/api/themes/import", doc);
 // `tz` is minutes east of UTC, so streaks count the learner's own days.
 export const progress = (tz) => request("GET", `/api/progress?tz=${encodeURIComponent(tz)}`);
 export const getLearner = () => request("GET", "/api/learner");
+// The signed-in user's preferences (server role): {game, editor_font_px,
+// reduced_motion}, each null when left to the default. PUT replaces them.
+export const prefs = () => request("GET", "/api/prefs");
+export const savePrefs = (p) => request("PUT", "/api/prefs", p);
+// Who is signed in: {role: "server", id, username, display_name, roles} or
+// 401 on the server; {role: "local", roles, display_name} in the local app.
+export const me = () => request("GET", "/api/me");
+export const login = (username, password) => request("POST", "/api/login", { username, password });
+export const logout = () => request("POST", "/api/logout");
+// Invite and reset links: the secret goes in the body, never in a path or
+// a query string, so no server or edge log ever records it.
+export const inviteLookup = (secret) => request("POST", "/api/invite/lookup", { secret });
+export const inviteRedeem = (secret, password) => request("POST", "/api/invite/redeem", { secret, password });
+// User management (admin, server role).
+const userPath = (id) => `/api/admin/users/${seg(id)}`;
+export const users = () => request("GET", "/api/admin/users");
+export const createUser = (username, display_name, roles) => request("POST", "/api/admin/users", { username, display_name, roles });
+export const updateUser = (id, change) => request("PATCH", userPath(id), change);
+export const inviteLink = (id) => request("POST", `${userPath(id)}/invite`);
+export const resetLink = (id) => request("POST", `${userPath(id)}/reset`);
+// Device pairing (server role): a single-use key for the local app, valid
+// 10 minutes ({key, expires_at, pair_url}), and the signed-in user's devices.
+export const pairingKey = () => request("POST", "/api/account/pairing-keys");
+export const devices = () => request("GET", "/api/account/devices");
+export const revokeDevice = (id) => request("POST", `/api/account/devices/${seg(id)}/revoke`);
+// Creates a profile and switches this browser to it (local app).
 export const createLearner = (name) => request("POST", "/api/learner", { name });
+// Local profiles: [{id, name, current, paired}], and switching this browser.
+export const profiles = () => request("GET", "/api/profiles");
+export const useProfile = (id) => request("POST", `/api/profiles/${seg(id)}/use`);
+// The local app's sync with a server: {state: "unpaired"|"online"|"offline"
+// |"error", server_url, user, last_ok_at, queued, error}.
+export const syncStatus = () => request("GET", "/api/sync-client/status");
+export const syncNow = () => request("POST", "/api/sync-client/now");
+export const pairWithServer = (server_url, key) => request("POST", "/api/sync-client/pair", { server_url, key });
+export const unpair = () => request("POST", "/api/sync-client/unpair");
+// Downloads a module version from the paired server and installs it on this
+// computer; a module that fails its checks answers 422 with `diagnostics`.
+export const downloadModule = (id, version) => request("POST", `/api/sync-client/download/${seg(id)}/${seg(version)}`);
+// Trusts a downloaded module version's code, as it came from its server
+// (local app); asked once before its checks or Run first run.
+export const trustModule = (id, version) => request("POST", `/api/modules/${seg(id)}/${seg(version)}/trust`);
 export const modules = () => request("GET", "/api/modules");
 export const loadErrors = () => request("GET", "/api/load-errors");
 export const moduleDetail = (id) => request("GET", `/api/modules/${seg(id)}`);
@@ -64,16 +115,25 @@ export const lesson = (id, key) => request("GET", lessonPath(id, key));
 
 export const readFile = (id, key, name) =>
   request("GET", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`);
-export const writeFile = (id, key, name, content) =>
-  request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content });
+// Reads carry the `seq` the file is stored at (null for a starter or in the
+// local app); a save sends it back as `base_seq`, so a save from a page that
+// fell behind another device keeps both versions. A save answers
+// {ok, seq, conflict}: `conflict` names where the other version was kept.
+export const writeFile = (id, key, name, content, baseSeq = null) =>
+  request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq });
+
+// Dismisses another device's `<name>.conflict` copy.
+export const dismissFile = (id, key, name) =>
+  request("DELETE", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`);
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
 // An array is a multi-answer lesson's boxes, in order, sent as `answers`.
-export const check = (id, key, answer) =>
-  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer } : { answer });
+// `baseSeq` is the saved draft's `seq`, as on a file save.
+export const check = (id, key, answer, baseSeq = null) =>
+  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq });
 // A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
 export const readAnswers = (id, key) => request("GET", `${lessonPath(id, key)}/answers`);
-export const writeAnswers = (id, key, answers) => request("PUT", `${lessonPath(id, key)}/answers`, { answers });
+export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq });
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.

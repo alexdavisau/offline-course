@@ -10,12 +10,22 @@ import { moduleView } from "./views/module.js";
 import { lessonView } from "./views/lesson.js";
 import { progressView } from "./views/progress.js";
 import { settingsView } from "./views/settings.js";
+import { loginView } from "./views/login.js";
+import { inviteView } from "./views/invite.js";
+import { accountView } from "./views/account.js";
+import { adminUsersView } from "./views/admin_users.js";
+import { profilesView } from "./views/profiles.js";
+import { pairView } from "./views/pair.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
 const headerEnd = document.getElementById("topbar-end");
 
-let theme; // /api/theme, read once: switching themes reloads the page
+let siteTheme; // /api/theme as the admin set it
+let theme; // siteTheme with the user's preferences applied
+let prefs = {}; // /api/prefs (signed in on the server, or the local profile's)
+let me; // /api/me; undefined = not yet asked; {role: "server"} without id = signed out
+let afterLogin = null; // the page asked for before the sign-in page took over
 let learner; // undefined = not yet asked; null = first run
 let summary = null; // /api/progress for the header chips and the continue banner
 let seq = 0; // bumps on every navigation so slow views never render stale
@@ -27,16 +37,46 @@ const DEFAULT_THEME = { name: "arcade", display_name: "Arcade", game: true, mode
 
 async function loadTheme() {
   try {
-    theme = await api.theme();
+    siteTheme = await api.theme();
   } catch {
-    theme = DEFAULT_THEME;
+    siteTheme = DEFAULT_THEME;
   }
-  document.body.classList.toggle("game-on", !!theme.game);
-  document.body.classList.toggle("game-off", !theme.game);
+  applyPrefs();
   const logo = theme.logo_url ? h("img", { class: "logo", src: `${theme.logo_url}?v=${Date.now()}`, alt: "", width: 28, height: 28 }) : icon("mark", 28);
   // Built-in themes are skins; a user theme is a brand, so its name leads.
   const name = theme.builtin === false && theme.display_name ? theme.display_name : "Training";
   brand.replaceChildren(logo, h("span", {}, name));
+}
+
+/** Applies the user's preferences: `game: false` turns the theme's game
+ * layer off for them only; the editor size and reduced motion style the page. */
+function applyPrefs() {
+  theme = { ...siteTheme, game: !!siteTheme.game && prefs.game !== false };
+  document.body.classList.toggle("game-on", theme.game);
+  document.body.classList.toggle("game-off", !theme.game);
+  document.body.classList.toggle("reduced-motion", prefs.reduced_motion === true);
+  const root = document.documentElement.style;
+  if (prefs.editor_font_px) root.setProperty("--editor-font-px", `${prefs.editor_font_px}px`);
+  else root.removeProperty("--editor-font-px");
+}
+
+async function loadPrefs() {
+  prefs = {};
+  if (isServer() && !me.id) return;
+  try {
+    prefs = (await api.prefs()) || {};
+  } catch (e) {
+    // Server: the session ended. Local: no profile yet (first run).
+    if (e.status === 401 && isServer()) throw e;
+    // Defaults do; the page still works.
+  }
+}
+
+/** The account page saved new preferences. */
+function prefsSaved(saved) {
+  prefs = saved || {};
+  applyPrefs();
+  renderHeader();
 }
 
 /** Swaps in a fresh /theme.css, keeping the old sheet until the new one loads. */
@@ -70,8 +110,88 @@ async function loadSummary() {
 function renderHeader() {
   const end = [];
   if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
-  if (learner) end.push(h("span", { class: "learner" }, learner.name));
+  // On the server the name opens the account page (an icon on phones).
+  if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your account", "aria-label": `Your account: ${learner.name}` }, icon("user"), h("span", { class: "account-name" }, learner.name)));
+  // In the local app the name opens the profiles page.
+  else if (learner) end.push(h("a", { class: "learner account-link", href: "#/profiles", title: "Profiles", "aria-label": `Profiles: ${learner.name}` }, icon("user"), h("span", { class: "account-name" }, learner.name)));
+  if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
+  // The configurator is admin only (always the case in the local app).
+  const themeLink = document.querySelector('[data-nav="theme"]');
+  if (themeLink) themeLink.hidden = !isAdmin();
+  document.body.classList.toggle("signed-out", isServer() && !me.id);
+  document.body.classList.toggle("signed-in", isServer() && !!me.id);
   headerEnd.replaceChildren(...end);
+}
+
+// ---------- signing in (server role) ----------
+
+function isServer() {
+  return !!me && me.role === "server";
+}
+
+/** Whether /api/me lists the admin role (the local app's one learner does). */
+function isAdmin() {
+  return !!me && Array.isArray(me.roles) && me.roles.includes("admin");
+}
+
+async function loadMe() {
+  try {
+    return await api.me();
+  } catch (e) {
+    if (e.status === 401) return { role: "server" };
+    throw e;
+  }
+}
+
+/** Forget who was signed in and show the sign-in page, then come back here. */
+function signedOut() {
+  me = { role: "server" };
+  learner = undefined;
+  summary = null;
+  prefs = {};
+  if (siteTheme) applyPrefs();
+  renderHeader();
+  if (location.hash === "#/login") return route();
+  if (!afterLogin) afterLogin = location.hash || "#/";
+  location.hash = "#/login";
+}
+
+// A session can end at any request (expired, signed out elsewhere, disabled).
+api.setUnauthorisedHandler(() => {
+  if (isServer()) signedOut();
+});
+
+async function signedIn() {
+  me = await api.me();
+  await loadPrefs();
+  applyPrefs();
+  learner = undefined;
+  const to = afterLogin || "#/";
+  afterLogin = null;
+  location.hash = to;
+}
+
+/** An invite or reset link was used: the new session is this browser's now. */
+async function invited() {
+  me = await api.me();
+  await loadPrefs();
+  applyPrefs();
+  learner = undefined;
+  summary = null;
+  afterLogin = null;
+  // Replace the link's history entry, so its secret leaves the address bar
+  // and Back can't return to a used link.
+  location.replace("#/");
+}
+
+async function signOut() {
+  try {
+    await api.logout();
+  } catch {
+    // The cookie is cleared or already gone; show the sign-in page either way.
+  }
+  afterLogin = null;
+  signedOut();
 }
 
 /** Re-reads progress after a pass so the XP and streak chips keep up. */
@@ -82,6 +202,15 @@ async function refreshHeader() {
     return;
   }
   renderHeader();
+}
+
+/** The local app switched (or added) a profile: start again as it. */
+async function switchedProfile() {
+  learner = undefined;
+  summary = null;
+  me = undefined;
+  location.hash = "#/";
+  route();
 }
 
 /** The learner vanished mid-view (e.g. a fresh data dir): ask again. */
@@ -130,7 +259,36 @@ async function route() {
   };
 
   try {
-    if (theme === undefined) await loadTheme();
+    if (siteTheme === undefined) await loadTheme();
+    if (me === undefined) {
+      me = await loadMe();
+      await loadPrefs();
+      applyPrefs();
+    }
+    if (!live()) return;
+    const first = parseHash().parts;
+    // An invite or reset link opens whether or not someone is signed in here.
+    if (isServer() && first[0] === "invite" && first.length === 2) {
+      renderHeader();
+      setNav(null);
+      return show(await inviteView({ secret: first[1] }, { onDone: invited }));
+    }
+    const onLogin = first[0] === "login";
+    if (isServer() && !me.id) {
+      if (!onLogin) {
+        afterLogin = location.hash || "#/";
+        location.hash = "#/login";
+        return;
+      }
+      renderHeader();
+      setNav(null);
+      return show(loginView({ onSignedIn: signedIn }));
+    }
+    if (onLogin) {
+      // Already signed in (or the local app, which has no sign-in).
+      location.hash = "#/";
+      return;
+    }
     if (learner === undefined) {
       try {
         learner = await api.getLearner();
@@ -148,7 +306,7 @@ async function route() {
     await loadSummary();
     if (!live()) return;
     renderHeader();
-    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme };
+    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me };
 
     const { parts, params } = parseHash();
     if (parts.length === 0) {
@@ -163,7 +321,19 @@ async function route() {
     } else if (parts[0] === "progress" && parts.length === 1) {
       setNav("progress");
       show(await progressView({}, ctx));
-    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2) {
+    } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
+      setNav(null);
+      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved }));
+    } else if (parts[0] === "profiles" && parts.length === 1 && !isServer()) {
+      setNav(null);
+      show(await profilesView({ prefs, onSwitched: switchedProfile, onPrefs: prefsSaved }, ctx));
+    } else if (parts[0] === "sync" && parts.length === 1 && !isServer()) {
+      setNav(null);
+      show(await pairView({}, ctx));
+    } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && isServer() && isAdmin()) {
+      setNav(null);
+      show(await adminUsersView({}, ctx));
+    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
       setNav("theme");
       show(await settingsView({ name: params.get("name") }, ctx));
     } else {
@@ -172,7 +342,9 @@ async function route() {
     }
   } catch (e) {
     if (e.status === 401) {
-      // The learner vanished (e.g. a fresh data dir): ask again.
+      // Server: the unauthorised handler has gone to the sign-in page.
+      if (isServer()) return;
+      // Local: the learner vanished (e.g. a fresh data dir): ask again.
       learner = undefined;
       if (live()) return route();
       return;

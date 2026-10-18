@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+use crate::module::{Lesson, WorkArea};
+
 pub mod answer;
 pub mod command;
 pub mod files;
@@ -141,6 +143,19 @@ pub(crate) fn all_optional(what: &str) -> String {
 }
 
 impl CheckSpec {
+    /// Whether the check runs anything: `command`, `sql_rows`, or criteria
+    /// holding either. Answers and file comparisons only read.
+    pub fn runs_code(&self) -> bool {
+        match self {
+            CheckSpec::Command { .. } | CheckSpec::SqlRows { .. } => true,
+            CheckSpec::Criteria { items } => items.iter().any(|i| i.check.runs_code()),
+            CheckSpec::Answer { .. }
+            | CheckSpec::Answers { .. }
+            | CheckSpec::FileEquals { .. }
+            | CheckSpec::FileContains { .. } => false,
+        }
+    }
+
     /// Authoring mistakes visible without running anything (reported by `validate`).
     pub fn problems(&self) -> Vec<String> {
         match self {
@@ -183,6 +198,32 @@ impl CheckSpec {
     }
 }
 
+/// Whether a lesson can be done in the server role, which never runs learner
+/// code (design §3.6): only an `answer` work area whose check is `answer`,
+/// `answers`, or `criteria` made only of `answer` checks. The error is the
+/// reason the lesson card gives for sending the learner to the local app.
+pub fn runs_on_server(l: &Lesson) -> Result<(), &'static str> {
+    match l.work_area {
+        WorkArea::Answer => {}
+        WorkArea::Terminal | WorkArea::Neovim => {
+            return Err("this lesson uses a terminal on your computer")
+        }
+        _ => return Err("this lesson runs code on your computer"),
+    }
+    let answers_only = match &l.check {
+        CheckSpec::Answer { .. } | CheckSpec::Answers { .. } => true,
+        CheckSpec::Criteria { items } => items
+            .iter()
+            .all(|i| matches!(i.check, CheckSpec::Answer { .. })),
+        _ => false,
+    };
+    if answers_only {
+        Ok(())
+    } else {
+        Err("this lesson runs code on your computer")
+    }
+}
+
 pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
     match spec {
         CheckSpec::Answer {
@@ -196,6 +237,11 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
         CheckSpec::FileContains { file, needles } => {
             files::check_file_contains(ctx.work_dir, file, needles)
         }
+        #[cfg(not(feature = "local"))]
+        CheckSpec::SqlRows { .. } => {
+            CheckOutcome::from_failures(vec![crate::process::LOCAL_ONLY.to_string()])
+        }
+        #[cfg(feature = "local")]
         CheckSpec::SqlRows {
             seed,
             query,

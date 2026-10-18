@@ -1,0 +1,624 @@
+//! Role gating and the route inventory (issue #4).
+//!
+//! Sessions are created straight in the store: no password is needed, and
+//! no assertion message prints a session id or a cookie.
+
+use std::collections::{BTreeSet, HashSet};
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::{Method, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use trainer::accounts::{User, UserRole};
+use trainer::module::load_modules;
+use trainer::server::ServerConfig;
+use trainer::theme::ThemeStore;
+use trainer::web::auth::SESSION_COOKIE;
+use trainer::web::roles::{ADMIN_ROUTES, FACILITATOR_ROUTES, LEARNER_MUTATIONS, SYNC_ROUTES};
+use trainer::web::{app, AppState, SharedModules};
+
+const LAN: &str = "192.168.1.22:8747";
+const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
+const LOCAL_PORT: u16 = 4800;
+const LOCAL: &str = "127.0.0.1:4800";
+const LOCAL_ORIGIN: &str = "http://127.0.0.1:4800";
+/// A user theme that exists in every test app.
+const THEME: &str = "brand";
+
+/// Every route either role registers, by method. Hand-maintained: the
+/// inventory test fails when a source file registers a path missing here,
+/// when the real routers answer a method missing here, or when a row here
+/// is answered by neither role.
+const ALL_ROUTES: &[(Method, &str)] = &[
+    // Public in both roles.
+    (Method::GET, "/healthz"),
+    (Method::GET, "/theme.css"),
+    (Method::GET, "/api/theme"),
+    (Method::GET, "/theme-assets/{name}/logo"),
+    (Method::GET, "/theme-assets/{name}/fonts/{file}"),
+    (Method::GET, "/api/themes"),
+    (Method::GET, "/api/themes/{name}"),
+    (Method::GET, "/module-assets/{id}/{file}"),
+    (Method::GET, "/api/me"),
+    // Sign-in (server role).
+    (Method::POST, "/api/login"),
+    (Method::POST, "/api/logout"),
+    // Invite and reset links (server role, public).
+    (Method::POST, "/api/invite/lookup"),
+    (Method::POST, "/api/invite/redeem"),
+    // Learner routes.
+    (Method::GET, "/api/learner"),
+    (Method::POST, "/api/learner"),
+    (Method::GET, "/api/modules"),
+    (Method::GET, "/api/modules/{id}"),
+    (Method::GET, "/api/lessons/{id}/{key}"),
+    (Method::GET, "/api/lessons/{id}/{key}/files/{*name}"),
+    (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
+    (Method::DELETE, "/api/lessons/{id}/{key}/files/{*name}"),
+    (Method::POST, "/api/lessons/{id}/{key}/check"),
+    (Method::GET, "/api/lessons/{id}/{key}/answers"),
+    (Method::PUT, "/api/lessons/{id}/{key}/answers"),
+    (Method::POST, "/api/lessons/{id}/{key}/hint"),
+    (Method::GET, "/api/progress"),
+    (Method::GET, "/api/prefs"),
+    (Method::PUT, "/api/prefs"),
+    (Method::POST, "/api/lessons/{id}/{key}/reset"),
+    (Method::POST, "/api/lessons/{id}/{key}/run"),
+    (Method::POST, "/api/lessons/{id}/{key}/solution"),
+    (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
+    (Method::GET, "/api/pty/{id}/{key}"),
+    // Local profiles and sync controls (local role).
+    (Method::GET, "/api/profiles"),
+    (Method::POST, "/api/profiles/{id}/use"),
+    (Method::GET, "/api/sync-client/status"),
+    (Method::POST, "/api/sync-client/now"),
+    (Method::POST, "/api/sync-client/pair"),
+    (Method::POST, "/api/sync-client/unpair"),
+    (Method::POST, "/api/sync-client/download/{id}/{version}"),
+    (Method::POST, "/api/modules/{id}/{version}/trust"),
+    // Device pairing (server role): the account side behind the session,
+    // the device side behind `Authorization`.
+    (Method::POST, "/api/account/pairing-keys"),
+    (Method::GET, "/api/account/devices"),
+    (Method::POST, "/api/account/devices/{id}/revoke"),
+    (Method::POST, "/api/sync/pair"),
+    (Method::POST, "/api/sync/push"),
+    (Method::GET, "/api/sync/pull"),
+    (Method::POST, "/api/sync/unpair"),
+    (Method::GET, "/api/sync/modules"),
+    (Method::GET, "/api/sync/modules/{id}/{version}"),
+    // Admin.
+    (Method::PUT, "/api/themes/{name}"),
+    (Method::POST, "/api/themes/active"),
+    (Method::POST, "/api/themes/import"),
+    (Method::PUT, "/api/themes/{name}/logo"),
+    (Method::PUT, "/api/themes/{name}/fonts/{file}"),
+    (Method::POST, "/api/themes/{name}/duplicate"),
+    (Method::POST, "/api/themes/{name}/preview"),
+    (Method::GET, "/api/themes/{name}/export"),
+    (Method::GET, "/api/load-errors"),
+    (Method::GET, "/api/admin/users"),
+    (Method::POST, "/api/admin/users"),
+    (Method::POST, "/api/admin/users/{id}/invite"),
+    (Method::POST, "/api/admin/users/{id}/reset"),
+    (Method::PATCH, "/api/admin/users/{id}"),
+    (Method::POST, "/api/admin/modules"),
+    // Facilitator.
+    (Method::GET, "/api/facilitator/board"),
+    (Method::POST, "/api/facilitator/hint"),
+    (Method::POST, "/api/facilitator/pause"),
+    (Method::POST, "/api/facilitator/reveal"),
+];
+
+fn peer() -> SocketAddr {
+    "192.168.1.50:50000".parse().unwrap()
+}
+
+struct Server {
+    app: Router,
+    state: AppState,
+    admin: User,
+    _data: tempfile::TempDir,
+    _modules: tempfile::TempDir,
+}
+
+impl Server {
+    fn new() -> Self {
+        let modules = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (loaded, errors) = load_modules(modules.path());
+        let shared = Arc::new(SharedModules::new(loaded, errors));
+        let config = ServerConfig {
+            bind: "0.0.0.0:8747".parse().unwrap(),
+            public_origins: vec![LAN_ORIGIN.parse().unwrap()],
+            trusted_proxies: Vec::new(),
+            cookie_secure: Default::default(),
+            data_dir: data.path().to_path_buf(),
+            modules_dir: modules.path().to_path_buf(),
+        };
+        let state = AppState::server(shared, config).unwrap();
+        user_theme(data.path());
+        let app = app(state.clone()).layer(MockConnectInfo(peer()));
+        let mut s = Server {
+            app,
+            state,
+            admin: dummy_user(),
+            _data: data,
+            _modules: modules,
+        };
+        s.admin = s.user("ada", &[UserRole::Admin]);
+        s
+    }
+
+    fn user(&self, username: &str, roles: &[UserRole]) -> User {
+        self.state
+            .server
+            .as_deref()
+            .unwrap()
+            .accounts
+            .create_user(username, username, None, roles)
+            .unwrap()
+    }
+
+    /// A `Cookie` header value for a fresh session of `user`.
+    fn cookie(&self, user: &User) -> String {
+        let (secret, _) = self
+            .state
+            .server
+            .as_deref()
+            .unwrap()
+            .sessions
+            .create(&user.id)
+            .unwrap();
+        format!("{SESSION_COOKIE}={secret}")
+    }
+
+    fn learner_cookie(&self) -> String {
+        let u = self.user("sam", &[UserRole::Learner]);
+        self.cookie(&u)
+    }
+
+    async fn send(&self, method: &Method, path: &str, cookie: Option<&str>) -> (StatusCode, Value) {
+        send(&self.app, LAN, LAN_ORIGIN, method, path, cookie, None).await
+    }
+}
+
+fn dummy_user() -> User {
+    User {
+        id: String::new(),
+        username: String::new(),
+        display_name: String::new(),
+        roles: Vec::new(),
+        team_id: None,
+        created_at: 0,
+        disabled: false,
+    }
+}
+
+/// A user theme called [`THEME`], copied from a built-in.
+fn user_theme(data: &Path) {
+    ThemeStore::new(data).duplicate("studio", THEME).unwrap();
+}
+
+fn local_app(data: &Path, modules: &Path) -> Router {
+    let (loaded, errors) = load_modules(modules);
+    let shared = Arc::new(SharedModules::new(loaded, errors));
+    user_theme(data);
+    app(AppState::local(shared, data, LOCAL_PORT).unwrap()).layer(MockConnectInfo(peer()))
+}
+
+async fn send(
+    app: &Router,
+    host: &str,
+    origin: &str,
+    method: &Method,
+    path: &str,
+    cookie: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut req = Request::builder()
+        .method(method.clone())
+        .uri(path)
+        .header("host", host)
+        .header("origin", origin);
+    if let Some(c) = cookie {
+        req = req.header("cookie", c);
+    }
+    let req = match body {
+        Some(b) => req
+            .header("content-type", "application/json")
+            .body(Body::from(b.to_string())),
+        None => req.body(Body::empty()),
+    }
+    .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// `path` with each parameter replaced by a real value: the test theme,
+/// `user_id` for `{id}`, a font file name and a lesson file.
+fn concrete(path: &str, user_id: &str) -> String {
+    path.replace("{*name}", "main.py")
+        .replace("{name}", THEME)
+        .replace("{file}", "brand.woff2")
+        .replace("{id}", user_id)
+        .replace("{key}", "k")
+}
+
+#[tokio::test]
+async fn every_admin_route_rejects_learner_and_anonymous() {
+    let s = Server::new();
+    let learner = s.learner_cookie();
+    for (method, path) in ADMIN_ROUTES {
+        let uri = concrete(path, &s.admin.id);
+        let (status, _) = s.send(method, &uri, Some(&learner)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "learner: {method} {path}");
+        let (status, _) = s.send(method, &uri, None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "anonymous: {method} {path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn every_admin_route_admits_admin() {
+    let s = Server::new();
+    let admin = s.cookie(&s.admin);
+    for (method, path) in ADMIN_ROUTES {
+        let uri = concrete(path, &s.admin.id);
+        let (status, _) = s.send(method, &uri, Some(&admin)).await;
+        assert!(
+            ![
+                StatusCode::UNAUTHORIZED,
+                StatusCode::FORBIDDEN,
+                StatusCode::METHOD_NOT_ALLOWED,
+                StatusCode::NOT_FOUND,
+            ]
+            .contains(&status),
+            "admin: {method} {path} gave {status}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn every_facilitator_route_rejects_learner() {
+    let s = Server::new();
+    let learner = s.learner_cookie();
+    let admin = s.cookie(&s.admin);
+    let facilitator = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
+    let facilitator = s.cookie(&facilitator);
+    for (method, path) in FACILITATOR_ROUTES {
+        let (status, _) = s.send(method, path, Some(&learner)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "learner: {method} {path}");
+        let (status, _) = s.send(method, path, Some(&admin)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "admin: {method} {path}");
+        let (status, _) = s.send(method, path, None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "anonymous: {method} {path}"
+        );
+        let (status, _) = s.send(method, path, Some(&facilitator)).await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_IMPLEMENTED,
+            "facilitator: {method} {path}"
+        );
+    }
+}
+
+/// The Task 4 review's live finds: a learner could duplicate, activate and
+/// export themes. Each now answers 403 and changes nothing.
+#[tokio::test]
+async fn learner_cannot_duplicate_activate_or_export_a_theme() {
+    let s = Server::new();
+    let learner = s.learner_cookie();
+    let dup = send(
+        &s.app,
+        LAN,
+        LAN_ORIGIN,
+        &Method::POST,
+        &format!("/api/themes/{THEME}/duplicate"),
+        Some(&learner),
+        Some(json!({"new_name": "copy"})),
+    )
+    .await;
+    assert_eq!(dup.0, StatusCode::FORBIDDEN);
+    let act = send(
+        &s.app,
+        LAN,
+        LAN_ORIGIN,
+        &Method::POST,
+        "/api/themes/active",
+        Some(&learner),
+        Some(json!({"name": THEME})),
+    )
+    .await;
+    assert_eq!(act.0, StatusCode::FORBIDDEN);
+    let (status, _) = s
+        .send(
+            &Method::GET,
+            &format!("/api/themes/{THEME}/export"),
+            Some(&learner),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let store = ThemeStore::new(&s.state.data_dir);
+    assert!(store.get("copy").is_err(), "the duplicate must not exist");
+    assert_ne!(
+        store.active().name,
+        THEME,
+        "the active theme must not change"
+    );
+}
+
+#[tokio::test]
+async fn public_theme_get_still_anonymous() {
+    let s = Server::new();
+    let path = format!("/api/themes/{THEME}");
+    let (status, _) = s.send(&Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = s.send(&Method::PUT, &path, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // A method the path never had is still a 405, for anyone.
+    let (status, _) = s.send(&Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    let learner = s.learner_cookie();
+    let (status, _) = s.send(&Method::DELETE, &path, Some(&learner)).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn learner_library_reads_still_work_on_the_server() {
+    let s = Server::new();
+    let learner = s.learner_cookie();
+    for path in ["/api/modules", "/api/progress", "/api/me", "/api/learner"] {
+        let (status, _) = s.send(&Method::GET, path, Some(&learner)).await;
+        assert_eq!(status, StatusCode::OK, "learner: GET {path}");
+    }
+}
+
+/// The local app is one learner on 127.0.0.1: every admin route is open.
+#[tokio::test]
+async fn local_role_theme_mutations_still_work() {
+    let data = tempfile::tempdir().unwrap();
+    let modules = tempfile::tempdir().unwrap();
+    let app = local_app(data.path(), modules.path());
+    for (method, path) in ADMIN_ROUTES {
+        let uri = concrete(path, "x");
+        let (status, _) = send(&app, LOCAL, LOCAL_ORIGIN, method, &uri, None, None).await;
+        assert!(
+            ![StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN].contains(&status),
+            "local: {method} {path} gave {status}"
+        );
+    }
+    let (status, body) = send(
+        &app,
+        LOCAL,
+        LOCAL_ORIGIN,
+        &Method::POST,
+        &format!("/api/themes/{THEME}/duplicate"),
+        None,
+        Some(json!({"new_name": "copy"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _) = send(
+        &app,
+        LOCAL,
+        LOCAL_ORIGIN,
+        &Method::POST,
+        "/api/themes/active",
+        None,
+        Some(json!({"name": "copy"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ThemeStore::new(data.path()).active().name, "copy");
+}
+
+/// Path-like string literals in route-building source that are not
+/// routes, each with its reason. Anything else that starts with `/` must be
+/// in `ALL_ROUTES`.
+const NOT_ROUTES: &[(&str, &str)] = &[
+    (
+        "/",
+        "server.rs: an origin URL's empty path, when parsing public_origin",
+    ),
+    ("/data", "server.rs: the container's default data directory"),
+    (
+        "/app/modules",
+        "server.rs: the container's default modules directory",
+    ),
+    (
+        "/theme-assets/{}/logo",
+        "theme.rs: a format! string building a logo URL",
+    ),
+    ("/odd'path/sh", "web/pty.rs: a shell path in a unit test"),
+    (
+        "/api/sync/",
+        "web/mod.rs: the prefix the guard's device-request exemption matches",
+    ),
+];
+
+/// Every plain string literal starting with `/` in `text`: a route path
+/// however it is mounted (inside `.route("…")`, from a const, or from a
+/// `(Method, path, handler)` tuple). Literals inside an escaped string
+/// (`\"/x\"`) are skipped; they are markup, not paths.
+fn path_literals(text: &str) -> BTreeSet<String> {
+    let re = regex::Regex::new(r#"(?:^|[^\\])"(/[^"\\\s]*)""#).unwrap();
+    re.captures_iter(text).map(|c| c[1].to_string()).collect()
+}
+
+/// The found literals that are neither a route in `ALL_ROUTES` nor an
+/// allowlisted non-route.
+fn unlisted(found: &BTreeSet<String>) -> Vec<String> {
+    let known: HashSet<&str> = ALL_ROUTES
+        .iter()
+        .map(|(_, p)| *p)
+        .chain(NOT_ROUTES.iter().map(|(p, _)| *p))
+        .collect();
+    found
+        .iter()
+        .filter(|p| !known.contains(p.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Path literals in every source file that can build routes: all of
+/// `src/web`, `src/server.rs`, and any other file under `src` that uses axum.
+fn registered_paths() -> BTreeSet<String> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = BTreeSet::new();
+    let mut dirs = vec![src.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let p = entry.unwrap().path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&p).unwrap();
+                let builds_routes = p.starts_with(src.join("web"))
+                    || p == src.join("server.rs")
+                    || text.contains("axum");
+                if builds_routes {
+                    found.extend(path_literals(&text));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The scan sees a path however it is mounted: the review's break (an
+/// unlisted `POST /api/wipe` mounted from a const) and a tuple-mounted
+/// path both fail; listed paths and escaped markup do not.
+#[test]
+fn inventory_scan_catches_non_literal_paths() {
+    let fixture = r#"
+        const WIPE: &str = "/api/wipe";
+        fn routes() -> Router<AppState> {
+            Router::new()
+                .route(WIPE, post(reset))
+                .route("/api/progress", get(progress))
+        }
+        fn admin() -> Handlers {
+            vec![(Method::POST, "/api/users", post(create_user))]
+        }
+        const HTML: &str = "<img src=\"/module-assets/m/d.png\">";
+    "#;
+    let found = path_literals(fixture);
+    assert!(found.contains("/api/wipe"), "{found:?}");
+    assert_eq!(unlisted(&found), ["/api/users", "/api/wipe"]);
+}
+
+/// Whether the router answers `method` on `path` itself, rather than with
+/// a 405 (path without this method) or the fallback's 404 (no such path).
+fn answered(status: StatusCode, body: &Value) -> bool {
+    let unrouted = status == StatusCode::NOT_FOUND && body["error"] == "no such endpoint";
+    status != StatusCode::METHOD_NOT_ALLOWED && !unrouted
+}
+
+/// Every `(method, path)` the real routers of both roles answer, probed
+/// anonymously over `paths` with each common method.
+async fn answered_routes(paths: &BTreeSet<&'static str>) -> HashSet<(Method, &'static str)> {
+    let methods = [
+        Method::GET,
+        Method::POST,
+        Method::PUT,
+        Method::PATCH,
+        Method::DELETE,
+        Method::OPTIONS,
+        Method::TRACE,
+    ];
+    // HEAD is left out: axum answers it on every GET route by itself.
+    let server = Server::new();
+    let data = tempfile::tempdir().unwrap();
+    let modules = tempfile::tempdir().unwrap();
+    let local = local_app(data.path(), modules.path());
+    let mut found = HashSet::new();
+    for path in paths {
+        let uri = concrete(path, "x");
+        for method in &methods {
+            let (status, body) = server.send(method, &uri, None).await;
+            if answered(status, &body) {
+                found.insert((method.clone(), *path));
+            }
+            let (status, body) = send(&local, LOCAL, LOCAL_ORIGIN, method, &uri, None, None).await;
+            if answered(status, &body) {
+                found.insert((method.clone(), *path));
+            }
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn no_unlisted_mutating_route() {
+    let all: HashSet<(Method, &str)> = ALL_ROUTES.iter().cloned().collect();
+    let all_paths: BTreeSet<&str> = ALL_ROUTES.iter().map(|(_, p)| *p).collect();
+
+    // Every path literal in route-building source is a listed route or an
+    // allowlisted non-route, however the route is mounted.
+    let unlisted = unlisted(&registered_paths());
+    assert!(
+        unlisted.is_empty(),
+        "add to ALL_ROUTES and classify: {unlisted:?}"
+    );
+    // The allowlist holds no real route.
+    for (p, why) in NOT_ROUTES {
+        assert!(!all_paths.contains(p), "{p} is a route, not {why}");
+    }
+
+    // Every classified row is a real route.
+    let tables = [
+        ADMIN_ROUTES,
+        FACILITATOR_ROUTES,
+        LEARNER_MUTATIONS,
+        SYNC_ROUTES,
+    ];
+    for row in tables.iter().flat_map(|t| t.iter()) {
+        assert!(
+            all.contains(row),
+            "classified but not in ALL_ROUTES: {row:?}"
+        );
+    }
+
+    // The real routers answer exactly ALL_ROUTES: a new method on an
+    // existing path, or a route mounted from a variable, shows up here.
+    let answered = answered_routes(&all_paths).await;
+    let mut extra: Vec<_> = answered.difference(&all).collect();
+    extra.sort_by_key(|(m, p)| (p.to_string(), m.to_string()));
+    assert!(
+        extra.is_empty(),
+        "answered but not in ALL_ROUTES: {extra:?}"
+    );
+    let mut stale: Vec<_> = all.difference(&answered).collect();
+    stale.sort_by_key(|(m, p)| (p.to_string(), m.to_string()));
+    assert!(
+        stale.is_empty(),
+        "in ALL_ROUTES but answered by neither role: {stale:?}"
+    );
+
+    // Every mutating route is classified.
+    let classified: HashSet<&(Method, &str)> = tables.iter().flat_map(|t| t.iter()).collect();
+    for row in ALL_ROUTES.iter().filter(|(m, _)| *m != Method::GET) {
+        assert!(
+            classified.contains(row),
+            "unclassified mutating route: {row:?}"
+        );
+    }
+}

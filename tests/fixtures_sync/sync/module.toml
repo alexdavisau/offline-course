@@ -1,0 +1,5 @@
+id = "sync"
+version = "0.1.0"
+title = "Sync"
+kind = "tech"
+summary = "A fixture module for the sync client: one editor lesson and one answer lesson."

@@ -8,9 +8,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::module::load_modules;
-use trainer::progress::ProgressStore;
 use trainer::web::{app, AppState, SharedModules};
-use trainer::workspace::Workspace;
 
 const PORT: u16 = 4747;
 const HOST: &str = "127.0.0.1:4747";
@@ -29,14 +27,9 @@ fn fixture() -> Fixture {
 fn fixture_from(modules_dir: &Path) -> Fixture {
     let data = tempfile::tempdir().unwrap();
     let (modules, load_errors) = load_modules(modules_dir);
-    let state = AppState {
-        modules: Arc::new(SharedModules::new(modules, load_errors)),
-        store: Arc::new(ProgressStore::open(&data.path().join("progress.db")).unwrap()),
-        workspace: Arc::new(Workspace::new(data.path())),
-        device_id: "dev-test".into(),
-        port: PORT,
-        data_dir: data.path().to_path_buf(),
-    };
+    let modules = Arc::new(SharedModules::new(modules, load_errors));
+    let mut state = AppState::local(modules, data.path(), PORT).unwrap();
+    state.device_id = "dev-test".into();
     Fixture {
         app: app(state.clone()),
         state,
@@ -277,7 +270,7 @@ async fn no_learner_401() {
 }
 
 #[tokio::test]
-async fn learner_create_then_conflict() {
+async fn learner_create_then_second_profile() {
     let f = fixture();
     let (status, v) = send(
         &f.app,
@@ -289,12 +282,20 @@ async fn learner_create_then_conflict() {
     let (status, got) = send(&f.app, get("/api/learner")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(got["id"], v["id"]);
-    let (status, _) = send(
+    // Local profiles (design §3.11): a second learner is a second
+    // profile, the one intended change to the local app's behaviour.
+    let (status, bo) = send(
         &f.app,
         with_json("POST", "/api/learner", json!({"name": "Bo"})),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bo["name"], "Bo");
+    assert_ne!(bo["id"], v["id"]);
+    assert_eq!(f.state.store.learners().unwrap().len(), 2);
+    // Without the profile cookie an existing install keeps its first learner.
+    let (_, got) = send(&f.app, get("/api/learner")).await;
+    assert_eq!(got["id"], v["id"]);
 }
 
 #[tokio::test]
@@ -582,6 +583,7 @@ async fn module_detail_marks_project_lessons() {
     assert_eq!(lessons[1]["project"], true, "{v}");
 }
 
+#[cfg(feature = "local")]
 #[tokio::test]
 async fn run_returns_stdout_and_records_nothing() {
     let f = with_learner();
@@ -609,6 +611,7 @@ async fn run_returns_stdout_and_records_nothing() {
     assert!(f.state.store.events_for(&who.id).unwrap().is_empty());
 }
 
+#[cfg(feature = "local")]
 #[tokio::test]
 async fn run_reports_timeout() {
     let root = tempfile::tempdir().unwrap();
@@ -763,6 +766,7 @@ async fn solution_needs_learner_and_origin() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
+#[cfg(feature = "local")]
 #[tokio::test]
 async fn run_output_names_files_relative_to_the_working_copy() {
     let root = tempfile::tempdir().unwrap();
@@ -791,14 +795,8 @@ async fn run_output_names_files_relative_to_the_working_copy() {
     std::os::unix::fs::symlink(real.path(), &link).unwrap();
     let (modules, load_errors) = load_modules(root.path());
     assert!(load_errors.is_empty(), "{load_errors:?}");
-    let state = AppState {
-        modules: Arc::new(SharedModules::new(modules, load_errors)),
-        store: Arc::new(ProgressStore::open(&link.join("progress.db")).unwrap()),
-        workspace: Arc::new(Workspace::new(&link)),
-        device_id: "dev-test".into(),
-        port: PORT,
-        data_dir: link.clone(),
-    };
+    let modules = Arc::new(SharedModules::new(modules, load_errors));
+    let state = AppState::local(modules, &link, PORT).unwrap();
     state.store.create_learner("Alex").unwrap();
     let app = app(state);
     let (status, v) = send(

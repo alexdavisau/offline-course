@@ -17,16 +17,33 @@ serde = { version = "1", features = ["derive"] }
 regex = "1"
 serde_json = "1"
 toml = "0.8"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup", "limits"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 anyhow = "1"
-portable-pty = "0.8"
+portable-pty = { version = "0.8", optional = true }
 axum = { version = "0.8", features = ["ws"] }
 pulldown-cmark = "0.12"
 rust-embed = "8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+# A1: Argon2id password hashing. A3: promoted from Cargo.lock (salts, tokens, digests).
+argon2 = "0.5"
+getrandom = "0.3"
+sha2 = "0.11"
+# A2: the sync client's plain HTTP/1.1 (no TLS). A3: promoted from Cargo.lock.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+# A3: promoted from Cargo.lock. The no-echo password prompt (termios).
+libc = "0.2"
+
+[features]
+default = ["local"]
+# Learner-code paths: the PTY, Run, `command` and `sql_rows` checks and
+# author preview. The server image is built without it.
+local = ["dep:portable-pty"]
 
 [dev-dependencies]
-http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }

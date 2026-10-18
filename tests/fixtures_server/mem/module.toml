@@ -1,0 +1,5 @@
+id = "mem"
+version = "0.1.0"
+title = "Memory"
+kind = "tech"
+summary = "A fixture module the server can store working files for."
