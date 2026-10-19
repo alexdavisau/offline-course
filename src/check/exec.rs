@@ -50,6 +50,12 @@ pub trait Exec: Sync {
         timeout_secs: u64,
     ) -> Result<ProcessOutput, String>;
 
+    /// The deadline a `python` check with `timeout_secs` actually gets here,
+    /// which its timeout message names: the executor may cap it.
+    fn check_secs(&self, timeout_secs: u64) -> u64 {
+        timeout_secs
+    }
+
     /// The Python Run button: runs the working copy's `file` (relative to
     /// it) as `python3 <file>` would, with no arguments, for at most
     /// `timeout_secs`. Paths in the output name the learner's files as they

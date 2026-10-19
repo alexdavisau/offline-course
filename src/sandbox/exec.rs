@@ -88,6 +88,11 @@ impl SandboxExec {
 }
 
 impl Exec for SandboxExec {
+    /// At most the sandbox's `max_check_secs`.
+    fn check_secs(&self, timeout_secs: u64) -> u64 {
+        timeout_secs.min(self.sandbox.config().max_check_secs)
+    }
+
     /// `python /module/<script> <args…>` with `MODULE_DIR=/module`,
     /// `LESSON_DIR=/module/<chapter>/<lesson>` and `WORK_DIR=/work`, in
     /// `/work`, for at most `timeout_secs` (capped by the sandbox's
@@ -111,7 +116,7 @@ impl Exec for SandboxExec {
             .ok_or_else(|| "the lesson folder is outside its module".to_string())?;
         let mut argv = vec!["python".to_string(), format!("{MODULE}/{rel}")];
         argv.extend(args.iter().cloned());
-        let secs = timeout_secs.min(self.sandbox.config().max_check_secs);
+        let secs = self.check_secs(timeout_secs);
         self.run(Job {
             argv,
             env: vec![

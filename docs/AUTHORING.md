@@ -986,6 +986,17 @@ The deadline is `timeout_secs`, at most 15 s for a check and 10 s for a **Run** 
 
 **There are no processes in the sandbox.** `subprocess`, `os.system` and the like raise `OSError: wasi does not support processes`, so a check script must do its work in-process. `checkkit` already does: on WASI (`sys.platform == "wasi"`) `run_script` runs the file with `runpy.run_path(path, run_name="__main__")` in the check's own process, with empty stdin, stdout and stderr captured, and `sys.argv` (`[path]`), `sys.path` (the file's folder first), `sys.modules["__main__"]` and the modules the file imported put back afterwards. `SystemExit` gives its exit code as the interpreter would, and an exception gives code 1 with `traceback.format_exception_only` as the last stderr line, so `your script stopped with an error: <last line>` reads exactly as it does locally. One message differs: there is **no per-call timeout** in-process, so a loop that never ends is stopped by the check's own deadline, and the learner sees `the check took longer than 15 s — is there an infinite loop?` instead of `your script ran for more than 3 s — …`. The verdict, a fail, is the same. Every other platform runs `run_script` as before, in a child process.
 
+**The learner's code shares the check's interpreter** wherever it runs in-process: `run_script` on WASI, and `load_module`, `load_with`, `run_with` and `call` everywhere. So each of these runs it isolated:
+
+- `os._exit` and `os.abort` end only the learner's run, never the check: in `run_script` they give their exit code (and lose stdout not yet flushed, as a real process's pipe would); in the loaders they read as `exit()`;
+- `checkkit`, the check script's folder and `_lib/` leave `sys.path` and `sys.modules` while it runs, so `import checkkit` fails as it does in a child process;
+- afterwards `sys.modules`, `sys.path`, `sys.argv`, the standard streams, the import hooks, the trace and recursion settings, `builtins` and `checkkit`'s own names are put back; `atexit` functions it registers run at the end of a `run_script` run (and are dropped by the loaders), and `sys.addaudithook` does nothing;
+- `report` writes the fail lines without `json` or `print`, which the learner's code could rebind, and if the check's stdout was closed or replaced (`os.close(1)`, `os.dup2`, `sys.__stdout__.close()`) the check crashes with `checkkit.OutputTampered: main.py closed or replaced the check's output`, so it fails rather than pass on output nobody saw. Rebinding `sys.stdout` is simply undone.
+
+Deliberate tampering beyond that (frames, `gc`, the internals of shared standard-library modules) is out of reach of an in-process run. These lessons are **self-paced practice only; scored events need isolated runs (Plan 2d).**
+
+The timeout message names the deadline the check actually got: on a server, `timeout_secs` capped at 15 s.
+
 `sqlcheck` and `casecheck` need `sqlite3`, which the interim test runtime doesn't have; until the server's own build (Plan 2c Task 9), their lessons fail closed there with the import error.
 
 ### sqlcheck.py

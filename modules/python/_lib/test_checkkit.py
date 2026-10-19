@@ -558,6 +558,13 @@ class RunScript(unittest.TestCase):
         ("print((1)\n", ["your script stopped with an error: SyntaxError: '(' was never closed"]),
         ("import sys\nprint(sys.argv[1:], __name__)\n", "[] __main__\n"),
         ("import sys\nprint('to stderr', file=sys.stderr)\nprint('out')\n", "out\n"),
+        # Fix round 1: os._exit ends only the learner's run, and loses what wasn't flushed.
+        ("print('hi')\nimport os\nos._exit(0)\n", ""),
+        ("print('hi', flush=True)\nimport os\nos._exit(3)\n", ["your script stopped with an error: exit code 3"]),
+        ("import atexit\natexit.register(print, 'bye')\nprint('hi')\n", "hi\nbye\n"),
+        # The grader and the check's folders can't be reached by import.
+        ("import checkkit\n", ["your script stopped with an error: ModuleNotFoundError: No module named 'checkkit'"]),
+        ("import sys\nprint('checkkit' in sys.modules)\n", "False\n"),
     )
 
     def path(self, source, folder=None):
@@ -624,3 +631,41 @@ class RunScript(unittest.TestCase):
         p = self.path("raise KeyboardInterrupt\n")
         with self.assertRaises(KeyboardInterrupt):
             checkkit._run_in_process(p)
+
+    def test_in_process_puts_back_builtins_and_checkkit(self):
+        real_print, real_report = print, checkkit.report
+        p = self.path("import builtins, sys\nbuiltins.print = len\nbuiltins.extra = 1\n")
+        self.assertEqual(checkkit._run_in_process(p)[0], 0)
+        self.assertIs(print, real_print)
+        self.assertNotIn("extra", __builtins__ if isinstance(__builtins__, dict) else vars(__builtins__))
+        self.assertIs(checkkit.report, real_report)
+
+    def test_loaders_survive_os_exit(self):
+        p = self.path("x = 1\nimport os\nos._exit(0)\n")
+        self.assertEqual(stopped(lambda: checkkit.load_module(p)), ["main.py called exit() while loading — remove it"])
+        self.assertEqual(stopped(lambda: checkkit.run_with(p, {"x": 2})), ["with x = 2, main.py called exit() — remove it"])
+        q = self.path("def f():\n    import os\n    os.abort()\n")
+        m = checkkit.load_module(q)
+        self.assertEqual(stopped(checkkit.call, m, "f"), ["f() called exit() — remove it"])
+
+    def test_report_writes_what_json_would(self):
+        for message in ['a "b" \\ c', "tab\there\nline", "é — 😀 \x01\x7f"]:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                checkkit.report([message])
+            self.assertEqual(out.getvalue(), json.dumps({"fail": message}) + "\n")
+
+    @unittest.skipIf(sys.platform == "wasi", "needs a process of its own: tampering ends it")
+    def test_tampering_with_the_checks_output_crashes_the_check(self):
+        import subprocess
+        learner = self.path("import os\nos.close(1)\nos.open(os.devnull, os.O_WRONLY)\n")
+        check = (
+            "import sys\nsys.path.insert(0, sys.argv[1])\nimport checkkit\n"
+            "checkkit.run_with(sys.argv[2], {})\ncheckkit.report(['still here'])\n"
+        )
+        done = subprocess.run([sys.executable, "-I", "-c", check, os.path.dirname(checkkit.__file__), learner],
+                              capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn("still here", done.stdout)
+        self.assertEqual(done.stderr.strip().splitlines()[-1],
+                         "checkkit.OutputTampered: main.py closed or replaced the check's output")

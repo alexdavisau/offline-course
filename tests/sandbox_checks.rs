@@ -285,16 +285,9 @@ fn run_script_lessons_in_sandbox() {
         if sandbox_check(&m, l, starter(l)).passed {
             p.push(format!("{}: the starter passed", l.key));
         }
-        let mutant: Vec<(String, Vec<u8>)> = sol
-            .iter()
-            .map(|(n, b)| {
-                let mut b = b.clone();
-                if n == "main.py" {
-                    b.extend_from_slice(b"\nraise ValueError('mutant')\n");
-                }
-                (n.clone(), b)
-            })
-            .collect();
+        let mutant = with_main(&sol, |b| {
+            b.extend_from_slice(b"\nraise ValueError('mutant')\n")
+        });
         let o = sandbox_check(&m, l, mutant.clone());
         if o.passed {
             p.push(format!("{}: the raise ValueError mutant passed", l.key));
@@ -315,12 +308,108 @@ fn run_script_lessons_in_sandbox() {
                 ));
             }
         }
+        // Fix round 1 (I-1): learner code that ends the interpreter or
+        // rewrites the grader must fail, as it does natively.
+        let tamper = [
+            (
+                "os._exit(0)",
+                with_main(&sol, |b| b.extend_from_slice(b"\nimport os\nos._exit(0)\n")),
+            ),
+            (
+                "checkkit monkeypatch",
+                with_main(&starter(l), |b| {
+                    let mut p = PATCH_CHECKKIT.as_bytes().to_vec();
+                    p.append(b);
+                    *b = p;
+                }),
+            ),
+        ];
+        for (what, work) in tamper {
+            let o = sandbox_check(&m, l, work.clone());
+            if o.passed {
+                p.push(format!("{}: the {what} mutant passed", l.key));
+            }
+            #[cfg(feature = "local")]
+            {
+                let native = native_check(&m, l, &work);
+                if native.passed || native.failures != o.failures {
+                    p.push(format!(
+                        "{}: the {what} mutant reads differently\n  native  {:?}\n  sandbox {:?}",
+                        l.key, native.failures, o.failures
+                    ));
+                }
+            }
+        }
         p
     })
     .into_iter()
     .flatten()
     .collect();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The learner's files with `main.py` changed by `f`.
+fn with_main(work: &[(String, Vec<u8>)], f: impl Fn(&mut Vec<u8>)) -> Vec<(String, Vec<u8>)> {
+    work.iter()
+        .map(|(n, b)| {
+            let mut b = b.clone();
+            if n == "main.py" {
+                f(&mut b);
+            }
+            (n.clone(), b)
+        })
+        .collect()
+}
+
+/// Learner code that tries to neuter the grader, by import and through
+/// `sys.modules`, before the starter's own code.
+const PATCH_CHECKKIT: &str = "import sys
+_k = sys.modules.get('checkkit')
+if _k is not None:
+    _k.report = _k.expect_equal = _k.expect_output = lambda *a, **k: None
+try:
+    import checkkit
+    checkkit.report = checkkit.expect_equal = checkkit.expect_output = lambda *a, **k: None
+except ImportError:
+    pass
+";
+
+// Fix round 1 (I-1): on the hello lesson (run_script only), learner code
+// that closes or replaces the check's stdout can't forge or hide the
+// verdict: the check fails, natively and in the sandbox.
+#[test]
+fn run_script_output_tampering_fails_closed() {
+    let m = module("python");
+    let l = m.lessons().find(|l| l.key == "hello").unwrap();
+    let cases = [
+        ("close fd 1", "print('nope')\nimport os\nos.close(1)\n"),
+        (
+            "replace fd 1",
+            "print('nope')\nimport os\nif hasattr(os, 'dup2'):\n    os.dup2(os.open('/tmp/x', os.O_WRONLY | os.O_CREAT), 1)\nelse:\n    os.close(1)\n    os.open('/tmp/x', os.O_WRONLY | os.O_CREAT)\n",
+        ),
+        (
+            "replace sys.stdout",
+            "print('nope')\nimport io, sys\nsys.stdout = sys.__stdout__ = io.StringIO()\n",
+        ),
+        ("close sys.__stdout__", "print('nope')\nimport sys\nsys.__stdout__.close()\n"),
+        ("register os._exit at exit", "import atexit, os\natexit.register(os._exit, 0)\nprint('nope')\n"),
+    ];
+    for (what, code) in cases {
+        let o = sandbox_check(&m, l, main_py(code));
+        assert!(!o.passed, "{what}: {o:?}");
+        #[cfg(feature = "local")]
+        assert!(
+            !native_check(&m, l, &main_py(code)).passed,
+            "{what} natively"
+        );
+    }
+    // Replacing sys.stdout is undone, so the verdict reads as natively.
+    let code = cases[2].1;
+    let o = sandbox_check(&m, l, main_py(code));
+    assert_eq!(
+        o.failures,
+        ["printed output is 'nope', which isn't right — check spelling, capitals and spaces"]
+    );
 }
 
 /// The runtimes `VERSIONS.txt` records, told apart by `python.wasm`'s
@@ -496,6 +585,7 @@ fn sandbox_failures_never_pass() {
     let mut cfg = dev_cfg(scratch.path());
     cfg.slots = 1;
     cfg.slot_wait = Duration::from_millis(300);
+    cfg.max_check_secs = 2;
     let one = Sandbox::new(cfg).unwrap();
     let (_d, m) = fixture_module("pass\n", 15, &[]);
     let hog = {
@@ -519,6 +609,15 @@ fn sandbox_failures_never_pass() {
     assert!(!o.passed, "{o:?}");
     assert_eq!(o.failures, [BUSY_MESSAGE]);
     rt().block_on(hog).unwrap().unwrap();
+
+    // M-3: the timeout message names the deadline applied (the sandbox's
+    // 2 s cap here), not the lesson's 30 s.
+    let (_d, m30) = fixture_module("while True:\n    pass\n", 30, &[]);
+    let o = check_with(&one, &m30, only_lesson(&m30), main_py(""));
+    assert_eq!(
+        o.failures,
+        ["the check took longer than 2 s — is there an infinite loop?"]
+    );
 
     // Over the inputs quota: the working files come to more than 2 MiB.
     let big: Vec<(String, Vec<u8>)> = (0..9)
@@ -748,9 +847,15 @@ fn checkkit_unit_tests_pass_in_sandbox() {
     let lib = "modules/python/_lib";
     let o = unit_tests_in_sandbox(lib, &["checkkit.py", "test_checkkit.py"]);
     assert_eq!(o.exit_code, Some(0), "{o:?}");
-    assert!(o.stderr.trim_end().ends_with("OK"), "{}", o.stderr);
+    // One test is skipped on WASI only: it needs a process of its own.
+    assert!(
+        o.stderr.trim_end().ends_with("OK (skipped=1)"),
+        "{}",
+        o.stderr
+    );
     let in_sandbox = ran(&o.stderr).expect("unittest's summary");
     let native = native_unit_tests(lib);
+    assert!(native.trim_end().ends_with("OK"), "{native}");
     assert_eq!(ran(&native), Some(in_sandbox), "{native}\n{}", o.stderr);
 }
 

@@ -249,8 +249,9 @@ pub fn run_python(
         Ok(p) => p,
         Err(e) => return fail(e),
     };
-    match ctx.exec.python(ctx, &path, args, timeout_secs) {
-        Ok(p) => interpret(&p, timeout_secs, ctx),
+    let secs = ctx.exec.check_secs(timeout_secs);
+    match ctx.exec.python(ctx, &path, args, secs) {
+        Ok(p) => interpret(&p, secs, ctx),
         Err(e) => fail(e),
     }
 }
