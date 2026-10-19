@@ -426,14 +426,15 @@ impl Sandbox {
             .max(cfg.scratch_budget_bytes)
             .div_ceil(1 << 20);
         let hint = || {
+            let d = cfg.scratch_dir.display();
+            let at = match cfg.slots {
+                1 => format!("at {d}/0"),
+                n => format!("at each of {d}/0 … {d}/{}", n - 1),
+            };
             format!(
-                "mount its own tmpfs of at least {scratch_mib} MiB at each of {}/0 … {}/{} \
-                 (compose: tmpfs: [\"{}/0:size={scratch_mib}m,mode=0700,uid=1000,gid=1000\", …]; \
-                 deploy/render-compose.sh writes them), or pass --sandbox-dev-scratch for a dev run",
-                cfg.scratch_dir.display(),
-                cfg.scratch_dir.display(),
-                cfg.slots - 1,
-                cfg.scratch_dir.display(),
+                "mount its own tmpfs of at least {scratch_mib} MiB {at} \
+                 (compose: tmpfs: [\"{d}/0:size={scratch_mib}m,mode=0700,uid=1000,gid=1000\", …]; \
+                 deploy/render-compose.sh writes them), or pass --sandbox-dev-scratch for a dev run"
             )
         };
         if !cfg.scratch_dir.is_dir() {

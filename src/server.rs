@@ -961,9 +961,10 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
             if let Some(sb) = &state.sandbox {
                 let c = sb.config();
                 println!(
-                    "Sandbox: learners' Python and SQL run here ({} slots, {} MiB of memory \
+                    "Sandbox: learners' Python and SQL run here ({} slot{}, {} MiB of memory \
                      and a {} MiB scratch tmpfs each; self-test every {} s)",
                     c.slots,
+                    if c.slots == 1 { "" } else { "s" },
                     c.memory_bytes >> 20,
                     c.slot_scratch_bytes >> 20,
                     every.as_secs()
@@ -1001,7 +1002,7 @@ mod tests {
     /// sandbox's default; a bad value is refused, naming where it came from.
     #[test]
     fn sandbox_capacity_flags_fall_back_to_the_environment() {
-        let base = ["--sandbox-runtime", "/rt", "--sandbox-scratch", "/sandbox"];
+        let base = ["--sandbox-runtime", "rt", "--sandbox-scratch", "scratch"];
         let no_env = |_: &str| None;
         assert_eq!(serve_args(&[]).sandbox_flags_with(no_env).unwrap(), None);
         let f = serve_args(&base)

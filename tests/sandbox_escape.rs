@@ -710,7 +710,11 @@ async fn missing_runtime_fails_loudly() {
     let e = Sandbox::new(dev_cfg(runtime_dir(), scratch.path().join("nope")))
         .err()
         .expect("a missing scratch folder is refused");
-    assert!(e.to_string().contains("mount a tmpfs there"), "{e:#}");
+    let e = e.to_string();
+    assert!(
+        e.contains("nope is missing") && e.contains("mount its own tmpfs"),
+        "{e}"
+    );
 }
 
 #[tokio::test]
