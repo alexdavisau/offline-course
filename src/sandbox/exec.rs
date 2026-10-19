@@ -119,12 +119,37 @@ impl Held {
     }
 }
 
+/// Called once when a request that tried the sandbox ends, with its
+/// outcome and how long it took (the run log).
+pub type OnDone = Box<dyn FnOnce(RunOutcome, Duration) + Send + Sync>;
+
 /// Runs Python and SQL for checks and Run inside the sandbox.
 pub struct SandboxExec {
     sandbox: Arc<Sandbox>,
     inputs: LessonInputs,
     who: Option<Requester>,
     held: Mutex<Held>,
+    started: std::time::Instant,
+    on_done: Option<OnDone>,
+}
+
+/// When the request is over, however it ended (finished, panicked, or its
+/// client went away while the blocking work ran on): the slot and the
+/// user's in-flight mark are given back first, then `on_done` hears how
+/// it went. So every request that tried a run reports exactly once, and a
+/// request that sees the report finds the user free again.
+impl Drop for SandboxExec {
+    fn drop(&mut self) {
+        let outcome = {
+            let mut held = self.lock();
+            drop(held.slot.take());
+            drop(held.admitted.take());
+            held.outcome
+        };
+        if let (Some(outcome), Some(done)) = (outcome, self.on_done.take()) {
+            done(outcome, self.started.elapsed());
+        }
+    }
 }
 
 impl SandboxExec {
@@ -136,7 +161,16 @@ impl SandboxExec {
             inputs,
             who: None,
             held: Mutex::default(),
+            started: std::time::Instant::now(),
+            on_done: None,
         }
+    }
+
+    /// The same executor, calling `done` once when it is dropped, if it
+    /// tried a run (see the `Drop` impl).
+    pub fn on_done(mut self, done: OnDone) -> Self {
+        self.on_done = Some(done);
+        self
     }
 
     /// The same executor, under `user`'s quota, by `clock`'s time.
@@ -185,10 +219,13 @@ impl SandboxExec {
                 match self.sandbox.quotas().admit(&who.user, who.clock.now()) {
                     Ok(a) => held.admitted = Some(a),
                     Err(q) => {
+                        held.note(match q {
+                            QuotaRefusal::StillGoing => RunOutcome::InFlight,
+                            QuotaRefusal::TooMany { .. } => RunOutcome::Quota,
+                        });
                         let r = Refusal::Quota(q);
                         let e = refused(&r);
                         held.refused = Some(r);
-                        held.note(RunOutcome::Quota);
                         return Err(e);
                     }
                 }

@@ -192,15 +192,33 @@ fn server_exec(
     l: &Lesson,
     files: Vec<(String, Vec<u8>)>,
     user: &str,
+    kind: &'static str,
 ) -> Result<RoleExec, String> {
     #[cfg(feature = "sandbox")]
     if let (Some(sandbox), Some(server)) = (&state.sandbox, &state.server) {
         let inputs = crate::sandbox::LessonInputs::new(m, l, files)?;
+        // Logged when the executor is dropped, inside the blocking work,
+        // so a run whose client went away (or whose check panicked) still
+        // gets its one line.
+        let (log, who, lesson) = (server.clone(), user.to_string(), m.lesson_id(l));
+        let done: crate::sandbox::OnDone = Box::new(move |outcome, took| {
+            log.run_log.record(
+                &log.log,
+                log.clock.now(),
+                &who,
+                &lesson,
+                kind,
+                took,
+                outcome.as_str(),
+                outcome.is_refusal(),
+            );
+        });
         let exec = crate::sandbox::SandboxExec::new(sandbox.clone(), inputs)
-            .for_user(user, server.clock.clone());
-        return Ok(RoleExec::Sandbox(exec));
+            .for_user(user, server.clock.clone())
+            .on_done(done);
+        return Ok(RoleExec::Sandbox(Box::new(exec)));
     }
-    let _ = (state, m, l, files, user);
+    let _ = (state, m, l, files, user, kind);
     Ok(RoleExec::Server(Box::new(NoExec)))
 }
 
@@ -214,7 +232,7 @@ enum RoleExec {
     Local(&'static dyn Exec),
     Server(Box<dyn Exec>),
     #[cfg(feature = "sandbox")]
-    Sandbox(crate::sandbox::SandboxExec),
+    Sandbox(Box<crate::sandbox::SandboxExec>),
 }
 
 impl RoleExec {
@@ -223,36 +241,26 @@ impl RoleExec {
             RoleExec::Local(e) => *e,
             RoleExec::Server(e) => e.as_ref(),
             #[cfg(feature = "sandbox")]
-            RoleExec::Sandbox(e) => e,
+            RoleExec::Sandbox(e) => e.as_ref(),
         }
     }
 
-    /// What the sandbox did with this request: `None` when it tried no run
-    /// there (no sandbox, or a check that runs no code).
-    fn sandbox_report(&self) -> Option<SandboxReport> {
+    /// The 429 or 503 to answer with when the sandbox refused this
+    /// request; `None` when it ran, or tried nothing there.
+    fn refusal(&self) -> Option<ApiError> {
         #[cfg(feature = "sandbox")]
         if let RoleExec::Sandbox(e) = self {
-            return e.outcome().map(|outcome| SandboxReport {
-                outcome: outcome.as_str(),
-                refusal: e.refusal().map(|r| {
-                    let status = match r {
-                        crate::sandbox::Refusal::Busy => StatusCode::SERVICE_UNAVAILABLE,
-                        crate::sandbox::Refusal::Quota(_) => StatusCode::TOO_MANY_REQUESTS,
-                    };
-                    let secs = crate::sandbox::whole_secs(r.retry_after());
-                    error(status, r.message()).retry_after(secs)
-                }),
+            return e.refusal().map(|r| {
+                let status = match r {
+                    crate::sandbox::Refusal::Busy => StatusCode::SERVICE_UNAVAILABLE,
+                    crate::sandbox::Refusal::Quota(_) => StatusCode::TOO_MANY_REQUESTS,
+                };
+                let secs = crate::sandbox::whole_secs(r.retry_after());
+                error(status, r.message()).retry_after(secs)
             });
         }
         None
     }
-}
-
-/// One request's runs in the sandbox: how they ended (the run log's
-/// outcome), and, when it was refused, the 429 or 503 to answer with.
-struct SandboxReport {
-    outcome: &'static str,
-    refusal: Option<ApiError>,
 }
 
 /// The executor for `user`'s check or Run of `l`.
@@ -262,38 +270,15 @@ fn role_exec(
     l: &Lesson,
     files: Option<Vec<(String, Vec<u8>)>>,
     user: &str,
+    kind: &'static str,
 ) -> Result<RoleExec, String> {
     if !state.is_server() {
         return Ok(RoleExec::Local(crate::check::exec::default_exec()));
     }
     match files {
-        Some(files) => server_exec(state, m, l, files, user),
+        Some(files) => server_exec(state, m, l, files, user, kind),
         None => Ok(RoleExec::Server(Box::new(NoExec))),
     }
-}
-
-/// Logs one request's runs in the sandbox (ids, duration and outcome,
-/// never content) and turns a refusal into its 429 or 503.
-fn report_runs(
-    state: &AppState,
-    who: &Learner,
-    t: &Target,
-    kind: &str,
-    took: std::time::Duration,
-    report: Option<SandboxReport>,
-) -> Result<(), ApiError> {
-    let (Some(report), Some(server)) = (report, &state.server) else {
-        return Ok(());
-    };
-    let lesson = t.module().lesson_id(t.lesson());
-    (server.log)(crate::server::run_log_line(
-        &who.id,
-        &lesson,
-        kind,
-        took,
-        report.outcome,
-    ));
-    report.refusal.map_or(Ok(()), Err)
 }
 
 /// Whether this server can run learner code.
@@ -327,7 +312,6 @@ fn done_set(
 }
 
 /// A lesson located by index so it can move into blocking tasks without cloning.
-#[derive(Clone)]
 pub(super) struct Target {
     set: Arc<ModuleSet>,
     mi: usize,
@@ -780,9 +764,8 @@ async fn check(
     }
 
     let (st, lid) = (state.clone(), who.id.clone());
-    let started = std::time::Instant::now();
-    let (t, outcome, report) = tokio::task::spawn_blocking(move || {
-        let mut report = None;
+    let (t, outcome, refusal) = tokio::task::spawn_blocking(move || {
+        let mut refusal = None;
         let run = || -> Result<(CheckOutcome, Option<Saved>), ApiError> {
             let (m, l) = (t.module(), t.lesson());
             let inputs = match st.work.check_inputs(&lid, m, l, answer, answers, base_seq) {
@@ -793,10 +776,10 @@ async fn check(
             };
             let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
             // On the server the learner's files, if any, go to the sandbox.
-            let outcome = match role_exec(&st, m, l, inputs.work_files, &lid) {
+            let outcome = match role_exec(&st, m, l, inputs.work_files, &lid, "check") {
                 Ok(exec) => {
                     let o = run_in_with(m, l, &inputs.dir, answer, answers, exec.get());
-                    report = exec.sandbox_report();
+                    refusal = exec.refusal();
                     o
                 }
                 Err(why) => CheckOutcome::from_failures(vec![why]),
@@ -804,12 +787,14 @@ async fn check(
             Ok((outcome, inputs.saved))
         };
         let outcome = run();
-        (t, outcome, report)
+        (t, outcome, refusal)
     })
     .await
     .map_err(internal)?;
     // A refused check ran nothing: it is not an attempt.
-    report_runs(&state, &who, &t, "check", started.elapsed(), report)?;
+    if let Some(r) = refusal {
+        return Err(r);
+    }
     let (outcome, saved) = outcome?;
 
     let attempt = json!({"passed": outcome.passed, "failures": outcome.failures});
@@ -986,7 +971,7 @@ async fn run(
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked above");
         let dir = ws.ensure(&who.id, m, l).map_err(io_error)?;
-        let exec = role_exec(&state, m, l, None, &who.id).map_err(internal)?;
+        let exec = role_exec(&state, m, l, None, &who.id, "run").map_err(internal)?;
         let mut out = with_context_exec(m, l, &dir, None, None, exec.get(), |ctx| {
             run_button(spec, ctx)
         })
@@ -1015,26 +1000,26 @@ async fn run(
 /// Run on the server: the learner's stored files in the sandbox, with only
 /// `/work` mounted; the sandbox's executor shortens `/work/` in the output.
 async fn server_run(state: AppState, who: Learner, t: Target) -> ApiResult {
-    let started = std::time::Instant::now();
-    let (st, w, target) = (state.clone(), who.clone(), t.clone());
-    let (out, report) = tokio::task::spawn_blocking(move || {
-        let (m, l) = (target.module(), target.lesson());
-        let spec = l.run.as_ref().expect("checked by the caller");
-        let files = st.work.work_files(&w.id, m, l).map_err(work_error)?;
-        let exec = role_exec(&st, m, l, Some(files), &w.id).map_err(internal)?;
-        let out = with_context_exec(m, l, &l.dir, None, None, exec.get(), |ctx| {
-            run_button(spec, ctx)
-        });
-        Ok::<_, ApiError>((out, exec.sandbox_report()))
-    })
-    .await
-    .map_err(internal)??;
     let kind = match t.lesson().run.as_ref().and_then(|r| r.form()) {
         Some(RunForm::Sql { .. }) => "sql",
         _ => "run",
     };
+    let (out, refusal) = tokio::task::spawn_blocking(move || {
+        let (m, l) = (t.module(), t.lesson());
+        let spec = l.run.as_ref().expect("checked by the caller");
+        let files = state.work.work_files(&who.id, m, l).map_err(work_error)?;
+        let exec = role_exec(&state, m, l, Some(files), &who.id, kind).map_err(internal)?;
+        let out = with_context_exec(m, l, &l.dir, None, None, exec.get(), |ctx| {
+            run_button(spec, ctx)
+        });
+        Ok::<_, ApiError>((out, exec.refusal()))
+    })
+    .await
+    .map_err(internal)??;
     // A refusal is a 429 or 503, never a 500 or a Run that failed.
-    report_runs(&state, &who, &t, kind, started.elapsed(), report)?;
+    if let Some(r) = refusal {
+        return Err(r);
+    }
     let out = out.map_err(internal)?.map_err(internal)?;
     Ok(Json(out).into_response())
 }
@@ -1257,14 +1242,14 @@ mod tests {
                 Some(vec![]),
                 Some(vec![("notes.md".into(), b"x".to_vec())]),
             ] {
-                let exec = role_exec(&server, &m, l, files, "u").unwrap();
+                let exec = role_exec(&server, &m, l, files, "u", "check").unwrap();
                 assert!(!exec.get().runs_host_programs(), "{}", l.key);
             }
         }
         let local_dir = tempfile::tempdir().unwrap();
         let local = AppState::local(shared(), local_dir.path(), 4747).unwrap();
         let l = m.lessons().next().unwrap();
-        let exec = role_exec(&local, &m, l, None, "u").unwrap();
+        let exec = role_exec(&local, &m, l, None, "u", "run").unwrap();
         assert_eq!(exec.get().runs_host_programs(), cfg!(feature = "local"));
     }
     use pulldown_cmark::{html, Event as Md, Options, Parser};

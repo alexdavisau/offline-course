@@ -75,7 +75,7 @@ use wasmtime_wasi::preview1::{self, WasiP1Ctx};
 use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder, WasiView};
 
 use crate::check::command::ProcessOutput;
-pub use exec::{LessonInputs, Refusal, SandboxExec};
+pub use exec::{LessonInputs, OnDone, Refusal, SandboxExec};
 pub use job::{
     read_back, Job, Mount, JOB, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, RUNNER, WORK,
 };
@@ -253,7 +253,9 @@ pub enum RunOutcome {
     Error,
     /// Every slot stayed taken for `slot_wait`.
     Busy,
-    /// Refused by the user's quota.
+    /// Refused: the user's last run was still going.
+    InFlight,
+    /// Refused: the user's token bucket was empty.
     Quota,
 }
 
@@ -267,8 +269,17 @@ impl RunOutcome {
             RunOutcome::Timeout => "timeout",
             RunOutcome::Error => "error",
             RunOutcome::Busy => "busy",
+            RunOutcome::InFlight => "inflight",
             RunOutcome::Quota => "quota",
         }
+    }
+
+    /// Whether the request was refused, so nothing ran.
+    pub fn is_refusal(self) -> bool {
+        matches!(
+            self,
+            RunOutcome::Busy | RunOutcome::InFlight | RunOutcome::Quota
+        )
     }
 }
 
@@ -344,6 +355,8 @@ pub struct Sandbox {
     /// The last self-test's result ([`Sandbox::refresh_health`]): when it
     /// passed, or why it failed; an error until the first one passes.
     health: std::sync::Mutex<Result<Instant, String>>,
+    /// Self-tests that got a slot and ran, whatever their result.
+    self_tests_run: std::sync::atomic::AtomicU64,
 }
 
 impl Drop for Sandbox {
@@ -470,6 +483,7 @@ impl Sandbox {
             site_guest: format!("/lib/{stdlib}/site-packages"),
             ticker_stop,
             health: std::sync::Mutex::new(Err(NOT_TESTED.to_string())),
+            self_tests_run: std::sync::atomic::AtomicU64::new(0),
         }))
     }
 
@@ -480,6 +494,12 @@ impl Sandbox {
     /// Each user's runs in flight and token bucket.
     pub fn quotas(&self) -> &Arc<Quotas> {
         &self.quotas
+    }
+
+    /// How many self-tests got a slot and ran (one that found every slot
+    /// busy didn't).
+    pub fn self_tests_run(&self) -> u64 {
+        self.self_tests_run.load(Ordering::Relaxed)
     }
 
     /// The longest deadline a job may have.
@@ -518,7 +538,11 @@ impl Sandbox {
             .cfg
             .self_test_wait
             .unwrap_or(self.max_deadline() + WALL_GRACE);
-        match self.run_waiting(job, wait).await {
+        let result = self.run_waiting(job, wait).await;
+        if !matches!(result, Err(SandboxError::Busy)) {
+            self.self_tests_run.fetch_add(1, Ordering::Relaxed);
+        }
+        match result {
             Ok(o) if o.exit_code == Some(0) && o.stdout == "42\n" => Ok(()),
             Ok(o) => Err(Some(format!(
                 "sandbox: the self-test printed {:?} and exited with {:?}{}",

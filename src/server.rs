@@ -5,12 +5,14 @@
 //! the `[server]` table of `{data_dir}/config.toml`, and `trainer serve`
 //! flags replace them.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use anyhow::{anyhow, bail, Context};
 use serde::Deserialize;
@@ -101,8 +103,9 @@ pub type LogSink = Arc<dyn Fn(String) + Send + Sync>;
 /// The run log's line for one request's runs in the sandbox (Plan 2c Q6):
 /// the user id, the lesson id, the kind (`check`, `run` for a Python Run,
 /// `sql` for a SQL Run), how long it took and how it ended (`ok`,
-/// `timeout`, `oom`, `trap`, `scratch`, `error`, `busy`, `quota`). Ids
-/// only: never a file's content or the run's output.
+/// `timeout`, `oom`, `trap`, `scratch`, `error`, or a refusal: `busy`,
+/// `inflight`, `quota`). Ids only: never a file's content or the run's
+/// output.
 pub fn run_log_line(
     user: &str,
     lesson: &str,
@@ -114,6 +117,65 @@ pub fn run_log_line(
         "sandbox run: user {user} lesson {lesson} kind {kind} ms {} outcome {outcome}",
         took.as_millis()
     )
+}
+
+/// At most one refusal line per user and outcome this often.
+pub const REFUSAL_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The run log (Plan 2c Q6). Every run that started gets its own line.
+/// Refusals (`busy`, `inflight`, `quota`) cost the server nothing to
+/// give, so a client could otherwise make it write a line per request at
+/// any rate: they are logged at most once per user and outcome every
+/// [`REFUSAL_LOG_EVERY`], and the next line logged for them ends
+/// `suppressed N`, the number left out since the last one.
+#[derive(Default)]
+pub struct RunLog {
+    /// (user, outcome) → when its last refusal line was written, and how
+    /// many have been left out since.
+    refusals: Mutex<HashMap<(String, String), (SystemTime, u64)>>,
+}
+
+impl RunLog {
+    #[allow(clippy::too_many_arguments)]
+    pub fn record(
+        &self,
+        sink: &LogSink,
+        now: SystemTime,
+        user: &str,
+        lesson: &str,
+        kind: &str,
+        took: std::time::Duration,
+        outcome: &str,
+        refusal: bool,
+    ) {
+        let mut line = run_log_line(user, lesson, kind, took, outcome);
+        if refusal {
+            let mut map = self.refusals.lock().unwrap_or_else(|e| e.into_inner());
+            let fresh = |since: SystemTime| {
+                now.duration_since(since)
+                    .is_ok_and(|age| age < REFUSAL_LOG_EVERY)
+            };
+            // Forget users with nothing left out once their window ends.
+            map.retain(|_, (since, left_out)| fresh(*since) || *left_out > 0);
+            let key = (user.to_string(), outcome.to_string());
+            match map.get_mut(&key) {
+                Some((since, left_out)) if fresh(*since) => {
+                    *left_out += 1;
+                    return;
+                }
+                Some((since, left_out)) => {
+                    if *left_out > 0 {
+                        line.push_str(&format!(" suppressed {left_out}"));
+                    }
+                    (*since, *left_out) = (now, 0);
+                }
+                None => {
+                    map.insert(key, (now, 0));
+                }
+            }
+        }
+        sink(line);
+    }
 }
 
 /// The time and log the server role uses; tests replace both.
@@ -214,6 +276,8 @@ pub struct ServerState {
     pub devices: DeviceStore,
     pub limiter: RateLimiter,
     pub verify_gate: Arc<VerifyGate>,
+    /// The sandbox's run log, which rate-limits refusal lines.
+    pub run_log: RunLog,
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
 }
@@ -245,6 +309,7 @@ impl ServerState {
             devices,
             limiter: RateLimiter::new(),
             verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
+            run_log: RunLog::default(),
             clock: hooks.clock,
             log: hooks.log,
         }))
@@ -811,6 +876,43 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_log_rate_limits_refusals_only() {
+        let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink: LogSink = {
+            let lines = lines.clone();
+            Arc::new(move |l| lines.lock().unwrap().push(l))
+        };
+        let log = RunLog::default();
+        let t0 = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        let at = |s| t0 + std::time::Duration::from_secs(s);
+        let ms = std::time::Duration::from_millis(7);
+        for s in 0..5 {
+            log.record(&sink, at(s), "u", "m/l", "check", ms, "quota", true);
+            log.record(&sink, at(s), "u", "m/l", "check", ms, "ok", false);
+        }
+        // Another user, and another outcome, have their own windows.
+        log.record(&sink, at(5), "v", "m/l", "run", ms, "quota", true);
+        log.record(&sink, at(5), "u", "m/l", "run", ms, "inflight", true);
+        log.record(&sink, at(60), "u", "m/l", "check", ms, "quota", true);
+        log.record(&sink, at(61), "u", "m/l", "check", ms, "quota", true);
+        let got = lines.lock().unwrap().clone();
+        let quota_u: Vec<&String> = got
+            .iter()
+            .filter(|l| l.contains("user u ") && l.contains("outcome quota"))
+            .collect();
+        assert_eq!(quota_u.len(), 2, "{got:?}");
+        assert!(quota_u[0].ends_with("outcome quota"), "{got:?}");
+        assert!(
+            quota_u[1].ends_with("outcome quota suppressed 4"),
+            "{got:?}"
+        );
+        assert_eq!(got.iter().filter(|l| l.ends_with("outcome ok")).count(), 5);
+        assert!(got.iter().any(|l| l.contains("user v ")));
+        assert!(got.iter().any(|l| l.ends_with("outcome inflight")));
+        assert_eq!(got.len(), 2 + 5 + 2, "{got:?}");
+    }
 
     fn run_collect(
         inputs: &[&str],

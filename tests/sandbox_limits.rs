@@ -229,6 +229,21 @@ impl Server {
         self.users[i].1.clone()
     }
 
+    /// Signs user `i` in again (another session); returns its index.
+    fn add_session(&mut self, i: usize) -> usize {
+        let id = self.users[i].1.clone();
+        let (secret, _) = self
+            .state
+            .server
+            .as_ref()
+            .unwrap()
+            .sessions
+            .create(&id)
+            .unwrap();
+        self.users.push((format!("trainer_session={secret}"), id));
+        self.users.len() - 1
+    }
+
     fn request(&self, user: usize, method: &str, path: &str, body: Value) -> Request<Body> {
         Request::builder()
             .method(method)
@@ -322,13 +337,36 @@ async fn all_at_once(app: &Router, reqs: Vec<Request<Body>>) -> Vec<Reply> {
     out
 }
 
-/// A learner program that holds its slot for `secs` of busy CPU and prints
-/// when it started and ended, by the guest's own clock.
-fn spin_and_stamp(secs: f64) -> String {
-    format!(
-        "import time\nt0 = time.time()\nwhile time.time() < t0 + {secs}:\n    pass\n\
-         print(t0, time.time())\n"
-    )
+/// A learner program that holds its slot until the test lets it go (by
+/// writing `go` into its run folder's `/tmp`, see [`release_all`]), then
+/// prints when it started and ended, by the guest's own clock. A barrier,
+/// so no assertion rests on how long anything takes.
+const HOLD: &str = "import os, time\nt0 = time.time()\n\
+                    while not os.path.exists('/tmp/go'):\n    time.sleep(0.01)\n\
+                    print(t0, time.time())\n";
+
+/// Lets every run now in a slot go past [`HOLD`]'s barrier.
+fn release_all() {
+    for run in runs_now() {
+        let _ = std::fs::write(run.join("tmp/go"), b"");
+    }
+}
+
+/// Waits until `pred` holds for the log's run lines: a condition.
+async fn wait_for_lines(s: &Server, what: &str, pred: impl Fn(&[String]) -> bool) {
+    let t = Instant::now();
+    while !pred(&s.run_lines()) {
+        assert!(
+            t.elapsed() < Duration::from_secs(30),
+            "{what}: {:?}",
+            s.run_lines()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn count(lines: &[String], suffix: &str) -> usize {
+    lines.iter().filter(|l| l.ends_with(suffix)).count()
 }
 
 /// The most intervals that overlap at any instant.
@@ -344,17 +382,29 @@ fn max_overlap(spans: &[(f64, f64)]) -> usize {
     most as usize
 }
 
+fn spawn_send(s: &Server, req: Request<Body>) -> tokio::task::JoinHandle<Reply> {
+    let app = s.app.clone();
+    tokio::spawn(async move { send(&app, req).await })
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn slots_are_bounded() {
     let _g = SERIAL.lock().await;
     let s = Server::new(6);
     for u in 0..6 {
-        s.save(u, "py", "main.py", &spin_and_stamp(3.0)).await;
+        s.save(u, "py", "main.py", HOLD).await;
     }
-    let replies = all_at_once(&s.app, (0..6).map(|u| s.run_req(u, "py")).collect()).await;
+    let tasks: Vec<_> = (0..6).map(|u| spawn_send(&s, s.run_req(u, "py"))).collect();
+    // Four take the slots and hold them; the other two wait `slot_wait`
+    // and are refused, while the four are still held.
+    wait_for_runs(4).await;
+    wait_for_lines(&s, "two refused as busy", |l| count(l, "outcome busy") == 2).await;
+    assert_eq!(runs_now().len(), 4, "never more than 4 at once");
+    release_all();
     let mut spans = Vec::new();
     let mut busy = 0;
-    for r in &replies {
+    for t in tasks {
+        let r = t.await.unwrap();
         match r.status {
             StatusCode::OK => {
                 let out = r.body["stdout"].as_str().unwrap();
@@ -365,8 +415,8 @@ async fn slots_are_bounded() {
             StatusCode::SERVICE_UNAVAILABLE => {
                 busy += 1;
                 assert_eq!(r.body["error"], BUSY_MESSAGE, "{}", r.body);
-                assert_eq!(retry_after(r), Some(BUSY_RETRY));
-                // It waited `slot_wait` for a slot first.
+                assert_eq!(retry_after(&r), Some(BUSY_RETRY));
+                // It waited `slot_wait` (tokio's timer) for a slot first.
                 assert!(r.took >= Duration::from_secs(1), "{:?}", r.took);
             }
             other => panic!("{other}: {}", r.body),
@@ -377,6 +427,7 @@ async fn slots_are_bounded() {
         (4, 2),
         "4 ran, 2 waited and were refused"
     );
+    // All four had started (by the guest's clock) before any was let go.
     assert_eq!(max_overlap(&spans), 4, "{spans:?}");
     // The refused runs never started a guest.
     assert_scratch_empty();
@@ -392,16 +443,19 @@ async fn slots_are_bounded() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_run_in_flight_per_user() {
     let _g = SERIAL.lock().await;
-    let s = Server::new(2);
-    s.save(0, "py", "main.py", "import time\ntime.sleep(3)\n")
-        .await;
-    let first = {
-        let (app, req) = (s.app.clone(), s.check_req(0));
-        tokio::spawn(async move { send(&app, req).await })
-    };
+    let mut s = Server::new(2);
+    // User 0's second session (another browser or device).
+    let other_session = s.add_session(0);
+    s.save(0, "py", "main.py", HOLD).await;
+    let first = spawn_send(&s, s.check_req(0));
     wait_for_runs(1).await;
-    // The same session, while its check runs: a check and a Run.
-    for req in [s.check_req(0), s.run_req(0, "py")] {
+    // While its check runs: the same session (a check and a Run), and the
+    // same user's other session. The quota is keyed on the user.
+    for req in [
+        s.check_req(0),
+        s.run_req(0, "py"),
+        s.check_req(other_session),
+    ] {
         let r = s.send(req).await;
         assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
         assert_eq!(r.body["error"], STILL_GOING, "{}", r.body);
@@ -415,6 +469,7 @@ async fn one_run_in_flight_per_user() {
         "{}",
         r.body
     );
+    release_all();
     let r = first.await.unwrap();
     assert_eq!(
         (r.status, r.body["passed"].clone()),
@@ -423,21 +478,70 @@ async fn one_run_in_flight_per_user() {
         r.body
     );
     // Once it's done, the same user runs again.
+    s.save(0, "py", "main.py", "print('hi')\n").await;
     let r = s.send(s.check_req(0)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     // A refused check is not an attempt.
     let attempts = s.state.store.events_for(&s.user(0)).unwrap().len();
     assert_eq!(attempts, 2 * 2, "two checks, each an attempt and a pass");
+    // Its own outcome, not `quota`; three refusals inside a minute log once.
+    let lines = s.run_lines();
+    assert_eq!(count(&lines, "outcome inflight"), 1, "{lines:?}");
+    assert_eq!(count(&lines, "outcome quota"), 0, "{lines:?}");
+}
+
+/// I-1: a request whose client goes away mid-run still logs its one line
+/// when the run ends, and gives back its slot and the user's in-flight
+/// mark.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dropped_request_logs_once_and_releases() {
+    let _g = SERIAL.lock().await;
+    let s = Server::new(1);
+    s.save(0, "py", "main.py", HOLD).await;
+    let task = spawn_send(&s, s.run_req(0, "py"));
+    wait_for_runs(1).await;
+    // The client goes away: the handler's future is dropped.
+    task.abort();
+    assert!(matches!(task.await, Err(e) if e.is_cancelled()));
+    // The orphaned run still holds the user's place until it ends.
+    let r = s.send(s.run_req(0, "py")).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert!(!s.run_lines().iter().any(|l| l.ends_with("outcome ok")));
+    release_all();
+    wait_for_lines(&s, "the dropped run's line", |l| {
+        count(l, "outcome ok") == 1
+    })
+    .await;
+    let lines = s.run_lines();
+    let ok: Vec<&String> = lines.iter().filter(|l| l.ends_with("outcome ok")).collect();
+    assert_eq!(ok.len(), 1, "{lines:?}");
+    assert!(ok[0].contains(" kind run "), "{lines:?}");
+    // The line comes after the release: the slot and the mark are free.
+    assert_scratch_empty();
+    s.save(0, "py", "main.py", "print('next')\n").await;
+    let r = s.send(s.run_req(0, "py")).await;
+    assert_eq!(
+        (r.status, r.body["stdout"].clone()),
+        (StatusCode::OK, json!("next\n")),
+        "{}",
+        r.body
+    );
+    assert_eq!(count(&s.run_lines(), "outcome ok"), 2);
+}
+
+/// A whole burst of checks from user 0, each passing.
+async fn burst(s: &Server) {
+    for i in 0..BURST {
+        let r = s.send(s.check_req(0)).await;
+        assert_eq!(r.status, StatusCode::OK, "run {}: {}", i + 1, r.body);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn quota_refills() {
     let _g = SERIAL.lock().await;
     let s = Server::new(1);
-    for i in 0..BURST {
-        let r = s.send(s.check_req(0)).await;
-        assert_eq!(r.status, StatusCode::OK, "run {}: {}", i + 1, r.body);
-    }
+    burst(&s).await;
     // The 11th inside the burst.
     let r = s.send(s.check_req(0)).await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
@@ -468,18 +572,24 @@ async fn quota_refills() {
     );
     let r = s.send(s.check_req(0)).await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
-    // A whole burst comes back after 10 refills.
+    // A whole burst comes back after 10 refills (33 s in).
     s.clock.advance(REFILL * BURST as u32);
-    for _ in 0..BURST {
-        let r = s.send(s.check_req(0)).await;
-        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    }
-    let quota = s
-        .run_lines()
-        .iter()
-        .filter(|l| l.ends_with("outcome quota"))
-        .count();
-    assert_eq!(quota, 4, "{:?}", s.run_lines());
+    burst(&s).await;
+    let r = s.send(s.check_req(0)).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    // M-1: five refusals so far, one line; the rest are counted.
+    let lines = s.run_lines();
+    assert_eq!(count(&lines, "outcome quota"), 1, "{lines:?}");
+    // Past the minute (63 s in), the next refusal logs again, with the count.
+    s.clock.advance(Duration::from_secs(30));
+    burst(&s).await;
+    let r = s.send(s.check_req(0)).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    let lines = s.run_lines();
+    assert_eq!(count(&lines, "outcome quota"), 1, "{lines:?}");
+    assert_eq!(count(&lines, "outcome quota suppressed 4"), 1, "{lines:?}");
+    // Every run that ran has its own line.
+    assert_eq!(count(&lines, "outcome ok"), 3 * BURST + 1, "{lines:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -490,8 +600,8 @@ async fn two_users_never_see_each_others_files() {
         format!(
             r#"import json, os, time
 MARK = '{mark}'
-t0 = time.time()
-time.sleep(2)
+while not os.path.exists('/tmp/go'):
+    time.sleep(0.01)
 def ls(p):
     try:
         return sorted(os.listdir(p))
@@ -502,7 +612,7 @@ for name in os.listdir('/work'):
     with open('/work/' + name) as f:
         texts[name] = f.read()
 seen = {{'root': ls('/'), 'work': ls('/work'), 'up': ls('/..'), 'tmp': ls('/tmp'),
-        'texts': texts, 't': [t0, time.time()]}}
+        'texts': texts}}
 open('/tmp/' + MARK, 'w').write(MARK)
 print(json.dumps({{'fail': json.dumps(seen)}}))
 "#
@@ -512,9 +622,15 @@ print(json.dumps({{'fail': json.dumps(seen)}}))
     for (u, mark) in marks.iter().enumerate() {
         s.save(u, "py", "main.py", &probe(mark)).await;
     }
-    let replies = all_at_once(&s.app, vec![s.check_req(0), s.check_req(1)]).await;
-    let mut spans = Vec::new();
-    for (u, r) in replies.iter().enumerate() {
+    let tasks = [
+        spawn_send(&s, s.check_req(0)),
+        spawn_send(&s, s.check_req(1)),
+    ];
+    // Both runs are in their slots at once before either looks around.
+    wait_for_runs(2).await;
+    release_all();
+    for (u, t) in tasks.into_iter().enumerate() {
+        let r = t.await.unwrap();
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
         let failure = r.body["failures"][0]
             .as_str()
@@ -528,7 +644,8 @@ print(json.dumps({{'fail': json.dumps(seen)}}))
             "user {u} saw the other's files: {all}"
         );
         assert_eq!(seen["work"], json!(["main.py"]), "{all}");
-        assert_eq!(seen["tmp"], json!([]), "{all}");
+        // Only the test's own barrier file.
+        assert_eq!(seen["tmp"], json!(["go"]), "{all}");
         for dir in ["root", "up"] {
             for name in seen[dir].as_array().unwrap() {
                 let name = name.as_str().unwrap();
@@ -538,14 +655,7 @@ print(json.dumps({{'fail': json.dumps(seen)}}))
                 );
             }
         }
-        let t = &seen["t"];
-        spans.push((t[0].as_f64().unwrap(), t[1].as_f64().unwrap()));
     }
-    assert_eq!(
-        max_overlap(&spans),
-        2,
-        "the two checks ran at once: {spans:?}"
-    );
     assert_scratch_empty();
 }
 
@@ -648,35 +758,37 @@ async fn scratch_full_fails_closed() {
     assert_scratch_empty();
 }
 
-/// C-b: with every slot held by long learner runs, the periodic self-test
+/// C-b: with every slot held by learner runs, the periodic self-test
 /// can't get one. That is "not run", not "failed": the last pass stands
 /// (until `self_test_max_age`), so `/healthz` stays 200.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn busy_self_test_keeps_health() {
     let _g = SERIAL.lock().await;
     let s = Server::new(4);
-    assert_eq!(shared().sandbox.refresh_health().await, Ok(()));
+    let sb = &shared().sandbox;
+    assert_eq!(sb.refresh_health().await, Ok(()));
     for u in 0..4 {
-        s.save(u, "py", "main.py", &spin_and_stamp(4.0)).await;
+        s.save(u, "py", "main.py", HOLD).await;
     }
-    let hogs: Vec<_> = (0..4)
-        .map(|u| {
-            let (app, req) = (s.app.clone(), s.run_req(u, "py"));
-            tokio::spawn(async move { send(&app, req).await })
-        })
-        .collect();
+    let hogs: Vec<_> = (0..4).map(|u| spawn_send(&s, s.run_req(u, "py"))).collect();
     wait_for_runs(4).await;
-    let forced = shared().sandbox.refresh_health().await;
-    // Every slot is still taken: the self-test couldn't have run.
-    assert_eq!(runs_now().len(), 4);
+    let before = sb.self_tests_run();
+    let forced = sb.refresh_health().await;
+    assert_eq!(
+        sb.self_tests_run(),
+        before,
+        "every slot was held: it didn't run"
+    );
     assert_eq!(forced, Ok(()), "a busy self-test keeps the last pass");
-    assert_eq!(shared().sandbox.health(), Ok(()));
+    assert_eq!(sb.health(), Ok(()));
     let h = s.healthz().await;
     assert_eq!(h.status, StatusCode::OK, "{}", h.body);
+    release_all();
     for h in hogs {
         assert_eq!(h.await.unwrap().status, StatusCode::OK);
     }
-    assert_eq!(shared().sandbox.refresh_health().await, Ok(()));
+    assert_eq!(sb.refresh_health().await, Ok(()));
+    assert_eq!(sb.self_tests_run(), before + 1, "with a free slot it ran");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
