@@ -399,12 +399,22 @@ pub(crate) struct ApiError {
     message: String,
     /// More fields beside `error`, for a page that acts on them.
     extra: Option<(&'static str, serde_json::Value)>,
+    /// `Retry-After`, in whole seconds, for a 429 or 503.
+    retry_after: Option<u64>,
 }
 
 impl ApiError {
     /// The same error with one more field in its body.
     pub(crate) fn with(mut self, key: &'static str, value: serde_json::Value) -> Self {
         self.extra = Some((key, value));
+        self
+    }
+
+    /// The same error with a `Retry-After` of `secs` (a refused sandbox
+    /// run's 429 or 503).
+    #[cfg_attr(not(feature = "sandbox"), allow(dead_code))]
+    pub(crate) fn retry_after(mut self, secs: u64) -> Self {
+        self.retry_after = Some(secs);
         self
     }
 }
@@ -415,7 +425,12 @@ impl IntoResponse for ApiError {
         if let Some((k, v)) = self.extra {
             body[k] = v;
         }
-        (self.status, Json(body)).into_response()
+        let mut res = (self.status, Json(body)).into_response();
+        if let Some(secs) = self.retry_after {
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from(secs));
+        }
+        res
     }
 }
 
@@ -431,6 +446,7 @@ pub(crate) fn error(status: StatusCode, message: impl Into<String>) -> ApiError 
         status,
         message: message.into(),
         extra: None,
+        retry_after: None,
     }
 }
 

@@ -98,6 +98,24 @@ impl ServeArgs {
 /// real server prints them to standard error; tests capture them.
 pub type LogSink = Arc<dyn Fn(String) + Send + Sync>;
 
+/// The run log's line for one request's runs in the sandbox (Plan 2c Q6):
+/// the user id, the lesson id, the kind (`check`, `run` for a Python Run,
+/// `sql` for a SQL Run), how long it took and how it ended (`ok`,
+/// `timeout`, `oom`, `trap`, `scratch`, `error`, `busy`, `quota`). Ids
+/// only: never a file's content or the run's output.
+pub fn run_log_line(
+    user: &str,
+    lesson: &str,
+    kind: &str,
+    took: std::time::Duration,
+    outcome: &str,
+) -> String {
+    format!(
+        "sandbox run: user {user} lesson {lesson} kind {kind} ms {} outcome {outcome}",
+        took.as_millis()
+    )
+}
+
 /// The time and log the server role uses; tests replace both.
 #[derive(Clone)]
 pub struct ServerHooks {

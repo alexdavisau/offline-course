@@ -16,14 +16,25 @@
 //!   from [`LessonInputs`], never `ctx.work_dir`.
 //!
 //! Each also gets the standard library and `/tmp` from the sandbox itself.
+//!
+//! One executor serves one request (a check or a Run). Its first job takes
+//! the user's quota ([`super::Quotas`]) and a slot; every later job of the
+//! request (a `criteria` check's goals) runs in that same slot, one after
+//! another, each in a fresh run folder. Both are given back when the
+//! executor is dropped. A refusal (quota or busy) fails that job and every
+//! later one, and [`SandboxExec::refusal`] says which it was.
 
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use super::{Job, Mount, Sandbox, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, WORK};
+use super::{
+    Admitted, Job, Mount, QuotaRefusal, RunOutcome, Sandbox, SandboxError, Slot, BUSY_MESSAGE,
+    BUSY_RETRY, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, WORK,
+};
+use crate::accounts::Clock;
 use crate::check::command::ProcessOutput;
 use crate::check::exec::{Exec, SqlFailure, SqlResult};
 use crate::check::sqlrun::{learner_error, SqlRunOutput};
@@ -60,19 +71,157 @@ impl LessonInputs {
     }
 }
 
+/// Why a request ran nothing: the server's state (every slot busy), or
+/// the user's quota.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    Busy,
+    Quota(QuotaRefusal),
+}
+
+impl Refusal {
+    /// When the page may try again.
+    pub fn retry_after(&self) -> Duration {
+        match self {
+            Refusal::Busy => BUSY_RETRY,
+            Refusal::Quota(q) => q.retry_after(),
+        }
+    }
+
+    /// The learner-readable reason.
+    pub fn message(&self) -> String {
+        match self {
+            Refusal::Busy => BUSY_MESSAGE.to_string(),
+            Refusal::Quota(q) => q.message(),
+        }
+    }
+}
+
+/// Whose request this is, for the quota.
+struct Requester {
+    user: String,
+    clock: Arc<dyn Clock>,
+}
+
+#[derive(Default)]
+struct Held {
+    /// Dropped in this order: the slot, then the user's in-flight mark.
+    slot: Option<Slot>,
+    admitted: Option<Admitted>,
+    refused: Option<Refusal>,
+    /// The worst outcome of the request's runs so far.
+    outcome: Option<RunOutcome>,
+}
+
+impl Held {
+    fn note(&mut self, o: RunOutcome) {
+        self.outcome = self.outcome.max(Some(o));
+    }
+}
+
 /// Runs Python and SQL for checks and Run inside the sandbox.
 pub struct SandboxExec {
     sandbox: Arc<Sandbox>,
     inputs: LessonInputs,
+    who: Option<Requester>,
+    held: Mutex<Held>,
 }
 
 impl SandboxExec {
+    /// An executor under no user's quota (tests and tools); it still takes
+    /// a slot like any other.
     pub fn new(sandbox: Arc<Sandbox>, inputs: LessonInputs) -> Self {
-        Self { sandbox, inputs }
+        Self {
+            sandbox,
+            inputs,
+            who: None,
+            held: Mutex::default(),
+        }
+    }
+
+    /// The same executor, under `user`'s quota, by `clock`'s time.
+    pub fn for_user(mut self, user: impl Into<String>, clock: Arc<dyn Clock>) -> Self {
+        self.who = Some(Requester {
+            user: user.into(),
+            clock,
+        });
+        self
     }
 
     pub fn inputs(&self) -> &LessonInputs {
         &self.inputs
+    }
+
+    /// Why this request ran nothing, if it was refused.
+    pub fn refusal(&self) -> Option<Refusal> {
+        self.lock().refused.clone()
+    }
+
+    /// The worst way one of its runs ended; `None` if it tried none.
+    pub fn outcome(&self) -> Option<RunOutcome> {
+        self.lock().outcome
+    }
+
+    pub(super) fn sandbox(&self) -> &Sandbox {
+        &self.sandbox
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Runs `job` in this request's slot, taking the quota and the slot
+    /// first if this is its first job. Blocking: call it off the async
+    /// workers, as every `Exec` method is.
+    pub(super) fn run_job(&self, job: Job) -> Result<ProcessOutput, SandboxError> {
+        let handle = tokio::runtime::Handle::try_current()
+            .map_err(|_| SandboxError::Setup("no async runtime to run on".into()))?;
+        let mut held = self.lock();
+        if let Some(r) = &held.refused {
+            return Err(refused(r));
+        }
+        if held.slot.is_none() {
+            if let Some(who) = &self.who {
+                match self.sandbox.quotas().admit(&who.user, who.clock.now()) {
+                    Ok(a) => held.admitted = Some(a),
+                    Err(q) => {
+                        let r = Refusal::Quota(q);
+                        let e = refused(&r);
+                        held.refused = Some(r);
+                        held.note(RunOutcome::Quota);
+                        return Err(e);
+                    }
+                }
+            }
+            match handle.block_on(self.sandbox.take_slot(self.sandbox.config().slot_wait)) {
+                Ok(slot) => held.slot = Some(slot),
+                Err(e) => {
+                    if let Some(a) = held.admitted.take() {
+                        // Busy is the server's state, not the user's doing.
+                        a.refund();
+                    }
+                    if e == SandboxError::Busy {
+                        held.refused = Some(Refusal::Busy);
+                        held.note(RunOutcome::Busy);
+                    } else {
+                        held.note(RunOutcome::Error);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        let slot = held.slot.as_ref().expect("taken above");
+        let result = handle.block_on(self.sandbox.run_in_slot(slot, job));
+        match result {
+            Ok((out, outcome)) => {
+                held.note(outcome);
+                Ok(out)
+            }
+            Err(e) => {
+                held.note(RunOutcome::Error);
+                Err(e)
+            }
+        }
     }
 
     fn work_mount(&self) -> Mount {
@@ -84,7 +233,16 @@ impl SandboxExec {
     }
 
     fn run(&self, job: Job) -> Result<ProcessOutput, String> {
-        self.sandbox.run_blocking(job).map_err(|e| e.to_string())
+        self.run_job(job).map_err(|e| e.to_string())
+    }
+}
+
+/// The error a refused job returns: the refusal's message, as the check
+/// shows it (a busy slot reads [`BUSY_MESSAGE`]).
+fn refused(r: &Refusal) -> SandboxError {
+    match r {
+        Refusal::Busy => SandboxError::Busy,
+        Refusal::Quota(q) => SandboxError::Refused(q.message()),
     }
 }
 
@@ -179,7 +337,7 @@ impl Exec for SandboxExec {
         seed_sql: &str,
         query_sql: &str,
     ) -> Result<SqlResult, SqlFailure> {
-        super::sql::rows(&self.sandbox, seed_sql, query_sql)
+        super::sql::rows(self, seed_sql, query_sql)
     }
 
     /// SQL Run by SQLite in the sandbox, for at most `timeout_secs` (capped
@@ -192,7 +350,7 @@ impl Exec for SandboxExec {
         echo: bool,
         timeout_secs: u64,
     ) -> Result<SqlRunOutput, String> {
-        super::sql::run(&self.sandbox, seed_sql, script_sql, echo, timeout_secs)
+        super::sql::run(self, seed_sql, script_sql, echo, timeout_secs)
     }
 }
 

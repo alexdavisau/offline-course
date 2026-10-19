@@ -43,7 +43,12 @@
 //!   unlinked files still open on the slot's file system; and it fails
 //!   closed: any error, or nesting deeper than `MAX_WALK_DEPTH`, counts as
 //!   over budget;
-//! - output: `OUTPUT_CAP` per stream.
+//! - output: `OUTPUT_CAP` per stream;
+//! - slots: at most `slots` runs at once. A request waits up to
+//!   `slot_wait` for one, then is refused as busy ([`BUSY_MESSAGE`], a 503
+//!   with `Retry-After: 5`), and keeps it for all its runs;
+//! - per user (`quota.rs`): one request in flight and a bucket of [`BURST`]
+//!   runs, refilled one every [`REFILL_EVERY`] (429 with `Retry-After`).
 //!
 //! Nothing reads `/work` back yet. Any later readback must use
 //! [`read_back`], which never follows a link the guest made.
@@ -51,6 +56,7 @@
 mod exec;
 mod job;
 mod pipe;
+mod quota;
 mod sql;
 
 use std::path::{Path, PathBuf};
@@ -59,24 +65,29 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context as _};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::component::ResourceTableError;
 use wasmtime::{
-    Caller, Config, Engine, InstancePre, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
-    Trap, UpdateDeadline,
+    Caller, Config, Engine, InstancePre, Linker, Module, ResourceLimiter, Store, StoreLimits,
+    StoreLimitsBuilder, Trap, UpdateDeadline,
 };
 use wasmtime_wasi::preview1::{self, WasiP1Ctx};
 use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder, WasiView};
 
 use crate::check::command::ProcessOutput;
-pub use exec::{LessonInputs, SandboxExec};
+pub use exec::{LessonInputs, Refusal, SandboxExec};
 pub use job::{
     read_back, Job, Mount, JOB, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, RUNNER, WORK,
 };
 use pipe::CappedPipe;
+pub use quota::{
+    whole_secs, Admitted, QuotaRefusal, Quotas, BURST, REFILL_EVERY, STILL_GOING, STILL_GOING_RETRY,
+};
 
 /// What a learner sees when every slot stays taken for `slot_wait`.
 pub const BUSY_MESSAGE: &str = "The server is busy — try again in a moment";
+/// The `Retry-After` that goes with [`BUSY_MESSAGE`] (Q6).
+pub const BUSY_RETRY: Duration = Duration::from_secs(5);
 /// The stderr line added when the guest traps (stack exhaustion, an
 /// unreachable instruction): the run failed, and not by a normal exit.
 pub const TRAP_MESSAGE: &str = "the program stopped unexpectedly";
@@ -174,6 +185,10 @@ pub struct SandboxConfig {
     pub scratch_budget_bytes: u64,
     /// How long a passed self-test counts for [`Sandbox::health`].
     pub self_test_max_age: Duration,
+    /// How long the self-test waits for a slot; `None`, the default, is as
+    /// long as a whole run may take (the longest deadline plus
+    /// `WALL_GRACE`), so it gets one under any load that still finishes.
+    pub self_test_wait: Option<Duration>,
     /// Dev and tests only (`serve --sandbox-dev-scratch`): accept slot
     /// folders that aren't each their own sized tmpfs, and make missing ones.
     /// The budget walk is then the only limit on a run's scratch space.
@@ -194,6 +209,7 @@ impl SandboxConfig {
             slot_wait: Duration::from_secs(10),
             scratch_budget_bytes: 16 * 1024 * 1024,
             self_test_max_age: SELF_TEST_MAX_AGE,
+            self_test_wait: None,
             dev_scratch: false,
         }
     }
@@ -205,6 +221,8 @@ pub enum SandboxError {
     Busy,
     /// The run couldn't be set up; the reason is learner-readable.
     Setup(String),
+    /// The user's quota refused it; the reason is learner-readable.
+    Refused(String),
 }
 
 impl std::fmt::Display for SandboxError {
@@ -212,25 +230,112 @@ impl std::fmt::Display for SandboxError {
         match self {
             SandboxError::Busy => f.write_str(BUSY_MESSAGE),
             SandboxError::Setup(why) => write!(f, "The sandbox could not start: {why}"),
+            SandboxError::Refused(why) => f.write_str(why),
         }
     }
 }
 
 impl std::error::Error for SandboxError {}
 
+/// How a run ended, for the run log (Q6), worst last: a request's outcome
+/// is the worst of its runs'. `Ok` is any exit, a failing check included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RunOutcome {
+    Ok,
+    /// Stopped for writing more than its scratch budget.
+    Scratch,
+    /// A trap, or more open files than `MAX_HANDLES`.
+    Trap,
+    /// It asked for more linear memory than `memory_bytes`.
+    Oom,
+    Timeout,
+    /// The run couldn't be set up.
+    Error,
+    /// Every slot stayed taken for `slot_wait`.
+    Busy,
+    /// Refused by the user's quota.
+    Quota,
+}
+
+impl RunOutcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RunOutcome::Ok => "ok",
+            RunOutcome::Scratch => "scratch",
+            RunOutcome::Trap => "trap",
+            RunOutcome::Oom => "oom",
+            RunOutcome::Timeout => "timeout",
+            RunOutcome::Error => "error",
+            RunOutcome::Busy => "busy",
+            RunOutcome::Quota => "quota",
+        }
+    }
+}
+
 struct RunState {
     wasi: WasiP1Ctx,
-    limits: StoreLimits,
+    limits: Limits,
+}
+
+/// [`StoreLimits`], noting whether the guest was refused memory.
+struct Limits {
+    inner: StoreLimits,
+    memory_refused: bool,
+}
+
+impl ResourceLimiter for Limits {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> anyhow::Result<bool> {
+        let allowed = self.inner.memory_growing(current, desired, maximum)?;
+        self.memory_refused |= !allowed;
+        Ok(allowed)
+    }
+
+    fn memory_grow_failed(&mut self, error: anyhow::Error) -> anyhow::Result<()> {
+        self.memory_refused = true;
+        self.inner.memory_grow_failed(error)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> anyhow::Result<bool> {
+        self.inner.table_growing(current, desired, maximum)
+    }
+
+    fn table_grow_failed(&mut self, error: anyhow::Error) -> anyhow::Result<()> {
+        self.inner.table_grow_failed(error)
+    }
+
+    fn instances(&self) -> usize {
+        self.inner.instances()
+    }
+
+    fn tables(&self) -> usize {
+        self.inner.tables()
+    }
+
+    fn memories(&self) -> usize {
+        self.inner.memories()
+    }
 }
 
 pub struct Sandbox {
     cfg: SandboxConfig,
     engine: Engine,
     pre: InstancePre<RunState>,
-    slots: Semaphore,
+    slots: Arc<Semaphore>,
     /// The slot folders, and which of them are free.
     slot_dirs: Vec<PathBuf>,
-    free_slots: std::sync::Mutex<Vec<usize>>,
+    free_slots: Arc<std::sync::Mutex<Vec<usize>>>,
+    /// Each user's runs in flight and token bucket.
+    quotas: Arc<Quotas>,
     /// `runtime_dir/lib`, preopened at `/lib`.
     lib_dir: PathBuf,
     /// `/lib/python3.X/site-packages`, where `SITECUSTOMIZE` is mounted.
@@ -354,8 +459,9 @@ impl Sandbox {
         }
 
         Ok(Arc::new(Self {
-            slots: Semaphore::new(cfg.slots),
-            free_slots: std::sync::Mutex::new((0..cfg.slots).rev().collect()),
+            slots: Arc::new(Semaphore::new(cfg.slots)),
+            free_slots: Arc::new(std::sync::Mutex::new((0..cfg.slots).rev().collect())),
+            quotas: Arc::new(Quotas::new()),
             slot_dirs,
             cfg,
             engine,
@@ -369,6 +475,11 @@ impl Sandbox {
 
     pub fn config(&self) -> &SandboxConfig {
         &self.cfg
+    }
+
+    /// Each user's runs in flight and token bucket.
+    pub fn quotas(&self) -> &Arc<Quotas> {
+        &self.quotas
     }
 
     /// The longest deadline a job may have.
@@ -392,36 +503,55 @@ impl Sandbox {
 
     /// Asks an in-memory `sqlite3` database for `6*7` and expects `42`
     /// printed: Python, its standard library and SQLite all work. Waits for
-    /// a slot as long as a whole run may take, so a busy server is not
-    /// mistaken for a broken sandbox. The error starts with "sandbox:".
-    pub async fn self_test(&self) -> Result<(), String> {
+    /// a slot for `self_test_wait` (by default as long as a whole run may
+    /// take), so a busy server is not mistaken for a broken sandbox. The
+    /// error starts with "sandbox:"; `Err(None)`: every slot stayed busy, so
+    /// it didn't run.
+    pub async fn self_test(&self) -> Result<(), Option<String>> {
         let job = Job {
             argv: vec!["python".into(), "-I".into(), "-c".into(), SELF_TEST.into()],
             env: Vec::new(),
             mounts: Vec::new(),
             deadline: Duration::from_secs(5),
         };
-        let wait = self.max_deadline() + WALL_GRACE;
+        let wait = self
+            .cfg
+            .self_test_wait
+            .unwrap_or(self.max_deadline() + WALL_GRACE);
         match self.run_waiting(job, wait).await {
             Ok(o) if o.exit_code == Some(0) && o.stdout == "42\n" => Ok(()),
-            Ok(o) => Err(format!(
+            Ok(o) => Err(Some(format!(
                 "sandbox: the self-test printed {:?} and exited with {:?}{}",
                 o.stdout,
                 o.exit_code,
                 if o.timed_out { " (timed out)" } else { "" }
-            )),
-            Err(e) => Err(format!("sandbox: {e}")),
+            ))),
+            Err(SandboxError::Busy) => Err(None),
+            Err(e) => Err(Some(format!("sandbox: {e}"))),
         }
     }
 
     /// Runs [`Sandbox::self_test`] and keeps its result for
-    /// [`Sandbox::health`]. The server runs it at start-up and then every
-    /// [`SELF_TEST_EVERY`].
+    /// [`Sandbox::health`], then returns what `health` now says. The server
+    /// runs it at start-up and then every [`SELF_TEST_EVERY`].
+    ///
+    /// A self-test that found every slot busy (learners' runs) didn't run:
+    /// it is not a failure, and the last result stands until
+    /// `self_test_max_age` makes a pass stale. Under load that never lets
+    /// up, that age is the backstop that turns `/healthz` 503.
     pub async fn refresh_health(&self) -> Result<(), String> {
-        let result = self.self_test().await;
-        *self.health.lock().unwrap_or_else(|e| e.into_inner()) =
-            result.clone().map(|()| Instant::now());
-        result
+        let result = match self.self_test().await {
+            Ok(()) => Ok(Instant::now()),
+            Err(Some(why)) => Err(why),
+            Err(None) => {
+                eprintln!(
+                    "sandbox: every slot was busy, so the self-test waits for its next round"
+                );
+                return self.health();
+            }
+        };
+        *self.health.lock().unwrap_or_else(|e| e.into_inner()) = result;
+        self.health()
     }
 
     /// The last self-test's result: `/healthz` is 200 only while it is
@@ -444,12 +574,29 @@ impl Sandbox {
     }
 
     async fn run_waiting(&self, job: Job, wait: Duration) -> Result<ProcessOutput, SandboxError> {
-        let _permit = match tokio::time::timeout(wait, self.slots.acquire()).await {
+        let slot = self.take_slot(wait).await?;
+        self.run_in_slot(&slot, job).await.map(|(out, _)| out)
+    }
+
+    /// Waits up to `wait` for a free slot; [`SandboxError::Busy`] if none
+    /// comes. The slot is the caller's until the [`Slot`] is dropped, for
+    /// as many runs, one after another, as it likes (a check's goals).
+    pub(crate) async fn take_slot(&self, wait: Duration) -> Result<Slot, SandboxError> {
+        let permit = match tokio::time::timeout(wait, self.slots.clone().acquire_owned()).await {
             Err(_) => return Err(SandboxError::Busy),
             Ok(Err(_)) => return Err(SandboxError::Setup("the sandbox is shutting down".into())),
             Ok(Ok(p)) => p,
         };
-        let slot = SlotGuard::take(&self.free_slots)?;
+        Slot::take(&self.free_slots, permit)
+    }
+
+    /// Runs one job in `slot`, in a fresh run folder of its own that is
+    /// removed afterwards, and says how it ended.
+    pub(crate) async fn run_in_slot(
+        &self,
+        slot: &Slot,
+        job: Job,
+    ) -> Result<(ProcessOutput, RunOutcome), SandboxError> {
         let slot_dir = &self.slot_dirs[slot.index];
         let run_dir = RunDir::create(slot_dir)?;
         let slot_dev = device_of(slot_dir);
@@ -463,7 +610,7 @@ impl Sandbox {
         run_dir: &Path,
         slot_dev: Option<u64>,
         job: Job,
-    ) -> Result<ProcessOutput, SandboxError> {
+    ) -> Result<(ProcessOutput, RunOutcome), SandboxError> {
         let setup = SandboxError::Setup;
         if job.argv.is_empty() {
             return Err(setup("there is no program to run".into()));
@@ -520,14 +667,17 @@ impl Sandbox {
             preopen(&mut b, &m.host, m.guest, m.writable)?;
         }
 
-        let limits = StoreLimitsBuilder::new()
-            .memory_size(self.cfg.memory_bytes)
-            .instances(1)
-            .memories(1)
-            .tables(1)
-            .table_elements(MAX_TABLE_ELEMENTS)
-            .trap_on_grow_failure(false)
-            .build();
+        let limits = Limits {
+            inner: StoreLimitsBuilder::new()
+                .memory_size(self.cfg.memory_bytes)
+                .instances(1)
+                .memories(1)
+                .tables(1)
+                .table_elements(MAX_TABLE_ELEMENTS)
+                .trap_on_grow_failure(false)
+                .build(),
+            memory_refused: false,
+        };
         let mut wasi = b.build_p1();
         wasi.ctx().table.set_max_capacity(MAX_HANDLES);
         let mut store = Store::new(&self.engine, RunState { wasi, limits });
@@ -575,6 +725,7 @@ impl Sandbox {
         // open: a quick writer may finish between two checks.
         let wrote_too_much =
             over_budget.load(Ordering::Relaxed) || run_usage(run_dir, slot_dev, budget) > budget;
+        let memory_refused = store.data().limits.memory_refused;
         drop(store);
 
         let (mut exit_code, mut timed_out, mut trapped) = (None, false, false);
@@ -623,14 +774,26 @@ impl Sandbox {
             stderr.push_str(&note);
             stderr.push('\n');
         }
-        Ok(ProcessOutput {
+        let outcome = if wrote_too_much {
+            RunOutcome::Scratch
+        } else if timed_out {
+            RunOutcome::Timeout
+        } else if memory_refused {
+            RunOutcome::Oom
+        } else if trapped || too_many_files {
+            RunOutcome::Trap
+        } else {
+            RunOutcome::Ok
+        };
+        let out = ProcessOutput {
             stdout: String::from_utf8_lossy(&out).into_owned(),
             stderr,
             exit_code,
             timed_out,
             truncated: out_cut || err_cut,
             output_lost: false,
-        })
+        };
+        Ok((out, outcome))
     }
 }
 
@@ -738,25 +901,34 @@ fn make_folders_writable(path: &Path) {
     let _ = path;
 }
 
-/// A slot taken for one run, given back when dropped.
-struct SlotGuard<'a> {
+/// A slot taken for one run or more, given back when dropped: its folder
+/// first, then its permit, so whoever gets the permit next finds a folder.
+pub(crate) struct Slot {
     index: usize,
-    free: &'a std::sync::Mutex<Vec<usize>>,
+    free: Arc<std::sync::Mutex<Vec<usize>>>,
+    _permit: OwnedSemaphorePermit,
 }
 
-impl<'a> SlotGuard<'a> {
+impl Slot {
     /// Called with a semaphore permit held, so a slot is always free.
-    fn take(free: &'a std::sync::Mutex<Vec<usize>>) -> Result<Self, SandboxError> {
+    fn take(
+        free: &Arc<std::sync::Mutex<Vec<usize>>>,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<Self, SandboxError> {
         let index = free
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .pop()
             .ok_or_else(|| SandboxError::Setup("no scratch slot is free".into()))?;
-        Ok(Self { index, free })
+        Ok(Self {
+            index,
+            free: free.clone(),
+            _permit: permit,
+        })
     }
 }
 
-impl Drop for SlotGuard<'_> {
+impl Drop for Slot {
     fn drop(&mut self) {
         self.free
             .lock()

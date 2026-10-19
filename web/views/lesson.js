@@ -837,6 +837,14 @@ export async function lessonView({ id, key, preview }, ctx) {
 
   const showError = (e) => {
     if (e.status === 401) return ctx.lostLearner();
+    // A busy server (503) or a learner's run limit (429) isn't an error in
+    // their work: say it plainly, as a status, with when to try again.
+    if (e.status === 429 || e.status === 503) {
+      const wait = e.retryAfter && !/\d+ seconds|moment/.test(e.message) ? ` Try again in ${e.retryAfter} s.` : "";
+      status.textContent = `${e.message}.${wait}`;
+      showWork(status);
+      return;
+    }
     status.replaceChildren(errorBox(e));
     showWork(status); // the status line lives on the Work tab
   };

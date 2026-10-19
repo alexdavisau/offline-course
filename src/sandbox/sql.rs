@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 
-use super::{Job, Mount, Sandbox, JOB, OUTPUT_CAP, RUNNER};
+use super::{Job, Mount, SandboxExec, JOB, OUTPUT_CAP, RUNNER};
 use crate::check::command::ProcessOutput;
 use crate::check::exec::{SqlFailure, SqlResult};
 use crate::check::sql::{
@@ -300,10 +300,10 @@ fn message(kind: &str, msg: &str) -> Option<String> {
 }
 
 /// [`super::SandboxExec`]'s `sql`: `native_rows` in the sandbox.
-pub(super) fn rows(sb: &Sandbox, seed: &str, query: &str) -> Result<SqlResult, SqlFailure> {
+pub(super) fn rows(exec: &SandboxExec, seed: &str, query: &str) -> Result<SqlResult, SqlFailure> {
     let job = job(Mode::Rows, seed, query, SQL_DEADLINE.as_secs());
-    let out = sb
-        .run_blocking(job)
+    let out = exec
+        .run_job(job)
         .map_err(|e| SqlFailure::Unavailable(e.to_string()))?;
     let bad = |Lost(m)| SqlFailure::Unavailable(m);
     let r = reply(&out).map_err(bad)?;
@@ -344,15 +344,15 @@ pub(super) fn rows(sb: &Sandbox, seed: &str, query: &str) -> Result<SqlResult, S
 /// it printed is kept and the statement it was running is named, as
 /// natively.
 pub(super) fn run(
-    sb: &Sandbox,
+    exec: &SandboxExec,
     seed: &str,
     script: &str,
     echo: bool,
     timeout_secs: u64,
 ) -> Result<SqlRunOutput, String> {
-    let secs = timeout_secs.min(sb.config().max_run_secs);
-    let out = sb
-        .run_blocking(job(Mode::Run { echo }, seed, script, secs))
+    let secs = timeout_secs.min(exec.sandbox().config().max_run_secs);
+    let out = exec
+        .run_job(job(Mode::Run { echo }, seed, script, secs))
         .map_err(|e| e.to_string())?;
     let r = reply(&out).map_err(|Lost(m)| m)?;
     let unreadable = || unreadable().0;
