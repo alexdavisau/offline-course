@@ -539,9 +539,38 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
+/// A strong `ETag` for an embedded file: its SHA-256, which rust-embed
+/// works out from the bytes (at build time in a release build).
+fn asset_etag(file: &rust_embed::EmbeddedFile) -> String {
+    let hex: String = file
+        .metadata
+        .sha256_hash()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("\"{hex}\"")
+}
+
+/// Whether `If-None-Match` names `etag` (or is `*`). The comparison is the
+/// weak one RFC 9110 §13.1.2 asks for, so a `W/` prefix is ignored.
+fn none_match(headers: &HeaderMap, etag: &str) -> bool {
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(|t| t.trim())
+        .any(|t| t == "*" || t.strip_prefix("W/").unwrap_or(t) == etag)
+}
+
 /// Embedded `web/` files; unknown non-API paths get `index.html` (client-side
 /// routing). Only `GET` and `HEAD`: any other method is a JSON 405.
-async fn assets(method: Method, uri: Uri) -> Response {
+///
+/// Every one is sent `Cache-Control: no-cache` with a strong `ETag` of its
+/// bytes, so a browser or a proxy in front (Cloudflare) asks again each
+/// time and a deploy is seen at once; a matching `If-None-Match` gets 304
+/// with no body.
+async fn assets(method: Method, uri: Uri, headers: HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
     // Unmatched theme-asset paths are 404s, never the SPA shell.
     if path.starts_with("theme-assets/") {
@@ -564,7 +593,16 @@ async fn assets(method: Method, uri: Uri) -> Response {
             None => return error(StatusCode::NOT_FOUND, "frontend not built").into_response(),
         },
     };
+    let etag = asset_etag(&file);
+    let revalidate = [
+        (header::CACHE_CONTROL, "no-cache".to_string()),
+        (header::ETAG, etag.clone()),
+    ];
+    if none_match(&headers, &etag) {
+        return (StatusCode::NOT_MODIFIED, revalidate).into_response();
+    }
     (
+        revalidate,
         [(header::CONTENT_TYPE, content_type(name))],
         file.data.into_owned(),
     )
