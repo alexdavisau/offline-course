@@ -120,7 +120,22 @@ At `#/settings/theme`:
 
 ## Server role
 
-`trainer serve` runs the shared server: accounts, invites and learner pages, and the device sync API (`/api/sync/*`). It never runs learner code.
+`trainer serve` runs the shared server: accounts, invites and learner pages, and the device sync API (`/api/sync/*`).
+
+**Learner code runs in a sandbox.** Python and SQL (the `python` and `sql_rows` checks, `sqlcheck` goals and **Run**) execute inside a wasmtime WebAssembly sandbox in the server process: CPython 3.15 and SQLite 3.54 built for WASI, no network, no host files. Only the read-only runtime and stdlib are visible, plus the lesson's inputs in memory and a private scratch tmpfs. Shells, Vim and Neovim lessons are never run on the server.
+
+| Flag | Environment variable | Default | Meaning |
+| - | - | - | - |
+| `--sandbox-runtime` | | | Directory with `python.wasm` and the stdlib (`/app/python` in the image) |
+| `--sandbox-scratch` | | | Parent of the per-slot tmpfs mounts (`/sandbox`) |
+| `--sandbox-slots` | `TRAINER_SANDBOX_SLOTS` | 4 (the deployed compose uses 8) | Concurrent runs, 1–64; each needs its own tmpfs `/sandbox/<i>` |
+| `--sandbox-slot-memory-mb` | `TRAINER_SANDBOX_SLOT_MEMORY_MB` | 256 | Memory per run |
+| `--sandbox-slot-scratch-mb` | `TRAINER_SANDBOX_SLOT_SCRATCH_MB` | 24 | Scratch tmpfs per slot |
+
+- **Limits:** Run times out at the lesson's setting (5 s default, 15 s cap on the server); all goals of one check share a 20 s budget; output and scratch writes are capped.
+- **Start-up:** `serve` refuses to start if the runtime is missing or not the expected one, or if the tmpfs mounts don't match the slot count. `deploy/render-compose.sh` writes a matching compose (see `deploy/README.md`).
+- **`/healthz`:** includes a `sandbox` field. A self-test runs every 5 minutes; `/healthz` returns 503 ("sandbox: self-test failed" or "sandbox: self-test stale") when it fails or is older than 11 minutes.
+- **Run log:** one line per run, `… ms N wait W outcome O`, never any learner content.
 
 **Sync from the local app.** Each local profile (one learner, chosen in **Profiles**) can be paired with one server account: make a pairing key on the server's account page, then enter the server address and the key under **Sync** in the local app. A paired profile syncs at start, every minute, two seconds after a change, and on **Sync now**. Its progress events, working files and preferences go both ways. When both devices change a file, the later edit keeps the name and the other is kept as `<name>.conflict`, which the lesson offers to use or dismiss. Unpairing keeps everything on the computer.
 
