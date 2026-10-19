@@ -920,3 +920,97 @@ fn missing_modules_in_sandbox() {
         "{o:?}"
     );
 }
+
+/// A one-lesson module in a temporary folder: `front` is the lesson's front
+/// matter, `files` its starters.
+fn temp_lesson(front: &str, files: &[(&str, &str)]) -> (tempfile::TempDir, Module) {
+    let root = tempfile::tempdir().unwrap();
+    let ch = root.path().join("01-ch");
+    let dir = ch.join("01-lesson");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        root.path().join("module.toml"),
+        "id = \"tmp\"\nversion = \"1\"\ntitle = \"Tmp\"\nkind = \"tech\"\n",
+    )
+    .unwrap();
+    fs::write(ch.join("_chapter.md"), "# Ch\n").unwrap();
+    fs::write(
+        dir.join("lesson.md"),
+        format!(
+            "+++\n{front}\n+++\n# T\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nC.\n"
+        ),
+    )
+    .unwrap();
+    for (n, text) in files {
+        fs::write(dir.join(n), text).unwrap();
+    }
+    let m = load_module(root.path()).unwrap();
+    (root, m)
+}
+
+/// C-3: on the server a file check reads the learner's files as the
+/// sandbox's executor holds them, never `ctx.work_dir` (the lesson folder,
+/// with the starters).
+#[test]
+fn file_checks_read_the_learners_files() {
+    for front in [
+        "work_area = \"editor\"\neditable = [\"notes.txt\"]\n\n[check]\ntype = \"file_contains\"\nfile = \"notes.txt\"\nneedles = [\"mine\"]",
+        "work_area = \"editor\"\neditable = [\"notes.txt\"]\n\n[check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"mine\"",
+    ] {
+        let (_root, m) = temp_lesson(front, &[("notes.txt", "starter\n")]);
+        let l = m.lessons().next().unwrap();
+        let edited = vec![("notes.txt".to_string(), b"mine\n".to_vec())];
+        let o = sandbox_check(&m, l, edited);
+        assert!(o.passed, "the learner's edit: {:?}", o.failures);
+        let o = sandbox_check(&m, l, starter(l));
+        assert!(!o.passed, "the starter passed");
+        // Deleted: the starter in the lesson folder doesn't stand in.
+        let o = sandbox_check(&m, l, Vec::new());
+        assert_eq!(o.failures, ["notes.txt doesn't exist yet"]);
+        let o = sandbox_check(&m, l, vec![("notes.txt".into(), vec![0xff, 0xfe])]);
+        assert_eq!(
+            o.failures,
+            ["notes.txt isn't readable text (is it saved as UTF-8?)"]
+        );
+    }
+}
+
+/// C-2: a `command` check and a `[run] cmd` never start a program through
+/// the server's executor, even in a build that has the local app's (the
+/// gate keeps such lessons off the server; this is the second lock).
+#[test]
+fn host_commands_never_run_through_the_sandbox() {
+    let marker = tempfile::tempdir().unwrap();
+    let touched = marker.path().join("ran");
+    let cmd = format!("[\"sh\", \"-c\", \"touch '{}'\"]", touched.display());
+    let front = format!(
+        "work_area = \"editor\"\neditable = [\"main.py\"]\n\n[check]\ntype = \"command\"\nrun = {cmd}\n\n[run]\ncmd = {cmd}"
+    );
+    let (_root, m) = temp_lesson(&front, &[("main.py", "print(1)\n")]);
+    let l = m.lessons().next().unwrap();
+    let o = sandbox_check(&m, l, starter(l));
+    assert_eq!(o.failures, ["Do this in the local app"]);
+    let exec = exec_for(shared(), &m, l, starter(l));
+    let spec = l.run.as_ref().unwrap();
+    let run = with_context_exec(&m, l, &l.dir, None, None, &exec, |ctx| {
+        run_button(spec, ctx)
+    })
+    .unwrap();
+    assert_eq!(run.unwrap_err(), "Do this in the local app");
+    assert!(!touched.exists(), "a host program ran");
+    // The local app's executor still runs it.
+    #[cfg(feature = "local")]
+    {
+        let work = tempfile::tempdir().unwrap();
+        let o = trainer::validate::run_in_with(
+            &m,
+            l,
+            work.path(),
+            None,
+            None,
+            trainer::check::exec::default_exec(),
+        );
+        assert!(o.passed, "{:?}", o.failures);
+        assert!(touched.exists());
+    }
+}

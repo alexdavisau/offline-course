@@ -50,17 +50,19 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
 /// Mutating routes open to any learner: public, or behind a session.
 pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // The lesson routes up to `solution` are 409 on the server for a lesson
-    // that runs code or a terminal (`check::runs_on_server`), whatever its
-    // module's `requires`; answer lessons run there.
+    // that doesn't run there (`check::runs_on_server`), whatever its
+    // module's `requires`: answer lessons always run there; Python and SQL
+    // editor lessons only on a server with a sandbox; terminal, Neovim,
+    // `command` and `[run] cmd` lessons never.
     (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
     (Method::POST, "/api/lessons/{id}/{key}/check"),
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),
     (Method::POST, "/api/lessons/{id}/{key}/hint"),
     (Method::POST, "/api/lessons/{id}/{key}/reset"),
     // 409 on the server unless the lesson runs there, its Run is `[run]
-    // python` and the server has a sandbox (Plan 2c). No lesson with a Run
-    // runs there yet (`check::runs_on_server`), so today it is 409 for every
-    // lesson.
+    // python` or `[run] sql` and the server has a sandbox
+    // (`check::run_runs_on_server`); a lesson without a Run is 409 there
+    // too (404 in the local app).
     (Method::POST, "/api/lessons/{id}/{key}/run"),
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
     // 409 on the server for every lesson.

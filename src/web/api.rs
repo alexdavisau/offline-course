@@ -23,10 +23,12 @@ use crate::accounts::files::conflict_name;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
-use crate::check::{run_button, runs_on_server, AnswerItem, CheckOutcome, CheckSpec};
+use crate::check::{
+    run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
+};
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
-use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
+use crate::module::{learner_sections, Lesson, Module, WorkArea};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
 use crate::validate::{
@@ -143,12 +145,24 @@ pub(super) fn local_only() -> ApiError {
 
 /// Whether the lesson can be done here; the error is the reason shown on
 /// its card. Everything runs in the local role. On the server each lesson
-/// decides by its work area and check, whatever its module's `requires`.
+/// decides by its work area, check and Run, and whether this server has a
+/// sandbox, whatever its module's `requires` (`check::runs_on_server`).
 fn runs_here(state: &AppState, l: &Lesson) -> Result<(), &'static str> {
     if state.is_server() {
-        runs_on_server(l)
+        runs_on_server(l, has_sandbox(state))
     } else {
         Ok(())
+    }
+}
+
+/// Whether the lesson's Run button works here: any Run in the local role;
+/// on the server, a `[run] python` or `[run] sql` of a lesson that runs
+/// there, in its sandbox (`check::run_runs_on_server`).
+fn run_here(state: &AppState, l: &Lesson) -> bool {
+    if state.is_server() {
+        run_runs_on_server(l, has_sandbox(state)).is_ok()
+    } else {
+        l.run.is_some()
     }
 }
 
@@ -512,6 +526,8 @@ async fn lesson(
         "editable": l.editable,
         "revision": l.revision,
         "run": l.run.is_some(),
+        // Whether the Run button shows: the lesson's Run works here.
+        "run_here": run_here(&state, l),
         "project": l.project,
         "builds_on": builds_on,
         "chapter": {"title": c.title, "index": t.ci + 1, "lessons": strip},
@@ -855,13 +871,9 @@ async fn run(
     let t = Target::find(&state, &id, &key)?;
     if state.is_server() {
         // Learner code runs on the server only in its sandbox, and only a
-        // `[run] python` Run of a lesson that runs there.
+        // `[run] python` or `[run] sql` Run of a lesson that runs there.
         refuse_unless_runs_here(&state, &t)?;
-        let python = matches!(
-            t.lesson().run.as_ref().and_then(|r| r.form()),
-            Some(RunForm::Python(_))
-        );
-        if !python || !has_sandbox(&state) {
+        if !run_here(&state, t.lesson()) {
             return Err(local_only());
         }
         return server_run(state, who, t).await;

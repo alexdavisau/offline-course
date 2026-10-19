@@ -173,7 +173,8 @@ pub enum WorkStore {
 impl WorkStore {
     /// A lesson file through the file routes (never `answers.toml`), with
     /// the `seq` it is stored at (`None` on disk, or for a starter). A file
-    /// not saved yet reads as its starter, or empty.
+    /// not saved yet reads as its starter, or empty; one the learner deleted
+    /// reads as empty, never as its starter.
     pub fn read(
         &self,
         learner: &str,
@@ -205,6 +206,12 @@ impl WorkStore {
                 }
                 if is_conflict(name) {
                     return Err(WorkError::NotFound(name.to_string()));
+                }
+                // A file the learner deleted doesn't exist, as checks and
+                // Run see it (`work_files`): empty, as a working copy's
+                // missing file reads, never its starter.
+                if files.is_deleted(learner, &m.id, &l.key, revision(l), name)? {
+                    return Ok((String::new(), None));
                 }
                 Ok((starter(l, name)?.unwrap_or_default(), None))
             }

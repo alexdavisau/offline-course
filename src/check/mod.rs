@@ -225,30 +225,72 @@ impl CheckSpec {
     }
 }
 
-/// Whether a lesson can be done in the server role, which never runs learner
-/// code (design §3.6): only an `answer` work area whose check is `answer`,
-/// `answers`, or `criteria` made only of `answer` checks. The lesson alone
-/// decides: its module's `requires` doesn't. The error is the reason the
-/// lesson card gives for sending the learner to the local app.
-pub fn runs_on_server(l: &Lesson) -> Result<(), &'static str> {
+/// Why a lesson that uses a terminal or Neovim stays in the local app.
+pub const TERMINAL_REASON: &str = "this lesson uses a terminal on your computer";
+/// Why a lesson that runs code stays in the local app.
+pub const CODE_REASON: &str = "this lesson runs code on your computer";
+
+/// Whether a lesson can be done in the server role (design §3.6, Plan 2c
+/// Q4). The lesson alone decides: its module's `requires` doesn't. The
+/// error is the reason the lesson card gives for sending the learner to the
+/// local app.
+/// - `terminal` and `neovim` work areas: never.
+/// - An `answer` work area whose check is `answer`, `answers`, or
+///   `criteria` made only of `answer` checks: always, sandbox or not.
+/// - An `editor` whose check is `python`, `sql_rows`, or `criteria` made
+///   only of `python`, `sql_rows` and `answer` checks, and whose Run is
+///   absent, `[run] python` or `[run] sql`: only when `sandbox_on`.
+/// - Anything else (a `command` or `file_*` check, a `[run] cmd`, the `web`
+///   work area): never. A `command` check, or a `[run] cmd`, runs a host
+///   program, which the server never does.
+pub fn runs_on_server(l: &Lesson, sandbox_on: bool) -> Result<(), &'static str> {
     match l.work_area {
-        WorkArea::Answer => {}
-        WorkArea::Terminal | WorkArea::Neovim => {
-            return Err("this lesson uses a terminal on your computer")
+        WorkArea::Terminal | WorkArea::Neovim => Err(TERMINAL_REASON),
+        WorkArea::Answer => {
+            let answers_only = match &l.check {
+                CheckSpec::Answer { .. } | CheckSpec::Answers { .. } => true,
+                CheckSpec::Criteria { items } => items
+                    .iter()
+                    .all(|i| matches!(i.check, CheckSpec::Answer { .. })),
+                _ => false,
+            };
+            answers_only.then_some(()).ok_or(CODE_REASON)
         }
-        _ => return Err("this lesson runs code on your computer"),
+        WorkArea::Editor => {
+            let check = match &l.check {
+                CheckSpec::Python { .. } | CheckSpec::SqlRows { .. } => true,
+                CheckSpec::Criteria { items } => items.iter().all(|i| {
+                    matches!(
+                        i.check,
+                        CheckSpec::Python { .. }
+                            | CheckSpec::SqlRows { .. }
+                            | CheckSpec::Answer { .. }
+                    )
+                }),
+                _ => false,
+            };
+            let run = match l.run.as_ref().map(RunSpec::form) {
+                None => true,
+                Some(Some(RunForm::Python(_) | RunForm::Sql { .. })) => true,
+                Some(_) => false,
+            };
+            (check && run && sandbox_on)
+                .then_some(())
+                .ok_or(CODE_REASON)
+        }
+        WorkArea::Web => Err(CODE_REASON),
     }
-    let answers_only = match &l.check {
-        CheckSpec::Answer { .. } | CheckSpec::Answers { .. } => true,
-        CheckSpec::Criteria { items } => items
-            .iter()
-            .all(|i| matches!(i.check, CheckSpec::Answer { .. })),
-        _ => false,
-    };
-    if answers_only {
-        Ok(())
-    } else {
-        Err("this lesson runs code on your computer")
+}
+
+/// Whether the lesson's Run button works in the server role: the lesson
+/// runs there ([`runs_on_server`]), it has a Run, and that Run is `[run]
+/// python` or `[run] sql` in a sandbox. The error is why not.
+pub fn run_runs_on_server(l: &Lesson, sandbox_on: bool) -> Result<(), &'static str> {
+    runs_on_server(l, sandbox_on)?;
+    match l.run.as_ref().and_then(RunSpec::form) {
+        Some(RunForm::Python(_) | RunForm::Sql { .. }) if sandbox_on => Ok(()),
+        Some(_) => Err(CODE_REASON),
+        None => Err("this lesson has nothing to run"),
     }
 }
 
@@ -259,12 +301,8 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
             mode,
             hint,
         } => answer::check_answer(expected, *mode, hint.as_deref(), ctx.answer),
-        CheckSpec::FileEquals { file, expected } => {
-            files::check_file_equals(ctx.work_dir, file, expected)
-        }
-        CheckSpec::FileContains { file, needles } => {
-            files::check_file_contains(ctx.work_dir, file, needles)
-        }
+        CheckSpec::FileEquals { file, expected } => files::check_file_equals(ctx, file, expected),
+        CheckSpec::FileContains { file, needles } => files::check_file_contains(ctx, file, needles),
         CheckSpec::SqlRows {
             seed,
             query,

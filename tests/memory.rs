@@ -1070,3 +1070,36 @@ fn work_files_without_deleted_column_migrate() {
     // Opening again is a no-op.
     FileStore::open(&db, clock, "srv").unwrap();
 }
+
+/// A file the learner deleted (a tombstone, here from another device) is
+/// absent everywhere on the server: the editor reads it as empty, as a
+/// working copy's missing file reads, never as its starter, and checks and
+/// Run get no file at all. A save brings it back.
+#[tokio::test]
+async fn deleted_file_reads_as_absent_in_the_editor() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    let (status, v) = s.get(NOTES).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["content"], "# Notes\n", "the starter, before any edit");
+
+    let (status, _) = s.json("PUT", NOTES, json!({"content": "mine"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(f.delete(u, "mem", "03-notes", 1, "notes.md").unwrap());
+    let (status, v) = s.get(NOTES).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["content"], "", "{v}");
+    assert_eq!(v["seq"], Value::Null, "{v}");
+
+    let set = s.state.modules.snapshot();
+    let m = set.modules.iter().find(|m| m.id == "mem").unwrap();
+    let l = m.lesson("03-notes").unwrap();
+    let held = s.state.work.work_files(u, m, l).unwrap();
+    assert!(held.is_empty(), "checks and Run see no file: {held:?}");
+
+    // Saving from the page (which read no `seq`) brings it back.
+    let (status, v) = s.json("PUT", NOTES, json!({"content": "again"})).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let (_, v) = s.get(NOTES).await;
+    assert_eq!(v["content"], "again", "{v}");
+}

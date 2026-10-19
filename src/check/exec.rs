@@ -66,6 +66,14 @@ pub trait Exec: Sync {
         None
     }
 
+    /// Whether a `command` check and a `[run] cmd` may start a program on
+    /// this host. Only the local app's [`NativeExec`] says yes, so on the
+    /// server they are refused whatever the build holds, even if a lesson
+    /// that has one got past the gate (`check::runs_on_server`).
+    fn runs_host_programs(&self) -> bool {
+        false
+    }
+
     /// The Python Run button: runs the working copy's `file` (relative to
     /// it) as `python3 <file>` would, with no arguments, for at most
     /// `timeout_secs`. Paths in the output name the learner's files as they
@@ -144,6 +152,10 @@ pub struct NativeExec;
 
 #[cfg(feature = "local")]
 impl Exec for NativeExec {
+    fn runs_host_programs(&self) -> bool {
+        true
+    }
+
     fn python(
         &self,
         ctx: &CheckContext,

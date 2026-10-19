@@ -69,7 +69,7 @@ glyph = "py"
 | `title` | yes | Shown on the library card and module page. |
 | `kind` | yes | A string. Use `"tech"` for technical modules. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
-| `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer blocks anything on a server; each lesson's work area and check decide (§8.3). |
+| `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer decides anything on a server: each lesson's work area, check and Run do, and whether the server has the sandbox (§8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
 | `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
 
@@ -227,6 +227,8 @@ columns = ["name", "total_cents"]   # optional: required result headers
 Failures: `write a query first` (the file is empty or only comments), `your query returns 3 columns (id, name, cost); the answer has 2 columns. Check which columns you chose` (the column count is wrong; shown once instead of every row, with the learner's real header names), `query returned 5 rows, expected 3` (plus ` — did you forget the WHERE clause?` when `where_hint = true` and there are too many), `unexpected row (…)` (one per row of the learner's that isn't in the answer) followed by `1 expected row is missing` or `3 expected rows are missing` (a count only), `row 2 is (…), which isn't the row that belongs there — check the ORDER BY and the values` (ordered: the learner's row, never the expected one), or `your query failed: <SQLite's message>` (one line, without the query echoed back; an aggregate in `WHERE` adds " — aggregates go in HAVING, not WHERE", here and in `sqlcheck`). No failure ever shows an expected row or value: a check must not show the answer. Column names are compared only when `columns` is set. In exact mode, when the values are right but the columns are in a different order, the failure is `right values, columns in the wrong order — check the order in your SELECT`. With `column_order = "any"`, a result so wide or repetitive that the search gives up fails with `couldn't match your columns automatically — list them in the order the question gives`: the learner can always pass by following the question's order. `validate` rejects `columns` whose length differs from the width of `expected`; `column_order = "any"` has no column limit.
 
 The SQL is hardened, in the local app as on a server: `ATTACH` (and `VACUUM INTO`) fails, so nothing reaches a file; a value over 1 MiB fails with SQLite's `string or blob too big`; a query that returns more than 10,000 rows fails with `your query returned more than 10,000 rows — is a join missing its ON?`; and the seed and query together get 5 seconds, after which the check fails with `your query took too long — does a recursive query never stop?`.
+
+**The limits apply to the seed too.** The 5-second deadline starts before the seed loads, and SQLite's limit on SQL text, 256 KiB, applies to the whole seed file, not just to each statement in it: a seed file over 256 KiB fails to load (`the lesson's seed failed to load: statement too long` locally, `… query string is too large` on a server), so every check and Run on it fails. Keep seeds small (the bundled ones are under 16 KiB), and split a large one across lessons rather than growing one file. A learner's query file has the same 256 KiB limit.
 
 Only the query file's **first statement** runs: anything after it is ignored, as `prepare` ignores it, so a file with two queries is graded on the first.
 
@@ -394,13 +396,14 @@ timeout_secs = 5
 ```
 
 - **Editor lessons only.** `[run]` on any other work area is a validation error, and so is a table with none of `python`, `sql` and `cmd`, or more than one. `sql` needs `seed`; `seed` and `echo` are only for `sql`. `timeout_secs` defaults to `5`.
-- **`python`** runs the file with `python3` in the learner's working copy, with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). It can run on a server, in the sandbox.
-- **`sql`** loads `seed` (read from the module, never the working copy; the same rule as a `sql_rows` seed: inside the module, outside `solutions/`) into a fresh in-memory SQLite database, then runs the learner's file and prints each result as `sqlite3 -header -column -nullvalue NULL` prints it: a column as wide as its widest value or header, numbers right-aligned, text and `NULL` left-aligned, headers centred, columns two spaces apart, the header underlined with dashes. A statement with no rows prints nothing, and results follow each other with no blank line. With `echo = true`, each statement is printed before its result, as `.echo on` does (with comments and blank lines, as written). It needs no `sqlite3` program, and it can run on a server. The SQL is hardened as `sql_rows` is (§5.4): no `ATTACH`, values up to 1 MiB, a statement's result capped at 10,000 rows, and `timeout_secs` as a deadline.
+- **`python`** runs the file with `python3` in the learner's working copy, with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). On a server with the sandbox it runs there, with `/work` only, for at most `timeout_secs` capped at 10 s (§10, *On the server*).
+- **`sql`** loads `seed` (read from the module, never the working copy; the same rule as a `sql_rows` seed: inside the module, outside `solutions/`) into a fresh in-memory SQLite database, then runs the learner's file and prints each result as `sqlite3 -header -column -nullvalue NULL` prints it: a column as wide as its widest value or header, numbers right-aligned, text and `NULL` left-aligned, headers centred, columns two spaces apart, the header underlined with dashes. A statement with no rows prints nothing, and results follow each other with no blank line. With `echo = true`, each statement is printed before its result, as `.echo on` does (with comments and blank lines, as written). It needs no `sqlite3` program, and it can run on a server. The SQL is hardened as `sql_rows` is (§5.4): no `ATTACH`, values up to 1 MiB, a statement's result capped at 10,000 rows, at most 256 KiB of SQL text (the seed file as a whole, and the learner's file), and `timeout_secs` as a deadline that covers loading the seed (a seed that runs into it shows `the lesson's data took longer than N s to load`).
   - Successful output is the same, byte for byte, as the `sqlite3` 3.54 CLI's: `tests/sql_run_format.rs` compares every bundled SQL Run with it.
   - Errors are the trainer's own: the first error prints `Error in statement N: <SQLite's message>` (for example `Error in statement 2: near "SELEC": syntax error`) and stops, where the CLI prints `Parse error near line N: …` and carries on with the next statement. A CLI dot-command such as `.tables` is an error too: Run takes SQL only.
   - Known difference: a real number that 15 significant digits don't capture exactly (`1.0/3`) shows with 15 digits locally (`0.333333333333333`), where the 3.54 CLI shows 17 (`0.33333333333333332`). Round shown values (`ROUND`, `printf`), as the bundled lessons do.
   - On a server the SQL runs in the sandbox's SQLite 3.54.1 (§5.4) for at most `timeout_secs`, capped at 10 s, and its output is laid out by the same code. A real the SQL returns is shown as the local app shows it (15 digits), because the server formats it with the local app's SQLite; SQL that makes the text itself (`CAST(1.0/3 AS TEXT)`) shows the 17 digits of 3.54 there, the one difference in successful output. `tests/sandbox_sql.rs` compares every bundled SQL Run (starter, solution and mistakes) with the local app's.
-- **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment. It never runs on a server, so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
+- **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment. It never runs on a server, and it keeps the **whole lesson** in the local app there (§8.3), so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
+- **On a server** the Run button shows only when the lesson runs there and its Run is `python` or `sql` (the lesson's JSON says so as `run_here`); otherwise `POST …/run` answers 409 "Do this in the local app".
 - Run saves the file first. Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.
 - Give every editor lesson a Run when the code produces output, and tell the learner to press **Run** in the Example section.
@@ -819,18 +822,23 @@ with the starter copied into `$W` first, as above. A replay that types a mapping
 
 ### 8.3 Where lessons run
 
-The local app runs every lesson. A server never runs learner code, so it decides lesson by lesson from the work area and the check, whatever the module's `requires` says:
+The local app runs every lesson. On a server each lesson decides from its work area, its check and its `[run]`, and from whether the server was started with the sandbox (`trainer serve --sandbox-runtime …`, §10 *On the server*). The module's `requires` doesn't enter into it.
 
-| Work area | Check | On a server |
-| --- | --- | --- |
-| `answer` | `answer`, `answers`, or `criteria` made only of `answer` checks | Runs: check, save boxes, hint, reveal, reset |
-| `answer` | anything else | Local app only |
-| `editor` | any | Local app only |
-| `terminal`, `neovim` | any | Local app only |
+| Work area | Check | `[run]` | Server with the sandbox | Server without it |
+| --- | --- | --- | --- | --- |
+| `answer` | `answer`, `answers`, or `criteria` made only of `answer` checks | (none) | Runs | Runs |
+| `answer` | anything else | (none) | Local app only | Local app only |
+| `editor` | `python`, `sql_rows`, or `criteria` made only of `python`, `sql_rows` and `answer` checks | none, `python` or `sql` | Runs, Run included | Local app only |
+| `editor` | `command`, `file_equals`, `file_contains`, or `criteria` holding one | any | Local app only | Local app only |
+| `editor` | any | `cmd` | Local app only | Local app only |
+| `terminal`, `neovim` | any | (none) | Local app only | Local app only |
 
-- **A local-only lesson** opens on the server with its text and a note to do it in the local app; every acting route on it (check, save, hint, reveal, reset, Run, the terminal) answers 409 "Do this in the local app".
+- **Runs** means every acting route works: check, save files and boxes, hint, reveal, reset and, for an editor lesson with a `python` or `sql` Run, **Run**. Learner code runs only inside the sandbox (§5.4, §5.8, §6, §10).
+- **A `command` check or a `[run] cmd` keeps the whole lesson local**: they start a program on the computer, which a server never does. So write Python checks as `python` checks and Python or SQL Runs as `[run] python` or `[run] sql`; keep `command` and `cmd` for shell and Neovim lessons.
+- **A local-only lesson** opens on the server with its text and a note to do it in the local app; every acting route on it (check, save, hint, reveal, reset, Run, the terminal) answers 409 "Do this in the local app". `preview-check` and the terminal are 409 on a server for every lesson.
+- **On a phone**, a terminal or Neovim lesson says it works best on a computer with a keyboard. A Python or SQL editor lesson on a server with the sandbox shows its editor, **Run** and **Check** with no such note.
 - **A module card** can be started when any of its lessons runs there. When some don't, it carries a **Best on a computer** tag and says how many run here ("12 of 52 lessons here; the rest in the local app"). A module none of whose lessons run there shows **Local app**.
-- So a mixed module, such as Python's concept lessons alongside its editor ones or a case module's no-SQL chapters, works on a phone for its `answer` lessons.
+- So on a server with the sandbox the Python, SQL and case modules run whole, and `vim`, `shell` and `neovim-config` (`requires = ["local"]`) only in the local app. Without the sandbox a mixed module, such as Python's concept lessons alongside its editor ones or a case module's no-SQL chapters, works on a phone for its `answer` lessons. `tests/server_role.rs` (`bundled_placement`, `server_route_matrix`) pins both.
 
 ## 9. Starters and solutions
 
@@ -985,7 +993,7 @@ Only a bare number or string counts as "typed in" (`total = -29` counts as calcu
 
 ### On the server
 
-On a server a `python` check runs inside the sandbox (Plan 2c), a WebAssembly build of the same CPython version, and sees only what it needs:
+On a server started with the sandbox (`trainer serve --sandbox-runtime DIR --sandbox-scratch DIR`), a `python` check runs inside it (Plan 2c), a WebAssembly build of the same CPython version, and sees only what it needs. A server started without it runs no learner code at all: its Python and SQL lessons stay in the local app (§8.3), and `/healthz` says `"sandbox": "off"`. With it, `/healthz` says `"sandbox": "ok"` only while the sandbox's self-test (Python and an in-memory `sqlite3` query, at start-up and every 5 minutes) passes. The check sees:
 
 - `/work`: the learner's editable files, as last saved, or their starters for files they never touched. A file they deleted isn't there, as in a working copy, until a reset brings its starter back. The script runs there, and `WORK_DIR` is `/work`.
 - `/module`, read-only: the module's `_lib/` and `_data/`, the plain files of the lesson's chapter folder (`_chapter.md`) and the lesson's own folder. `MODULE_DIR` is `/module` and `LESSON_DIR` is `/module/<chapter>/<lesson>`. Nothing else of the module is there: no `solutions/`, no `assets/`, no other lesson and no file at the module root. Hidden names and `__pycache__` are left out, a symbolic link anywhere in those folders fails the check, and the module part may be at most 4 MiB and the run's files at most 256 in all.

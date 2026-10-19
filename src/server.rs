@@ -55,6 +55,43 @@ pub struct ServeArgs {
     /// Read the new admin's password from standard input
     #[arg(long, requires = "create_admin")]
     pub password_stdin: bool,
+    /// Run learners' Python and SQL in the sandbox, with the Python runtime
+    /// in DIR (python.wasm and lib/); without it no learner code runs
+    #[arg(long, value_name = "DIR", requires = "sandbox_scratch")]
+    pub sandbox_runtime: Option<PathBuf>,
+    /// The sandbox's scratch folder: one sized tmpfs per slot at DIR/0, DIR/1, …
+    #[arg(long, value_name = "DIR", requires = "sandbox_runtime")]
+    pub sandbox_scratch: Option<PathBuf>,
+    /// Sandbox runs at once [default: 4]
+    #[arg(long, value_name = "N", requires = "sandbox_runtime")]
+    pub sandbox_slots: Option<usize>,
+    /// Development only: accept scratch slot folders that aren't each their
+    /// own sized tmpfs (and make missing ones). A production server must not
+    /// use it
+    #[arg(long, requires = "sandbox_runtime")]
+    pub sandbox_dev_scratch: bool,
+}
+
+/// The sandbox flags of `trainer serve`, when `--sandbox-runtime` is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SandboxFlags {
+    pub runtime: PathBuf,
+    pub scratch: PathBuf,
+    pub slots: Option<usize>,
+    pub dev_scratch: bool,
+}
+
+impl ServeArgs {
+    /// The sandbox flags, if the sandbox is asked for.
+    pub fn sandbox_flags(&self) -> Option<SandboxFlags> {
+        let runtime = self.sandbox_runtime.clone()?;
+        Some(SandboxFlags {
+            runtime,
+            scratch: self.sandbox_scratch.clone().unwrap_or_default(),
+            slots: self.sandbox_slots,
+            dev_scratch: self.sandbox_dev_scratch,
+        })
+    }
 }
 
 /// Where the server role writes its auth log lines (failed logins). The
@@ -638,9 +675,67 @@ fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
     bail!("pass --password-stdin on this platform")
 }
 
-/// Runs the server role until it is stopped.
-pub fn run(config: ServerConfig) -> anyhow::Result<()> {
+/// The sandbox `serve` asked for, built and self-tested; `None` without
+/// `--sandbox-runtime`. Any failure stops the server before it listens.
+#[cfg(feature = "sandbox")]
+async fn start_sandbox(
+    flags: Option<SandboxFlags>,
+) -> anyhow::Result<Option<Arc<crate::sandbox::Sandbox>>> {
+    use crate::sandbox::{Sandbox, SandboxConfig};
+    let Some(flags) = flags else {
+        return Ok(None);
+    };
+    let mut cfg = SandboxConfig::new(flags.runtime, flags.scratch);
+    if let Some(n) = flags.slots {
+        cfg.slots = n;
+    }
+    cfg.dev_scratch = flags.dev_scratch;
+    if cfg.dev_scratch {
+        eprintln!(
+            "warning: --sandbox-dev-scratch: scratch slots are not size-capped (development only)"
+        );
+    }
+    // Compiling python.wasm takes seconds: off the async workers.
+    let sandbox = tokio::task::spawn_blocking(move || Sandbox::new(cfg))
+        .await?
+        .context("cannot start the sandbox")?;
+    sandbox
+        .refresh_health()
+        .await
+        .map_err(|why| anyhow!("the sandbox failed its self-test: {why}"))?;
+    Ok(Some(sandbox))
+}
+
+/// Repeats the sandbox's self-test every [`crate::sandbox::SELF_TEST_EVERY`]
+/// for `/healthz`, and logs each change between passing and failing.
+#[cfg(feature = "sandbox")]
+fn watch_sandbox(sandbox: Arc<crate::sandbox::Sandbox>) {
+    tokio::spawn(async move {
+        let every = crate::sandbox::SELF_TEST_EVERY;
+        let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        let mut was_ok = true;
+        loop {
+            ticks.tick().await;
+            let now = sandbox.refresh_health().await;
+            match (&now, was_ok) {
+                (Err(why), true) => eprintln!("{why}"),
+                (Ok(()), false) => eprintln!("sandbox: the self-test passes again"),
+                _ => {}
+            }
+            was_ok = now.is_ok();
+        }
+    });
+}
+
+/// Runs the server role until it is stopped, with the sandbox `sandbox`
+/// asks for (none: no learner code runs).
+pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Result<()> {
     use crate::web::{app, AppState, SharedModules};
+
+    #[cfg(not(feature = "sandbox"))]
+    if sandbox.is_some() {
+        bail!("this build has no sandbox: --sandbox-runtime needs the `sandbox` feature");
+    }
 
     if config.public_origins.is_empty() {
         eprintln!(
@@ -671,7 +766,19 @@ pub fn run(config: ServerConfig) -> anyhow::Result<()> {
         let bound = config.bind;
         // The stores first: a refused migration must not follow a
         // "listening" line.
-        let state = AppState::server(modules, config)?;
+        #[allow(unused_mut)]
+        let mut state = AppState::server(modules, config)?;
+        #[cfg(feature = "sandbox")]
+        {
+            state.sandbox = start_sandbox(sandbox).await?;
+            if let Some(sb) = &state.sandbox {
+                println!(
+                    "Sandbox: learners' Python and SQL run here ({} slots)",
+                    sb.config().slots
+                );
+                watch_sandbox(sb.clone());
+            }
+        }
         println!("Training server is listening on {bound}");
         if !origins.is_empty() {
             println!("Public origins: {}", origins.join(", "));

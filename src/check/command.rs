@@ -109,8 +109,9 @@ pub struct ProcessOutput {
 /// `NVIM_LOG_FILE=/dev/null` (`crate::nvim::NO_LOG`). So PYTHONPATH,
 /// CDPATH and the app's tokens never reach a module's code. Shared by the `command`
 /// check and the lesson Run button. The error is a learner-readable reason.
-/// A build without the `local` feature never runs anything: it always refuses
-/// with "Do this in the local app".
+/// A build without the `local` feature never runs anything, nor does an
+/// executor other than the local app's ([`super::exec::Exec::runs_host_programs`], so
+/// never the server's): they refuse with "Do this in the local app".
 pub fn run_process(
     cmd: &[String],
     timeout_secs: u64,
@@ -122,7 +123,12 @@ pub fn run_process(
         Err(crate::process::LOCAL_ONLY.to_string())
     }
     #[cfg(feature = "local")]
-    spawn_and_wait(cmd, timeout_secs, ctx)
+    {
+        if !ctx.exec.runs_host_programs() {
+            return Err(crate::process::LOCAL_ONLY.to_string());
+        }
+        spawn_and_wait(cmd, timeout_secs, ctx)
+    }
 }
 
 #[cfg(feature = "local")]

@@ -138,6 +138,14 @@ if os.environ.get('WORK_DIR'):
 del os
 "#;
 
+/// The self-test's program: Python, the standard library and `sqlite3`.
+const SELF_TEST: &str =
+    "import sqlite3; print(sqlite3.connect(':memory:').execute('SELECT 6*7').fetchone()[0])";
+/// What [`Sandbox::health`] says before the first self-test.
+const NOT_TESTED: &str = "sandbox: the self-test hasn't run yet";
+/// How often the server repeats the self-test.
+pub const SELF_TEST_EVERY: Duration = Duration::from_secs(5 * 60);
+
 /// The only variables a job may add; the sandbox sets the rest itself.
 const JOB_ENV: [&str; 2] = ["MODULE_DIR", "LESSON_DIR"];
 
@@ -221,6 +229,9 @@ pub struct Sandbox {
     /// `/lib/python3.X/site-packages`, where `SITECUSTOMIZE` is mounted.
     site_guest: String,
     ticker_stop: Arc<AtomicBool>,
+    /// The last self-test's result ([`Sandbox::refresh_health`]); an error
+    /// until the first one passes.
+    health: std::sync::Mutex<Result<(), String>>,
 }
 
 impl Drop for Sandbox {
@@ -345,6 +356,7 @@ impl Sandbox {
             lib_dir,
             site_guest: format!("/lib/{stdlib}/site-packages"),
             ticker_stop,
+            health: std::sync::Mutex::new(Err(NOT_TESTED.to_string())),
         }))
     }
 
@@ -371,17 +383,13 @@ impl Sandbox {
         handle.block_on(self.run(job))
     }
 
-    /// Runs `print(6*7)` and expects `42`. Waits for a slot as long as a
-    /// whole run may take, so a busy server is not mistaken for a broken
-    /// sandbox. The error starts with "sandbox:".
+    /// Asks an in-memory `sqlite3` database for `6*7` and expects `42`
+    /// printed: Python, its standard library and SQLite all work. Waits for
+    /// a slot as long as a whole run may take, so a busy server is not
+    /// mistaken for a broken sandbox. The error starts with "sandbox:".
     pub async fn self_test(&self) -> Result<(), String> {
         let job = Job {
-            argv: vec![
-                "python".into(),
-                "-I".into(),
-                "-c".into(),
-                "print(6*7)".into(),
-            ],
+            argv: vec!["python".into(), "-I".into(), "-c".into(), SELF_TEST.into()],
             env: Vec::new(),
             mounts: Vec::new(),
             deadline: Duration::from_secs(5),
@@ -397,6 +405,24 @@ impl Sandbox {
             )),
             Err(e) => Err(format!("sandbox: {e}")),
         }
+    }
+
+    /// Runs [`Sandbox::self_test`] and keeps its result for
+    /// [`Sandbox::health`]. The server runs it at start-up and then every
+    /// [`SELF_TEST_EVERY`].
+    pub async fn refresh_health(&self) -> Result<(), String> {
+        let result = self.self_test().await;
+        *self.health.lock().unwrap_or_else(|e| e.into_inner()) = result.clone();
+        result
+    }
+
+    /// The last self-test's result: `/healthz` is 200 only while it is
+    /// `Ok`. The error starts with "sandbox:".
+    pub fn health(&self) -> Result<(), String> {
+        self.health
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     async fn run_waiting(&self, job: Job, wait: Duration) -> Result<ProcessOutput, SandboxError> {

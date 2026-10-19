@@ -25,7 +25,7 @@ static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[path = "support/runtime.rs"]
 mod support;
-use support::runtime_dir;
+use support::{require_sqlite, runtime_dir};
 
 /// The tests' scratch folders are ordinary folders, not a sized tmpfs.
 fn dev_cfg(runtime: impl Into<PathBuf>, scratch: impl Into<PathBuf>) -> SandboxConfig {
@@ -525,6 +525,8 @@ print('end', file=sys.stderr)
 
 #[tokio::test]
 async fn self_test_and_run_blocking() {
+    // The self-test asks `sqlite3` too.
+    require_sqlite("self_test_and_run_blocking");
     let _g = SERIAL.lock().await;
     let s = shared();
     s.sandbox.self_test().await.unwrap();

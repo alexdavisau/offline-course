@@ -1,4 +1,4 @@
-use super::CheckOutcome;
+use super::{CheckContext, CheckOutcome};
 use std::path::{Component, Path, PathBuf};
 
 /// Join `rel` onto `base`, rejecting absolute paths and any `..` that leaves `base`.
@@ -49,18 +49,29 @@ pub fn safe_join_existing(base: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(joined)
 }
 
-/// The text of the learner's file `rel` among files an executor holds
-/// (`Exec::work_files`: relative, `/`-separated names), read as
-/// `std::fs::read_to_string` reads a working copy's: `Ok(None)` when it
+/// The bytes of the learner's file `rel` among files an executor holds
+/// (`Exec::work_files`: relative, `/`-separated names): `Ok(None)` when it
 /// isn't there; an error, naming `rel`, when `rel` leaves the working
-/// folder or the file isn't UTF-8.
-pub fn held_text(files: &[(String, Vec<u8>)], rel: &str) -> Result<Option<String>, String> {
+/// folder.
+pub fn held_bytes<'a>(
+    files: &'a [(String, Vec<u8>)],
+    rel: &str,
+) -> Result<Option<&'a [u8]>, String> {
     let path = safe_join(Path::new(""), rel)?;
     let parts: Vec<&str> = path.iter().filter_map(|p| p.to_str()).collect();
     let name = parts.join("/");
-    match files.iter().find(|(n, _)| *n == name) {
+    Ok(files
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, b)| b.as_slice()))
+}
+
+/// [`held_bytes`] read as `std::fs::read_to_string` reads a working
+/// copy's: an error, naming `rel`, when the file isn't UTF-8.
+pub fn held_text(files: &[(String, Vec<u8>)], rel: &str) -> Result<Option<String>, String> {
+    match held_bytes(files, rel)? {
         None => Ok(None),
-        Some((_, bytes)) => String::from_utf8(bytes.clone())
+        Some(bytes) => String::from_utf8(bytes.to_vec())
             .map(Some)
             .map_err(|_| format!("{rel} couldn't be read: stream did not contain valid UTF-8")),
     }
@@ -78,20 +89,27 @@ fn normalise(s: &str) -> Vec<String> {
     lines
 }
 
-fn read_text(base: &Path, file: &str) -> Result<String, String> {
-    let path = safe_join(base, file)?;
+/// The learner's `file` for a file check: from the files the executor
+/// holds when it holds them (the server, whose `ctx.work_dir` is the
+/// lesson folder with the starters), otherwise from the working copy. A
+/// deleted file is absent either way.
+fn read_text(ctx: &CheckContext, file: &str) -> Result<String, String> {
+    let not_text = || format!("{file} isn't readable text (is it saved as UTF-8?)");
+    let missing = || format!("{file} doesn't exist yet");
+    if let Some(held) = ctx.exec.work_files() {
+        let bytes = held_bytes(held, file)?.ok_or_else(missing)?;
+        return String::from_utf8(bytes.to_vec()).map_err(|_| not_text());
+    }
+    let path = safe_join(ctx.work_dir, file)?;
     match std::fs::read(&path) {
-        Ok(bytes) => String::from_utf8(bytes)
-            .map_err(|_| format!("{file} isn't readable text (is it saved as UTF-8?)")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            Err(format!("{file} doesn't exist yet"))
-        }
+        Ok(bytes) => String::from_utf8(bytes).map_err(|_| not_text()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(missing()),
         Err(e) => Err(format!("{file} couldn't be read: {e}")),
     }
 }
 
-pub fn check_file_equals(base: &Path, file: &str, expected: &str) -> CheckOutcome {
-    let text = match read_text(base, file) {
+pub fn check_file_equals(ctx: &CheckContext, file: &str, expected: &str) -> CheckOutcome {
+    let text = match read_text(ctx, file) {
         Ok(t) => t,
         Err(m) => return CheckOutcome::from_failures(vec![m]),
     };
@@ -115,8 +133,8 @@ pub fn check_file_equals(base: &Path, file: &str, expected: &str) -> CheckOutcom
     CheckOutcome::from_failures(vec![])
 }
 
-pub fn check_file_contains(base: &Path, file: &str, needles: &[String]) -> CheckOutcome {
-    let text = match read_text(base, file) {
+pub fn check_file_contains(ctx: &CheckContext, file: &str, needles: &[String]) -> CheckOutcome {
+    let text = match read_text(ctx, file) {
         Ok(t) => t,
         Err(m) => return CheckOutcome::from_failures(vec![m]),
     };

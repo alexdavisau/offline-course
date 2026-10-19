@@ -718,7 +718,8 @@ export async function lessonView({ id, key, preview }, ctx) {
   const idx = flat.findIndex((x) => x.key === key);
   const next = idx >= 0 ? flat[idx + 1] : undefined;
   const game = !!ctx.theme.game;
-  // `false` on the server for a lesson that runs code: read-only, no actions.
+  // `false` on the server for a lesson it can't run (a terminal or Neovim,
+  // a host command, or Python and SQL without a sandbox): read-only, no actions.
   const here = l.runs_here !== false;
 
   // The server's lesson text; its `# ` title moves into the header row.
@@ -784,7 +785,9 @@ export async function lessonView({ id, key, preview }, ctx) {
   const previewResult = h("section", { class: "goals preview-result", hidden: true });
   const checkBtn = h("button", { class: "primary check", onclick: () => runCheck() }, "Check");
   const resetBtn = h("button", { class: "text-button", onclick: () => runReset() }, "Reset");
-  const canRun = here && l.run && l.work_area === "editor";
+  // `run_here`: the Run works here (on the server, a Python or SQL Run in
+  // its sandbox; never a `[run] cmd`).
+  const canRun = here && l.run && l.run_here !== false && l.work_area === "editor";
   const runBtn = canRun ? h("button", { class: "secondary", onclick: () => runRun() }, "Run") : null;
   const runOutput = h("div", { class: "run-output", "aria-live": "polite", hidden: true });
 
