@@ -1,9 +1,9 @@
 //! Plan 2c Task 2: what a guest can and can't reach inside the sandbox.
 //!
-//! These need the Python runtime. It is found at `$TRAINER_PYTHON_WASI`, or
-//! else at `third_party/python-wasi/runtime/`; when it is missing every test
-//! fails with the instruction to run `scripts/build-python-wasi.sh` (or
-//! `scripts/fetch-python-wasi.sh` for the interim fallback). The
+//! These need our recorded Python runtime (`tests/support/runtime.rs` has
+//! the rule; the interim one only with `TRAINER_SANDBOX_INTERIM=1`): a
+//! missing or unrecorded one fails every test with the instruction to run
+//! `scripts/build-python-wasi.sh`. The
 //! tests run one at a time (they share one sandbox, and two measure memory
 //! and the scratch folder), and each checks the scratch folder is empty after
 //! its runs.
@@ -23,21 +23,9 @@ use trainer::sandbox::{
 
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn runtime_dir() -> PathBuf {
-    let dir = std::env::var_os("TRAINER_PYTHON_WASI")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("third_party/python-wasi/runtime")
-        });
-    assert!(
-        dir.join("python.wasm").is_file(),
-        "the Python sandbox runtime is missing at {}: run scripts/build-python-wasi.sh, \
-         or scripts/fetch-python-wasi.sh for the interim test runtime (or set \
-         TRAINER_PYTHON_WASI to a runtime folder)",
-        dir.display()
-    );
-    dir
-}
+#[path = "support/runtime.rs"]
+mod support;
+use support::runtime_dir;
 
 /// The tests' scratch folders are ordinary folders, not a sized tmpfs.
 fn dev_cfg(runtime: impl Into<PathBuf>, scratch: impl Into<PathBuf>) -> SandboxConfig {

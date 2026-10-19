@@ -3,8 +3,9 @@
 # python.wasm and lib/python3.15/, with the standard library precompiled to
 # .pyc (a checkkit start-up is about 6x faster with them: Plan 2c Task 1).
 #
-# This is the interim test runtime recorded in VERSIONS.txt (never shipped),
-# the fallback for tests. Our own runtime, with _sqlite3, comes from
+# This is the interim test runtime recorded in VERSIONS.txt (never shipped).
+# The tests accept it only with TRAINER_SANDBOX_INTERIM=1, and then every
+# test that needs _sqlite3 fails. Our own runtime, with _sqlite3, comes from
 # scripts/build-python-wasi.sh; this script refuses to replace it.
 #
 # Usage:

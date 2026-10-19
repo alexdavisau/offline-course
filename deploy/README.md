@@ -56,8 +56,9 @@ installed. A build that differs is a new artefact: record it in
 | `debian:bookworm-slim` (Pinky's `debian:12-slim`) | `sha256:67b30a61dc87758f0caf819646104f29ecbda97d920aaf5edc834128ac8493d3` |
 
 `scripts/fetch-python-wasi.sh` installs the interim test runtime (no
-`_sqlite3`, never shipped) as a fallback for tests; it won't replace our own
-build.
+`_sqlite3`, never shipped); it won't replace our own build. The tests accept
+it only with `TRAINER_SANDBOX_INTERIM=1`, and then every test that needs
+`_sqlite3` fails.
 
 ## Run
 

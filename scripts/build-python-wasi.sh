@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Builds our own Python sandbox runtime (CPython 3.15.0 for WASI with
 # _sqlite3, SQLite 3.54.1: deploy/python-wasi.Dockerfile) on the Docker host
 # and installs it in third_party/python-wasi/runtime/, replacing whatever is
@@ -14,7 +14,8 @@
 # back by one `docker run --rm`. The built python.wasm must match the size
 # and SHA-256 recorded as build_wasm_* in VERSIONS.txt, or nothing is
 # installed: a build that differs is a new artefact, recorded deliberately.
-set -eu
+# pipefail: a failed tar or ssh in a pipeline fails the script.
+set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 tp="$root/third_party/python-wasi"
@@ -56,9 +57,11 @@ grep -E '^(cpython|sqlite|wasi_sdk)_(url|sha256): ' "$versions" >"$work/ctx/sour
     die "VERSIONS.txt needs a url and a sha256 for cpython, sqlite and wasi_sdk"
 
 echo "build-python-wasi: building $tag on $host"
-# No extended attributes: the classic builder refuses macOS ones.
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$work/ctx" -cf - deploy/python-wasi.Dockerfile sources.txt |
-    ssh "$host" "docker build -f deploy/python-wasi.Dockerfile -t $tag -" ||
+# No extended attributes: the classic builder refuses macOS ones. To a file
+# first, so a tar failure is reported as such, not as a failed build.
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$work/ctx" -cf "$work/ctx.tar" deploy/python-wasi.Dockerfile sources.txt ||
+    die "packing the build context failed"
+ssh "$host" "docker build -f deploy/python-wasi.Dockerfile -t $tag -" <"$work/ctx.tar" ||
     die "the build failed"
 
 echo "build-python-wasi: streaming the runtime tree back"

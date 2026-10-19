@@ -1,11 +1,11 @@
 //! Plan 2c Task 4: Python checks and Run through the server's sandbox
 //! ([`SandboxExec`]), on the bundled lessons and on the failure paths.
 //!
-//! These need the Python runtime, found as `tests/sandbox_escape.rs` finds
-//! it (`$TRAINER_PYTHON_WASI`, else `third_party/python-wasi/runtime/`); when
-//! it is missing every test fails with the instruction to run
-//! `scripts/build-python-wasi.sh` (our own runtime) or
-//! `scripts/fetch-python-wasi.sh` (the interim fallback).
+//! These need our recorded Python runtime (`tests/support/runtime.rs` has
+//! the rule): a missing or unrecorded one fails every test with the
+//! instruction to run `scripts/build-python-wasi.sh`, and the interim one,
+//! accepted only with `TRAINER_SANDBOX_INTERIM=1`, fails every test that
+//! needs `_sqlite3`.
 //!
 //! Each run gets the learner's files as the server has them (bytes, never a
 //! folder on the host): here they are read from a starter or solution copy
@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use trainer::check::command::ProcessOutput;
 use trainer::check::{run_button, CheckOutcome, CheckSpec};
 use trainer::module::{load_module, Lesson, Module};
@@ -30,21 +29,9 @@ use trainer::sandbox::{
 };
 use trainer::validate::{run_in_with, with_context_exec};
 
-fn runtime_dir() -> PathBuf {
-    let dir = std::env::var_os("TRAINER_PYTHON_WASI")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("third_party/python-wasi/runtime")
-        });
-    assert!(
-        dir.join("python.wasm").is_file(),
-        "the Python sandbox runtime is missing at {}: run scripts/build-python-wasi.sh, \
-         or scripts/fetch-python-wasi.sh for the interim test runtime (or set \
-         TRAINER_PYTHON_WASI to a runtime folder)",
-        dir.display()
-    );
-    dir
-}
+#[path = "support/runtime.rs"]
+mod support;
+use support::{check_runtime, require_sqlite, runtime, runtime_dir, Runtime};
 
 /// The tests' scratch folders are ordinary folders, not a sized tmpfs.
 fn dev_cfg(scratch: &Path) -> SandboxConfig {
@@ -412,52 +399,50 @@ fn run_script_output_tampering_fails_closed() {
     );
 }
 
-/// The runtimes `VERSIONS.txt` records, told apart by `python.wasm`'s
-/// SHA-256: our own build (`build_wasm_sha256`, with `_sqlite3`) or the
-/// interim test build (Brett Cannon's CPython 3.15.0 WASI zip,
-/// `interim_wasm_sha256`), the fallback, which has no `_sqlite3`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Runtime {
-    Ours,
-    Interim,
-}
+/// The harness rule itself, on fake runtimes: ours is accepted, the
+/// interim one only by opt-in, anything else (or nothing) is refused with
+/// the command that builds ours.
+#[test]
+fn tests_require_a_recorded_runtime() {
+    let sha = |b: &[u8]| -> String {
+        use sha2::Digest;
+        sha2::Sha256::digest(b)
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect()
+    };
+    let versions = format!(
+        "interim_wasm_sha256: {}\nbuild_wasm_sha256: {}\n",
+        sha(b"interim"),
+        sha(b"ours")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let with = |bytes: &[u8], interim_ok: bool| {
+        fs::write(dir.path().join("python.wasm"), bytes).unwrap();
+        check_runtime(dir.path(), &versions, interim_ok)
+    };
+    let refused = |r: Result<Runtime, String>, what: &str| {
+        let e = r.expect_err(what);
+        assert!(
+            e.contains("run scripts/build-python-wasi.sh"),
+            "{what}: {e}"
+        );
+        e
+    };
 
-/// Which recorded runtime the tests run on. Any other `python.wasm` fails
-/// every test that asks: an artefact is only used against its recorded hash.
-fn which_runtime() -> Runtime {
-    static WHICH: OnceLock<Runtime> = OnceLock::new();
-    *WHICH.get_or_init(|| {
-        let versions = fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("third_party/python-wasi/VERSIONS.txt"),
-        )
-        .unwrap();
-        let recorded = |key: &str| {
-            versions
-                .lines()
-                .find_map(|l| l.strip_prefix(key))
-                .unwrap_or_else(|| panic!("VERSIONS.txt records no {key}"))
-                .trim()
-                .to_string()
-        };
-        let got = Sha256::digest(fs::read(runtime_dir().join("python.wasm")).unwrap());
-        let got: String = got.iter().map(|b| format!("{b:02x}")).collect();
-        if got == recorded("build_wasm_sha256:") {
-            Runtime::Ours
-        } else if got == recorded("interim_wasm_sha256:") {
-            Runtime::Interim
-        } else {
-            panic!(
-                "{}/python.wasm (SHA-256 {got}) is neither runtime VERSIONS.txt records: \
-                 run scripts/build-python-wasi.sh",
-                runtime_dir().display()
-            )
-        }
-    })
-}
+    let empty = tempfile::tempdir().unwrap();
+    let e = refused(check_runtime(empty.path(), &versions, true), "missing");
+    assert!(e.contains("missing"), "{e}");
+    assert_eq!(with(b"ours", false), Ok(Runtime::Ours));
+    assert_eq!(with(b"ours", true), Ok(Runtime::Ours));
+    let e = refused(with(b"interim", false), "interim without opt-in");
+    assert!(e.contains("TRAINER_SANDBOX_INTERIM=1"), "{e}");
+    assert_eq!(with(b"interim", true), Ok(Runtime::Interim));
+    let e = refused(with(b"something else", true), "unrecorded");
+    assert!(e.contains("not a runtime VERSIONS.txt records"), "{e}");
 
-/// Whether the runtime is the interim fallback, which can't import sqlite3.
-fn runtime_is_interim_without_sqlite() -> bool {
-    which_runtime() == Runtime::Interim
+    // And the real one passes the rule.
+    runtime();
 }
 
 #[test]
@@ -473,37 +458,17 @@ fn casecheck_lessons_in_sandbox() {
         })
         .collect();
     assert_eq!(lessons.len(), 9, "the casecheck lessons");
-    // With our own runtime the real verdicts are required. On the interim
-    // fallback, which can't import sqlite3, every casecheck lesson must
-    // fail closed instead, saying why.
-    let no_sqlite = runtime_is_interim_without_sqlite();
-    if no_sqlite {
-        eprintln!(
-            "casecheck_lessons_in_sandbox: the interim runtime has no _sqlite3; checking that \
-             all 9 fail closed. The pass-on-solution half needs our own runtime \
-             (scripts/build-python-wasi.sh)."
-        );
-    }
+    require_sqlite("casecheck_lessons_in_sandbox");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let sol = sandbox_check(m, l, solution(m, l));
         let start = sandbox_check(m, l, starter(l));
         let id = m.lesson_id(l);
-        if no_sqlite {
-            for (what, o) in [("solution", &sol), ("starter", &start)] {
-                if o.passed || !o.failures.iter().any(|f| f.contains("_sqlite3")) {
-                    p.push(format!(
-                        "{id}: the {what} didn't fail on the missing _sqlite3: {o:?}"
-                    ));
-                }
-            }
-        } else {
-            if !sol.passed {
-                p.push(format!("{id}: the solution failed: {sol:?}"));
-            }
-            if start.passed {
-                p.push(format!("{id}: the starter passed"));
-            }
+        if !sol.passed {
+            p.push(format!("{id}: the solution failed: {sol:?}"));
+        }
+        if start.passed {
+            p.push(format!("{id}: the starter passed"));
         }
         p
     })
@@ -861,14 +826,9 @@ fn checkkit_unit_tests_pass_in_sandbox() {
 
 #[test]
 fn sqlcheck_unit_tests_pass_in_sandbox() {
+    require_sqlite("sqlcheck_unit_tests_pass_in_sandbox");
     let lib = "modules/sql/_lib";
     let o = unit_tests_in_sandbox(lib, &["sqlcheck.py", "test_sqlcheck.py"]);
-    if runtime_is_interim_without_sqlite() {
-        // The fallback can't import sqlite3: the suite must fail, saying why.
-        assert_ne!(o.exit_code, Some(0), "{o:?}");
-        assert!(o.stderr.contains("_sqlite3"), "{}", o.stderr);
-        return;
-    }
     assert_eq!(o.exit_code, Some(0), "{o:?}");
     // MainQuery runs sqlcheck in a subprocess, which WASI doesn't have, so
     // its 3 tests skip there. The lessons' own checks run main_query in the
@@ -887,6 +847,7 @@ fn sqlcheck_unit_tests_pass_in_sandbox() {
 /// U1: our runtime's `_sqlite3` and the SQLite it was built with.
 #[test]
 fn sqlite3_in_sandbox() {
+    require_sqlite("sqlite3_in_sandbox");
     let o = run_python(
         &[
             "python",
@@ -895,16 +856,8 @@ fn sqlite3_in_sandbox() {
         ],
         Vec::new(),
     );
-    match which_runtime() {
-        Runtime::Ours => {
-            assert_eq!(o.exit_code, Some(0), "{o:?}");
-            assert_eq!(o.stdout, "3.54.1\n", "{o:?}");
-        }
-        Runtime::Interim => {
-            assert_ne!(o.exit_code, Some(0), "{o:?}");
-            assert!(o.stderr.contains("_sqlite3"), "{o:?}");
-        }
-    }
+    assert_eq!(o.exit_code, Some(0), "{o:?}");
+    assert_eq!(o.stdout, "3.54.1\n", "{o:?}");
 }
 
 /// The 50-run timing in Task 4b's report: `print(1)`, and the cafe seed
@@ -913,6 +866,7 @@ fn sqlite3_in_sandbox() {
 #[test]
 #[ignore = "timing, not a check: run by hand"]
 fn timing_print_and_cafe_query() {
+    require_sqlite("timing_print_and_cafe_query");
     const QUERY: &str = "import sqlite3\n\
         db = sqlite3.connect(':memory:')\n\
         db.executescript(open('/module/_data/cafe.sql').read())\n\
@@ -943,7 +897,26 @@ fn timing_print_and_cafe_query() {
             "{name}: p50 {:.1} ms, p95 {:.1} ms ({:?})",
             ms[24],
             ms[47],
-            which_runtime()
+            runtime()
         );
     }
+}
+
+/// The standard-library modules our runtime lacks, as docs/AUTHORING.md §10
+/// lists them: no zlib, bz2 or lzma, and no `_decimal`, so `decimal` runs
+/// on `_pydecimal` (same results).
+#[test]
+fn missing_modules_in_sandbox() {
+    let code = "import importlib, sys\n\
+        for m in ('zlib', 'bz2', 'lzma', '_decimal'):\n    \
+            try:\n        importlib.import_module(m)\n        print(m, 'present')\n    \
+            except ModuleNotFoundError:\n        print(m, 'missing')\n\
+        import decimal\n\
+        print('_pydecimal' in sys.modules, decimal.Decimal('1.10') + decimal.Decimal('2.205'))\n";
+    let o = run_python(&["python", "-c", code], Vec::new());
+    assert_eq!(o.exit_code, Some(0), "{o:?}");
+    assert_eq!(
+        o.stdout, "zlib missing\nbz2 missing\nlzma missing\n_decimal missing\nTrue 3.305\n",
+        "{o:?}"
+    );
 }
