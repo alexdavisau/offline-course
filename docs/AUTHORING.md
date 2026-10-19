@@ -870,6 +870,8 @@ The local app runs every lesson. On a server each lesson decides from its work a
 
 It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean.
 
+**In the sandbox:** `trainer validate --sandbox --sandbox-runtime DIR <modules…>` runs steps 3 and 4 of every lesson whose check runs code inside the server's sandbox (§10, On the server), as the server runs them: the learner's editable files as bytes, with the lesson folder standing in as the working copy. A lesson whose check runs code but can't be done on a server (a `command` check, a terminal or Neovim lesson, a `[run] cmd`: §8.3) is skipped and named, `note: <id>: <key> skipped in the sandbox: <reason>`. It needs no `local` build, so it's the one `validate` the server image has, and it keeps its scratch files in a temporary folder of its own. `tests/sandbox_parity.rs` checks that every bundled `python` and `sql_rows` lesson gives the same verdict there as in the local app, on its starter, its solution and its mistake variants.
+
 ## 10. Shared helpers in `_lib/`; `checkkit.py`
 
 Put code that several check scripts share in the module's `_lib/` folder, in any language: a Python library, a shell file of functions, and so on. The loader skips `_lib/` (§1), and every `python` and `command` check gets `MODULE_DIR`, so a script finds the helper by that path:

@@ -64,6 +64,16 @@ enum Command {
     Validate {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
+        /// Run the Python and SQL checks in the server's sandbox, as the
+        /// server runs them; lessons that can't run there are skipped, by
+        /// name (the only mode in the server image)
+        #[cfg(feature = "sandbox")]
+        #[arg(long, requires = "sandbox_runtime")]
+        sandbox: bool,
+        /// The sandbox's Python runtime: python.wasm and lib/
+        #[cfg(feature = "sandbox")]
+        #[arg(long, value_name = "DIR", requires = "sandbox")]
+        sandbox_runtime: Option<PathBuf>,
     },
     /// Run one lesson's check on a folder, as the app's Check does, and
     /// print the outcome as JSON: exits 0 on a pass, 1 on a fail and 2 on a
@@ -131,10 +141,32 @@ fn main() {
                 }
             }
         }
-        Command::Validate { paths } => {
+        Command::Validate {
+            paths,
+            #[cfg(feature = "sandbox")]
+            sandbox_runtime,
+            ..
+        } => {
+            #[cfg(feature = "sandbox")]
+            let in_sandbox = match sandbox_runtime.as_deref().map(ValidateSandbox::start) {
+                None => None,
+                Some(Ok(v)) => Some(v),
+                Some(Err(e)) => {
+                    eprintln!("error: {e:#}");
+                    std::process::exit(1);
+                }
+            };
+            let validate = |path: &Path| {
+                #[cfg(feature = "sandbox")]
+                if let Some(v) = &in_sandbox {
+                    let _rt = v.rt.enter();
+                    return trainer::validate::validate_module_sandbox(path, &v.sandbox);
+                }
+                trainer::validate::validate_module(path)
+            };
             let (mut failed, mut refused) = (false, false);
             for path in &paths {
-                let r = trainer::validate::validate_module(path);
+                let r = validate(path);
                 for d in &r.diagnostics {
                     println!("{d}");
                 }
@@ -192,6 +224,33 @@ fn main() {
                 }
             }
         }
+    }
+}
+
+/// `validate --sandbox`'s sandbox: the plan's defaults, with its scratch
+/// slots in a private temporary folder (a one-off run, not a server, so
+/// no sized tmpfs), and the async runtime its runs need.
+#[cfg(feature = "sandbox")]
+struct ValidateSandbox {
+    // Dropped in this order: the sandbox, then its scratch folder.
+    sandbox: Arc<trainer::sandbox::Sandbox>,
+    _scratch: tempfile::TempDir,
+    rt: tokio::runtime::Runtime,
+}
+
+#[cfg(feature = "sandbox")]
+impl ValidateSandbox {
+    fn start(runtime: &Path) -> anyhow::Result<Self> {
+        let scratch = tempfile::tempdir().context("could not make the sandbox's scratch folder")?;
+        let mut cfg = trainer::sandbox::SandboxConfig::new(runtime, scratch.path());
+        cfg.dev_scratch = true;
+        let sandbox = trainer::sandbox::Sandbox::new(cfg)?;
+        let rt = tokio::runtime::Runtime::new()?;
+        Ok(Self {
+            sandbox,
+            _scratch: scratch,
+            rt,
+        })
     }
 }
 

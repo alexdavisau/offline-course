@@ -15,120 +15,33 @@
 #![cfg(feature = "sandbox")]
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 use trainer::check::command::ProcessOutput;
-use trainer::check::{run_button, CheckOutcome, CheckSpec};
+use trainer::check::run_button;
 use trainer::module::{load_module, Lesson, Module};
 use trainer::sandbox::{
-    Job, LessonInputs, Mount, Sandbox, SandboxConfig, SandboxExec, BUSY_MESSAGE, MODULE,
-    WROTE_TOO_MUCH,
+    Job, LessonInputs, Mount, Sandbox, SandboxExec, BUSY_MESSAGE, MODULE, WROTE_TOO_MUCH,
 };
-use trainer::validate::{run_in_with, with_context_exec};
+use trainer::validate::with_context_exec;
 
 #[path = "support/runtime.rs"]
 mod support;
 use support::{check_runtime, require_sqlite, runtime, runtime_dir, Runtime};
 
-/// The tests' scratch folders are ordinary folders, not a sized tmpfs.
-fn dev_cfg(scratch: &Path) -> SandboxConfig {
-    let mut cfg = SandboxConfig::new(runtime_dir(), scratch);
-    cfg.dev_scratch = true;
-    cfg
-}
-
-fn rt() -> &'static tokio::runtime::Runtime {
-    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RT.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .unwrap()
-    })
-}
-
-struct Shared {
-    sandbox: Arc<Sandbox>,
-    _scratch: tempfile::TempDir,
-}
-
-/// The sandbox the tests share: the plan's defaults (4 slots).
-fn shared() -> &'static Arc<Sandbox> {
-    static S: OnceLock<Shared> = OnceLock::new();
-    &S.get_or_init(|| {
-        let scratch = tempfile::tempdir().unwrap();
-        let sandbox = Sandbox::new(dev_cfg(scratch.path())).unwrap();
-        Shared {
-            sandbox,
-            _scratch: scratch,
-        }
-    })
-    .sandbox
-}
-
-fn modules() -> Vec<Module> {
-    let mut dirs: Vec<PathBuf> = fs::read_dir("modules")
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.join("module.toml").is_file())
-        .collect();
-    dirs.sort();
-    dirs.iter().map(|d| load_module(d).unwrap()).collect()
-}
+#[path = "support/lessons.rs"]
+mod lessons;
+#[cfg(feature = "local")]
+use lessons::native_check;
+use lessons::{
+    check_with, dev_cfg, modules, par, rt, sandbox_check, scripts, shared, solution, starter,
+};
 
 fn module(id: &str) -> Module {
     load_module(&Path::new("modules").join(id)).unwrap()
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for e in fs::read_dir(from).unwrap() {
-        let e = e.unwrap();
-        let dest = to.join(e.file_name());
-        if e.file_type().unwrap().is_dir() {
-            copy_dir(&e.path(), &dest);
-        } else if e.file_name() != ".removed" {
-            fs::copy(e.path(), dest).unwrap();
-        }
-    }
-}
-
-/// The learner's files at the start: the lesson's editable starters.
-fn starter(l: &Lesson) -> Vec<(String, Vec<u8>)> {
-    l.editable
-        .iter()
-        .filter_map(|n| fs::read(l.dir.join(n)).ok().map(|b| (n.clone(), b)))
-        .collect()
-}
-
-/// The learner's files once the lesson is done: the starters overlaid by
-/// the solution folder, less what its `.removed` lists.
-fn solution(m: &Module, l: &Lesson) -> Vec<(String, Vec<u8>)> {
-    let d = tempfile::tempdir().unwrap();
-    for (n, b) in starter(l) {
-        fs::write(d.path().join(n), b).unwrap();
-    }
-    let sol = m
-        .root
-        .join("solutions")
-        .join(&l.chapter_dir)
-        .join(&l.lesson_dir);
-    copy_dir(&sol, d.path());
-    if let Ok(text) = fs::read_to_string(sol.join(".removed")) {
-        for line in text.lines().map(str::trim) {
-            if !line.is_empty() && !line.starts_with('#') {
-                let _ = fs::remove_file(d.path().join(line));
-            }
-        }
-    }
-    l.editable
-        .iter()
-        .filter_map(|n| fs::read(d.path().join(n)).ok().map(|b| (n.clone(), b)))
-        .collect()
 }
 
 fn exec_for(
@@ -138,23 +51,6 @@ fn exec_for(
     work: Vec<(String, Vec<u8>)>,
 ) -> SandboxExec {
     SandboxExec::new(sb.clone(), LessonInputs::new(m, l, work).unwrap())
-}
-
-/// The lesson's check through the sandbox, run as the server runs it: on a
-/// blocking thread, with the lesson folder standing in as the work dir.
-fn check_with(
-    sb: &Arc<Sandbox>,
-    m: &Module,
-    l: &Lesson,
-    work: Vec<(String, Vec<u8>)>,
-) -> CheckOutcome {
-    let exec = exec_for(sb, m, l, work);
-    let _rt = rt().enter();
-    run_in_with(m, l, &l.dir, None, Some(&[]), &exec)
-}
-
-fn sandbox_check(m: &Module, l: &Lesson, work: Vec<(String, Vec<u8>)>) -> CheckOutcome {
-    check_with(shared(), m, l, work)
 }
 
 /// The lesson's Run through the sandbox.
@@ -167,51 +63,9 @@ fn sandbox_run(m: &Module, l: &Lesson, work: Vec<(String, Vec<u8>)>) -> ProcessO
         .unwrap()
 }
 
-/// The same check, natively, on a real working copy.
-#[cfg(feature = "local")]
-fn native_check(m: &Module, l: &Lesson, work: &[(String, Vec<u8>)]) -> CheckOutcome {
-    let d = tempfile::tempdir().unwrap();
-    for (n, b) in work {
-        fs::write(d.path().join(n), b).unwrap();
-    }
-    trainer::validate::check_lesson(&m.root, &l.key, d.path(), None).unwrap()
-}
-
-/// Runs `f` over `items` on 4 threads (the sandbox's slots), in order.
-fn par<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let next = Mutex::new(0usize);
-    let out: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for _ in 0..4 {
-            s.spawn(|| loop {
-                let i = {
-                    let mut n = next.lock().unwrap();
-                    *n += 1;
-                    *n - 1
-                };
-                let Some(item) = items.get(i) else { break };
-                let r = f(item);
-                out.lock().unwrap().push((i, r));
-            });
-        }
-    });
-    let mut out = out.into_inner().unwrap();
-    out.sort_by_key(|(i, _)| *i);
-    out.into_iter().map(|(_, r)| r).collect()
-}
-
 /// The Python module's lessons whose check runs code.
 fn python_lessons(m: &Module) -> Vec<&Lesson> {
     m.lessons().filter(|l| l.check.runs_code()).collect()
-}
-
-/// The `python` checks' scripts in a lesson's check, criteria goals included.
-fn scripts(spec: &CheckSpec) -> Vec<&str> {
-    match spec {
-        CheckSpec::Python { script, .. } => vec![script.as_str()],
-        CheckSpec::Criteria { items } => items.iter().flat_map(|i| scripts(&i.check)).collect(),
-        _ => vec![],
-    }
 }
 
 fn uses_run_script(l: &Lesson) -> bool {
@@ -1013,4 +867,74 @@ fn host_commands_never_run_through_the_sandbox() {
         assert!(o.passed, "{:?}", o.failures);
         assert!(touched.exists());
     }
+}
+
+/// Task 8: `trainer validate --sandbox` runs code-running checks in the
+/// sandbox, as the server does, in a build with or without the local app.
+/// A solution that fails there, or a starter that passes, is a problem.
+#[test]
+fn validate_in_sandbox_runs_checks_there() {
+    let check = "import json, os\n\
+        text = open(os.path.join(os.environ['WORK_DIR'], 'main.py')).read()\n\
+        if 'done' not in text:\n    print(json.dumps({'fail': 'not done yet'}))\n";
+    let (d, m) = fixture_module(
+        check,
+        15,
+        &[("solutions/01-c/01-l/main.py", "print('done')\n")],
+    );
+    let _rt = rt().enter();
+    // The fixture's one lesson isn't a project; that's all validate says.
+    let checks = |r: &trainer::validate::ValidationReport| -> Vec<String> {
+        r.diagnostics
+            .iter()
+            .map(|d| d.message.clone())
+            .filter(|m| !m.contains("must be a project"))
+            .collect()
+    };
+    let r = trainer::validate::validate_module_sandbox(&m.root, shared());
+    assert!(checks(&r).is_empty(), "{:?}", r.diagnostics);
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
+
+    fs::write(
+        d.path().join("solutions/01-c/01-l/main.py"),
+        "print('nope')\n",
+    )
+    .unwrap();
+    fs::write(d.path().join("01-c/01-l/main.py"), "print('done')\n").unwrap();
+    let r = trainer::validate::validate_module_sandbox(&m.root, shared());
+    assert_eq!(
+        checks(&r),
+        [
+            "starter already passes — the check can't tell done from not done",
+            "solution fails: not done yet"
+        ]
+    );
+}
+
+/// Task 8: the CLI, on a module whose lessons use a terminal: each skipped
+/// lesson is named, and the module is still ok.
+#[test]
+fn validate_sandbox_cli_names_skipped_lessons() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .args(["validate", "--sandbox", "--sandbox-runtime"])
+        .arg(runtime_dir())
+        .args(["modules/vim", "modules/python"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "note: vim: tidy-the-file skipped in the sandbox: this lesson uses a terminal on your computer",
+            "note: vim: tidy-the-config skipped in the sandbox: this lesson uses a terminal on your computer",
+            "ok: vim — 20 lessons",
+            "ok: python — 52 lessons",
+        ]
+    );
 }
