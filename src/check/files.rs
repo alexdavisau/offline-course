@@ -49,6 +49,23 @@ pub fn safe_join_existing(base: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(joined)
 }
 
+/// The text of the learner's file `rel` among files an executor holds
+/// (`Exec::work_files`: relative, `/`-separated names), read as
+/// `std::fs::read_to_string` reads a working copy's: `Ok(None)` when it
+/// isn't there; an error, naming `rel`, when `rel` leaves the working
+/// folder or the file isn't UTF-8.
+pub fn held_text(files: &[(String, Vec<u8>)], rel: &str) -> Result<Option<String>, String> {
+    let path = safe_join(Path::new(""), rel)?;
+    let parts: Vec<&str> = path.iter().filter_map(|p| p.to_str()).collect();
+    let name = parts.join("/");
+    match files.iter().find(|(n, _)| *n == name) {
+        None => Ok(None),
+        Some((_, bytes)) => String::from_utf8(bytes.clone())
+            .map(Some)
+            .map_err(|_| format!("{rel} couldn't be read: stream did not contain valid UTF-8")),
+    }
+}
+
 fn normalise(s: &str) -> Vec<String> {
     let mut lines: Vec<String> = s
         .replace("\r\n", "\n")

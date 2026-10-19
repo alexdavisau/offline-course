@@ -391,6 +391,54 @@ pub fn learner_error(why: String) -> ProcessOutput {
     }
 }
 
+/// A seed that ran into Run's deadline (a timed-out Run, not a broken lesson).
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn seed_too_long(secs: u64) -> String {
+    format!("the lesson's data took longer than {secs} s to load")
+}
+
+/// A seed that failed: the lesson is broken.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn seed_failed(msg: &str) -> String {
+    format!("the lesson's seed failed to load: {msg}")
+}
+
+/// A statement that ran into Run's deadline.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn too_long(statement: usize, secs: u64) -> RunError {
+    RunError {
+        statement,
+        message: format!("it took longer than {secs} s — does a recursive query never stop?"),
+        timed_out: true,
+    }
+}
+
+/// A CLI dot-command (`word` is its first word, `.tables`).
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn dot_command(word: &str) -> String {
+    format!("{word} is a sqlite3 command, not SQL — Run takes SQL only")
+}
+
+/// SQLite's own text for a real, as `sqlite3_column_text` gives the CLI.
+/// The local app's SQLite (rusqlite's bundled one) makes it in both roles:
+/// on the server the SQL runs in the sandbox, which sends the double back
+/// exactly, so Run shows a real the same way wherever its SQL ran.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn real_text(r: f64) -> Result<String, String> {
+    thread_local! {
+        static CONN: rusqlite::Result<rusqlite::Connection> =
+            rusqlite::Connection::open_in_memory();
+    }
+    CONN.with(|conn| {
+        let conn = conn
+            .as_ref()
+            .map_err(|e| format!("couldn't open the SQL engine: {e}"))?;
+        conn.prepare_cached("SELECT CAST(?1 AS TEXT)")
+            .and_then(|mut s| s.query_row([r], |row| row.get(0)))
+            .map_err(|e| super::sql::first_line(&e.to_string()).to_string())
+    })
+}
+
 /// [`super::exec::NativeExec`]'s `sql_run`: the seed into a fresh, hardened
 /// in-memory database (`sql::harden`), then each chunk's statements in turn,
 /// stopping at the first error, after `sql::ROW_CAP` rows from one
@@ -418,28 +466,14 @@ pub(crate) fn native_run(
                 items: Vec::new(),
                 error: Some(RunError {
                     statement: 0,
-                    message: format!("the lesson's data took longer than {timeout_secs} s to load"),
+                    message: seed_too_long(timeout_secs),
                     timed_out: true,
                 }),
             });
         }
-        return Err(format!(
-            "the lesson's seed failed to load: {}",
-            sqlite_message(&e)
-        ));
+        return Err(seed_failed(&sqlite_message(&e)));
     }
-    let too_long = |n: usize| RunError {
-        statement: n,
-        message: format!(
-            "it took longer than {timeout_secs} s — does a recursive query never stop?"
-        ),
-        timed_out: true,
-    };
-    // SQLite's own text for a real, as `sqlite3_column_text` gives the CLI.
-    let real_text = |r: f64| -> rusqlite::Result<String> {
-        conn.prepare_cached("SELECT CAST(?1 AS TEXT)")?
-            .query_row([r], |row| row.get(0))
-    };
+    let late = |n: usize| too_long(n, timeout_secs);
     let mut out = SqlRunOutput::default();
     let mut n = 0;
     for chunk in chunks(script) {
@@ -452,7 +486,7 @@ pub(crate) fn native_run(
                 let word = chunk.text.split_whitespace().next().unwrap_or(".");
                 out.error = Some(RunError {
                     statement: n + 1,
-                    message: format!("{word} is a sqlite3 command, not SQL — Run takes SQL only"),
+                    message: dot_command(word),
                     timed_out: false,
                 });
                 return Ok(out);
@@ -466,7 +500,7 @@ pub(crate) fn native_run(
                 Ok(None) => break,
                 Err(e) => {
                     out.error = Some(if deadline.fired() {
-                        too_long(n + 1)
+                        late(n + 1)
                     } else {
                         RunError {
                             statement: n + 1,
@@ -504,7 +538,13 @@ pub(crate) fn native_run(
                         r.push(match row.get_ref(i).map_err(fail)? {
                             ValueRef::Null => Cell::Null,
                             ValueRef::Integer(v) => Cell::Number(v.to_string()),
-                            ValueRef::Real(v) => Cell::Number(real_text(v).map_err(fail)?),
+                            ValueRef::Real(v) => {
+                                Cell::Number(real_text(v).map_err(|message| RunError {
+                                    statement: n,
+                                    message,
+                                    timed_out: false,
+                                })?)
+                            }
                             ValueRef::Text(t) | ValueRef::Blob(t) => {
                                 Cell::Text(String::from_utf8_lossy(t).into_owned())
                             }
@@ -517,7 +557,7 @@ pub(crate) fn native_run(
             // Like the CLI's column mode, a statement that fails part-way
             // prints none of its rows.
             if let Err(e) = step {
-                out.error = Some(if deadline.fired() { too_long(n) } else { e });
+                out.error = Some(if deadline.fired() { late(n) } else { e });
                 return Ok(out);
             }
             out.items.push(Item::Set(set));

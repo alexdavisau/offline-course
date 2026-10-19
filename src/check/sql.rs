@@ -1,5 +1,5 @@
 use super::exec::{SqlFailure, SqlResult};
-use super::files::safe_join;
+use super::files::{held_text, safe_join};
 use super::{CheckContext, CheckOutcome, ColumnOrder};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -41,17 +41,36 @@ fn decimal_text(s: &str) -> Option<String> {
     }
 }
 
+/// A SQL `NULL`, as `sql_rows` compares it.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) const NULL: &str = "NULL";
+/// A blob, as `sql_rows` compares it.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) const BLOB: &str = "<blob>";
+
+/// A real, as `sql_rows` compares it: Rust's own formatting of the double,
+/// so it depends on the value alone, never on the SQLite that made it.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn render_real(r: f64) -> String {
+    r.to_string()
+}
+
+/// Text, as `sql_rows` compares it: its bytes as lossy UTF-8, and the
+/// decimal-text rule.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn render_text(t: &[u8]) -> String {
+    let s = String::from_utf8_lossy(t);
+    decimal_text(&s).unwrap_or_else(|| s.into_owned())
+}
+
 #[cfg(feature = "local")]
 fn render_sqlite(v: ValueRef) -> String {
     match v {
-        ValueRef::Null => "NULL".to_string(),
+        ValueRef::Null => NULL.to_string(),
         ValueRef::Integer(i) => i.to_string(),
-        ValueRef::Real(r) => r.to_string(),
-        ValueRef::Text(t) => {
-            let s = String::from_utf8_lossy(t);
-            decimal_text(&s).unwrap_or_else(|| s.into_owned())
-        }
-        ValueRef::Blob(_) => "<blob>".to_string(),
+        ValueRef::Real(r) => render_real(r),
+        ValueRef::Text(t) => render_text(t),
+        ValueRef::Blob(_) => BLOB.to_string(),
     }
 }
 
@@ -80,10 +99,21 @@ fn resolve_seed(seed: &str, ctx: &CheckContext) -> Result<PathBuf, String> {
     })
 }
 
-#[cfg(feature = "local")]
-fn first_line(s: &str) -> &str {
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or(s)
 }
+
+/// rusqlite's words (`Error::InvalidParameterCount`) for a statement that
+/// needs `needed` parameters, which a check never gives.
+#[cfg(feature = "sandbox")]
+pub(crate) fn wrong_parameters(needed: &str) -> String {
+    format!("Wrong number of parameters passed to query. Got 0, needed {needed}")
+}
+
+/// rusqlite's words (`Error::MultipleStatement`) for more than one statement.
+#[cfg(feature = "sandbox")]
+pub(crate) const MULTIPLE_STATEMENTS: &str = "Multiple statements provided";
 
 /// SQLite's own message, one line, without rusqlite's " in <sql> at offset N" tail (which
 /// echoes the learner's whole query).
@@ -466,6 +496,23 @@ pub(crate) fn native_rows(seed_sql: &str, query_sql: &str) -> Result<SqlResult, 
     })
 }
 
+/// The learner's file `query`: from the files the executor holds when it
+/// holds them (the server's sandbox, whose `ctx.work_dir` is the lesson
+/// folder), otherwise from `ctx.work_dir`. The error is the failure to show.
+fn learner_text(ctx: &CheckContext, query: &str) -> Result<String, String> {
+    if let Some(files) = ctx.exec.work_files() {
+        return held_text(files, query)?.ok_or_else(|| format!("{query} doesn't exist yet"));
+    }
+    let query_path = safe_join(ctx.work_dir, query)?;
+    match std::fs::read_to_string(&query_path) {
+        Ok(s) => Ok(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("{query} doesn't exist yet"))
+        }
+        Err(e) => Err(format!("{query} couldn't be read: {e}")),
+    }
+}
+
 pub struct RowsSpec<'a> {
     pub seed: &'a str,
     pub query: &'a str,
@@ -500,16 +547,9 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
         Ok(s) => s,
         Err(e) => return fail(format!("seed {seed} couldn't be read: {e}")),
     };
-    let query_path = match safe_join(ctx.work_dir, query) {
-        Ok(p) => p,
-        Err(m) => return fail(m),
-    };
-    let query_sql = match std::fs::read_to_string(&query_path) {
+    let query_sql = match learner_text(ctx, query) {
         Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return fail(format!("{query} doesn't exist yet"))
-        }
-        Err(e) => return fail(format!("{query} couldn't be read: {e}")),
+        Err(m) => return fail(m),
     };
     if is_blank_sql(&query_sql) {
         return fail("write a query first".to_string());

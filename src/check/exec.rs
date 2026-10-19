@@ -56,6 +56,16 @@ pub trait Exec: Sync {
         timeout_secs
     }
 
+    /// The learner's files, when this executor holds them itself rather
+    /// than reading them from `ctx.work_dir`: each relative, `/`-separated
+    /// name with its bytes. The server's sandbox does (its `ctx.work_dir` is
+    /// the module's lesson folder, holding the starters), so SQL checks and
+    /// Run read the learner's own files there. `None`, the default: read
+    /// them from `ctx.work_dir`.
+    fn work_files(&self) -> Option<&[(String, Vec<u8>)]> {
+        None
+    }
+
     /// The Python Run button: runs the working copy's `file` (relative to
     /// it) as `python3 <file>` would, with no arguments, for at most
     /// `timeout_secs`. Paths in the output name the learner's files as they

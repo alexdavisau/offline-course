@@ -361,24 +361,30 @@ pub fn run_button(spec: &RunSpec, ctx: &CheckContext) -> Result<command::Process
             let seed_path = module_path(ctx.module_dir, ctx.lesson_dir, seed)?;
             let seed_sql = std::fs::read_to_string(&seed_path)
                 .map_err(|e| format!("seed {seed} couldn't be read: {e}"))?;
-            // Never through a link: it could point out of the working copy.
-            let path = match files::safe_join_existing(ctx.work_dir, file) {
-                Ok(p) => p,
-                Err(why) => return Ok(sqlrun::learner_error(why)),
-            };
-            let script = match std::fs::read_to_string(&path) {
+            let script = match run_script_text(ctx, file) {
                 Ok(s) => s,
-                Err(e) => {
-                    let why = if e.kind() == std::io::ErrorKind::NotFound {
-                        format!("{file} doesn't exist yet")
-                    } else {
-                        format!("{file} couldn't be read: {e}")
-                    };
-                    return Ok(sqlrun::learner_error(why));
-                }
+                Err(why) => return Ok(sqlrun::learner_error(why)),
             };
             let out = ctx.exec.sql_run(ctx, &seed_sql, &script, echo, timeout)?;
             Ok(sqlrun::to_process_output(&out))
         }
     }
+}
+
+/// The SQL Run's file: from the files the executor holds when it holds them
+/// ([`exec::Exec::work_files`], the server), otherwise from the working copy,
+/// never through a link (it could point out of it). The error is the
+/// learner's to fix.
+fn run_script_text(ctx: &CheckContext, file: &str) -> Result<String, String> {
+    if let Some(held) = ctx.exec.work_files() {
+        return files::held_text(held, file)?.ok_or_else(|| format!("{file} doesn't exist yet"));
+    }
+    let path = files::safe_join_existing(ctx.work_dir, file)?;
+    std::fs::read_to_string(&path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            format!("{file} doesn't exist yet")
+        } else {
+            format!("{file} couldn't be read: {e}")
+        }
+    })
 }

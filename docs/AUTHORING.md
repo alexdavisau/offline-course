@@ -228,6 +228,14 @@ Failures: `write a query first` (the file is empty or only comments), `your quer
 
 The SQL is hardened, in the local app as on a server: `ATTACH` (and `VACUUM INTO`) fails, so nothing reaches a file; a value over 1 MiB fails with SQLite's `string or blob too big`; a query that returns more than 10,000 rows fails with `your query returned more than 10,000 rows — is a join missing its ON?`; and the seed and query together get 5 seconds, after which the check fails with `your query took too long — does a recursive query never stop?`.
 
+Only the query file's **first statement** runs: anything after it is ignored, as `prepare` ignores it, so a file with two queries is graded on the first.
+
+**On a server** the seed and query run inside the sandbox (§10, "On the server"), in our runtime's SQLite 3.54.1, with the same hardening, deadline and row cap; the local app runs them in its own SQLite 3.46. The query is the learner's saved file (or its starter), and only the runner, the seed and the query are mounted. Values come back exactly (an integer's digits, a real's bits, a text's bytes) and are compared as the local app compares them, so a result, a failure and its wording are the same in both, and `tests/sandbox_sql.rs` checks every bundled `sql_rows` lesson both ways. Known differences:
+
+- SQL that turns a real into text itself (`CAST(x AS TEXT)`, `x || ''`) gets up to 17 significant digits on a server where the local app gets 15: `CAST(1.0/3 AS TEXT)` is `'0.33333333333333332'` there and `'0.333333333333333'` locally, so it compares as `0.3333333333333333` against `0.333333333333333`. A real left as a real compares the same in both. Round values in SQL (`ROUND`, `printf('%.2f', …)`), as the bundled lessons do;
+- SQL functions newer than SQLite 3.46 work only on a server: don't use them in lessons;
+- a result that comes to more than 1 MiB as the sandbox sends it back (text goes as base64, so roughly 1,000 rows of 1,000 characters, or several thousand rows of a few text columns) fails on a server with `the server couldn't run the SQL: its result was too large to send back (more than 1 MiB)`, where the local app would compare it. Either way such a result isn't a lesson's answer, so the verdict, a fail, is the same; only the message differs. A SQL Run whose results are that large shows that message on a server instead of its first 1 MiB.
+
 ### 5.5 `command`: a check script
 
 **Use `command` only for shell or Neovim checks: it never runs on a server.** A Python check script is a `python` check (§5.8), which runs locally exactly as a `command` would, and on a server inside its sandbox.
@@ -391,6 +399,7 @@ timeout_secs = 5
   - Successful output is the same, byte for byte, as the `sqlite3` 3.54 CLI's: `tests/sql_run_format.rs` compares every bundled SQL Run with it.
   - Errors are the trainer's own: the first error prints `Error in statement N: <SQLite's message>` (for example `Error in statement 2: near "SELEC": syntax error`) and stops, where the CLI prints `Parse error near line N: …` and carries on with the next statement. A CLI dot-command such as `.tables` is an error too: Run takes SQL only.
   - Known difference: a real number that 15 significant digits don't capture exactly (`1.0/3`) shows with 15 digits locally (`0.333333333333333`), where the 3.54 CLI shows 17 (`0.33333333333333332`). Round shown values (`ROUND`, `printf`), as the bundled lessons do.
+  - On a server the SQL runs in the sandbox's SQLite 3.54.1 (§5.4) for at most `timeout_secs`, capped at 10 s, and its output is laid out by the same code. A real the SQL returns is shown as the local app shows it (15 digits), because the server formats it with the local app's SQLite; SQL that makes the text itself (`CAST(1.0/3 AS TEXT)`) shows the 17 digits of 3.54 there, the one difference in successful output. `tests/sandbox_sql.rs` compares every bundled SQL Run (starter, solution and mistakes) with the local app's.
 - **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment. It never runs on a server, so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
 - Run saves the file first. Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.

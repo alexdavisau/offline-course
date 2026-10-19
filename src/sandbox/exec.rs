@@ -1,7 +1,8 @@
-//! The server's executor (Plan 2c): Python checks and the Python Run button
-//! inside the sandbox, through the same [`Exec`] seam the local app's
-//! `NativeExec` fills, so the fail-line protocol and Run's output are read
-//! the same way in both roles.
+//! The server's executor (Plan 2c): Python checks, `sql_rows` checks and
+//! both Run buttons inside the sandbox, through the same [`Exec`] seam the
+//! local app's `NativeExec` fills, so the fail-line protocol, row comparison
+//! and Run's output are read the same way in both roles. SQL is in
+//! [`super::sql`].
 //!
 //! What a run sees (Decisions: what the sandbox sees):
 //! - a check: `/work`, the learner's files (writable copies), and
@@ -9,9 +10,12 @@
 //!   the plain files of the lesson's chapter folder and the lesson's own
 //!   folder. Never `solutions/`, `assets/`, other lessons or anything else
 //!   at the module root;
-//! - Run: `/work` only.
+//! - Python Run: `/work` only;
+//! - SQL (a `sql_rows` query or SQL Run): only the runner (`/runner`) and
+//!   the run's seed and query (`/job`). The query is the learner's file
+//!   from [`LessonInputs`], never `ctx.work_dir`.
 //!
-//! Both also get the standard library and `/tmp` from the sandbox itself.
+//! Each also gets the standard library and `/tmp` from the sandbox itself.
 
 use std::fs;
 use std::io::Read;
@@ -25,9 +29,6 @@ use crate::check::exec::{Exec, SqlFailure, SqlResult};
 use crate::check::sqlrun::{learner_error, SqlRunOutput};
 use crate::check::CheckContext;
 use crate::module::{Lesson, Module};
-
-/// Until SQL runs in the sandbox (Plan 2c Task 5), SQL is refused there.
-pub const SQL_NOT_YET: &str = "SQL doesn't run on the server yet — do this lesson in the local app";
 
 /// One lesson's files for its runs: the learner's working files and the
 /// module files a check may read, each a relative `/`-separated name and its
@@ -59,7 +60,7 @@ impl LessonInputs {
     }
 }
 
-/// Runs Python for checks and Run inside the sandbox.
+/// Runs Python and SQL for checks and Run inside the sandbox.
 pub struct SandboxExec {
     sandbox: Arc<Sandbox>,
     inputs: LessonInputs,
@@ -164,19 +165,34 @@ impl Exec for SandboxExec {
         Ok(out)
     }
 
-    fn sql(&self, _: &CheckContext, _: &str, _: &str) -> Result<SqlResult, SqlFailure> {
-        Err(SqlFailure::Unavailable(SQL_NOT_YET.to_string()))
+    /// The learner's files as stored (or their starters): `ctx.work_dir` is
+    /// the lesson folder on the server.
+    fn work_files(&self) -> Option<&[(String, Vec<u8>)]> {
+        Some(&self.inputs.work)
     }
 
+    /// The seed, then the query's first statement, by SQLite in the
+    /// sandbox, under `sql::SQL_DEADLINE`.
+    fn sql(
+        &self,
+        _: &CheckContext,
+        seed_sql: &str,
+        query_sql: &str,
+    ) -> Result<SqlResult, SqlFailure> {
+        super::sql::rows(&self.sandbox, seed_sql, query_sql)
+    }
+
+    /// SQL Run by SQLite in the sandbox, for at most `timeout_secs` (capped
+    /// by `max_run_secs`).
     fn sql_run(
         &self,
         _: &CheckContext,
-        _: &str,
-        _: &str,
-        _: bool,
-        _: u64,
+        seed_sql: &str,
+        script_sql: &str,
+        echo: bool,
+        timeout_secs: u64,
     ) -> Result<SqlRunOutput, String> {
-        Err(SQL_NOT_YET.to_string())
+        super::sql::run(&self.sandbox, seed_sql, script_sql, echo, timeout_secs)
     }
 }
 

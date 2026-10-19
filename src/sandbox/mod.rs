@@ -1,5 +1,5 @@
-//! The server sandbox: learner Python in a wasmtime WebAssembly sandbox
-//! (Plan 2c). One [`Sandbox`] per process holds the engine, the compiled
+//! The server sandbox: learner Python, and SQL through Python's `sqlite3`,
+//! in a wasmtime WebAssembly sandbox (Plan 2c). One [`Sandbox`] per process holds the engine, the compiled
 //! `python.wasm` and the run slots. Each run gets a fresh `Store` with a
 //! memory cap and an epoch deadline, a WASI preview1 context with capped
 //! stdout and stderr, an empty stdin, a fixed environment, and preopens:
@@ -7,8 +7,8 @@
 //! - `/lib/python3.X/site-packages`, read-only, holding only the sandbox's
 //!   `sitecustomize.py` (it moves the program to `/work`);
 //! - `/tmp`, an empty writable folder (`tempfile` needs one; `TMPDIR=/tmp`);
-//! - the job's own mounts (`/work`, `/module`, `/runner`), copied into
-//!   `scratch_dir/<slot>/<uuid>/`, which is removed after the run.
+//! - the job's own mounts (`/work`, `/module`, `/runner`, `/job`), copied
+//!   into `scratch_dir/<slot>/<uuid>/`, which is removed after the run.
 //!
 //! Nothing else of the host is reachable: no other path, no socket, no
 //! process, and none of the server's environment. One `Sandbox` per scratch
@@ -51,6 +51,7 @@
 mod exec;
 mod job;
 mod pipe;
+mod sql;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -68,9 +69,9 @@ use wasmtime_wasi::preview1::{self, WasiP1Ctx};
 use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder, WasiView};
 
 use crate::check::command::ProcessOutput;
-pub use exec::{LessonInputs, SandboxExec, SQL_NOT_YET};
+pub use exec::{LessonInputs, SandboxExec};
 pub use job::{
-    read_back, Job, Mount, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, RUNNER, WORK,
+    read_back, Job, Mount, JOB, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, RUNNER, WORK,
 };
 use pipe::CappedPipe;
 

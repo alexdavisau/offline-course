@@ -13,8 +13,10 @@ use crate::check::files::safe_join_existing;
 pub const WORK: &str = "/work";
 pub const MODULE: &str = "/module";
 pub const RUNNER: &str = "/runner";
+/// One SQL run's own inputs: its seed and query (`sqlrun.py`).
+pub const JOB: &str = "/job";
 
-/// Module inputs (`/module` and `/runner`): at most this many bytes in all…
+/// Module inputs (`/module`, `/runner` and `/job`): at most this many bytes in all…
 pub const MAX_MODULE_INPUT_BYTES: usize = 4 * 1024 * 1024;
 /// …and at most this many files in all the run's mounts together (Q6).
 pub const MAX_INPUT_FILES: usize = 256;
@@ -40,7 +42,7 @@ pub struct Job {
 /// directory. Names are relative, `/`-separated paths.
 #[derive(Debug, Clone)]
 pub struct Mount {
-    /// `"/work"`, `"/module"` or `"/runner"`.
+    /// `"/work"`, `"/module"`, `"/runner"` or `"/job"`.
     pub guest: &'static str,
     pub files: Vec<(String, Vec<u8>)>,
     /// Only `/work` may be writable.
@@ -70,6 +72,7 @@ pub(crate) fn write_mounts(run_dir: &Path, mounts: &[Mount]) -> Result<Vec<Writt
             WORK => ("work", true),
             MODULE => ("module", false),
             RUNNER => ("runner", false),
+            JOB => ("job", false),
             other => return Err(format!("the sandbox has no mount point {other}")),
         };
         if out.iter().any(|w| w.guest == m.guest) {
@@ -230,6 +233,7 @@ mod tests {
         assert!(try_write(mount("/etc", &[], false)).is_err());
         assert!(try_write(mount(MODULE, &[], true)).is_err());
         assert!(try_write(mount(RUNNER, &[], true)).is_err());
+        assert!(try_write(mount(JOB, &[], true)).is_err());
         let d = tempfile::tempdir().unwrap();
         let twice = [mount(WORK, &[], true), mount(WORK, &[], true)];
         assert!(write_mounts(d.path(), &twice).is_err());
