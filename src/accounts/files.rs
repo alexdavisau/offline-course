@@ -228,6 +228,25 @@ impl FileStore {
         Ok(fetch(&self.conn(), &place, name)?.filter(|f| !f.deleted))
     }
 
+    /// Whether the user deleted the file: its row is a tombstone. A file
+    /// they never had is not deleted.
+    pub fn is_deleted(
+        &self,
+        user: &str,
+        module: &str,
+        key: &str,
+        revision: i64,
+        name: &str,
+    ) -> Result<bool, FileError> {
+        let place = Place {
+            user,
+            module,
+            key,
+            revision,
+        };
+        Ok(fetch(&self.conn(), &place, name)?.is_some_and(|f| f.deleted))
+    }
+
     /// Every live file of one lesson revision, by name.
     pub fn list(
         &self,
@@ -418,7 +437,9 @@ impl FileStore {
     /// Each live file of `revision` named in `starters` is set back to its
     /// starter (a write, so other devices hear of it); every other file of
     /// the lesson, conflict copies and older revisions included, becomes a
-    /// tombstone.
+    /// tombstone. A deleted file of `revision` named in `restore` (one with
+    /// a real starter) gets its starter back too, as a reset working copy
+    /// does.
     pub fn reset(
         &self,
         user: &str,
@@ -426,6 +447,7 @@ impl FileStore {
         key: &str,
         revision: i64,
         starters: &HashMap<String, String>,
+        restore: &[&str],
     ) -> Result<(), FileError> {
         let now = self.now();
         let mut conn = self.conn();
@@ -461,6 +483,25 @@ impl FileStore {
                 None => {
                     tombstone(&tx, &place, &f.name, now)?;
                 }
+            }
+        }
+        let place = Place {
+            user,
+            module,
+            key,
+            revision,
+        };
+        for name in restore {
+            let Some(start) = starters.get(*name) else {
+                continue;
+            };
+            if fetch(&tx, &place, name)?.is_some_and(|f| f.deleted) {
+                let edit = Edit {
+                    content: start,
+                    edited_at: now,
+                    device_id: &self.device_id,
+                };
+                upsert(&tx, &place, name, &edit)?;
             }
         }
         tx.commit()?;

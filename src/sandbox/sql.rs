@@ -6,7 +6,9 @@
 //! `/runner` and the run's seed and query at `/job`. Nothing else is
 //! mounted: not `/work`, not `/module`. The runner hardens its connection
 //! as the local app does (`check::sql::harden`), stops at its own deadline
-//! and row cap, and prints one JSON line (its docstring has the format).
+//! and row cap, and prints one JSON line per item, flushed as it goes, then
+//! an end line (its docstring has the format). So when the sandbox's own
+//! deadline (the backstop) stops it first, the lines it printed are kept.
 //!
 //! The decoding here is where the two engines are made to agree:
 //! - a `sql_rows` cell is rendered as `render_sqlite` renders rusqlite's
@@ -17,8 +19,10 @@
 //!   (`sqlrun::real_text`), so Run shows it as the local app does;
 //! - errors are worded by the same functions the native code uses.
 //!
-//! Fail closed: an output that is cut short, lost, or not exactly one
-//! well-formed reply is a failure with a learner-readable reason, never rows.
+//! Fail closed: an output that is cut short, lost, or not a well-formed
+//! reply in whole lines is a failure with a learner-readable reason, never
+//! rows. Only a run the backstop stopped may lack its end line, and it then
+//! reads as timed out (with what it printed, for Run).
 
 use std::time::Duration;
 
@@ -85,20 +89,15 @@ fn job(mode: Mode, seed: &str, query: &str, secs: u64) -> Job {
     }
 }
 
-/// Why a run gave no reply to read.
-enum Stopped {
-    /// The sandbox's own deadline stopped it.
-    TimedOut,
-    /// Its output was cut short, lost or unreadable: the reason, for the
-    /// learner.
-    Lost(String),
+/// Why a run gave no reply to read: its output was cut short, lost or
+/// unreadable. The reason is for the learner.
+struct Lost(String);
+
+fn lost(detail: &str) -> Lost {
+    Lost(format!("the server couldn't run the SQL: {detail}"))
 }
 
-fn lost(detail: &str) -> Stopped {
-    Stopped::Lost(format!("the server couldn't run the SQL: {detail}"))
-}
-
-fn unreadable() -> Stopped {
+fn unreadable() -> Lost {
     lost("its SQL runner sent back something unreadable")
 }
 
@@ -123,6 +122,11 @@ enum Part {
 /// The runner's reply.
 struct Reply {
     parts: Vec<Part>,
+    /// The last statement it began (0: the seed).
+    started: Option<usize>,
+    /// It printed its end line; otherwise the sandbox's own deadline
+    /// stopped it, and `parts` is what it printed before.
+    finished: bool,
     /// When it stopped early.
     failure: Option<Failure>,
 }
@@ -134,41 +138,64 @@ struct Failure {
     statement: usize,
 }
 
-/// The one JSON line a finished run printed, in full.
-fn reply(out: &ProcessOutput) -> Result<Reply, Stopped> {
-    if out.timed_out {
-        return Err(Stopped::TimedOut);
-    }
+/// What a run printed, every line in full: the items, then the end line.
+/// Only a run the sandbox's deadline stopped may lack the end line (a
+/// last, unfinished line is then dropped); anything else that isn't a
+/// whole, well-formed reply is [`Lost`].
+fn reply(out: &ProcessOutput) -> Result<Reply, Lost> {
     if out.truncated {
         return Err(lost(&format!(
             "its result was too large to send back (more than {} MiB)",
             OUTPUT_CAP / (1024 * 1024)
         )));
     }
-    if out.output_lost || out.exit_code != Some(0) {
+    if out.output_lost || (!out.timed_out && out.exit_code != Some(0)) {
         let last = out.stderr.lines().rev().find(|l| !l.trim().is_empty());
         return Err(lost(last.unwrap_or("it ended without a result")));
     }
-    let line = out
-        .stdout
-        .strip_suffix('\n')
-        .filter(|l| !l.contains('\n'))
-        .ok_or_else(unreadable)?;
-    let v: Value = serde_json::from_str(line).map_err(|_| unreadable())?;
-    parse_reply(&v).ok_or_else(unreadable)
+    let mut lines: Vec<&str> = out.stdout.split('\n').collect();
+    // What follows the last newline: nothing, or an unfinished line.
+    let rest = lines.pop().unwrap_or("");
+    if !rest.is_empty() && !out.timed_out {
+        return Err(unreadable());
+    }
+    let mut r = Reply {
+        parts: Vec::new(),
+        started: None,
+        finished: false,
+        failure: None,
+    };
+    for line in lines {
+        if r.finished {
+            return Err(unreadable());
+        }
+        let v: Value = serde_json::from_str(line).map_err(|_| unreadable())?;
+        let o = v.as_object().ok_or_else(unreadable)?;
+        if o.contains_key("ok") {
+            r.failure = parse_end(o).ok_or_else(unreadable)?;
+            r.finished = true;
+        } else if let Some(n) = o.get("start") {
+            let n = n.as_u64().and_then(|n| usize::try_from(n).ok());
+            match n {
+                Some(n) if o.len() == 1 && r.started.is_none_or(|s| n > s) => r.started = Some(n),
+                _ => return Err(unreadable()),
+            }
+        } else {
+            r.parts.push(parse_part(&v).ok_or_else(unreadable)?);
+        }
+    }
+    if !r.finished && !out.timed_out {
+        return Err(unreadable());
+    }
+    Ok(r)
 }
 
-fn parse_reply(v: &Value) -> Option<Reply> {
-    let o = v.as_object()?;
-    let parts = o
-        .get("sets")?
-        .as_array()?
-        .iter()
-        .map(parse_part)
-        .collect::<Option<Vec<_>>>()?;
-    let failure = match o.get("ok")?.as_bool()? {
-        true if o.len() == 2 => None,
-        false if o.len() == 6 => Some(Failure {
+/// The end line: `Some(None)` for a run that finished, `Some(Some(_))` for
+/// one that stopped at a failure.
+fn parse_end(o: &Map<String, Value>) -> Option<Option<Failure>> {
+    match o.get("ok")?.as_bool()? {
+        true if o.len() == 1 => Some(None),
+        false if o.len() == 5 => Some(Some(Failure {
             seed: match o.get("stage")?.as_str()? {
                 "seed" => true,
                 "query" => false,
@@ -177,10 +204,9 @@ fn parse_reply(v: &Value) -> Option<Reply> {
             kind: o.get("kind")?.as_str()?.to_string(),
             msg: o.get("msg")?.as_str()?.to_string(),
             statement: usize::try_from(o.get("statement")?.as_u64()?).ok()?,
-        }),
-        _ => return None,
-    };
-    Some(Reply { parts, failure })
+        })),
+        _ => None,
+    }
 }
 
 fn parse_part(v: &Value) -> Option<Part> {
@@ -279,26 +305,22 @@ pub(super) fn rows(sb: &Sandbox, seed: &str, query: &str) -> Result<SqlResult, S
     let out = sb
         .run_blocking(job)
         .map_err(|e| SqlFailure::Unavailable(e.to_string()))?;
-    let r = match reply(&out) {
-        Ok(r) => r,
-        Err(Stopped::TimedOut) => return Err(SqlFailure::TooLong),
-        Err(Stopped::Lost(m)) => return Err(SqlFailure::Unavailable(m)),
-    };
-    let bad_reply = || match unreadable() {
-        Stopped::Lost(m) => SqlFailure::Unavailable(m),
-        Stopped::TimedOut => SqlFailure::TooLong,
-    };
+    let bad = |Lost(m)| SqlFailure::Unavailable(m);
+    let r = reply(&out).map_err(bad)?;
+    if !r.finished {
+        return Err(SqlFailure::TooLong);
+    }
     if let Some(f) = r.failure {
         return Err(match f.kind.as_str() {
             "too_long" => SqlFailure::TooLong,
             "too_many_rows" => SqlFailure::TooManyRows,
             _ if f.seed => SqlFailure::Seed(first_line(&f.msg).to_string()),
-            kind => SqlFailure::Query(message(kind, &f.msg).ok_or_else(bad_reply)?),
+            kind => SqlFailure::Query(message(kind, &f.msg).ok_or_else(|| bad(unreadable()))?),
         });
     }
     let mut parts = r.parts.into_iter();
     let (Some(Part::Set { columns, rows }), None) = (parts.next(), parts.next()) else {
-        return Err(bad_reply());
+        return Err(bad(unreadable()));
     };
     let render = |w: Wire| match w {
         Wire::Null => NULL.to_string(),
@@ -317,7 +339,10 @@ pub(super) fn rows(sb: &Sandbox, seed: &str, query: &str) -> Result<SqlResult, S
 }
 
 /// [`super::SandboxExec`]'s `sql_run`: `native_run` in the sandbox, for at
-/// most `timeout_secs` capped by the sandbox's `max_run_secs`.
+/// most `timeout_secs` capped by the sandbox's `max_run_secs`. When the
+/// sandbox's own deadline stops the runner before its deadline does, what
+/// it printed is kept and the statement it was running is named, as
+/// natively.
 pub(super) fn run(
     sb: &Sandbox,
     seed: &str,
@@ -329,16 +354,15 @@ pub(super) fn run(
     let out = sb
         .run_blocking(job(Mode::Run { echo }, seed, script, secs))
         .map_err(|e| e.to_string())?;
-    let stopped = |s: Stopped| match s {
-        Stopped::TimedOut => Ok(SqlRunOutput {
-            items: Vec::new(),
-            error: Some(too_long(0, secs)),
+    let r = reply(&out).map_err(|Lost(m)| m)?;
+    let unreadable = || unreadable().0;
+    let seed_late = || SqlRunOutput {
+        items: Vec::new(),
+        error: Some(RunError {
+            statement: 0,
+            message: seed_too_long(secs),
+            timed_out: true,
         }),
-        Stopped::Lost(m) => Err(m),
-    };
-    let r = match reply(&out) {
-        Ok(r) => r,
-        Err(s) => return stopped(s),
     };
     let mut items = Vec::with_capacity(r.parts.len());
     for part in r.parts {
@@ -355,7 +379,7 @@ pub(super) fn run(
                             Wire::Real(v) => Cell::Number(real_text(v)?),
                             Wire::Text(t) => Cell::Text(String::from_utf8_lossy(&t).into_owned()),
                             // Run is sent a blob's bytes, as text.
-                            Wire::Blob => return stopped(unreadable()),
+                            Wire::Blob => return Err(unreadable()),
                         });
                     }
                     cells.push(r);
@@ -367,18 +391,21 @@ pub(super) fn run(
             }
         });
     }
+    if !r.finished {
+        // Stopped by the sandbox's deadline, in the seed or in a statement.
+        return Ok(match r.started {
+            None | Some(0) => seed_late(),
+            Some(n) => SqlRunOutput {
+                items,
+                error: Some(too_long(n, secs)),
+            },
+        });
+    }
     let error = match r.failure {
         None => None,
         Some(f) if f.seed => {
             if f.kind == "too_long" {
-                return Ok(SqlRunOutput {
-                    items: Vec::new(),
-                    error: Some(RunError {
-                        statement: 0,
-                        message: seed_too_long(secs),
-                        timed_out: true,
-                    }),
-                });
+                return Ok(seed_late());
             }
             return Err(seed_failed(first_line(&f.msg)));
         }
@@ -389,10 +416,7 @@ pub(super) fn run(
                 message: match kind {
                     "too_many_rows" => TOO_MANY_ROWS.to_string(),
                     "dot" => dot_command(&f.msg),
-                    _ => match message(kind, &f.msg) {
-                        Some(m) => m,
-                        None => return stopped(unreadable()),
-                    },
+                    _ => message(kind, &f.msg).ok_or_else(unreadable)?,
                 },
                 timed_out: false,
             },
@@ -423,40 +447,65 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_a_whole_reply_is_read() {
-        let out = |stdout: &str| ProcessOutput {
+    fn out(stdout: &str) -> ProcessOutput {
+        ProcessOutput {
             stdout: stdout.to_string(),
             stderr: String::new(),
             exit_code: Some(0),
             timed_out: false,
             truncated: false,
             output_lost: false,
-        };
-        let good = r#"{"ok":true,"sets":[{"columns":["a"],"rows":[[{"i":"1"}]]}]}"#;
-        assert!(reply(&out(&format!("{good}\n"))).is_ok());
+        }
+    }
+
+    const START: &str = "{\"start\":0}\n{\"start\":1}\n";
+    const SET: &str = r#"{"columns":["a"],"rows":[[{"i":"1"}]]}"#;
+
+    #[test]
+    fn only_a_whole_reply_is_read() {
+        let good = format!("{START}{SET}\n{{\"ok\":true}}\n");
+        let r = reply(&out(&good)).ok().unwrap();
+        assert!(r.finished && r.failure.is_none() && r.parts.len() == 1);
         let bad = [
             String::new(),
-            good.to_string(),
-            format!("{good}\n{good}\n"),
-            r#"{"ok":true,"sets":[{"columns":["a"],"rows":[[{"i":"x"}]]}]}"#.to_string() + "\n",
-            r#"{"ok":true,"sets":[{"columns":["a"],"rows":[[]]}]}"#.to_string() + "\n",
-            r#"{"ok":true,"sets":[{"columns":["a"],"rows":[[{"b":false}]]}]}"#.to_string() + "\n",
-            r#"{"ok":true,"sets":[],"extra":1}"#.to_string() + "\n",
-            r#"{"ok":false,"sets":[]}"#.to_string() + "\n",
+            format!("{START}{SET}\n"),
+            format!("{START}{SET}\n{{\"ok\":true}}"),
+            format!("{good}{{\"ok\":true}}\n"),
+            format!("{good}{SET}\n"),
+            "{\"start\":1}\n{\"start\":1}\n{\"ok\":true}\n".to_string(),
+            "{\"start\":-1}\n{\"ok\":true}\n".to_string(),
+            "{\"start\":0,\"x\":1}\n{\"ok\":true}\n".to_string(),
+            r#"{"columns":["a"],"rows":[[{"i":"x"}]]}"#.to_string() + "\n{\"ok\":true}\n",
+            r#"{"columns":["a"],"rows":[[]]}"#.to_string() + "\n{\"ok\":true}\n",
+            r#"{"columns":["a"],"rows":[[{"b":false}]]}"#.to_string() + "\n{\"ok\":true}\n",
+            "{\"ok\":true,\"extra\":1}\n".to_string(),
+            "{\"ok\":false}\n".to_string(),
         ];
         for text in bad {
-            assert!(
-                matches!(reply(&out(&text)), Err(Stopped::Lost(_))),
-                "{text:?}"
-            );
+            assert!(reply(&out(&text)).is_err(), "{text:?}");
         }
-        let mut cut = out(&format!("{good}\n"));
+        let mut cut = out(&good);
         cut.truncated = true;
-        assert!(matches!(reply(&cut), Err(Stopped::Lost(m)) if m.contains("too large")));
+        assert!(matches!(reply(&cut), Err(Lost(m)) if m.contains("too large")));
         let mut died = out("");
         died.exit_code = Some(1);
         died.stderr = "Traceback …\nMemoryError\n".into();
-        assert!(matches!(reply(&died), Err(Stopped::Lost(m)) if m.ends_with("MemoryError")));
+        assert!(matches!(reply(&died), Err(Lost(m)) if m.ends_with("MemoryError")));
+    }
+
+    #[test]
+    fn a_stopped_run_keeps_its_whole_lines() {
+        // Stopped by the sandbox in statement 2, half-way through a line.
+        let mut stopped = out(&format!("{START}{SET}\n{{\"start\":2}}\n{{\"colu"));
+        stopped.timed_out = true;
+        stopped.exit_code = None;
+        let r = reply(&stopped).ok().unwrap();
+        assert!(!r.finished);
+        assert_eq!(r.started, Some(2));
+        assert_eq!(r.parts.len(), 1);
+        // A whole line that isn't a reply line still fails closed.
+        let mut bad = out("{\"start\":0}\nnot json\n");
+        bad.timed_out = true;
+        assert!(reply(&bad).is_err());
     }
 }

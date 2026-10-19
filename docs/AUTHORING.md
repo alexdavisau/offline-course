@@ -230,7 +230,7 @@ The SQL is hardened, in the local app as on a server: `ATTACH` (and `VACUUM INTO
 
 Only the query file's **first statement** runs: anything after it is ignored, as `prepare` ignores it, so a file with two queries is graded on the first.
 
-**On a server** the seed and query run inside the sandbox (§10, "On the server"), in our runtime's SQLite 3.54.1, with the same hardening, deadline and row cap; the local app runs them in its own SQLite 3.46. The query is the learner's saved file (or its starter), and only the runner, the seed and the query are mounted. Values come back exactly (an integer's digits, a real's bits, a text's bytes) and are compared as the local app compares them, so a result, a failure and its wording are the same in both, and `tests/sandbox_sql.rs` checks every bundled `sql_rows` lesson both ways. Known differences:
+**On a server** the seed and query run inside the sandbox (§10, "On the server"), in our runtime's SQLite 3.54.1, with the same hardening, deadline and row cap; the local app runs them in its own SQLite 3.46. The query is the learner's saved file (or its starter, as `/work` has them in §10), read exactly as written, `\r\n` included; only the runner, the seed and the query are mounted. Values come back exactly (an integer's digits, a real's bits, a text's bytes) and are compared as the local app compares them, so a result, a failure and its wording are the same in both, and `tests/sandbox_sql.rs` checks every bundled `sql_rows` lesson both ways. Known differences:
 
 - SQL that turns a real into text itself (`CAST(x AS TEXT)`, `x || ''`) gets up to 17 significant digits on a server where the local app gets 15: `CAST(1.0/3 AS TEXT)` is `'0.33333333333333332'` there and `'0.333333333333333'` locally, so it compares as `0.3333333333333333` against `0.333333333333333`. A real left as a real compares the same in both. Round values in SQL (`ROUND`, `printf('%.2f', …)`), as the bundled lessons do;
 - SQL functions newer than SQLite 3.46 work only on a server: don't use them in lessons;
@@ -987,7 +987,7 @@ Only a bare number or string counts as "typed in" (`total = -29` counts as calcu
 
 On a server a `python` check runs inside the sandbox (Plan 2c), a WebAssembly build of the same CPython version, and sees only what it needs:
 
-- `/work`: the learner's editable files, as last saved (or their starters). The script runs there, and `WORK_DIR` is `/work`.
+- `/work`: the learner's editable files, as last saved, or their starters for files they never touched. A file they deleted isn't there, as in a working copy, until a reset brings its starter back. The script runs there, and `WORK_DIR` is `/work`.
 - `/module`, read-only: the module's `_lib/` and `_data/`, the plain files of the lesson's chapter folder (`_chapter.md`) and the lesson's own folder. `MODULE_DIR` is `/module` and `LESSON_DIR` is `/module/<chapter>/<lesson>`. Nothing else of the module is there: no `solutions/`, no `assets/`, no other lesson and no file at the module root. Hidden names and `__pycache__` are left out, a symbolic link anywhere in those folders fails the check, and the module part may be at most 4 MiB and the run's files at most 256 in all.
 - `/tmp`, empty and writable (`tempfile` works), and the standard library. No network, no other process and none of the server's environment.
 

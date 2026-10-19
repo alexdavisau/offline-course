@@ -776,3 +776,180 @@ fn sql_failures_never_pass() {
     assert_eq!(got, Err(BUSY_MESSAGE.to_string()));
     rt().block_on(hog).unwrap().unwrap();
 }
+
+/// Fix round 1 (I-1): the seed and query reach SQLite exactly as written,
+/// `\r\n` and a lone `\r` included, as they reach the local app's.
+#[test]
+fn carriage_returns_reach_sqlite_unchanged() {
+    require_sqlite("carriage_returns_reach_sqlite_unchanged");
+    let query = "SELECT length('a\r\nb') AS n, hex('x\ry') AS h;\r\n";
+    let rows = sandbox_rows("", query).unwrap();
+    assert_eq!(rows.rows, [["4", "780D79"]]);
+    let crlf_seed = "CREATE TABLE t(v TEXT);\r\nINSERT INTO t VALUES ('a\r\nb');\r\n";
+    let seeded = sandbox_rows(crlf_seed, "SELECT length(v), hex(v) FROM t").unwrap();
+    assert_eq!(seeded.rows, [["4", "610D0A62"]]);
+    let script = "-- note\r\nSELECT length('a\r\nb') AS n;\r\nSELECT hex('x\ry') AS h;\r\n";
+    let echoed = sandbox_script(crlf_seed, script, true, 5).unwrap();
+    assert!(
+        echoed.starts_with("-- note\r\nSELECT length('a\r\nb') AS n;\r\n"),
+        "{echoed:?}"
+    );
+    assert!(echoed.contains("\n4\n"), "{echoed:?}");
+    #[cfg(feature = "local")]
+    {
+        assert_eq!(native_rows("", query).unwrap(), rows);
+        assert_eq!(
+            native_rows(crlf_seed, "SELECT length(v), hex(v) FROM t").unwrap(),
+            seeded
+        );
+        for echo in [false, true] {
+            assert_eq!(
+                sandbox_script(crlf_seed, script, echo, 5),
+                native_script(crlf_seed, script, echo, 5),
+                "echo={echo}"
+            );
+        }
+    }
+    // A learner's CRLF file, through a bundled lesson's check and Run.
+    let ms = modules();
+    let (m, l) = lessons_where(&ms, |l| {
+        matches!(l.check, CheckSpec::SqlRows { .. }) && has_sql_run(l)
+    })[0];
+    let crlf = |work: Files| -> Files {
+        work.into_iter()
+            .map(|(n, b)| {
+                let t = String::from_utf8(b).unwrap().replace('\n', "\r\n");
+                (n, t.into_bytes())
+            })
+            .collect()
+    };
+    let sol = crlf(solution(m, l));
+    let o = sandbox_check(m, l, sol.clone());
+    assert!(o.passed, "{o:?}");
+    let run = sandbox_run(m, l, sol.clone()).unwrap();
+    assert_eq!(run.exit_code, Some(0), "{run:?}");
+    #[cfg(feature = "local")]
+    {
+        assert_eq!(verdict(&native_check(m, l, &sol)), verdict(&o));
+        assert_eq!(native_run(m, l, &sol), Ok(run));
+    }
+}
+
+/// Fix round 1 (M-2): when the sandbox's own deadline stops the runner
+/// before the runner's deadline does, Run still names the statement it was
+/// in and keeps what it printed before, as natively.
+#[test]
+fn backstop_timeout_keeps_runs_output() {
+    require_sqlite("backstop_timeout_keeps_runs_output");
+    // Every run capped at 1 s, which the runner also takes as its own
+    // deadline but counts from after the interpreter's start: the
+    // sandbox's deadline, counted from the launch, comes first.
+    let scratch = tempfile::tempdir().unwrap();
+    let mut cfg = dev_cfg(scratch.path());
+    cfg.max_check_secs = 1;
+    cfg.max_run_secs = 1;
+    let quick = Sandbox::new(cfg).unwrap();
+    let m = modules().into_iter().find(|m| m.id == "sql").unwrap();
+    let l = m.lessons().next().unwrap();
+    let exec = SandboxExec::new(quick, LessonInputs::new(&m, l, Vec::new()).unwrap());
+    let endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) \
+                   SELECT COUNT(*) FROM n";
+    let script = format!("SELECT 1 AS a;\nSELECT 2 AS b;\n{endless};\nSELECT 3;\n");
+    let got = with_ctx(&exec, |ctx| exec.sql_run(ctx, "", &script, true, 5))
+        .map(|o| trainer::check::sqlrun::format_column_mode(&o))
+        .unwrap();
+    let want = format!(
+        "SELECT 1 AS a;\na\n-\n1\nSELECT 2 AS b;\nb\n-\n2\n{endless};\n\
+         Error in statement 3: it took longer than 1 s — does a recursive query never stop?\n"
+    );
+    assert_eq!(got, want);
+    #[cfg(feature = "local")]
+    assert_eq!(native_script("", &script, true, 1).unwrap(), want);
+    // In the seed, it is the seed's timeout.
+    let got = with_ctx(&exec, |ctx| {
+        exec.sql_run(ctx, &format!("{endless};"), "SELECT 1;\n", false, 5)
+    })
+    .map(|o| trainer::check::sqlrun::format_column_mode(&o))
+    .unwrap();
+    assert_eq!(got, "the lesson's data took longer than 1 s to load\n");
+    // A check stopped there is a timed-out query.
+    let got = with_ctx(&exec, |ctx| exec.sql(ctx, "", endless));
+    assert_eq!(got, Err(SqlFailure::TooLong));
+}
+
+/// Fix round 1 (M-1): a file the learner deleted stays deleted on the
+/// server, as in a working copy: its starter stands in only for a file
+/// they never touched, and a reset brings it back.
+#[test]
+fn deleted_files_stay_deleted_on_the_server() {
+    use trainer::accounts::files::FileStore;
+    use trainer::work_store::WorkStore;
+    require_sqlite("deleted_files_stay_deleted_on_the_server");
+    let db = tempfile::tempdir().unwrap();
+    let files = Arc::new(
+        FileStore::open(
+            &db.path().join("p.db"),
+            Arc::new(trainer::accounts::SystemClock),
+            "srv",
+        )
+        .unwrap(),
+    );
+    let store = WorkStore::Db(files.clone());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let python = modules().into_iter().find(|m| m.id == "python").unwrap();
+    let sql = modules().into_iter().find(|m| m.id == "sql").unwrap();
+    let py_l = python.lessons().find(|l| l.key == "arithmetic").unwrap();
+    let sql_l = sql.lessons().find(|l| has_sql_run(l)).unwrap();
+    #[cfg(feature = "local")]
+    let paths = regex::Regex::new(r"/\S*/").unwrap();
+    for (m, l) in [(&python, py_l), (&sql, sql_l)] {
+        let name = l.editable[0].clone();
+        let rev = i64::from(l.revision);
+        assert_eq!(
+            store.work_files("u", m, l).unwrap(),
+            starter(l),
+            "untouched"
+        );
+        files
+            .put(
+                "u",
+                &m.id,
+                &l.key,
+                rev,
+                &name,
+                "-- mine\n",
+                now,
+                "dev",
+                None,
+            )
+            .unwrap();
+        assert!(files.delete("u", &m.id, &l.key, rev, &name).unwrap());
+        let work = store.work_files("u", m, l).unwrap();
+        assert!(work.iter().all(|(n, _)| *n != name), "{work:?}");
+
+        let run = sandbox_run(m, l, work.clone()).unwrap();
+        assert_eq!(run.stderr, format!("{name} doesn't exist yet\n"));
+        assert_eq!(run.exit_code, Some(1));
+        let o = sandbox_check(m, l, work.clone());
+        assert!(!o.passed, "{o:?}");
+        #[cfg(feature = "local")]
+        {
+            assert_eq!(native_run(m, l, &work), Ok(run));
+            // checkkit names the file by its absolute path, which differs
+            // (`/work/main.py` in the sandbox): compare the rest.
+            let plain =
+                |o: &CheckOutcome| paths.replace_all(&verdict(o).to_string(), "/").into_owned();
+            assert_eq!(plain(&native_check(m, l, &work)), plain(&o));
+        }
+
+        store.reset("u", m, l).unwrap();
+        assert_eq!(
+            store.work_files("u", m, l).unwrap(),
+            starter(l),
+            "after reset"
+        );
+    }
+}

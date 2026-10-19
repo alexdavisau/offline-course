@@ -310,15 +310,22 @@ impl WorkStore {
             }
             WorkStore::Db(files) => {
                 let mut starters = HashMap::new();
+                let mut restore = Vec::new();
                 for name in stored_names(l) {
                     let start = if name == ANSWERS_FILE {
                         answers_file(&[])
                     } else {
-                        starter(l, name)?.unwrap_or_default()
+                        match starter(l, name)? {
+                            Some(text) => {
+                                restore.push(name);
+                                text
+                            }
+                            None => String::new(),
+                        }
                     };
                     starters.insert(name.to_string(), start);
                 }
-                files.reset(learner, &m.id, &l.key, revision(l), &starters)?;
+                files.reset(learner, &m.id, &l.key, revision(l), &starters, &restore)?;
                 Ok(())
             }
         }
@@ -393,9 +400,11 @@ impl WorkStore {
     }
 
     /// The learner's editable files for a run that gets them as bytes (the
-    /// server's sandbox): each as saved, else its starter. A file with
-    /// neither doesn't exist yet and is left out, as it is from a working
-    /// copy. On disk the working copy is read, never through a link.
+    /// server's sandbox): each as saved, else its starter. The starter
+    /// stands in only for a file the learner never touched: one they
+    /// deleted is left out, as is a file with neither, so it doesn't exist
+    /// yet, as in a working copy. On disk the working copy is read, never
+    /// through a link.
     pub fn work_files(
         &self,
         learner: &str,
@@ -418,8 +427,10 @@ impl WorkStore {
             }
             WorkStore::Db(files) => {
                 for name in &l.editable {
-                    let bytes = match files.get(learner, &m.id, &l.key, revision(l), name)? {
+                    let (id, key, rev) = (&m.id, &l.key, revision(l));
+                    let bytes = match files.get(learner, id, key, rev, name)? {
                         Some(f) => Some(f.content.into_bytes()),
+                        None if files.is_deleted(learner, id, key, rev, name)? => None,
                         None => starter_bytes(l, name)?,
                     };
                     if let Some(bytes) = bytes {
