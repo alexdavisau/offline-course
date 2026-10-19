@@ -313,6 +313,7 @@ class FixRound1(unittest.TestCase):
         self.assertIsNotNone(goal("rate", "SELECT 'rate', 2.0/3;", q))
 
 
+@unittest.skipIf(sys.platform == "wasi", "WASI has no subprocess")
 class MainQuery(unittest.TestCase):
     """main_query end to end: goal names, the learner's file and the seed, the way a check.py calls it."""
 

@@ -89,7 +89,8 @@ pub const WROTE_TOO_MUCH: &str = "the program wrote too much";
 /// The stderr line when a run tries to hold more than `MAX_HANDLES`.
 pub const TOO_MANY_FILES: &str = "the program opened too many files at once";
 /// What a missing or broken runtime tells the operator to do.
-pub const FETCH_HINT: &str = "run scripts/fetch-python-wasi.sh";
+pub const FETCH_HINT: &str =
+    "run scripts/build-python-wasi.sh, or scripts/fetch-python-wasi.sh for the interim test runtime";
 
 /// The epoch tick. A deadline is a whole number of ticks.
 const TICK: Duration = Duration::from_millis(10);

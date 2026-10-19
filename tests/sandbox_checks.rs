@@ -4,7 +4,8 @@
 //! These need the Python runtime, found as `tests/sandbox_escape.rs` finds
 //! it (`$TRAINER_PYTHON_WASI`, else `third_party/python-wasi/runtime/`); when
 //! it is missing every test fails with the instruction to run
-//! `scripts/fetch-python-wasi.sh`.
+//! `scripts/build-python-wasi.sh` (our own runtime) or
+//! `scripts/fetch-python-wasi.sh` (the interim fallback).
 //!
 //! Each run gets the learner's files as the server has them (bytes, never a
 //! folder on the host): here they are read from a starter or solution copy
@@ -37,8 +38,9 @@ fn runtime_dir() -> PathBuf {
         });
     assert!(
         dir.join("python.wasm").is_file(),
-        "the Python sandbox runtime is missing at {}: run scripts/fetch-python-wasi.sh \
-         (or set TRAINER_PYTHON_WASI to a runtime folder)",
+        "the Python sandbox runtime is missing at {}: run scripts/build-python-wasi.sh, \
+         or scripts/fetch-python-wasi.sh for the interim test runtime (or set \
+         TRAINER_PYTHON_WASI to a runtime folder)",
         dir.display()
     );
     dir
@@ -321,23 +323,52 @@ fn run_script_lessons_in_sandbox() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// Whether the runtime is the interim test build (Brett Cannon's CPython
-/// 3.15.0 WASI zip), identified by the SHA-256 that `VERSIONS.txt` records
-/// for it. It has no `_sqlite3`, so nothing that imports `sqlite3` can run.
+/// The runtimes `VERSIONS.txt` records, told apart by `python.wasm`'s
+/// SHA-256: our own build (`build_wasm_sha256`, with `_sqlite3`) or the
+/// interim test build (Brett Cannon's CPython 3.15.0 WASI zip,
+/// `interim_wasm_sha256`), the fallback, which has no `_sqlite3`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Runtime {
+    Ours,
+    Interim,
+}
+
+/// Which recorded runtime the tests run on. Any other `python.wasm` fails
+/// every test that asks: an artefact is only used against its recorded hash.
+fn which_runtime() -> Runtime {
+    static WHICH: OnceLock<Runtime> = OnceLock::new();
+    *WHICH.get_or_init(|| {
+        let versions = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("third_party/python-wasi/VERSIONS.txt"),
+        )
+        .unwrap();
+        let recorded = |key: &str| {
+            versions
+                .lines()
+                .find_map(|l| l.strip_prefix(key))
+                .unwrap_or_else(|| panic!("VERSIONS.txt records no {key}"))
+                .trim()
+                .to_string()
+        };
+        let got = Sha256::digest(fs::read(runtime_dir().join("python.wasm")).unwrap());
+        let got: String = got.iter().map(|b| format!("{b:02x}")).collect();
+        if got == recorded("build_wasm_sha256:") {
+            Runtime::Ours
+        } else if got == recorded("interim_wasm_sha256:") {
+            Runtime::Interim
+        } else {
+            panic!(
+                "{}/python.wasm (SHA-256 {got}) is neither runtime VERSIONS.txt records: \
+                 run scripts/build-python-wasi.sh",
+                runtime_dir().display()
+            )
+        }
+    })
+}
+
+/// Whether the runtime is the interim fallback, which can't import sqlite3.
 fn runtime_is_interim_without_sqlite() -> bool {
-    let versions = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("third_party/python-wasi/VERSIONS.txt"),
-    )
-    .unwrap();
-    let want = versions
-        .lines()
-        .find_map(|l| l.strip_prefix("interim_wasm_sha256:"))
-        .expect("VERSIONS.txt records the interim runtime's hash")
-        .trim()
-        .to_string();
-    let got = Sha256::digest(fs::read(runtime_dir().join("python.wasm")).unwrap());
-    let got: String = got.iter().map(|b| format!("{b:02x}")).collect();
-    got == want
+    which_runtime() == Runtime::Interim
 }
 
 #[test]
@@ -353,14 +384,15 @@ fn casecheck_lessons_in_sandbox() {
         })
         .collect();
     assert_eq!(lessons.len(), 9, "the casecheck lessons");
-    // The interim runtime can't import sqlite3, so here every casecheck
-    // lesson must fail closed, saying why. With a runtime that has
-    // `_sqlite3` (Task 9's build) the real verdicts are required.
+    // With our own runtime the real verdicts are required. On the interim
+    // fallback, which can't import sqlite3, every casecheck lesson must
+    // fail closed instead, saying why.
     let no_sqlite = runtime_is_interim_without_sqlite();
     if no_sqlite {
         eprintln!(
             "casecheck_lessons_in_sandbox: the interim runtime has no _sqlite3; checking that \
-             all 9 fail closed. The pass-on-solution half needs Task 9's runtime."
+             all 9 fail closed. The pass-on-solution half needs our own runtime \
+             (scripts/build-python-wasi.sh)."
         );
     }
     let problems: Vec<String> = par(&lessons, |(m, l)| {
@@ -635,28 +667,11 @@ print(json.dumps({"fail": json.dumps({"module": sorted(seen), "root": root, "env
     }
 }
 
-#[test]
-fn checkkit_unit_tests_pass_in_sandbox() {
-    let lib = Path::new("modules/python/_lib");
-    let files: Vec<(String, Vec<u8>)> = ["checkkit.py", "test_checkkit.py"]
-        .iter()
-        .map(|n| (format!("_lib/{n}"), fs::read(lib.join(n)).unwrap()))
-        .collect();
+/// A one-off program in the shared sandbox, with `files` mounted at
+/// `/module`.
+fn run_python(argv: &[&str], files: Vec<(String, Vec<u8>)>) -> ProcessOutput {
     let job = Job {
-        argv: [
-            "python",
-            "-I",
-            "-B",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "/module/_lib",
-            "-p",
-            "test_*.py",
-        ]
-        .map(String::from)
-        .to_vec(),
+        argv: argv.iter().map(|a| a.to_string()).collect(),
         env: Vec::new(),
         mounts: vec![Mount {
             guest: MODULE,
@@ -665,21 +680,39 @@ fn checkkit_unit_tests_pass_in_sandbox() {
         }],
         deadline: Duration::from_secs(15),
     };
-    let o = rt().block_on(shared().run(job)).unwrap();
-    assert_eq!(o.exit_code, Some(0), "{o:?}");
-    assert!(o.stderr.trim_end().ends_with("OK"), "{}", o.stderr);
-    let ran = |s: &str| {
-        s.lines().find_map(|l| {
-            l.strip_prefix("Ran ")?
-                .split(' ')
-                .next()?
-                .parse::<usize>()
-                .ok()
-        })
-    };
-    let in_sandbox = ran(&o.stderr).expect("unittest's summary");
+    rt().block_on(shared().run(job)).unwrap()
+}
 
-    // And natively, the same tests.
+/// The stdlib unittest suite next to a helper (`lib`, e.g.
+/// `modules/python/_lib`), in the sandbox: the helper and its tests are
+/// mounted at `/module/_lib`.
+fn unit_tests_in_sandbox(lib: &str, names: &[&str]) -> ProcessOutput {
+    let files: Vec<(String, Vec<u8>)> = names
+        .iter()
+        .map(|n| {
+            (
+                format!("_lib/{n}"),
+                fs::read(Path::new(lib).join(n)).unwrap(),
+            )
+        })
+        .collect();
+    let argv = [
+        "python",
+        "-I",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "/module/_lib",
+        "-p",
+        "test_*.py",
+    ];
+    run_python(&argv, files)
+}
+
+/// The same suite natively; its stderr.
+fn native_unit_tests(lib: &str) -> String {
     let out = std::process::Command::new("python3")
         .args([
             "-I",
@@ -688,13 +721,124 @@ fn checkkit_unit_tests_pass_in_sandbox() {
             "unittest",
             "discover",
             "-s",
-            "modules/python/_lib",
+            lib,
             "-p",
             "test_*.py",
         ])
         .output()
         .expect("python3 should run");
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{stderr}");
-    assert_eq!(ran(&stderr), Some(in_sandbox), "{stderr}\n{}", o.stderr);
+    stderr
+}
+
+/// How many tests unittest's summary says it ran.
+fn ran(stderr: &str) -> Option<usize> {
+    stderr.lines().find_map(|l| {
+        l.strip_prefix("Ran ")?
+            .split(' ')
+            .next()?
+            .parse::<usize>()
+            .ok()
+    })
+}
+
+#[test]
+fn checkkit_unit_tests_pass_in_sandbox() {
+    let lib = "modules/python/_lib";
+    let o = unit_tests_in_sandbox(lib, &["checkkit.py", "test_checkkit.py"]);
+    assert_eq!(o.exit_code, Some(0), "{o:?}");
+    assert!(o.stderr.trim_end().ends_with("OK"), "{}", o.stderr);
+    let in_sandbox = ran(&o.stderr).expect("unittest's summary");
+    let native = native_unit_tests(lib);
+    assert_eq!(ran(&native), Some(in_sandbox), "{native}\n{}", o.stderr);
+}
+
+#[test]
+fn sqlcheck_unit_tests_pass_in_sandbox() {
+    let lib = "modules/sql/_lib";
+    let o = unit_tests_in_sandbox(lib, &["sqlcheck.py", "test_sqlcheck.py"]);
+    if runtime_is_interim_without_sqlite() {
+        // The fallback can't import sqlite3: the suite must fail, saying why.
+        assert_ne!(o.exit_code, Some(0), "{o:?}");
+        assert!(o.stderr.contains("_sqlite3"), "{}", o.stderr);
+        return;
+    }
+    assert_eq!(o.exit_code, Some(0), "{o:?}");
+    // MainQuery runs sqlcheck in a subprocess, which WASI doesn't have, so
+    // its 3 tests skip there. The lessons' own checks run main_query in the
+    // sandbox end to end.
+    assert!(
+        o.stderr.trim_end().ends_with("OK (skipped=3)"),
+        "{}",
+        o.stderr
+    );
+    let in_sandbox = ran(&o.stderr).expect("unittest's summary");
+    let native = native_unit_tests(lib);
+    assert!(native.trim_end().ends_with("OK"), "{native}");
+    assert_eq!(ran(&native), Some(in_sandbox), "{native}\n{}", o.stderr);
+}
+
+/// U1: our runtime's `_sqlite3` and the SQLite it was built with.
+#[test]
+fn sqlite3_in_sandbox() {
+    let o = run_python(
+        &[
+            "python",
+            "-c",
+            "import _sqlite3, sqlite3; print(sqlite3.sqlite_version)",
+        ],
+        Vec::new(),
+    );
+    match which_runtime() {
+        Runtime::Ours => {
+            assert_eq!(o.exit_code, Some(0), "{o:?}");
+            assert_eq!(o.stdout, "3.54.1\n", "{o:?}");
+        }
+        Runtime::Interim => {
+            assert_ne!(o.exit_code, Some(0), "{o:?}");
+            assert!(o.stderr.contains("_sqlite3"), "{o:?}");
+        }
+    }
+}
+
+/// The 50-run timing in Task 4b's report: `print(1)`, and the cafe seed
+/// plus a JOIN/GROUP BY query. Run it with
+/// `cargo test --release --features sandbox --test sandbox_checks -- --ignored --nocapture timing`.
+#[test]
+#[ignore = "timing, not a check: run by hand"]
+fn timing_print_and_cafe_query() {
+    const QUERY: &str = "import sqlite3\n\
+        db = sqlite3.connect(':memory:')\n\
+        db.executescript(open('/module/_data/cafe.sql').read())\n\
+        print(db.execute('SELECT i.category, SUM(o.quantity * i.price) FROM orders o \
+        JOIN items i ON i.item_id = o.item_id GROUP BY i.category ORDER BY 2 DESC').fetchall())\n";
+    let cafe = fs::read("modules/sql/_data/cafe.sql").unwrap();
+    let cases = [
+        ("print(1)", "print(1)", Vec::new()),
+        (
+            "cafe seed + JOIN/GROUP BY",
+            QUERY,
+            vec![("_data/cafe.sql".to_string(), cafe)],
+        ),
+    ];
+    // One warm-up run so the timings start from a compiled module.
+    run_python(&["python", "-c", "pass"], Vec::new());
+    for (name, code, files) in cases {
+        let mut ms: Vec<f64> = (0..50)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                let o = run_python(&["python", "-c", code], files.clone());
+                assert_eq!(o.exit_code, Some(0), "{o:?}");
+                t.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        ms.sort_by(f64::total_cmp);
+        eprintln!(
+            "{name}: p50 {:.1} ms, p95 {:.1} ms ({:?})",
+            ms[24],
+            ms[47],
+            which_runtime()
+        );
+    }
 }

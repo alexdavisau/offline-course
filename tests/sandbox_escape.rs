@@ -2,7 +2,8 @@
 //!
 //! These need the Python runtime. It is found at `$TRAINER_PYTHON_WASI`, or
 //! else at `third_party/python-wasi/runtime/`; when it is missing every test
-//! fails with the instruction to run `scripts/fetch-python-wasi.sh`. The
+//! fails with the instruction to run `scripts/build-python-wasi.sh` (or
+//! `scripts/fetch-python-wasi.sh` for the interim fallback). The
 //! tests run one at a time (they share one sandbox, and two measure memory
 //! and the scratch folder), and each checks the scratch folder is empty after
 //! its runs.
@@ -30,8 +31,9 @@ fn runtime_dir() -> PathBuf {
         });
     assert!(
         dir.join("python.wasm").is_file(),
-        "the Python sandbox runtime is missing at {}: run scripts/fetch-python-wasi.sh \
-         (or set TRAINER_PYTHON_WASI to a runtime folder)",
+        "the Python sandbox runtime is missing at {}: run scripts/build-python-wasi.sh, \
+         or scripts/fetch-python-wasi.sh for the interim test runtime (or set \
+         TRAINER_PYTHON_WASI to a runtime folder)",
         dir.display()
     );
     dir
@@ -700,7 +702,7 @@ async fn missing_runtime_fails_loudly() {
         .err()
         .expect("an empty runtime folder is refused");
     assert!(
-        e.to_string().contains("scripts/fetch-python-wasi.sh"),
+        e.to_string().contains("scripts/build-python-wasi.sh"),
         "{e:#}"
     );
 
@@ -710,7 +712,7 @@ async fn missing_runtime_fails_loudly() {
         .err()
         .expect("a runtime with no stdlib is refused");
     assert!(
-        format!("{e:#}").contains("scripts/fetch-python-wasi.sh"),
+        format!("{e:#}").contains("scripts/build-python-wasi.sh"),
         "{e:#}"
     );
 
@@ -724,7 +726,7 @@ async fn missing_runtime_fails_loudly() {
 #[tokio::test]
 async fn stdlib_loads_from_pyc() {
     let _g = SERIAL.lock().await;
-    // scripts/fetch-python-wasi.sh precompiles the standard library; a stale
+    // Both runtime scripts precompile the standard library; a stale
     // or mismatched .pyc would be ignored silently and start-up would be
     // several times slower (Task 1).
     let o = run(Job {

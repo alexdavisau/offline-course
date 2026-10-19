@@ -31,6 +31,34 @@ multi-platform index, read from the registry's `Docker-Content-Digest` header:
 To re-check one on Pinky: `docker buildx imagetools inspect rust:1.90-slim-bookworm`.
 A new digest is a new approval.
 
+### The Python sandbox runtime
+
+The sandbox runs our own CPython 3.15.0 WASI build with `_sqlite3`
+(SQLite 3.54.1, wasi-sdk 33; approvals B2 option b and B3), made by
+`deploy/python-wasi.Dockerfile`. To rebuild it on Pinky and install the tree
+in `third_party/python-wasi/runtime/` (gitignored) on the Mac:
+
+```sh
+scripts/build-python-wasi.sh
+```
+
+The script streams the Dockerfile and the source lines of
+`third_party/python-wasi/VERSIONS.txt` to Pinky, builds
+`python-wasi-build:3.15.0` with the classic builder, and streams the tree
+back with one `docker run --rm`. Every download is checked against its
+recorded SHA-256 in the build, and the built `python.wasm` against
+`build_wasm_size` and `build_wasm_sha256`; on any mismatch nothing is
+installed. A build that differs is a new artefact: record it in
+`VERSIONS.txt` on purpose. Pinky keeps only the image and its build cache.
+
+| Image | Digest |
+|---|---|
+| `debian:bookworm-slim` (Pinky's `debian:12-slim`) | `sha256:67b30a61dc87758f0caf819646104f29ecbda97d920aaf5edc834128ac8493d3` |
+
+`scripts/fetch-python-wasi.sh` installs the interim test runtime (no
+`_sqlite3`, never shipped) as a fallback for tests; it won't replace our own
+build.
+
 ## Run
 
 `compose.yml` is the stack: `restart: unless-stopped`, `init: true` (so

@@ -3,8 +3,9 @@
 # python.wasm and lib/python3.15/, with the standard library precompiled to
 # .pyc (a checkkit start-up is about 6x faster with them: Plan 2c Task 1).
 #
-# For now this is the interim test runtime recorded in VERSIONS.txt (Plan 2c
-# Tasks 2-8 only, never shipped). Task 9 replaces it with our own build.
+# This is the interim test runtime recorded in VERSIONS.txt (never shipped),
+# the fallback for tests. Our own runtime, with _sqlite3, comes from
+# scripts/build-python-wasi.sh; this script refuses to replace it.
 #
 # Usage:
 #   scripts/fetch-python-wasi.sh               download the zip from its URL
@@ -64,6 +65,11 @@ zip_sha=$(field interim_zip_sha256)
 wasm_size=$(field interim_wasm_size)
 wasm_sha=$(field interim_wasm_sha256)
 stdlib=$(field interim_stdlib)
+
+own_sha=$(field build_wasm_sha256)
+if [ -f "$dest/python.wasm" ] && [ "$(sha256 "$dest/python.wasm")" = "$own_sha" ]; then
+    die "$dest holds our own runtime (scripts/build-python-wasi.sh); remove it first to fall back to the interim one"
+fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/python-wasi.XXXXXX")
 trap 'rm -rf "$work"' EXIT
