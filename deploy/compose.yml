@@ -1,10 +1,15 @@
 # The trainer server on Pinky. No secrets here: the admin account is made
 # with `--create-admin` inside the container, and everything else is flags.
+#
+# Written by deploy/render-compose.sh for TRAINER_SANDBOX_SLOTS=4
+# (TRAINER_SANDBOX_SLOT_MEMORY_MB=256, TRAINER_SANDBOX_SLOT_SCRATCH_MB=24).
+# Don't edit the sandbox lines by hand: change the number and run it again
+# (deploy/README.md, "Sizing the sandbox").
 services:
   trainer:
     # Built on Pinky from a commit (`trainer-local:<date>-<short commit>`);
     # see deploy/README.md. Keep the previous tag for rollback.
-    image: trainer-local:2026-10-19-77a72a2
+    image: trainer-local:2026-10-19-09c4464
     container_name: trainer
     restart: unless-stopped
     # Docker's bundled init (tini) is PID 1 and forwards SIGTERM, so a stop
@@ -15,12 +20,22 @@ services:
     ports:
       - "8747:8747"
     user: "1000:1000"
+    # 4 slots × (256 MiB of run memory + a 24 MiB tmpfs) + 384 MiB for the server.
+    mem_limit: 1504m
+    cpus: "6"
     environment:
       - TZ=Australia/Sydney
     volumes:
       - /mnt/docker-data/data/trainer:/data
-    # Appended to the image's `serve` entrypoint. `--trusted-proxy` is added
-    # here (not in env) once the tunnel's peer is measured.
+    # The sandbox's scratch: its own size-capped tmpfs per slot, so the
+    # kernel caps each run's files (the server checks them at start-up).
+    tmpfs:
+      - /sandbox/0:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/1:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/2:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/3:size=24m,mode=0700,uid=1000,gid=1000
+    # Appended to the image's `serve` entrypoint (which already passes
+    # `--sandbox-runtime /app/python --sandbox-scratch /sandbox`).
     command:
       - --public-origin
       - http://192.168.1.22:8747
@@ -32,3 +47,9 @@ services:
       # bridge gateway; see trainer.md for the caveat).
       - --trusted-proxy
       - 192.168.80.1/32
+      - --sandbox-slots
+      - "4"
+      - --sandbox-slot-memory-mb
+      - "256"
+      - --sandbox-slot-scratch-mb
+      - "24"
