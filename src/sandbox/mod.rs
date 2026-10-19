@@ -145,6 +145,10 @@ const SELF_TEST: &str =
 const NOT_TESTED: &str = "sandbox: the self-test hasn't run yet";
 /// How often the server repeats the self-test.
 pub const SELF_TEST_EVERY: Duration = Duration::from_secs(5 * 60);
+/// How old a passed self-test may be before `/healthz` stops believing it:
+/// two missed rounds and a minute, so a watcher that died or a self-test
+/// that hangs turns the server unhealthy instead of leaving "ok" forever.
+pub const SELF_TEST_MAX_AGE: Duration = Duration::from_secs(2 * 5 * 60 + 60);
 
 /// The only variables a job may add; the sandbox sets the rest itself.
 const JOB_ENV: [&str; 2] = ["MODULE_DIR", "LESSON_DIR"];
@@ -168,6 +172,8 @@ pub struct SandboxConfig {
     pub slot_wait: Duration,
     /// The most one run's scratch folder may hold.
     pub scratch_budget_bytes: u64,
+    /// How long a passed self-test counts for [`Sandbox::health`].
+    pub self_test_max_age: Duration,
     /// Dev and tests only (`serve --sandbox-dev-scratch`): accept slot
     /// folders that aren't each their own sized tmpfs, and make missing ones.
     /// The budget walk is then the only limit on a run's scratch space.
@@ -187,6 +193,7 @@ impl SandboxConfig {
             max_run_secs: 10,
             slot_wait: Duration::from_secs(10),
             scratch_budget_bytes: 16 * 1024 * 1024,
+            self_test_max_age: SELF_TEST_MAX_AGE,
             dev_scratch: false,
         }
     }
@@ -229,9 +236,9 @@ pub struct Sandbox {
     /// `/lib/python3.X/site-packages`, where `SITECUSTOMIZE` is mounted.
     site_guest: String,
     ticker_stop: Arc<AtomicBool>,
-    /// The last self-test's result ([`Sandbox::refresh_health`]); an error
-    /// until the first one passes.
-    health: std::sync::Mutex<Result<(), String>>,
+    /// The last self-test's result ([`Sandbox::refresh_health`]): when it
+    /// passed, or why it failed; an error until the first one passes.
+    health: std::sync::Mutex<Result<Instant, String>>,
 }
 
 impl Drop for Sandbox {
@@ -412,17 +419,28 @@ impl Sandbox {
     /// [`SELF_TEST_EVERY`].
     pub async fn refresh_health(&self) -> Result<(), String> {
         let result = self.self_test().await;
-        *self.health.lock().unwrap_or_else(|e| e.into_inner()) = result.clone();
+        *self.health.lock().unwrap_or_else(|e| e.into_inner()) =
+            result.clone().map(|()| Instant::now());
         result
     }
 
     /// The last self-test's result: `/healthz` is 200 only while it is
-    /// `Ok`. The error starts with "sandbox:".
+    /// `Ok`. A pass older than `self_test_max_age` no longer counts
+    /// ("sandbox: self-test stale"). The error starts with "sandbox:".
     pub fn health(&self) -> Result<(), String> {
-        self.health
+        let last = self
+            .health
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .clone()?;
+        let age = last.elapsed();
+        if age > self.cfg.self_test_max_age {
+            return Err(format!(
+                "sandbox: self-test stale: the last pass was {} s ago",
+                age.as_secs()
+            ));
+        }
+        Ok(())
     }
 
     async fn run_waiting(&self, job: Job, wait: Duration) -> Result<ProcessOutput, SandboxError> {

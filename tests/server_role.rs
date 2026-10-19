@@ -190,6 +190,24 @@ fn sandbox_module(root: &Path) {
          [check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"x\"",
     );
     std::fs::write(nvim.join("notes.txt"), "x\n").unwrap();
+    let file = ch.join("08-file-editor");
+    lesson(
+        &file,
+        "work_area = \"editor\"\neditable = [\"notes.txt\"]\n\n\
+         [check]\ntype = \"file_contains\"\nfile = \"notes.txt\"\nneedles = [\"x\"]",
+    );
+    std::fs::write(file.join("notes.txt"), "x\n").unwrap();
+    let mixed = ch.join("09-mixed");
+    lesson(
+        &mixed,
+        "work_area = \"editor\"\neditable = [\"main.py\"]\n\n\
+         [check]\ntype = \"criteria\"\n\n\
+         [[check.items]]\nname = \"Prints\"\n[check.items.check]\ntype = \"python\"\nscript = \"check.py\"\n\n\
+         [[check.items]]\nname = \"Runs\"\n[check.items.check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran\"]\n\n\
+         [run]\npython = \"main.py\"",
+    );
+    std::fs::write(mixed.join("main.py"), "print('hi')\n").unwrap();
+    std::fs::write(mixed.join("check.py"), says_hi).unwrap();
 }
 
 fn config(data: &Path, modules: &Path, origins: &[&str]) -> ServerConfig {
@@ -840,7 +858,7 @@ fn refused_migration_prints_no_listening_line() {
 
 /// The lesson classes the route matrix covers: the lesson, and the file its
 /// file routes name.
-const CLASSES: [(&str, &str, &str); 8] = [
+const CLASSES: [(&str, &str, &str); 10] = [
     ("answer, requires=local", "loc/01-answers", "answer.txt"),
     ("python editor", "sbx/01-python", "main.py"),
     ("sql_rows editor", "sbx/02-sql", "query.sql"),
@@ -849,6 +867,8 @@ const CLASSES: [(&str, &str, &str); 8] = [
     ("[run] cmd editor", "sbx/05-run-cmd", "main.py"),
     ("terminal", "sbx/06-terminal", "notes.txt"),
     ("neovim", "sbx/07-neovim", "notes.txt"),
+    ("file_* editor", "sbx/08-file-editor", "notes.txt"),
+    ("python+command criteria editor", "sbx/09-mixed", "main.py"),
 ];
 
 /// The routes of [`acting_requests`], in its order.
@@ -869,9 +889,10 @@ const ROUTES: [&str; 10] = [
 /// sandbox off and on. Rows follow [`CLASSES`], columns [`ROUTES`]. 409 is
 /// "Do this in the local app"; 403 a file the lesson doesn't let the learner
 /// edit; 404 no answer boxes, or no solution to show. `preview-check`, the
-/// PTY and the `command` and `[run] cmd` lessons are 409 in every case.
+/// PTY, and the `command`, `[run] cmd`, `file_*` and mixed python+command
+/// lessons are 409 in every case.
 #[rustfmt::skip]
-const MATRIX_OFF: [[u16; 10]; 8] = [
+const MATRIX_OFF: [[u16; 10]; 10] = [
     //  check run  file ans  reset sol  hint prev pty  ready
     [200, 409, 403, 200, 200, 200, 204, 409, 409, 409], // answer, requires=local
     [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // python editor
@@ -881,11 +902,13 @@ const MATRIX_OFF: [[u16; 10]; 8] = [
     [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // [run] cmd editor
     [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // terminal
     [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // neovim
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // file_* editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // python+command criteria editor
 ];
 
 #[cfg(feature = "sandbox")]
 #[rustfmt::skip]
-const MATRIX_ON: [[u16; 10]; 8] = [
+const MATRIX_ON: [[u16; 10]; 10] = [
     //  check run  file ans  reset sol  hint prev pty  ready
     [200, 409, 403, 200, 200, 200, 204, 409, 409, 409], // answer, requires=local
     [200, 200, 200, 404, 200, 404, 204, 409, 409, 409], // python editor
@@ -895,11 +918,13 @@ const MATRIX_ON: [[u16; 10]; 8] = [
     [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // [run] cmd editor
     [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // terminal
     [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // neovim
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // file_* editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // python+command criteria editor
 ];
 
 /// Sends every acting request of every class and compares the statuses
 /// with `expected`; a 409 must be "Do this in the local app".
-async fn assert_matrix(s: &Server, expected: &[[u16; 10]; 8], label: &str) {
+async fn assert_matrix(s: &Server, expected: &[[u16; 10]; 10], label: &str) {
     assert_eq!(acting_requests("x", "y", "z").len(), ROUTES.len());
     let mut wrong = Vec::new();
     for ((class, lesson, file), row) in CLASSES.iter().zip(expected) {
@@ -933,7 +958,14 @@ async fn server_route_matrix() {
         assert!(!on.data.path().join("work").exists());
         // The command lessons' programs never ran, whatever the build.
         let events = on.state.store.events_for(&on.user_id).unwrap();
-        for key in ["04-command", "05-run-cmd", "06-terminal", "07-neovim"] {
+        for key in [
+            "04-command",
+            "05-run-cmd",
+            "06-terminal",
+            "07-neovim",
+            "08-file-editor",
+            "09-mixed",
+        ] {
             let id = format!("sbx/{key}");
             assert!(
                 events.iter().all(|e| e.lesson_id != id),
@@ -1078,7 +1110,7 @@ async fn sandbox_server_runs_python_and_sql() {
     let card = card(&s.app, "sbx").await;
     assert_eq!(
         (card["runs_here"].clone(), card["local_lessons"].clone()),
-        (json!(true), json!(4))
+        (json!(true), json!(6))
     );
     assert!(!s.data.path().join("work").exists());
 }

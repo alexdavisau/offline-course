@@ -113,21 +113,8 @@ fn copy_tree(from: &Path, to: &Path, skip_answer: bool) -> std::io::Result<()> {
 }
 
 /// Calls `f` with a context of absolute paths for `work`, as checks and Run
-/// expect, running Python and SQL with this build's default executor.
-pub(crate) fn with_context<R>(
-    m: &Module,
-    l: &Lesson,
-    work: &Path,
-    answer: Option<&str>,
-    answers: Option<&[String]>,
-    f: impl FnOnce(&CheckContext) -> R,
-) -> Result<R, String> {
-    let exec = crate::check::exec::default_exec();
-    with_context_exec(m, l, work, answer, answers, exec, f)
-}
-
-/// [`with_context`] with Python and SQL run by `exec` (the server's
-/// sandbox, say).
+/// expect, with Python and SQL run by `exec` (this build's default, or the
+/// server's sandbox).
 pub fn with_context_exec<R>(
     m: &Module,
     l: &Lesson,
@@ -214,7 +201,7 @@ fn downloaded_refusal(m: &Module) -> String {
 }
 
 /// `trainer check`: runs one lesson's check on the folder `work` exactly as
-/// the app's **Check** does (the same [`with_context`], so the same
+/// the app's **Check** does (the same [`with_context_exec`], so the same
 /// `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and Neovim sandbox), for authors
 /// trying their checks on correct variants and mistakes. It never touches a
 /// data folder, a progress store or the network, and never copies starters.
@@ -881,7 +868,7 @@ mod tests {
         assert!(work.join("keep.txt").exists() && base.path().join("outside.txt").exists());
     }
 
-    /// Every check and Run goes through `with_context`, so this is where a
+    /// Every check and Run goes through `with_context_exec`, so this is where a
     /// lesson-mode Neovim lesson's checks learn to use the sandbox.
     #[test]
     fn with_context_marks_lesson_mode_neovim() {
@@ -891,7 +878,9 @@ mod tests {
             let mut l = lesson(&["notes.txt"]);
             l.work_area = crate::module::WorkArea::Neovim;
             l.nvim_config = cfg;
-            let got = with_context(&m, &l, work.path(), None, None, |ctx| ctx.nvim_lesson);
+            let exec = crate::check::exec::default_exec();
+            let got =
+                with_context_exec(&m, &l, work.path(), None, None, exec, |ctx| ctx.nvim_lesson);
             assert_eq!(got, Ok(want), "{cfg:?}");
         }
     }

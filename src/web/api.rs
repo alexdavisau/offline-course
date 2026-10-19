@@ -31,9 +31,7 @@ use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, Im
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
-use crate::validate::{
-    removed_list, run_against_solution, run_in, run_in_with, with_context, with_context_exec,
-};
+use crate::validate::{removed_list, run_against_solution, run_in_with, with_context_exec};
 use crate::work_store::{Saved, WorkError};
 
 type ApiResult = Result<Response, ApiError>;
@@ -204,6 +202,41 @@ fn server_exec(
     }
     let _ = (state, m, l, files);
     Ok(Box::new(NoExec))
+}
+
+/// The executor a check or Run gets in this role; the only place the web
+/// layer picks one. The local app gets this build's default (`NativeExec`
+/// with the `local` feature). The server gets [`server_exec`] when it has
+/// the learner's `files` to run, and [`NoExec`] otherwise (an answer
+/// check, which runs nothing): never the local app's executor, even in a
+/// build that has it.
+enum RoleExec {
+    Local(&'static dyn Exec),
+    Server(Box<dyn Exec>),
+}
+
+impl RoleExec {
+    fn get(&self) -> &dyn Exec {
+        match self {
+            RoleExec::Local(e) => *e,
+            RoleExec::Server(e) => e.as_ref(),
+        }
+    }
+}
+
+fn role_exec(
+    state: &AppState,
+    m: &Module,
+    l: &Lesson,
+    files: Option<Vec<(String, Vec<u8>)>>,
+) -> Result<RoleExec, String> {
+    if !state.is_server() {
+        return Ok(RoleExec::Local(crate::check::exec::default_exec()));
+    }
+    match files {
+        Some(files) => server_exec(state, m, l, files).map(RoleExec::Server),
+        None => Ok(RoleExec::Server(Box::new(NoExec))),
+    }
 }
 
 /// Whether this server can run learner code.
@@ -699,13 +732,10 @@ async fn check(
                 r => r.map_err(work_error)?,
             };
             let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
-            let outcome = match inputs.work_files {
-                // The server: the learner's files go to the sandbox.
-                Some(files) => match server_exec(&st, m, l, files) {
-                    Ok(exec) => run_in_with(m, l, &inputs.dir, answer, answers, exec.as_ref()),
-                    Err(why) => CheckOutcome::from_failures(vec![why]),
-                },
-                None => run_in(m, l, &inputs.dir, answer, answers),
+            // On the server the learner's files, if any, go to the sandbox.
+            let outcome = match role_exec(&st, m, l, inputs.work_files) {
+                Ok(exec) => run_in_with(m, l, &inputs.dir, answer, answers, exec.get()),
+                Err(why) => CheckOutcome::from_failures(vec![why]),
             };
             Ok((outcome, inputs.saved))
         };
@@ -890,9 +920,12 @@ async fn run(
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked above");
         let dir = ws.ensure(&who.id, m, l).map_err(io_error)?;
-        let mut out = with_context(m, l, &dir, None, None, |ctx| run_button(spec, ctx))
-            .map_err(internal)?
-            .map_err(internal)?;
+        let exec = role_exec(&state, m, l, None).map_err(internal)?;
+        let mut out = with_context_exec(m, l, &dir, None, None, exec.get(), |ctx| {
+            run_button(spec, ctx)
+        })
+        .map_err(internal)?
+        .map_err(internal)?;
         // Tracebacks name files by absolute path; show them relative to the
         // working copy, as the learner knows them (`File "main.py"`).
         let mut prefixes: Vec<String> = [std::path::absolute(&dir), std::fs::canonicalize(&dir)]
@@ -920,8 +953,8 @@ async fn server_run(state: AppState, who: Learner, t: Target) -> ApiResult {
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked by the caller");
         let files = state.work.work_files(&who.id, m, l).map_err(work_error)?;
-        let exec = server_exec(&state, m, l, files).map_err(internal)?;
-        with_context_exec(m, l, &l.dir, None, None, exec.as_ref(), |ctx| {
+        let exec = role_exec(&state, m, l, Some(files)).map_err(internal)?;
+        with_context_exec(m, l, &l.dir, None, None, exec.get(), |ctx| {
             run_button(spec, ctx)
         })
         .map_err(internal)?
@@ -1117,6 +1150,49 @@ async fn preview_check(
 #[cfg(test)]
 mod tests {
     use super::render;
+
+    /// The server role never holds an executor that may start a host
+    /// program, whatever the build holds: not for a check with the
+    /// learner's files, nor for an answer check, nor for Run. The local app
+    /// gets this build's default.
+    #[test]
+    fn server_role_never_gets_the_native_executor() {
+        use super::{role_exec, AppState};
+        use crate::server::{CookieSecure, ServerConfig};
+        use crate::web::SharedModules;
+        use std::sync::Arc;
+
+        let (mods, errors) =
+            crate::module::load_modules(std::path::Path::new("tests/fixtures_server"));
+        assert!(errors.is_empty(), "{errors:?}");
+        let m = mods.iter().find(|m| m.id == "mem").unwrap().clone();
+        let shared = || Arc::new(SharedModules::new(mods.clone(), vec![]));
+        let data = tempfile::tempdir().unwrap();
+        let config = ServerConfig {
+            bind: "0.0.0.0:8747".parse().unwrap(),
+            public_origins: vec![],
+            trusted_proxies: vec![],
+            cookie_secure: CookieSecure::Auto,
+            data_dir: data.path().to_path_buf(),
+            modules_dir: data.path().to_path_buf(),
+        };
+        let server = AppState::server(shared(), config).unwrap();
+        for l in m.lessons() {
+            for files in [
+                None,
+                Some(vec![]),
+                Some(vec![("notes.md".into(), b"x".to_vec())]),
+            ] {
+                let exec = role_exec(&server, &m, l, files).unwrap();
+                assert!(!exec.get().runs_host_programs(), "{}", l.key);
+            }
+        }
+        let local_dir = tempfile::tempdir().unwrap();
+        let local = AppState::local(shared(), local_dir.path(), 4747).unwrap();
+        let l = m.lessons().next().unwrap();
+        let exec = role_exec(&local, &m, l, None).unwrap();
+        assert_eq!(exec.get().runs_host_programs(), cfg!(feature = "local"));
+    }
     use pulldown_cmark::{html, Event as Md, Options, Parser};
 
     /// The renderer before lesson images existed.

@@ -96,6 +96,27 @@ async fn static_files_revalidate_with_etag() {
             assert!(!body.is_empty());
             tags.push(etag);
         }
+        // `If-None-Match: *` matches any version of an asset.
+        let (status, h, body) = fetch(&app, host, "/views/lesson.js", Some("*")).await;
+        assert_eq!(status, StatusCode::NOT_MODIFIED, "{host}");
+        assert_eq!(h[header::ETAG], tags[0].as_str());
+        assert!(body.is_empty());
+        // HEAD: the same headers, no body.
+        let req = Request::head("/views/lesson.js")
+            .header("host", host)
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{host}");
+        assert_eq!(res.headers()[header::ETAG], tags[0].as_str());
+        assert_eq!(res.headers()[header::CACHE_CONTROL], "no-cache");
+        assert!(res.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/javascript"));
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert!(body.is_empty(), "{host}: HEAD sent {} bytes", body.len());
+
         // Different files, different tags; a client-side route is the shell.
         assert_ne!(tags[0], tags[1], "{host}");
         assert_eq!(tags[1], tags[2], "{host}");

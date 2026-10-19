@@ -165,3 +165,45 @@ async fn healthz_reports_sandbox() {
         "{v}"
     );
 }
+
+/// A pass doesn't count for ever: once the last one is older than
+/// `self_test_max_age` (a watcher that died, a self-test that hangs),
+/// `/healthz` is 503 `sandbox: self-test stale`, until the next pass.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread")]
+async fn healthz_refuses_a_stale_self_test() {
+    use std::time::Duration;
+    use trainer::sandbox::{Sandbox, SandboxConfig, SELF_TEST_EVERY, SELF_TEST_MAX_AGE};
+    support::require_sqlite("healthz_refuses_a_stale_self_test");
+    assert!(
+        SELF_TEST_MAX_AGE >= 2 * SELF_TEST_EVERY,
+        "the default allows a missed round"
+    );
+    let scratch = tempfile::tempdir().unwrap();
+    let mut cfg = SandboxConfig::new(support::runtime_dir(), scratch.path());
+    assert_eq!(cfg.self_test_max_age, SELF_TEST_MAX_AGE);
+    cfg.dev_scratch = true;
+    cfg.slots = 1;
+    cfg.self_test_max_age = Duration::from_millis(300);
+    let sandbox = Sandbox::new(cfg).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let mut st = state(data.path());
+    st.sandbox = Some(sandbox.clone());
+    let app = app(st);
+
+    sandbox.refresh_health().await.unwrap();
+    let (status, v) = healthz(&app).await;
+    assert_eq!(
+        (status, v["sandbox"].as_str()),
+        (StatusCode::OK, Some("ok")),
+        "{v}"
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (status, v) = healthz(&app).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{v}");
+    let reason = v["reason"].as_str().unwrap();
+    assert!(reason.starts_with("sandbox: self-test stale"), "{reason}");
+    sandbox.refresh_health().await.unwrap();
+    let (status, _) = healthz(&app).await;
+    assert_eq!(status, StatusCode::OK);
+}
