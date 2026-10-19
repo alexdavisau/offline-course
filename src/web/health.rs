@@ -13,8 +13,10 @@ use super::AppState;
 /// answers `SELECT 1`, a probe file can be written to and removed from the
 /// data directory, and, on a server with a sandbox, its last self-test
 /// passed (`"sandbox": "ok"`; `"off"` without one). Otherwise 503
-/// `{"ok": false, "reason"}`, a failed self-test's reason starting
-/// "sandbox:".
+/// `{"ok": false, "reason"}`. For the sandbox the reason is only
+/// "sandbox: self-test failed" or "sandbox: self-test stale": the route is
+/// public, so the self-test's own error (paths, its output) goes to the
+/// server log, where the self-test watcher writes it, never here.
 pub(super) async fn healthz(State(state): State<AppState>) -> Response {
     let probe = tokio::task::spawn_blocking(move || {
         probe(&state)?;
@@ -50,11 +52,17 @@ fn probe(state: &AppState) -> Result<(), String> {
 }
 
 /// `"ok"` when this process has a sandbox whose last self-test passed,
-/// `"off"` when it has none; the self-test's error otherwise.
+/// `"off"` when it has none; otherwise a reason that names no detail.
 fn sandbox_status(state: &AppState) -> Result<&'static str, String> {
     #[cfg(feature = "sandbox")]
     if let Some(sandbox) = &state.sandbox {
-        return sandbox.health().map(|()| "ok");
+        return sandbox.health().map(|()| "ok").map_err(|detail| {
+            if detail.starts_with(crate::sandbox::STALE) {
+                crate::sandbox::STALE.to_string()
+            } else {
+                "sandbox: self-test failed".to_string()
+            }
+        });
     }
     let _ = state;
     Ok("off")

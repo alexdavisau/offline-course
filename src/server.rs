@@ -274,7 +274,13 @@ impl Default for ServerHooks {
     fn default() -> Self {
         ServerHooks {
             clock: Arc::new(SystemClock),
-            log: Arc::new(|line| eprintln!("{line}")),
+            // Never panics (`eprintln!` would on a closed stderr): the
+            // run log is written from `SandboxExec`'s `Drop`, perhaps while
+            // a check is already unwinding, where a panic aborts.
+            log: Arc::new(|line| {
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr(), "{line}");
+            }),
         }
     }
 }

@@ -1,0 +1,34 @@
+# The trainer server on Pinky. No secrets here: the admin account is made
+# with `--create-admin` inside the container, and everything else is flags.
+services:
+  trainer:
+    # Built on Pinky from a commit (`trainer-local:<date>-<short commit>`);
+    # see deploy/README.md. Keep the previous tag for rollback.
+    image: trainer-local:2026-10-19-77a72a2
+    container_name: trainer
+    restart: unless-stopped
+    # Docker's bundled init (tini) is PID 1 and forwards SIGTERM, so a stop
+    # or redeploy ends `trainer` at once instead of waiting out the grace
+    # period and killing it. Nothing to pull or install.
+    init: true
+    stop_grace_period: 15s
+    ports:
+      - "8747:8747"
+    user: "1000:1000"
+    environment:
+      - TZ=Australia/Sydney
+    volumes:
+      - /mnt/docker-data/data/trainer:/data
+    # Appended to the image's `serve` entrypoint. `--trusted-proxy` is added
+    # here (not in env) once the tunnel's peer is measured.
+    command:
+      - --public-origin
+      - http://192.168.1.22:8747
+      - --public-origin
+      - http://pinky.local:8747
+      - --public-origin
+      - https://trainer.herpaderpa.cc
+      # The tunnel's peer as the trainer sees it, measured 2026-10-18 (a Docker
+      # bridge gateway; see trainer.md for the caveat).
+      - --trusted-proxy
+      - 192.168.80.1/32

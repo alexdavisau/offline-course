@@ -1187,3 +1187,129 @@ async fn bundled_placement() {
         .collect::<Vec<_>>();
     assert_eq!(nvim_run, ["neovim-config/run-some-lua"], "{nvim_run:?}");
 }
+
+/// A Check on a 7-goal project whose `main.py` never ends: the goals share
+/// one `CHECK_BUDGET` (20 s), so the request ends within about that, well
+/// inside the tunnel's 100 s, with every goal failed (the first by its own
+/// 15 s, every later one by the budget's timeout message); and the user's in-flight mark and the slot are free
+/// again, so the next check runs at once.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_looping_project_check_ends_within_the_budget() {
+    use std::time::Instant;
+    use trainer::check::{command::timeout_message, CheckSpec, CHECK_BUDGET};
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let s = server_built(&modules, None, &[ORIGIN], |st| {
+        st.sandbox = Some(shared_sandbox())
+    });
+    let set = s.state.modules.snapshot();
+    let m = set.modules.iter().find(|m| m.id == "python").unwrap();
+    let l = m.lesson("bill-any-items").unwrap();
+    let CheckSpec::Criteria { items } = &l.check else {
+        panic!("bill-any-items is a goals check");
+    };
+    assert_eq!(items.len(), 7);
+    let base = "/api/lessons/python/bill-any-items";
+    let (status, _) = send(
+        &s.app,
+        json_req(
+            "PUT",
+            &format!("{base}/files/main.py"),
+            json!({"content": "while True:\n    pass\n"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let started = Instant::now();
+    let (status, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/check"), json!({})),
+    )
+    .await;
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(
+        took < CHECK_BUDGET + std::time::Duration::from_secs(3),
+        "the check took {took:?}"
+    );
+    assert!(took >= CHECK_BUDGET, "the check ended early: {took:?}");
+    assert_eq!(v["passed"], false, "{v}");
+    let budget = timeout_message(CHECK_BUDGET.as_secs());
+    assert_eq!(
+        budget,
+        "the check took longer than 20 s — is there an infinite loop?"
+    );
+    let goals = v["criteria"].as_array().unwrap();
+    assert_eq!(goals.len(), 7, "{v}");
+    // The first goal runs out its own 15 s; the second is stopped by the
+    // budget, and the rest never run.
+    assert_eq!(goals[0]["failures"], json!([timeout_message(15)]), "{v}");
+    for g in &goals[1..] {
+        assert_eq!(g["passed"], false, "{g}");
+        assert_eq!(g["failures"], json!([budget]), "{g}");
+    }
+
+    // The next check runs at once: not 429 (still going), not the budget.
+    let (status, _) = send(
+        &s.app,
+        json_req(
+            "PUT",
+            &format!("{base}/files/main.py"),
+            json!({"content": "print('hi')\n"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let started = Instant::now();
+    let (status, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/check"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let goals = v["criteria"].as_array().unwrap();
+    assert!(
+        goals.iter().all(|g| g["failures"] != json!([budget])),
+        "{v}"
+    );
+}
+
+/// A Check or Run the user's quota would refuse is refused before anything
+/// is read for it: with the user's last run still going, a lesson whose
+/// folder has gone gets 429 "still going", not an error from reading it.
+/// An answer check, which runs nothing, is not held up by the quota.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_quota_is_asked_before_inputs_are_read() {
+    let s = sandbox_server();
+    let clock = s.state.server.as_ref().unwrap().clock.clone();
+    let quotas = s.state.sandbox.as_ref().unwrap().quotas().clone();
+    let going = quotas.admit(&s.user_id, clock.now()).unwrap();
+    let root = s._modules.as_ref().unwrap().path();
+    std::fs::remove_dir_all(root.join("sbx/01-ch/01-python")).unwrap();
+
+    let base = "/api/lessons/sbx/01-python";
+    for route in ["check", "run"] {
+        let (status, v) = send(
+            &s.app,
+            json_req("POST", &format!("{base}/{route}"), json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{route}: {v}");
+        assert_eq!(v["error"], trainer::sandbox::STILL_GOING, "{route}: {v}");
+    }
+    let (status, v) = send(
+        &s.app,
+        json_req(
+            "POST",
+            "/api/lessons/loc/01-answers/check",
+            json!({"answer": "x"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    drop(going);
+    assert!(s.state.store.events_for(&s.user_id).unwrap().len() == 1);
+}

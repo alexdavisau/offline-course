@@ -252,7 +252,7 @@ timeout_secs = 15
 | Field | Meaning |
 | --- | --- |
 | `run` | The program and its arguments, run directly, **not through a shell**. `$VARIABLES` are not expanded unless you wrap the command in `sh -c`, as above. |
-| `timeout_secs` | Defaults to `5`. The check is killed after this and fails with `the check took longer than 15 s — is there an infinite loop?`. |
+| `timeout_secs` | Defaults to `5`. The check is killed after this many seconds and fails with `the check took longer than N s — is there an infinite loop?`, where N is this value. In `criteria`, the goals also share a 20 s budget (§5.6). |
 
 It runs with:
 
@@ -308,7 +308,11 @@ file = "practice.txt"
 expected = "…"
 ```
 
-Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11). Name goals as outcomes, in a few words: "total calculated (not typed in)". Goal names are plain text (no Markdown); the app capitalises their first letter, so refer to them in messages exactly as named.
+Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11).
+
+**One time budget for all the goals.** A `criteria` check has 20 s in all, across every goal, in the local app and on a server (where it keeps the response well inside the tunnel's 100 s and frees the run's slot). Each goal still has its own `timeout_secs`. When the 20 s run out, the goal that is running is stopped (on a server; locally it ends at its own `timeout_secs`) and it and every goal after it fail with `the check took longer than 20 s — is there an infinite loop?`, without running. So a learner's infinite loop costs 20 s, not 15 s for every goal in turn. Keep a project's goals well inside the budget on a slow machine: a few seconds in all.
+
+Name goals as outcomes, in a few words: "total calculated (not typed in)". Goal names are plain text (no Markdown); the app capitalises their first letter, so refer to them in messages exactly as named.
 
 A common shape: one check script that takes the goal as its first argument, with one item per goal (§12.4).
 
@@ -369,7 +373,7 @@ args = ["q1"]
 | --- | --- |
 | `script` | The check script, **relative to the lesson folder**, like a `sql_rows` seed. It must stay inside the module folder and outside `solutions/`: `"check.py"` for one in the lesson folder, `"../../_lib/casecheck.py"` for a shared engine. `validate` reports one that leaves the module or reaches into `solutions/`, at its line. |
 | `args` | Optional. The script's arguments, e.g. the goal of a criteria item (`["q1"]`, `["rows", "counted-twice"]`). |
-| `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than 15 s — is there an infinite loop?`. |
+| `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than N s — is there an infinite loop?`, where N is this value (on a server, at most 15). In `criteria`, the goals also share a 20 s budget (§5.6). |
 
 It reads the script's output exactly as `command` does (§5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the §5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there (§10, *On the server*). Use it for every Python check script, including `checkkit` (§10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
 
@@ -971,7 +975,7 @@ Limits of `load_with` and `run_with`:
 - **Only constants can be swapped in**: numbers, strings, `True`/`False`, `None`, and lists, tuples and dicts of them. Sets and objects raise a `TypeError` in the check, so test them before you ship. Each run gets a fresh copy, so a learner's `prices.append(...)` never changes the list in your check.
 - **Only plain `name = value` lines are swapped**: the first top-level assignment with a single name on the left. `age: int = 15`, `age = height = 15`, `a, age = 1, 15` and assignments inside an `if` or a function aren't, and a missing line fails with "main.py should set age near the top". Keep each input as its own plain line at the top of the starter.
 - **The learner's code runs as `__name__ == "learner_code"`**, as with `load_module`, so an `if __name__ == "__main__":` block doesn't run. Use `run_script` if a lesson teaches that idiom.
-- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs. In a `while` lesson, call `run_script(path, timeout=3)` once before the swaps (after `has_node`, which has already stopped on a syntax error): a loop that never ends then fails in 3 s with "your script ran for more than 3 s — is there an infinite loop?", instead of the whole check timing out, which in a project would cost the full 15 s for every goal in turn. A loop that ends for the starter's values but not for a swapped one still falls back on `timeout_secs`.
+- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs. In a `while` lesson, call `run_script(path, timeout=3)` once before the swaps (after `has_node`, which has already stopped on a syntax error): a loop that never ends then fails in 3 s with "your script ran for more than 3 s — is there an infinite loop?", instead of the whole check timing out, which in a project would cost the first goal its 15 s and the rest of the 20 s budget (§5.6). A loop that ends for the starter's values but not for a swapped one still falls back on `timeout_secs`.
 
 Swapping a list works the same way, and `has_node` makes the learner use a loop while the values still come from the swap:
 

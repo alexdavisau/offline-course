@@ -8,6 +8,7 @@
 //! executor (`crate::sandbox::SandboxExec`) runs them inside python.wasm.
 
 use std::path::Path;
+use std::time::Instant;
 
 use super::command::ProcessOutput;
 use super::sqlrun::SqlRunOutput;
@@ -54,6 +55,17 @@ pub trait Exec: Sync {
     /// which its timeout message names: the executor may cap it.
     fn check_secs(&self, timeout_secs: u64) -> u64 {
         timeout_secs
+    }
+
+    /// Sets the instant by which every run this executor starts from now
+    /// on must have ended (a goals check's [`super::CHECK_BUDGET`]), or
+    /// clears it with `None`, and returns the one it replaces. The
+    /// server's sandbox stops a run at it and gives back its slot; the
+    /// default ignores it, and the goals check still fails every goal past
+    /// it.
+    fn set_deadline(&self, deadline: Option<Instant>) -> Option<Instant> {
+        let _ = deadline;
+        None
     }
 
     /// The learner's files, when this executor holds them itself rather

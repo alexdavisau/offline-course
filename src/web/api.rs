@@ -223,6 +223,58 @@ fn server_exec(
     Ok(RoleExec::Server(Box::new(NoExec)))
 }
 
+/// Refuses `user`'s check or Run of `l` up front, before its module files
+/// or stored work are read, when the sandbox would refuse it for the
+/// user's quota anyway (a run still going, or an empty bucket); logged as
+/// the executor would log it. Only on a server with a sandbox, and only for
+/// a request that runs code there (`runs_code`): answers and file checks
+/// never touch the quota. The executor's own admission still decides.
+fn refuse_over_quota(
+    state: &AppState,
+    m: &Module,
+    l: &Lesson,
+    user: &str,
+    kind: &'static str,
+    runs_code: bool,
+) -> Result<(), ApiError> {
+    #[cfg(feature = "sandbox")]
+    if let (Some(sandbox), Some(server), true) = (&state.sandbox, &state.server, runs_code) {
+        let Some(q) = sandbox.quotas().would_refuse(user, server.clock.now()) else {
+            return Ok(());
+        };
+        let outcome = match q {
+            crate::sandbox::QuotaRefusal::StillGoing => crate::sandbox::RunOutcome::InFlight,
+            crate::sandbox::QuotaRefusal::TooMany { .. } => crate::sandbox::RunOutcome::Quota,
+        };
+        let zero = std::time::Duration::ZERO;
+        server.run_log.record(
+            &server.log,
+            server.clock.now(),
+            user,
+            &m.lesson_id(l),
+            kind,
+            zero,
+            zero,
+            outcome.as_str(),
+            true,
+        );
+        return Err(refusal_error(&crate::sandbox::Refusal::Quota(q)));
+    }
+    let _ = (state, m, l, user, kind, runs_code);
+    Ok(())
+}
+
+/// The 429 (quota) or 503 (every slot busy) for a sandbox refusal.
+#[cfg(feature = "sandbox")]
+fn refusal_error(r: &crate::sandbox::Refusal) -> ApiError {
+    let status = match r {
+        crate::sandbox::Refusal::Busy => StatusCode::SERVICE_UNAVAILABLE,
+        crate::sandbox::Refusal::Quota(_) => StatusCode::TOO_MANY_REQUESTS,
+    };
+    let secs = crate::sandbox::whole_secs(r.retry_after());
+    error(status, r.message()).retry_after(secs)
+}
+
 /// The executor a check or Run gets in this role; the only place the web
 /// layer picks one. The local app gets this build's default (`NativeExec`
 /// with the `local` feature). The server gets [`server_exec`] when it has
@@ -251,14 +303,7 @@ impl RoleExec {
     fn refusal(&self) -> Option<ApiError> {
         #[cfg(feature = "sandbox")]
         if let RoleExec::Sandbox(e) = self {
-            return e.refusal().map(|r| {
-                let status = match r {
-                    crate::sandbox::Refusal::Busy => StatusCode::SERVICE_UNAVAILABLE,
-                    crate::sandbox::Refusal::Quota(_) => StatusCode::TOO_MANY_REQUESTS,
-                };
-                let secs = crate::sandbox::whole_secs(r.retry_after());
-                error(status, r.message()).retry_after(secs)
-            });
+            return e.refusal().map(|r| refusal_error(&r));
         }
         None
     }
@@ -764,6 +809,11 @@ async fn check(
         checked_answers(t.lesson(), a)?;
     }
 
+    // Before the learner's files or the module's are read for it.
+    let (m, l) = (t.module(), t.lesson());
+    let runs_code = l.work_area != WorkArea::Answer && l.check.runs_code();
+    refuse_over_quota(&state, m, l, &who.id, "check", runs_code)?;
+
     let (st, lid) = (state.clone(), who.id.clone());
     let (t, outcome, refusal) = tokio::task::spawn_blocking(move || {
         let mut refusal = None;
@@ -1005,6 +1055,7 @@ async fn server_run(state: AppState, who: Learner, t: Target) -> ApiResult {
         Some(RunForm::Sql { .. }) => "sql",
         _ => "run",
     };
+    refuse_over_quota(&state, t.module(), t.lesson(), &who.id, kind, true)?;
     let (out, refusal) = tokio::task::spawn_blocking(move || {
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked by the caller");

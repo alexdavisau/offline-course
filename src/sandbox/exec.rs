@@ -28,7 +28,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{
     Admitted, Job, Mount, QuotaRefusal, RunOutcome, Sandbox, SandboxError, Slot, BUSY_MESSAGE,
@@ -113,11 +113,40 @@ struct Held {
     outcome: Option<RunOutcome>,
     /// How long it waited for its slot (or until it was refused as busy).
     waited: Duration,
+    /// When every run must have ended (a goals check's budget,
+    /// [`Exec::set_deadline`]).
+    deadline: Option<Instant>,
 }
 
 impl Held {
     fn note(&mut self, o: RunOutcome) {
         self.outcome = self.outcome.max(Some(o));
+    }
+
+    /// Gives back the slot, then the user's in-flight mark, before the
+    /// request ends: its budget is spent, so it runs nothing more.
+    fn release(&mut self) {
+        drop(self.slot.take());
+        drop(self.admitted.take());
+    }
+
+    /// The time left before the deadline: `None` without one.
+    fn left(&self) -> Option<Duration> {
+        self.deadline
+            .map(|d| d.saturating_duration_since(Instant::now()))
+    }
+}
+
+/// What a run the budget had no time left for gives: stopped by its
+/// deadline, with nothing printed.
+fn out_of_time() -> ProcessOutput {
+    ProcessOutput {
+        stdout: String::new(),
+        stderr: String::new(),
+        exit_code: None,
+        timed_out: true,
+        truncated: false,
+        output_lost: false,
     }
 }
 
@@ -145,8 +174,7 @@ impl Drop for SandboxExec {
     fn drop(&mut self) {
         let (outcome, waited) = {
             let mut held = self.lock();
-            drop(held.slot.take());
-            drop(held.admitted.take());
+            held.release();
             (held.outcome, held.waited)
         };
         if let (Some(outcome), Some(done)) = (outcome, self.on_done.take()) {
@@ -208,14 +236,22 @@ impl SandboxExec {
     }
 
     /// Runs `job` in this request's slot, taking the quota and the slot
-    /// first if this is its first job. Blocking: call it off the async
-    /// workers, as every `Exec` method is.
-    pub(super) fn run_job(&self, job: Job) -> Result<ProcessOutput, SandboxError> {
+    /// first if this is its first job, and stopping it at the request's
+    /// deadline if that comes first. Once the deadline has passed, the slot
+    /// and the user's in-flight mark are given back and every later job
+    /// comes back timed out without running. Blocking: call it off the
+    /// async workers, as every `Exec` method is.
+    pub(super) fn run_job(&self, mut job: Job) -> Result<ProcessOutput, SandboxError> {
         let handle = tokio::runtime::Handle::try_current()
             .map_err(|_| SandboxError::Setup("no async runtime to run on".into()))?;
         let mut held = self.lock();
         if let Some(r) = &held.refused {
             return Err(refused(r));
+        }
+        if held.left() == Some(Duration::ZERO) {
+            held.release();
+            held.note(RunOutcome::Timeout);
+            return Ok(out_of_time());
         }
         if held.slot.is_none() {
             if let Some(who) = &self.who {
@@ -253,8 +289,21 @@ impl SandboxExec {
                 }
             }
         }
+        // The wait for a slot came out of the budget too.
+        match held.left() {
+            Some(Duration::ZERO) => {
+                held.release();
+                held.note(RunOutcome::Timeout);
+                return Ok(out_of_time());
+            }
+            Some(left) => job.deadline = job.deadline.min(left),
+            None => {}
+        }
         let slot = held.slot.as_ref().expect("taken above");
         let result = handle.block_on(self.sandbox.run_in_slot(slot, job));
+        if held.left() == Some(Duration::ZERO) {
+            held.release();
+        }
         match result {
             Ok((out, outcome)) => {
                 held.note(outcome);
@@ -290,6 +339,10 @@ fn refused(r: &Refusal) -> SandboxError {
 }
 
 impl Exec for SandboxExec {
+    fn set_deadline(&self, deadline: Option<Instant>) -> Option<Instant> {
+        std::mem::replace(&mut self.lock().deadline, deadline)
+    }
+
     /// At most the sandbox's `max_check_secs`.
     fn check_secs(&self, timeout_secs: u64) -> u64 {
         timeout_secs.min(self.sandbox.config().max_check_secs)

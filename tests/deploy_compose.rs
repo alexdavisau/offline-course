@@ -1,6 +1,7 @@
 //! `deploy/compose.yml` is what `deploy/render-compose.sh` writes for the
-//! deployed capacity (4 slots), so the two can't drift; and the script sizes
-//! everything from the one number.
+//! deployed capacity (8 slots, a 3g floor), so the two can't drift; the
+//! script sizes everything from the one number; and `deploy/compose.prev.yml`
+//! is the stack it replaces, for rollback.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -11,14 +12,16 @@ fn render(env: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new("bash");
     cmd.arg(Path::new(ROOT).join("deploy/render-compose.sh"))
         .arg("--stdout");
-    for k in [
-        "TRAINER_SANDBOX_SLOTS",
-        "TRAINER_SANDBOX_SLOT_MEMORY_MB",
-        "TRAINER_SANDBOX_SLOT_SCRATCH_MB",
-        "TRAINER_IMAGE",
-    ] {
-        cmd.env_remove(k);
+    // Only what the test sets: none of the script's inputs from the
+    // caller's own environment.
+    for (k, _) in std::env::vars_os() {
+        if k.to_str()
+            .is_some_and(|k| k.starts_with("TRAINER_SANDBOX_"))
+        {
+            cmd.env_remove(&k);
+        }
     }
+    cmd.env_remove("TRAINER_IMAGE");
     cmd.envs(env.iter().copied());
     cmd.output().expect("bash runs")
 }
@@ -51,25 +54,62 @@ fn formula(slots: u64, memory: u64, scratch: u64) -> u64 {
 }
 
 #[test]
-fn committed_compose_is_the_rendered_one_for_four_slots() {
+fn committed_compose_is_the_rendered_one_for_eight_slots() {
     let committed = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.yml")).unwrap();
     assert_eq!(
-        rendered(&[("TRAINER_SANDBOX_SLOTS", "4")]),
+        rendered(&[
+            ("TRAINER_SANDBOX_SLOTS", "8"),
+            ("TRAINER_SANDBOX_MEM_LIMIT", "3g")
+        ]),
         committed,
         "deploy/compose.yml has drifted: run deploy/render-compose.sh"
     );
-    // With nothing set, the default is the same 4 slots.
+    // With nothing set, the defaults are the same 8 slots and 3g.
     assert_eq!(rendered(&[]), committed);
-    // 4 slots deploy with the approved 2g, the floor above the formula.
-    assert!(formula(4, 256, 24) < 2048);
-    assert!(committed.contains("    mem_limit: 2g\n"), "{committed}");
+    // 8 slots deploy with the approved 3g, the floor above the formula.
+    assert!(formula(8, 256, 24) < 3072);
+    assert!(committed.contains("    mem_limit: 3g\n"), "{committed}");
+    assert!(committed.contains("- /sandbox/7:size=24m,"), "{committed}");
+    assert!(!committed.contains("/sandbox/8:"), "{committed}");
+    assert!(
+        committed.contains("      - --sandbox-slots\n      - \"8\"\n"),
+        "{committed}"
+    );
+}
+
+/// The image a compose file names.
+fn image(text: &str) -> &str {
+    text.lines()
+        .find_map(|l| l.strip_prefix("    image: "))
+        .expect("the compose names an image")
+}
+
+/// The rollback stack is the one the sandbox compose replaces: an older
+/// image, and none of the flags that image doesn't know, so it can go back
+/// as it was (deploy/README.md, "Rollback").
+#[test]
+fn the_previous_compose_is_a_whole_rollback() {
+    let prev = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.prev.yml")).unwrap();
+    let now = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.yml")).unwrap();
+    assert_eq!(image(&prev), "trainer-local:2026-10-19-77a72a2");
+    assert_ne!(image(&prev), image(&now));
+    for flag in ["--sandbox-", "/sandbox/", "mem_limit"] {
+        assert!(!prev.contains(flag), "compose.prev.yml has {flag}");
+    }
+    for same in [
+        "container_name: trainer",
+        "/mnt/docker-data/data/trainer:/data",
+    ] {
+        assert!(prev.contains(same) && now.contains(same), "{same}");
+    }
 }
 
 #[test]
 fn the_memory_floor_wins_only_while_it_is_larger() {
-    let text = rendered(&[("TRAINER_SANDBOX_MEM_LIMIT", "3g")]);
-    assert!(text.contains("    mem_limit: 3g\n"), "{text}");
-    let text = rendered(&[("TRAINER_SANDBOX_MEM_LIMIT", "1024m")]);
+    let four = ("TRAINER_SANDBOX_SLOTS", "4");
+    let text = rendered(&[four, ("TRAINER_SANDBOX_MEM_LIMIT", "2g")]);
+    assert!(text.contains("    mem_limit: 2g\n"), "{text}");
+    let text = rendered(&[four, ("TRAINER_SANDBOX_MEM_LIMIT", "1024m")]);
     let mem = formula(4, 256, 24);
     assert!(text.contains(&format!("    mem_limit: {mem}m\n")), "{text}");
     let text = rendered(&[
@@ -83,7 +123,10 @@ fn the_memory_floor_wins_only_while_it_is_larger() {
 
 #[test]
 fn one_number_sizes_the_slots_mounts_and_memory() {
-    let text = rendered(&[("TRAINER_SANDBOX_SLOTS", "8")]);
+    let text = rendered(&[
+        ("TRAINER_SANDBOX_SLOTS", "8"),
+        ("TRAINER_SANDBOX_MEM_LIMIT", "2g"),
+    ]);
     let mounts: Vec<&str> = text
         .lines()
         .map(str::trim)

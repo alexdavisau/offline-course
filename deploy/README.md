@@ -102,7 +102,9 @@ TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
 The script writes `compose.yml` with one tmpfs line per slot
 (`/sandbox/<i>:size=24m,mode=0700,uid=1000,gid=1000`), `--sandbox-slots N`
 and the `mem_limit` below. It is idempotent, and `tests/deploy_compose.rs`
-fails if the committed `compose.yml` isn't its output for 4 slots. Two more
+fails if the committed `compose.yml` isn't its output for the deployed
+settings, which are also the script's defaults: 8 slots and a `3g` floor
+(Alex, 2026-10-20). Two more
 settings, rarely changed, default to today's values:
 `TRAINER_SANDBOX_SLOT_MEMORY_MB` (256, each run's memory) and
 `TRAINER_SANDBOX_SLOT_SCRATCH_MB` (24, each slot's tmpfs; a run may write
@@ -111,7 +113,8 @@ when the flags (`--sandbox-slots`, `--sandbox-slot-memory-mb`,
 `--sandbox-slot-scratch-mb`) are absent.
 
 `mem_limit` is the larger of the formula and a floor,
-`TRAINER_SANDBOX_MEM_LIMIT` (default `2g`, approved for 4 slots):
+`TRAINER_SANDBOX_MEM_LIMIT` (default `3g`, approved for 8 slots on
+2026-10-20; `2g` was the floor approved for 4):
 N × (slot memory + slot scratch + 16 MiB) + 384 MiB. The tmpfs pages count
 against the container's memory, so the scratch is in the sum. The 16 MiB
 is a busy slot's host side (its output caps, the response, wasmtime's own
@@ -126,9 +129,14 @@ stayed 200.
 
 | Slots | `mem_limit` | tmpfs lines |
 |---|---|---|
-| 4 (deployed) | `2g` (the floor; the formula gives 1568 MiB) | `/sandbox/0` … `/sandbox/3` |
-| 8 | `2752m` | `/sandbox/0` … `/sandbox/7` |
+| 4 | `2g` with `TRAINER_SANDBOX_MEM_LIMIT=2g` (the formula gives 1568 MiB) | `/sandbox/0` … `/sandbox/3` |
+| 8 (deployed) | `3g` (the floor; the formula gives 2752 MiB) | `/sandbox/0` … `/sandbox/7` |
 | 12 | `3936m` | `/sandbox/0` … `/sandbox/11` |
+
+A check on a lesson with goals (`criteria`) has one budget for all its
+goals, 20 s (`check::CHECK_BUDGET`): a learner's infinite loop holds a
+slot for at most that, and the response comes well inside the tunnel's
+100 s. A single check keeps its own `timeout_secs`, at most 15 s here.
 
 Watch the run log to decide: each run's line ends `ms <total> wait <queue>
 outcome <how>`. A rising `wait`, or `outcome busy` lines, mean learners are
@@ -161,6 +169,62 @@ Like `serve`, `validate --sandbox` first checks the runtime against the
 hashes the build records (`python.wasm`'s SHA-256 and `lib/`'s digest; a
 symbolic link in `lib/` is refused), so a passing run also vouches for the
 runtime.
+
+## Rollback
+
+Rolling back is not a tag swap. The compose names flags (`--sandbox-slots`,
+`--sandbox-slot-memory-mb`, `--sandbox-slot-scratch-mb`) that the
+pre-sandbox image `trainer-local:2026-10-19-77a72a2` doesn't know: put that
+tag into this compose and `serve` exits at start and the container restart
+loops. Put back the previous image and its compose together:
+`compose.prev.yml` is stack 39's compose before the sandbox deploy, byte for
+byte the file in `infra-stacks` at `e3aabda`
+(SHA-256 `52a747a30a01fb7e8a8281140d42ea1226dff3821ad006d3c056b448198293d6`;
+its own "Keep the previous tag" comment predates this section). Keep that
+image on Pinky until the sandbox deploy has settled.
+
+The data needs nothing: there is no schema change, the server's work files
+and progress events have the same shape, and the lesson keys and revisions
+are unchanged, so the data directory works under either image.
+
+Through Portainer's API (the token as in the Nexus Portainer note, never
+echoed; `PUT` replaces the stack's `env`, so it is read and sent back),
+from the repo root, one line each:
+
+Before the sandbox deploy, check that the live stack is the one saved here
+(the same SHA-256 as above):
+
+```sh
+curl -sk -H "X-API-Key: $T" https://192.168.1.22:9443/api/stacks/39/file | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["StackFileContent"])' | shasum -a 256
+```
+
+To roll back:
+
+```sh
+curl -sk -H "X-API-Key: $T" https://192.168.1.22:9443/api/stacks/39 -o stack39.json
+```
+
+```sh
+python3 -c 'import json; env=json.load(open("stack39.json")).get("Env") or []; print(json.dumps({"stackFileContent": open("deploy/compose.prev.yml").read(), "env": env, "prune": False, "pullImage": False}))' > rollback.json
+```
+
+```sh
+curl -sk -X PUT -H "X-API-Key: $T" -H "Content-Type: application/json" --data @rollback.json "https://192.168.1.22:9443/api/stacks/39?endpointId=3" -o /dev/null -w '%{http_code}\n'
+```
+
+Then confirm it is healthy on the old image (repeat until `healthy`, about
+10 s), and that `/healthz` answers `"ok": true`:
+
+```sh
+ssh alex@192.168.1.22 "docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' trainer"
+```
+
+```sh
+curl -s http://192.168.1.22:8747/healthz
+```
+
+Delete `stack39.json` and `rollback.json`, and commit `compose.prev.yml` back
+to `infra-stacks/stacks/trainer/docker-compose.yml` so the two agree.
 
 ## Licences
 

@@ -166,6 +166,23 @@ impl Quotas {
     }
 }
 
+impl Quotas {
+    /// Whether [`Quotas::admit`] would refuse `user` now, without taking a
+    /// token or marking them in flight: so a request that would be refused
+    /// is refused before anything is read for it. `admit` still decides.
+    pub fn would_refuse(&self, user: &str, now: SystemTime) -> Option<QuotaRefusal> {
+        let mut inner = self.lock();
+        let b = inner.users.get_mut(user)?;
+        if b.in_flight {
+            return Some(QuotaRefusal::StillGoing);
+        }
+        b.refill(now);
+        (b.tokens == 0).then(|| QuotaRefusal::TooMany {
+            retry_after: b.wait(now),
+        })
+    }
+}
+
 /// A user's run in flight; dropping it ends the run for the quota.
 pub struct Admitted {
     quotas: Arc<Quotas>,
@@ -223,6 +240,31 @@ mod tests {
         assert!(q.admit("u", at(33)).is_err());
         // Another user has their own bucket.
         drop(q.admit("v", at(33)).unwrap());
+    }
+
+    #[test]
+    fn would_refuse_agrees_with_admit_and_takes_nothing() {
+        let q = Arc::new(Quotas::new());
+        assert_eq!(q.would_refuse("u", at(0)), None);
+        let a = q.admit("u", at(0)).unwrap();
+        assert_eq!(q.would_refuse("u", at(0)), Some(QuotaRefusal::StillGoing));
+        drop(a);
+        for _ in 1..BURST {
+            assert_eq!(q.would_refuse("u", at(0)), None);
+            drop(q.admit("u", at(0)).unwrap());
+        }
+        let Some(QuotaRefusal::TooMany { retry_after }) = q.would_refuse("u", at(0)) else {
+            panic!("an empty bucket is refused");
+        };
+        assert_eq!(retry_after, REFILL_EVERY);
+        assert!(matches!(
+            q.admit("u", at(0)),
+            Err(QuotaRefusal::TooMany { .. })
+        ));
+        // Asking took no token: one refill later, exactly one run is allowed.
+        assert_eq!(q.would_refuse("u", at(3)), None);
+        drop(q.admit("u", at(3)).unwrap());
+        assert!(q.would_refuse("u", at(3)).is_some());
     }
 
     #[test]

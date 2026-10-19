@@ -1,6 +1,6 @@
 //! `/healthz` and the sandbox (Plan 2c Q7): `"sandbox": "off"` without
 //! one; with one, 200 `"ok"` only while its last self-test passed, else 503
-//! with a `"sandbox: …"` reason. And `serve` refuses to start on a sandbox
+//! with only "sandbox: self-test failed" or "… stale" as the reason. And `serve` refuses to start on a sandbox
 //! it can't build.
 
 use std::path::Path;
@@ -93,8 +93,9 @@ fn serve_refuses_a_sandbox_it_cannot_build() {
 #[path = "support/runtime.rs"]
 mod support;
 
-/// ok with a working sandbox; 503 `sandbox: …` once its runtime can't be
-/// read and the self-test runs again; ok again once it can.
+/// ok with a working sandbox; 503 `sandbox: self-test failed` (and no
+/// more) once its runtime can't be read and the self-test runs again; ok
+/// again once it can.
 #[cfg(all(feature = "sandbox", unix))]
 #[tokio::test(flavor = "multi_thread")]
 async fn healthz_reports_sandbox() {
@@ -125,7 +126,7 @@ async fn healthz_reports_sandbox() {
     // Before any self-test: not healthy yet.
     let (status, v) = healthz(&app).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{v}");
-    assert!(v["reason"].as_str().unwrap().starts_with("sandbox:"), "{v}");
+    assert_eq!(v["reason"], "sandbox: self-test failed", "{v}");
 
     sandbox.refresh_health().await.unwrap();
     let (status, v) = healthz(&app).await;
@@ -150,8 +151,14 @@ async fn healthz_reports_sandbox() {
     );
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{v}");
     assert_eq!(v["ok"], false, "{v}");
-    let reason = v["reason"].as_str().unwrap();
-    assert!(reason.starts_with("sandbox: "), "{reason}");
+    // The route is public: the reason names no path and no output, only
+    // that the self-test failed (the detail is the server log's).
+    assert_eq!(v["reason"], "sandbox: self-test failed", "{v}");
+    let detail = forced.unwrap_err();
+    assert!(
+        detail.starts_with("sandbox: ") && detail.len() > 30,
+        "{detail}"
+    );
     assert!(v.get("sandbox").is_none(), "{v}");
 
     // Back again.
@@ -201,8 +208,13 @@ async fn healthz_refuses_a_stale_self_test() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     let (status, v) = healthz(&app).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{v}");
-    let reason = v["reason"].as_str().unwrap();
-    assert!(reason.starts_with("sandbox: self-test stale"), "{reason}");
+    assert_eq!(v["reason"], "sandbox: self-test stale", "{v}");
+    // The age is the server log's, not the public route's.
+    let detail = sandbox.health().unwrap_err();
+    assert!(
+        detail.starts_with("sandbox: self-test stale: the last pass was"),
+        "{detail}"
+    );
     sandbox.refresh_health().await.unwrap();
     let (status, _) = healthz(&app).await;
     assert_eq!(status, StatusCode::OK);

@@ -156,6 +156,8 @@ const SELF_TEST: &str =
     "import sqlite3; print(sqlite3.connect(':memory:').execute('SELECT 6*7').fetchone()[0])";
 /// What [`Sandbox::health`] says before the first self-test.
 const NOT_TESTED: &str = "sandbox: the self-test hasn't run yet";
+/// How [`Sandbox::health`]'s reason starts when the last pass is too old.
+pub const STALE: &str = "sandbox: self-test stale";
 /// How often the server repeats the self-test.
 pub const SELF_TEST_EVERY: Duration = Duration::from_secs(5 * 60);
 /// How old a passed self-test may be before `/healthz` stops believing it,
@@ -641,7 +643,7 @@ impl Sandbox {
         let age = last.elapsed();
         if age > self.cfg.self_test_max_age {
             return Err(format!(
-                "sandbox: self-test stale: the last pass was {} s ago",
+                "{STALE}: the last pass was {} s ago",
                 age.as_secs()
             ));
         }

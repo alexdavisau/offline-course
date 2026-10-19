@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::module::{Lesson, RunForm, RunSpec, WorkArea};
 
@@ -9,6 +10,13 @@ pub mod exec;
 pub mod files;
 pub mod sql;
 pub mod sqlrun;
+
+/// The whole time a `criteria` check (a lesson's goals) may take, across
+/// every goal: well under the 100 s a tunnel waits for a response. Once it
+/// runs out, the goal that was running stops and it and every later goal
+/// fail with the timeout message for this budget. A single check keeps its
+/// own `timeout_secs`.
+pub const CHECK_BUDGET: Duration = Duration::from_secs(20);
 
 fn five() -> u64 {
     5
@@ -334,21 +342,41 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
     }
 }
 
+/// Runs each goal in turn under one [`CHECK_BUDGET`] for them all. The
+/// executor is told the deadline, so the server's sandbox stops the run
+/// that reaches it (and gives back its slot); a goal that ends past it, and
+/// every goal after, fails with the budget's timeout message without
+/// running, in both roles.
 fn run_criteria(items: &[Criterion], ctx: &CheckContext) -> CheckOutcome {
-    goals_outcome(
-        items
-            .iter()
-            .map(|item| {
-                let outcome = run_check(&item.check, ctx);
-                CriterionResult {
-                    name: item.name.clone(),
-                    passed: outcome.passed,
-                    failures: outcome.failures,
-                    optional: item.optional,
-                }
-            })
-            .collect(),
-    )
+    let ours = Instant::now() + CHECK_BUDGET;
+    let outer = ctx.exec.set_deadline(Some(ours));
+    // A goals check inside another keeps the outer one's deadline too.
+    let deadline = outer.map_or(ours, |o| o.min(ours));
+    if outer.is_some() {
+        ctx.exec.set_deadline(Some(deadline));
+    }
+    let mut over = false;
+    let results = items
+        .iter()
+        .map(|item| {
+            let ran = (!over).then(|| run_check(&item.check, ctx));
+            over = over || Instant::now() >= deadline;
+            let outcome = match ran {
+                Some(o) if !over => o,
+                _ => CheckOutcome::from_failures(vec![command::timeout_message(
+                    CHECK_BUDGET.as_secs(),
+                )]),
+            };
+            CriterionResult {
+                name: item.name.clone(),
+                passed: outcome.passed,
+                failures: outcome.failures,
+                optional: item.optional,
+            }
+        })
+        .collect();
+    ctx.exec.set_deadline(outer);
+    goals_outcome(results)
 }
 
 /// A goals outcome: it passes when every required goal passes. Stretch goals

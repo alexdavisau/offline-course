@@ -262,14 +262,18 @@ pub fn run_python(
     }
 }
 
+/// What a check that ran out of time says: its own `timeout_secs`, or a
+/// goals check's whole budget ([`super::CHECK_BUDGET`]).
+pub fn timeout_message(secs: u64) -> String {
+    format!("the check took longer than {secs} s — is there an infinite loop?")
+}
+
 /// Reads a check script's output (the fail-line protocol, AUTHORING §5.5).
 /// Shared by every executor, so the local app and the server read a
 /// script's output the same way.
 pub fn interpret(p: &ProcessOutput, timeout_secs: u64, ctx: &CheckContext) -> CheckOutcome {
     if p.timed_out {
-        return fail(format!(
-            "the check took longer than {timeout_secs} s — is there an infinite loop?"
-        ));
+        return fail(timeout_message(timeout_secs));
     }
     if p.output_lost {
         return fail("the check script's output couldn't be read");

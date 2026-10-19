@@ -6,11 +6,12 @@
 #
 #   TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
 #
+# TRAINER_SANDBOX_SLOTS defaults to the deployed 8 (Alex, 2026-10-20).
 # Optional: TRAINER_SANDBOX_SLOT_MEMORY_MB (default 256),
 # TRAINER_SANDBOX_SLOT_SCRATCH_MB (default 24), TRAINER_SANDBOX_MEM_LIMIT
-# (a floor for mem_limit, default 2g, Alex-approved for 4 slots: the
-# rendered mem_limit is the larger of it and the formula) and TRAINER_IMAGE
-# (default: the image compose.yml names now). `--stdout` prints the file
+# (a floor for mem_limit, default 3g, Alex-approved for 8 slots on
+# 2026-10-20: the rendered mem_limit is the larger of it and the formula)
+# and TRAINER_IMAGE (default: the image compose.yml names now). `--stdout` prints the file
 # instead of writing it. Same input, same output: running it twice changes
 # nothing. compose.yml is generated: change this script or its inputs,
 # never the file.
@@ -50,7 +51,7 @@ number() {
     ((10#$value >= lo && 10#$value <= hi)) || die "$name is $value; it must be from $lo to $hi"
     echo $((10#$value))
 }
-slots=$(number TRAINER_SANDBOX_SLOTS "${TRAINER_SANDBOX_SLOTS:-4}" 1 64)
+slots=$(number TRAINER_SANDBOX_SLOTS "${TRAINER_SANDBOX_SLOTS:-8}" 1 64)
 memory_mb=$(number TRAINER_SANDBOX_SLOT_MEMORY_MB "${TRAINER_SANDBOX_SLOT_MEMORY_MB:-256}" 64 4096)
 scratch_mb=$(number TRAINER_SANDBOX_SLOT_SCRATCH_MB "${TRAINER_SANDBOX_SLOT_SCRATCH_MB:-24}" 16 1024)
 
@@ -63,7 +64,7 @@ fi
 # Only a plain image reference goes into the YAML.
 [[ $image =~ ^[a-z0-9._/-]+:[A-Za-z0-9._-]+$ ]] || die "TRAINER_IMAGE is \"$image\", not an image name:tag"
 
-floor=${TRAINER_SANDBOX_MEM_LIMIT:-2g}
+floor=${TRAINER_SANDBOX_MEM_LIMIT:-3g}
 [[ $floor =~ ^([0-9]{1,6})([mg]?)$ ]] || die "TRAINER_SANDBOX_MEM_LIMIT is \"$floor\", not a size such as 2g or 2048m"
 floor_mb=$((10#${BASH_REMATCH[1]}))
 [ "${BASH_REMATCH[2]}" = g ] && floor_mb=$((floor_mb * 1024))
@@ -92,7 +93,9 @@ render() {
 services:
   trainer:
     # Built on Pinky from a commit (\`trainer-local:<date>-<short commit>\`);
-    # see deploy/README.md. Keep the previous tag for rollback.
+    # see deploy/README.md. Rolling back is not a tag swap: an older image
+    # may not know this file's flags. Put back the previous image and its
+    # compose together (deploy/compose.prev.yml; deploy/README.md, "Rollback").
     image: $image
     container_name: trainer
     restart: unless-stopped
