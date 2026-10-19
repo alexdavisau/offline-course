@@ -1,0 +1,700 @@
+//! Plan 2c Task 4: Python checks and Run through the server's sandbox
+//! ([`SandboxExec`]), on the bundled lessons and on the failure paths.
+//!
+//! These need the Python runtime, found as `tests/sandbox_escape.rs` finds
+//! it (`$TRAINER_PYTHON_WASI`, else `third_party/python-wasi/runtime/`); when
+//! it is missing every test fails with the instruction to run
+//! `scripts/fetch-python-wasi.sh`.
+//!
+//! Each run gets the learner's files as the server has them (bytes, never a
+//! folder on the host): here they are read from a starter or solution copy
+//! made the way `tests/migration_2c.rs` makes them. The context's
+//! `work_dir` is the lesson folder, as on the server, so nothing can pass by
+//! reading the host's copy.
+#![cfg(feature = "sandbox")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use trainer::check::command::ProcessOutput;
+use trainer::check::{run_button, CheckOutcome, CheckSpec};
+use trainer::module::{load_module, Lesson, Module};
+use trainer::sandbox::{
+    Job, LessonInputs, Mount, Sandbox, SandboxConfig, SandboxExec, BUSY_MESSAGE, MODULE,
+    WROTE_TOO_MUCH,
+};
+use trainer::validate::{run_in_with, with_context_exec};
+
+fn runtime_dir() -> PathBuf {
+    let dir = std::env::var_os("TRAINER_PYTHON_WASI")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("third_party/python-wasi/runtime")
+        });
+    assert!(
+        dir.join("python.wasm").is_file(),
+        "the Python sandbox runtime is missing at {}: run scripts/fetch-python-wasi.sh \
+         (or set TRAINER_PYTHON_WASI to a runtime folder)",
+        dir.display()
+    );
+    dir
+}
+
+/// The tests' scratch folders are ordinary folders, not a sized tmpfs.
+fn dev_cfg(scratch: &Path) -> SandboxConfig {
+    let mut cfg = SandboxConfig::new(runtime_dir(), scratch);
+    cfg.dev_scratch = true;
+    cfg
+}
+
+fn rt() -> &'static tokio::runtime::Runtime {
+    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+    })
+}
+
+struct Shared {
+    sandbox: Arc<Sandbox>,
+    _scratch: tempfile::TempDir,
+}
+
+/// The sandbox the tests share: the plan's defaults (4 slots).
+fn shared() -> &'static Arc<Sandbox> {
+    static S: OnceLock<Shared> = OnceLock::new();
+    &S.get_or_init(|| {
+        let scratch = tempfile::tempdir().unwrap();
+        let sandbox = Sandbox::new(dev_cfg(scratch.path())).unwrap();
+        Shared {
+            sandbox,
+            _scratch: scratch,
+        }
+    })
+    .sandbox
+}
+
+fn modules() -> Vec<Module> {
+    let mut dirs: Vec<PathBuf> = fs::read_dir("modules")
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.join("module.toml").is_file())
+        .collect();
+    dirs.sort();
+    dirs.iter().map(|d| load_module(d).unwrap()).collect()
+}
+
+fn module(id: &str) -> Module {
+    load_module(&Path::new("modules").join(id)).unwrap()
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else if e.file_name() != ".removed" {
+            fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+/// The learner's files at the start: the lesson's editable starters.
+fn starter(l: &Lesson) -> Vec<(String, Vec<u8>)> {
+    l.editable
+        .iter()
+        .filter_map(|n| fs::read(l.dir.join(n)).ok().map(|b| (n.clone(), b)))
+        .collect()
+}
+
+/// The learner's files once the lesson is done: the starters overlaid by
+/// the solution folder, less what its `.removed` lists.
+fn solution(m: &Module, l: &Lesson) -> Vec<(String, Vec<u8>)> {
+    let d = tempfile::tempdir().unwrap();
+    for (n, b) in starter(l) {
+        fs::write(d.path().join(n), b).unwrap();
+    }
+    let sol = m
+        .root
+        .join("solutions")
+        .join(&l.chapter_dir)
+        .join(&l.lesson_dir);
+    copy_dir(&sol, d.path());
+    if let Ok(text) = fs::read_to_string(sol.join(".removed")) {
+        for line in text.lines().map(str::trim) {
+            if !line.is_empty() && !line.starts_with('#') {
+                let _ = fs::remove_file(d.path().join(line));
+            }
+        }
+    }
+    l.editable
+        .iter()
+        .filter_map(|n| fs::read(d.path().join(n)).ok().map(|b| (n.clone(), b)))
+        .collect()
+}
+
+fn exec_for(
+    sb: &Arc<Sandbox>,
+    m: &Module,
+    l: &Lesson,
+    work: Vec<(String, Vec<u8>)>,
+) -> SandboxExec {
+    SandboxExec::new(sb.clone(), LessonInputs::new(m, l, work).unwrap())
+}
+
+/// The lesson's check through the sandbox, run as the server runs it: on a
+/// blocking thread, with the lesson folder standing in as the work dir.
+fn check_with(
+    sb: &Arc<Sandbox>,
+    m: &Module,
+    l: &Lesson,
+    work: Vec<(String, Vec<u8>)>,
+) -> CheckOutcome {
+    let exec = exec_for(sb, m, l, work);
+    let _rt = rt().enter();
+    run_in_with(m, l, &l.dir, None, Some(&[]), &exec)
+}
+
+fn sandbox_check(m: &Module, l: &Lesson, work: Vec<(String, Vec<u8>)>) -> CheckOutcome {
+    check_with(shared(), m, l, work)
+}
+
+/// The lesson's Run through the sandbox.
+fn sandbox_run(m: &Module, l: &Lesson, work: Vec<(String, Vec<u8>)>) -> ProcessOutput {
+    let exec = exec_for(shared(), m, l, work);
+    let spec = l.run.as_ref().expect("the lesson has a Run");
+    let _rt = rt().enter();
+    with_context_exec(m, l, &l.dir, None, None, &exec, |ctx| run_button(spec, ctx))
+        .unwrap()
+        .unwrap()
+}
+
+/// The same check, natively, on a real working copy.
+#[cfg(feature = "local")]
+fn native_check(m: &Module, l: &Lesson, work: &[(String, Vec<u8>)]) -> CheckOutcome {
+    let d = tempfile::tempdir().unwrap();
+    for (n, b) in work {
+        fs::write(d.path().join(n), b).unwrap();
+    }
+    trainer::validate::check_lesson(&m.root, &l.key, d.path(), None).unwrap()
+}
+
+/// Runs `f` over `items` on 4 threads (the sandbox's slots), in order.
+fn par<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = Mutex::new(0usize);
+    let out: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| loop {
+                let i = {
+                    let mut n = next.lock().unwrap();
+                    *n += 1;
+                    *n - 1
+                };
+                let Some(item) = items.get(i) else { break };
+                let r = f(item);
+                out.lock().unwrap().push((i, r));
+            });
+        }
+    });
+    let mut out = out.into_inner().unwrap();
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, r)| r).collect()
+}
+
+/// The Python module's lessons whose check runs code.
+fn python_lessons(m: &Module) -> Vec<&Lesson> {
+    m.lessons().filter(|l| l.check.runs_code()).collect()
+}
+
+/// The `python` checks' scripts in a lesson's check, criteria goals included.
+fn scripts(spec: &CheckSpec) -> Vec<&str> {
+    match spec {
+        CheckSpec::Python { script, .. } => vec![script.as_str()],
+        CheckSpec::Criteria { items } => items.iter().flat_map(|i| scripts(&i.check)).collect(),
+        _ => vec![],
+    }
+}
+
+fn uses_run_script(l: &Lesson) -> bool {
+    scripts(&l.check).iter().any(|s| {
+        fs::read_to_string(l.dir.join(s)).is_ok_and(|t| t.contains("checkkit.run_script("))
+    })
+}
+
+#[test]
+fn python_lesson_checks_in_sandbox() {
+    let m = module("python");
+    let lessons = python_lessons(&m);
+    assert_eq!(lessons.len(), 37, "the Python module's code lessons");
+    assert!(lessons.iter().any(|l| l.key == "arithmetic"));
+    let problems: Vec<String> = par(&lessons, |l| {
+        let mut p = Vec::new();
+        let sol = sandbox_check(&m, l, solution(&m, l));
+        if !sol.passed {
+            p.push(format!("{}: the solution failed: {:?}", l.key, sol));
+        }
+        let start = sandbox_check(&m, l, starter(l));
+        if start.passed {
+            p.push(format!("{}: the starter passed", l.key));
+        }
+        #[cfg(feature = "local")]
+        {
+            let native = native_check(&m, l, &starter(l));
+            if native.passed != start.passed {
+                p.push(format!(
+                    "{}: the starter's verdict differs from native",
+                    l.key
+                ));
+            }
+        }
+        p
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn run_script_lessons_in_sandbox() {
+    let m = module("python");
+    let lessons: Vec<&Lesson> = python_lessons(&m)
+        .into_iter()
+        .filter(|l| uses_run_script(l))
+        .collect();
+    assert_eq!(lessons.len(), 11, "the lessons whose check uses run_script");
+    let problems: Vec<String> = par(&lessons, |l| {
+        let mut p = Vec::new();
+        let sol = solution(&m, l);
+        let o = sandbox_check(&m, l, sol.clone());
+        if !o.passed {
+            p.push(format!("{}: the solution failed: {o:?}", l.key));
+        }
+        if sandbox_check(&m, l, starter(l)).passed {
+            p.push(format!("{}: the starter passed", l.key));
+        }
+        let mutant: Vec<(String, Vec<u8>)> = sol
+            .iter()
+            .map(|(n, b)| {
+                let mut b = b.clone();
+                if n == "main.py" {
+                    b.extend_from_slice(b"\nraise ValueError('mutant')\n");
+                }
+                (n.clone(), b)
+            })
+            .collect();
+        let o = sandbox_check(&m, l, mutant.clone());
+        if o.passed {
+            p.push(format!("{}: the raise ValueError mutant passed", l.key));
+        }
+        if !o.failures.iter().any(|f| f.contains("ValueError: mutant")) {
+            p.push(format!(
+                "{}: the mutant's failure doesn't name the error: {o:?}",
+                l.key
+            ));
+        }
+        #[cfg(feature = "local")]
+        {
+            let native = native_check(&m, l, &mutant);
+            if native.failures != o.failures {
+                p.push(format!(
+                    "{}: the mutant reads differently\n  native  {:?}\n  sandbox {:?}",
+                    l.key, native.failures, o.failures
+                ));
+            }
+        }
+        p
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Whether the runtime is the interim test build (Brett Cannon's CPython
+/// 3.15.0 WASI zip), identified by the SHA-256 that `VERSIONS.txt` records
+/// for it. It has no `_sqlite3`, so nothing that imports `sqlite3` can run.
+fn runtime_is_interim_without_sqlite() -> bool {
+    let versions = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("third_party/python-wasi/VERSIONS.txt"),
+    )
+    .unwrap();
+    let want = versions
+        .lines()
+        .find_map(|l| l.strip_prefix("interim_wasm_sha256:"))
+        .expect("VERSIONS.txt records the interim runtime's hash")
+        .trim()
+        .to_string();
+    let got = Sha256::digest(fs::read(runtime_dir().join("python.wasm")).unwrap());
+    let got: String = got.iter().map(|b| format!("{b:02x}")).collect();
+    got == want
+}
+
+#[test]
+fn casecheck_lessons_in_sandbox() {
+    let ms = modules();
+    let lessons: Vec<(&Module, &Lesson)> = ms
+        .iter()
+        .flat_map(|m| m.lessons().map(move |l| (m, l)))
+        .filter(|(_, l)| {
+            scripts(&l.check)
+                .iter()
+                .any(|s| s.ends_with("casecheck.py"))
+        })
+        .collect();
+    assert_eq!(lessons.len(), 9, "the casecheck lessons");
+    // The interim runtime can't import sqlite3, so here every casecheck
+    // lesson must fail closed, saying why. With a runtime that has
+    // `_sqlite3` (Task 9's build) the real verdicts are required.
+    let no_sqlite = runtime_is_interim_without_sqlite();
+    if no_sqlite {
+        eprintln!(
+            "casecheck_lessons_in_sandbox: the interim runtime has no _sqlite3; checking that \
+             all 9 fail closed. The pass-on-solution half needs Task 9's runtime."
+        );
+    }
+    let problems: Vec<String> = par(&lessons, |(m, l)| {
+        let mut p = Vec::new();
+        let sol = sandbox_check(m, l, solution(m, l));
+        let start = sandbox_check(m, l, starter(l));
+        let id = m.lesson_id(l);
+        if no_sqlite {
+            for (what, o) in [("solution", &sol), ("starter", &start)] {
+                if o.passed || !o.failures.iter().any(|f| f.contains("_sqlite3")) {
+                    p.push(format!(
+                        "{id}: the {what} didn't fail on the missing _sqlite3: {o:?}"
+                    ));
+                }
+            }
+        } else {
+            if !sol.passed {
+                p.push(format!("{id}: the solution failed: {sol:?}"));
+            }
+            if start.passed {
+                p.push(format!("{id}: the starter passed"));
+            }
+        }
+        p
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// What every fixture lesson's body needs.
+const BODY: &str = "\n## Concept\n\nx\n\n## Example\n\nx\n\n## Try it\n\nx\n\n## Check\n\nx\n";
+
+/// A one-lesson module on disk: `check.py` is the lesson's check script,
+/// `main.py` its one editable file. `extra` adds files (relative to the
+/// module) to show what the sandbox doesn't mount.
+fn fixture_module(
+    check_py: &str,
+    timeout_secs: u64,
+    extra: &[(&str, &str)],
+) -> (tempfile::TempDir, Module) {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let write = |rel: &str, text: &str| {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    };
+    write(
+        "module.toml",
+        "id = \"fixture\"\nversion = \"0.1.0\"\ntitle = \"Fixture\"\nkind = \"tech\"\nsummary = \"A fixture.\"\n",
+    );
+    write(
+        "01-c/01-l/lesson.md",
+        &format!(
+            "+++\nkey = \"l\"\nwork_area = \"editor\"\neditable = [\"main.py\"]\n\n[check]\ntype = \"python\"\nscript = \"check.py\"\ntimeout_secs = {timeout_secs}\n\n[run]\npython = \"main.py\"\n+++\n# L\n{BODY}"
+        ),
+    );
+    write("01-c/_chapter.md", "# C\n");
+    write("01-c/01-l/check.py", check_py);
+    write("01-c/01-l/main.py", "print('start')\n");
+    for (rel, text) in extra {
+        write(rel, text);
+    }
+    let m = load_module(root).unwrap();
+    (d, m)
+}
+
+fn only_lesson(m: &Module) -> &Lesson {
+    m.lessons().next().unwrap()
+}
+
+fn main_py(text: &str) -> Vec<(String, Vec<u8>)> {
+    vec![("main.py".to_string(), text.as_bytes().to_vec())]
+}
+
+#[test]
+fn sandbox_failures_never_pass() {
+    // Prints what a pass looks like (no fail line), then never ends.
+    let (_d, m) = fixture_module("print('all good')\nwhile True:\n    pass\n", 2, &[]);
+    let o = sandbox_check(&m, only_lesson(&m), main_py(""));
+    assert!(!o.passed, "{o:?}");
+    assert_eq!(
+        o.failures,
+        ["the check took longer than 2 s — is there an infinite loop?"]
+    );
+
+    // Floods stdout past the cap before its fail line, which is cut off.
+    let flood = "import sys\nsys.stdout.write('x' * (2 << 20))\nprint('{\"fail\": \"too late to be seen\"}')\n";
+    let (_d, m) = fixture_module(flood, 15, &[]);
+    let o = sandbox_check(&m, only_lesson(&m), main_py(""));
+    assert!(!o.passed, "{o:?}");
+    assert_eq!(
+        o.failures,
+        ["the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?"]
+    );
+
+    // Every slot is taken for longer than a run waits.
+    let scratch = tempfile::tempdir().unwrap();
+    let mut cfg = dev_cfg(scratch.path());
+    cfg.slots = 1;
+    cfg.slot_wait = Duration::from_millis(300);
+    let one = Sandbox::new(cfg).unwrap();
+    let (_d, m) = fixture_module("pass\n", 15, &[]);
+    let hog = {
+        let one = one.clone();
+        rt().spawn(async move {
+            one.run(Job {
+                argv: vec![
+                    "python".into(),
+                    "-c".into(),
+                    "import time; time.sleep(3)".into(),
+                ],
+                env: Vec::new(),
+                mounts: Vec::new(),
+                deadline: Duration::from_secs(5),
+            })
+            .await
+        })
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    let o = check_with(&one, &m, only_lesson(&m), main_py(""));
+    assert!(!o.passed, "{o:?}");
+    assert_eq!(o.failures, [BUSY_MESSAGE]);
+    rt().block_on(hog).unwrap().unwrap();
+
+    // Over the inputs quota: the working files come to more than 2 MiB.
+    let big: Vec<(String, Vec<u8>)> = (0..9)
+        .map(|i| (format!("f{i}.txt"), vec![b'x'; 256 * 1024]))
+        .collect();
+    let o = sandbox_check(&m, only_lesson(&m), big);
+    assert!(!o.passed, "{o:?}");
+    assert_eq!(
+        o.failures,
+        ["The sandbox could not start: the working files come to more than 2 MiB"]
+    );
+
+    // Over the scratch quota: the check writes more than the run's budget.
+    let writer = "with open('/tmp/big', 'wb') as f:\n    for _ in range(64):\n        f.write(b'x' * (1 << 20))\n";
+    let (_d, m) = fixture_module(writer, 15, &[]);
+    let o = sandbox_check(&m, only_lesson(&m), main_py(""));
+    assert!(!o.passed, "{o:?}");
+    assert_eq!(o.failures.len(), 1, "{o:?}");
+    assert!(
+        o.failures[0].starts_with(&format!("the check script crashed: {WROTE_TOO_MUCH}")),
+        "{o:?}"
+    );
+}
+
+/// What the native app's Run showed for this lesson, from the verdict
+/// snapshot `tests/fixtures/verdicts_2c.json` (Task 3).
+fn snapshot_run(id: &str, input: &str) -> ProcessOutput {
+    let text = fs::read_to_string("tests/fixtures/verdicts_2c.json").unwrap();
+    let all: Value = serde_json::from_str(&text).unwrap();
+    serde_json::from_value(all[id][input]["run"].clone())
+        .unwrap_or_else(|e| panic!("{id} {input}: {e}"))
+}
+
+#[test]
+fn run_output_in_sandbox() {
+    let m = module("python");
+    let l = m.lessons().find(|l| l.key == "arithmetic").unwrap();
+    let id = m.lesson_id(l);
+    let o = sandbox_run(&m, l, solution(&m, l));
+    assert_eq!(o.stdout, "29\n9.666666666666666\n");
+    assert_eq!(o, snapshot_run(&id, "solution"));
+
+    // The starter's NameError: the traceback names the file as the learner
+    // knows it, exactly as the native Run showed it.
+    let o = sandbox_run(&m, l, starter(l));
+    assert!(o.stderr.contains("File \"main.py\", line 9"), "{o:?}");
+    assert!(!o.stderr.contains("/work"), "{o:?}");
+    assert_eq!(o, snapshot_run(&id, "starter"));
+
+    // A file the learner hasn't made yet is theirs to fix, not a crash.
+    let o = sandbox_run(&m, l, Vec::new());
+    assert_eq!(o.stderr, "main.py doesn't exist yet\n");
+    assert_eq!(o.exit_code, Some(1));
+
+    // Only `/work` is shortened, and only where a path starts.
+    let o = sandbox_run(&m, l, main_py("print('/work/x', 'a/work/b')\n"));
+    assert_eq!(o.stdout, "x a/work/b\n");
+}
+
+#[test]
+fn solutions_never_mounted() {
+    // Prints what it sees as one fail line: every file under /module, and
+    // whether / has anything but the sandbox's own folders.
+    let lister = r#"
+import json, os
+seen = []
+for top, dirs, files in os.walk('/module'):
+    for f in files:
+        seen.append(os.path.relpath(os.path.join(top, f), '/module'))
+try:
+    root = sorted(os.listdir('/'))
+except OSError:
+    root = None
+print(json.dumps({"fail": json.dumps({"module": sorted(seen), "root": root, "env": [os.environ.get(k) for k in ("MODULE_DIR", "LESSON_DIR", "WORK_DIR")]})}))
+"#;
+    let answer_lesson = |key: &str| {
+        format!("+++\nkey = \"{key}\"\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n# {key}\n{BODY}")
+    };
+    let (other, l3) = (answer_lesson("other"), answer_lesson("l3"));
+    let extra: [(&str, &str); 10] = [
+        ("_lib/helper.py", ""),
+        ("_lib/__pycache__/helper.cpython-315.pyc", ""),
+        ("_data/seed.sql", ""),
+        ("_art/cover.svg", ""),
+        ("assets/cover.png", ""),
+        ("solutions/01-c/01-l/main.py", "the answer"),
+        ("01-c/02-other/lesson.md", &other),
+        ("02-d/_chapter.md", "# D\n"),
+        ("02-d/01-l3/lesson.md", &l3),
+        ("notes.md", ""),
+    ];
+    let (_d, m) = fixture_module(lister, 15, &extra);
+    let o = sandbox_check(&m, only_lesson(&m), main_py(""));
+    assert_eq!(o.failures.len(), 1, "{o:?}");
+    let seen: Value = serde_json::from_str(&o.failures[0]).unwrap();
+    assert_eq!(
+        seen["module"],
+        serde_json::json!([
+            "01-c/01-l/check.py",
+            "01-c/01-l/lesson.md",
+            "01-c/01-l/main.py",
+            "01-c/_chapter.md",
+            "_data/seed.sql",
+            "_lib/helper.py"
+        ])
+    );
+    // WASI may refuse to list `/` (there is no `/` preopen); if it lists
+    // it, only the sandbox's own folders are there.
+    if !seen["root"].is_null() {
+        assert_eq!(
+            seen["root"],
+            serde_json::json!(["lib", "module", "tmp", "work"])
+        );
+    }
+    assert_eq!(
+        seen["env"],
+        serde_json::json!(["/module", "/module/01-c/01-l", "/work"])
+    );
+
+    // Run sees only the learner's files.
+    let l = only_lesson(&m);
+    let o = sandbox_run(
+        &m,
+        l,
+        main_py("import os\nprint(os.path.exists('/module'), sorted(os.listdir('/work')))\n"),
+    );
+    assert_eq!(o.stdout, "False ['main.py']\n", "{o:?}");
+
+    // And in a bundled module: no solutions, assets, art or other lessons.
+    let m = module("case-1");
+    let l = m.lessons().find(|l| l.key == "as-of").unwrap();
+    let exec = exec_for(shared(), &m, l, starter(l));
+    let names: Vec<&str> = exec.inputs().module_names().collect();
+    assert!(!names.is_empty());
+    for n in &names {
+        assert!(
+            n.starts_with("_lib/") || n.starts_with("_data/") || n.starts_with("01-the-case/"),
+            "{n} is mounted"
+        );
+        if let Some(rest) = n.strip_prefix("01-the-case/") {
+            assert!(
+                !rest.contains('/') || rest.starts_with("02-as-of/"),
+                "{n} is mounted"
+            );
+        }
+    }
+}
+
+#[test]
+fn checkkit_unit_tests_pass_in_sandbox() {
+    let lib = Path::new("modules/python/_lib");
+    let files: Vec<(String, Vec<u8>)> = ["checkkit.py", "test_checkkit.py"]
+        .iter()
+        .map(|n| (format!("_lib/{n}"), fs::read(lib.join(n)).unwrap()))
+        .collect();
+    let job = Job {
+        argv: [
+            "python",
+            "-I",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "/module/_lib",
+            "-p",
+            "test_*.py",
+        ]
+        .map(String::from)
+        .to_vec(),
+        env: Vec::new(),
+        mounts: vec![Mount {
+            guest: MODULE,
+            files,
+            writable: false,
+        }],
+        deadline: Duration::from_secs(15),
+    };
+    let o = rt().block_on(shared().run(job)).unwrap();
+    assert_eq!(o.exit_code, Some(0), "{o:?}");
+    assert!(o.stderr.trim_end().ends_with("OK"), "{}", o.stderr);
+    let ran = |s: &str| {
+        s.lines().find_map(|l| {
+            l.strip_prefix("Ran ")?
+                .split(' ')
+                .next()?
+                .parse::<usize>()
+                .ok()
+        })
+    };
+    let in_sandbox = ran(&o.stderr).expect("unittest's summary");
+
+    // And natively, the same tests.
+    let out = std::process::Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "modules/python/_lib",
+            "-p",
+            "test_*.py",
+        ])
+        .output()
+        .expect("python3 should run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert_eq!(ran(&stderr), Some(in_sandbox), "{stderr}\n{}", o.stderr);
+}

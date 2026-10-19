@@ -21,14 +21,17 @@ use super::{
 };
 use crate::accounts::files::conflict_name;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
+use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
 use crate::check::{run_button, runs_on_server, AnswerItem, CheckOutcome, CheckSpec};
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
-use crate::module::{learner_sections, Lesson, Module, WorkArea};
+use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
-use crate::validate::{removed_list, run_against_solution, run_in, with_context};
+use crate::validate::{
+    removed_list, run_against_solution, run_in, run_in_with, with_context, with_context_exec,
+};
 use crate::work_store::{Saved, WorkError};
 
 type ApiResult = Result<Response, ApiError>;
@@ -165,6 +168,41 @@ fn module_runs_here(state: &AppState, m: &Module) -> bool {
 /// can't be done in this role.
 fn refuse_unless_runs_here(state: &AppState, t: &Target) -> Result<(), ApiError> {
     runs_here(state, t.lesson()).map_err(|_| local_only())
+}
+
+/// What runs the learner's code on the server: the sandbox, given the
+/// learner's `files` and the lesson's own, when this server has one;
+/// otherwise nothing ([`NoExec`] refuses). Never the local app's
+/// `NativeExec`, even in a build that has it.
+fn server_exec(
+    state: &AppState,
+    m: &Module,
+    l: &Lesson,
+    files: Vec<(String, Vec<u8>)>,
+) -> Result<Box<dyn Exec>, String> {
+    #[cfg(feature = "sandbox")]
+    if let Some(sandbox) = &state.sandbox {
+        let inputs = crate::sandbox::LessonInputs::new(m, l, files)?;
+        return Ok(Box::new(crate::sandbox::SandboxExec::new(
+            sandbox.clone(),
+            inputs,
+        )));
+    }
+    let _ = (state, m, l, files);
+    Ok(Box::new(NoExec))
+}
+
+/// Whether this server can run learner code.
+fn has_sandbox(state: &AppState) -> bool {
+    #[cfg(feature = "sandbox")]
+    {
+        state.sandbox.is_some()
+    }
+    #[cfg(not(feature = "sandbox"))]
+    {
+        let _ = state;
+        false
+    }
 }
 
 pub(super) fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, ApiError> {
@@ -634,23 +672,25 @@ async fn check(
         checked_answers(t.lesson(), a)?;
     }
 
-    let (work, lid) = (state.work.clone(), who.id.clone());
+    let (st, lid) = (state.clone(), who.id.clone());
     let (t, outcome) = tokio::task::spawn_blocking(move || {
         let run = || -> Result<(CheckOutcome, Option<Saved>), ApiError> {
             let (m, l) = (t.module(), t.lesson());
-            let inputs = match work.check_inputs(&lid, m, l, answer, answers, base_seq) {
+            let inputs = match st.work.check_inputs(&lid, m, l, answer, answers, base_seq) {
                 Err(WorkError::BadAnswers(msg)) => {
                     return Ok((CheckOutcome::from_failures(vec![msg]), None))
                 }
                 r => r.map_err(work_error)?,
             };
-            let outcome = run_in(
-                m,
-                l,
-                &inputs.dir,
-                inputs.answer.as_deref(),
-                inputs.answers.as_deref(),
-            );
+            let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
+            let outcome = match inputs.work_files {
+                // The server: the learner's files go to the sandbox.
+                Some(files) => match server_exec(&st, m, l, files) {
+                    Ok(exec) => run_in_with(m, l, &inputs.dir, answer, answers, exec.as_ref()),
+                    Err(why) => CheckOutcome::from_failures(vec![why]),
+                },
+                None => run_in(m, l, &inputs.dir, answer, answers),
+            };
             Ok((outcome, inputs.saved))
         };
         let outcome = run();
@@ -813,9 +853,18 @@ async fn run(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
-    // Run executes learner code, which the server never does.
     if state.is_server() {
-        return Err(local_only());
+        // Learner code runs on the server only in its sandbox, and only a
+        // `[run] python` Run of a lesson that runs there.
+        refuse_unless_runs_here(&state, &t)?;
+        let python = matches!(
+            t.lesson().run.as_ref().and_then(|r| r.form()),
+            Some(RunForm::Python(_))
+        );
+        if !python || !has_sandbox(&state) {
+            return Err(local_only());
+        }
+        return server_run(state, who, t).await;
     }
     if t.lesson().run.is_none() {
         return Err(error(
@@ -846,6 +895,25 @@ async fn run(
             out.stderr = out.stderr.replace(p.as_str(), "");
         }
         Ok::<_, ApiError>(out)
+    })
+    .await
+    .map_err(internal)??;
+    Ok(Json(out).into_response())
+}
+
+/// Run on the server: the learner's stored files in the sandbox, with only
+/// `/work` mounted; the sandbox's executor shortens `/work/` in the output.
+async fn server_run(state: AppState, who: Learner, t: Target) -> ApiResult {
+    let out = tokio::task::spawn_blocking(move || {
+        let (m, l) = (t.module(), t.lesson());
+        let spec = l.run.as_ref().expect("checked by the caller");
+        let files = state.work.work_files(&who.id, m, l).map_err(work_error)?;
+        let exec = server_exec(&state, m, l, files).map_err(internal)?;
+        with_context_exec(m, l, &l.dir, None, None, exec.as_ref(), |ctx| {
+            run_button(spec, ctx)
+        })
+        .map_err(internal)?
+        .map_err(internal)
     })
     .await
     .map_err(internal)??;

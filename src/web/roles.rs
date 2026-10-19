@@ -57,11 +57,13 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),
     (Method::POST, "/api/lessons/{id}/{key}/hint"),
     (Method::POST, "/api/lessons/{id}/{key}/reset"),
-    // 409 on the server for every lesson: learner code runs only in the
-    // local app.
+    // 409 on the server unless the lesson runs there, its Run is `[run]
+    // python` and the server has a sandbox (Plan 2c). No lesson with a Run
+    // runs there yet (`check::runs_on_server`), so today it is 409 for every
+    // lesson.
     (Method::POST, "/api/lessons/{id}/{key}/run"),
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
-    // 409 on the server, like `run`.
+    // 409 on the server for every lesson.
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
     // Local role only: the server's learners are accounts.
     (Method::POST, "/api/learner"),

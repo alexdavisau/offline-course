@@ -74,8 +74,14 @@ fn command_output_capped() {
         "head -c 5242880 /dev/zero | tr '\\0' 'a'; echo; echo '{\"fail\": \"late\"}'",
         10,
     );
-    // Output beyond 1 MiB is discarded, so the late fail line is not seen.
-    assert!(o.passed, "{:?}", o.failures);
+    // Output beyond 1 MiB is discarded, so the late fail line is not seen:
+    // the check fails rather than pass on output it didn't see in full
+    // (Plan 2c Task 4; it used to pass).
+    assert!(!o.passed);
+    assert_eq!(
+        o.failures,
+        ["the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?"]
+    );
 }
 
 #[test]

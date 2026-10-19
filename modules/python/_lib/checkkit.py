@@ -81,25 +81,81 @@ def load_module(path):
     return module
 
 
-def run_script(path, timeout=5):
-    """Run the learner's file and return what it printed (stdout)."""
+def _run_in_process(path):
+    """Run the file in this process as `python path` would, for WASI, which has no
+    processes. Returns (returncode, stdout, stderr).
+
+    stdin is empty, stdout and stderr are captured, and sys.argv, sys.path,
+    sys.modules["__main__"] and the modules the file imported are put back afterwards.
+    SystemExit gives its exit code, as the interpreter would; any other exception gives
+    code 1 and ends stderr with its last line ("ValueError: boom"), as a traceback does.
+    KeyboardInterrupt is not the learner's error and goes on up.
+    """
+    import os
+    import runpy
+    import traceback
+
+    saved_argv, saved_path = sys.argv[:], sys.path[:]
+    saved_main = sys.modules.get("__main__")
+    saved_modules = set(sys.modules)
+    out, err = io.StringIO(), io.StringIO()
+    code = 0
+    sys.argv = [path]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(path)))
     try:
-        done = subprocess.run(
-            [sys.executable, path],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        _stop(f"your script ran for more than {timeout} s — is there an infinite loop?")
-    except OSError as e:
-        _stop(f"couldn't run {path}: {e}")
-    if done.returncode != 0:
-        lines = done.stderr.strip().splitlines()
-        last = lines[-1] if lines else f"exit code {done.returncode}"
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            saved_stdin, sys.stdin = sys.stdin, io.StringIO("")
+            try:
+                runpy.run_path(path, run_name="__main__")
+            except SystemExit as e:
+                if e.code is None:
+                    code = 0
+                elif isinstance(e.code, int):
+                    code = e.code & 0xFF
+                else:
+                    print(e.code, file=sys.stderr)
+                    code = 1
+            except Exception as e:  # the learner's error, reported like a traceback's last line
+                print(traceback.format_exception_only(e)[-1], end="", file=sys.stderr)
+                code = 1
+            finally:
+                sys.stdin = saved_stdin
+    finally:
+        sys.argv, sys.path[:] = saved_argv, saved_path
+        if saved_main is not None:
+            sys.modules["__main__"] = saved_main
+        for name in set(sys.modules) - saved_modules:
+            del sys.modules[name]
+    return code, out.getvalue(), err.getvalue()
+
+
+def run_script(path, timeout=5):
+    """Run the learner's file and return what it printed (stdout).
+
+    On WASI (the server's sandbox) the file runs in this process, as there are no
+    processes there: the verdict is the same, but `timeout` can't stop a loop, so the
+    check's own timeout_secs does, with that message instead of this one."""
+    if sys.platform == "wasi":
+        returncode, stdout, stderr = _run_in_process(path)
+    else:
+        try:
+            done = subprocess.run(
+                [sys.executable, path],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired:
+            _stop(f"your script ran for more than {timeout} s — is there an infinite loop?")
+        except OSError as e:
+            _stop(f"couldn't run {path}: {e}")
+        returncode, stdout, stderr = done.returncode, done.stdout, done.stderr
+    if returncode != 0:
+        lines = stderr.strip().splitlines()
+        last = lines[-1] if lines else f"exit code {returncode}"
         _stop(f"your script stopped with an error: {last}")
-    return done.stdout
+    return stdout
 
 
 def _describe(values):

@@ -537,3 +537,90 @@ class LoadSweep(unittest.TestCase):
         p = self.path("import sys\nx = 1\nsys.exit(3)\n")
         self.assertEqual(stopped(lambda: checkkit.load_module(p)), ["main.py called exit() while loading — remove it"])
         self.assertEqual(stopped(lambda: checkkit.load_with(p, {"x": 2})), ["with x = 2, main.py called exit() — remove it"])
+
+
+class RunScript(unittest.TestCase):
+    """Plan 2c Task 4: run_script runs the file in-process on WASI (the server's sandbox has
+    no processes) and reads the same as a real run: the same output, and the same last line
+    after "your script stopped with an error"."""
+
+    # (source, what run_script returns, or the fail lines it stops with)
+    CASES = (
+        ("print('hi')\nprint('there')\n", "hi\nthere\n"),
+        ("print('a')\nraise ValueError('boom')\n", ["your script stopped with an error: ValueError: boom"]),
+        ("raise ValueError\n", ["your script stopped with an error: ValueError"]),
+        ("import sys\nprint('ok')\nsys.exit(0)\n", "ok\n"),
+        ("import sys\nsys.exit()\n", ""),
+        ("import sys\nsys.exit(3)\n", ["your script stopped with an error: exit code 3"]),
+        ("import sys\nsys.exit(256)\n", ""),
+        ("import sys\nsys.exit('bye')\n", ["your script stopped with an error: bye"]),
+        ("name = input()\n", ["your script stopped with an error: EOFError: EOF when reading a line"]),
+        ("print((1)\n", ["your script stopped with an error: SyntaxError: '(' was never closed"]),
+        ("import sys\nprint(sys.argv[1:], __name__)\n", "[] __main__\n"),
+        ("import sys\nprint('to stderr', file=sys.stderr)\nprint('out')\n", "out\n"),
+    )
+
+    def path(self, source, folder=None):
+        folder = folder or tempfile.mkdtemp()
+        p = os.path.join(folder, "main.py")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(source)
+        self.addCleanup(os.unlink, p)
+        return p
+
+    def result(self, p):
+        stops = stopped(checkkit.run_script, p)
+        if stops is not None:
+            return stops
+        with contextlib.redirect_stdout(io.StringIO()):
+            return checkkit.run_script(p)
+
+    def as_wasi(self):
+        """Pretend to be WASI, and make any attempt at a process fail the test."""
+        from unittest import mock
+
+        def no_processes(*args, **kwargs):
+            raise AssertionError("run_script started a process on WASI")
+
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(sys, "platform", "wasi"))
+        stack.enter_context(mock.patch.object(checkkit.subprocess, "run", no_processes))
+        return stack
+
+    def test_cases(self):
+        for source, want in self.CASES:
+            self.assertEqual(self.result(self.path(source)), want, source)
+
+    def test_cases_in_process(self):
+        for source, want in self.CASES:
+            p = self.path(source)
+            with self.as_wasi():
+                self.assertEqual(self.result(p), want, source)
+
+    def test_imports_a_file_next_to_it(self):
+        folder = tempfile.mkdtemp()
+        helper = os.path.join(folder, "helper_t4.py")
+        with open(helper, "w", encoding="utf-8") as f:
+            f.write("WORD = 'hello'\n")
+        self.addCleanup(os.unlink, helper)
+        p = self.path("import helper_t4\nprint(helper_t4.WORD)\n", folder)
+        self.assertEqual(self.result(p), "hello\n")
+        with self.as_wasi():
+            self.assertEqual(self.result(p), "hello\n")
+        self.assertNotIn("helper_t4", sys.modules)
+
+    def test_in_process_puts_everything_back(self):
+        argv, path, main = sys.argv[:], sys.path[:], sys.modules.get("__main__")
+        had_colorsys = "colorsys" in sys.modules
+        p = self.path("import sys, colorsys\nprint(sys.argv == [__file__])\nsys.argv.append('x')\nsys.path.append('/nowhere')\n")
+        code, out, err = checkkit._run_in_process(p)
+        self.assertEqual((code, out, err), (0, "True\n", ""))
+        self.assertEqual(sys.argv, argv)
+        self.assertEqual(sys.path, path)
+        self.assertIs(sys.modules.get("__main__"), main)
+        self.assertEqual("colorsys" in sys.modules, had_colorsys)
+
+    def test_keyboard_interrupt_propagates(self):
+        p = self.path("raise KeyboardInterrupt\n")
+        with self.assertRaises(KeyboardInterrupt):
+            checkkit._run_in_process(p)

@@ -1049,13 +1049,17 @@ for _ in range(512):
     os.write(out, chunk)
 print('wrote 512 MiB')
 "#;
+    // In a dev run the walk is the only limit and it runs every 100 ms, so a
+    // fast writer can finish its 512 MiB, and print its line, between two
+    // walks. The outcome doesn't depend on that race: the measurement at the
+    // end of the run still finds the files and stops it as over budget, with
+    // no exit code, whatever the guest printed. (On the server each slot's
+    // own tmpfs stops the writes themselves.)
     for code in [long_path, deep] {
         let o = py(code, &[], secs(15)).await;
-        assert!(
-            o.exit_code.is_none() && o.stderr.contains(WROTE_TOO_MUCH),
-            "{o:?}"
-        );
-        assert!(!o.stdout.contains("wrote 512 MiB"), "{o:?}");
+        assert_eq!(o.exit_code, None, "{o:?}");
+        assert!(!o.timed_out, "stopped by the budget, not the clock: {o:?}");
+        assert!(o.stderr.contains(WROTE_TOO_MUCH), "{o:?}");
     }
 }
 

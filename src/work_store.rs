@@ -84,6 +84,10 @@ pub struct CheckInputs {
     pub answers: Option<Vec<String>>,
     /// What saving the request's draft did; `None` when nothing was sent.
     pub saved: Option<Saved>,
+    /// On the server, for a lesson whose check runs code: the learner's
+    /// files, as the sandbox's `/work` gets them. `None` in the local app,
+    /// whose checks read `dir`, and for answer lessons.
+    pub work_files: Option<Vec<(String, Vec<u8>)>>,
 }
 
 /// What a save did, for the page: the `seq` the name now holds (`None`
@@ -144,6 +148,16 @@ fn starter(l: &Lesson, name: &str) -> Result<Option<String>, WorkError> {
     let path = safe_join(&l.dir, name).map_err(|_| WorkError::NotEditable(name.to_string()))?;
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// A lesson file's starter bytes, or `None` when it has no starter.
+fn starter_bytes(l: &Lesson, name: &str) -> Result<Option<Vec<u8>>, WorkError> {
+    let path = safe_join(&l.dir, name).map_err(|_| WorkError::NotEditable(name.to_string()))?;
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -378,11 +392,51 @@ impl WorkStore {
         }
     }
 
+    /// The learner's editable files for a run that gets them as bytes (the
+    /// server's sandbox): each as saved, else its starter. A file with
+    /// neither doesn't exist yet and is left out, as it is from a working
+    /// copy. On disk the working copy is read, never through a link.
+    pub fn work_files(
+        &self,
+        learner: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<Vec<(String, Vec<u8>)>, WorkError> {
+        let mut out = Vec::new();
+        match self {
+            WorkStore::Disk(ws) => {
+                let dir = ws.ensure(learner, m, l)?;
+                for name in &l.editable {
+                    let path = safe_join_existing(&dir, name)
+                        .map_err(|_| WorkError::NotEditable(name.clone()))?;
+                    match std::fs::read(path) {
+                        Ok(bytes) => out.push((name.clone(), bytes)),
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+            }
+            WorkStore::Db(files) => {
+                for name in &l.editable {
+                    let bytes = match files.get(learner, &m.id, &l.key, revision(l), name)? {
+                        Some(f) => Some(f.content.into_bytes()),
+                        None => starter_bytes(l, name)?,
+                    };
+                    if let Some(bytes) = bytes {
+                        out.push((name.clone(), bytes));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Saves what a Check brought (so a reload shows what was checked),
     /// from a page that read the draft at `base_seq`, and returns what the
     /// check reads. Without a body the saved draft is checked. On the
-    /// server the lesson folder stands in as the work dir: only answer
-    /// checks run there, and they read nothing from it.
+    /// server the lesson folder stands in as the work dir, and nothing is
+    /// read from it: answer checks read the answers, and a check that runs
+    /// code gets the learner's files as `work_files`, for the sandbox.
     pub fn check_inputs(
         &self,
         learner: &str,
@@ -396,6 +450,17 @@ impl WorkStore {
             WorkStore::Disk(ws) => ws.ensure(learner, m, l)?,
             WorkStore::Db(_) => l.dir.clone(),
         };
+        if matches!(self, WorkStore::Db(_)) && l.work_area != WorkArea::Answer {
+            // The page saves the files through the file routes before a
+            // Check, so nothing comes with it; the stored files are checked.
+            return Ok(CheckInputs {
+                dir,
+                answer: None,
+                answers: Some(Vec::new()),
+                saved: None,
+                work_files: Some(self.work_files(learner, m, l)?),
+            });
+        }
         if is_answers(l) {
             let saved = match &answers {
                 Some(a) => Some(self.write_answers(learner, m, l, a, base_seq)?),
@@ -416,6 +481,7 @@ impl WorkStore {
                 answer: None,
                 answers,
                 saved,
+                work_files: None,
             });
         }
         let (answer, saved) = match answer {
@@ -433,6 +499,7 @@ impl WorkStore {
             answer,
             answers,
             saved,
+            work_files: None,
         })
     }
 

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{self, Path, PathBuf};
 
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
+use crate::check::exec::Exec;
 use crate::check::files::{safe_join, safe_join_existing};
 use crate::check::{run_check, CheckContext, CheckOutcome, CheckSpec};
 use crate::diag::Diagnostic;
@@ -111,13 +112,29 @@ fn copy_tree(from: &Path, to: &Path, skip_answer: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Calls `f` with a context of absolute paths for `work`, as checks and Run expect.
+/// Calls `f` with a context of absolute paths for `work`, as checks and Run
+/// expect, running Python and SQL with this build's default executor.
 pub(crate) fn with_context<R>(
     m: &Module,
     l: &Lesson,
     work: &Path,
     answer: Option<&str>,
     answers: Option<&[String]>,
+    f: impl FnOnce(&CheckContext) -> R,
+) -> Result<R, String> {
+    let exec = crate::check::exec::default_exec();
+    with_context_exec(m, l, work, answer, answers, exec, f)
+}
+
+/// [`with_context`] with Python and SQL run by `exec` (the server's
+/// sandbox, say).
+pub fn with_context_exec<R>(
+    m: &Module,
+    l: &Lesson,
+    work: &Path,
+    answer: Option<&str>,
+    answers: Option<&[String]>,
+    exec: &dyn Exec,
     f: impl FnOnce(&CheckContext) -> R,
 ) -> Result<R, String> {
     let abs = |p: &Path| path::absolute(p).map_err(|e| format!("cannot resolve path: {e}"));
@@ -129,7 +146,7 @@ pub(crate) fn with_context<R>(
         answer,
         answers,
         nvim_lesson: l.nvim_config == NvimConfig::Lesson,
-        exec: crate::check::exec::default_exec(),
+        exec,
     }))
 }
 
@@ -142,8 +159,29 @@ pub(crate) fn run_in(
     answer: Option<&str>,
     answers: Option<&[String]>,
 ) -> CheckOutcome {
-    with_context(m, l, work, answer, answers, |ctx| run_check(&l.check, ctx))
-        .unwrap_or_else(io_failure)
+    run_in_with(
+        m,
+        l,
+        work,
+        answer,
+        answers,
+        crate::check::exec::default_exec(),
+    )
+}
+
+/// [`run_in`] with Python and SQL run by `exec`.
+pub fn run_in_with(
+    m: &Module,
+    l: &Lesson,
+    work: &Path,
+    answer: Option<&str>,
+    answers: Option<&[String]>,
+    exec: &dyn Exec,
+) -> CheckOutcome {
+    with_context_exec(m, l, work, answer, answers, exec, |ctx| {
+        run_check(&l.check, ctx)
+    })
+    .unwrap_or_else(io_failure)
 }
 
 /// Why `trainer check` ran nothing.

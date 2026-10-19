@@ -1,5 +1,5 @@
 use super::{CheckContext, CheckOutcome};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(feature = "local")]
 use {
     crate::process::{allowlisted, spawn_lock},
@@ -86,7 +86,7 @@ fn fail(msg: impl Into<String>) -> CheckOutcome {
 
 /// What a finished (or stopped) process left behind. Each stream keeps at
 /// most 1 MiB; `truncated` says whether either lost anything.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessOutput {
     pub stdout: String,
     pub stderr: String,
@@ -266,6 +266,14 @@ pub fn interpret(p: &ProcessOutput, timeout_secs: u64, ctx: &CheckContext) -> Ch
     }
     if p.output_lost {
         return fail("the check script's output couldn't be read");
+    }
+    // A fail line may be in what was dropped: a check passes only on output
+    // it saw in full.
+    if p.truncated {
+        return fail(format!(
+            "the check script printed more than {} MiB, so its output was cut short — does it print in a loop?",
+            OUTPUT_CAP / (1024 * 1024)
+        ));
     }
     let (stdout, stderr) = (&p.stdout, &p.stderr);
 

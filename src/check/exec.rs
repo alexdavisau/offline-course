@@ -5,7 +5,7 @@
 //! SQL Run layout in [`super::sqlrun`]. Only the execution differs:
 //! [`NativeExec`] (the `local` build) runs `python3` as a child process and
 //! SQL through rusqlite in-process; [`NoExec`] runs nothing; the sandbox's
-//! executor (Task 4) runs both inside python.wasm.
+//! executor (`crate::sandbox::SandboxExec`) runs them inside python.wasm.
 
 use std::path::Path;
 
@@ -50,6 +50,19 @@ pub trait Exec: Sync {
         timeout_secs: u64,
     ) -> Result<ProcessOutput, String>;
 
+    /// The Python Run button: runs the working copy's `file` (relative to
+    /// it) as `python3 <file>` would, with no arguments, for at most
+    /// `timeout_secs`. Paths in the output name the learner's files as they
+    /// know them (`File "main.py"`). A file that is missing, or that is
+    /// reached through a symbolic link, comes back as a Run that failed
+    /// with that reason, not as an error.
+    fn python_run(
+        &self,
+        ctx: &CheckContext,
+        file: &str,
+        timeout_secs: u64,
+    ) -> Result<ProcessOutput, String>;
+
     /// Loads `seed_sql` into a fresh in-memory database and runs
     /// `query_sql`, hardened (`sql::harden`).
     fn sql(
@@ -83,6 +96,10 @@ impl Exec for NoExec {
         _: &[String],
         _: u64,
     ) -> Result<ProcessOutput, String> {
+        Err(crate::process::LOCAL_ONLY.to_string())
+    }
+
+    fn python_run(&self, _: &CheckContext, _: &str, _: u64) -> Result<ProcessOutput, String> {
         Err(crate::process::LOCAL_ONLY.to_string())
     }
 
@@ -121,6 +138,25 @@ impl Exec for NativeExec {
         let mut cmd = vec!["python3".to_string(), script.to_string_lossy().into_owned()];
         cmd.extend(args.iter().cloned());
         super::command::run_process(&cmd, timeout_secs, ctx)
+    }
+
+    fn python_run(
+        &self,
+        ctx: &CheckContext,
+        file: &str,
+        timeout_secs: u64,
+    ) -> Result<ProcessOutput, String> {
+        // `python3` would follow a link out of the working copy.
+        let path = match super::files::safe_join_existing(ctx.work_dir, file) {
+            Ok(p) => p,
+            Err(why) => return Ok(super::sqlrun::learner_error(why)),
+        };
+        if !path.exists() {
+            return Ok(super::sqlrun::learner_error(format!(
+                "{file} doesn't exist yet"
+            )));
+        }
+        self.python(ctx, &path, &[], timeout_secs)
     }
 
     fn sql(

@@ -1,0 +1,354 @@
+//! The server's executor (Plan 2c): Python checks and the Python Run button
+//! inside the sandbox, through the same [`Exec`] seam the local app's
+//! `NativeExec` fills, so the fail-line protocol and Run's output are read
+//! the same way in both roles.
+//!
+//! What a run sees (Decisions: what the sandbox sees):
+//! - a check: `/work`, the learner's files (writable copies), and
+//!   `/module`, read-only, holding only the module's `_lib/` and `_data/`,
+//!   the plain files of the lesson's chapter folder and the lesson's own
+//!   folder. Never `solutions/`, `assets/`, other lessons or anything else
+//!   at the module root;
+//! - Run: `/work` only.
+//!
+//! Both also get the standard library and `/tmp` from the sandbox itself.
+
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use super::{Job, Mount, Sandbox, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, WORK};
+use crate::check::command::ProcessOutput;
+use crate::check::exec::{Exec, SqlFailure, SqlResult};
+use crate::check::sqlrun::{learner_error, SqlRunOutput};
+use crate::check::CheckContext;
+use crate::module::{Lesson, Module};
+
+/// Until SQL runs in the sandbox (Plan 2c Task 5), SQL is refused there.
+pub const SQL_NOT_YET: &str = "SQL doesn't run on the server yet — do this lesson in the local app";
+
+/// One lesson's files for its runs: the learner's working files and the
+/// module files a check may read, each a relative `/`-separated name and its
+/// bytes. The module part is read from disk when this is made, never
+/// follows a link, and is refused past `MAX_MODULE_INPUT_BYTES` or
+/// `MAX_INPUT_FILES`. The working files are checked against the per-file
+/// and per-lesson caps when a run mounts them.
+#[derive(Debug, Clone)]
+pub struct LessonInputs {
+    work: Vec<(String, Vec<u8>)>,
+    module: Vec<(String, Vec<u8>)>,
+}
+
+impl LessonInputs {
+    /// `work` is the learner's files as stored (or their starters).
+    pub fn new(m: &Module, l: &Lesson, work: Vec<(String, Vec<u8>)>) -> Result<Self, String> {
+        Ok(Self {
+            work,
+            module: module_files(m, l)?,
+        })
+    }
+
+    pub fn work_names(&self) -> impl Iterator<Item = &str> {
+        self.work.iter().map(|(n, _)| n.as_str())
+    }
+
+    pub fn module_names(&self) -> impl Iterator<Item = &str> {
+        self.module.iter().map(|(n, _)| n.as_str())
+    }
+}
+
+/// Runs Python for checks and Run inside the sandbox.
+pub struct SandboxExec {
+    sandbox: Arc<Sandbox>,
+    inputs: LessonInputs,
+}
+
+impl SandboxExec {
+    pub fn new(sandbox: Arc<Sandbox>, inputs: LessonInputs) -> Self {
+        Self { sandbox, inputs }
+    }
+
+    pub fn inputs(&self) -> &LessonInputs {
+        &self.inputs
+    }
+
+    fn work_mount(&self) -> Mount {
+        Mount {
+            guest: WORK,
+            files: self.inputs.work.clone(),
+            writable: true,
+        }
+    }
+
+    fn run(&self, job: Job) -> Result<ProcessOutput, String> {
+        self.sandbox.run_blocking(job).map_err(|e| e.to_string())
+    }
+}
+
+impl Exec for SandboxExec {
+    /// `python /module/<script> <args…>` with `MODULE_DIR=/module`,
+    /// `LESSON_DIR=/module/<chapter>/<lesson>` and `WORK_DIR=/work`, in
+    /// `/work`, for at most `timeout_secs` (capped by the sandbox's
+    /// `max_check_secs`). `script` is the host path `check::module_path`
+    /// resolved; it must be one of the mounted module files.
+    fn python(
+        &self,
+        ctx: &CheckContext,
+        script: &Path,
+        args: &[String],
+        timeout_secs: u64,
+    ) -> Result<ProcessOutput, String> {
+        let rel = relative(ctx.module_dir, script)
+            .ok_or_else(|| "the check script is outside the module".to_string())?;
+        if !self.inputs.module_names().any(|n| n == rel) {
+            return Err(format!(
+                "the check script {rel} isn't among the lesson's files the server can see"
+            ));
+        }
+        let lesson = relative(ctx.module_dir, ctx.lesson_dir)
+            .ok_or_else(|| "the lesson folder is outside its module".to_string())?;
+        let mut argv = vec!["python".to_string(), format!("{MODULE}/{rel}")];
+        argv.extend(args.iter().cloned());
+        let secs = timeout_secs.min(self.sandbox.config().max_check_secs);
+        self.run(Job {
+            argv,
+            env: vec![
+                ("MODULE_DIR".into(), MODULE.into()),
+                ("LESSON_DIR".into(), format!("{MODULE}/{lesson}")),
+            ],
+            mounts: vec![
+                self.work_mount(),
+                Mount {
+                    guest: MODULE,
+                    files: self.inputs.module.clone(),
+                    writable: false,
+                },
+            ],
+            deadline: Duration::from_secs(secs),
+        })
+    }
+
+    /// `python /work/<file>` with only `/work` mounted, for at most
+    /// `timeout_secs` (capped by `max_run_secs`). `/work/` is taken off the
+    /// paths in its output, as the local app takes off the working copy's.
+    fn python_run(
+        &self,
+        _: &CheckContext,
+        file: &str,
+        timeout_secs: u64,
+    ) -> Result<ProcessOutput, String> {
+        let Some(rel) = relative(Path::new(""), Path::new(file)) else {
+            return Ok(learner_error(format!(
+                "{file} must be a file in the working folder"
+            )));
+        };
+        if !self.inputs.work_names().any(|n| n == rel) {
+            return Ok(learner_error(format!("{file} doesn't exist yet")));
+        }
+        let secs = timeout_secs.min(self.sandbox.config().max_run_secs);
+        let mut out = self.run(Job {
+            argv: vec!["python".to_string(), format!("{WORK}/{rel}")],
+            env: Vec::new(),
+            mounts: vec![self.work_mount()],
+            deadline: Duration::from_secs(secs),
+        })?;
+        out.stdout = shorten_work(&out.stdout);
+        out.stderr = shorten_work(&out.stderr);
+        Ok(out)
+    }
+
+    fn sql(&self, _: &CheckContext, _: &str, _: &str) -> Result<SqlResult, SqlFailure> {
+        Err(SqlFailure::Unavailable(SQL_NOT_YET.to_string()))
+    }
+
+    fn sql_run(
+        &self,
+        _: &CheckContext,
+        _: &str,
+        _: &str,
+        _: bool,
+        _: u64,
+    ) -> Result<SqlRunOutput, String> {
+        Err(SQL_NOT_YET.to_string())
+    }
+}
+
+/// `path` below `base` as a `/`-separated relative name, made only of
+/// ordinary components; `None` otherwise.
+fn relative(base: &Path, path: &Path) -> Option<String> {
+    let rest = path.strip_prefix(base).ok()?;
+    let mut parts = Vec::new();
+    for c in rest.components() {
+        match c {
+            Component::Normal(p) => parts.push(p.to_str()?.to_string()),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Takes `/work/` off paths in Run's output (`File "/work/main.py"` reads
+/// `File "main.py"`): only where a path starts, so `a/work/b` is left alone.
+fn shorten_work(text: &str) -> String {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r#"(^|[\s"'(=:,\[])/work/"#).unwrap());
+    re.replace_all(text, "$1").into_owned()
+}
+
+/// The module files a check of `l` may read: `_lib/` and `_data/` (whole),
+/// the plain files of the lesson's chapter folder, and the lesson's own
+/// folder (whole). Hidden names and `__pycache__` are left out; a link
+/// anywhere is refused.
+fn module_files(m: &Module, l: &Lesson) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut acc = Acc {
+        root: &m.root,
+        files: Vec::new(),
+        bytes: 0,
+    };
+    for top in ["_lib", "_data"] {
+        acc.tree(top, true)?;
+    }
+    acc.plain_files(&l.chapter_dir)?;
+    acc.tree(&format!("{}/{}", l.chapter_dir, l.lesson_dir), false)?;
+    Ok(acc.files)
+}
+
+struct Acc<'a> {
+    root: &'a Path,
+    files: Vec<(String, Vec<u8>)>,
+    bytes: usize,
+}
+
+fn skipped(name: &str) -> bool {
+    name.starts_with('.') || name == "__pycache__"
+}
+
+fn sorted_entries(dir: &Path) -> Result<Vec<(String, fs::FileType)>, String> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).map_err(|e| format!("{} can't be read: {e}", dir.display()))? {
+        let e = e.map_err(|e| format!("{} can't be read: {e}", dir.display()))?;
+        let name = e
+            .file_name()
+            .to_str()
+            .ok_or_else(|| format!("{} holds a name that isn't UTF-8", dir.display()))?
+            .to_string();
+        let kind = e
+            .file_type()
+            .map_err(|e| format!("{name} can't be read: {e}"))?;
+        if !skipped(&name) {
+            out.push((name, kind));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+impl Acc<'_> {
+    /// Adds the folder `rel` and everything under it. A missing folder is
+    /// fine when `optional` (a module without `_data/`).
+    fn tree(&mut self, rel: &str, optional: bool) -> Result<(), String> {
+        let path = self.root.join(rel);
+        match fs::symlink_metadata(&path) {
+            Err(e) if optional && e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("{rel} can't be read: {e}")),
+            Ok(m) if m.file_type().is_symlink() => Err(linked(rel)),
+            Ok(m) if !m.is_dir() => Err(format!("{rel} is not a folder")),
+            Ok(_) => {
+                for (name, kind) in sorted_entries(&path)? {
+                    let child = format!("{rel}/{name}");
+                    if kind.is_symlink() {
+                        return Err(linked(&child));
+                    } else if kind.is_dir() {
+                        self.tree(&child, false)?;
+                    } else if kind.is_file() {
+                        self.file(&child)?;
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Adds the files directly in the folder `rel`, not its folders.
+    fn plain_files(&mut self, rel: &str) -> Result<(), String> {
+        for (name, kind) in sorted_entries(&self.root.join(rel))? {
+            let child = format!("{rel}/{name}");
+            if kind.is_symlink() {
+                return Err(linked(&child));
+            } else if kind.is_file() {
+                self.file(&child)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn file(&mut self, rel: &str) -> Result<(), String> {
+        if self.files.len() >= MAX_INPUT_FILES {
+            return Err(format!(
+                "the lesson's files are more than {MAX_INPUT_FILES}, the most a run can take"
+            ));
+        }
+        let room = MAX_MODULE_INPUT_BYTES - self.bytes;
+        let mut data = Vec::new();
+        fs::File::open(self.root.join(rel))
+            .and_then(|f| f.take(room as u64 + 1).read_to_end(&mut data))
+            .map_err(|e| format!("{rel} can't be read: {e}"))?;
+        if data.len() > room {
+            return Err(format!(
+                "the lesson's files come to more than {} MiB, the most a run can take",
+                MAX_MODULE_INPUT_BYTES / (1024 * 1024)
+            ));
+        }
+        self.bytes += data.len();
+        self.files.push((rel.to_string(), data));
+        Ok(())
+    }
+}
+
+fn linked(rel: &str) -> String {
+    format!("{rel} is a symbolic link, which the server doesn't follow")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_names_are_plain() {
+        let base = Path::new("/m");
+        assert_eq!(
+            relative(base, Path::new("/m/_lib/a.py")).as_deref(),
+            Some("_lib/a.py")
+        );
+        assert_eq!(
+            relative(base, Path::new("/m/./c/l")).as_deref(),
+            Some("c/l")
+        );
+        assert_eq!(relative(base, Path::new("/m")), None);
+        assert_eq!(relative(base, Path::new("/elsewhere/a.py")), None);
+        assert_eq!(relative(Path::new(""), Path::new("../a.py")), None);
+        assert_eq!(relative(Path::new(""), Path::new("/a.py")), None);
+        assert_eq!(
+            relative(Path::new(""), Path::new("sub/a.py")).as_deref(),
+            Some("sub/a.py")
+        );
+    }
+
+    #[test]
+    fn only_path_starts_are_shortened() {
+        let tb =
+            "Traceback (most recent call last):\n  File \"/work/main.py\", line 2, in <module>\n";
+        assert_eq!(
+            shorten_work(tb),
+            "Traceback (most recent call last):\n  File \"main.py\", line 2, in <module>\n"
+        );
+        assert_eq!(
+            shorten_work("/work/x a/work/b ['/work/c']"),
+            "x a/work/b ['c']"
+        );
+        assert_eq!(shorten_work("/workshop/x"), "/workshop/x");
+    }
+}

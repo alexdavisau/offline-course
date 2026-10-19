@@ -347,7 +347,7 @@ pub fn module_path(module_dir: &Path, lesson_dir: &Path, rel: &str) -> Result<Pa
 
 /// The Run button (design §3.7): runs the lesson's `[run]` table in the
 /// working copy. `cmd` runs a program (local only); `python` a file of the
-/// working copy through `ctx.exec`; `sql` the working copy's SQL file
+/// working copy through `ctx.exec` ([`exec::Exec::python_run`]); `sql` the working copy's SQL file
 /// against the seed, laid out as the `sqlite3` CLI would
 /// ([`sqlrun::format_column_mode`]). The error is for a broken lesson or a
 /// refused executor; the learner's own mistakes come back as output.
@@ -356,15 +356,16 @@ pub fn run_button(spec: &RunSpec, ctx: &CheckContext) -> Result<command::Process
     match spec.form() {
         None => Err("this lesson's [run] table is broken".to_string()),
         Some(RunForm::Cmd(cmd)) => command::run_process(cmd, timeout, ctx),
-        Some(RunForm::Python(file)) => {
-            let path = files::safe_join(ctx.work_dir, file)?;
-            ctx.exec.python(ctx, &path, &[], timeout)
-        }
+        Some(RunForm::Python(file)) => ctx.exec.python_run(ctx, file, timeout),
         Some(RunForm::Sql { file, seed, echo }) => {
             let seed_path = module_path(ctx.module_dir, ctx.lesson_dir, seed)?;
             let seed_sql = std::fs::read_to_string(&seed_path)
                 .map_err(|e| format!("seed {seed} couldn't be read: {e}"))?;
-            let path = files::safe_join(ctx.work_dir, file)?;
+            // Never through a link: it could point out of the working copy.
+            let path = match files::safe_join_existing(ctx.work_dir, file) {
+                Ok(p) => p,
+                Err(why) => return Ok(sqlrun::learner_error(why)),
+            };
             let script = match std::fs::read_to_string(&path) {
                 Ok(s) => s,
                 Err(e) => {

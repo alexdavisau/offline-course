@@ -288,3 +288,75 @@ fn reals_needing_17_digits_are_a_known_difference() {
     assert_eq!(format_column_mode(&out), run);
     assert_ne!(run, cli);
 }
+
+// Plan 2c Task 4 (review M2 of Task 3): Run reads the working copy without
+// following a link, so a Run file behind a symbolic link is refused, for
+// SQL and for Python, before anything runs.
+#[cfg(unix)]
+#[test]
+fn run_files_behind_a_link_are_refused() {
+    use std::os::unix::fs::symlink;
+    let d = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("seed.sql"), "").unwrap();
+    fs::write(elsewhere.path().join("secret.sql"), "SELECT 'leaked';").unwrap();
+    fs::write(elsewhere.path().join("secret.py"), "print('leaked')").unwrap();
+    symlink(
+        elsewhere.path().join("secret.sql"),
+        d.path().join("query.sql"),
+    )
+    .unwrap();
+    symlink(elsewhere.path().join("secret.py"), d.path().join("main.py")).unwrap();
+    fs::create_dir(d.path().join("sub")).unwrap();
+    symlink(elsewhere.path(), d.path().join("sub/linked")).unwrap();
+    let ctx = ctx(d.path());
+    for (spec, file) in [
+        ("sql = \"query.sql\"\nseed = \"seed.sql\"\n", "query.sql"),
+        ("python = \"main.py\"\n", "main.py"),
+        (
+            "python = \"sub/linked/secret.py\"\n",
+            "sub/linked/secret.py",
+        ),
+    ] {
+        let spec: RunSpec = toml::from_str(spec).unwrap();
+        let o = run_button(&spec, &ctx).unwrap();
+        assert!(!o.stdout.contains("leaked"), "{file}: {o:?}");
+        assert_eq!(
+            o.stderr,
+            format!("{file} passes through a symbolic link\n"),
+            "{o:?}"
+        );
+        assert_eq!(o.exit_code, Some(1), "{o:?}");
+    }
+}
+
+// Plan 2c Task 4 (review M5 of Task 3): a seed that runs into the Run's
+// deadline is a timed-out Run, as the learner's own query would be, not an
+// internal error.
+#[test]
+fn a_seed_that_hits_the_deadline_is_a_timed_out_run() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(
+        d.path().join("seed.sql"),
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c;",
+    )
+    .unwrap();
+    fs::write(d.path().join("query.sql"), "SELECT 1;").unwrap();
+    let spec: RunSpec =
+        toml::from_str("sql = \"query.sql\"\nseed = \"seed.sql\"\ntimeout_secs = 1\n").unwrap();
+    let ctx = ctx(d.path());
+    let t = std::time::Instant::now();
+    let o = run_button(&spec, &ctx).expect("a Run result, not an error");
+    assert!(
+        t.elapsed() < std::time::Duration::from_secs(3),
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(o.timed_out, "{o:?}");
+    assert_eq!(o.exit_code, None, "{o:?}");
+    assert_eq!(o.stdout, "");
+    assert_eq!(
+        o.stderr, "the lesson's data took longer than 1 s to load\n",
+        "{o:?}"
+    );
+}

@@ -48,6 +48,7 @@
 //! Nothing reads `/work` back yet. Any later readback must use
 //! [`read_back`], which never follows a link the guest made.
 
+mod exec;
 mod job;
 mod pipe;
 
@@ -67,6 +68,7 @@ use wasmtime_wasi::preview1::{self, WasiP1Ctx};
 use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder, WasiView};
 
 use crate::check::command::ProcessOutput;
+pub use exec::{LessonInputs, SandboxExec, SQL_NOT_YET};
 pub use job::{
     read_back, Job, Mount, MAX_INPUT_FILES, MAX_MODULE_INPUT_BYTES, MODULE, RUNNER, WORK,
 };

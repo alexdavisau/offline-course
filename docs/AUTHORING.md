@@ -248,7 +248,7 @@ It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
 - **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (§8.2); in every other lesson it gets `NVIM_LOG_FILE=/dev/null`, so a `nvim --clean` that a check or **Run** starts writes no log into the learner's home folder;
-- **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped.
+- **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped, and a check whose output was cut short fails with `the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?`, since a fail line may have been in what was dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:
 
@@ -361,7 +361,7 @@ args = ["q1"]
 | `args` | Optional. The script's arguments, e.g. the goal of a criteria item (`["q1"]`, `["rows", "counted-twice"]`). |
 | `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than 15 s — is there an infinite loop?`. |
 
-It reads the script's output exactly as `command` does (§5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the §5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there. Use it for every Python check script, including `checkkit` (§10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
+It reads the script's output exactly as `command` does (§5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the §5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there (§10, *On the server*). Use it for every Python check script, including `checkkit` (§10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
 
 ## 6. `[run]`: the Run button
 
@@ -883,7 +883,7 @@ and is run as a `python` check (§5.8): `type = "python"` and `script = "check.p
 | --- | --- | --- |
 | `report(failures)` | nothing; prints one `{"fail": …}` line per message | Last line of every check: `checkkit.report(fails)`. An empty list means pass. |
 | `load_module(path)` | the learner's file, imported (its prints and stderr are swallowed) | You need the values of variables. A missing file, syntax error, `exit()` or exception becomes one readable fail line and the script stops there (`main.py failed when it was loaded: ValueError: bad`, just `…: ValueError` when the error has no message). Like `call`, it catches `Exception` and `exit()`, not a `KeyboardInterrupt`. |
-| `run_script(path, timeout=5)` | what the file printed (stdout) | You check printed output. A crash or a run over `timeout` seconds becomes a fail line and stops the script. |
+| `run_script(path, timeout=5)` | what the file printed (stdout) | You check printed output. A crash or a run over `timeout` seconds becomes a fail line and stops the script (`your script stopped with an error: ValueError: boom`, the last line of the traceback). On a server it runs the file inside the check's own process instead (see *On the server*, below). |
 | `expect_equal(actual, expected, label, exact_type=True)` | a message, or `None` | Comparing one value. The **type** must match too: `3` is not `3.0`, and `"3"` is not `3`. With `exact_type=False` an int and a float compare by value (`7.0` passes for `7`), but a `bool` never stands in for a number. The message never shows the expected value: a wrong type says `boxes should be a whole number (int), but it's 7.0 (float)` (or `a decimal (float)`, `text (str)`), and a wrong value says `boxes is 8, which isn't right`, plus ` — check spelling, capitals and spaces` for text. Keep the type exact where the type is the lesson (`numbers`, `division`, `arithmetic`); pass `exact_type=False` where the task only asks for the value. |
 | `expect_values(module, expected, exact_type=True)` | a list of messages | Several variables, `{"name": value, …}`. Reports missing names and wrong values or types; `exact_type` as for `expect_equal`. |
 | `expect_computed(module, path, expected, exact_type=True)` | a list of messages | Like `expect_values`, and each variable must also be calculated (its top-level assignment isn't a bare number or string), so a typed-in `total = 29` fails with "typed in by hand". Use it whenever the lesson says "let Python work it out". |
@@ -973,6 +973,20 @@ checkkit.report(fails)
 Write the expected values as plain values or simple expressions in the check script (`29 / 3`), never by importing the solution.
 
 Only a bare number or string counts as "typed in" (`total = -29` counts as calculated, because `-29` is an expression). checkkit's fail messages also hardcode the name `main.py`. If you copy it into another module, keep the learner's file called `main.py` or change the messages.
+
+### On the server
+
+On a server a `python` check runs inside the sandbox (Plan 2c), a WebAssembly build of the same CPython version, and sees only what it needs:
+
+- `/work`: the learner's editable files, as last saved (or their starters). The script runs there, and `WORK_DIR` is `/work`.
+- `/module`, read-only: the module's `_lib/` and `_data/`, the plain files of the lesson's chapter folder (`_chapter.md`) and the lesson's own folder. `MODULE_DIR` is `/module` and `LESSON_DIR` is `/module/<chapter>/<lesson>`. Nothing else of the module is there: no `solutions/`, no `assets/`, no other lesson and no file at the module root. Hidden names and `__pycache__` are left out, a symbolic link anywhere in those folders fails the check, and the module part may be at most 4 MiB and the run's files at most 256 in all.
+- `/tmp`, empty and writable (`tempfile` works), and the standard library. No network, no other process and none of the server's environment.
+
+The deadline is `timeout_secs`, at most 15 s for a check and 10 s for a **Run** (§6, which sees `/work` only). A run whose files (its inputs included) come to more than 16 MiB fails with `the check script crashed: the program wrote too much: …`.
+
+**There are no processes in the sandbox.** `subprocess`, `os.system` and the like raise `OSError: wasi does not support processes`, so a check script must do its work in-process. `checkkit` already does: on WASI (`sys.platform == "wasi"`) `run_script` runs the file with `runpy.run_path(path, run_name="__main__")` in the check's own process, with empty stdin, stdout and stderr captured, and `sys.argv` (`[path]`), `sys.path` (the file's folder first), `sys.modules["__main__"]` and the modules the file imported put back afterwards. `SystemExit` gives its exit code as the interpreter would, and an exception gives code 1 with `traceback.format_exception_only` as the last stderr line, so `your script stopped with an error: <last line>` reads exactly as it does locally. One message differs: there is **no per-call timeout** in-process, so a loop that never ends is stopped by the check's own deadline, and the learner sees `the check took longer than 15 s — is there an infinite loop?` instead of `your script ran for more than 3 s — …`. The verdict, a fail, is the same. Every other platform runs `run_script` as before, in a child process.
+
+`sqlcheck` and `casecheck` need `sqlite3`, which the interim test runtime doesn't have; until the server's own build (Plan 2c Task 9), their lessons fail closed there with the import error.
 
 ### sqlcheck.py
 

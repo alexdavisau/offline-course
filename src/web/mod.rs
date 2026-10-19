@@ -150,6 +150,10 @@ pub struct AppState {
     pub server: Option<Arc<ServerState>>,
     /// The local app's sync client; `None` in the server role.
     pub sync: Option<Arc<SyncClient>>,
+    /// The server's sandbox for learner Python (Plan 2c). With `None` the
+    /// server runs no learner code at all.
+    #[cfg(feature = "sandbox")]
+    pub sandbox: Option<Arc<crate::sandbox::Sandbox>>,
 }
 
 impl AppState {
@@ -222,6 +226,8 @@ impl AppState {
             data_dir: data_dir.to_path_buf(),
             role,
             server,
+            #[cfg(feature = "sandbox")]
+            sandbox: None,
         })
     }
 

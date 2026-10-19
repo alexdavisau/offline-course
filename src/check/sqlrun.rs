@@ -43,7 +43,8 @@ pub enum Item {
 /// Why the script stopped early.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunError {
-    /// 1-based, counting the script's statements.
+    /// 1-based, counting the script's statements; 0 when the lesson's seed
+    /// stopped before the script began.
     pub statement: usize,
     pub message: String,
     /// The deadline stopped it.
@@ -318,6 +319,10 @@ fn results(out: &SqlRunOutput) -> String {
 }
 
 fn error_line(e: &RunError) -> String {
+    if e.statement == 0 {
+        // Before the script's first statement: the seed.
+        return format!("{}\n", e.message);
+    }
     format!("Error in statement {}: {}\n", e.statement, e.message)
 }
 
@@ -405,8 +410,24 @@ pub(crate) fn native_run(
         Connection::open_in_memory().map_err(|e| format!("couldn't open the SQL engine: {e}"))?;
     harden(&conn);
     let deadline = Deadline::start(&conn, std::time::Duration::from_secs(timeout_secs));
-    conn.execute_batch(seed_sql)
-        .map_err(|e| format!("the lesson's seed failed to load: {}", sqlite_message(&e)))?;
+    if let Err(e) = conn.execute_batch(seed_sql) {
+        // The deadline covers the seed too, and running into it is a
+        // timed-out Run like any other, not a broken lesson.
+        if deadline.fired() {
+            return Ok(SqlRunOutput {
+                items: Vec::new(),
+                error: Some(RunError {
+                    statement: 0,
+                    message: format!("the lesson's data took longer than {timeout_secs} s to load"),
+                    timed_out: true,
+                }),
+            });
+        }
+        return Err(format!(
+            "the lesson's seed failed to load: {}",
+            sqlite_message(&e)
+        ));
+    }
     let too_long = |n: usize| RunError {
         statement: n,
         message: format!(
