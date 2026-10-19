@@ -1,0 +1,333 @@
+//! The roster (Plan 2d): who is in an event and at which table. The only
+//! place membership and seating are decided.
+//!
+//! A facilitator adds existing learner accounts; nobody joins with a code.
+//! A person is in at most one live event (lobby, running, paused or
+//! revealed) at a time, so the gate knows which table they act for.
+
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use serde::Serialize;
+
+use super::{
+    get_event, get_team, record, Event, EventError, EventResult, EventState, EventStore, LogKind,
+    Record, Team, TeamMode,
+};
+use crate::accounts::{AccountStore, UserRole};
+
+/// How long a closed event still shows on a member's status (P27).
+pub const RECENT_CLOSED_SECS: i64 = 7 * 86_400;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Member {
+    pub event_id: String,
+    pub user_id: String,
+    /// `None`: not yet seated.
+    pub team_id: Option<String>,
+    pub added_by: String,
+    pub added_at: i64,
+    pub seated_at: Option<i64>,
+}
+
+/// Who is seating a member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatBy<'a> {
+    /// A facilitator (their user id): may seat, move or unseat anyone until
+    /// the reveal.
+    Facilitator(&'a str),
+    /// The member themselves: only in `self_select` mode, and only until
+    /// the event starts running.
+    Member,
+}
+
+const LIVE_STATES: &str = "('lobby', 'running', 'paused', 'revealed')";
+
+impl EventStore {
+    /// Adds `user_ids` to the roster, seated at `team` if given. Each must
+    /// be an enabled account with the `learner` role, and not in another
+    /// live event. Allowed until the reveal, so latecomers can be added.
+    /// Someone already on this roster is left as they are. Returns the ids
+    /// actually added.
+    pub fn add_members(
+        &self,
+        id: &str,
+        user_ids: &[&str],
+        team: Option<&str>,
+        by: &str,
+    ) -> EventResult<Vec<String>> {
+        // Accounts first (their own connection), then everything else in
+        // one transaction.
+        let mut invalid = Vec::new();
+        let mut users = Vec::new();
+        for uid in user_ids {
+            match self.accounts.get(uid)? {
+                None => invalid.push(format!("no such user ({uid})")),
+                Some(u) if u.disabled => {
+                    invalid.push(format!("{} is disabled", u.username));
+                }
+                Some(u) if !u.has_role(UserRole::Learner) => invalid.push(format!(
+                    "{} isn't a learner account, so can't play in an event",
+                    u.username
+                )),
+                Some(u) => users.push(u),
+            }
+        }
+        if !invalid.is_empty() {
+            return Err(EventError::Invalid(invalid));
+        }
+        self.write(|tx, now| {
+            let ev = get_event(tx, id)?;
+            if !ev.state.before_reveal() {
+                return Err(EventError::Conflict(format!(
+                    "people can't be added once the event is {}",
+                    ev.state.as_str()
+                )));
+            }
+            if let Some(t) = team {
+                get_team(tx, id, t)?;
+            }
+            let mut conflicts = Vec::new();
+            for u in &users {
+                if let Some(other) = other_live_event(tx, &u.id, id)? {
+                    conflicts.push(format!(
+                        "{} is already in the live event \"{}\"",
+                        u.username, other.title
+                    ));
+                }
+            }
+            if !conflicts.is_empty() {
+                return Err(EventError::Conflict(conflicts.join("; ")));
+            }
+            let mut added = Vec::new();
+            for u in &users {
+                if member(tx, id, &u.id)?.is_some() || added.contains(&u.id) {
+                    continue;
+                }
+                tx.execute(
+                    "INSERT INTO em_members (event_id, user_id, team_id, added_by, added_at, seated_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![id, u.id, team, by, now, team.map(|_| now)],
+                )?;
+                record(
+                    tx,
+                    &Record {
+                        event_id: id,
+                        at: now,
+                        actor: by,
+                        kind: LogKind::MemberAdded,
+                        team_id: team,
+                        user_id: Some(&u.id),
+                        data: serde_json::json!({ "username": u.username }),
+                    },
+                )?;
+                added.push(u.id.clone());
+            }
+            Ok(added)
+        })
+    }
+
+    /// Seats `user` at `team`, or unseats them with `None`.
+    pub fn seat(
+        &self,
+        id: &str,
+        user: &str,
+        team: Option<&str>,
+        by: SeatBy<'_>,
+    ) -> EventResult<()> {
+        self.write(|tx, now| {
+            let ev = get_event(tx, id)?;
+            let current = member(tx, id, user)?
+                .ok_or_else(|| EventError::NotFound("that person isn't in this event".into()))?;
+            let actor = match by {
+                SeatBy::Facilitator(f) => {
+                    if !ev.state.before_reveal() {
+                        return Err(EventError::Conflict(format!(
+                            "tables are fixed once the event is {}",
+                            ev.state.as_str()
+                        )));
+                    }
+                    f
+                }
+                SeatBy::Member => {
+                    if ev.settings.team_mode != TeamMode::SelfSelect {
+                        return Err(EventError::Forbidden(
+                            "the facilitator assigns tables in this event".into(),
+                        ));
+                    }
+                    if !matches!(ev.state, EventState::Draft | EventState::Lobby) {
+                        return Err(EventError::Conflict(
+                            "tables are fixed once the event has started".into(),
+                        ));
+                    }
+                    user
+                }
+            };
+            if let Some(t) = team {
+                get_team(tx, id, t)?;
+            }
+            if current.team_id.as_deref() == team {
+                return Ok(());
+            }
+            tx.execute(
+                "UPDATE em_members SET team_id = ?3, seated_at = ?4 WHERE event_id = ?1 AND user_id = ?2",
+                params![id, user, team, team.map(|_| now)],
+            )?;
+            record(
+                tx,
+                &Record {
+                    event_id: id,
+                    at: now,
+                    actor,
+                    kind: LogKind::MemberSeated,
+                    team_id: team,
+                    user_id: Some(user),
+                    data: serde_json::json!({ "from": current.team_id }),
+                },
+            )
+        })
+    }
+
+    /// Takes `user` off the roster, until the reveal. What they did stays
+    /// with their table, and the log keeps the removal.
+    pub fn remove(&self, id: &str, user: &str, by: &str) -> EventResult<()> {
+        self.write(|tx, now| {
+            let ev = get_event(tx, id)?;
+            if !ev.state.before_reveal() {
+                return Err(EventError::Conflict(format!(
+                    "people can't be removed once the event is {}",
+                    ev.state.as_str()
+                )));
+            }
+            let current = member(tx, id, user)?
+                .ok_or_else(|| EventError::NotFound("that person isn't in this event".into()))?;
+            tx.execute(
+                "DELETE FROM em_members WHERE event_id = ?1 AND user_id = ?2",
+                params![id, user],
+            )?;
+            record(
+                tx,
+                &Record {
+                    event_id: id,
+                    at: now,
+                    actor: by,
+                    kind: LogKind::MemberRemoved,
+                    team_id: current.team_id.as_deref(),
+                    user_id: Some(user),
+                    data: serde_json::json!({}),
+                },
+            )
+        })
+    }
+
+    /// The roster, in the order people were added.
+    pub fn members(&self, id: &str) -> EventResult<Vec<Member>> {
+        let conn = self.conn();
+        get_event(&conn, id)?;
+        let mut stmt = conn.prepare(&format!(
+            "{SELECT_MEMBER} WHERE event_id = ?1 ORDER BY added_at, rowid"
+        ))?;
+        let rows = stmt.query_map([id], member_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The one live event `user` is in, and their table if seated.
+    pub fn live_membership(&self, user: &str) -> EventResult<Option<(Event, Option<Team>)>> {
+        let conn = self.conn();
+        let Some(ev) = other_live_event(&conn, user, "")? else {
+            return Ok(None);
+        };
+        let m = member(&conn, &ev.id, user)?;
+        let team = match m.and_then(|m| m.team_id) {
+            Some(t) => Some(get_team(&conn, &ev.id, &t)?),
+            None => None,
+        };
+        Ok(Some((ev, team)))
+    }
+
+    /// The most recent event `user` is on the roster of that closed within
+    /// [`RECENT_CLOSED_SECS`] before `now` (P27).
+    pub fn recent_closed_membership(&self, user: &str, now: i64) -> EventResult<Option<Event>> {
+        let conn = self.conn();
+        let id: Option<String> = conn
+            .query_row(
+                "SELECT e.id FROM em_events e
+                 JOIN em_members m ON m.event_id = e.id AND m.user_id = ?1
+                 JOIN em_log l ON l.event_id = e.id AND l.kind = 'transition'
+                      AND json_extract(l.data_json, '$.to') = 'closed'
+                 WHERE e.state = 'closed' AND l.at >= ?2 AND l.at <= ?3
+                 ORDER BY l.at DESC, l.seq DESC LIMIT 1",
+                params![user, now - RECENT_CLOSED_SECS, now],
+                |r| r.get(0),
+            )
+            .optional()?;
+        id.map(|id| get_event(&conn, &id)).transpose()
+    }
+}
+
+const SELECT_MEMBER: &str =
+    "SELECT event_id, user_id, team_id, added_by, added_at, seated_at FROM em_members";
+
+fn member_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Member> {
+    Ok(Member {
+        event_id: r.get(0)?,
+        user_id: r.get(1)?,
+        team_id: r.get(2)?,
+        added_by: r.get(3)?,
+        added_at: r.get(4)?,
+        seated_at: r.get(5)?,
+    })
+}
+
+fn member(conn: &Connection, event_id: &str, user: &str) -> EventResult<Option<Member>> {
+    Ok(conn
+        .query_row(
+            &format!("{SELECT_MEMBER} WHERE event_id = ?1 AND user_id = ?2"),
+            [event_id, user],
+            member_from_row,
+        )
+        .optional()?)
+}
+
+/// A live event other than `except` that `user` is on the roster of.
+fn other_live_event(conn: &Connection, user: &str, except: &str) -> EventResult<Option<Event>> {
+    let id: Option<String> = conn
+        .query_row(
+            &format!(
+                "SELECT e.id FROM em_events e JOIN em_members m ON m.event_id = e.id
+                 WHERE m.user_id = ?1 AND e.id <> ?2 AND e.state IN {LIVE_STATES}
+                 ORDER BY e.created_at DESC, e.id LIMIT 1"
+            ),
+            [user, except],
+            |r| r.get(0),
+        )
+        .optional()?;
+    id.map(|id| get_event(conn, &id)).transpose()
+}
+
+/// Before `id` opens its lobby: none of its members may be in another live
+/// event (a draft's roster can overlap one).
+pub(super) fn check_no_other_live_event(
+    tx: &Transaction<'_>,
+    accounts: &AccountStore,
+    id: &str,
+) -> EventResult<()> {
+    let users: Vec<String> = {
+        let mut stmt = tx.prepare("SELECT user_id FROM em_members WHERE event_id = ?1")?;
+        let rows = stmt.query_map([id], |r| r.get(0))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let mut conflicts = Vec::new();
+    for u in &users {
+        if let Some(other) = other_live_event(tx, u, id)? {
+            let name = accounts.get(u)?.map_or_else(|| u.clone(), |a| a.username);
+            conflicts.push(format!(
+                "{name} is already in the live event \"{}\"",
+                other.title
+            ));
+        }
+    }
+    if conflicts.is_empty() {
+        Ok(())
+    } else {
+        Err(EventError::Conflict(conflicts.join("; ")))
+    }
+}

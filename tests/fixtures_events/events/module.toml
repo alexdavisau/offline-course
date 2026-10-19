@@ -1,0 +1,5 @@
+id = "events"
+version = "0.1.0"
+title = "Event fixture"
+kind = "tech"
+summary = "A framework fixture for event mode, with neutral content."

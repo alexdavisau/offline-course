@@ -24,6 +24,7 @@ use crate::accounts::prefs::PrefsStore;
 use crate::accounts::ratelimit::RateLimiter;
 use crate::accounts::session::SessionStore;
 use crate::accounts::{AccountStore, Clock, SystemClock};
+use crate::eventmode::EventStore;
 
 /// Where `trainer serve` listens unless `--bind` says otherwise.
 pub const DEFAULT_BIND: &str = "0.0.0.0:8747";
@@ -365,6 +366,8 @@ pub struct ServerState {
     pub prefs: PrefsStore,
     /// Pairing keys and paired devices' tokens.
     pub devices: DeviceStore,
+    /// Events, their tables, rosters and logs (Plan 2d).
+    pub events: Arc<EventStore>,
     pub limiter: RateLimiter,
     pub verify_gate: Arc<VerifyGate>,
     /// The sandbox's run log, which rate-limits refusal lines.
@@ -374,7 +377,7 @@ pub struct ServerState {
 }
 
 impl ServerState {
-    /// Opens the account, session, invite, working-file, prefs and device tables in
+    /// Opens the account, session, invite, working-file, prefs, device and event tables in
     /// `{data_dir}/progress.db`.
     pub fn open(config: ServerConfig, hooks: ServerHooks) -> anyhow::Result<Arc<Self>> {
         let db = config.data_dir.join("progress.db");
@@ -390,6 +393,11 @@ impl ServerState {
         let files = Arc::new(FileStore::open(&db, hooks.clock.clone(), &device_id)?);
         let prefs = PrefsStore::open(&db)?;
         let devices = DeviceStore::open(&db, hooks.clock.clone())?;
+        let events = Arc::new(EventStore::open(
+            &db,
+            accounts.clone(),
+            hooks.clock.clone(),
+        )?);
         Ok(Arc::new(ServerState {
             config,
             accounts,
@@ -398,6 +406,7 @@ impl ServerState {
             files,
             prefs,
             devices,
+            events,
             limiter: RateLimiter::new(),
             verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
             run_log: RunLog::default(),

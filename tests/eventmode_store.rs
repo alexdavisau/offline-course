@@ -1,0 +1,761 @@
+//! Plan 2d Task 1: the event store, its lifecycle, teams and roster.
+//!
+//! The case modules are read in place, never copied or edited; the
+//! Python refusal uses `tests/fixtures_events/`, a neutral fixture.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, UNIX_EPOCH};
+
+use sha2::{Digest, Sha256};
+use trainer::accounts::{AccountStore, ManualClock, UserRole};
+use trainer::eventmode::state::{elapsed, scoring_window, transition};
+use trainer::eventmode::{
+    EventError, EventSettings, EventState, EventStore, SeatBy, TeamMode, EVENT_PYTHON_REASON,
+};
+use trainer::module::{load_module, Module};
+
+const START: u64 = 1_800_000_000;
+
+// ---------------------------------------------------------------- helpers
+
+/// The digest of the case fixtures, taken the first time any test here
+/// reads them.
+static CASE_DIGEST_BEFORE: OnceLock<String> = OnceLock::new();
+
+/// SHA-256 over every file (path and bytes) under the two case modules.
+fn case_digest() -> String {
+    fn walk(dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else {
+                out.insert(p.display().to_string(), std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    let mut files = BTreeMap::new();
+    walk(Path::new("modules/case-0"), &mut files);
+    walk(Path::new("modules/case-1"), &mut files);
+    let mut h = Sha256::new();
+    for (path, bytes) in &files {
+        h.update(path.as_bytes());
+        h.update([0]);
+        h.update((bytes.len() as u64).to_le_bytes());
+        h.update(bytes);
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn case(name: &str) -> Module {
+    CASE_DIGEST_BEFORE.get_or_init(case_digest);
+    load_module(&Path::new("modules").join(name)).expect("case module loads")
+}
+
+fn fixture() -> Module {
+    load_module(Path::new("tests/fixtures_events/events")).expect("event fixture loads")
+}
+
+fn settings(play: &[&str], gated: &[&str]) -> EventSettings {
+    EventSettings {
+        play_chapters: play.iter().map(|s| s.to_string()).collect(),
+        gated_chapters: gated.iter().map(|s| s.to_string()).collect(),
+        ..EventSettings::default()
+    }
+}
+
+struct Env {
+    _dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    accounts: Arc<AccountStore>,
+    events: EventStore,
+}
+
+impl Env {
+    fn new() -> Env {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("progress.db");
+        let clock = Arc::new(ManualClock::new(UNIX_EPOCH + Duration::from_secs(START)));
+        let accounts = Arc::new(AccountStore::open(&db).unwrap());
+        let events = EventStore::open(&db, accounts.clone(), clock.clone()).unwrap();
+        Env {
+            _dir: dir,
+            clock,
+            accounts,
+            events,
+        }
+    }
+
+    fn user(&self, name: &str, roles: &[UserRole]) -> String {
+        self.accounts
+            .create_user(name, name, None, roles)
+            .unwrap()
+            .id
+    }
+
+    fn learner(&self, name: &str) -> String {
+        self.user(name, &[UserRole::Learner])
+    }
+
+    fn facilitator(&self) -> String {
+        self.user("fac", &[UserRole::Facilitator])
+    }
+
+    /// A draft event on the fixture's warm-up chapter.
+    fn event(&self, by: &str, title: &str) -> String {
+        self.event_with(by, title, settings(&["01-warm-up"], &["03-debrief"]))
+    }
+
+    fn event_with(&self, by: &str, title: &str, s: EventSettings) -> String {
+        self.events
+            .create(title, &fixture(), s, true, by)
+            .expect("event created")
+            .id
+    }
+
+    fn advance(&self, secs: u64) {
+        self.clock.advance(Duration::from_secs(secs));
+    }
+
+    fn go(&self, id: &str, to: EventState, by: &str) {
+        self.events.transition(id, to, by).expect("transition");
+    }
+
+    fn log_len(&self, id: &str) -> usize {
+        self.events.log(id).unwrap().len()
+    }
+}
+
+// ---------------------------------------------------------- state machine
+
+#[test]
+fn state_machine_allows_only_listed_transitions() {
+    use EventState::*;
+    let all = [Draft, Lobby, Running, Paused, Revealed, Closed];
+    let allowed = [
+        (Draft, Lobby),
+        (Lobby, Running),
+        (Running, Paused),
+        (Paused, Running),
+        (Running, Revealed),
+        (Paused, Revealed),
+        (Revealed, Closed),
+        (Draft, Closed),
+        (Lobby, Closed),
+        (Running, Closed),
+        (Paused, Closed),
+    ];
+    for from in all {
+        for to in all {
+            let want = allowed.contains(&(from, to));
+            assert_eq!(
+                transition(from, to).is_ok(),
+                want,
+                "{from:?} -> {to:?} should be {}",
+                if want { "allowed" } else { "refused" }
+            );
+        }
+    }
+}
+
+#[test]
+fn nothing_leaves_closed_or_returns_from_revealed() {
+    use EventState::*;
+    for to in [Draft, Lobby, Running, Paused, Revealed, Closed] {
+        assert!(transition(Closed, to).is_err(), "closed -> {to:?}");
+    }
+    for to in [Draft, Lobby, Running, Paused, Revealed] {
+        assert!(transition(Revealed, to).is_err(), "revealed -> {to:?}");
+    }
+
+    // The store applies the same rule, and a refusal writes nothing.
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Night one");
+    env.go(&id, EventState::Lobby, &fac);
+    env.go(&id, EventState::Running, &fac);
+    env.go(&id, EventState::Revealed, &fac);
+    let before = env.events.get(&id).unwrap();
+    let err = env
+        .events
+        .transition(&id, EventState::Running, &fac)
+        .unwrap_err();
+    assert_eq!(err.status(), 409);
+    let after = env.events.get(&id).unwrap();
+    assert_eq!(after.state, EventState::Revealed);
+    assert_eq!(after.version, before.version, "a refusal writes nothing");
+    env.events.close(&id, &fac).unwrap();
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Closed);
+    assert_eq!(
+        env.events
+            .transition(&id, EventState::Lobby, &fac)
+            .unwrap_err()
+            .status(),
+        409
+    );
+}
+
+#[test]
+fn elapsed_excludes_paused_time() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Clocked");
+    let t0 = START as i64;
+    env.advance(30);
+    env.go(&id, EventState::Lobby, &fac);
+    env.advance(60); // lobby time doesn't count
+    env.go(&id, EventState::Running, &fac); // t0 + 90
+    env.advance(100);
+    env.go(&id, EventState::Paused, &fac); // t0 + 190: 100 s run
+    env.advance(500);
+    env.go(&id, EventState::Running, &fac); // t0 + 690
+    env.advance(40);
+    let log = env.events.log(&id).unwrap();
+    let now = t0 + 730;
+    assert_eq!(elapsed(&log, now), 140, "100 s, a pause, then 40 s running");
+    env.go(&id, EventState::Revealed, &fac); // t0 + 730
+    env.advance(1000);
+    let log = env.events.log(&id).unwrap();
+    assert_eq!(
+        elapsed(&log, t0 + 1730),
+        140,
+        "the clock stops at the reveal"
+    );
+    env.go(&id, EventState::Closed, &fac); // t0 + 1730
+    let log = env.events.log(&id).unwrap();
+    assert_eq!(
+        scoring_window(&log),
+        (Some(t0 + 90), Some(t0 + 730), Some(t0 + 1730))
+    );
+    // Log rows carry the injected clock's time.
+    assert!(log.iter().all(|r| r.at >= t0 && r.at <= t0 + 1730));
+}
+
+// --------------------------------------------------------------- settings
+
+#[test]
+fn settings_validate_against_case_fixtures() {
+    for name in ["case-0", "case-1"] {
+        let m = case(name);
+        let first_key = m.chapters[0].lessons[0].key.clone();
+
+        // The no-SQL variant, gated debrief: valid with or without the
+        // sandbox, and its scope opens with the case brief (P5).
+        let s = settings(&["02-without-sql"], &["03-case-closed"]);
+        assert_eq!(s.validate(&m, false), Ok(()), "{name}: no-SQL, no sandbox");
+        assert_eq!(s.validate(&m, true), Ok(()), "{name}: no-SQL, sandbox");
+        let scope: Vec<&str> = s.play_scope(&m).iter().map(|l| l.key.as_str()).collect();
+        assert_eq!(scope[0], first_key, "{name}: scope starts with the brief");
+        assert!(scope
+            .iter()
+            .all(|k| *k == first_key || k.ends_with("-no-sql")));
+        assert_eq!(
+            scope.len(),
+            7,
+            "{name}: the brief, five clues, the accusation"
+        );
+        assert!(!scope.contains(&"five-decisions"), "gated lessons stay out");
+        assert_eq!(
+            s.accusation_lesson(&m).map(|l| l.key.as_str()),
+            Some("accusation-no-sql")
+        );
+
+        // The SQL chapter: six editor lessons without the sandbox (P7, P8).
+        let s = settings(&["01-the-case"], &["03-case-closed"]);
+        let errs = s.validate(&m, false).expect_err("needs the sandbox");
+        let editor: Vec<&str> = m.chapters[0]
+            .lessons
+            .iter()
+            .filter(|l| l.work_area == trainer::module::WorkArea::Editor)
+            .map(|l| l.key.as_str())
+            .collect();
+        assert_eq!(editor.len(), 6, "{name}: six editor lessons");
+        for k in &editor {
+            assert!(
+                errs.iter().any(|e| e.contains(&format!("\"{k}\""))),
+                "{name}: {k} is named in {errs:?}"
+            );
+        }
+        assert_eq!(errs.len(), 6, "{name}: only the editor lessons: {errs:?}");
+        assert_eq!(
+            s.validate(&m, true),
+            Ok(()),
+            "{name}: valid with the sandbox"
+        );
+
+        // Refusals.
+        let both = settings(&["02-without-sql"], &["02-without-sql"]);
+        assert!(both.validate(&m, true).is_err(), "same chapter in both");
+        let missing = settings(&["09-nowhere"], &["03-case-closed"]);
+        let errs = missing.validate(&m, true).unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("09-nowhere")), "{errs:?}");
+        let two = settings(&["01-the-case", "02-without-sql"], &["03-case-closed"]);
+        assert!(
+            two.validate(&m, true).is_err(),
+            "two accusations, none chosen"
+        );
+        let mut hints = settings(&["02-without-sql"], &["03-case-closed"]);
+        hints.hint_unlock_after = 11;
+        let errs = hints.validate(&m, true).unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.contains("hint_unlock_after")),
+            "{errs:?}"
+        );
+        let mut points = settings(&["02-without-sql"], &["03-case-closed"]);
+        points.points.accusation_bonus[0] = 1001;
+        assert!(points.validate(&m, true).is_err(), "points out of range");
+        assert!(settings(&[], &["03-case-closed"])
+            .validate(&m, true)
+            .is_err());
+        assert!(settings(&["02-without-sql"], &[])
+            .validate(&m, true)
+            .is_err());
+
+        // Defaults: the SQL chapter with the sandbox, the no-SQL one without.
+        let d = EventSettings::default_for(&m, true);
+        assert_eq!(d.play_chapters, ["01-the-case"]);
+        assert_eq!(d.gated_chapters, ["03-case-closed"]);
+        let d = EventSettings::default_for(&m, false);
+        assert_eq!(d.play_chapters, ["02-without-sql"]);
+        assert_eq!(d.validate(&m, false), Ok(()));
+    }
+
+    // A play chapter with no project, from the neutral fixture: a chosen
+    // accusation outside the play chapters is refused too.
+    let m = fixture();
+    let mut s = settings(&["01-warm-up"], &["03-debrief"]);
+    assert_eq!(s.validate(&m, true), Ok(()));
+    s.accusation = Some("first".into());
+    assert_eq!(s.validate(&m, true), Ok(()), "a chosen accusation");
+    s.accusation = Some("review".into());
+    assert!(s.validate(&m, true).is_err(), "accusation outside play");
+}
+
+#[test]
+fn a_play_chapter_without_a_project_is_refused() {
+    let m = case("case-0");
+    // Every case chapter ends with a project, so strip one from a copy in
+    // memory (the files are untouched).
+    let mut m2 = m.clone();
+    for l in &mut m2.chapters[1].lessons {
+        l.project = false;
+    }
+    let errs = settings(&["02-without-sql"], &["03-case-closed"])
+        .validate(&m2, true)
+        .unwrap_err();
+    assert!(errs.iter().any(|e| e.contains("accusation")), "{errs:?}");
+}
+
+#[test]
+fn settings_reject_unknown_keys_and_fill_defaults() {
+    let s: EventSettings =
+        serde_json::from_str(r#"{"play_chapters":["a"],"gated_chapters":["b"]}"#).unwrap();
+    assert_eq!(s.team_mode, TeamMode::Assigned);
+    assert_eq!(s.hint_unlock_after, 2);
+    assert_eq!(s.duration_min, Some(20));
+    assert_eq!(s.points.clue, 100);
+    assert_eq!(s.points.clue_bonus, [50, 30, 20]);
+    assert_eq!(s.points.accusation, 300);
+    assert_eq!(s.points.accusation_bonus, [300, 200, 100]);
+    assert_eq!(s.points.optional_goal, 50);
+    assert_eq!(s.points.debrief, 150);
+    assert!(serde_json::from_str::<EventSettings>(r#"{"show_answer":true}"#).is_err());
+    assert!(serde_json::from_str::<EventSettings>(r#"{"points":{"bonus":1}}"#).is_err());
+    let s: EventSettings = serde_json::from_str(r#"{"team_mode":"self_select"}"#).unwrap();
+    assert_eq!(s.team_mode, TeamMode::SelfSelect);
+}
+
+#[test]
+fn settings_refuse_lessons_that_run_learner_python() {
+    let m = fixture();
+    let s = settings(&["02-python"], &["03-debrief"]);
+    let errs = s.validate(&m, true).expect_err("Python is refused");
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(errs[0].contains("\"script\""), "{errs:?}");
+    assert!(errs[0].contains(EVENT_PYTHON_REASON), "{errs:?}");
+    // Gated chapters are held to the same rule.
+    let s = settings(&["01-warm-up"], &["02-python"]);
+    let errs = s.validate(&m, true).expect_err("gated Python is refused");
+    assert!(errs.iter().any(|e| e.contains("\"script\"")), "{errs:?}");
+    // And the store won't create such an event.
+    let env = Env::new();
+    let fac = env.facilitator();
+    let err = env
+        .events
+        .create(
+            "Py",
+            &m,
+            settings(&["02-python"], &["03-debrief"]),
+            true,
+            &fac,
+        )
+        .unwrap_err();
+    assert_eq!(err.status(), 400);
+    assert!(err.to_string().contains(EVENT_PYTHON_REASON), "{err}");
+}
+
+// ------------------------------------------------------------------ teams
+
+#[test]
+fn team_learner_ids_are_unique_and_prefixed() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let a = env.event(&fac, "A");
+    let b = env.event(&fac, "B");
+    let mut seen = std::collections::HashSet::new();
+    for id in [&a, &b] {
+        for _ in 0..3 {
+            env.events.add_team(id, None, &fac).unwrap();
+        }
+    }
+    let renamed = env.events.teams(&a).unwrap()[0].id.clone();
+    env.events
+        .rename_team(&a, &renamed, "The Owls", &fac)
+        .unwrap();
+    for id in [&a, &b] {
+        let teams = env.events.teams(id).unwrap();
+        assert_eq!(teams.len(), 3);
+        for (i, t) in teams.iter().enumerate() {
+            let u = uuid::Uuid::parse_str(&t.id).expect("team id is a UUID");
+            assert_eq!(u.get_version(), Some(uuid::Version::Random), "UUID v4");
+            assert_eq!(t.learner_id, format!("team:{}", t.id));
+            assert_eq!(t.position, i as i64 + 1);
+            assert!(seen.insert(t.learner_id.clone()), "unique learner id");
+        }
+    }
+    let names: Vec<String> = env
+        .events
+        .teams(&a)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(names, ["The Owls", "Table 2", "Table 3"]);
+}
+
+// ----------------------------------------------------------------- roster
+
+#[test]
+fn user_in_one_live_event_at_a_time() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let first = env.event(&fac, "First night");
+    let second = env.event(&fac, "Second night");
+    env.events.add_members(&first, &[&sam], None, &fac).unwrap();
+    env.go(&first, EventState::Lobby, &fac);
+    let err = env
+        .events
+        .add_members(&second, &[&sam], None, &fac)
+        .unwrap_err();
+    assert_eq!(err.status(), 409);
+    assert!(err.to_string().contains("First night"), "{err}");
+
+    // A draft that shares a member can't open its lobby either.
+    let third = env.event(&fac, "Third night");
+    let kim = env.learner("kim");
+    env.events.add_members(&third, &[&kim], None, &fac).unwrap();
+    env.events.add_members(&first, &[&kim], None, &fac).unwrap();
+    let err = env
+        .events
+        .transition(&third, EventState::Lobby, &fac)
+        .unwrap_err();
+    assert_eq!(err.status(), 409);
+    assert!(err.to_string().contains("First night"), "{err}");
+
+    let (live, team) = env.events.live_membership(&sam).unwrap().unwrap();
+    assert_eq!(live.id, first);
+    assert!(team.is_none());
+
+    env.events.close(&first, &fac).unwrap();
+    assert!(env.events.live_membership(&sam).unwrap().is_none());
+    env.events
+        .add_members(&second, &[&sam], None, &fac)
+        .expect("free after the first closes");
+    env.go(&third, EventState::Lobby, &fac);
+}
+
+#[test]
+fn only_learners_can_be_members() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Night");
+    let admin = env.user("boss", &[UserRole::Admin]);
+    let facil = env.user("helper", &[UserRole::Facilitator]);
+    let gone = env.learner("gone");
+    env.accounts.set_disabled(&gone, true).unwrap();
+    for (who, name) in [(&admin, "boss"), (&facil, "helper"), (&gone, "gone")] {
+        let err = env.events.add_members(&id, &[who], None, &fac).unwrap_err();
+        assert_eq!(err.status(), 400, "{name}");
+        assert!(err.to_string().contains(name), "{err}");
+    }
+    let err = env
+        .events
+        .add_members(&id, &["no-such-user"], None, &fac)
+        .unwrap_err();
+    assert_eq!(err.status(), 400);
+    assert!(env.events.members(&id).unwrap().is_empty(), "nothing added");
+    // A learner who is also an admin is still a learner.
+    let both = env.user("both", &[UserRole::Learner, UserRole::Admin]);
+    env.events.add_members(&id, &[&both], None, &fac).unwrap();
+    assert_eq!(env.events.members(&id).unwrap().len(), 1);
+}
+
+#[test]
+fn self_select_seating_rules() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let mut s = settings(&["01-warm-up"], &["03-debrief"]);
+    s.team_mode = TeamMode::SelfSelect;
+    let id = env.event_with(&fac, "Pick a table", s);
+    let t1 = env.events.add_team(&id, None, &fac).unwrap().id;
+    let t2 = env.events.add_team(&id, None, &fac).unwrap().id;
+    env.events.add_members(&id, &[&sam], None, &fac).unwrap();
+    env.go(&id, EventState::Lobby, &fac);
+
+    env.events
+        .seat(&id, &sam, Some(&t1), SeatBy::Member)
+        .unwrap();
+    env.events
+        .seat(&id, &sam, Some(&t2), SeatBy::Member)
+        .unwrap();
+    let (_, team) = env.events.live_membership(&sam).unwrap().unwrap();
+    assert_eq!(team.unwrap().id, t2, "switched tables");
+
+    env.go(&id, EventState::Running, &fac);
+    let err = env
+        .events
+        .seat(&id, &sam, Some(&t1), SeatBy::Member)
+        .unwrap_err();
+    assert_eq!(err.status(), 409, "fixed once running");
+
+    // Assigned mode: never by the member.
+    let kim = env.learner("kim");
+    let id2 = env.event(&fac, "Assigned");
+    let t = env.events.add_team(&id2, None, &fac).unwrap().id;
+    env.events.add_members(&id2, &[&kim], None, &fac).unwrap();
+    env.go(&id2, EventState::Lobby, &fac);
+    let err = env
+        .events
+        .seat(&id2, &kim, Some(&t), SeatBy::Member)
+        .unwrap_err();
+    assert_eq!(err.status(), 403);
+    // A team of another event is refused.
+    let err = env
+        .events
+        .seat(&id2, &kim, Some(&t1), SeatBy::Facilitator(&fac))
+        .unwrap_err();
+    assert_eq!(err.status(), 404);
+}
+
+#[test]
+fn facilitator_can_move_until_reveal() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let late = env.learner("late");
+    let id = env.event(&fac, "Moves");
+    let t1 = env.events.add_team(&id, None, &fac).unwrap().id;
+    let t2 = env.events.add_team(&id, None, &fac).unwrap().id;
+    env.events
+        .add_members(&id, &[&sam], Some(&t1), &fac)
+        .unwrap();
+    env.go(&id, EventState::Lobby, &fac);
+    env.go(&id, EventState::Running, &fac);
+    let by = SeatBy::Facilitator(&fac);
+    env.events.seat(&id, &sam, Some(&t2), by).unwrap();
+    env.go(&id, EventState::Paused, &fac);
+    env.events.seat(&id, &sam, None, by).unwrap();
+    let m = env.events.members(&id).unwrap();
+    assert_eq!(m[0].team_id, None);
+    assert_eq!(m[0].seated_at, None);
+    env.events.seat(&id, &sam, Some(&t1), by).unwrap();
+    // A latecomer can be added while running or paused.
+    env.events
+        .add_members(&id, &[&late], Some(&t2), &fac)
+        .unwrap();
+    env.go(&id, EventState::Running, &fac);
+    env.events.remove(&id, &late, &fac).unwrap();
+    env.go(&id, EventState::Revealed, &fac);
+
+    assert_eq!(
+        env.events
+            .seat(&id, &sam, Some(&t2), by)
+            .unwrap_err()
+            .status(),
+        409
+    );
+    assert_eq!(
+        env.events.remove(&id, &sam, &fac).unwrap_err().status(),
+        409
+    );
+    let late2 = env.learner("later");
+    assert_eq!(
+        env.events
+            .add_members(&id, &[&late2], None, &fac)
+            .unwrap_err()
+            .status(),
+        409
+    );
+    let (_, team) = env.events.live_membership(&sam).unwrap().unwrap();
+    assert_eq!(team.unwrap().id, t1, "revealed is still live");
+}
+
+#[test]
+fn recent_closed_membership_is_seven_days() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let id = env.event(&fac, "Done");
+    env.events.add_members(&id, &[&sam], None, &fac).unwrap();
+    assert!(env
+        .events
+        .recent_closed_membership(&sam, START as i64)
+        .unwrap()
+        .is_none());
+    env.events.close(&id, &fac).unwrap();
+    let closed_at = START as i64;
+    let got = env
+        .events
+        .recent_closed_membership(&sam, closed_at + 7 * 86_400)
+        .unwrap();
+    assert_eq!(got.map(|e| e.id), Some(id.clone()));
+    assert!(env
+        .events
+        .recent_closed_membership(&sam, closed_at + 7 * 86_400 + 1)
+        .unwrap()
+        .is_none());
+}
+
+// -------------------------------------------------------------------- log
+
+#[test]
+fn log_is_append_only() {
+    // No statement in src/eventmode updates or deletes a log row.
+    let re = regex::Regex::new(r"(?i)\b(update|delete\s+from|replace\s+into)\s+em_log\b").unwrap();
+    for e in std::fs::read_dir("src/eventmode").unwrap() {
+        let p = e.unwrap().path();
+        let src = std::fs::read_to_string(&p).unwrap();
+        assert!(!re.is_match(&src), "{} changes em_log rows", p.display());
+    }
+
+    // Across a full lifecycle the log only grows, and every write bumps
+    // the event's version.
+    let env = Env::new();
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let kim = env.learner("kim");
+    let id = env.event(&fac, "Lifecycle");
+    let mut len = env.log_len(&id);
+    let mut version = env.events.get(&id).unwrap().version;
+    let mut step = |env: &Env, what: &str| {
+        let n = env.log_len(&id);
+        let v = env.events.get(&id).unwrap().version;
+        assert!(n > len, "{what}: log grew ({len} -> {n})");
+        assert!(v > version, "{what}: version went up");
+        len = n;
+        version = v;
+    };
+    let t1 = env.events.add_team(&id, None, &fac).unwrap().id;
+    step(&env, "team_added");
+    env.events.rename_team(&id, &t1, "Owls", &fac).unwrap();
+    step(&env, "team_renamed");
+    env.events
+        .set_settings(
+            &id,
+            &fixture(),
+            settings(&["01-warm-up"], &["03-debrief"]),
+            true,
+            &fac,
+        )
+        .unwrap();
+    step(&env, "settings_changed");
+    env.events
+        .add_members(&id, &[&sam, &kim], None, &fac)
+        .unwrap();
+    step(&env, "member_added");
+    env.go(&id, EventState::Lobby, &fac);
+    step(&env, "lobby");
+    env.events
+        .seat(&id, &sam, Some(&t1), SeatBy::Facilitator(&fac))
+        .unwrap();
+    step(&env, "member_seated");
+    env.go(&id, EventState::Running, &fac);
+    step(&env, "running");
+    env.events.remove(&id, &kim, &fac).unwrap();
+    step(&env, "member_removed");
+    env.go(&id, EventState::Paused, &fac);
+    step(&env, "paused");
+    env.go(&id, EventState::Running, &fac);
+    step(&env, "resumed");
+    env.go(&id, EventState::Revealed, &fac);
+    step(&env, "revealed");
+    env.events.close(&id, &fac).unwrap();
+    step(&env, "closed");
+
+    let log = env.events.log(&id).unwrap();
+    let seqs: Vec<i64> = log.iter().map(|r| r.seq).collect();
+    let mut sorted = seqs.clone();
+    sorted.sort();
+    assert_eq!(seqs, sorted, "in sequence order");
+    // The removed member's history stays in the log.
+    assert!(log
+        .iter()
+        .any(|r| r.user_id.as_deref() == Some(kim.as_str())));
+    // After close, settings are fixed and the roster is kept.
+    assert_eq!(env.events.members(&id).unwrap().len(), 1);
+    assert_eq!(env.events.teams(&id).unwrap().len(), 1);
+    assert!(env
+        .events
+        .set_settings(
+            &id,
+            &fixture(),
+            settings(&["01-warm-up"], &["03-debrief"]),
+            true,
+            &fac
+        )
+        .is_err());
+
+    // The database refuses edits too, from any connection.
+    let raw = rusqlite::Connection::open(env._dir.path().join("progress.db")).unwrap();
+    assert!(raw.execute("UPDATE em_log SET at = 0", []).is_err());
+    assert!(raw.execute("DELETE FROM em_log", []).is_err());
+    assert_eq!(env.log_len(&id), len);
+}
+
+#[test]
+fn errors_carry_their_status() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    assert!(matches!(
+        env.events.get("nope").unwrap_err(),
+        EventError::NotFound(_)
+    ));
+    assert_eq!(
+        env.events
+            .transition("nope", EventState::Lobby, &fac)
+            .unwrap_err()
+            .status(),
+        404
+    );
+}
+
+// --------------------------------------------------------------- fixtures
+
+#[test]
+fn case_fixtures_untouched() {
+    let before = CASE_DIGEST_BEFORE.get_or_init(case_digest).clone();
+    // Exercise everything that reads the case modules, then hash again.
+    for name in ["case-0", "case-1"] {
+        let m = case(name);
+        for sandbox in [false, true] {
+            let d = EventSettings::default_for(&m, sandbox);
+            let _ = d.validate(&m, sandbox);
+            let _ = d.play_scope(&m);
+        }
+    }
+    assert_eq!(case_digest(), before, "the case modules changed");
+}
