@@ -46,6 +46,7 @@ pub fn all() -> Vec<Row> {
         case_1_the_threshold(),
         case_1_the_mute(),
         case_1_accusation(),
+        case_1_aggregate_nudges(),
     ]
     .concat()
 }
@@ -545,4 +546,27 @@ pub fn case_1_accusation() -> Vec<Row> {
         })
         .collect();
     owned(&rows)
+}
+
+/// SQLite says "misuse of aggregate" for a nested aggregate too: the HAVING
+/// nudge only belongs to a query with a WHERE. (`casecheck_helper.rs`
+/// checks the exact wording on top of the table's rule.)
+pub fn case_1_aggregate_nudges() -> Vec<Row> {
+    c1_rows(
+        "the-mute",
+        &[
+            (
+                "SELECT outcome, COUNT(*) FROM alert_events WHERE COUNT(*) > 1 GROUP BY outcome;",
+                "aggregates go in HAVING, not WHERE",
+            ),
+            (
+                "SELECT outcome, SUM(COUNT(*)) FROM alert_events GROUP BY outcome;",
+                "misuse of aggregate",
+            ),
+            (
+                "-- where?\nSELECT outcome, SUM(COUNT(*)) FROM alert_events GROUP BY outcome;",
+                "misuse of aggregate",
+            ),
+        ],
+    )
 }

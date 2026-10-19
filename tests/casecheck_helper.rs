@@ -104,25 +104,17 @@ fn case_1_accusation() {
 /// nudge only belongs to a query with a WHERE.
 #[test]
 fn aggregate_nudge_needs_a_where() {
-    let got = fails(
-        "case-1",
-        "rows",
-        "the-mute",
-        "query.sql",
-        "SELECT outcome, COUNT(*) FROM alert_events WHERE COUNT(*) > 1 GROUP BY outcome;",
-    );
-    assert_eq!(got.len(), 1, "{got:?}");
+    let rows = case_mistakes::case_1_aggregate_nudges();
+    // The table's own rule (one fail line holding the nudge) first.
+    run_table(&rows);
+    let (_, _, _, _, first, _) = &rows[0];
+    let got = fails("case-1", "rows", "the-mute", "query.sql", first);
     assert!(
         got[0].ends_with("aggregates go in HAVING, not WHERE"),
         "{got:?}"
     );
-    for sql in [
-        "SELECT outcome, SUM(COUNT(*)) FROM alert_events GROUP BY outcome;",
-        "-- where?\nSELECT outcome, SUM(COUNT(*)) FROM alert_events GROUP BY outcome;",
-    ] {
+    for (_, _, _, _, sql, _) in &rows[1..] {
         let got = fails("case-1", "rows", "the-mute", "query.sql", sql);
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].contains("misuse of aggregate"), "{got:?}");
         assert!(!got[0].contains("HAVING"), "{sql}: {got:?}");
     }
 }

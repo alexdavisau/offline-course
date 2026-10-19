@@ -1,7 +1,9 @@
 //! The parity oracle's mistake variants (Plan 2c Q8), generated
 //! deterministically from a lesson's solution file:
 //! - each of the first 3 numeric literals, plus one and minus one;
-//! - a syntax error;
+//! - a syntax error: for SQL in the first statement itself (its first
+//!   `SELECT` misspelt), since a `sql_rows` check runs only the first
+//!   statement; for Python a broken line at the end;
 //! - the file emptied;
 //! - for SQL, `ORDER BY` dropped or reversed, `WHERE` dropped, and the
 //!   first two result columns swapped.
@@ -36,12 +38,12 @@ pub fn mutants(name: &str, text: &str) -> Vec<Mutant> {
             }
         }
     }
-    let broken = if sql {
-        "SELEC oops FROM;\n"
+    let syntax = if sql {
+        sql_syntax_error(text)
     } else {
-        "this is not valid (\n"
+        format!("{text}\nthis is not valid (\n")
     };
-    out.push(("syntax".into(), format!("{text}\n{broken}")));
+    out.push(("syntax".into(), syntax));
     out.push(("emptied".into(), String::new()));
     if sql {
         let sql_variants = [
@@ -58,6 +60,16 @@ pub fn mutants(name: &str, text: &str) -> Vec<Mutant> {
     }
     out.retain(|(_, t)| t != text);
     out
+}
+
+/// The SQL with its first statement broken: the first `SELECT` in code
+/// misspelt `SELEC`, or, with no `SELECT`, a broken statement put first.
+pub fn sql_syntax_error(text: &str) -> String {
+    let code = code_only(text, true);
+    match Regex::new(r"(?i)\bselect\b").unwrap().find(&code) {
+        Some(m) => format!("{}SELEC{}", &text[..m.start()], &text[m.end()..]),
+        None => format!("SELEC oops FROM;\n{text}"),
+    }
 }
 
 /// `text` with comments and the insides of string literals blanked to
