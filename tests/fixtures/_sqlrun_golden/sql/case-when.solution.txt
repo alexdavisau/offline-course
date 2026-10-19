@@ -1,0 +1,22 @@
+order_id  size
+--------  -----
+       4  small
+       6  small
+      30  small
+      36  small
+      41  big
+      49  small
+      50  small
+      52  small
+      54  small
+      55  big
+      62  big
+      68  small
+      76  small
+      87  small
+      90  small
+      95  small
+      99  small
+     105  small
+     118  big
+     123  small

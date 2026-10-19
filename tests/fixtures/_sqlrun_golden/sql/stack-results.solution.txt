@@ -1,0 +1,5 @@
+       rule         bad_rows
+------------------  --------
+postcode missing           1
+not a home address         4
+future date                1

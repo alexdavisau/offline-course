@@ -11,40 +11,45 @@ type = "criteria"
 [[check.items]]
 name = "items stored with the right types"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" items"]
+type = "python"
+script = "check.py"
+args = ["items"]
 timeout_secs = 15
 
 [[check.items]]
 name = "total calculated (not typed in)"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" total"]
+type = "python"
+script = "check.py"
+args = ["total"]
 timeout_secs = 15
 
 [[check.items]]
 name = "each share and the leftover calculated"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" split"]
+type = "python"
+script = "check.py"
+args = ["split"]
 timeout_secs = 15
 
 [[check.items]]
 name = "receipt printed exactly"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" receipt"]
+type = "python"
+script = "check.py"
+args = ["receipt"]
 timeout_secs = 15
 
 [[check.items]]
 name = "receipt built with f-strings"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" fstrings"]
+type = "python"
+script = "check.py"
+args = ["fstrings"]
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Project: split the bill
 

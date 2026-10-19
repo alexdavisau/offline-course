@@ -1,0 +1,80 @@
+-- The café price list: three questions, one query each.
+-- Write each query under its question and end it with a semicolon ;
+-- Keep the three "-- Question" lines: the check uses them to find your answers.
+
+-- Question 1: the price list with GST.
+-- For every item: item (its name), price, and price_with_gst
+-- (the price plus 10% GST, rounded to 2 decimal places).
+SELECT name AS item, price, ROUND(price * 1.1, 2) AS price_with_gst
+FROM items;
+          item            price  price_with_gst
+------------------------  -----  --------------
+Flat white                  5.0             5.5
+Long black                  4.5            4.95
+Cappuccino                  5.0             5.5
+Latte                       5.0             5.5
+Mocha                       5.5            6.05
+Piccolo                     4.0             4.4
+English breakfast           4.5            4.95
+Peppermint tea              4.5            4.95
+Chai latte                  5.5            6.05
+Iced coffee                 7.0             7.7
+Fresh orange juice          6.5            7.15
+Lemon lime bitters          6.0             6.6
+Nan's banana bread          6.5            7.15
+Ham and cheese croissant    8.5            9.35
+Avocado toast              16.0            17.6
+Bacon and egg roll         12.5           13.75
+Almond croissant            7.0             7.7
+Blueberry muffin            5.0             5.5
+Matcha latte                6.0             6.6
+
+-- Question 2: the price bands.
+-- For every item: item (its name), and band:
+-- 'budget' under $5, 'standard' from $5 up to (not including) $12.50,
+-- 'premium' $12.50 or more.
+SELECT name AS item,
+       CASE WHEN price < 5 THEN 'budget'
+            WHEN price < 12.5 THEN 'standard'
+            ELSE 'premium'
+       END AS band
+FROM items;
+          item              band
+------------------------  --------
+Flat white                standard
+Long black                budget
+Cappuccino                standard
+Latte                     standard
+Mocha                     standard
+Piccolo                   budget
+English breakfast         budget
+Peppermint tea            budget
+Chai latte                standard
+Iced coffee               standard
+Fresh orange juice        standard
+Lemon lime bitters        standard
+Nan's banana bread        standard
+Ham and cheese croissant  standard
+Avocado toast             premium
+Bacon and egg roll        premium
+Almond croissant          standard
+Blueberry muffin          standard
+Matcha latte              standard
+
+-- Question 3: the bands in each category.
+-- Each different pair of category and band, once each.
+SELECT DISTINCT category,
+       CASE WHEN price < 5 THEN 'budget'
+            WHEN price < 12.5 THEN 'standard'
+            ELSE 'premium'
+       END AS band
+FROM items;
+ category      band
+-----------  --------
+coffee       standard
+coffee       budget
+tea          budget
+tea          standard
+cold drinks  standard
+food         standard
+food         premium

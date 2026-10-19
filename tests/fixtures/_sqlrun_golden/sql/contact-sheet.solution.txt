@@ -1,0 +1,68 @@
+-- The café contact sheet: three questions, one query each.
+-- Write each query under its question and end it with a semicolon ;
+-- Keep the three "-- Question" lines: the check uses them to find your answers.
+
+-- Question 1: how to reach each customer.
+-- For every customer: name, and contact: their email in small letters,
+-- or the words 'no email' where none is recorded.
+SELECT name, COALESCE(LOWER(email), 'no email') AS contact
+FROM customers;
+     name                 contact
+---------------  -------------------------
+Mia Thompson     mia.t@example.com
+Oliver Nguyen    oliver.nguyen@example.net
+Sam Lee          sam.lee@example.com
+Aisha Rahman     no email
+Jack O'Brien     jack.ob@example.com
+Priya Natarajan  priya.n@example.com
+Lucas Rossi      lucas.rossi@example.net
+Grace Kim        grace.kim@example.com
+Noah Williams    noah.w@example.com
+Sam Lee          samlee88@example.net
+Chloe Martin     no email
+Ethan Brown      ethan.brown@example.com
+Zara Ali         zara.ali@example.com
+Leo Fischer      leo.f@example.net
+Ruby Walker      ruby.walker@example.com
+Hamish Campbell  hamish.c@example.com
+Isla Chen        isla.chen@example.net
+Mateo Garcia     no email
+Hana Sato        hana.sato@example.com
+Tom Davies       tom.davies@example.net
+
+-- Question 2: the walk-in orders.
+-- For every order with no customer: order_id, day (the date only),
+-- and note, written like 'walk-in x4' (the words 'walk-in x', then the quantity).
+SELECT order_id, date(ordered_at) AS day, 'walk-in x' || quantity AS note
+FROM orders
+WHERE customer_id IS NULL;
+order_id     day         note
+--------  ----------  ----------
+       1  2026-03-02  walk-in x4
+       2  2026-03-02  walk-in x3
+      16  2026-03-04  walk-in x1
+      22  2026-03-04  walk-in x1
+      31  2026-03-05  walk-in x1
+      40  2026-03-06  walk-in x1
+      62  2026-03-09  walk-in x3
+      69  2026-03-10  walk-in x3
+      81  2026-03-11  walk-in x1
+      88  2026-03-11  walk-in x1
+     116  2026-03-15  walk-in x3
+     124  2026-03-15  walk-in x2
+
+-- Question 3: the summer members.
+-- The summer membership drive: everyone who joined from 6 December 2025
+-- to 23 February 2026, both days included:
+-- name, suburb ('unknown' where it isn't recorded) and joined.
+SELECT name, COALESCE(suburb, 'unknown') AS suburb, joined
+FROM customers
+WHERE joined BETWEEN '2025-12-06' AND '2026-02-23';
+     name           suburb       joined
+---------------  ------------  ----------
+Ruby Walker      unknown       2025-12-06
+Hamish Campbell  Stanmore      2026-01-12
+Isla Chen        Newtown       2026-01-28
+Mateo Garcia     Erskineville  2026-02-09
+Hana Sato        Camperdown    2026-02-23
+

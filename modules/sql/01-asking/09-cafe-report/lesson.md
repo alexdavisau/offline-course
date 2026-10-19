@@ -11,26 +11,31 @@ type = "criteria"
 [[check.items]]
 name = "question 1: the food menu, cheapest first"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1"]
+type = "python"
+script = "check.py"
+args = ["q1"]
 timeout_secs = 15
 
 [[check.items]]
 name = "question 2: cold drinks and food under $7"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q2"]
+type = "python"
+script = "check.py"
+args = ["q2"]
 timeout_secs = 15
 
 [[check.items]]
 name = "question 3: the five latest orders"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q3"]
+type = "python"
+script = "check.py"
+args = ["q3"]
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" -cmd \".echo on\" < report.sql"]
+sql = "report.sql"
+seed = "../../_data/cafe.sql"
+echo = true
 +++
 # Project: the café report
 

@@ -11,26 +11,29 @@ type = "criteria"
 [[check.items]]
 name = "facts stored with the right types"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" facts"]
+type = "python"
+script = "check.py"
+args = ["facts"]
 timeout_secs = 15
 
 [[check.items]]
 name = "summary printed exactly"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" summary"]
+type = "python"
+script = "check.py"
+args = ["summary"]
 timeout_secs = 15
 
 [[check.items]]
 name = "summary printed from variables (not typed out)"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" variables"]
+type = "python"
+script = "check.py"
+args = ["variables"]
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Project: the café order
 

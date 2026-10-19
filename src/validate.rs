@@ -129,6 +129,7 @@ pub(crate) fn with_context<R>(
         answer,
         answers,
         nvim_lesson: l.nvim_config == NvimConfig::Lesson,
+        exec: crate::check::exec::default_exec(),
     }))
 }
 
@@ -572,8 +573,60 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
         }
         out.extend(answers_solution_problem(m, l).map(|(d, _)| d));
         out.extend(removed_problems(m, l));
+        out.extend(module_path_problems(m, l));
     }
     out
+}
+
+/// The module files a lesson names relative to its folder: each `python`
+/// check's `script` and each seed (`sql_rows`, `[run] sql`), as `(key,
+/// value)`.
+fn module_paths(l: &Lesson) -> Vec<(&'static str, &str)> {
+    fn walk<'a>(c: &'a CheckSpec, out: &mut Vec<(&'static str, &'a str)>) {
+        match c {
+            CheckSpec::Python { script, .. } => out.push(("script", script)),
+            CheckSpec::SqlRows { seed, .. } => out.push(("seed", seed)),
+            CheckSpec::Criteria { items } => items.iter().for_each(|i| walk(&i.check, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(&l.check, &mut out);
+    if let Some(seed) = l.run.as_ref().and_then(|r| r.seed.as_deref()) {
+        out.push(("seed", seed));
+    }
+    out
+}
+
+/// A script or seed that leaves the module or reaches into `solutions/`
+/// ([`crate::check::module_path`]), reported at its own line.
+fn module_path_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
+    let text = fs::read_to_string(&l.file).unwrap_or_default();
+    module_paths(l)
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let e = crate::check::module_path(&m.root, &l.dir, value).err()?;
+            let line = text
+                .lines()
+                .position(|line| {
+                    line.trim_start()
+                        .strip_prefix(key)
+                        .is_some_and(|rest| rest.trim_start().starts_with('='))
+                        && line.contains(&format!("{value:?}"))
+                })
+                .map(|i| i + 1);
+            let message = if e.starts_with(value) {
+                format!("{key} {e}")
+            } else {
+                e
+            };
+            Some(Diagnostic {
+                file: l.file.clone(),
+                line,
+                message,
+            })
+        })
+        .collect()
 }
 
 /// Validates the module at `root`: the static checks, then every lesson's
@@ -620,6 +673,7 @@ pub fn validate_module(root: &Path) -> ValidationReport {
             diagnostics.push(diag(Some(l.check_line), msg));
         }
         diagnostics.extend(removed_problems(&m, l));
+        diagnostics.extend(module_path_problems(&m, l));
         if !can_run_here(l) {
             not_run += 1;
             continue;

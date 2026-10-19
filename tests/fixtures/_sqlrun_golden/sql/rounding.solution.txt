@@ -1,0 +1,8 @@
+          name            ROUND(price / 3, 2)
+------------------------  -------------------
+Nan's banana bread                       2.17
+Ham and cheese croissant                 2.83
+Avocado toast                            5.33
+Bacon and egg roll                       4.17
+Almond croissant                         2.33
+Blueberry muffin                         1.67

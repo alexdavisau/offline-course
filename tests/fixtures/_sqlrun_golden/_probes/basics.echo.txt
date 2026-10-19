@@ -1,0 +1,43 @@
+-- Alignment, NULL, reals, blobs, empty sets, several statements on a line.
+CREATE TABLE t(a,b);
+INSERT INTO t VALUES(1,'café'),(22.5,NULL),(-3,'x'),(0.1,1e21),(1.0,x'00ff');
+SELECT a, b AS bee FROM t;
+ a      bee
+----  -------
+   1  café
+22.5  NULL
+  -3  x
+ 0.1  1.0e+21
+ 1.0  ^@�
+
+SELECT 1 AS n; SELECT 'zz' AS long_header_name
+;
+n
+-
+1
+long_header_name
+----------------
+zz
+SELECT * FROM t WHERE 0;
+SELECT 1 AS x, 'ab' AS y UNION ALL SELECT 'abcdef', 12345678 UNION ALL SELECT NULL, 2.5;
+  x        y
+------  --------
+     1  ab
+abcdef  12345678
+NULL         2.5
+SELECT printf('%.2f', 3.14159) AS p, '42' AS s, 7 AS i, 1.5e300*1e10 AS inf, -0.0 AS nz, 100.0 AS h, 2e-7 AS small;
+ p    s   i  inf  nz     h     small
+----  --  -  ---  ---  -----  -------
+3.14  42  7  Inf  0.0  100.0  2.0e-07
+SELECT '7' AS sss, 7 AS iii, x'37' AS bbb, 7.5 AS rrr, NULL AS nnn;
+sss  iii  bbb  rrr  nnn
+---  ---  ---  ---  ----
+7      7  7    7.5  NULL
+SELECT 123456 AS h, 'x' AS hh;
+  h     hh
+------  --
+123456  x
+SELECT '' AS e, 1 AS f;
+e  f
+-  -
+   1

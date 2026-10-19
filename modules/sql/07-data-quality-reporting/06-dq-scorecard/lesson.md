@@ -11,55 +11,64 @@ type = "criteria"
 [[check.items]]
 name = "completeness row"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:completeness"]
+type = "python"
+script = "check.py"
+args = ["q1:completeness"]
 timeout_secs = 15
 
 [[check.items]]
 name = "uniqueness row"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:uniqueness"]
+type = "python"
+script = "check.py"
+args = ["q1:uniqueness"]
 timeout_secs = 15
 
 [[check.items]]
 name = "validity row"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:validity"]
+type = "python"
+script = "check.py"
+args = ["q1:validity"]
 timeout_secs = 15
 
 [[check.items]]
 name = "consistency row"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:consistency"]
+type = "python"
+script = "check.py"
+args = ["q1:consistency"]
 timeout_secs = 15
 
 [[check.items]]
 name = "timeliness row"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:timeliness"]
+type = "python"
+script = "check.py"
+args = ["q1:timeliness"]
 timeout_secs = 15
 
 [[check.items]]
 name = "five rows, one per dimension"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:shape"]
+type = "python"
+script = "check.py"
+args = ["q1:shape"]
 timeout_secs = 15
 
 [[check.items]]
 name = "question 2: the missing postcode rate"
 optional = true
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q2"]
+type = "python"
+script = "check.py"
+args = ["q2"]
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" -cmd \".echo on\" < scorecard.sql"]
+sql = "scorecard.sql"
+seed = "../../_data/cafe.sql"
+echo = true
 +++
 # Project: the address data quality scorecard
 

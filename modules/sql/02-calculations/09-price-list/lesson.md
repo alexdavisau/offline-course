@@ -11,26 +11,31 @@ type = "criteria"
 [[check.items]]
 name = "question 1: the price list, with GST"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1"]
+type = "python"
+script = "check.py"
+args = ["q1"]
 timeout_secs = 15
 
 [[check.items]]
 name = "question 2: every item in its price band"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q2"]
+type = "python"
+script = "check.py"
+args = ["q2"]
 timeout_secs = 15
 
 [[check.items]]
 name = "question 3: the bands in each category"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q3"]
+type = "python"
+script = "check.py"
+args = ["q3"]
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" -cmd \".echo on\" < pack.sql"]
+sql = "pack.sql"
+seed = "../../_data/cafe.sql"
+echo = true
 +++
 # Project: the café price list
 

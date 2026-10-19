@@ -1,0 +1,3 @@
+          notify_to              status   last_opened  COUNT(r.run_id)
+------------------------------  --------  -----------  ---------------
+crm-migration@bellbird.example  no owner  2026-05-14                30

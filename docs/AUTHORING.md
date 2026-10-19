@@ -59,7 +59,6 @@ version = "0.1.0"
 title = "Python"
 kind = "tech"
 summary = "Python fundamentals: variables, types, decisions, lists and loops, functions, and the built-in docs."
-requires = ["local"]
 glyph = "py"
 ```
 
@@ -70,7 +69,7 @@ glyph = "py"
 | `title` | yes | Shown on the library card and module page. |
 | `kind` | yes | A string. Use `"tech"` for technical modules. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
-| `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for anything with an editor, terminal, Neovim or `command` check. `requires` no longer blocks anything on a server; each lesson's work area and check decide (§8.3). |
+| `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer blocks anything on a server; each lesson's work area and check decide (§8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
 | `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
 
@@ -99,12 +98,11 @@ work_area = "editor"
 editable = ["main.py"]
 
 [check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
-timeout_secs = 15
+type = "python"
+script = "check.py"
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Arithmetic in Python
 …
@@ -228,19 +226,23 @@ columns = ["name", "total_cents"]   # optional: required result headers
 
 Failures: `write a query first` (the file is empty or only comments), `your query returns 3 columns (id, name, cost); the answer has 2 columns. Check which columns you chose` (the column count is wrong; shown once instead of every row, with the learner's real header names), `query returned 5 rows, expected 3` (plus ` — did you forget the WHERE clause?` when `where_hint = true` and there are too many), `unexpected row (…)` (one per row of the learner's that isn't in the answer) followed by `1 expected row is missing` or `3 expected rows are missing` (a count only), `row 2 is (…), which isn't the row that belongs there — check the ORDER BY and the values` (ordered: the learner's row, never the expected one), or `your query failed: <SQLite's message>` (one line, without the query echoed back; an aggregate in `WHERE` adds " — aggregates go in HAVING, not WHERE", here and in `sqlcheck`). No failure ever shows an expected row or value: a check must not show the answer. Column names are compared only when `columns` is set. In exact mode, when the values are right but the columns are in a different order, the failure is `right values, columns in the wrong order — check the order in your SELECT`. With `column_order = "any"`, a result so wide or repetitive that the search gives up fails with `couldn't match your columns automatically — list them in the order the question gives`: the learner can always pass by following the question's order. `validate` rejects `columns` whose length differs from the width of `expected`; `column_order = "any"` has no column limit.
 
+The SQL is hardened, in the local app as on a server: `ATTACH` (and `VACUUM INTO`) fails, so nothing reaches a file; a value over 1 MiB fails with SQLite's `string or blob too big`; a query that returns more than 10,000 rows fails with `your query returned more than 10,000 rows — is a join missing its ON?`; and the seed and query together get 5 seconds, after which the check fails with `your query took too long — does a recursive query never stop?`.
+
 ### 5.5 `command`: a check script
+
+**Use `command` only for shell or Neovim checks: it never runs on a server.** A Python check script is a `python` check (§5.8), which runs locally exactly as a `command` would, and on a server inside its sandbox.
 
 ```toml
 [check]
 type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
+run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\""]
 timeout_secs = 15
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `run` | The program and its arguments, run directly, **not through a shell**. `$VARIABLES` are not expanded unless you wrap the command in `sh -c`, as above. |
-| `timeout_secs` | Defaults to `5`. The check is killed after this and fails with `the check took longer than 15 s — is there an infinite loop?`. Python checks use `15` to leave room for start-up and a script run. |
+| `timeout_secs` | Defaults to `5`. The check is killed after this and fails with `the check took longer than 15 s — is there an infinite loop?`. |
 
 It runs with:
 
@@ -344,20 +346,55 @@ Each box is trimmed and matched exactly as a single `answer`. An empty required 
 
 Answers lessons need `solutions/<chapter>/<lesson>/answers.toml` holding one right answer per box, in order: `answers = ["84.50", "priya", "gratuity"]` (§9). Stretch boxes may be left out at the end; **Show answer** skips a stretch box the solution leaves empty. `validate` reports a malformed file at its own line (`solutions/…/answers.toml:2: write `answers = ["…", "…"]`, one string per box (…)`), a missing one, and one with more answers than boxes.
 
+### 5.8 `python`: a Python check script
+
+```toml
+[check]
+type = "python"
+script = "check.py"
+args = ["q1"]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `script` | The check script, **relative to the lesson folder**, like a `sql_rows` seed. It must stay inside the module folder and outside `solutions/`: `"check.py"` for one in the lesson folder, `"../../_lib/casecheck.py"` for a shared engine. `validate` reports one that leaves the module or reaches into `solutions/`, at its line. |
+| `args` | Optional. The script's arguments, e.g. the goal of a criteria item (`["q1"]`, `["rows", "counted-twice"]`). |
+| `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than 15 s — is there an infinite loop?`. |
+
+It reads the script's output exactly as `command` does (§5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the §5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there. Use it for every Python check script, including `checkkit` (§10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
+
 ## 6. `[run]`: the Run button
+
+`[run]` has exactly one of three forms:
 
 ```toml
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"       # a Python file of the working copy
+```
+
+```toml
+[run]
+sql = "query.sql"        # a SQL file of the working copy…
+seed = "../../_data/cafe.sql"   # …run after this, relative to the lesson folder
+echo = true              # optional: show each statement before its result
+```
+
+```toml
+[run]
+cmd = ["nvim", "--clean", "-l", "main.lua"]   # any program: local app only
 timeout_secs = 5
 ```
 
-- **Editor lessons only.** `[run]` on any other work area is a validation error.
-- `cmd` is required and not empty: the program and its arguments, run directly (not through a shell). `timeout_secs` defaults to `5`.
-- Run saves the file, then runs `cmd` in the learner's working copy with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
+- **Editor lessons only.** `[run]` on any other work area is a validation error, and so is a table with none of `python`, `sql` and `cmd`, or more than one. `sql` needs `seed`; `seed` and `echo` are only for `sql`. `timeout_secs` defaults to `5`.
+- **`python`** runs the file with `python3` in the learner's working copy, with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). It can run on a server, in the sandbox.
+- **`sql`** loads `seed` (read from the module, never the working copy; the same rule as a `sql_rows` seed: inside the module, outside `solutions/`) into a fresh in-memory SQLite database, then runs the learner's file and prints each result as `sqlite3 -header -column -nullvalue NULL` prints it: a column as wide as its widest value or header, numbers right-aligned, text and `NULL` left-aligned, headers centred, columns two spaces apart, the header underlined with dashes. A statement with no rows prints nothing, and results follow each other with no blank line. With `echo = true`, each statement is printed before its result, as `.echo on` does (with comments and blank lines, as written). It needs no `sqlite3` program, and it can run on a server. The SQL is hardened as `sql_rows` is (§5.4): no `ATTACH`, values up to 1 MiB, a statement's result capped at 10,000 rows, and `timeout_secs` as a deadline.
+  - Successful output is the same, byte for byte, as the `sqlite3` 3.54 CLI's: `tests/sql_run_format.rs` compares every bundled SQL Run with it.
+  - Errors are the trainer's own: the first error prints `Error in statement N: <SQLite's message>` (for example `Error in statement 2: near "SELEC": syntax error`) and stops, where the CLI prints `Parse error near line N: …` and carries on with the next statement. A CLI dot-command such as `.tables` is an error too: Run takes SQL only.
+  - Known difference: a real number that 15 significant digits don't capture exactly (`1.0/3`) shows with 15 digits locally (`0.333333333333333`), where the 3.54 CLI shows 17 (`0.33333333333333332`). Round shown values (`ROUND`, `printf`), as the bundled lessons do.
+- **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment. It never runs on a server, so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
+- Run saves the file first. Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.
 - Give every editor lesson a Run when the code produces output, and tell the learner to press **Run** in the Example section.
-- SQL editor lessons: load the module's shared data, then run the learner's query through the `sqlite3` CLI (POSIX `sh`), as the bundled lessons do: `cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]`. `-init /dev/null` stops `sqlite3` reading the learner's `~/.sqliterc` (a `.mode box` or `.headers off` there would change what **Run** shows). `-nullvalue NULL` shows a missing value as `NULL`, matching how `sql_rows` writes it.
 
 ## 7. `lesson.md`: the body
 
@@ -818,7 +855,7 @@ It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> �
 
 ## 10. Shared helpers in `_lib/`; `checkkit.py`
 
-Put code that several check scripts share in the module's `_lib/` folder, in any language: a Python library, a shell file of functions, and so on. The loader skips `_lib/` (§1), and every `command` check gets `MODULE_DIR`, so a script finds the helper by that path:
+Put code that several check scripts share in the module's `_lib/` folder, in any language: a Python library, a shell file of functions, and so on. The loader skips `_lib/` (§1), and every `python` and `command` check gets `MODULE_DIR`, so a script finds the helper by that path:
 
 - shell: `. "$MODULE_DIR/_lib/pathcheck.sh"`
 - Python: `sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")`, then `import checkkit`
@@ -840,7 +877,7 @@ import checkkit  # noqa: E402
 path = os.path.join(os.environ["WORK_DIR"], "main.py")
 ```
 
-and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` and `timeout_secs = 15`.
+and is run as a `python` check (§5.8): `type = "python"` and `script = "check.py"`.
 
 | Function | Returns | Use it when |
 | --- | --- | --- |
@@ -955,7 +992,7 @@ QUESTIONS = {"1": {"rows": [...], "columns": ("name", "price"), "sources": (...)
 sqlcheck.main("report.sql", "cafe.sql", QUESTIONS)
 ```
 
-It is run once per question, `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1"]` (then `q2`, …), and the seed is read from `$MODULE_DIR/_data/<seed file>`. Question numbers are single digits.
+It is run once per question, as a `python` check with `script = "check.py"` and `args = ["q1"]` (then `["q2"]`, …), and the seed is read from `$MODULE_DIR/_data/<seed file>`. Question numbers are single digits.
 
 | Key | Meaning |
 | --- | --- |
@@ -981,20 +1018,20 @@ QUESTION = {"rows": [(15,)], "columns": ("the count",), "sources": (None,), "ord
 sqlcheck.main_query("query.sql", "cafe.sql", QUESTION)
 ```
 
-**`labels`: one query, one goal per row.** For a scorecard that is one `UNION ALL` query of `(label, number)` rows, give `main_query` a dict with `labels` (and no `rows`): `{"labels": {"completeness": ("1", "count the rows that have a value"), "uniqueness": ("0.5", "divide by the total")}}`. Each label is the first cell of its row, exact and case-sensitive; the number is the second cell, compared as text (`1.0` matches `1`, `85.0` matches `85`, and nothing looser: an unrounded `0.6666…` does not match `0.67`, so the Try it must say how to round). `require` and `forbid` don't apply to `labels` and raise an error if set. A labels-only dict has no `rows`, so the goal `q1` alone is an unknown goal. The goals, one `command` check each, are:
+**`labels`: one query, one goal per row.** For a scorecard that is one `UNION ALL` query of `(label, number)` rows, give `main_query` a dict with `labels` (and no `rows`): `{"labels": {"completeness": ("1", "count the rows that have a value"), "uniqueness": ("0.5", "divide by the total")}}`. Each label is the first cell of its row, exact and case-sensitive; the number is the second cell, compared as text (`1.0` matches `1`, `85.0` matches `85`, and nothing looser: an unrounded `0.6666…` does not match `0.67`, so the Try it must say how to round). `require` and `forbid` don't apply to `labels` and raise an error if set. A labels-only dict has no `rows`, so the goal `q1` alone is an unknown goal. The goals, one `python` check each, are:
 
 - `q1:<label>` (for example `q1:completeness`): the query is run once and the row whose first cell is exactly that label is found. Fails: "no row labelled 'completeness': each row's first column is its label, spelt exactly", "more than one row is labelled 'completeness': …", or "the completeness row should be a different number — <the nudge>". The figure is never printed.
 - `q1:shape`: two columns, each label exactly once, and no other label. Values are not looked at.
 
 A project file with `-- Question N` sections can grade one section as a labelled query: cut it out with `sqlcheck.sections(text, marker)` and call `sqlcheck.label_goal(q, which, section, seed_sql, no_query, many)`, passing that question's own messages for an empty section and for more than one statement (dq-scorecard's `check.py` is the model).
 
-`run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:completeness"]`.
+`script = "check.py"`, `args = ["q1:completeness"]`.
 
 Limits: it reads the **first** query under each marker and fails if there are two; a `--` inside a string literal is treated as a comment by `require` (not by the query itself); and it grades the result of one `SELECT`, not the effect of statements that change the database. Fail lines go through `json.dumps`, so quotes in a message are safe.
 
 ### casecheck.py (case modules)
 
-Each case module (`kind = "case"`) carries the case check engine, `_lib/casecheck.py`, adapted from the same code as `sqlcheck.py`. It has two modes: `casecheck.py rows <clue>` checks a clue's `query.sql` (rows in any order, columns in any order, found by their values), and `casecheck.py accuse <goal>` checks one goal of `accusation.sql` (the `-- label:` lines, the corrected count under `-- Corrected count`, a stretch query under `-- Stretch`). Like `sqlcheck.py`, a header that names one of the clue's columns must label that column, so swapped aliases fail.
+Each case module (`kind = "case"`) carries the case check engine, `_lib/casecheck.py`, adapted from the same code as `sqlcheck.py`. It runs as a `python` check with `script = "../../_lib/casecheck.py"`, and has two modes: `casecheck.py rows <clue>` (`args = ["rows", "<clue>"]`) checks a clue's `query.sql` (rows in any order, columns in any order, found by their values), and `casecheck.py accuse <goal>` checks one goal of `accusation.sql` (the `-- label:` lines, the corrected count under `-- Corrected count`, a stretch query under `-- Stretch`). Like `sqlcheck.py`, a header that names one of the clue's columns must label that column, so swapped aliases fail.
 
 The engine is the **same file in every case module**: `tests/lib_copies.rs` fails if the copies differ, so change them all at once (decision 14: one copy per module, kept identical by a test). Everything that differs per case lives next to it in `_lib/clues.py`: `SEED` (the seed's name in `_data/`), `CLUES` (a table per clue, or a function), `LABELS` (each label's accepted pattern and nudges) and `GOALS` (goals that run a query). The engine's docstring and `rows_clue` list the keys. `tests/casecheck_helper.rs` runs each case's variants and wrong turns.
 
@@ -1113,7 +1150,7 @@ Notes:
 - The Concept's snippet uses `n`, never the Try it's `x` (§11).
 - No `## Hint` here, so no **Hint** button. The check's `hint` still appears in the failure message.
 
-### 12.2 Editor lesson with Run (`editor` + `command`): `python/02-calculations/02-arithmetic/`
+### 12.2 Editor lesson with Run (`editor` + `python`): `python/02-calculations/02-arithmetic/`
 
 `lesson.md`:
 
@@ -1124,12 +1161,12 @@ work_area = "editor"
 editable = ["main.py"]
 
 [check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
+type = "python"
+script = "check.py"
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Arithmetic in Python
 
@@ -1227,7 +1264,7 @@ print(average)
 
 Notes:
 
-- `run` goes through `sh -c` so that `$LESSON_DIR` is expanded; `exec` hands the process over to Python.
+- `script` is relative to the lesson folder, where `check.py` sits; the check finds the learner's file through `WORK_DIR` and the helper through `MODULE_DIR`.
 - The starter fails: `total` isn't defined, so `load_module` reports the error as a fail line.
 - `expect_computed` rejects `total = 29` typed in by hand, and checks that `average` is a `float`.
 - The "what is arithmetic" concept lesson comes just before this one, so the Concept here covers only Python's syntax and the `float` result of `/`.
@@ -1488,7 +1525,7 @@ Notes:
 
 Work through this list for each module.
 
-- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs an editor, terminal, Neovim or a `command` check (§2, a hint only: §8.3); `glyph` and `accent` if you want them.
+- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs a terminal or Neovim, or runs a `command` check or a `[run] cmd` (§2, a hint only: §8.3); `glyph` and `accent` if you want them.
 - [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers`) check and `builds_on`.
 - [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.

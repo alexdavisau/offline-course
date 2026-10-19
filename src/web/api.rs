@@ -21,9 +21,8 @@ use super::{
 };
 use crate::accounts::files::conflict_name;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
-use crate::check::command::run_process;
 use crate::check::files::safe_join;
-use crate::check::{runs_on_server, AnswerItem, CheckOutcome, CheckSpec};
+use crate::check::{run_button, runs_on_server, AnswerItem, CheckOutcome, CheckSpec};
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
 use crate::module::{learner_sections, Lesson, Module, WorkArea};
@@ -804,8 +803,8 @@ async fn progress(
     Ok(Json(body).into_response())
 }
 
-/// The Run button (design §3.7): runs the lesson's `[run]` command in the
-/// learner's working copy and returns its output. It is practice, not an
+/// The Run button (design §3.7): runs the lesson's `[run]` table in the
+/// learner's working copy ([`run_button`]) and returns its output. It is practice, not an
 /// attempt, so it records no progress event.
 async fn run(
     State(state): State<AppState>,
@@ -830,11 +829,9 @@ async fn run(
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked above");
         let dir = ws.ensure(&who.id, m, l).map_err(io_error)?;
-        let mut out = with_context(m, l, &dir, None, None, |ctx| {
-            run_process(&spec.cmd, spec.timeout_secs, ctx)
-        })
-        .map_err(internal)?
-        .map_err(internal)?;
+        let mut out = with_context(m, l, &dir, None, None, |ctx| run_button(spec, ctx))
+            .map_err(internal)?
+            .map_err(internal)?;
         // Tracebacks name files by absolute path; show them relative to the
         // working copy, as the learner knows them (`File "main.py"`).
         let mut prefixes: Vec<String> = [std::path::absolute(&dir), std::fs::canonicalize(&dir)]

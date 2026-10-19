@@ -1,0 +1,22 @@
+     name        order_lines
+---------------  -----------
+Mia Thompson               5
+Oliver Nguyen              6
+Sam Lee                    7
+Aisha Rahman              10
+Jack O'Brien               4
+Priya Natarajan            7
+Lucas Rossi                4
+Grace Kim                  6
+Noah Williams              3
+Sam Lee                    7
+Chloe Martin               5
+Ethan Brown               10
+Zara Ali                   4
+Leo Fischer                5
+Ruby Walker                3
+Hamish Campbell            6
+Isla Chen                  8
+Mateo Garcia               6
+Hana Sato                  6
+Tom Davies                 0

@@ -1,0 +1,6 @@
+object_name    sent_on        subscriber_role
+------------  ----------  ------------------------
+customers_v1  2026-03-31  Customer operations lead
+customers_v1  2026-03-31  Data engineer
+addresses     2026-07-01  Billing systems analyst
+addresses     2026-07-01  Data engineer

@@ -1,0 +1,10 @@
+     name        spend
+---------------  -----
+Sam Lee           82.0
+Aisha Rahman      98.5
+Priya Natarajan   84.0
+Grace Kim         80.0
+Ethan Brown       97.5
+Hamish Campbell   90.0
+Isla Chen        107.5
+Mateo Garcia      59.5

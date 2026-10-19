@@ -1,0 +1,60 @@
+-- The customer spend report: three questions, one query each.
+-- Write each query under its question and end it with a semicolon ;
+-- Keep the three "-- Question" lines: the check uses them to find your answers.
+
+-- Question 1: spend per customer.
+-- One row per customer who has ordered: name, and spend (the total of
+-- quantity times price over their order lines).
+SELECT c.name AS name, SUM(o.quantity * i.price) AS spend
+FROM orders AS o
+JOIN customers AS c ON o.customer_id = c.customer_id
+JOIN items AS i ON o.item_id = i.item_id
+GROUP BY c.customer_id;
+     name        spend
+---------------  -----
+Mia Thompson      52.5
+Oliver Nguyen     46.0
+Sam Lee           82.0
+Aisha Rahman      98.5
+Jack O'Brien      35.0
+Priya Natarajan   84.0
+Lucas Rossi       22.0
+Grace Kim         80.0
+Noah Williams     15.0
+Sam Lee           54.5
+Chloe Martin      31.0
+Ethan Brown       97.5
+Zara Ali          38.5
+Leo Fischer       43.0
+Ruby Walker       19.0
+Hamish Campbell   90.0
+Isla Chen        107.5
+Mateo Garcia      59.5
+Hana Sato         46.0
+
+-- Question 2: customers who never ordered.
+-- customer_id and name of every customer with no order at all.
+SELECT c.customer_id, c.name
+FROM customers AS c
+LEFT JOIN orders AS o ON o.customer_id = c.customer_id
+WHERE o.order_id IS NULL;
+customer_id     name
+-----------  ----------
+         20  Tom Davies
+
+-- Question 3: members per suburb.
+-- For each suburb with a home address: suburb, and members (how many
+-- different customers have a home address there). Count only customers
+-- who exist in customers.
+SELECT a.suburb AS suburb, COUNT(DISTINCT c.customer_id) AS members
+FROM addresses AS a
+JOIN customers AS c ON a.customer_id = c.customer_id
+WHERE a.kind = 'home'
+GROUP BY a.suburb;
+   suburb     members
+------------  -------
+Camperdown          1
+Enmore              1
+Glebe               3
+Marrickville        2
+Newtown             2

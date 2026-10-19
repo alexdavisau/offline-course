@@ -11,40 +11,45 @@ type = "criteria"
 [[check.items]]
 name = "items and total unchanged"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" items"]
+type = "python"
+script = "check.py"
+args = ["items"]
 timeout_secs = 15
 
 [[check.items]]
 name = "10% off from $50"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" discount"]
+type = "python"
+script = "check.py"
+args = ["discount"]
 timeout_secs = 15
 
 [[check.items]]
 name = "free delivery only over $80"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" delivery"]
+type = "python"
+script = "check.py"
+args = ["delivery"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the split uses the discounted amount"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" split"]
+type = "python"
+script = "check.py"
+args = ["split"]
 timeout_secs = 15
 
 [[check.items]]
 name = "receipt printed exactly, for every bill"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" receipt"]
+type = "python"
+script = "check.py"
+args = ["receipt"]
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Project: the bill with a discount
 

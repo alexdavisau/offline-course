@@ -1,0 +1,12 @@
+customer_id       name
+-----------  ---------------
+          4  Aisha Rahman
+          5  Jack O'Brien
+          6  Priya Natarajan
+          8  Grace Kim
+          9  Noah Williams
+         11  Chloe Martin
+         15  Ruby Walker
+         17  Isla Chen
+         18  Mateo Garcia
+         20  Tom Davies

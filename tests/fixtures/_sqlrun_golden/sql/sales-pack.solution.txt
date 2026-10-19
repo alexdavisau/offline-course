@@ -1,0 +1,56 @@
+-- The café sales pack: three questions, one query each.
+-- Write each query under its question and end it with a semicolon ;
+-- Keep the three "-- Question" lines: the check uses them to find your answers.
+
+-- Question 1: sales by day.
+-- One row per day: day (the date), orders (how many orders),
+-- and units (the total quantity).
+SELECT date(ordered_at) AS day, COUNT(*) AS orders, SUM(quantity) AS units
+FROM orders
+GROUP BY date(ordered_at);
+   day      orders  units
+----------  ------  -----
+2026-03-02       7     14
+2026-03-03       8     14
+2026-03-04       7     11
+2026-03-05       9     10
+2026-03-06       9     17
+2026-03-07       9     12
+2026-03-08       9     15
+2026-03-09      10     21
+2026-03-10      10     19
+2026-03-11      10     16
+2026-03-12      10     14
+2026-03-13      10     20
+2026-03-14       7     13
+2026-03-15       9     16
+
+-- Question 2: the busy days.
+-- The days on which 16 or more units were sold: day and units.
+SELECT date(ordered_at) AS day, SUM(quantity) AS units
+FROM orders
+GROUP BY date(ordered_at)
+HAVING SUM(quantity) >= 16;
+   day      units
+----------  -----
+2026-03-06     17
+2026-03-09     21
+2026-03-10     19
+2026-03-11     16
+2026-03-13     20
+2026-03-15     16
+
+-- Question 3: the walk-in days.
+-- The days with 2 or more walk-in orders (orders with no customer): day and walk_ins.
+SELECT date(ordered_at) AS day, COUNT(*) AS walk_ins
+FROM orders
+WHERE customer_id IS NULL
+GROUP BY date(ordered_at)
+HAVING COUNT(*) >= 2;
+   day      walk_ins
+----------  --------
+2026-03-02         2
+2026-03-04         2
+2026-03-11         2
+2026-03-15         2
+

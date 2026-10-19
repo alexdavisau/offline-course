@@ -1,0 +1,7 @@
+customer_id       name
+-----------  --------------
+       1004  Marcus Webb
+       1012  Oscar Bennett
+       1026  Jonah Fielding
+       1038  Tom Hennessy
+       1045  Clara Schmidt

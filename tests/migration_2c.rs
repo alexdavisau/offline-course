@@ -10,7 +10,15 @@
 //! and the Run output are recorded in `tests/fixtures/verdicts_2c.json`.
 //!
 //! `VERDICTS_2C_WRITE=1 cargo test --test migration_2c` rewrites the file;
-//! without it the test compares against it.
+//! without it the test compares against it. The file was written before the
+//! migration (commit "test: verdict snapshot before the 2c migration"), when
+//! SQL Run still went through the `sqlite3` CLI.
+//!
+//! Everything must match exactly, with one allowed difference: a SQL Run
+//! that the CLI ended with an error. The CLI prints `Parse error …` and
+//! carries on with the next chunk; Run prints `Error in statement N: …` and
+//! stops. There the Run must still fail, and what it printed before the
+//! error must be the start of what the CLI printed.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -18,8 +26,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
-use trainer::check::command::{run_process, ProcessOutput};
-use trainer::check::CheckContext;
+use trainer::check::command::ProcessOutput;
+use trainer::check::{run_button, CheckContext};
 use trainer::module::{load_module, Lesson, Module};
 use trainer::validate::check_lesson;
 
@@ -144,8 +152,9 @@ fn run_output(m: &Module, l: &Lesson, work: &Path) -> Option<Value> {
         answer: None,
         answers: None,
         nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
     };
-    let out = run_process(&spec.cmd, spec.timeout_secs, &ctx);
+    let out = run_button(spec, &ctx);
     Some(match out {
         Ok(p) => shortened(p, &work_dir),
         Err(e) => json!({ "error": e }),
@@ -230,6 +239,48 @@ fn snapshot() -> BTreeMap<String, Value> {
     out.into_inner().unwrap()
 }
 
+/// Whether a SQL Run the CLI ended with an error is matched as AUTHORING §6
+/// allows: still a failure, and its output so far is the start of the CLI's.
+fn sql_run_error_allowed(was: &Value, is: &Value) -> bool {
+    let failed = |r: &Value| r["exit_code"] != json!(0) || r["stderr"] != json!("");
+    if !failed(was) || !failed(is) {
+        return false;
+    }
+    let (was_out, is_out) = (was["stdout"].as_str(), is["stdout"].as_str());
+    is["stderr"]
+        .as_str()
+        .is_some_and(|e| e.starts_with("Error in statement "))
+        && matches!((was_out, is_out), (Some(w), Some(i)) if w.starts_with(i))
+}
+
+/// The differences between one lesson's records, allowing the documented
+/// SQL Run error difference for lessons whose Run is now `sql`.
+fn lesson_diffs(id: &str, was: &Value, is: &Value, sql_run: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let (Some(was), Some(is)) = (was.as_object(), is.as_object()) else {
+        return vec![format!("{id}: not an object")];
+    };
+    let inputs: std::collections::BTreeSet<&String> = was.keys().chain(is.keys()).collect();
+    for input in inputs {
+        let (w, i) = (&was.get(input), &is.get(input));
+        let (Some(w), Some(i)) = (w, i) else {
+            out.push(format!("{id} {input}: only in one snapshot"));
+            continue;
+        };
+        if w["check"] != i["check"] {
+            out.push(format!(
+                "{id} {input} check:\n  before {}\n  after  {}",
+                w["check"], i["check"]
+            ));
+        }
+        let (wr, ir) = (&w["run"], &i["run"]);
+        if wr != ir && !(sql_run && sql_run_error_allowed(wr, ir)) {
+            out.push(format!("{id} {input} run:\n  before {wr}\n  after  {ir}"));
+        }
+    }
+    out
+}
+
 #[test]
 fn migration_keeps_local_verdicts() {
     let now = snapshot();
@@ -241,12 +292,20 @@ fn migration_keeps_local_verdicts() {
     let text = fs::read_to_string(FIXTURE)
         .unwrap_or_else(|_| panic!("{FIXTURE} is missing: run with VERDICTS_2C_WRITE=1"));
     let before: BTreeMap<String, Value> = serde_json::from_str(&text).unwrap();
+    let sql_runs: std::collections::HashSet<String> = modules()
+        .iter()
+        .flat_map(|m| {
+            m.lessons()
+                .filter(|l| l.run.as_ref().is_some_and(|r| r.sql.is_some()))
+                .map(|l| m.lesson_id(l))
+                .collect::<Vec<_>>()
+        })
+        .collect();
     let mut diffs = Vec::new();
     for (id, was) in &before {
         match now.get(id) {
             None => diffs.push(format!("{id}: no longer snapshotted")),
-            Some(is) if is != was => diffs.push(format!("{id}:\n  before {was}\n  after  {is}")),
-            Some(_) => {}
+            Some(is) => diffs.extend(lesson_diffs(id, was, is, sql_runs.contains(id))),
         }
     }
     for id in now.keys().filter(|k| !before.contains_key(*k)) {

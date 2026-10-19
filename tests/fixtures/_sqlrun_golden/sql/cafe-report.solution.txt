@@ -1,0 +1,45 @@
+-- The café report: three questions, one query each.
+-- Write each query under its question and end it with a semicolon ;
+-- Keep the three "-- Question" lines: the check uses them to find your answers.
+
+-- Question 1: the food menu.
+-- The name and price of every food item, cheapest first.
+SELECT name, price
+FROM items
+WHERE category = 'food'
+ORDER BY price;
+          name            price
+------------------------  -----
+Blueberry muffin            5.0
+Nan's banana bread          6.5
+Almond croissant            7.0
+Ham and cheese croissant    8.5
+Bacon and egg roll         12.5
+Avocado toast              16.0
+
+-- Question 2: cheaper cold drinks and food.
+-- The name and price of every item in the cold drinks or food category
+-- that costs less than $7.
+SELECT name, price
+FROM items
+WHERE (category = 'cold drinks' OR category = 'food') AND price < 7;
+       name         price
+------------------  -----
+Fresh orange juice    6.5
+Lemon lime bitters    6.0
+Nan's banana bread    6.5
+Blueberry muffin      5.0
+
+-- Question 3: the latest orders.
+-- The order_id and ordered_at of the five most recent orders, newest first.
+SELECT order_id, ordered_at
+FROM orders
+ORDER BY ordered_at DESC
+LIMIT 5;
+order_id     ordered_at
+--------  ----------------
+     124  2026-03-15 14:48
+     123  2026-03-15 14:09
+     122  2026-03-15 12:41
+     121  2026-03-15 11:26
+     120  2026-03-15 10:24

@@ -1,15 +1,21 @@
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::module::{Lesson, WorkArea};
+use crate::module::{Lesson, RunForm, RunSpec, WorkArea};
 
 pub mod answer;
 pub mod command;
+pub mod exec;
 pub mod files;
 pub mod sql;
+pub mod sqlrun;
 
 fn five() -> u64 {
     5
+}
+
+fn fifteen() -> u64 {
+    15
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -46,6 +52,16 @@ pub enum CheckSpec {
     Command {
         run: Vec<String>,
         #[serde(default = "five")]
+        timeout_secs: u64,
+    },
+    /// A Python check script, run with the `command` fail-line protocol.
+    /// `script` is relative to the lesson folder and stays inside the
+    /// module, outside `solutions/`.
+    Python {
+        script: String,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default = "fifteen")]
         timeout_secs: u64,
     },
     Criteria {
@@ -114,6 +130,8 @@ pub struct CheckContext<'a> {
     /// sandbox (`crate::nvim::lesson_env`) on top of the allowlist, so an
     /// `nvim` a check runs loads the lesson's config, never the learner's.
     pub nvim_lesson: bool,
+    /// How Python and SQL run (`exec::default_exec()` locally).
+    pub exec: &'a dyn exec::Exec,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -147,11 +165,13 @@ pub(crate) fn all_optional(what: &str) -> String {
 }
 
 impl CheckSpec {
-    /// Whether the check runs anything: `command`, `sql_rows`, or criteria
-    /// holding either. Answers and file comparisons only read.
+    /// Whether the check runs anything: `command`, `python`, `sql_rows`, or
+    /// criteria holding one. Answers and file comparisons only read.
     pub fn runs_code(&self) -> bool {
         match self {
-            CheckSpec::Command { .. } | CheckSpec::SqlRows { .. } => true,
+            CheckSpec::Command { .. } | CheckSpec::Python { .. } | CheckSpec::SqlRows { .. } => {
+                true
+            }
             CheckSpec::Criteria { items } => items.iter().any(|i| i.check.runs_code()),
             CheckSpec::Answer { .. }
             | CheckSpec::Answers { .. }
@@ -197,6 +217,9 @@ impl CheckSpec {
                 out
             }
             CheckSpec::Answers { items } => answer::problems(items),
+            CheckSpec::Python { script, .. } if script.trim().is_empty() => {
+                vec!["a python check needs a `script`: the check file, relative to the lesson folder".to_string()]
+            }
             _ => Vec::new(),
         }
     }
@@ -242,11 +265,6 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
         CheckSpec::FileContains { file, needles } => {
             files::check_file_contains(ctx.work_dir, file, needles)
         }
-        #[cfg(not(feature = "local"))]
-        CheckSpec::SqlRows { .. } => {
-            CheckOutcome::from_failures(vec![crate::process::LOCAL_ONLY.to_string()])
-        }
-        #[cfg(feature = "local")]
         CheckSpec::SqlRows {
             seed,
             query,
@@ -268,6 +286,11 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
             ctx,
         ),
         CheckSpec::Command { run, timeout_secs } => command::run_command(run, *timeout_secs, ctx),
+        CheckSpec::Python {
+            script,
+            args,
+            timeout_secs,
+        } => command::run_python(script, args, *timeout_secs, ctx),
         CheckSpec::Criteria { items } => run_criteria(items, ctx),
         CheckSpec::Answers { items } => answer::check_answers(items, ctx),
     }
@@ -303,5 +326,58 @@ pub(crate) fn goals_outcome(results: Vec<CriterionResult>) -> CheckOutcome {
         passed: results.iter().all(|r| r.passed || r.optional),
         failures,
         criteria: Some(results),
+    }
+}
+
+/// A path a lesson names relative to its own folder (a `python` check's
+/// `script`, a seed): it must stay inside the module and outside
+/// `solutions/`, which the learner must never reach through a check.
+pub fn module_path(module_dir: &Path, lesson_dir: &Path, rel: &str) -> Result<PathBuf, String> {
+    let lesson = lesson_dir
+        .strip_prefix(module_dir)
+        .map_err(|_| "lesson folder is outside its module".to_string())?;
+    let joined = files::safe_join(module_dir, &lesson.join(rel).to_string_lossy())
+        .map_err(|_| format!("{rel} is outside the module folder"))?;
+    let inside = joined.strip_prefix(module_dir).unwrap_or(&joined);
+    if inside.starts_with("solutions") {
+        return Err(format!("{rel} is in the module's solutions folder"));
+    }
+    Ok(joined)
+}
+
+/// The Run button (design §3.7): runs the lesson's `[run]` table in the
+/// working copy. `cmd` runs a program (local only); `python` a file of the
+/// working copy through `ctx.exec`; `sql` the working copy's SQL file
+/// against the seed, laid out as the `sqlite3` CLI would
+/// ([`sqlrun::format_column_mode`]). The error is for a broken lesson or a
+/// refused executor; the learner's own mistakes come back as output.
+pub fn run_button(spec: &RunSpec, ctx: &CheckContext) -> Result<command::ProcessOutput, String> {
+    let timeout = spec.timeout_secs;
+    match spec.form() {
+        None => Err("this lesson's [run] table is broken".to_string()),
+        Some(RunForm::Cmd(cmd)) => command::run_process(cmd, timeout, ctx),
+        Some(RunForm::Python(file)) => {
+            let path = files::safe_join(ctx.work_dir, file)?;
+            ctx.exec.python(ctx, &path, &[], timeout)
+        }
+        Some(RunForm::Sql { file, seed, echo }) => {
+            let seed_path = module_path(ctx.module_dir, ctx.lesson_dir, seed)?;
+            let seed_sql = std::fs::read_to_string(&seed_path)
+                .map_err(|e| format!("seed {seed} couldn't be read: {e}"))?;
+            let path = files::safe_join(ctx.work_dir, file)?;
+            let script = match std::fs::read_to_string(&path) {
+                Ok(s) => s,
+                Err(e) => {
+                    let why = if e.kind() == std::io::ErrorKind::NotFound {
+                        format!("{file} doesn't exist yet")
+                    } else {
+                        format!("{file} couldn't be read: {e}")
+                    };
+                    return Ok(sqlrun::learner_error(why));
+                }
+            };
+            let out = ctx.exec.sql_run(ctx, &seed_sql, &script, echo, timeout)?;
+            Ok(sqlrun::to_process_output(&out))
+        }
     }
 }

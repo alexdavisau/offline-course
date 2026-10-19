@@ -1,0 +1,9 @@
+   ordered_at          name
+----------------  --------------
+2026-03-02 12:02  Flat white
+2026-03-02 14:28  Flat white
+2026-03-06 13:39  Peppermint tea
+2026-03-09 13:17  Flat white
+2026-03-10 14:41  Chai latte
+2026-03-12 11:58  Flat white
+2026-03-13 07:39  Long black

@@ -27,6 +27,7 @@ fn passes(key: &str, answer: &str) -> bool {
         answer: Some(answer),
         answers: None,
         nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
     };
     run_check(&l.check, &ctx).passed
 }
@@ -49,6 +50,7 @@ fn box_passes_in(m: &trainer::module::Module, key: &str, i: usize, answer: &str)
         answer: None,
         answers: Some(&boxes),
         nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
     };
     let o = run_check(&l.check, &ctx);
     o.criteria.expect("answers report goals")[i].passed

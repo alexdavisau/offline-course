@@ -11,47 +11,53 @@ type = "criteria"
 [[check.items]]
 name = "free items skipped"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" free"]
+type = "python"
+script = "check.py"
+args = ["free"]
 timeout_secs = 15
 
 [[check.items]]
 name = "stops at the first item over the budget"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" budget"]
+type = "python"
+script = "check.py"
+args = ["budget"]
 timeout_secs = 15
 
 [[check.items]]
 name = "total and costs count only what's on the bill"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" totals"]
+type = "python"
+script = "check.py"
+args = ["totals"]
 timeout_secs = 15
 
 [[check.items]]
 name = "fewest friends, nobody over $20"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" friends"]
+type = "python"
+script = "check.py"
+args = ["friends"]
 timeout_secs = 15
 
 [[check.items]]
 name = "friends found with a while loop"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" while"]
+type = "python"
+script = "check.py"
+args = ["while"]
 timeout_secs = 15
 
 [[check.items]]
 name = "receipt printed exactly, for every bill"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" receipt"]
+type = "python"
+script = "check.py"
+args = ["receipt"]
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Project: a bill with a budget
 

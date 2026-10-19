@@ -1,0 +1,5 @@
+customer_id      name
+-----------  ------------
+          4  Aisha Rahman
+         11  Chloe Martin
+         18  Mateo Garcia

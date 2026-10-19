@@ -4,12 +4,12 @@ work_area = "editor"
 editable = ["main.py"]
 
 [check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
+type = "python"
+script = "check.py"
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Methods
 

@@ -50,13 +50,108 @@ pub struct Lesson {
     pub nvim_config: NvimConfig,
 }
 
-/// A lesson's `[run]` table: what the Run button executes in the working copy.
+/// A lesson's `[run]` table: what the Run button executes in the working
+/// copy. Exactly one of `cmd`, `python` and `sql` is set (checked at load).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunSpec {
-    pub cmd: Vec<String>,
+    /// A program and its arguments (local only).
+    #[serde(default)]
+    pub cmd: Option<Vec<String>>,
+    /// A Python file in the working copy, run with `python3`.
+    #[serde(default)]
+    pub python: Option<String>,
+    /// A SQL file in the working copy, run against `seed`.
+    #[serde(default)]
+    pub sql: Option<String>,
+    /// The SQL loaded first, relative to the lesson folder (as `sql_rows`).
+    #[serde(default)]
+    pub seed: Option<String>,
+    /// Show each statement before its result (the CLI's `.echo on`).
+    #[serde(default)]
+    pub echo: bool,
     #[serde(default = "five")]
     pub timeout_secs: u64,
+}
+
+/// What a `[run]` table runs.
+#[derive(Debug, Clone, Copy)]
+pub enum RunForm<'a> {
+    Cmd(&'a [String]),
+    Python(&'a str),
+    Sql {
+        file: &'a str,
+        seed: &'a str,
+        echo: bool,
+    },
+}
+
+impl RunSpec {
+    /// The one form this table declares. `None` only for a table that
+    /// failed validation at load, which never reaches a loaded lesson.
+    pub fn form(&self) -> Option<RunForm<'_>> {
+        match (&self.cmd, &self.python, &self.sql, &self.seed) {
+            (Some(c), None, None, None) => Some(RunForm::Cmd(c)),
+            (None, Some(p), None, None) => Some(RunForm::Python(p)),
+            (None, None, Some(f), Some(s)) => Some(RunForm::Sql {
+                file: f,
+                seed: s,
+                echo: self.echo,
+            }),
+            _ => None,
+        }
+    }
+
+    /// What's wrong with the table, if anything: the key to point at and
+    /// the message.
+    fn problem(&self) -> Option<(&'static str, String)> {
+        let forms = [
+            self.cmd.is_some(),
+            self.python.is_some(),
+            self.sql.is_some(),
+        ];
+        match forms.iter().filter(|f| **f).count() {
+            0 => {
+                return Some((
+                    "[run]",
+                    "`[run]` needs one of `cmd`, `python` or `sql`".to_string(),
+                ))
+            }
+            1 => {}
+            _ => {
+                let key = if self.python.is_some() && self.cmd.is_some() {
+                    "python"
+                } else {
+                    "sql"
+                };
+                return Some((
+                    key,
+                    "`[run]` takes only one of `cmd`, `python` and `sql`".to_string(),
+                ));
+            }
+        }
+        if self.cmd.as_ref().is_some_and(Vec::is_empty) {
+            return Some((
+                "cmd",
+                "`[run] cmd` is empty — name the program to run, e.g. [\"python3\", \"main.py\"]"
+                    .to_string(),
+            ));
+        }
+        if self.sql.is_some() && self.seed.is_none() {
+            return Some((
+                "sql",
+                "`[run] sql` needs a `seed`: the SQL file loaded first, relative to the lesson folder"
+                    .to_string(),
+            ));
+        }
+        if self.sql.is_none() && self.seed.is_some() {
+            return Some(("seed", "`[run] seed` is only for `sql`".to_string()));
+        }
+        if self.sql.is_none() && self.echo {
+            return Some(("echo", "`[run] echo` is only for `sql`".to_string()));
+        }
+        None
+    }
 }
 
 fn five() -> u64 {
@@ -422,31 +517,29 @@ fn load_lesson(
             ),
         ));
     }
-    if let Some(r) = raw.as_ref().and_then(|r| r.run.as_ref()) {
-        if r.cmd.is_empty() {
-            let run_at = fm
-                .toml
-                .lines()
-                .position(|l| l.trim_end() == "[run]")
-                .unwrap_or(0);
-            let line = fm
-                .toml
-                .lines()
-                .enumerate()
-                .skip(run_at)
-                .find(|(_, l)| {
-                    l.trim_start()
-                        .strip_prefix("cmd")
+    if let Some((key, message)) = raw
+        .as_ref()
+        .and_then(|r| r.run.as_ref())
+        .and_then(RunSpec::problem)
+    {
+        let lines: Vec<&str> = fm.toml.lines().collect();
+        let run_at = lines
+            .iter()
+            .position(|l| l.trim_end() == "[run]")
+            .unwrap_or(0);
+        let line = lines
+            .iter()
+            .enumerate()
+            .skip(run_at)
+            .find(|(_, l)| {
+                key != "[run]"
+                    && l.trim_start()
+                        .strip_prefix(key)
                         .is_some_and(|rest| rest.trim_start().starts_with('='))
-                })
-                .map(|(i, _)| fm.toml_first_line + i)
-                .unwrap_or(fm.toml_first_line + run_at);
-            diags.push(diag(
-                &file,
-                Some(line),
-                "`[run] cmd` is empty — name the program to run, e.g. [\"python3\", \"main.py\"]",
-            ));
-        }
+            })
+            .map(|(i, _)| fm.toml_first_line + i)
+            .unwrap_or(fm.toml_first_line + run_at);
+        diags.push(diag(&file, Some(line), message));
     }
 
     if raw.as_ref().is_some_and(|r| {

@@ -998,3 +998,86 @@ fn find_named(dir: &Path, name: &str) -> Vec<std::path::PathBuf> {
     }
     found
 }
+
+/// Plan 2c: a `python` check's script and a seed stay inside the module and
+/// outside `solutions/`, and a `[run]` table declares exactly one form; each
+/// break is reported at its line.
+#[test]
+fn validate_rejects_bad_python_and_run_specs() {
+    let check = "[check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"done\\n\"\n";
+    let cases = [
+        (
+            "[check]\ntype = \"python\"\nscript = \"../../../outside.py\"\n",
+            8,
+            "script ../../../outside.py is outside the module folder",
+        ),
+        (
+            "[check]\ntype = \"python\"\nscript = \"../../solutions/01-basics/02-file/check.py\"\n",
+            8,
+            "script ../../solutions/01-basics/02-file/check.py is in the module's solutions folder",
+        ),
+        (
+            "[check]\ntype = \"python\"\nscript = \"\"\n",
+            6,
+            "a python check needs a `script`: the check file, relative to the lesson folder",
+        ),
+        (
+            "[check]\ntype = \"criteria\"\n\n[[check.items]]\nname = \"a\"\n[check.items.check]\ntype = \"sql_rows\"\nseed = \"../../../x.sql\"\nquery = \"q.sql\"\nexpected = [[1]]\n",
+            13,
+            "seed ../../../x.sql is outside the module folder",
+        ),
+    ];
+    for (new_check, line, message) in cases {
+        let t = fixture_copy();
+        let p = t.path().join("01-basics/02-file/lesson.md");
+        edit(&p, check, new_check);
+        let r = validate_module(t.path());
+        assert!(
+            r.diagnostics
+                .iter()
+                .any(|d| d.line == Some(line) && d.message == message),
+            "{message}: {:?}",
+            r.diagnostics
+        );
+    }
+    let runs = [
+        (
+            "[run]\ncmd = [\"cat\", \"notes.txt\"]\npython = \"main.py\"\n",
+            13,
+            "`[run]` takes only one of `cmd`, `python` and `sql`",
+        ),
+        (
+            "[run]\nsql = \"q.sql\"\n",
+            12,
+            "`[run] sql` needs a `seed`: the SQL file loaded first, relative to the lesson folder",
+        ),
+        (
+            "[run]\nsql = \"q.sql\"\nseed = \"../../solutions/s.sql\"\n",
+            13,
+            "seed ../../solutions/s.sql is in the module's solutions folder",
+        ),
+        (
+            "[run]\ntimeout_secs = 5\n",
+            11,
+            "`[run]` needs one of `cmd`, `python` or `sql`",
+        ),
+        (
+            "[run]\npython = \"main.py\"\necho = true\n",
+            13,
+            "`[run] echo` is only for `sql`",
+        ),
+    ];
+    for (new_run, line, message) in runs {
+        let t = fixture_copy();
+        let p = t.path().join("01-basics/02-file/lesson.md");
+        edit(&p, "[run]\ncmd = [\"cat\", \"notes.txt\"]\n", new_run);
+        let r = validate_module(t.path());
+        assert!(
+            r.diagnostics
+                .iter()
+                .any(|d| d.line == Some(line) && d.message == message),
+            "{message}: {:?}",
+            r.diagnostics
+        );
+    }
+}

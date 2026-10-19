@@ -12,7 +12,8 @@ column_order = "any"
 expected = [["2026-03-02 10:45", "2026-03-15 14:09"]]
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
+sql = "query.sql"
+seed = "../../_data/cafe.sql"
 +++
 # Smallest and largest with MIN and MAX
 

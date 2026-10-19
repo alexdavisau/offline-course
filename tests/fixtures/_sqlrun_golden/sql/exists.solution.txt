@@ -1,0 +1,8 @@
+customer_id      name
+-----------  -------------
+          5  Jack O'Brien
+          7  Lucas Rossi
+          9  Noah Williams
+         10  Sam Lee
+         13  Zara Ali
+         20  Tom Davies

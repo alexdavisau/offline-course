@@ -11,54 +11,61 @@ type = "criteria"
 [[check.items]]
 name = "items kept in three lists"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" lists"]
+type = "python"
+script = "check.py"
+args = ["lists"]
 timeout_secs = 15
 
 [[check.items]]
 name = "one line for every item, however many"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" lines"]
+type = "python"
+script = "check.py"
+args = ["lines"]
 timeout_secs = 15
 
 [[check.items]]
 name = "bulk and many tags"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" tags"]
+type = "python"
+script = "check.py"
+args = ["tags"]
 timeout_secs = 15
 
 [[check.items]]
 name = "total right for any bill"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" total"]
+type = "python"
+script = "check.py"
+args = ["total"]
 timeout_secs = 15
 
 [[check.items]]
 name = "line costs kept in a list"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" costs"]
+type = "python"
+script = "check.py"
+args = ["costs"]
 timeout_secs = 15
 
 [[check.items]]
 name = "discount and free delivery still right"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" rules"]
+type = "python"
+script = "check.py"
+args = ["rules"]
 timeout_secs = 15
 
 [[check.items]]
 name = "receipt printed exactly, for every bill"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" receipt"]
+type = "python"
+script = "check.py"
+args = ["receipt"]
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Project: a bill with any number of items
 

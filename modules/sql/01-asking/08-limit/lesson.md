@@ -15,7 +15,8 @@ expected = [
 ]
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
+sql = "query.sql"
+seed = "../../_data/cafe.sql"
 +++
 # Just the first few with LIMIT
 

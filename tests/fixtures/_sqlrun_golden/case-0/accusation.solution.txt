@@ -1,0 +1,9 @@
+COUNT(*)
+--------
+      40
+    region      COUNT(*)
+--------------  --------
+Blue Mountains         8
+Central Coast         13
+Hunter                10
+Illawarra              9
