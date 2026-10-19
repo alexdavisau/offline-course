@@ -64,9 +64,22 @@ pub struct ServeArgs {
     /// The sandbox's scratch folder: one sized tmpfs per slot at DIR/0, DIR/1, …
     #[arg(long, value_name = "DIR", requires = "sandbox_runtime")]
     pub sandbox_scratch: Option<PathBuf>,
-    /// Sandbox runs at once [default: 4]
+    /// Sandbox runs at once; each needs its own scratch tmpfs at DIR/0 …
+    /// DIR/<N-1> [default: $TRAINER_SANDBOX_SLOTS, else 4]
     #[arg(long, value_name = "N", requires = "sandbox_runtime")]
     pub sandbox_slots: Option<usize>,
+    /// Each sandbox run's memory, in MiB
+    /// [default: $TRAINER_SANDBOX_SLOT_MEMORY_MB, else 256]
+    #[arg(long, value_name = "MIB", requires = "sandbox_runtime")]
+    pub sandbox_slot_memory_mb: Option<u64>,
+    /// The size of each slot's scratch tmpfs, in MiB; a run may write 8 MiB
+    /// less [default: $TRAINER_SANDBOX_SLOT_SCRATCH_MB, else 24]
+    #[arg(long, value_name = "MIB", requires = "sandbox_runtime")]
+    pub sandbox_slot_scratch_mb: Option<u64>,
+    /// Testing only: repeat the sandbox's self-test every SECS instead of
+    /// every 300; a pass then counts for 2 × SECS + 60 s
+    #[arg(long, value_name = "SECS", requires = "sandbox_runtime", hide = true)]
+    pub sandbox_selftest_secs: Option<u64>,
     /// Development only: accept scratch slot folders that aren't each their
     /// own sized tmpfs (and make missing ones). A production server must not
     /// use it
@@ -74,25 +87,92 @@ pub struct ServeArgs {
     pub sandbox_dev_scratch: bool,
 }
 
+/// The sandbox's capacity, one setting each: a flag, else this variable.
+pub const ENV_SLOTS: &str = "TRAINER_SANDBOX_SLOTS";
+pub const ENV_SLOT_MEMORY_MB: &str = "TRAINER_SANDBOX_SLOT_MEMORY_MB";
+pub const ENV_SLOT_SCRATCH_MB: &str = "TRAINER_SANDBOX_SLOT_SCRATCH_MB";
+
 /// The sandbox flags of `trainer serve`, when `--sandbox-runtime` is given.
+/// `None` is the sandbox's default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SandboxFlags {
     pub runtime: PathBuf,
     pub scratch: PathBuf,
     pub slots: Option<usize>,
+    pub slot_memory_mb: Option<u64>,
+    pub slot_scratch_mb: Option<u64>,
+    pub selftest_every: Option<std::time::Duration>,
     pub dev_scratch: bool,
 }
 
 impl ServeArgs {
-    /// The sandbox flags, if the sandbox is asked for.
-    pub fn sandbox_flags(&self) -> Option<SandboxFlags> {
-        let runtime = self.sandbox_runtime.clone()?;
-        Some(SandboxFlags {
+    /// The sandbox flags, if the sandbox is asked for, with the capacity
+    /// variables ([`ENV_SLOTS`] and friends) for the flags not given.
+    pub fn sandbox_flags(&self) -> anyhow::Result<Option<SandboxFlags>> {
+        self.sandbox_flags_with(|k| std::env::var(k).ok())
+    }
+
+    /// [`ServeArgs::sandbox_flags`], reading the variables with `env`.
+    pub fn sandbox_flags_with(
+        &self,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> anyhow::Result<Option<SandboxFlags>> {
+        let Some(runtime) = self.sandbox_runtime.clone() else {
+            return Ok(None);
+        };
+        // A flag, else its variable; then within its bounds.
+        let setting = |flag: Option<u64>, var: &str, name: &str, lo: u64, hi: u64| {
+            let (v, from) = match (flag, env(var)) {
+                (Some(v), _) => (v, format!("--{name}")),
+                (None, Some(text)) => {
+                    let v = text
+                        .trim()
+                        .parse::<u64>()
+                        .map_err(|_| anyhow!("{var} is {text:?}, not a whole number"))?;
+                    (v, var.to_string())
+                }
+                (None, None) => return Ok(None),
+            };
+            if !(lo..=hi).contains(&v) {
+                bail!("{from} is {v}; it must be from {lo} to {hi}");
+            }
+            anyhow::Ok(Some(v))
+        };
+        let slots = setting(
+            self.sandbox_slots.map(|n| n as u64),
+            ENV_SLOTS,
+            "sandbox-slots",
+            1,
+            64,
+        )?;
+        let slot_memory_mb = setting(
+            self.sandbox_slot_memory_mb,
+            ENV_SLOT_MEMORY_MB,
+            "sandbox-slot-memory-mb",
+            64,
+            4096,
+        )?;
+        let slot_scratch_mb = setting(
+            self.sandbox_slot_scratch_mb,
+            ENV_SLOT_SCRATCH_MB,
+            "sandbox-slot-scratch-mb",
+            16,
+            1024,
+        )?;
+        if self.sandbox_selftest_secs == Some(0) {
+            bail!("--sandbox-selftest-secs must be at least 1");
+        }
+        Ok(Some(SandboxFlags {
             runtime,
             scratch: self.sandbox_scratch.clone().unwrap_or_default(),
-            slots: self.sandbox_slots,
+            slots: slots.map(|n| n as usize),
+            slot_memory_mb,
+            slot_scratch_mb,
+            selftest_every: self
+                .sandbox_selftest_secs
+                .map(std::time::Duration::from_secs),
             dev_scratch: self.sandbox_dev_scratch,
-        })
+        }))
     }
 }
 
@@ -102,7 +182,9 @@ pub type LogSink = Arc<dyn Fn(String) + Send + Sync>;
 
 /// The run log's line for one request's runs in the sandbox (Plan 2c Q6):
 /// the user id, the lesson id, the kind (`check`, `run` for a Python Run,
-/// `sql` for a SQL Run), how long it took and how it ended (`ok`,
+/// `sql` for a SQL Run), how long it took, how much of that it waited for
+/// a slot (`wait`, the queue: the measure for sizing the slots) and how it
+/// ended (`ok`,
 /// `timeout`, `oom`, `trap`, `scratch`, `error`, or a refusal: `busy`,
 /// `inflight`, `quota`). Ids only: never a file's content or the run's
 /// output.
@@ -111,11 +193,13 @@ pub fn run_log_line(
     lesson: &str,
     kind: &str,
     took: std::time::Duration,
+    waited: std::time::Duration,
     outcome: &str,
 ) -> String {
     format!(
-        "sandbox run: user {user} lesson {lesson} kind {kind} ms {} outcome {outcome}",
-        took.as_millis()
+        "sandbox run: user {user} lesson {lesson} kind {kind} ms {} wait {} outcome {outcome}",
+        took.as_millis(),
+        waited.as_millis()
     )
 }
 
@@ -145,10 +229,11 @@ impl RunLog {
         lesson: &str,
         kind: &str,
         took: std::time::Duration,
+        waited: std::time::Duration,
         outcome: &str,
         refusal: bool,
     ) {
-        let mut line = run_log_line(user, lesson, kind, took, outcome);
+        let mut line = run_log_line(user, lesson, kind, took, waited, outcome);
         if refusal {
             let mut map = self.refusals.lock().unwrap_or_else(|e| e.into_inner());
             let fresh = |since: SystemTime| {
@@ -772,16 +857,28 @@ async fn start_sandbox(
     if let Some(n) = flags.slots {
         cfg.slots = n;
     }
+    if let Some(mb) = flags.slot_memory_mb {
+        cfg.memory_bytes = usize::try_from(mb << 20)?;
+    }
+    if let Some(mb) = flags.slot_scratch_mb {
+        cfg.set_slot_scratch(mb << 20)?;
+    }
+    cfg.self_test_max_age =
+        crate::sandbox::self_test_max_age(sandbox_selftest_every(flags.selftest_every));
     cfg.dev_scratch = flags.dev_scratch;
     if cfg.dev_scratch {
         eprintln!(
             "warning: --sandbox-dev-scratch: scratch slots are not size-capped (development only)"
         );
     }
-    // Compiling python.wasm takes seconds: off the async workers.
-    let sandbox = tokio::task::spawn_blocking(move || Sandbox::new(cfg))
-        .await?
-        .context("cannot start the sandbox")?;
+    // Hashing the runtime and compiling python.wasm take seconds: off the
+    // async workers.
+    let sandbox = tokio::task::spawn_blocking(move || {
+        crate::sandbox::verify_runtime(&cfg.runtime_dir)?;
+        Sandbox::new(cfg)
+    })
+    .await?
+    .context("cannot start the sandbox")?;
     sandbox
         .refresh_health()
         .await
@@ -789,12 +886,18 @@ async fn start_sandbox(
     Ok(Some(sandbox))
 }
 
-/// Repeats the sandbox's self-test every [`crate::sandbox::SELF_TEST_EVERY`]
-/// for `/healthz`, and logs each change between passing and failing.
+/// How often the self-test repeats: [`crate::sandbox::SELF_TEST_EVERY`]
+/// unless `--sandbox-selftest-secs` says otherwise.
 #[cfg(feature = "sandbox")]
-fn watch_sandbox(sandbox: Arc<crate::sandbox::Sandbox>) {
+fn sandbox_selftest_every(flag: Option<std::time::Duration>) -> std::time::Duration {
+    flag.unwrap_or(crate::sandbox::SELF_TEST_EVERY)
+}
+
+/// Repeats the sandbox's self-test every `every` for `/healthz`, and logs
+/// each change between passing and failing.
+#[cfg(feature = "sandbox")]
+fn watch_sandbox(sandbox: Arc<crate::sandbox::Sandbox>, every: std::time::Duration) {
     tokio::spawn(async move {
-        let every = crate::sandbox::SELF_TEST_EVERY;
         let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
         let mut was_ok = true;
         loop {
@@ -853,13 +956,19 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
         let mut state = AppState::server(modules, config)?;
         #[cfg(feature = "sandbox")]
         {
+            let every = sandbox_selftest_every(sandbox.as_ref().and_then(|f| f.selftest_every));
             state.sandbox = start_sandbox(sandbox).await?;
             if let Some(sb) = &state.sandbox {
+                let c = sb.config();
                 println!(
-                    "Sandbox: learners' Python and SQL run here ({} slots)",
-                    sb.config().slots
+                    "Sandbox: learners' Python and SQL run here ({} slots, {} MiB of memory \
+                     and a {} MiB scratch tmpfs each; self-test every {} s)",
+                    c.slots,
+                    c.memory_bytes >> 20,
+                    c.slot_scratch_bytes >> 20,
+                    every.as_secs()
                 );
-                watch_sandbox(sb.clone());
+                watch_sandbox(sb.clone(), every);
             }
         }
         println!("Training server is listening on {bound}");
@@ -877,6 +986,97 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
 mod tests {
     use super::*;
 
+    fn serve_args(args: &[&str]) -> ServeArgs {
+        #[derive(clap::Parser)]
+        struct P {
+            #[command(flatten)]
+            serve: ServeArgs,
+        }
+        let mut argv = vec!["serve"];
+        argv.extend_from_slice(args);
+        <P as clap::Parser>::try_parse_from(argv).unwrap().serve
+    }
+
+    /// Capacity is one setting each: the flag, else its variable, else the
+    /// sandbox's default; a bad value is refused, naming where it came from.
+    #[test]
+    fn sandbox_capacity_flags_fall_back_to_the_environment() {
+        let base = ["--sandbox-runtime", "/rt", "--sandbox-scratch", "/sandbox"];
+        let no_env = |_: &str| None;
+        assert_eq!(serve_args(&[]).sandbox_flags_with(no_env).unwrap(), None);
+        let f = serve_args(&base)
+            .sandbox_flags_with(no_env)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (
+                f.slots,
+                f.slot_memory_mb,
+                f.slot_scratch_mb,
+                f.selftest_every
+            ),
+            (None, None, None, None)
+        );
+        let env = |k: &str| match k {
+            ENV_SLOTS => Some("8".to_string()),
+            ENV_SLOT_MEMORY_MB => Some(" 512 ".to_string()),
+            ENV_SLOT_SCRATCH_MB => Some("32".to_string()),
+            _ => None,
+        };
+        let f = serve_args(&base).sandbox_flags_with(env).unwrap().unwrap();
+        assert_eq!(
+            (f.slots, f.slot_memory_mb, f.slot_scratch_mb),
+            (Some(8), Some(512), Some(32))
+        );
+        // A flag wins over its variable.
+        let mut args = base.to_vec();
+        args.extend([
+            "--sandbox-slots",
+            "2",
+            "--sandbox-slot-memory-mb",
+            "128",
+            "--sandbox-selftest-secs",
+            "5",
+        ]);
+        let f = serve_args(&args).sandbox_flags_with(env).unwrap().unwrap();
+        assert_eq!(
+            (
+                f.slots,
+                f.slot_memory_mb,
+                f.slot_scratch_mb,
+                f.selftest_every
+            ),
+            (
+                Some(2),
+                Some(128),
+                Some(32),
+                Some(std::time::Duration::from_secs(5))
+            )
+        );
+        let bad = |k: &str| (k == ENV_SLOTS).then(|| "eight".to_string());
+        let e = serve_args(&base).sandbox_flags_with(bad).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "TRAINER_SANDBOX_SLOTS is \"eight\", not a whole number"
+        );
+        let zero = |k: &str| (k == ENV_SLOTS).then(|| "0".to_string());
+        let e = serve_args(&base).sandbox_flags_with(zero).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "TRAINER_SANDBOX_SLOTS is 0; it must be from 1 to 64"
+        );
+        let mut args = base.to_vec();
+        args.extend(["--sandbox-slot-scratch-mb", "8"]);
+        let e = serve_args(&args).sandbox_flags_with(no_env).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "--sandbox-slot-scratch-mb is 8; it must be from 16 to 1024"
+        );
+        let mut args = base.to_vec();
+        args.extend(["--sandbox-selftest-secs", "0"]);
+        assert!(serve_args(&args).sandbox_flags_with(no_env).is_err());
+    }
+
     #[test]
     fn run_log_rate_limits_refusals_only() {
         let lines = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -889,14 +1089,14 @@ mod tests {
         let at = |s| t0 + std::time::Duration::from_secs(s);
         let ms = std::time::Duration::from_millis(7);
         for s in 0..5 {
-            log.record(&sink, at(s), "u", "m/l", "check", ms, "quota", true);
-            log.record(&sink, at(s), "u", "m/l", "check", ms, "ok", false);
+            log.record(&sink, at(s), "u", "m/l", "check", ms, ms, "quota", true);
+            log.record(&sink, at(s), "u", "m/l", "check", ms, ms, "ok", false);
         }
         // Another user, and another outcome, have their own windows.
-        log.record(&sink, at(5), "v", "m/l", "run", ms, "quota", true);
-        log.record(&sink, at(5), "u", "m/l", "run", ms, "inflight", true);
-        log.record(&sink, at(60), "u", "m/l", "check", ms, "quota", true);
-        log.record(&sink, at(61), "u", "m/l", "check", ms, "quota", true);
+        log.record(&sink, at(5), "v", "m/l", "run", ms, ms, "quota", true);
+        log.record(&sink, at(5), "u", "m/l", "run", ms, ms, "inflight", true);
+        log.record(&sink, at(60), "u", "m/l", "check", ms, ms, "quota", true);
+        log.record(&sink, at(61), "u", "m/l", "check", ms, ms, "quota", true);
         let got = lines.lock().unwrap().clone();
         let quota_u: Vec<&String> = got
             .iter()

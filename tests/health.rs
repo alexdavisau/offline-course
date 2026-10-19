@@ -207,3 +207,62 @@ async fn healthz_refuses_a_stale_self_test() {
     let (status, _) = healthz(&app).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// `serve` starts only on the runtime this build records: our runtime
+/// passes the check, and one whose standard library differs is refused
+/// before anything listens.
+#[cfg(all(feature = "sandbox", unix))]
+#[test]
+fn serve_refuses_a_runtime_that_is_not_ours() {
+    use std::os::unix::fs::symlink;
+    support::require_sqlite("serve_refuses_a_runtime_that_is_not_ours");
+    let real = support::runtime_dir();
+    trainer::sandbox::verify_runtime(&real).expect("our runtime is the recorded one");
+
+    // Our python.wasm, but a standard library of one file.
+    let rt = tempfile::tempdir().unwrap();
+    symlink(real.join("python.wasm"), rt.path().join("python.wasm")).unwrap();
+    std::fs::create_dir_all(rt.path().join("lib/python3.15")).unwrap();
+    std::fs::write(rt.path().join("lib/python3.15/os.py"), "").unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .args(["serve", "--bind", "127.0.0.1:0", "--data-dir"])
+        .arg(data.path())
+        .arg("--modules")
+        .arg(data.path())
+        .arg("--sandbox-runtime")
+        .arg(rt.path())
+        .arg("--sandbox-scratch")
+        .arg(scratch.path())
+        .arg("--sandbox-dev-scratch")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stdout}{stderr}");
+    assert!(!stdout.contains("listening"), "{stdout}");
+    assert!(
+        stderr.contains("standard library is not the one this build records"),
+        "{stderr}"
+    );
+}
+
+/// A capacity variable that isn't a number stops `serve` with the reason.
+#[test]
+fn serve_refuses_a_bad_capacity_setting() {
+    let data = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .args(["serve", "--bind", "127.0.0.1:0", "--data-dir"])
+        .arg(data.path())
+        .args(["--sandbox-runtime", "/rt", "--sandbox-scratch", "/sandbox"])
+        .env("TRAINER_SANDBOX_SLOTS", "eight")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("TRAINER_SANDBOX_SLOTS is \"eight\", not a whole number"),
+        "{stderr}"
+    );
+}

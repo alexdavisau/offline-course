@@ -354,7 +354,7 @@ fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
         println!("{}", user.id);
         return Ok(());
     }
-    let sandbox = args.sandbox_flags();
+    let sandbox = args.sandbox_flags()?;
     let config = trainer::server::ServerConfig::load(&data_dir, args)?;
     trainer::server::run(config, sandbox)
 }

@@ -839,19 +839,22 @@ async fn run_log_has_no_content() {
     assert_eq!(lines.len(), expected.len(), "{lines:?}");
     for (line, (lesson, kind, outcome)) in lines.iter().zip(expected) {
         let words: Vec<&str> = line.split(' ').collect();
-        // Exactly: the id fields, the duration and the outcome.
+        // Exactly: the id fields, the duration, the slot wait and the outcome.
         assert_eq!(
             words.len(),
-            12,
-            "sandbox run: user U lesson L kind K ms N outcome O: {line}"
+            14,
+            "sandbox run: user U lesson L kind K ms N wait W outcome O: {line}"
         );
         assert_eq!(&words[..3], ["sandbox", "run:", "user"], "{line}");
         assert_eq!(words[3], user, "{line}");
         assert_eq!((words[4], words[5]), ("lesson", lesson), "{line}");
         assert_eq!((words[6], words[7]), ("kind", kind), "{line}");
         assert_eq!(words[8], "ms", "{line}");
-        assert!(words[9].parse::<u64>().is_ok(), "{line}");
-        assert_eq!((words[10], words[11]), ("outcome", outcome), "{line}");
+        let took: u64 = words[9].parse().expect(line);
+        assert_eq!(words[10], "wait", "{line}");
+        let waited: u64 = words[11].parse().expect(line);
+        assert!(waited <= took, "{line}");
+        assert_eq!((words[12], words[13]), ("outcome", outcome), "{line}");
     }
     for line in s.log.lock().unwrap().iter() {
         assert!(

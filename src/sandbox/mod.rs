@@ -57,6 +57,7 @@ mod exec;
 mod job;
 mod pipe;
 mod quota;
+mod runtime;
 mod sql;
 
 use std::path::{Path, PathBuf};
@@ -83,6 +84,7 @@ use pipe::CappedPipe;
 pub use quota::{
     whole_secs, Admitted, QuotaRefusal, Quotas, BURST, REFILL_EVERY, STILL_GOING, STILL_GOING_RETRY,
 };
+pub use runtime::{recorded_runtime, stdlib_digest, verify_runtime};
 
 /// What a learner sees when every slot stays taken for `slot_wait`.
 pub const BUSY_MESSAGE: &str = "The server is busy — try again in a moment";
@@ -156,10 +158,22 @@ const SELF_TEST: &str =
 const NOT_TESTED: &str = "sandbox: the self-test hasn't run yet";
 /// How often the server repeats the self-test.
 pub const SELF_TEST_EVERY: Duration = Duration::from_secs(5 * 60);
-/// How old a passed self-test may be before `/healthz` stops believing it:
+/// How old a passed self-test may be before `/healthz` stops believing it,
+/// for the default interval ([`self_test_max_age`]).
+pub const SELF_TEST_MAX_AGE: Duration = self_test_max_age(SELF_TEST_EVERY);
+
+/// How old a passed self-test may be, for a self-test repeated `every`:
 /// two missed rounds and a minute, so a watcher that died or a self-test
 /// that hangs turns the server unhealthy instead of leaving "ok" forever.
-pub const SELF_TEST_MAX_AGE: Duration = Duration::from_secs(2 * 5 * 60 + 60);
+pub const fn self_test_max_age(every: Duration) -> Duration {
+    Duration::from_secs(2 * every.as_secs() + 60)
+}
+
+/// A slot's scratch tmpfs holds the run's budget plus this much: a writer
+/// can overshoot its budget for up to `DISK_CHECK` before it is stopped.
+pub const SCRATCH_HEADROOM_BYTES: u64 = 8 << 20;
+/// The smallest slot scratch [`SandboxConfig::set_slot_scratch`] accepts.
+pub const MIN_SLOT_SCRATCH_BYTES: u64 = 16 << 20;
 
 /// The only variables a job may add; the sandbox sets the rest itself.
 const JOB_ENV: [&str; 2] = ["MODULE_DIR", "LESSON_DIR"];
@@ -183,6 +197,9 @@ pub struct SandboxConfig {
     pub slot_wait: Duration,
     /// The most one run's scratch folder may hold.
     pub scratch_budget_bytes: u64,
+    /// The size each slot's own tmpfs must be at least (on the server; not
+    /// checked with `dev_scratch`): the budget plus [`SCRATCH_HEADROOM_BYTES`].
+    pub slot_scratch_bytes: u64,
     /// How long a passed self-test counts for [`Sandbox::health`].
     pub self_test_max_age: Duration,
     /// How long the self-test waits for a slot; `None`, the default, is as
@@ -197,7 +214,8 @@ pub struct SandboxConfig {
 
 impl SandboxConfig {
     /// The plan's defaults (Q6): 4 slots, 256 MiB, 15 s checks, 10 s Runs,
-    /// and 10 s to wait for a slot.
+    /// 10 s to wait for a slot, and 24 MiB of scratch per slot (a 16 MiB
+    /// budget per run).
     pub fn new(runtime_dir: impl Into<PathBuf>, scratch_dir: impl Into<PathBuf>) -> Self {
         Self {
             runtime_dir: runtime_dir.into(),
@@ -208,10 +226,26 @@ impl SandboxConfig {
             max_run_secs: 10,
             slot_wait: Duration::from_secs(10),
             scratch_budget_bytes: 16 * 1024 * 1024,
+            slot_scratch_bytes: 24 * 1024 * 1024,
             self_test_max_age: SELF_TEST_MAX_AGE,
             self_test_wait: None,
             dev_scratch: false,
         }
+    }
+
+    /// Sizes each slot's scratch: its tmpfs must be at least `bytes`, and a
+    /// run may write `bytes` less [`SCRATCH_HEADROOM_BYTES`].
+    pub fn set_slot_scratch(&mut self, bytes: u64) -> anyhow::Result<()> {
+        if bytes < MIN_SLOT_SCRATCH_BYTES {
+            bail!(
+                "a slot's scratch must be at least {} MiB, not {} MiB",
+                MIN_SLOT_SCRATCH_BYTES >> 20,
+                bytes >> 20
+            );
+        }
+        self.slot_scratch_bytes = bytes;
+        self.scratch_budget_bytes = bytes - SCRATCH_HEADROOM_BYTES;
+        Ok(())
     }
 }
 
@@ -384,48 +418,64 @@ impl Sandbox {
                 cfg.runtime_dir.display()
             )
         })?;
-        if !cfg.scratch_dir.is_dir() {
-            bail!(
-                "scratch directory {} is missing — mount a tmpfs there",
-                cfg.scratch_dir.display()
-            );
-        }
         if cfg.slots == 0 {
             bail!("the sandbox needs at least one slot");
         }
-        let slot_dirs: Vec<PathBuf> = (0..cfg.slots)
-            .map(|k| cfg.scratch_dir.join(k.to_string()))
-            .collect();
+        let scratch_mib = cfg
+            .slot_scratch_bytes
+            .max(cfg.scratch_budget_bytes)
+            .div_ceil(1 << 20);
         let hint = || {
             format!(
-                "mount its own tmpfs of at least {} MiB at each of {}/0 … {}/{} \
-                 (compose: tmpfs: [\"{}/0:size=24m,mode=0700,uid=1000,gid=1000\", …]), \
-                 or pass --sandbox-dev-scratch for a dev run",
-                cfg.scratch_budget_bytes.div_ceil(1 << 20),
+                "mount its own tmpfs of at least {scratch_mib} MiB at each of {}/0 … {}/{} \
+                 (compose: tmpfs: [\"{}/0:size={scratch_mib}m,mode=0700,uid=1000,gid=1000\", …]; \
+                 deploy/render-compose.sh writes them), or pass --sandbox-dev-scratch for a dev run",
                 cfg.scratch_dir.display(),
                 cfg.scratch_dir.display(),
                 cfg.slots - 1,
                 cfg.scratch_dir.display(),
             )
         };
-        for d in &slot_dirs {
-            if d.is_dir() {
-                continue;
-            }
-            if !cfg.dev_scratch {
-                bail!("scratch slot {} is missing: {}", d.display(), hint());
-            }
-            std::fs::create_dir(d)
-                .with_context(|| format!("could not make the scratch slot {}", d.display()))?;
+        if !cfg.scratch_dir.is_dir() {
+            bail!(
+                "scratch directory {} is missing: {}",
+                cfg.scratch_dir.display(),
+                hint()
+            );
         }
-        if !cfg.dev_scratch {
+        let slot_dirs: Vec<PathBuf> = (0..cfg.slots)
+            .map(|k| cfg.scratch_dir.join(k.to_string()))
+            .collect();
+        if cfg.dev_scratch {
+            for d in &slot_dirs {
+                if !d.is_dir() {
+                    std::fs::create_dir(d).with_context(|| {
+                        format!("could not make the scratch slot {}", d.display())
+                    })?;
+                }
+            }
+        } else {
             let root = scratch_fs(&cfg.scratch_dir)?;
+            let present = slot_folders(&cfg.scratch_dir)?;
+            if present.is_empty() && root.kind == "tmpfs" {
+                bail!(
+                    "scratch directory {} is one tmpfs that every slot would share: {}",
+                    cfg.scratch_dir.display(),
+                    hint()
+                );
+            }
+            slots_match(&cfg.scratch_dir, &present, cfg.slots)
+                .map_err(|why| anyhow!("{why}: {}", hint()))?;
             let slots = slot_dirs
                 .iter()
                 .map(|d| Ok((d.clone(), scratch_fs(d)?)))
                 .collect::<anyhow::Result<Vec<_>>>()?;
-            slots_fit(&root, &slots, cfg.scratch_budget_bytes)
-                .map_err(|why| anyhow!("{why}: {}", hint()))?;
+            slots_fit(
+                &root,
+                &slots,
+                cfg.slot_scratch_bytes.max(cfg.scratch_budget_bytes),
+            )
+            .map_err(|why| anyhow!("{why}: {}", hint()))?;
         }
         sweep(&cfg.scratch_dir)?;
         for d in &slot_dirs {
@@ -1130,6 +1180,70 @@ fn unlinked_open_bytes(_dev: u64) -> Option<u64> {
     None
 }
 
+/// The slot folders in `scratch`: the subfolders named by a slot number
+/// (`0`, `1`, …), sorted.
+fn slot_folders(scratch: &Path) -> anyhow::Result<Vec<usize>> {
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(scratch)
+        .with_context(|| format!("scratch directory {} can't be read", scratch.display()))?
+    {
+        let e = e?;
+        let Some(name) = e.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let numeric = !name.is_empty()
+            && name.bytes().all(|b| b.is_ascii_digit())
+            && (name == "0" || !name.starts_with('0'));
+        if let (true, Ok(k)) = (numeric, name.parse::<usize>()) {
+            if e.file_type()?.is_dir() {
+                found.push(k);
+            }
+        }
+    }
+    found.sort_unstable();
+    Ok(found)
+}
+
+/// Why the slot folders `present` in `scratch` aren't exactly `0` …
+/// `slots-1`, if they aren't: the slot count and the mounts must agree.
+fn slots_match(scratch: &Path, present: &[usize], slots: usize) -> Result<(), String> {
+    let d = scratch.display();
+    let name = |list: &[usize]| -> String {
+        match list {
+            [] => String::new(),
+            [one] => format!("{d}/{one}"),
+            [first, .., last] if last - first + 1 == list.len() => {
+                format!("{d}/{first}–{last}")
+            }
+            _ => list
+                .iter()
+                .map(|k| format!("{d}/{k}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        }
+    };
+    let wanted = format!("TRAINER_SANDBOX_SLOTS (or --sandbox-slots) is {slots}");
+    let inside: Vec<usize> = present.iter().copied().filter(|&k| k < slots).collect();
+    if inside.len() < slots {
+        let have = match inside.len() {
+            0 => format!("no slot folder ({d}/0 …) is mounted"),
+            1 => format!("only {} is mounted", name(&inside)),
+            _ => format!("only {} are mounted", name(&inside)),
+        };
+        return Err(format!("{wanted} but {have}; add a tmpfs for each slot"));
+    }
+    let extra: Vec<usize> = present.iter().copied().filter(|&k| k >= slots).collect();
+    if !extra.is_empty() {
+        return Err(format!(
+            "{wanted} but {} {} also mounted; set the slot count to match the mounts, \
+             or remove the extra ones",
+            name(&extra),
+            if extra.len() == 1 { "is" } else { "are" }
+        ));
+    }
+    Ok(())
+}
+
 /// The file system under a scratch folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ScratchFs {
@@ -1223,6 +1337,67 @@ mod tests {
             .enumerate()
             .map(|(k, f)| (PathBuf::from(format!("/sandbox/{k}")), f.clone()))
             .collect()
+    }
+
+    /// The slot count and the mounts must agree exactly, and the reason
+    /// says which slots are there.
+    #[test]
+    fn slot_folders_must_match_the_slot_count() {
+        let root = Path::new("/sandbox");
+        assert_eq!(slots_match(root, &[0, 1, 2, 3], 4), Ok(()));
+        assert_eq!(
+            slots_match(root, &[0, 1, 2, 3], 8).unwrap_err(),
+            "TRAINER_SANDBOX_SLOTS (or --sandbox-slots) is 8 but only /sandbox/0–3 are \
+             mounted; add a tmpfs for each slot"
+        );
+        let e = slots_match(root, &[], 2).unwrap_err();
+        assert!(
+            e.contains("no slot folder (/sandbox/0 …) is mounted"),
+            "{e}"
+        );
+        let e = slots_match(root, &[0], 2).unwrap_err();
+        assert!(e.contains("only /sandbox/0 is mounted"), "{e}");
+        let e = slots_match(root, &[0, 2], 3).unwrap_err();
+        assert!(e.contains("only /sandbox/0, /sandbox/2 are mounted"), "{e}");
+        let e = slots_match(root, &[0, 1, 2, 3, 4, 5], 4).unwrap_err();
+        assert!(
+            e.contains("is 4 but /sandbox/4–5 are also mounted; set the slot count"),
+            "{e}"
+        );
+        let e = slots_match(root, &[0, 1, 7], 2).unwrap_err();
+        assert!(e.contains("/sandbox/7 is also mounted"), "{e}");
+    }
+
+    /// Only plainly numbered folders count as slots.
+    #[test]
+    fn slot_folders_are_the_numbered_ones() {
+        let t = tempfile::tempdir().unwrap();
+        for name in ["0", "1", "10", "01", "x", "2a"] {
+            std::fs::create_dir(t.path().join(name)).unwrap();
+        }
+        std::fs::write(t.path().join("3"), "a file").unwrap();
+        assert_eq!(slot_folders(t.path()).unwrap(), vec![0, 1, 10]);
+    }
+
+    #[test]
+    fn slot_scratch_sets_the_budget_with_headroom() {
+        let mut cfg = SandboxConfig::new("/rt", "/sandbox");
+        assert_eq!(
+            (cfg.slot_scratch_bytes, cfg.scratch_budget_bytes),
+            (24 << 20, 16 << 20),
+            "the defaults keep today's 24 MiB tmpfs and 16 MiB budget"
+        );
+        cfg.set_slot_scratch(64 << 20).unwrap();
+        assert_eq!(
+            (cfg.slot_scratch_bytes, cfg.scratch_budget_bytes),
+            (64 << 20, 56 << 20)
+        );
+        assert!(cfg.set_slot_scratch(15 << 20).is_err());
+        assert_eq!(SELF_TEST_MAX_AGE, Duration::from_secs(660));
+        assert_eq!(
+            self_test_max_age(Duration::from_secs(5)),
+            Duration::from_secs(70)
+        );
     }
 
     #[test]

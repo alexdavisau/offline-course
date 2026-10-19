@@ -47,3 +47,27 @@ build_wasm_size: 31267478
 build_wasm_sha256: 46e657bfe43ea739a1c540d0418e43b2375dd9fc2cbb3bb09d7196925d6bd870
 build_sqlite_version: 3.54.1
 build_stdlib: lib/python3.15 (pruned: test, idlelib, tkinter, ensurepip, lib2to3, pydoc_data, turtledemo; 594 .pyc)
+# The standard library's digest (Plan 2c Task 9): the SHA-256 of the
+# sha256sum manifest of every regular file under lib/, sorted by path bytes.
+# From inside lib/: find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+# Measured 2026-10-19 on the Mac's installed tree and in python-wasi-build:3.15.0
+# on Pinky (1,218 files). `trainer serve` refuses a runtime whose python.wasm or
+# lib/ differs from build_wasm_sha256 and build_stdlib_sha256.
+build_stdlib_files: 1218
+build_stdlib_sha256: 36bd6164dba50c9be2a6b1ea709a87e0036272160401b4f02d4ea87823ac54bb
+
+## wasi-libc licence texts (Alex approved 2026-10-19)
+# python.wasm statically links wasi-libc from wasi-sdk 33, whose VERSION file
+# names wasi-libc commit 161b3195fc25. The tarball carries no licence texts, so
+# these were fetched from that commit and are committed under wasi-libc/ (and
+# shipped in the image at /app/licences/wasi-libc/). The top-level LICENSE says
+# dlmalloc is CC0 with its notice in dlmalloc/src/malloc.c, which is not fetched.
+wasi_libc_url: https://github.com/WebAssembly/wasi-libc/tree/161b3195fc2558d2b1ba3eb9ffae3b2b47407623
+wasi_libc_licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; portions MIT (musl), BSD-2-Clause (cloudlibc), BSD-3-Clause (musl-fts), CC0 (dlmalloc)
+wasi_libc_LICENSE_sha256: 2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a
+wasi_libc_LICENSE-APACHE_sha256: a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
+wasi_libc_LICENSE-APACHE-LLVM_sha256: 268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5
+wasi_libc_LICENSE-MIT_sha256: 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
+wasi_libc_LICENSE-cloudlibc_sha256: c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0 (libc-bottom-half/cloudlibc/LICENSE)
+wasi_libc_COPYRIGHT-musl_sha256: f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af (libc-top-half/musl/COPYRIGHT)
+wasi_libc_COPYING-musl-fts_sha256: 55af87e4017668f54467a3380e7ebbac5e672d8c763bfe95e6fc882a6fdc4046 (fts/musl-fts/COPYING)

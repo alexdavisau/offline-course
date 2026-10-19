@@ -111,6 +111,8 @@ struct Held {
     refused: Option<Refusal>,
     /// The worst outcome of the request's runs so far.
     outcome: Option<RunOutcome>,
+    /// How long it waited for its slot (or until it was refused as busy).
+    waited: Duration,
 }
 
 impl Held {
@@ -120,8 +122,9 @@ impl Held {
 }
 
 /// Called once when a request that tried the sandbox ends, with its
-/// outcome and how long it took (the run log).
-pub type OnDone = Box<dyn FnOnce(RunOutcome, Duration) + Send + Sync>;
+/// outcome, how long it took, and how much of that it waited for a slot
+/// (the run log).
+pub type OnDone = Box<dyn FnOnce(RunOutcome, Duration, Duration) + Send + Sync>;
 
 /// Runs Python and SQL for checks and Run inside the sandbox.
 pub struct SandboxExec {
@@ -140,14 +143,14 @@ pub struct SandboxExec {
 /// request that sees the report finds the user free again.
 impl Drop for SandboxExec {
     fn drop(&mut self) {
-        let outcome = {
+        let (outcome, waited) = {
             let mut held = self.lock();
             drop(held.slot.take());
             drop(held.admitted.take());
-            held.outcome
+            (held.outcome, held.waited)
         };
         if let (Some(outcome), Some(done)) = (outcome, self.on_done.take()) {
-            done(outcome, self.started.elapsed());
+            done(outcome, self.started.elapsed(), waited);
         }
     }
 }
@@ -230,7 +233,10 @@ impl SandboxExec {
                     }
                 }
             }
-            match handle.block_on(self.sandbox.take_slot(self.sandbox.config().slot_wait)) {
+            let asked = std::time::Instant::now();
+            let taken = handle.block_on(self.sandbox.take_slot(self.sandbox.config().slot_wait));
+            held.waited = asked.elapsed();
+            match taken {
                 Ok(slot) => held.slot = Some(slot),
                 Err(e) => {
                     if let Some(a) = held.admitted.take() {

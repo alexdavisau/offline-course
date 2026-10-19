@@ -201,7 +201,7 @@ fn server_exec(
         // so a run whose client went away (or whose check panicked) still
         // gets its one line.
         let (log, who, lesson) = (server.clone(), user.to_string(), m.lesson_id(l));
-        let done: crate::sandbox::OnDone = Box::new(move |outcome, took| {
+        let done: crate::sandbox::OnDone = Box::new(move |outcome, took, waited| {
             log.run_log.record(
                 &log.log,
                 log.clock.now(),
@@ -209,6 +209,7 @@ fn server_exec(
                 &lesson,
                 kind,
                 took,
+                waited,
                 outcome.as_str(),
                 outcome.is_refusal(),
             );
