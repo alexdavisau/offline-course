@@ -70,7 +70,8 @@ enum Command {
         #[cfg(feature = "sandbox")]
         #[arg(long, requires = "sandbox_runtime")]
         sandbox: bool,
-        /// The sandbox's Python runtime: python.wasm and lib/
+        /// The sandbox's Python runtime: python.wasm and lib/, checked
+        /// against the hashes this build records, as `serve` checks it
         #[cfg(feature = "sandbox")]
         #[arg(long, value_name = "DIR", requires = "sandbox")]
         sandbox_runtime: Option<PathBuf>,
@@ -227,7 +228,8 @@ fn main() {
     }
 }
 
-/// `validate --sandbox`'s sandbox: the plan's defaults, with its scratch
+/// `validate --sandbox`'s sandbox: the recorded runtime only (as `serve`),
+/// the plan's defaults, with its scratch
 /// slots in a private temporary folder (a one-off run, not a server, so
 /// no sized tmpfs), and the async runtime its runs need.
 #[cfg(feature = "sandbox")]
@@ -241,6 +243,8 @@ struct ValidateSandbox {
 #[cfg(feature = "sandbox")]
 impl ValidateSandbox {
     fn start(runtime: &Path) -> anyhow::Result<Self> {
+        // The runtime the server would accept, or none: as `serve` checks.
+        trainer::sandbox::verify_runtime(runtime)?;
         let scratch = tempfile::tempdir().context("could not make the sandbox's scratch folder")?;
         let mut cfg = trainer::sandbox::SandboxConfig::new(runtime, scratch.path());
         cfg.dev_scratch = true;

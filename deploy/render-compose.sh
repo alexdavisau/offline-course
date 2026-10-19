@@ -7,9 +7,13 @@
 #   TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
 #
 # Optional: TRAINER_SANDBOX_SLOT_MEMORY_MB (default 256),
-# TRAINER_SANDBOX_SLOT_SCRATCH_MB (default 24), TRAINER_IMAGE (default: the
-# image compose.yml names now). `--stdout` prints the file instead of
-# writing it. Same input, same output: running it twice changes nothing.
+# TRAINER_SANDBOX_SLOT_SCRATCH_MB (default 24), TRAINER_SANDBOX_MEM_LIMIT
+# (a floor for mem_limit, default 2g, Alex-approved for 4 slots: the
+# rendered mem_limit is the larger of it and the formula) and TRAINER_IMAGE
+# (default: the image compose.yml names now). `--stdout` prints the file
+# instead of writing it. Same input, same output: running it twice changes
+# nothing. compose.yml is generated: change this script or its inputs,
+# never the file.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,10 +25,15 @@ die() {
 }
 
 # The server's own memory, measured on Pinky (Plan 2c Task 9, 2026-10-19):
-# 244 MiB at its start-up peak (compiling python.wasm) and at most 281 MiB
-# through a 60-learner class, plus headroom for the host side of each run
-# (output buffers, wasmtime's own structures). See deploy/README.md.
+# 226-244 MiB at its start-up peak (compiling python.wasm), at most 281 MiB
+# through a 60-learner class and 358 MiB held after a worst-case fill,
+# rounded up. See deploy/README.md.
 baseline_mb=384
+# Each busy slot's cost beyond its run memory and tmpfs: the host side of a
+# run (its 1 MiB stdout and stderr caps, the response, wasmtime's own
+# structures). Measured at about 8 MiB a slot with every slot at its memory
+# limit, a full tmpfs and full output at once (fix round 1); doubled.
+overhead_mb=16
 
 stdout=false
 case "${1:-}" in
@@ -36,7 +45,8 @@ esac
 # The same bounds `trainer serve` enforces.
 number() {
     local name=$1 value=$2 lo=$3 hi=$4
-    [[ $value =~ ^[0-9]+$ ]] || die "$name is \"$value\", not a whole number"
+    # At most 4 digits before any arithmetic, so a huge number can't wrap.
+    [[ $value =~ ^[0-9]{1,4}$ ]] || die "$name is \"$value\", not a whole number from $lo to $hi"
     ((10#$value >= lo && 10#$value <= hi)) || die "$name is $value; it must be from $lo to $hi"
     echo $((10#$value))
 }
@@ -50,10 +60,25 @@ if [ -z "$image" ]; then
     image=$(sed -n 's/^    image: //p' "$compose")
     [ -n "$image" ] || die "$compose names no image: set TRAINER_IMAGE"
 fi
+# Only a plain image reference goes into the YAML.
+[[ $image =~ ^[a-z0-9._/-]+:[A-Za-z0-9._-]+$ ]] || die "TRAINER_IMAGE is \"$image\", not an image name:tag"
 
-# Each slot's run memory and its tmpfs (tmpfs pages count against the
-# container's memory), plus the server itself.
-mem_limit_mb=$((slots * (memory_mb + scratch_mb) + baseline_mb))
+floor=${TRAINER_SANDBOX_MEM_LIMIT:-2g}
+[[ $floor =~ ^([0-9]{1,6})([mg]?)$ ]] || die "TRAINER_SANDBOX_MEM_LIMIT is \"$floor\", not a size such as 2g or 2048m"
+floor_mb=$((10#${BASH_REMATCH[1]}))
+[ "${BASH_REMATCH[2]}" = g ] && floor_mb=$((floor_mb * 1024))
+
+# Each slot's run memory, its tmpfs (tmpfs pages count against the
+# container's memory) and its host-side overhead, plus the server itself;
+# never below the floor.
+formula_mb=$((slots * (memory_mb + scratch_mb + overhead_mb) + baseline_mb))
+if ((formula_mb > floor_mb)); then
+    mem_limit=${formula_mb}m
+    mem_why="$slots slots × ($memory_mb MiB of run memory + a $scratch_mb MiB tmpfs + $overhead_mb MiB overhead) + $baseline_mb MiB for the server"
+else
+    mem_limit=$floor
+    mem_why="The floor TRAINER_SANDBOX_MEM_LIMIT=$floor; the formula gives ${formula_mb} MiB ($slots slots × ($memory_mb + $scratch_mb + $overhead_mb) + $baseline_mb)"
+fi
 
 render() {
     cat <<EOF
@@ -62,8 +87,8 @@ render() {
 #
 # Written by deploy/render-compose.sh for TRAINER_SANDBOX_SLOTS=$slots
 # (TRAINER_SANDBOX_SLOT_MEMORY_MB=$memory_mb, TRAINER_SANDBOX_SLOT_SCRATCH_MB=$scratch_mb).
-# Don't edit the sandbox lines by hand: change the number and run it again
-# (deploy/README.md, "Sizing the sandbox").
+# Generated: don't edit this file. Change render-compose.sh or its inputs
+# and run it again (deploy/README.md, "Sizing the sandbox").
 services:
   trainer:
     # Built on Pinky from a commit (\`trainer-local:<date>-<short commit>\`);
@@ -79,8 +104,8 @@ services:
     ports:
       - "8747:8747"
     user: "1000:1000"
-    # $slots slots × ($memory_mb MiB of run memory + a $scratch_mb MiB tmpfs) + $baseline_mb MiB for the server.
-    mem_limit: ${mem_limit_mb}m
+    # $mem_why.
+    mem_limit: $mem_limit
     cpus: "6"
     environment:
       - TZ=Australia/Sydney
@@ -125,5 +150,5 @@ else
     chmod 644 "$tmp"
     mv "$tmp" "$compose"
     trap - EXIT
-    echo "render-compose: wrote $compose ($slots slots, mem_limit ${mem_limit_mb}m)"
+    echo "render-compose: wrote $compose ($slots slots, mem_limit $mem_limit)"
 fi

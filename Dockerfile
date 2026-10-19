@@ -25,6 +25,8 @@ RUN set -eu; \
     echo "$wasm  /runtime/python/python.wasm" | sha256sum -c -; \
     got=$(cd /runtime/python/lib && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1); \
     [ "$got" = "$lib" ] || { echo "the runtime's lib/ has digest $got; VERSIONS.txt records $lib" >&2; exit 1; }; \
+    odd=$(find /runtime/python/lib ! -type f ! -type d); \
+    [ -z "$odd" ] || { echo "the runtime's lib/ holds more than plain files and folders: $odd" >&2; exit 1; }; \
     chmod -R a+rX,go-w /runtime
 # The server role with the sandbox: no PTY, Run commands or command checks.
 # No BuildKit cache mount: Pinky's Docker has no buildx, so the classic builder runs this.

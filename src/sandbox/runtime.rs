@@ -7,6 +7,8 @@
 //!   under `lib/`, sorted by path bytes. The same digest in a shell, from
 //!   inside `lib/`:
 //!   `find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum`
+//!   `lib/` must hold only plain files and folders: a symbolic link (or
+//!   anything else) is refused, since the digest covers file contents only.
 //!
 //! On any difference the server must not start: a runtime that was changed
 //! after the build, or swapped for another, is not the one that was tested.
@@ -71,10 +73,19 @@ pub fn stdlib_digest(lib: &Path) -> anyhow::Result<String> {
             let path = e.path();
             let child = format!("{rel}/{name}");
             let kind = e.file_type()?;
+            // Fails closed: the guest's preopen would follow a link the
+            // digest can't vouch for, so only plain files and folders.
             if kind.is_dir() {
                 todo.push((path, child));
             } else if kind.is_file() {
                 files.push((child, path));
+            } else if kind.is_symlink() {
+                bail!(
+                    "{} is a symbolic link; the runtime must have none",
+                    path.display()
+                );
+            } else {
+                bail!("{} is not a plain file or folder", path.display());
             }
         }
     }
@@ -150,6 +161,14 @@ mod tests {
         );
         std::fs::write(t.path().join("bad\\name"), "").unwrap();
         assert!(stdlib_digest(t.path()).is_err());
+        std::fs::remove_file(t.path().join("bad\\name")).unwrap();
+        stdlib_digest(t.path()).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("a.py", t.path().join("b/link.py")).unwrap();
+            let e = stdlib_digest(t.path()).unwrap_err().to_string();
+            assert!(e.contains("is a symbolic link"), "{e}");
+        }
     }
 
     #[test]

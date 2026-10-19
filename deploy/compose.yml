@@ -3,8 +3,8 @@
 #
 # Written by deploy/render-compose.sh for TRAINER_SANDBOX_SLOTS=4
 # (TRAINER_SANDBOX_SLOT_MEMORY_MB=256, TRAINER_SANDBOX_SLOT_SCRATCH_MB=24).
-# Don't edit the sandbox lines by hand: change the number and run it again
-# (deploy/README.md, "Sizing the sandbox").
+# Generated: don't edit this file. Change render-compose.sh or its inputs
+# and run it again (deploy/README.md, "Sizing the sandbox").
 services:
   trainer:
     # Built on Pinky from a commit (`trainer-local:<date>-<short commit>`);
@@ -20,8 +20,8 @@ services:
     ports:
       - "8747:8747"
     user: "1000:1000"
-    # 4 slots × (256 MiB of run memory + a 24 MiB tmpfs) + 384 MiB for the server.
-    mem_limit: 1504m
+    # The floor TRAINER_SANDBOX_MEM_LIMIT=2g; the formula gives 1568 MiB (4 slots × (256 + 24 + 16) + 384).
+    mem_limit: 2g
     cpus: "6"
     environment:
       - TZ=Australia/Sydney
