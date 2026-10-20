@@ -353,6 +353,8 @@ fn append(tx: &Transaction<'_>, at: i64, e: &LogEntry<'_>) -> rusqlite::Result<(
 pub struct CourseStore {
     conn: Mutex<Connection>,
     clock: Arc<dyn Clock>,
+    /// The folder holding `progress.db`: `{data}`, where `courses/` lives.
+    data_dir: std::path::PathBuf,
 }
 
 impl fmt::Debug for CourseStore {
@@ -363,7 +365,7 @@ impl fmt::Debug for CourseStore {
 
 impl CourseStore {
     /// Opens `progress.db` through `db::open` and creates the `cm_*`
-    /// tables. `clock` is `ServerState.clock`, so log times agree with the
+    /// tables. Course folders are looked for beside it, in `courses/`. `clock` is `ServerState.clock`, so log times agree with the
     /// other stores under an injected clock.
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> anyhow::Result<Self> {
         let mut conn = crate::db::open(path)?;
@@ -371,6 +373,7 @@ impl CourseStore {
         Ok(CourseStore {
             conn: Mutex::new(conn),
             clock,
+            data_dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
         })
     }
 
@@ -448,6 +451,8 @@ impl CourseStore {
         origin: &Origin,
         bundled_ids: &HashSet<String>,
     ) -> Result<InstallPlan, Refusal> {
+        // The caps first, so an over-cap import is never hashed.
+        crate::sync::bundle::check_files(files).map_err(Refusal::Invalid)?;
         let digest = digest(files.iter().map(|(p, b)| (p.as_str(), b.as_slice())));
         self.plan_rules(id, version, digest, origin, bundled_ids)
     }
@@ -601,6 +606,19 @@ impl CourseStore {
                     "{course} has no installed version {version}"
                 )));
             }
+            if c.state == CourseState::Removed {
+                return Err(Refusal::Conflict(format!(
+                    "{course} has been removed; import it again to restore it"
+                )));
+            }
+            // A pointer to a folder that isn't there would only show as a load error.
+            let real = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+            let dir = layout::version_dir(&self.data_dir, course, version);
+            if !real(dir.parent().unwrap_or(&dir)) || !real(&dir) || !dir.join("module.toml").is_file() {
+                return Err(Refusal::Conflict(format!(
+                    "{course} {version} is recorded but its folder is missing, so it can't be activated"
+                )));
+            }
             let from = c.active_version.clone();
             let outcome = if from.as_deref() == Some(version) {
                 "unchanged"
@@ -653,6 +671,13 @@ impl CourseStore {
         )?;
         let rows = stmt.query_map(params![course, limit as i64], |r| {
             let data: String = r.get(7)?;
+            let data = serde_json::from_str(&data).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    7,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?;
             Ok(LogRow {
                 seq: r.get(0)?,
                 at: r.get(1)?,
@@ -661,7 +686,7 @@ impl CourseStore {
                 course_id: r.get(4)?,
                 source_id: r.get(5)?,
                 outcome: r.get(6)?,
-                data: serde_json::from_str(&data).unwrap_or(serde_json::Value::Null),
+                data,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

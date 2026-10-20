@@ -1071,6 +1071,18 @@ pub fn load_installed(courses_dir: &Path, active: &HashMap<String, String>) -> L
         errors: Vec::new(),
         notes: Vec::new(),
     };
+    // `{data}/courses` itself may not be a link: nothing behind one loads.
+    match fs::symlink_metadata(courses_dir) {
+        Ok(m) if !m.is_dir() => {
+            lib.errors.push(diag(
+                courses_dir,
+                None,
+                "is a symbolic link or not a folder, so no imported course is loaded",
+            ));
+            return lib;
+        }
+        _ => {}
+    }
     match fs::read_dir(courses_dir) {
         Ok(entries) => {
             for e in entries.flatten() {
@@ -1124,6 +1136,35 @@ pub fn load_installed(courses_dir: &Path, active: &HashMap<String, String>) -> L
     lib
 }
 
+/// Every id a folder in `modules_dir` claims, whether or not it loads:
+/// the `id` in its `module.toml` when that much parses, else the folder's
+/// name. Duplicates are included. These ids are reserved for bundled
+/// modules: an import may not take one.
+fn bundled_claims(modules_dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(dirs) = sorted_subdirs(modules_dir) else {
+        return Vec::new();
+    };
+    dirs.into_iter()
+        .map(|(name, path)| {
+            let id = fs::read_to_string(path.join("module.toml"))
+                .ok()
+                .and_then(|t| t.parse::<toml::Table>().ok())
+                .and_then(|t| t.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                .unwrap_or(name);
+            (id, path)
+        })
+        .collect()
+}
+
+/// The ids bundled with the server ([`bundled_claims`]), for the version
+/// rules: taken from the folders, not from what loaded.
+pub fn bundled_ids(modules_dir: &Path) -> HashSet<String> {
+    bundled_claims(modules_dir)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
 /// The server's library (Plan 2e): the bundled `modules_dir` first, then
 /// the active imports ([`load_installed`]). An import whose id a bundled
 /// folder claims, including a duplicated bundled id that loads for
@@ -1135,7 +1176,11 @@ pub fn load_server_library(
     courses_dir: &Path,
     active: &HashMap<String, String>,
 ) -> Library {
-    let (mut modules, mut errors, claimed) = load_folder(modules_dir);
+    let (mut modules, mut errors, mut claimed) = load_folder(modules_dir);
+    // A bundled folder that fails to load still reserves its id.
+    for (id, folder) in bundled_claims(modules_dir) {
+        claimed.entry(id).or_insert(folder);
+    }
     let imports = load_installed(courses_dir, active);
     errors.extend(imports.errors);
     for m in imports.modules {

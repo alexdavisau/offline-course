@@ -190,24 +190,74 @@ enum Elsewhere {
     Import,
 }
 
-/// Whether the module sits in a data folder's downloads,
-/// `<data>/modules/<id>@<version>`, where the local app keeps modules it
-/// downloaded from a server, or in its imported courses,
-/// `<data>/courses/<id>/<version>`, where the server keeps courses
-/// uploaded or fetched from GitHub.
-fn elsewhere(m: &Module) -> Option<Elsewhere> {
-    let root = fs::canonicalize(&m.root).unwrap_or_else(|_| m.root.clone());
-    let named = |p: &Path, want: &str| p.file_name().is_some_and(|n| n == want);
-    if named(&root, &format!("{}@{}", m.id, m.version))
-        && root.parent().is_some_and(|p| named(p, "modules"))
-    {
+/// `p` made absolute and with `.` and `..` resolved by name, never
+/// following a link: the path as typed, so a linked `courses` folder
+/// still reads as `courses`.
+fn lexical(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap_or_default().join(p)
+    };
+    let mut out = PathBuf::new();
+    for c in abs.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Where the folder `root` sits, by its names alone: in a data folder's
+/// downloads (`modules/<id>@<version>`), its imported courses
+/// (`courses/<id>/<version>`), or a staging folder under either
+/// (`modules/.staging-*`, `courses/.staging-*`), which holds unvetted code
+/// from elsewhere while an install runs or after one was cut short.
+/// Folder names compare case-insensitively, as macOS folders do.
+fn elsewhere_at(root: &Path, m: &Module) -> Option<Elsewhere> {
+    let name = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let is = |p: Option<&Path>, want: &str| p.is_some_and(|p| name(p).eq_ignore_ascii_case(want));
+    let parent = root.parent();
+    if name(root).starts_with(".staging-") {
+        if is(parent, "courses") {
+            return Some(Elsewhere::Import);
+        }
+        if is(parent, "modules") {
+            return Some(Elsewhere::Download);
+        }
+    }
+    if is(Some(root), &format!("{}@{}", m.id, m.version)) && is(parent, "modules") {
         return Some(Elsewhere::Download);
     }
-    let id_dir = root.parent().filter(|_| named(&root, &m.version));
-    if id_dir.is_some_and(|d| named(d, &m.id) && d.parent().is_some_and(|p| named(p, "courses"))) {
+    if is(Some(root), &m.version)
+        && is(parent, &m.id)
+        && is(parent.and_then(Path::parent), "courses")
+    {
         return Some(Elsewhere::Import);
     }
     None
+}
+
+/// Whether the module sits in a data folder's downloads,
+/// `<data>/modules/<id>@<version>`, where the local app keeps modules it
+/// downloaded from a server, in its imported courses,
+/// `<data>/courses/<id>/<version>`, where the server keeps courses
+/// uploaded or fetched from GitHub, or in a staging folder under either
+/// ([`elsewhere_at`]). The path is tested both as typed and with links
+/// resolved, so a link on either side can't hide where the code came from.
+fn elsewhere(m: &Module) -> Option<Elsewhere> {
+    let typed = lexical(&m.root);
+    let real = fs::canonicalize(&m.root).unwrap_or_else(|_| typed.clone());
+    elsewhere_at(&typed, m).or_else(|| elsewhere_at(&real, m))
 }
 
 /// Whether the module's code came from elsewhere ([`elsewhere`]).

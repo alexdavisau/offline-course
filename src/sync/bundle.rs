@@ -261,7 +261,7 @@ fn check_layout<'a>(
 
 /// The checks [`decode`] makes, on files that are already decoded: the
 /// file count, every path, case clashes, the size caps and `module.toml`.
-fn check_files(files: &[(String, Vec<u8>)]) -> Result<(), String> {
+pub(crate) fn check_files(files: &[(String, Vec<u8>)]) -> Result<(), String> {
     if files.len() > MAX_FILES {
         return Err(format!("the bundle has more than {MAX_FILES} files"));
     }
@@ -456,11 +456,23 @@ pub fn stage_into(
     files: &[(String, Vec<u8>)],
 ) -> Result<Staged, Vec<Diagnostic>> {
     let name = format!("{id}@{version}");
-    let refuse = |message: String| refusal(&name, message);
     if let Some(why) = name_problem(id, version) {
-        return Err(refuse(why));
+        return Err(refusal(&name, why));
     }
-    check_files(files).map_err(refuse)?;
+    check_files(files).map_err(|m| refusal(&name, m))?;
+    stage_checked(root, id, version, files)
+}
+
+/// [`stage_into`] for `files` that already passed its name and file
+/// checks (`install` made them while decoding).
+fn stage_checked(
+    root: &Path,
+    id: &str,
+    version: &str,
+    files: &[(String, Vec<u8>)],
+) -> Result<Staged, Vec<Diagnostic>> {
+    let name = format!("{id}@{version}");
+    let refuse = |message: String| refusal(&name, message);
     let path = root.join(format!(".staging-{}", uuid::Uuid::new_v4()));
     make_dir(&path).map_err(|e| refuse(format!("cannot create a staging folder: {e}")))?;
     let checked = (|| {
@@ -526,7 +538,7 @@ pub fn install(data_dir: &Path, b: &Bundle) -> Result<PathBuf, Vec<Diagnostic>> 
         return Err(refuse(format!("{name} is already installed")));
     }
     // Installed meanwhile by another download: `commit` keeps that one.
-    stage_into(&root, &b.id, &b.version, &files)?.commit(&target)
+    stage_checked(&root, &b.id, &b.version, &files)?.commit(&target)
 }
 
 #[cfg(test)]

@@ -89,13 +89,7 @@ impl Env {
     }
 
     fn bundled_ids(&self) -> HashSet<String> {
-        self.modules
-            .snapshot()
-            .modules
-            .iter()
-            .filter(|m| m.root.starts_with(self.bundled.path()))
-            .map(|m| m.id.clone())
-            .collect()
+        trainer::module::bundled_ids(self.bundled.path())
     }
 
     fn plan(
@@ -996,4 +990,313 @@ fn secret_set_is_read_at_next_use() {
     assert!(server.get("update-check-push-url").unwrap().is_none());
     assert!(server.meta("update-check-push-url").unwrap().is_none());
     cli.clear("update-check-push-url").unwrap();
+}
+
+// ------------------------------------------------------- fix round 1
+
+/// Runs `trainer validate` and `trainer check` on `dir` and expects both
+/// to refuse the code-running check (exit 2) without running it.
+#[cfg(feature = "local")]
+fn cli_refuses(dir: &Path, marker: &Path, why: &str) {
+    let trainer = env!("CARGO_BIN_EXE_trainer");
+    let out = std::process::Command::new(trainer)
+        .arg("validate")
+        .arg(dir)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "validate {}: {stderr}",
+        dir.display()
+    );
+    assert!(stderr.contains(why), "{stderr}");
+    let work = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(trainer)
+        .arg("check")
+        .arg(dir)
+        .args(["code", "--work"])
+        .arg(work.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "check {}: {stderr}",
+        dir.display()
+    );
+    assert!(!marker.exists(), "{} ran natively", dir.display());
+}
+
+/// M1: a linked `{data}/courses` or id folder hides nothing from the CLI,
+/// loads nothing on the server, and stops `serve`.
+#[cfg(unix)]
+#[test]
+fn imported_course_behind_a_link_never_runs_or_loads() {
+    let store = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let marker = store.path().join("marker");
+    #[cfg(feature = "local")]
+    marker_course(&store.path().join("mk/1.0.0"), &marker);
+    #[cfg(not(feature = "local"))]
+    write_tree(&store.path().join("mk/1.0.0"), &course("mk", "1.0.0", "Mk"));
+    std::os::unix::fs::symlink(store.path(), data.path().join("courses")).unwrap();
+    #[cfg(feature = "local")]
+    {
+        cli_refuses(
+            &data.path().join("courses/mk/1.0.0"),
+            &marker,
+            "course imported into a server",
+        );
+        // A linked id folder, under a real `courses`.
+        let other = tempfile::tempdir().unwrap();
+        fs::create_dir_all(other.path().join("courses")).unwrap();
+        std::os::unix::fs::symlink(store.path().join("mk"), other.path().join("courses/mk"))
+            .unwrap();
+        cli_refuses(
+            &other.path().join("courses/mk/1.0.0"),
+            &marker,
+            "course imported into a server",
+        );
+        // A case variant of `courses`.
+        let upper = tempfile::tempdir().unwrap();
+        marker_course(&upper.path().join("Courses/mk/1.0.0"), &marker);
+        cli_refuses(
+            &upper.path().join("Courses/mk/1.0.0"),
+            &marker,
+            "course imported into a server",
+        );
+    }
+
+    // The server loads nothing through the link.
+    let mut active = HashMap::new();
+    active.insert("mk".to_string(), "1.0.0".to_string());
+    let lib = trainer::module::load_installed(&data.path().join("courses"), &active);
+    assert!(lib.modules.is_empty());
+    assert_eq!(lib.errors.len(), 1, "{:?}", lib.errors);
+    assert!(
+        lib.errors[0].message.contains("symbolic link"),
+        "{:?}",
+        lib.errors
+    );
+
+    // And won't start.
+    let refused = |data: &Path| {
+        let modules = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_trainer"))
+            .args(["serve", "--bind", "127.0.0.1:0", "--data-dir"])
+            .arg(data)
+            .arg("--modules")
+            .arg(modules.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success(), "{stdout}{stderr}");
+        assert!(!stdout.contains("listening"), "{stdout}");
+        assert!(stderr.contains("symbolic link"), "{stderr}");
+    };
+    refused(data.path());
+    // A linked version folder under real folders.
+    let d2 = tempfile::tempdir().unwrap();
+    fs::create_dir_all(d2.path().join("courses/mk")).unwrap();
+    std::os::unix::fs::symlink(
+        store.path().join("mk/1.0.0"),
+        d2.path().join("courses/mk/1.0.0"),
+    )
+    .unwrap();
+    refused(d2.path());
+    assert!(!marker.exists());
+}
+
+/// M2: a staging folder holds unvetted code; the CLI never runs it.
+#[cfg(feature = "local")]
+#[test]
+fn staging_folder_code_never_runs_from_the_cli() {
+    let data = tempfile::tempdir().unwrap();
+    let marker = data.path().join("marker");
+    let course_staging = data.path().join("courses/.staging-0000");
+    marker_course(&course_staging, &marker);
+    cli_refuses(&course_staging, &marker, "course imported into a server");
+    let download_staging = data.path().join("modules/.staging-0001");
+    marker_course(&download_staging, &marker);
+    cli_refuses(&download_staging, &marker, "was downloaded from a server");
+}
+
+/// M3: reloads run one at a time, so a reload that read the store before
+/// an activate can't swap its older set in after the activate's reload.
+#[test]
+fn concurrent_reloads_never_leave_a_stale_set() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let env = Env::new();
+    env.install("crs", "1.0.0", "One", &upload());
+    env.install("crs", "1.1.0", "Two", &upload());
+    env.activate("crs", "1.0.0");
+    let env = Arc::new(env);
+
+    // A: loads 1.0.0, then holds its swap until released (or 2 s).
+    let (loaded_tx, loaded_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let a = {
+        let env = env.clone();
+        std::thread::spawn(move || {
+            env.modules.reload_pausing_before_swap(|| {
+                loaded_tx.send(()).unwrap();
+                let _ = release_rx.recv_timeout(Duration::from_secs(2));
+            })
+        })
+    };
+    loaded_rx.recv().unwrap();
+    // B: the activate's reload, started while A holds its old load.
+    env.store.activate("crs", "1.1.0", None).unwrap();
+    let b = {
+        let env = env.clone();
+        std::thread::spawn(move || env.modules.reload())
+    };
+    // Unserialised, B would swap 1.1.0 in now and A's 1.0.0 after it.
+    std::thread::sleep(Duration::from_millis(200));
+    release_tx.send(()).unwrap();
+    a.join().unwrap();
+    b.join().unwrap();
+    assert_eq!(env.loaded()["crs"].0, "1.1.0", "the newest state wins");
+}
+
+/// M4: a bundled folder that fails to load still reserves its id, and so
+/// does a duplicated one, for the rules and for the library.
+#[test]
+fn broken_bundled_folder_still_reserves_its_id() {
+    let env = Env::new();
+    env.install("crs", "1.0.0", "Imported", &upload());
+    env.install("dup", "1.0.0", "Imported", &upload());
+    env.activate("crs", "1.0.0");
+    env.activate("dup", "1.0.0");
+    // A bundled `crs` whose lesson is broken, and two bundled `dup`s.
+    let mut broken = course("crs", "0.5.0", "Bundled");
+    for (p, b) in &mut broken {
+        if p.ends_with("01-hello/lesson.md") {
+            *b = b"+++\nwork_area = \"nope\"\n+++\n# X\n".to_vec();
+        }
+    }
+    write_tree(&env.bundled.path().join("crs"), &broken);
+    write_tree(
+        &env.bundled.path().join("dup-a"),
+        &course("dup", "0.5.0", "A"),
+    );
+    write_tree(
+        &env.bundled.path().join("dup-b"),
+        &course("dup", "0.5.0", "B"),
+    );
+    // Only module.toml unreadable: the folder name is the claim.
+    fs::create_dir_all(env.bundled.path().join("bare")).unwrap();
+    env.modules.reload();
+    let set = env.modules.snapshot();
+    assert!(
+        set.modules.is_empty(),
+        "{:?}",
+        set.modules.iter().map(|m| &m.root).collect::<Vec<_>>()
+    );
+    for id in ["crs", "dup"] {
+        assert!(
+            set.load_errors
+                .iter()
+                .any(|d| d.message.contains(&format!("imported course `{id}`"))),
+            "{id}: {:?}",
+            set.load_errors
+        );
+    }
+    let ids = trainer::module::bundled_ids(env.bundled.path());
+    for id in ["crs", "dup", "bare"] {
+        assert!(ids.contains(id), "{id}: {ids:?}");
+    }
+    let e = env
+        .plan("bare", "1.0.0", &course("bare", "1.0.0", "X"), &upload())
+        .unwrap_err();
+    assert!(e.to_string().contains("ships with the server"), "{e}");
+}
+
+/// M6: activate refuses a removed course and a version whose folder is gone.
+#[test]
+fn activate_refuses_removed_course_and_missing_folder() {
+    let env = Env::new();
+    env.install("crs", "1.0.0", "One", &upload());
+    env.install("crs", "1.1.0", "Two", &upload());
+    env.activate("crs", "1.0.0");
+    fs::remove_dir_all(env.courses_dir().join("crs/1.1.0")).unwrap();
+    let e = env.store.activate("crs", "1.1.0", None).unwrap_err();
+    assert_eq!(e.status(), 409);
+    assert!(e.to_string().contains("folder is missing"), "{e}");
+    env.raw()
+        .execute(
+            "UPDATE cm_courses SET state = 'removed' WHERE id = 'crs'",
+            [],
+        )
+        .unwrap();
+    let e = env.store.activate("crs", "1.0.0", None).unwrap_err();
+    assert_eq!(e.status(), 409);
+    assert!(e.to_string().contains("removed"), "{e}");
+    assert_eq!(
+        env.store
+            .course("crs")
+            .unwrap()
+            .unwrap()
+            .active_version
+            .as_deref(),
+        Some("1.0.0")
+    );
+}
+
+/// M5 and M7: a hand-set secret loses one trailing newline; `set_at` is
+/// the injected clock's; caps come before hashing; a bad log row is an
+/// error, never null.
+#[test]
+fn small_store_and_secret_rules() {
+    let data = tempfile::tempdir().unwrap();
+    let start = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    let secrets = SecretStore::open(data.path())
+        .unwrap()
+        .with_clock(Arc::new(trainer::accounts::ManualClock::new(start)));
+    secrets.set("a", &Secret::new("v"), None).unwrap();
+    assert_eq!(secrets.meta("a").unwrap().unwrap().set_at, 1_000_000);
+    for (written, read) in [
+        ("tok\n", "tok"),
+        ("tok\r\n", "tok"),
+        ("tok\n\n", "tok\n"),
+        ("tok", "tok"),
+    ] {
+        let p = data.path().join("secrets/hand");
+        fs::write(&p, written).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        assert_eq!(
+            secrets.get("hand").unwrap().unwrap().expose(),
+            read,
+            "{written:?}"
+        );
+    }
+
+    let env = Env::new();
+    let mut big = course("crs", "1.0.0", "One");
+    big.push((
+        "01-basics/huge.bin".to_string(),
+        vec![0u8; bundle::MAX_FILE_BYTES + 1],
+    ));
+    let e = env.plan("crs", "1.0.0", &big, &upload()).unwrap_err();
+    assert_eq!(e.status(), 422);
+    assert!(e.to_string().contains("size limit"), "{e}");
+
+    env.install("crs", "1.0.0", "One", &upload());
+    env.raw()
+        .execute(
+            "INSERT INTO cm_log (at, actor_user_id, action, course_id, source_id, outcome, data_json) \
+             VALUES (0, NULL, 'x', 'crs', NULL, 'ok', 'not json')",
+            [],
+        )
+        .unwrap();
+    assert!(env.store.log("crs", 50).is_err());
 }

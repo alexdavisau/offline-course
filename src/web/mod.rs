@@ -111,6 +111,10 @@ impl LibrarySource {
 pub struct SharedModules {
     set: RwLock<Arc<ModuleSet>>,
     source: Option<LibrarySource>,
+    /// Held across a reload's load and swap, so reloads run one at a time
+    /// and the last to finish read the newest state: two interleaved
+    /// reloads can't leave the older load swapped in.
+    reloading: std::sync::Mutex<()>,
 }
 
 impl SharedModules {
@@ -121,6 +125,7 @@ impl SharedModules {
                 load_errors,
             })),
             source: None,
+            reloading: std::sync::Mutex::new(()),
         }
     }
 
@@ -138,12 +143,23 @@ impl SharedModules {
         self.source.as_ref()
     }
 
-    /// Loads the source again and swaps it in (a no-op without one).
+    /// Loads the source again and swaps it in (a no-op without one), one
+    /// reload at a time, each reading the source as it is when it starts.
     /// Blocking: file reads. From async code use
     /// [`reload_off_workers`](Self::reload_off_workers).
     pub fn reload(&self) {
+        self.reload_pausing_before_swap(|| {});
+    }
+
+    /// [`reload`](Self::reload), calling `pause` between the load and the
+    /// swap. Tests only: it holds a reload open to show that a second one
+    /// waits for it.
+    #[doc(hidden)]
+    pub fn reload_pausing_before_swap(&self, pause: impl FnOnce()) {
         if let Some(src) = &self.source {
+            let _one_at_a_time = self.reloading.lock().unwrap_or_else(|e| e.into_inner());
             let lib = src.load();
+            pause();
             self.swap(lib.modules, lib.errors);
         }
     }

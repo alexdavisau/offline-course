@@ -3,7 +3,8 @@
 //! `trainer backup`. A source's GitHub token is `source-<id>`; the Kuma
 //! push URL is `update-check-push-url`.
 //!
-//! A secret is read from its file at each use, so `trainer secret set`
+//! A secret is read from its file at each use (less one trailing newline,
+//! which a file set by hand ends in), so `trainer secret set`
 //! takes effect without a restart (E39). Its value never reaches a log
 //! line, an error or a response: [`Secret`]'s `Debug` and `Display` print
 //! `[secret]`, and the only way to the value is [`Secret::expose`].
@@ -13,8 +14,12 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use std::sync::Arc;
+
 use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
+
+use crate::accounts::{unix_seconds, Clock, SystemClock};
 
 /// A secret value. It prints as `[secret]`, however it is printed.
 #[derive(Clone, PartialEq, Eq)]
@@ -52,9 +57,19 @@ pub struct SecretMeta {
 }
 
 /// The `{data}/secrets` folder.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SecretStore {
     dir: PathBuf,
+    /// Where `set_at` comes from: the server's clock (tests inject one).
+    clock: Arc<dyn Clock>,
+}
+
+impl fmt::Debug for SecretStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretStore")
+            .field("dir", &self.dir)
+            .finish()
+    }
 }
 
 /// Whether `name` can name a secret file: 1–64 of `a-z`, `0-9` and `-`,
@@ -120,7 +135,16 @@ impl SecretStore {
         for e in fs::read_dir(&dir).with_context(|| format!("cannot read {}", dir.display()))? {
             owner_only(&e?.path())?;
         }
-        Ok(SecretStore { dir })
+        Ok(SecretStore {
+            dir,
+            clock: Arc::new(SystemClock),
+        })
+    }
+
+    /// This store, taking `set_at` from `clock` (`ServerState.clock`).
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     fn path(&self, name: &str, suffix: &str) -> anyhow::Result<PathBuf> {
@@ -136,7 +160,7 @@ impl SecretStore {
     /// old value or the new one, never part of one.
     pub fn set(&self, name: &str, value: &Secret, by: Option<&str>) -> anyhow::Result<()> {
         let meta = SecretMeta {
-            set_at: crate::accounts::unix_seconds(std::time::SystemTime::now()),
+            set_at: unix_seconds(self.clock.now()),
             set_by: by.map(str::to_string),
         };
         self.write(&self.path(name, "")?, value.expose().as_bytes())?;
@@ -174,8 +198,15 @@ impl SecretStore {
             Err(e) => return Err(e).with_context(|| format!("cannot check {}", path.display())),
             Ok(_) => owner_only(&path)?,
         }
-        let value =
+        let mut value =
             fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
+        // A file set by hand (`echo token > …`) ends in one newline that is
+        // no part of the secret; it would break an `Authorization` header.
+        if value.ends_with("\r\n") {
+            value.truncate(value.len() - 2);
+        } else if value.ends_with('\n') {
+            value.pop();
+        }
         Ok(Some(Secret(value)))
     }
 

@@ -64,3 +64,43 @@ pub fn commit(staged: Staged, data_dir: &Path) -> Result<PathBuf, Vec<Diagnostic
     let target = safe_join_existing(&id_dir, &version).map_err(refuse)?;
     staged.commit(&target)
 }
+
+/// Refuses `{data}/courses`, or any course or version folder in it, that
+/// is a symbolic link: imported code is only ever where the server put it.
+/// `serve` runs this before it loads anything.
+pub fn check_no_links(data_dir: &Path) -> anyhow::Result<()> {
+    use anyhow::bail;
+    let root = crate::module::courses_dir(data_dir);
+    let link = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
+    if link(&root) {
+        bail!(
+            "{} is a symbolic link; imported courses must be in a real folder",
+            root.display()
+        );
+    }
+    let Ok(ids) = std::fs::read_dir(&root) else {
+        return Ok(());
+    };
+    for id in ids {
+        let id = id?.path();
+        if link(&id) {
+            bail!(
+                "{} is a symbolic link; a course folder must be real",
+                id.display()
+            );
+        }
+        if !id.is_dir() {
+            continue;
+        }
+        for v in std::fs::read_dir(&id)? {
+            let v = v?.path();
+            if link(&v) {
+                bail!(
+                    "{} is a symbolic link; a version folder must be real",
+                    v.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}

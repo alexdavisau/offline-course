@@ -952,6 +952,8 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
     // Owner-only secrets or no start (§3.12); this also creates the folder.
     crate::courses::secrets::SecretStore::open(&config.data_dir)
         .context("refusing to start: the secrets folder can't be used")?;
+    crate::courses::layout::check_no_links(&config.data_dir)
+        .context("refusing to start: an imported course folder is a link")?;
     let courses = Arc::new(
         crate::courses::CourseStore::open(
             &config.data_dir.join("progress.db"),
