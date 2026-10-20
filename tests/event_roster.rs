@@ -31,6 +31,7 @@ const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
 const SEAT_ME: &str = "Waiting for the facilitator to seat you";
 const PICK_TABLE: &str = "Pick your table first";
 const NOT_IN_EVENT: &str = "That isn't part of this event";
+const TEAM_ID_REFUSED: &str = "team: ids belong to event tables, which only the server records";
 const UNREADABLE: &str = "This event can't be opened on this server version. Ask your facilitator.";
 
 #[cfg(feature = "sandbox")]
@@ -869,17 +870,6 @@ async fn every_lesson_route_acts_for_the_team() {
         "the table's draft is reset"
     );
     covered.push((Method::POST, "/api/lessons/{id}/{key}/reset"));
-    // run: an answer lesson has nothing to run on the server; it reads no one's work.
-    let (status, _) = s
-        .send_as(
-            Some(&a),
-            Method::POST,
-            &format!("{}/run", lesson(key)),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    covered.push((Method::POST, "/api/lessons/{id}/{key}/run"));
     // preview-check never runs on the server.
     let (status, _) = s
         .send_as(
@@ -936,10 +926,14 @@ async fn every_lesson_route_acts_for_the_team() {
     assert!(s.events_of(&ann.id).is_empty());
     assert!(s.events_of(&bob.id).is_empty());
 
-    // The test covers every lesson route the inventory lists.
+    // The test covers every lesson route the inventory lists. Run reads
+    // work only with the sandbox: its identity is pinned by
+    // `run_reads_the_tables_files`, which only that build has.
+    let run = (Method::POST, "/api/lessons/{id}/{key}/run");
     for row in LEARNER_MUTATIONS
         .iter()
         .filter(|(_, p)| p.starts_with("/api/lessons/"))
+        .filter(|row| **row != run)
     {
         assert!(covered.contains(row), "not driven as a member: {row:?}");
     }
@@ -1211,10 +1205,9 @@ async fn push_cannot_write_team_identity() {
 
     // A pairing can't name the table's id as its local learner.
     let (status, body) = pair(key().await, team.clone()).await;
-    assert!(
-        status == StatusCode::UNPROCESSABLE_ENTITY || status == StatusCode::CONFLICT,
-        "{status} {body}"
-    );
+    // The pair-level guard, before any link is claimed.
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], TEAM_ID_REFUSED);
     assert_eq!(s.state.store.link_owner(&team).unwrap(), None);
     // `claim_link` refuses one outright.
     assert!(!s.state.store.claim_link(&team, &sam.id).unwrap());
@@ -1281,6 +1274,11 @@ async fn push_cannot_write_team_identity() {
         ["e-team", "l-team-local", "l-team-own", "l-team-server"],
         "{body}"
     );
+    // Each for the `team:` rule itself, not an older rule that happens to
+    // catch it.
+    for r in body["rejected"].as_array().unwrap() {
+        assert_eq!(r["reason"], TEAM_ID_REFUSED, "{r}");
+    }
     assert_eq!(
         body["accepted"], 2,
         "the device's own link and event: {body}"
@@ -1415,7 +1413,8 @@ async fn sandbox_quota_follows_the_person() {
     assert!(refused, "Ann's quota ran out");
     let (status, body) = s.send_as(Some(&b), Method::POST, &check_path, None).await;
     assert_eq!(status, StatusCode::OK, "Bob's own quota: {body}");
-    // Run as a member reads the table's file, under the member's quota.
+    // Run as a member works under the member's own quota (which file it
+    // reads is pinned by `run_reads_the_tables_files`).
     let (status, body) = s
         .send_as(
             Some(&b),
@@ -1435,6 +1434,74 @@ async fn sandbox_quota_follows_the_person() {
     let team = s.events_of(&ev.team_learner(0));
     assert!(kinds(&team, key).contains(&EventKind::Passed));
     assert!(s.events_of(&ann.id).is_empty());
+}
+
+/// Run as a member reads the table's working copy, never the member's own
+/// practice copy of the same file, and their own again once the event
+/// closes (Task 3 review I1).
+#[cfg(feature = "sandbox")]
+#[tokio::test]
+async fn run_reads_the_tables_files() {
+    let s = Server::with(|st| st.sandbox = Some(shared_sandbox()));
+    let (ann, bob) = (s.learner("ann"), s.learner("bob"));
+    let (a, b) = (s.cookie(&ann), s.cookie(&bob));
+    let key = "upstream";
+    let file = format!("{}/files/query.sql", lesson(key));
+    let run = format!("{}/run", lesson(key));
+    // Bob's own practice copy, before the event.
+    let (status, body) = s
+        .send_as(
+            Some(&b),
+            Method::PUT,
+            &file,
+            Some(json!({"content": "SELECT 'own-practice' AS marker;"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, out) = s.send_as(Some(&b), Method::POST, &run, None).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert!(out.to_string().contains("own-practice"), "{out}");
+
+    let ev = s
+        .event("case-0", 1, json!({"play_chapters": ["01-the-case"]}))
+        .await;
+    s.add(
+        &ev,
+        json!({"user_ids": [ann.id, bob.id], "team": ev.teams[0]}),
+    )
+    .await;
+    s.go(&ev, "lobby").await;
+    s.go(&ev, "running").await;
+    let (status, body) = s
+        .send_as(
+            Some(&a),
+            Method::PUT,
+            &file,
+            Some(json!({"content": "SELECT 'table-run' AS marker;"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        s.file_of(&bob.id, key, "query.sql").as_deref(),
+        Some("SELECT 'own-practice' AS marker;"),
+        "Bob's own copy is unchanged"
+    );
+
+    let (status, out) = s.send_as(Some(&b), Method::POST, &run, None).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let text = out.to_string();
+    assert!(
+        text.contains("table-run"),
+        "Run reads the table's file: {text}"
+    );
+    assert!(!text.contains("own-practice"), "never Bob's own: {text}");
+
+    s.go(&ev, "closed").await;
+    let (status, out) = s.send_as(Some(&b), Method::POST, &run, None).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let text = out.to_string();
+    assert!(text.contains("own-practice"), "his own again: {text}");
+    assert!(!text.contains("table-run"), "{text}");
 }
 
 // ---------------------------------------------------------- event status
@@ -1645,6 +1712,22 @@ async fn unreadable_live_event_refuses_its_module() {
         (Method::POST, format!("{}/hint", lesson(key)), None),
         (Method::POST, format!("{}/solution", lesson(key)), None),
         (Method::POST, format!("{}/reset", lesson(key)), None),
+        (Method::POST, format!("{}/run", lesson(key)), None),
+        (
+            Method::DELETE,
+            format!("{}/files/answer.txt.conflict", lesson(key)),
+            None,
+        ),
+        (
+            Method::GET,
+            format!("{}/answers", lesson("accusation-no-sql")),
+            None,
+        ),
+        (
+            Method::PUT,
+            format!("{}/answers", lesson("accusation-no-sql")),
+            Some(json!({"answers": ["x"]})),
+        ),
     ] {
         let (status, b) = s.send_as(Some(&cookie), method.clone(), &path, body).await;
         assert_eq!(status, StatusCode::CONFLICT, "{method} {path}: {b}");
@@ -1655,6 +1738,10 @@ async fn unreadable_live_event_refuses_its_module() {
         "no fallback to their own id"
     );
     assert_eq!(s.file_of(&sam.id, key, "answer.txt"), None);
+    assert_eq!(
+        s.file_of(&sam.id, "accusation-no-sql", "answers.toml"),
+        None
+    );
 
     // The library and other modules still work.
     let (status, list) = s

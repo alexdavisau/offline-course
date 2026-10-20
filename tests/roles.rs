@@ -440,7 +440,9 @@ async fn every_facilitator_route_admits_facilitator() {
         // The member is on the roster for every probe, whatever an earlier
         // one (a removal) did: `{user}` is always a real member (Task 2
         // review).
-        let _ = events.add_members(&f.event, &[&f.member.id], Some(&f.team), &fay.id);
+        events
+            .add_members(&f.event, &[&f.member.id], Some(&f.team), &fay.id)
+            .unwrap();
         let uri = s.event_uri(path, &f);
         let (status, body) = s.send(method, &uri, Some(&facilitator)).await;
         assert!(
