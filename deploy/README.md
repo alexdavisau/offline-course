@@ -172,27 +172,32 @@ runtime.
 
 ## Rollback
 
-Rolling back is not a tag swap. The compose names flags (`--sandbox-slots`,
-`--sandbox-slot-memory-mb`, `--sandbox-slot-scratch-mb`) that the
-pre-sandbox image `trainer-local:2026-10-19-77a72a2` doesn't know: put that
-tag into this compose and `serve` exits at start and the container restart
-loops. Put back the previous image and its compose together:
-`compose.prev.yml` is stack 39's compose before the sandbox deploy, byte for
-byte the file in `infra-stacks` at `e3aabda`
-(SHA-256 `52a747a30a01fb7e8a8281140d42ea1226dff3821ad006d3c056b448198293d6`;
-its own "Keep the previous tag" comment predates this section). Keep that
-image on Pinky until the sandbox deploy has settled.
+Put back the previous image and its compose together: `compose.prev.yml`
+is stack 39's compose before the event-mode deploy (Plan 2d), byte for byte
+the file in `infra-stacks` at `1216025`, the Plan 2c stack with image
+`trainer-local:2026-10-20-76fce01`
+(SHA-256 `f0723b526c35c41a89ab722b93d9c90942e60a1f0e9e99ab165351d2e4fdca37`).
+It differs from `compose.yml` only in the image line, and
+`tests/deploy_compose.rs` holds both to that. Keep that image on Pinky until
+the event-mode deploy has settled. An older image is not a tag swap: the
+pre-sandbox `trainer-local:2026-10-19-77a72a2` doesn't know this compose's
+sandbox flags, and `serve` would exit at start and restart loop. Its
+compose is in `infra-stacks` at `e3aabda`.
 
-The data needs nothing: there is no schema change, the server's work files
-and progress events have the same shape, and the lesson keys and revisions
-are unchanged, so the data directory works under either image.
+The data needs no step. Plan 2d's schema is additive (the `em_*` tables,
+their indexes and triggers only, and extra fields in progress-event
+details), and the 2c binary ignores all of it, so the data directory works
+under either image. **But** the 2c image doesn't refuse `team:` learner ids
+in pairing, sync or links, and team ids are printed on the table cards:
+after a rollback, don't hand out cards and don't pair devices until 2d is
+back.
 
 Through Portainer's API (the token as in the Nexus Portainer note, never
 echoed; `PUT` replaces the stack's `env`, so it is read and sent back),
 from the repo root, one line each:
 
-Before the sandbox deploy, check that the live stack is the one saved here
-(the same SHA-256 as above):
+Before a deploy, check that the live stack is the one saved here (the same
+SHA-256 as above):
 
 ```sh
 curl -sk -H "X-API-Key: $T" https://192.168.1.22:9443/api/stacks/39/file | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["StackFileContent"])' | shasum -a 256
