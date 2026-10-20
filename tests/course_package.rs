@@ -437,3 +437,98 @@ fn package_rejects_duplicate_and_case_colliding_paths() {
         assert!(why.contains("both a file and a folder"), "{why}");
     }
 }
+
+#[test]
+fn package_refuses_unicode_lookalike_and_bidi_names() {
+    // Names a Mac would fold into one (case folding, NFC/NFD) or that
+    // look like another: a course file's path must be ASCII.
+    for extra in [
+        vec![("greet/\u{130}x.txt", "1"), ("greet/ix.txt", "2")],
+        vec![("greet/caf\u{e9}.md", "1"), ("greet/cafe\u{301}.md", "2")],
+        vec![("greet/\u{df}.txt", "1"), ("greet/SS.txt", "2")],
+        vec![("greet/\u{ff0e}\u{ff0e}/x.txt", "1")],
+        vec![("greet/caf\u{e9}.md", "1")],
+    ] {
+        let entries: Vec<Entry<'_>> = extra
+            .iter()
+            .map(|(n, b)| Entry::File(n, b.as_bytes()))
+            .collect();
+        let why = refused(&with_extra("greet/", &entries));
+        assert!(why.contains("outside ASCII"), "{extra:?}: {why}");
+        // Shown escaped, never as the raw characters.
+        assert!(why.is_ascii(), "{why}");
+    }
+    // A non-ASCII name that is never written (outside every course) is
+    // only skipped.
+    let z = zip_courses(
+        &[("repo/modules/greet/", &course("greet"))],
+        &[Entry::File("repo/docs/\u{65e5}\u{672c}.md", b"x")],
+    );
+    let p = read(&z);
+    assert_eq!(p.bundles.len(), 1);
+    assert!(
+        p.skipped
+            .contains(&"repo/docs/\u{65e5}\u{672c}.md".to_string()),
+        "{:?}",
+        p.skipped
+    );
+    // Bidi controls and other invisible formatting characters, in a
+    // course or outside it: refused, and escaped in the diagnostic.
+    for (name, shown) in [
+        ("greet/evil\u{202e}dm.txt", "\\u{202e}"),
+        ("greet/a\u{2066}b.md", "\\u{2066}"),
+        ("greet/a\u{200b}b.md", "\\u{200b}"),
+        ("greet/a\u{feff}b.md", "\\u{feff}"),
+        ("repo/README\u{202a}.md", "\\u{202a}"),
+    ] {
+        let z = if name.starts_with("repo/") {
+            zip_courses(
+                &[("repo/modules/greet/", &course("greet"))],
+                &[Entry::File(name, b"x")],
+            )
+        } else {
+            with_extra("greet/", &[Entry::File(name, b"x")])
+        };
+        let why = refused(&z);
+        assert!(
+            why.contains("invisible formatting character"),
+            "{name:?}: {why}"
+        );
+        assert!(why.contains(shown), "{name:?}: {why}");
+        assert!(why.is_ascii(), "{name:?}: {why}");
+    }
+}
+
+#[test]
+fn package_entry_count_is_read_from_the_end_records() {
+    use package::MAX_ENTRIES;
+    let over = format!("more than {MAX_ENTRIES} entries");
+    // Over the cap, as a plain count, as zip64, and as the 0xFFFF
+    // sentinel with no zip64 record (the crate then reads 65,535).
+    for (n, ending) in [
+        (MAX_ENTRIES + 1, Ending::Zip32),
+        (MAX_ENTRIES + 1, Ending::Zip64),
+        (70_000, Ending::Zip32Sentinel),
+    ] {
+        let why = refused(&many_entries(n, ending));
+        assert!(why.contains(&over), "{n}: {why}");
+    }
+    // At the cap the count passes, for either ending (and the package is
+    // refused later, for holding no course).
+    for ending in [Ending::Zip32, Ending::Zip64] {
+        let why = refused(&many_entries(MAX_ENTRIES, ending));
+        assert!(!why.contains(&over), "{why}");
+        assert!(why.contains("holds no course"), "{why}");
+    }
+    // A real course written with zip64 records still reads.
+    let greet = course("greet");
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (p, b) in &greet {
+        use std::io::Write;
+        w.start_file(format!("greet/{p}"), deflated().large_file(true))
+            .unwrap();
+        w.write_all(b).unwrap();
+    }
+    let z = w.finish().unwrap().into_inner();
+    assert_eq!(read(&z).bundles[0].id, "greet");
+}

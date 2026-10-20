@@ -987,7 +987,9 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
     );
     // Jobs a restart cut short, and version folders left without their
     // record, before anything loads (E37).
-    for line in crate::courses::vet::recover(&courses, &config.data_dir)
+    // No server runs yet, so no job can: this slot is the only one.
+    let jobs = crate::courses::vet::Jobs::default();
+    for line in crate::courses::vet::recover(&courses, &config.data_dir, &jobs)
         .context("refusing to start: the course store can't be checked")?
     {
         println!("{line}");

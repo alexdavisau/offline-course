@@ -913,14 +913,20 @@ fn module_paths(l: &Lesson) -> Vec<(&'static str, &str)> {
     out
 }
 
-/// A script or seed that leaves the module or reaches into `solutions/`
-/// ([`crate::check::module_path`]), reported at its own line.
+/// A script or seed that leaves the module, reaches into `solutions/`
+/// ([`crate::check::module_path`]) or names no file, reported at its own
+/// line.
 fn module_path_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
     let text = fs::read_to_string(&l.file).unwrap_or_default();
     module_paths(l)
         .into_iter()
         .filter_map(|(key, value)| {
-            let e = crate::check::module_path(&m.root, &l.dir, value).err()?;
+            let e = match crate::check::module_path(&m.root, &l.dir, value) {
+                // A check or seed that names no file would only fail.
+                Ok(p) if !p.is_file() => format!("{value} isn't a file in the module"),
+                Ok(_) => return None,
+                Err(e) => e,
+            };
             let line = text
                 .lines()
                 .position(|line| {
@@ -992,6 +998,10 @@ impl Default for BusyPolicy {
 #[cfg(feature = "sandbox")]
 pub const STAYED_BUSY: &str = "interrupted: the server stayed busy";
 
+/// Why a vetting job stopped at its deadline. It is the server's state,
+/// never a problem with the course.
+pub const TOOK_TOO_LONG: &str = "interrupted: took too long";
+
 /// What vetting a staged course in the sandbox found.
 #[cfg(feature = "sandbox")]
 #[derive(Debug, Default)]
@@ -1017,27 +1027,34 @@ pub struct SandboxVetting {
 ///
 /// A run refused because every slot stayed busy is retried after
 /// `busy.retry`, at most `busy.retries` more times; then vetting stops with
-/// [`STAYED_BUSY`], never with a diagnostic about the course. `on_lesson`
-/// is called once per lesson done. Blocking: call it inside a tokio
-/// runtime's context but off its async workers.
+/// [`STAYED_BUSY`], never with a diagnostic about the course. No run
+/// starts at or after `until`: vetting stops with [`TOOK_TOO_LONG`] (a
+/// run already started ends within its check's timeout). `on_lesson` is
+/// called once per lesson done. Blocking: call it inside a tokio runtime's
+/// context but off its async workers.
 #[cfg(feature = "sandbox")]
 pub fn vet_in_sandbox(
     m: &Module,
     sandbox: &std::sync::Arc<crate::sandbox::Sandbox>,
     busy: BusyPolicy,
+    until: std::time::Instant,
     on_lesson: &mut dyn FnMut(),
 ) -> Result<SandboxVetting, String> {
     let runner = InSandbox::new(sandbox);
     let attempt = |run: &dyn Fn() -> Result<CheckOutcome, String>| {
         let mut retries = 0;
         loop {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(TOOK_TOO_LONG.to_string());
+            }
             runner.take_refusal();
             let out = run();
             match runner.take_refusal() {
                 None => return Ok(out),
                 Some(_) if retries < busy.retries => {
                     retries += 1;
-                    std::thread::sleep(busy.retry);
+                    std::thread::sleep(busy.retry.min(left));
                 }
                 Some(_) => return Err(STAYED_BUSY.to_string()),
             }

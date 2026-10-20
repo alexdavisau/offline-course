@@ -89,7 +89,13 @@ impl Env {
         let sink = log.clone();
         let hooks = ServerHooks {
             clock: Arc::new(SystemClock),
-            log: Arc::new(move |line| sink.lock().unwrap().push(line)),
+            log: Arc::new(move |line| {
+                // A job body that panics (`job_panics_keep_their_actor`).
+                if line.contains("started by u-panic") {
+                    panic!("test: the log sink failed");
+                }
+                sink.lock().unwrap().push(line)
+            }),
         };
         let mut state = AppState::server_with(modules, config, hooks).unwrap();
         setup(&mut state);
@@ -759,7 +765,7 @@ async fn orphan_version_folder_is_removed_so_a_retry_works() {
     };
     crash(&env);
     // At start-up.
-    let lines = vet::recover(&env.store, &env.data).unwrap();
+    let lines = vet::recover(&env.store, &env.data, &env.jobs()).unwrap();
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("greet 1.0.0"), "{lines:?}");
     assert!(!env.course_dir("greet").join("1.0.0").exists());
@@ -779,7 +785,9 @@ async fn orphan_version_folder_is_removed_so_a_retry_works() {
         .actions("greet")
         .contains(&("orphan_removed".into(), "removed".into())));
     // A recorded version is never touched.
-    assert!(vet::recover(&env.store, &env.data).unwrap().is_empty());
+    assert!(vet::recover(&env.store, &env.data, &env.jobs())
+        .unwrap()
+        .is_empty());
     assert!(env.course_dir("greet").join("1.0.0/module.toml").is_file());
 }
 
@@ -801,9 +809,277 @@ async fn interrupted_job_is_marked_at_start() {
         })
         .unwrap();
     assert_eq!(env.store.unfinished_jobs().unwrap(), ["j-crashed"]);
-    let lines = vet::recover(&env.store, &env.data).unwrap();
+    let lines = vet::recover(&env.store, &env.data, &env.jobs()).unwrap();
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("j-crashed"), "{lines:?}");
     assert!(env.store.unfinished_jobs().unwrap().is_empty());
-    assert!(vet::recover(&env.store, &env.data).unwrap().is_empty());
+    assert!(vet::recover(&env.store, &env.data, &env.jobs())
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn unfinished_jobs_scales_with_the_log() {
+    // A long-lived server's log: many jobs, each started and ended, and
+    // one cut short. Matching ends to starts must not be quadratic.
+    let env = Env::new();
+    let jobs = 20_000;
+    {
+        let mut db = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+        let tx = db.transaction().unwrap();
+        for i in 0..jobs {
+            for (action, outcome) in [("job_started", "started"), ("job_ended", "done")] {
+                tx.execute(
+                    "INSERT INTO cm_log (at, actor_user_id, action, course_id, source_id, outcome, data_json) \
+                     VALUES (0, NULL, ?1, NULL, NULL, ?2, ?3)",
+                    rusqlite::params![action, outcome, format!("{{\"job\":\"j{i}\"}}")],
+                )
+                .unwrap();
+            }
+        }
+        tx.execute(
+            "INSERT INTO cm_log (at, actor_user_id, action, course_id, source_id, outcome, data_json) \
+             VALUES (0, NULL, 'job_started', NULL, NULL, 'started', '{\"job\":\"j-cut\"}')",
+            [],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+    let started = std::time::Instant::now();
+    assert_eq!(env.store.unfinished_jobs().unwrap(), ["j-cut"]);
+    let took = started.elapsed();
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "{jobs} jobs took {took:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_and_check_paths_must_stay_in_the_course() {
+    let env = Env::new();
+    let lesson = "01-basics/01-hello/lesson.md";
+    let original = String::from_utf8(
+        course("greet")
+            .into_iter()
+            .find(|(p, _)| p == lesson)
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    for (from, to, want) in [
+        (
+            "python = \"main.py\"",
+            "python = \"../../../../etc/hosts\"",
+            "`[run] python` \"../../../../etc/hosts\" must be a plain path inside the lesson folder",
+        ),
+        (
+            "python = \"main.py\"",
+            "python = \"/etc/hosts\"",
+            "`[run] python` \"/etc/hosts\" must be a plain path inside the lesson folder",
+        ),
+        (
+            "python = \"main.py\"",
+            "sql = \"../../etc/hosts\"\nseed = \"seed.sql\"",
+            "`[run] sql` \"../../etc/hosts\" must be a plain path inside the lesson folder",
+        ),
+        (
+            "script = \"check.py\"",
+            "script = \"../../../etc/hosts\"",
+            "script ../../../etc/hosts is outside the module folder",
+        ),
+        // Inside the module but no file there: the check could only fail.
+        (
+            "script = \"check.py\"",
+            "script = \"../../etc/hosts\"",
+            "script ../../etc/hosts isn't a file in the module",
+        ),
+        (
+            "script = \"check.py\"",
+            "script = \"../../solutions/01-basics/01-hello/main.py\"",
+            "in the module's solutions folder",
+        ),
+    ] {
+        let text = original.replace(from, to);
+        let line = line_of(&text, to.lines().next().unwrap());
+        let files = with(course("greet"), lesson, &text);
+        let job = env.import(&greet_zip(&files), false).await;
+        let r = only(&job);
+        assert_eq!(r.outcome, Outcome::Refused, "{to}: {job:#?}");
+        let at = format!("greet@1.0.0/{lesson}:{line}: ");
+        assert!(
+            r.diagnostics
+                .iter()
+                .any(|d| d.starts_with(&at) && d.contains(want)),
+            "{to}: {:?}",
+            r.diagnostics
+        );
+        assert!(env.on_disk().is_empty(), "{:?}", env.on_disk());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_upload_course_id_is_reserved() {
+    let env = Env::new();
+    let files: Files = course("greet")
+        .into_iter()
+        .map(|(p, b)| {
+            if p == "module.toml" {
+                let t = String::from_utf8(b).unwrap();
+                (
+                    p,
+                    t.replace("id = \"greet\"", "id = \"upload\"").into_bytes(),
+                )
+            } else {
+                (p, b)
+            }
+        })
+        .collect();
+    let job = env.import(&zip_course("upload/", &files), false).await;
+    let r = only(&job);
+    assert_eq!(r.outcome, Outcome::Refused, "{job:#?}");
+    assert!(
+        r.diagnostics
+            .iter()
+            .any(|d| d.contains("\"upload\" is reserved")),
+        "{:?}",
+        r.diagnostics
+    );
+    assert!(env.on_disk().is_empty());
+    assert!(env.store.course("upload").unwrap().is_none());
+}
+
+/// Every `cm_log` row that names no course, as (action, actor, outcome).
+fn job_rows(env: &Env) -> Vec<(String, Option<String>, String)> {
+    let db = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+    let mut stmt = db
+        .prepare("SELECT action, actor_user_id, outcome FROM cm_log WHERE course_id IS NULL ORDER BY seq")
+        .unwrap();
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn job_panics_keep_their_actor() {
+    let env = Env::new();
+    let id = env
+        .start(&greet_zip(&course("greet")), Some("u-panic"), false)
+        .unwrap();
+    let job = env.jobs().wait(&id).await.unwrap();
+    let reason = "interrupted: the import stopped unexpectedly";
+    assert_eq!(
+        job.state,
+        JobState::Interrupted {
+            reason: reason.into()
+        },
+        "{job:#?}"
+    );
+    let rows = job_rows(&env);
+    assert_eq!(
+        rows.last().unwrap(),
+        &(
+            "job_ended".to_string(),
+            Some("u-panic".to_string()),
+            reason.to_string()
+        ),
+        "{rows:?}"
+    );
+    // The slot is free again.
+    let job = env.import(&greet_zip(&course("greet")), false).await;
+    assert_eq!(only(&job).outcome, Outcome::Installed, "{job:#?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_past_its_deadline_is_interrupted() {
+    let env = Env::new();
+    env.jobs().set_deadline(std::time::Duration::ZERO);
+    let job = env.import(&greet_zip(&course("greet")), false).await;
+    assert_eq!(
+        job.state,
+        JobState::Interrupted {
+            reason: vet::TOOK_TOO_LONG.into()
+        },
+        "{job:#?}"
+    );
+    assert!(job.report.courses.is_empty(), "{job:#?}");
+    assert!(env.on_disk().is_empty(), "{:?}", env.on_disk());
+    assert!(env.store.course("greet").unwrap().is_none());
+    let rows = job_rows(&env);
+    assert_eq!(rows.last().unwrap().2, vet::TOOK_TOO_LONG, "{rows:?}");
+    env.jobs().set_deadline(vet::DEADLINE);
+    let job = env.import(&greet_zip(&course("greet")), false).await;
+    assert_eq!(only(&job).outcome, Outcome::Installed, "{job:#?}");
+}
+
+/// A deadline that runs out during vetting: the sandbox stays busy far
+/// longer than the job may take, so the deadline, not the busy retries,
+/// ends it; meanwhile start-up recovery can't take the slot.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_deadline_stops_vetting_and_recovery_waits_for_the_slot() {
+    use std::time::{Duration, Instant};
+    use trainer::validate::BusyPolicy;
+    let (sb, _scratch) = small_sandbox();
+    let env = Env::sandboxed(sb.clone());
+    env.jobs().set_busy_policy(BusyPolicy {
+        retry: Duration::from_millis(100),
+        retries: 1_000,
+    });
+    env.jobs().set_deadline(Duration::from_millis(700));
+    let holder = hold_slot(&sb, 5).await;
+    let started = Instant::now();
+    let id = env
+        .start(&greet_zip(&course("greet")), Some("u-admin"), false)
+        .unwrap();
+    // The job holds the import slot: recovery is refused, not run.
+    let err = vet::recover(&env.store, &env.data, &env.jobs()).unwrap_err();
+    assert!(
+        err.to_string().contains("an import job is running"),
+        "{err}"
+    );
+    let job = env.jobs().wait(&id).await.unwrap();
+    let took = started.elapsed();
+    assert_eq!(
+        job.state,
+        JobState::Interrupted {
+            reason: vet::TOOK_TOO_LONG.into()
+        },
+        "{job:#?}"
+    );
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    assert!(job.report.courses.is_empty(), "{job:#?}");
+    assert!(env.on_disk().is_empty(), "{:?}", env.on_disk());
+    holder.await.unwrap();
+    assert!(vet::recover(&env.store, &env.data, &env.jobs())
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn the_sweep_never_takes_a_live_jobs_staging_folder() {
+    let env = Env::new();
+    let staged = layout::stage(&env.data, "greet", "1.0.0", &course("greet")).unwrap();
+    let live = staged.path().to_path_buf();
+    // An abandoned one beside it, from a job a crash cut short.
+    let dead = env
+        .data
+        .join("courses/.staging-00000000-0000-0000-0000-000000000000");
+    std::fs::create_dir_all(dead.join("x")).unwrap();
+    // Both look two hours old, past STALE_STAGING.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60);
+    for dir in [&live, &dead] {
+        std::fs::File::open(dir).unwrap().set_modified(old).unwrap();
+    }
+    let courses = env.data.join("courses");
+    trainer::module::load_installed(&courses, &Default::default());
+    assert!(
+        live.join("module.toml").is_file(),
+        "the live folder was swept"
+    );
+    assert!(!dead.exists(), "the abandoned folder stayed");
+    // Once its job lets go (here, by committing), nothing stops a sweep.
+    let dir = layout::commit(staged, &env.data).unwrap();
+    assert!(dir.join("module.toml").is_file());
+    assert!(!live.exists());
 }

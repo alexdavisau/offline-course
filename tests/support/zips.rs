@@ -220,3 +220,85 @@ pub fn noise(n: usize, seed: u32) -> Vec<u8> {
         })
         .collect()
 }
+
+/// How a [`many_entries`] zip ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// A plain end record holding the real count (`n` < 65,536).
+    Zip32,
+    /// The zip64 end record and its locator, the plain one saying 0xFFFF.
+    Zip64,
+    /// A plain end record saying 0xFFFF and no zip64 record at all.
+    Zip32Sentinel,
+}
+
+/// A zip of `n` empty stored files named by their index in hex, written
+/// by hand (the crate's writer would hold every entry in memory): the
+/// smallest headers a reader accepts, then the end records `ending` names.
+pub fn many_entries(n: usize, ending: Ending) -> Vec<u8> {
+    let mut out = Vec::with_capacity(n * 90 + 200);
+    let mut cd = Vec::with_capacity(n * 52);
+    let u16le = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_le_bytes());
+    let u32le = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
+    let u64le = |v: &mut Vec<u8>, x: u64| v.extend_from_slice(&x.to_le_bytes());
+    for i in 0..n {
+        let name = format!("{i:x}");
+        let offset = out.len() as u32;
+        u32le(&mut out, 0x0403_4b50);
+        for x in [20u16, 0, 0, 0, 0] {
+            u16le(&mut out, x); // version, flags, method, time, date
+        }
+        for _ in 0..3 {
+            u32le(&mut out, 0); // crc, compressed, size
+        }
+        u16le(&mut out, name.len() as u16);
+        u16le(&mut out, 0);
+        out.extend_from_slice(name.as_bytes());
+        u32le(&mut cd, 0x0201_4b50);
+        for x in [20u16, 20, 0, 0, 0, 0] {
+            u16le(&mut cd, x); // made by, needed, flags, method, time, date
+        }
+        for _ in 0..3 {
+            u32le(&mut cd, 0);
+        }
+        u16le(&mut cd, name.len() as u16);
+        for _ in 0..4 {
+            u16le(&mut cd, 0); // extra, comment, disk, internal attributes
+        }
+        u32le(&mut cd, 0); // external attributes
+        u32le(&mut cd, offset);
+        cd.extend_from_slice(name.as_bytes());
+    }
+    let cd_start = out.len() as u64;
+    let cd_size = cd.len() as u64;
+    out.extend_from_slice(&cd);
+    if ending == Ending::Zip64 {
+        let record = out.len() as u64;
+        u32le(&mut out, 0x0606_4b50);
+        u64le(&mut out, 44);
+        u16le(&mut out, 45);
+        u16le(&mut out, 45);
+        u32le(&mut out, 0);
+        u32le(&mut out, 0);
+        u64le(&mut out, n as u64);
+        u64le(&mut out, n as u64);
+        u64le(&mut out, cd_size);
+        u64le(&mut out, cd_start);
+        u32le(&mut out, 0x0706_4b50);
+        u32le(&mut out, 0);
+        u64le(&mut out, record);
+        u32le(&mut out, 1);
+    }
+    let count = match ending {
+        Ending::Zip32 => u16::try_from(n).expect("a zip32 count fits in 16 bits"),
+        _ => u16::MAX,
+    };
+    u32le(&mut out, 0x0605_4b50);
+    for x in [0u16, 0, count, count] {
+        u16le(&mut out, x);
+    }
+    u32le(&mut out, cd_size as u32);
+    u32le(&mut out, cd_start as u32);
+    u16le(&mut out, 0);
+    out
+}

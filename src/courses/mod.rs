@@ -65,11 +65,17 @@ CREATE TABLE IF NOT EXISTS cm_log (
     data_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS cm_log_course ON cm_log (course_id, seq);
+CREATE INDEX IF NOT EXISTS cm_log_action ON cm_log (action, seq);
 CREATE TRIGGER IF NOT EXISTS cm_log_no_update BEFORE UPDATE ON cm_log
 BEGIN SELECT RAISE(ABORT, 'cm_log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS cm_log_no_delete BEFORE DELETE ON cm_log
 BEGIN SELECT RAISE(ABORT, 'cm_log is append-only'); END;
 "#;
+
+/// Course ids no import may take: `upload` is a route of its own
+/// (`POST /api/manage/courses/upload`), so `/api/manage/courses/upload`
+/// could never reach a course of that name.
+pub const RESERVED_IDS: &[&str] = &["upload"];
 
 /// Where a version came from: an upload, or a GitHub source at a commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -486,6 +492,11 @@ impl CourseStore {
                 "course id {id:?} must use only letters, digits, `_` and `-`"
             )));
         }
+        if RESERVED_IDS.contains(&id) {
+            return Err(Refusal::Invalid(format!(
+                "course id {id:?} is reserved: the manage screens use /api/manage/courses/{id} for something else, so no course can be reached there; pick another id"
+            )));
+        }
         let Some(wanted) = parse_version(version) else {
             return Err(Refusal::Invalid(format!(
                 "version {version:?} must be MAJOR.MINOR.PATCH (no leading zeros, no pre-release)"
@@ -746,22 +757,31 @@ impl CourseStore {
     }
 
     /// The jobs (their `data.job` ids) that logged `job_started` and never
-    /// an end, `job_ended` or `job_interrupted`, oldest first (E37).
+    /// an end, `job_ended` or `job_interrupted`, oldest first (E37). One
+    /// pass over the job rows only (`cm_log_action`), matched in memory:
+    /// linear in the log, however long the server has run.
     pub fn unfinished_jobs(&self) -> anyhow::Result<Vec<String>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT json_extract(s.data_json, '$.job') FROM cm_log s \
-             WHERE s.action = 'job_started' AND NOT EXISTS ( \
-                 SELECT 1 FROM cm_log e WHERE e.action IN ('job_ended', 'job_interrupted') \
-                 AND json_extract(e.data_json, '$.job') = json_extract(s.data_json, '$.job')) \
-             ORDER BY s.seq",
+            "SELECT action, json_extract(data_json, '$.job') FROM cm_log \
+             WHERE action IN ('job_started', 'job_ended', 'job_interrupted') ORDER BY seq",
         )?;
-        let rows = stmt.query_map([], |r| r.get::<_, Option<String>>(0))?;
-        let mut out = Vec::new();
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?;
+        let mut started = Vec::new();
+        let mut ended = HashSet::new();
         for r in rows {
-            out.extend(r?);
+            let (action, job) = r?;
+            let Some(job) = job else { continue };
+            if action == "job_started" {
+                started.push(job);
+            } else {
+                ended.insert(job);
+            }
         }
-        Ok(out)
+        started.retain(|j| !ended.contains(j));
+        Ok(started)
     }
 
     /// The last `limit` `cm_log` rows about `course`, newest first.

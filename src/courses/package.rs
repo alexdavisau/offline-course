@@ -1,18 +1,25 @@
 //! Course packages (Plan 2e): a `.zip` (an upload or a GitHub zipball)
 //! read in memory into one [`Bundle`] per course folder in it.
 //!
-//! A package is hostile until proven otherwise. Every entry is vetted from
-//! the central directory before anything is inflated:
+//! A package is hostile until proven otherwise. Its entry count is read
+//! from its end records (zip64 too) and held to [`MAX_ENTRIES`] before the
+//! central directory is parsed, as parsing allocates for every entry. Then
+//! every entry is vetted from the central directory before anything is
+//! inflated:
 //! - only stored and deflate entries, none encrypted;
 //! - only plain files and folders: a symbolic link, or any other Unix file
 //!   type in the external attributes, refuses the package;
 //! - the raw name must be a plain relative path: no leading `/` or `\`, no
 //!   backslash, no drive letter (no `:` at all), no `.` or `..` part, no
-//!   empty part, no control character. The crate's `enclosed_name()`
-//!   normalises such names instead of refusing them, so it is only a
-//!   second guard (an entry it can't enclose is refused);
+//!   empty part, no control character, no invisible formatting character
+//!   (bidi overrides and isolates, zero-width characters). The crate's
+//!   `enclosed_name()` normalises such names instead of refusing them, so
+//!   it is only a second guard (an entry it can't enclose is refused);
 //! - no path twice, nor two differing only in case (as macOS folders
-//!   would merge them), nor a file that is also a folder;
+//!   would merge them), nor a file that is also a folder; and a course
+//!   file's path must be ASCII, since macOS also folds Unicode case (İ/i,
+//!   ß/SS) and normalises (NFC/NFD), which std can't model, and an ASCII
+//!   name can meet another there only by ASCII case;
 //! - sizes: the declared sizes of the files kept count against the caps
 //!   ([`MAX_FILE_BYTES`], [`MAX_BUNDLE_BYTES`], [`MAX_FILES`]) before
 //!   anything is read, each deflated entry may expand at most
@@ -112,6 +119,13 @@ pub fn read_under(bytes: &[u8], path: &str) -> Result<Package, Vec<Diagnostic>> 
             MAX_PACKAGE_BYTES / (1024 * 1024)
         )));
     }
+    // Before the crate parses the central directory, which allocates for
+    // every entry it lists: the count its end records claim.
+    if declared_entries(bytes) > MAX_ENTRIES as u64 {
+        return Err(whole(format!(
+            "the package has more than {MAX_ENTRIES} entries"
+        )));
+    }
     let mut ar = ZipArchive::new(Cursor::new(bytes)).map_err(|e| {
         whole(format!(
             "the package isn't a zip file that can be read: {e}"
@@ -185,6 +199,74 @@ pub fn read_under(bytes: &[u8], path: &str) -> Result<Package, Vec<Diagnostic>> 
     })
 }
 
+const EOCD_SIG: &[u8; 4] = b"PK\x05\x06";
+const EOCD64_SIG: &[u8; 4] = b"PK\x06\x06";
+const LOCATOR64_SIG: &[u8; 4] = b"PK\x06\x07";
+/// How far from the end an end record may start: its 22 bytes and the
+/// longest comment, as far as the crate looks.
+const EOCD_WINDOW: usize = 22 + 4 + (1 << 16);
+
+fn le(bytes: &[u8], at: usize, n: usize) -> Option<u64> {
+    let b = bytes.get(at..at.checked_add(n)?)?;
+    Some(b.iter().rev().fold(0u64, |v, x| (v << 8) | u64::from(*x)))
+}
+
+/// The most entries any end-of-central-directory record in `bytes` claims,
+/// read as the crate reads them (it tries every end record in the last
+/// 64 KiB, and for one that may be zip64 with a locator before it, every
+/// zip64 end record between the offset the locator names and the
+/// locator), so whichever it picks, it never parses more than this many.
+/// Reads only fixed-size fields: nothing is allocated per entry.
+fn declared_entries(bytes: &[u8]) -> u64 {
+    let start = bytes.len().saturating_sub(EOCD_WINDOW);
+    let mut most = 0u64;
+    // The union of the locators' search ranges, scanned once.
+    let mut zip64: Option<(usize, usize)> = None;
+    for at in start..bytes.len().saturating_sub(3) {
+        if &bytes[at..at + 4] != EOCD_SIG {
+            continue;
+        }
+        let (Some(disk), Some(total), Some(size), Some(offset)) = (
+            le(bytes, at + 8, 2),
+            le(bytes, at + 10, 2),
+            le(bytes, at + 12, 4),
+            le(bytes, at + 16, 4),
+        ) else {
+            continue;
+        };
+        let maybe64 = total == 0xFFFF || size == 0xFFFF_FFFF || offset == 0xFFFF_FFFF;
+        let locator = at
+            .checked_sub(20)
+            .filter(|l| maybe64 && bytes.get(*l..*l + 4) == Some(LOCATOR64_SIG.as_slice()));
+        match locator {
+            Some(l) => {
+                // The plain counts are only sentinels here.
+                for c in [disk, total] {
+                    if c != 0xFFFF {
+                        most = most.max(c);
+                    }
+                }
+                let from = le(bytes, l + 8, 8).unwrap_or(0).min(l as u64) as usize;
+                zip64 = Some(match zip64 {
+                    Some((a, b)) => (a.min(from), b.max(l)),
+                    None => (from, l),
+                });
+            }
+            None => most = most.max(disk).max(total),
+        }
+    }
+    if let Some((from, to)) = zip64 {
+        for at in from..to {
+            if bytes.get(at..at + 4) == Some(EOCD64_SIG.as_slice()) {
+                for field in [24, 32] {
+                    most = most.max(le(bytes, at + field, 8).unwrap_or(u64::MAX));
+                }
+            }
+        }
+    }
+    most
+}
+
 /// One central-directory entry, vetted.
 struct Entry {
     index: usize,
@@ -204,15 +286,50 @@ fn at(path: &str, message: String) -> Diagnostic {
     }
 }
 
-/// An entry name for a diagnostic: as written when it is a plain path,
-/// else quoted and escaped, so a hostile name prints no control character.
+/// An entry name for a diagnostic: as written when it is a plain ASCII
+/// path, else quoted, `"` and `\` escaped with a backslash and every
+/// other character outside printable ASCII written as `\u{…}`, so a
+/// hostile name prints no control character and no bidi override can
+/// reorder what is shown.
 fn quoted(name: &str) -> String {
     let plain = name.trim_end_matches('/');
-    if raw_problem(plain).is_none() {
-        name.to_string()
-    } else {
-        format!("{name:?}")
+    let printable = name.bytes().all(|b| b.is_ascii_graphic() || b == b' ');
+    if printable && raw_problem(plain).is_none() {
+        return name.to_string();
     }
+    let mut out = String::from("\"");
+    for c in name.chars() {
+        match c {
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if c.is_ascii_graphic() || c == ' ' => out.push(c),
+            c => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Characters that change how text around them is shown without showing
+/// themselves: bidi embeddings, overrides and isolates (U+202A–U+202E,
+/// U+2066–U+2069), the bidi marks, zero-width characters, the soft hyphen
+/// and the byte order mark. A name holding one can show as another name.
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
 }
 
 fn whole(message: String) -> Vec<Diagnostic> {
@@ -248,6 +365,9 @@ fn raw_problem(name: &str) -> Option<&'static str> {
     }
     if name.chars().any(char::is_control) {
         return Some("has a control character in its name");
+    }
+    if name.chars().any(invisible) {
+        return Some("has an invisible formatting character (such as a bidi override) in its name");
     }
     if name.contains('\\') {
         return Some("contains a backslash");
@@ -561,9 +681,19 @@ fn place(entries: &[Entry], base: &str) -> Result<Plan, Vec<Diagnostic>> {
             courses[i].skipped.push(e.name.clone());
             continue;
         }
+        // macOS folds case (İ/i, ß/SS…) and normalises Unicode (NFC/NFD
+        // `é`) when it compares names; ASCII names can only meet there by
+        // ASCII case, which `clashes` refuses.
+        if !inner.is_ascii() {
+            problems.push(at(
+                &quoted(&e.name),
+                "this course file's path has a character outside ASCII; course file paths must be plain ASCII, so no two of them can be one file on a Mac".to_string(),
+            ));
+            continue;
+        }
         if e.size > MAX_FILE_BYTES as u64 {
             problems.push(at(
-                &e.name,
+                &quoted(&e.name),
                 format!(
                     "this file is over {} MB, the most a course file can be",
                     MAX_FILE_BYTES / (1024 * 1024)
@@ -575,7 +705,7 @@ fn place(entries: &[Entry], base: &str) -> Result<Plan, Vec<Diagnostic>> {
             && e.size > e.compressed.saturating_mul(MAX_RATIO)
         {
             problems.push(at(
-                &e.name,
+                &quoted(&e.name),
                 format!(
                     "this file expands more than {MAX_RATIO} times, more than a course file may"
                 ),
@@ -611,7 +741,7 @@ fn place(entries: &[Entry], base: &str) -> Result<Plan, Vec<Diagnostic>> {
 /// the CRC once an entry is read to its end, and doesn't check a deflated
 /// entry that ends short of its declared size: that is checked here.
 fn read_entry(ar: &mut ZipArchive<Cursor<&[u8]>>, e: &Entry) -> Result<Vec<u8>, Diagnostic> {
-    let fail = |m: String| at(&e.name, m);
+    let fail = |m: String| at(&quoted(&e.name), m);
     let mut f = ar
         .by_index(e.index)
         .map_err(|err| fail(format!("this file can't be read: {err}")))?;

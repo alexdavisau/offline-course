@@ -398,6 +398,45 @@ pub struct Staged {
     path: PathBuf,
     module: Module,
     committed: bool,
+    /// Keeps the sweep off the folder while this lives (dropped after
+    /// [`Drop`] has removed it, or once [`Staged::commit`] has moved it).
+    _held: Held,
+}
+
+/// The `.staging-*` folders an install in this process holds, by name
+/// (each has its own UUID): [`crate::module::sweep_stale_staging`] never
+/// removes one, however long its vetting takes.
+static HELD: std::sync::Mutex<Vec<std::ffi::OsString>> = std::sync::Mutex::new(Vec::new());
+
+fn held() -> std::sync::MutexGuard<'static, Vec<std::ffi::OsString>> {
+    HELD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One folder in [`HELD`], for as long as this lives.
+#[derive(Debug)]
+struct Held(std::ffi::OsString);
+
+impl Held {
+    fn new(path: &Path) -> Self {
+        let name = path.file_name().unwrap_or_default().to_os_string();
+        held().push(name.clone());
+        Held(name)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut h = held();
+        if let Some(i) = h.iter().position(|n| *n == self.0) {
+            h.swap_remove(i);
+        }
+    }
+}
+
+/// Whether a live install holds the staging folder `path`.
+pub(crate) fn is_held(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| held().iter().any(|h| h == n))
 }
 
 impl Staged {
@@ -474,6 +513,8 @@ fn stage_checked(
     let name = format!("{id}@{version}");
     let refuse = |message: String| refusal(&name, message);
     let path = root.join(format!(".staging-{}", uuid::Uuid::new_v4()));
+    // Held before it exists, so no sweep ever sees it unheld.
+    let hold = Held::new(&path);
     make_dir(&path).map_err(|e| refuse(format!("cannot create a staging folder: {e}")))?;
     let checked = (|| {
         unpack(&path, files).map_err(refuse)?;
@@ -496,6 +537,7 @@ fn stage_checked(
             path,
             module,
             committed: false,
+            _held: hold,
         }),
         Err(diags) => {
             let _ = fs::remove_dir_all(&path);

@@ -150,8 +150,29 @@ impl RunSpec {
         if self.sql.is_none() && self.echo {
             return Some(("echo", "`[run] echo` is only for `sql`".to_string()));
         }
+        // The file run is in the working copy, as `editable` entries are.
+        for (key, file) in [("python", &self.python), ("sql", &self.sql)] {
+            if let Some(f) = file.as_deref().filter(|f| !plain_relative(f)) {
+                return Some((
+                    key,
+                    format!("`[run] {key}` \"{f}\" must be a plain path inside the lesson folder"),
+                ));
+            }
+        }
         None
     }
+}
+
+/// A non-empty relative path with no `..`: inside the folder it is
+/// relative to.
+fn plain_relative(p: &str) -> bool {
+    let p = Path::new(p);
+    !p.as_os_str().is_empty()
+        && !p.is_absolute()
+        && !p.has_root()
+        && !p
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
 fn five() -> u64 {
@@ -895,8 +916,14 @@ struct Download {
 pub const STALE_STAGING: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Removes `path` if it is a real folder (never a link) last changed more
-/// than [`STALE_STAGING`] ago. Best effort: a failure leaves it for next time.
+/// than [`STALE_STAGING`] ago and no live install holds it
+/// ([`crate::sync::bundle::is_held`]): a long vetting job's folder is
+/// never swept from under it. Best effort: a failure leaves it for next
+/// time.
 pub(crate) fn sweep_stale_staging(path: &Path) {
+    if crate::sync::bundle::is_held(path) {
+        return;
+    }
     let Ok(meta) = fs::symlink_metadata(path) else {
         return;
     };

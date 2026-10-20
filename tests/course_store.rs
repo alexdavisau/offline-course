@@ -322,8 +322,13 @@ fn install_is_atomic_on_interrupt() {
     // Interrupted after unpack: the process dies with the folder staged.
     let files = course("crs", "1.1.0", "One point one");
     let staged = layout::stage(env.data.path(), "crs", "1.1.0", &files).unwrap();
-    let left = staged.path().to_path_buf();
+    let held = staged.path().to_path_buf();
     std::mem::forget(staged);
+    // A live process holds its staging folders by name, and a forgotten
+    // `Staged` still holds its own; renamed, it stands for one a process
+    // that has gone left behind.
+    let left = held.with_file_name(".staging-00000000-0000-0000-0000-00000000dead");
+    std::fs::rename(&held, &left).unwrap();
     env.modules.reload();
     assert_eq!(env.loaded(), before);
     assert_eq!(env.staging().len(), 1);

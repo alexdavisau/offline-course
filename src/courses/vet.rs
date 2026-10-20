@@ -23,15 +23,23 @@
 //! version folder without a `cm_versions` row (a crash between commit and
 //! record), so that version can be imported again (E37). A crashed job's
 //! `.staging-*` folder is swept by the library load once it is
-//! [`crate::module::STALE_STAGING`] old.
+//! [`crate::module::STALE_STAGING`] old; a live job's never is
+//! (`bundle::is_held`), however long it runs.
+//!
+//! A job has a deadline ([`DEADLINE`], [`Jobs::set_deadline`]), counted
+//! from when it takes the slot: past it, the job stops before its next
+//! course, before committing one, and before each sandbox run (a run
+//! already started ends within its own check timeout), and ends
+//! [`TOOK_TOO_LONG`], with nothing of the unfinished course left.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::json;
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
 use super::package::{Bundle, Package};
 use super::swap::{self, Change};
@@ -51,6 +59,9 @@ pub const ANOTHER_IMPORT: &str = "Another import is running";
 pub const CHECK_RUNNING: &str = "The daily check is running; try again in a minute";
 /// Why a lesson got only the static checks, as its report says.
 pub const STATICALLY_ONLY: &str = "checked statically only";
+/// The longest a job may hold the import slot, by default.
+pub const DEADLINE: Duration = Duration::from_secs(10 * 60);
+pub use crate::validate::TOOK_TOO_LONG;
 
 /// What became of one course.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -162,6 +173,7 @@ pub struct Jobs {
     holder: Mutex<Option<Holder>>,
     jobs: Mutex<VecDeque<Job>>,
     changed: watch::Sender<()>,
+    deadline: Mutex<Duration>,
     #[cfg(feature = "sandbox")]
     busy: Mutex<crate::validate::BusyPolicy>,
 }
@@ -173,6 +185,7 @@ impl Default for Jobs {
             holder: Mutex::new(None),
             jobs: Mutex::new(VecDeque::new()),
             changed: watch::channel(()).0,
+            deadline: Mutex::new(DEADLINE),
             #[cfg(feature = "sandbox")]
             busy: Mutex::new(Default::default()),
         }
@@ -219,6 +232,17 @@ impl Jobs {
     #[cfg(feature = "sandbox")]
     pub fn set_busy_policy(&self, p: crate::validate::BusyPolicy) {
         *lock(&self.busy) = p;
+    }
+
+    /// How long a job may hold the slot (default [`DEADLINE`]); jobs
+    /// started afterwards use it.
+    pub fn set_deadline(&self, d: Duration) {
+        *lock(&self.deadline) = d;
+    }
+
+    /// Whether `permit` is this server's import slot.
+    fn holds(&self, permit: &OwnedSemaphorePermit) -> bool {
+        Arc::ptr_eq(permit.semaphore(), &self.slot)
     }
 
     fn refusal(&self) -> Refusal {
@@ -268,6 +292,10 @@ struct Ctx {
     sandbox: Option<Arc<crate::sandbox::Sandbox>>,
     #[cfg(feature = "sandbox")]
     busy: crate::validate::BusyPolicy,
+    /// How long it may hold the slot, and when that runs out (set once it
+    /// holds the slot).
+    limit: Duration,
+    until: Instant,
     log: LogSink,
     by: Option<String>,
     origin: Origin,
@@ -346,6 +374,8 @@ pub fn run(
         sandbox: state.sandbox.clone(),
         #[cfg(feature = "sandbox")]
         busy: *lock(&jobs.busy),
+        limit: *lock(&jobs.deadline),
+        until: Instant::now(),
         log: server.log.clone(),
         by: by.map(str::to_string),
         origin,
@@ -363,13 +393,20 @@ pub fn run(
                 Err(_) => return,
             },
         };
+        let mut ctx = ctx;
+        ctx.until = Instant::now() + ctx.limit;
         let (id, store, log) = (ctx.id.clone(), ctx.store.clone(), ctx.log.clone());
-        let state = match tokio::task::spawn_blocking(move || work(ctx, package.bundles)).await {
+        let by = ctx.by.clone();
+        // The body holds the slot too, as the proof `remove_orphans` takes.
+        let permit = Arc::new(permit);
+        let slot = permit.clone();
+        let body = move || work(ctx, &slot, package.bundles);
+        let state = match tokio::task::spawn_blocking(body).await {
             Ok(s) => s,
             // The body panicked: its end row is written here instead.
             Err(_) => {
                 let reason = "interrupted: the import stopped unexpectedly".to_string();
-                end(&store, &log, &id, None, &reason);
+                end(&store, &log, &id, by.as_deref(), &reason);
                 JobState::Interrupted { reason }
             }
         };
@@ -393,8 +430,13 @@ fn end(store: &CourseStore, log: &LogSink, id: &str, by: Option<&str>, outcome: 
     log(format!("course import job {id}: {outcome}"));
 }
 
-/// A job's body, on a blocking thread holding the import slot.
-fn work(ctx: Ctx, bundles: Vec<Bundle>) -> JobState {
+/// Whether the job is past its deadline.
+fn late(ctx: &Ctx) -> bool {
+    Instant::now() >= ctx.until
+}
+
+/// A job's body, on a blocking thread holding the import slot (`slot`).
+fn work(ctx: Ctx, slot: &OwnedSemaphorePermit, bundles: Vec<Bundle>) -> JobState {
     let by = ctx.by.as_deref();
     let names: Vec<String> = bundles
         .iter()
@@ -422,13 +464,19 @@ fn work(ctx: Ctx, bundles: Vec<Bundle>) -> JobState {
     ));
     // A crash between an earlier commit and its record left a folder that
     // would refuse this version again.
-    for line in remove_orphans(&ctx.store, &ctx.data_dir) {
+    for line in remove_orphans(&ctx.store, &ctx.data_dir, &ctx.jobs, slot) {
         (ctx.log)(line);
     }
     let bundled = crate::module::bundled_ids(&ctx.modules_dir);
     let mut state = JobState::Done;
     let mut reload = false;
     for b in bundles {
+        if late(&ctx) {
+            state = JobState::Interrupted {
+                reason: TOOK_TOO_LONG.to_string(),
+            };
+            break;
+        }
         match course(&ctx, b, &bundled) {
             Ok((report, activated)) => {
                 reload |= activated;
@@ -460,8 +508,9 @@ fn work(ctx: Ctx, bundles: Vec<Bundle>) -> JobState {
 }
 
 /// One course through the steps; `Err` only when the job must stop (the
-/// sandbox stayed busy), never because of the course. The flag says
-/// whether a new course was activated (the library needs a reload).
+/// sandbox stayed busy, or the deadline passed), never because of the
+/// course. The flag says whether a new course was activated (the library
+/// needs a reload).
 fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseReport, bool), String> {
     let name = format!("{}@{}", b.id, b.version);
     let mut report = CourseReport {
@@ -541,6 +590,10 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
     ctx.jobs.update(&ctx.id, |j| j.lessons_total += lessons);
     // The vetting runner, or the static checks only (staging made them).
     let (problems, vetting) = vet(ctx, &staged, &name, &mut report)?;
+    // Past the deadline nothing more is installed (`staged` goes).
+    if late(ctx) {
+        return Err(TOOK_TOO_LONG.to_string());
+    }
     if !problems.is_empty() {
         return Ok((done(report, Outcome::Refused, problems), false));
     }
@@ -658,7 +711,7 @@ fn vet(
     if let Some(sb) = &ctx.sandbox {
         let jobs = ctx.jobs.clone();
         let mut on_lesson = || jobs.update(&ctx.id, |j| j.lessons_checked += 1);
-        let v = crate::validate::vet_in_sandbox(m, sb, ctx.busy, &mut on_lesson)?;
+        let v = crate::validate::vet_in_sandbox(m, sb, ctx.busy, ctx.until, &mut on_lesson)?;
         report.skipped_lessons = v
             .statically_only
             .iter()
@@ -719,9 +772,17 @@ fn in_course(d: Diagnostic, staging: &Path, name: &str) -> Diagnostic {
 /// `record_install`), logging each in `cm_log`, and returns a log line for
 /// each. Only folders an install could have made are touched: an id folder
 /// and a version folder, real (never a link), named as an id and a
-/// `MAJOR.MINOR.PATCH` version. Callers hold the import slot, or run
-/// before the server starts, so no install is between its two steps.
-pub fn remove_orphans(store: &CourseStore, data_dir: &Path) -> Vec<String> {
+/// `MAJOR.MINOR.PATCH` version. Only for a holder of `jobs`' import slot
+/// (`slot`, checked), so no install is between its two steps.
+fn remove_orphans(
+    store: &CourseStore,
+    data_dir: &Path,
+    jobs: &Jobs,
+    slot: &OwnedSemaphorePermit,
+) -> Vec<String> {
+    if !jobs.holds(slot) {
+        return vec!["courses: orphan check skipped: not holding the import slot".to_string()];
+    }
     let real_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
     let names = |p: &Path| -> Vec<(String, PathBuf)> {
         let Ok(rd) = std::fs::read_dir(p) else {
@@ -776,9 +837,15 @@ pub fn remove_orphans(store: &CourseStore, data_dir: &Path) -> Vec<String> {
 
 /// Start-up recovery (E37), before anything loads: each job that logged
 /// `job_started` and no end gets a `job_interrupted` row, and orphan
-/// version folders are removed ([`remove_orphans`]). Returns a line for
-/// each thing done.
-pub fn recover(store: &CourseStore, data_dir: &Path) -> anyhow::Result<Vec<String>> {
+/// version folders are removed ([`remove_orphans`]) while holding `jobs`'
+/// import slot (refused while a job holds it). Returns a line for each
+/// thing done.
+pub fn recover(store: &CourseStore, data_dir: &Path, jobs: &Jobs) -> anyhow::Result<Vec<String>> {
+    let slot = jobs
+        .slot
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| anyhow::anyhow!("an import job is running"))?;
     let mut lines = Vec::new();
     for job in store.unfinished_jobs()? {
         store
@@ -795,6 +862,6 @@ pub fn recover(store: &CourseStore, data_dir: &Path) -> anyhow::Result<Vec<Strin
             "courses: import job {job} was cut short by a restart; marked interrupted"
         ));
     }
-    lines.extend(remove_orphans(store, data_dir));
+    lines.extend(remove_orphans(store, data_dir, jobs, &slot));
     Ok(lines)
 }
