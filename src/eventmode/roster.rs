@@ -28,6 +28,15 @@ pub struct Member {
     pub seated_at: Option<i64>,
 }
 
+/// The live event a person is in, read from its plain columns only, so
+/// it reads even when the event's settings don't (a newer version's row).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveEventRef {
+    pub id: String,
+    pub title: String,
+    pub module_id: String,
+}
+
 /// Who is seating a member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeatBy<'a> {
@@ -257,6 +266,31 @@ impl EventStore {
             None => None,
         };
         Ok(Some((ev, team)))
+    }
+
+    /// The live event `user` is on the roster of, from its plain columns:
+    /// what [`live_membership`](Self::live_membership) finds, even when the
+    /// event itself doesn't read.
+    pub fn live_event_ref(&self, user: &str) -> EventResult<Option<LiveEventRef>> {
+        let conn = self.conn();
+        Ok(conn
+            .query_row(
+                &format!(
+                    "SELECT e.id, e.title, e.module_id FROM em_events e
+                     JOIN em_members m ON m.event_id = e.id
+                     WHERE m.user_id = ?1 AND e.state IN {LIVE_STATES}
+                     ORDER BY e.created_at DESC, e.id LIMIT 1"
+                ),
+                [user],
+                |r| {
+                    Ok(LiveEventRef {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        module_id: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     /// The most recent event `user` is on the roster of that closed within

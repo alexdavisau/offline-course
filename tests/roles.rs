@@ -90,6 +90,9 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/account/pairing-keys"),
     (Method::GET, "/api/account/devices"),
     (Method::POST, "/api/account/devices/{id}/revoke"),
+    // A member's event status and table choice (server role, session).
+    (Method::GET, "/api/event/status"),
+    (Method::POST, "/api/event/team"),
     (Method::POST, "/api/sync/pair"),
     (Method::POST, "/api/sync/push"),
     (Method::GET, "/api/sync/pull"),
@@ -120,6 +123,13 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/facilitator/events/{id}/teams"),
     (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
     (Method::POST, "/api/facilitator/events/{id}/transition"),
+    (Method::GET, "/api/facilitator/users"),
+    (Method::POST, "/api/facilitator/events/{id}/members"),
+    (Method::PATCH, "/api/facilitator/events/{id}/members/{user}"),
+    (
+        Method::DELETE,
+        "/api/facilitator/events/{id}/members/{user}",
+    ),
 ];
 
 fn peer() -> SocketAddr {
@@ -265,9 +275,11 @@ struct Params<'a> {
     award: &'a str,
 }
 
-/// `path` with each parameter replaced by a real value: the test theme,
-/// `id` for `{id}` (and `x` for the event-mode ones), a font file name and
-/// a lesson file.
+/// `path` with each parameter replaced by a value: the test theme, `id`
+/// for `{id}` (and `x` for the event-mode ones, for probes that never
+/// reach a handler: anonymous, or the local app), a font file name and a
+/// lesson file. Probes that reach a handler use [`Server::event_uri`],
+/// with a real event, table and member.
 fn concrete(path: &str, id: &str) -> String {
     concrete_with(
         path,
@@ -423,7 +435,12 @@ async fn every_facilitator_route_admits_facilitator() {
     let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
     let f = s.event_fixture(&fay);
     let facilitator = s.cookie(&fay);
+    let events = &s.state.server.as_deref().unwrap().events;
     for (method, path) in FACILITATOR_ROUTES {
+        // The member is on the roster for every probe, whatever an earlier
+        // one (a removal) did: `{user}` is always a real member (Task 2
+        // review).
+        let _ = events.add_members(&f.event, &[&f.member.id], Some(&f.team), &fay.id);
         let uri = s.event_uri(path, &f);
         let (status, body) = s.send(method, &uri, Some(&facilitator)).await;
         assert!(

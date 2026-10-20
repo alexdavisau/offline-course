@@ -14,6 +14,7 @@ use pulldown_cmark::{html, Event as Md, Options, Parser, Tag};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::auth::server_state;
 use super::prefs::{game_off, hide_game};
 use super::trust::{refuse_untrusted, Action};
 use super::{
@@ -26,6 +27,8 @@ use crate::check::files::safe_join;
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
+use crate::eventmode::gate::{self as event_gate, Gate, ModuleView};
+use crate::eventmode::EventError;
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
 use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
@@ -346,15 +349,51 @@ pub(super) fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, 
         .ok_or_else(|| error(StatusCode::UNAUTHORIZED, "no learner"))
 }
 
-fn done_set(
-    state: &AppState,
-    headers: &HeaderMap,
-    m: &Module,
-) -> Result<HashSet<String>, ApiError> {
-    match resolve_learner(state, headers).map_err(internal)? {
-        Some(l) => state.store.done_lessons(&l.id, m).map_err(internal),
-        None => Ok(HashSet::new()),
+/// An [`EventError`] as its status, with each problem listed under
+/// `errors` when there are several.
+pub(super) fn event_error(e: EventError) -> ApiError {
+    match e {
+        EventError::Db(e) => internal(e),
+        EventError::Invalid(errs) => {
+            error(StatusCode::BAD_REQUEST, errs.join("; ")).with("errors", json!(errs))
+        }
+        e => {
+            let status =
+                StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            error(status, e.to_string())
+        }
     }
+}
+
+/// The event gate for `who` on `t` (Plan 2d, P1), called by every lesson
+/// handler once `Target::find` has the lesson: who the request acts as
+/// (`who`, or their table), or the event's refusal. The local app has no
+/// events: everyone acts as themselves.
+fn gate(
+    state: &AppState,
+    who: &Learner,
+    t: &Target,
+    a: event_gate::Action,
+) -> Result<Gate, ApiError> {
+    match server_state(state) {
+        Some(server) => event_gate::gate(&server.events, &who.id, t.module(), t.lesson(), a)
+            .map_err(event_error),
+        None => Ok(Gate::own(&who.id)),
+    }
+}
+
+/// How `m` shows to `who` ([`event_gate::module_view`]); the local app
+/// has no events.
+fn module_view(state: &AppState, who: &Learner, m: &Module) -> Result<ModuleView, EventError> {
+    match server_state(state) {
+        Some(server) => event_gate::module_view(&server.events, &who.id, m),
+        None => Ok(ModuleView::Own),
+    }
+}
+
+/// The lessons of `m` that `learner` has done.
+fn done_set(state: &AppState, learner: &str, m: &Module) -> Result<HashSet<String>, ApiError> {
+    state.store.done_lessons(learner, m).map_err(internal)
 }
 
 /// A lesson located by index so it can move into blocking tasks without cloning.
@@ -433,11 +472,31 @@ async fn create_learner(
     Ok(res)
 }
 
+/// The library. For a member of a live event, the event's module counts
+/// its scope and their table's progress; a live event that doesn't read
+/// shows none of anyone's progress on its module.
 async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     let set = state.modules.snapshot();
+    let who = resolve_learner(&state, &headers).map_err(internal)?;
     let mut out = Vec::new();
     for m in set.modules.iter() {
-        let done = done_set(&state, &headers, m)?;
+        let (total, done) = match &who {
+            None => (m.lessons().count(), HashSet::new()),
+            Some(who) => match module_view(&state, who, m) {
+                Ok(ModuleView::Own) => (m.lessons().count(), done_set(&state, &who.id, m)?),
+                Ok(ModuleView::Event(v)) => {
+                    let done = match v.learner_id() {
+                        Some(team) => done_set(&state, team, m)?,
+                        None => HashSet::new(),
+                    };
+                    let in_scope = |k: &String| v.in_scope(k);
+                    let total = m.lessons().filter(|l| v.in_scope(&l.key)).count();
+                    (total, done.into_iter().filter(in_scope).collect())
+                }
+                Err(EventError::Unreadable(_)) => (m.lessons().count(), HashSet::new()),
+                Err(e) => return Err(event_error(e)),
+            },
+        };
         out.push(json!({
             "id": m.id,
             "title": m.title,
@@ -446,7 +505,7 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "requires": m.requires,
             "glyph": m.glyph,
             "accent": m.accent,
-            "total": m.lessons().count(),
+            "total": total,
             "done": done.len(),
             "runs_here": module_runs_here(&state, m),
             "local_lessons": local_lessons(&state, m),
@@ -516,25 +575,46 @@ async fn module_detail(
         .iter()
         .find(|m| m.id == id)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("no module {id:?}")))?;
-    let done = done_set(&state, &headers, m)?;
+    let who = resolve_learner(&state, &headers).map_err(internal)?;
+    let view = match &who {
+        Some(who) => module_view(&state, who, m).map_err(event_error)?,
+        None => ModuleView::Own,
+    };
+    // A member sees the event's lessons only, with their table's progress
+    // (none before they are seated); gated ones are `locked` until the
+    // reveal.
+    let (done, event) = match (&view, &who) {
+        (ModuleView::Own, Some(who)) => (done_set(&state, &who.id, m)?, None),
+        (ModuleView::Own, None) => (HashSet::new(), None),
+        (ModuleView::Event(v), _) => match v.learner_id() {
+            Some(team) => (done_set(&state, team, m)?, Some(v)),
+            None => (HashSet::new(), Some(v)),
+        },
+    };
     let chapters: Vec<Value> = m
         .chapters
         .iter()
-        .map(|c| {
+        .filter_map(|c| {
             let lessons: Vec<Value> = c
                 .lessons
                 .iter()
+                .filter(|l| event.is_none_or(|v| v.in_scope(&l.key)))
                 .map(|l| {
-                    json!({
+                    let mut row = json!({
                         "key": l.key,
                         "title": l.title,
                         "done": done.contains(&l.key),
                         "project": l.project,
                         "runs_here": runs_here(&state, l).is_ok(),
-                    })
+                    });
+                    if let Some(v) = event {
+                        row["locked"] = json!(v.locked(&l.key));
+                    }
+                    row
                 })
                 .collect();
-            json!({"title": c.title, "lessons": lessons})
+            (event.is_none() || !lessons.is_empty())
+                .then(|| json!({"title": c.title, "lessons": lessons}))
         })
         .collect();
     Ok(Json(json!({
@@ -589,16 +669,29 @@ async fn lesson(
 ) -> ApiResult {
     let t = Target::find(&state, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
-    let done = done_set(&state, &headers, m)?;
-    let events = match resolve_learner(&state, &headers).map_err(internal)? {
-        Some(who) => state.store.events_for(&who.id).map_err(internal)?,
-        None => vec![],
+    let who = resolve_learner(&state, &headers).map_err(internal)?;
+    let g = match &who {
+        Some(who) => Some(gate(&state, who, &t, event_gate::Action::View)?),
+        None => None,
     };
+    // Progress and work are the acting learner's: a member's table.
+    let acting = g.as_ref().map(Gate::learner_id);
+    let (done, events) = match acting {
+        Some(id) => (
+            done_set(&state, id, m)?,
+            state.store.events_for(id).map_err(internal)?,
+        ),
+        None => (HashSet::new(), vec![]),
+    };
+    // A member is shown only the event's lessons (P32).
+    let view = g.as_ref().and_then(Gate::view);
+    let shown_here = |k: &str| view.is_none_or(|v| v.in_scope(k));
     // Learners never see `## Check`; the hint sits behind a button (design §3.7).
     let (shown, hint) = learner_sections(&l.body_md);
     let builds_on: Vec<Value> = l
         .builds_on
         .iter()
+        .filter(|k| shown_here(k))
         .filter_map(|k| m.lesson(k))
         .map(|b| json!({"key": b.key, "title": b.title}))
         .collect();
@@ -606,6 +699,7 @@ async fn lesson(
     let strip: Vec<Value> = c
         .lessons
         .iter()
+        .filter(|x| shown_here(&x.key))
         .map(|x| json!({"key": x.key, "done": done.contains(&x.key), "project": x.project}))
         .collect();
     // Goal names, so the goals card lists them before the first Check, and
@@ -625,13 +719,11 @@ async fn lesson(
         .map(|i| json!({"label": i.label, "optional": i.optional}))
         .collect();
     let local_reason = runs_here(&state, l).err();
-    let who = resolve_learner(&state, &headers).map_err(internal)?;
-    let conflicts = match &who {
-        Some(who) if local_reason.is_none() => {
-            state.work.conflicts(&who.id, m, l).map_err(work_error)?
-        }
+    let conflicts = match acting {
+        Some(id) if local_reason.is_none() => state.work.conflicts(id, m, l).map_err(work_error)?,
         _ => vec![],
     };
+    // The game layer is the person's own preference (P33).
     let xp = match &who {
         Some(who) if game_off(&state, who)? => Value::Null,
         _ => json!(game::potential_xp(m, l, &events)),
@@ -669,10 +761,11 @@ async fn read_file(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    let g = gate(&state, &who, &t, event_gate::Action::View)?;
     refuse_unless_runs_here(&state, &t)?;
     let (content, seq) = state
         .work
-        .read(&who.id, t.module(), t.lesson(), &name)
+        .read(g.learner_id(), t.module(), t.lesson(), &name)
         .map_err(work_error)?;
     // `seq` (null for a starter) goes back as `base_seq` on the next save.
     let mut body = json!({"name": name, "content": content, "seq": seq});
@@ -700,11 +793,12 @@ async fn write_file(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    let g = gate(&state, &who, &t, event_gate::Action::SaveFile)?;
     refuse_unless_runs_here(&state, &t)?;
     let saved = state
         .work
         .write(
-            &who.id,
+            g.learner_id(),
             t.module(),
             t.lesson(),
             &name,
@@ -723,10 +817,11 @@ async fn dismiss_file(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    let g = gate(&state, &who, &t, event_gate::Action::SaveFile)?;
     refuse_unless_runs_here(&state, &t)?;
     state
         .work
-        .dismiss(&who.id, t.module(), t.lesson(), &name)
+        .dismiss(g.learner_id(), t.module(), t.lesson(), &name)
         .map_err(work_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -774,10 +869,15 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
-fn event(state: &AppState, who: &Learner, t: &Target, kind: EventKind, detail: Value) -> Event {
+/// A progress event for the acting learner. One written for a table
+/// names the real person as `detail.actor_user_id`.
+fn event(state: &AppState, g: &Gate, t: &Target, kind: EventKind, mut detail: Value) -> Event {
+    if let Some(actor) = g.actor_user_id() {
+        detail["actor_user_id"] = json!(actor);
+    }
     Event {
         event_id: uuid::Uuid::new_v4().to_string(),
-        learner_id: who.id.clone(),
+        learner_id: g.learner_id().to_string(),
         device_id: state.device_id.clone(),
         module_id: t.module().id.clone(),
         module_version: t.module().version.clone(),
@@ -796,6 +896,7 @@ async fn check(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    let g = gate(&state, &who, &t, event_gate::Action::Check)?;
     refuse_unless_runs_here(&state, &t)?;
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Check)?;
     let CheckBody {
@@ -809,12 +910,14 @@ async fn check(
         checked_answers(t.lesson(), a)?;
     }
 
-    // Before the learner's files or the module's are read for it.
+    // Before the learner's files or the module's are read for it. The
+    // quota and the run log are the person's, never their table's (P10).
     let (m, l) = (t.module(), t.lesson());
     let runs_code = l.work_area != WorkArea::Answer && l.check.runs_code();
     refuse_over_quota(&state, m, l, &who.id, "check", runs_code)?;
 
-    let (st, lid) = (state.clone(), who.id.clone());
+    // The work checked is the acting learner's (a member's table's).
+    let (st, lid, uid) = (state.clone(), g.learner_id().to_string(), who.id.clone());
     let (t, outcome, refusal) = tokio::task::spawn_blocking(move || {
         let mut refusal = None;
         let run = || -> Result<(CheckOutcome, Option<Saved>), ApiError> {
@@ -827,7 +930,7 @@ async fn check(
             };
             let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
             // On the server the learner's files, if any, go to the sandbox.
-            let outcome = match role_exec(&st, m, l, inputs.work_files, &lid, "check") {
+            let outcome = match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
                 Ok(exec) => {
                     let o = run_in_with(m, l, &inputs.dir, answer, answers, exec.get());
                     refusal = exec.refusal();
@@ -851,12 +954,12 @@ async fn check(
     let attempt = json!({"passed": outcome.passed, "failures": outcome.failures});
     state
         .store
-        .append(&event(&state, &who, &t, EventKind::Attempt, attempt))
+        .append(&event(&state, &g, &t, EventKind::Attempt, attempt))
         .map_err(internal)?;
     let mut xp_awarded = 0;
     if outcome.passed {
         let passed = json!({"revision": t.lesson().revision});
-        let pass = event(&state, &who, &t, EventKind::Passed, passed);
+        let pass = event(&state, &g, &t, EventKind::Passed, passed);
         xp_awarded = state
             .store
             .append_after(&pass, |history| {
@@ -885,10 +988,17 @@ struct AnswersBody {
     base_seq: Option<i64>,
 }
 
-/// The lesson, if it is an answers lesson; otherwise 404. A lesson that
-/// can't be done in this role is a 409 first.
-fn answers_lesson(state: &AppState, id: &str, key: &str) -> Result<Target, ApiError> {
+/// The lesson, if it is an answers lesson; otherwise 404. The event gate
+/// comes first, then a lesson that can't be done in this role is a 409.
+fn answers_lesson(
+    state: &AppState,
+    who: &Learner,
+    id: &str,
+    key: &str,
+    a: event_gate::Action,
+) -> Result<(Target, Gate), ApiError> {
     let t = Target::find(state, id, key)?;
+    let g = gate(state, who, &t, a)?;
     refuse_unless_runs_here(state, &t)?;
     if answer_items(t.lesson()).is_none() {
         return Err(error(
@@ -896,7 +1006,7 @@ fn answers_lesson(state: &AppState, id: &str, key: &str) -> Result<Target, ApiEr
             "this lesson has no answer boxes",
         ));
     }
-    Ok(t)
+    Ok((t, g))
 }
 
 /// The learner's saved answer boxes (design §3.7): kept in the working copy's
@@ -907,12 +1017,12 @@ async fn read_answers(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = answers_lesson(&state, &id, &key)?;
+    let (t, g) = answers_lesson(&state, &who, &id, &key, event_gate::Action::View)?;
     // A file that can't be read is reported, so the page can say so before
     // its next save replaces it.
     let (saved, seq) = state
         .work
-        .read_answers(&who.id, t.module(), t.lesson())
+        .read_answers(g.learner_id(), t.module(), t.lesson())
         .map_err(work_error)?;
     let (answers, problem) = match saved {
         Some(text) => match parse_answers_file(&text) {
@@ -932,12 +1042,12 @@ async fn write_answers(
     ApiJson(body): ApiJson<AnswersBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = answers_lesson(&state, &id, &key)?;
+    let (t, g) = answers_lesson(&state, &who, &id, &key, event_gate::Action::SaveDraft)?;
     let (m, l) = (t.module(), t.lesson());
     checked_answers(l, &body.answers)?;
     let saved = state
         .work
-        .write_answers(&who.id, m, l, &body.answers, body.base_seq)
+        .write_answers(g.learner_id(), m, l, &body.answers, body.base_seq)
         .map_err(work_error)?;
     Ok(Json(saved_json(&saved)).into_response())
 }
@@ -950,11 +1060,12 @@ async fn hint(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    let g = gate(&state, &who, &t, event_gate::Action::Hint)?;
     refuse_unless_runs_here(&state, &t)?;
     let detail = json!({"revision": t.lesson().revision});
     state
         .store
-        .append(&event(&state, &who, &t, EventKind::Hinted, detail))
+        .append(&event(&state, &g, &t, EventKind::Hinted, detail))
         .map_err(internal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -1001,6 +1112,7 @@ async fn run(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    let g = gate(&state, &who, &t, event_gate::Action::Run)?;
     if state.is_server() {
         // Learner code runs on the server only in its sandbox, and only a
         // `[run] python` or `[run] sql` Run of a lesson that runs there.
@@ -1008,7 +1120,7 @@ async fn run(
         if !run_here(&state, t.lesson()) {
             return Err(local_only());
         }
-        return server_run(state, who, t).await;
+        return server_run(state, who, g, t).await;
     }
     if t.lesson().run.is_none() {
         return Err(error(
@@ -1021,7 +1133,7 @@ async fn run(
     let out = tokio::task::spawn_blocking(move || {
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked above");
-        let dir = ws.ensure(&who.id, m, l).map_err(io_error)?;
+        let dir = ws.ensure(g.learner_id(), m, l).map_err(io_error)?;
         let exec = role_exec(&state, m, l, None, &who.id, "run").map_err(internal)?;
         let mut out = with_context_exec(m, l, &dir, None, None, exec.get(), |ctx| {
             run_button(spec, ctx)
@@ -1048,9 +1160,11 @@ async fn run(
     Ok(Json(out).into_response())
 }
 
-/// Run on the server: the learner's stored files in the sandbox, with only
-/// `/work` mounted; the sandbox's executor shortens `/work/` in the output.
-async fn server_run(state: AppState, who: Learner, t: Target) -> ApiResult {
+/// Run on the server: the acting learner's stored files (a member's
+/// table's) in the sandbox, with only `/work` mounted, under `who`'s own
+/// quota and run log (P10); the sandbox's executor shortens `/work/` in
+/// the output.
+async fn server_run(state: AppState, who: Learner, g: Gate, t: Target) -> ApiResult {
     let kind = match t.lesson().run.as_ref().and_then(|r| r.form()) {
         Some(RunForm::Sql { .. }) => "sql",
         _ => "run",
@@ -1059,7 +1173,10 @@ async fn server_run(state: AppState, who: Learner, t: Target) -> ApiResult {
     let (out, refusal) = tokio::task::spawn_blocking(move || {
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked by the caller");
-        let files = state.work.work_files(&who.id, m, l).map_err(work_error)?;
+        let files = state
+            .work
+            .work_files(g.learner_id(), m, l)
+            .map_err(work_error)?;
         let exec = role_exec(&state, m, l, Some(files), &who.id, kind).map_err(internal)?;
         let out = with_context_exec(m, l, &l.dir, None, None, exec.get(), |ctx| {
             run_button(spec, ctx)
@@ -1202,6 +1319,7 @@ async fn solution(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    let g = gate(&state, &who, &t, event_gate::Action::Solution)?;
     refuse_unless_runs_here(&state, &t)?;
     let files = solution_files(t.module(), t.lesson()).map_err(io_error)?;
     if files.is_empty() {
@@ -1214,7 +1332,7 @@ async fn solution(
         .store
         .append(&event(
             &state,
-            &who,
+            &g,
             &t,
             EventKind::Revealed,
             json!({"revision": t.lesson().revision}),
@@ -1230,10 +1348,11 @@ async fn reset(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
+    let g = gate(&state, &who, &t, event_gate::Action::Reset)?;
     refuse_unless_runs_here(&state, &t)?;
     state
         .work
-        .reset(&who.id, t.module(), t.lesson())
+        .reset(g.learner_id(), t.module(), t.lesson())
         .map_err(work_error)?;
     Ok(Json(json!({"ok": true})).into_response())
 }

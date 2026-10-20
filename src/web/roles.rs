@@ -52,6 +52,16 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/facilitator/events/{id}/teams"),
     (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
     (Method::POST, "/api/facilitator/events/{id}/transition"),
+    // The roster (Task 3): the learner picker (enabled learners only, no
+    // secrets), adding by id or pasted usernames, seating, moving,
+    // unseating and removing (until the reveal).
+    (Method::GET, "/api/facilitator/users"),
+    (Method::POST, "/api/facilitator/events/{id}/members"),
+    (Method::PATCH, "/api/facilitator/events/{id}/members/{user}"),
+    (
+        Method::DELETE,
+        "/api/facilitator/events/{id}/members/{user}",
+    ),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.
@@ -60,7 +70,10 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // that doesn't run there (`check::runs_on_server`), whatever its
     // module's `requires`: answer lessons always run there; Python and SQL
     // editor lessons only on a server with a sandbox; terminal, Neovim,
-    // `command` and `[run] cmd` lessons never.
+    // `command` and `[run] cmd` lessons never. For a member of a live
+    // event, on its module, the event gate answers first (Plan 2d): 403
+    // outside the event's lessons, 423 until they are seated, 409 when
+    // the event can't be read; a seated member acts as their table.
     (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
     (Method::POST, "/api/lessons/{id}/{key}/check"),
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),
@@ -100,6 +113,9 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // Device pairing, account side (Task 8, server role, session).
     (Method::POST, "/api/account/pairing-keys"),
     (Method::POST, "/api/account/devices/{id}/revoke"),
+    // A member picks their table (Plan 2d, server role, session): in a
+    // `self_select` event, until it starts running; 409 otherwise.
+    (Method::POST, "/api/event/team"),
 ];
 
 /// Server-role `/api/sync/*`: device token in `Authorization`, never a cookie.

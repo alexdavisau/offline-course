@@ -201,7 +201,8 @@ impl ProgressStore {
     /// `learner_id` and every id joined to it by `learner_linked` events
     /// (each joins `detail.local_id` and `detail.server_id`), followed
     /// transitively. Both roles treat the set as one learner (§3.4). The
-    /// learner comes first; the rest are sorted.
+    /// learner comes first; the rest are sorted. A table's `team:` id is
+    /// never reached through a link (P2).
     pub fn identity_set(&self, learner_id: &str) -> anyhow::Result<Vec<String>> {
         identity_set(&self.conn(), learner_id)
     }
@@ -311,6 +312,7 @@ impl ProgressStore {
 
     /// Links `local_id` to `user_id` unless it is already another user's:
     /// `true` when it is now (or was already) `user_id`'s (server role).
+    /// Always `false` for a table's `team:` id, which is never linked (P2).
     pub fn claim_link(&self, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
         claim_link(&self.conn(), local_id, user_id)
     }
@@ -327,8 +329,21 @@ pub fn link_owner(conn: &Connection, local_id: &str) -> anyhow::Result<Option<St
         .optional()?)
 }
 
+/// The prefix of an event table's learner id, `team:<team id>` (Plan 2d).
+/// Only the server writes under one; no device may pair, push or link one.
+pub const TEAM_ID_PREFIX: &str = "team:";
+
+/// Whether `id` is an event table's learner id (P2).
+pub fn is_team_id(id: &str) -> bool {
+    id.starts_with(TEAM_ID_PREFIX)
+}
+
 /// [`ProgressStore::claim_link`] on `conn` (inside a [`ProgressStore::write`]).
+/// A table's `team:` id is never linked to anyone (P2).
 pub fn claim_link(conn: &Connection, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
+    if is_team_id(local_id) || is_team_id(user_id) {
+        return Ok(false);
+    }
     conn.execute(
         "INSERT OR IGNORE INTO learner_links (local_id, user_id) VALUES (?1, ?2)",
         params![local_id, user_id],
@@ -421,8 +436,10 @@ pub fn identity_set(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<S
             let others = stmt.query_map([&id], |r| r.get::<_, rusqlite::types::Value>(0))?;
             for other in others {
                 // Only a string id links; a number or a missing side doesn't.
+                // A table's `team:` id never joins a set (P2): sync refuses
+                // such links, and this keeps one written any other way out.
                 if let rusqlite::types::Value::Text(other) = other? {
-                    if seen.insert(other.clone()) {
+                    if !is_team_id(&other) && seen.insert(other.clone()) {
                         todo.push(other);
                     }
                 }

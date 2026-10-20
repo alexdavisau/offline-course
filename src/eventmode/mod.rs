@@ -4,11 +4,15 @@
 //! This module holds the store: the `em_*` tables in `progress.db`.
 //! [`settings`] holds the event's settings and their validation;
 //! [`state`] decides transitions and reads the clock back from the log;
-//! [`roster`] decides membership and seating.
+//! [`roster`] decides membership and seating; [`identity`] says who a
+//! person acts as on a module, and [`gate`] applies the event's rules to
+//! each lesson request.
 //! Every write that touches an event, its teams, its roster or its log
 //! appends to `em_log` and bumps the event's `version` in the same
 //! IMMEDIATE transaction; nothing ever updates or deletes a log row.
 
+pub mod gate;
+pub mod identity;
 pub mod roster;
 pub mod settings;
 pub mod state;
@@ -207,6 +211,8 @@ pub enum EventError {
     Invalid(Vec<String>),
     /// Not this person's to do (403).
     Forbidden(String),
+    /// Not open to this person yet, such as a member not seated (423).
+    Locked(String),
     /// Not in the event's current state, or clashes with another event (409).
     Conflict(String),
     /// The event's stored row has a value this binary can't read, most
@@ -223,6 +229,7 @@ impl EventError {
             EventError::NotFound(_) => 404,
             EventError::Invalid(_) => 400,
             EventError::Forbidden(_) => 403,
+            EventError::Locked(_) => 423,
             EventError::Conflict(_) | EventError::Unreadable(_) => 409,
             EventError::Db(_) => 500,
         }
@@ -234,6 +241,7 @@ impl fmt::Display for EventError {
         match self {
             EventError::NotFound(m)
             | EventError::Forbidden(m)
+            | EventError::Locked(m)
             | EventError::Conflict(m)
             | EventError::Unreadable(m) => write!(f, "{m}"),
             EventError::Invalid(errs) => write!(f, "{}", errs.join("; ")),
@@ -745,6 +753,45 @@ impl EventStore {
         let conn = self.conn();
         get_event(&conn, id)?;
         teams_of(&conn, id)
+    }
+
+    /// The event's log, oldest first, leaving out any row this binary
+    /// can't read (a kind or data from a newer version), so one such row
+    /// never breaks a reader that only needs the rows it knows.
+    pub fn readable_log(&self, id: &str) -> EventResult<Vec<LogRow>> {
+        let conn = self.conn();
+        get_event(&conn, id)?;
+        let mut stmt = conn.prepare(
+            "SELECT seq, event_id, at, actor_user_id, kind, team_id, user_id, data_json \
+             FROM em_log WHERE event_id = ?1 ORDER BY seq",
+        )?;
+        let rows = stmt.query_map([id], |r| {
+            let read = || -> Option<LogRow> {
+                Some(LogRow {
+                    seq: r.get(0).ok()?,
+                    event_id: r.get(1).ok()?,
+                    at: r.get(2).ok()?,
+                    actor_user_id: r.get(3).ok()?,
+                    kind: LogKind::parse(&r.get::<_, String>(4).ok()?)?,
+                    team_id: r.get(5).ok()?,
+                    user_id: r.get(6).ok()?,
+                    data: serde_json::from_str(&r.get::<_, String>(7).ok()?).ok()?,
+                })
+            };
+            Ok(read())
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.extend(row?);
+        }
+        Ok(out)
+    }
+
+    /// Seconds the event has spent running, by the store's clock (paused
+    /// time doesn't count), from the log rows this binary can read.
+    pub fn elapsed(&self, id: &str) -> EventResult<i64> {
+        let log = self.readable_log(id)?;
+        Ok(state::elapsed(&log, self.now()))
     }
 
     /// The event's log, oldest first.

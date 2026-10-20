@@ -26,6 +26,7 @@ use crate::workspace::Workspace;
 pub mod api;
 pub mod auth;
 pub mod client_ip;
+mod event;
 mod facilitator;
 mod health;
 mod prefs;
@@ -268,8 +269,8 @@ pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<
 /// In the server role the learner router sits behind one session layer:
 /// every `/api/*` route needs a session except sign-in, sign-out, `/api/me`
 /// and reading themes. Admin and facilitator routes are mounted only from
-/// the tables in [`roles`], each behind its role; facilitator routes only
-/// in the server role. Static assets, `/theme.css`, `/theme-assets/*`,
+/// the tables in [`roles`], each behind its role; facilitator routes and a
+/// member's `/api/event/*` routes only in the server role. Static assets, `/theme.css`, `/theme-assets/*`,
 /// `/module-assets/*` and `/healthz` stay public. `/api/sync/*` (server only) answers to a device's
 /// `Authorization` header instead of a session.
 pub fn app(state: AppState) -> Router {
@@ -297,6 +298,8 @@ pub fn app(state: AppState) -> Router {
         facilitator = roles::facilitator_router(&state);
         learner = learner
             .merge(sync::account_routes())
+            // A member's event status and table choice (Plan 2d).
+            .merge(event::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_session,

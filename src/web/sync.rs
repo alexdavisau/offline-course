@@ -33,7 +33,7 @@ use crate::accounts::files::{
 use crate::accounts::prefs::{set_if_newer_in, Prefs};
 use crate::accounts::{unix_seconds, User};
 use crate::progress::{
-    claim_link, event_owner, identity_set, insert_event, link_owner, Event, EventKind,
+    claim_link, event_owner, identity_set, insert_event, is_team_id, link_owner, Event, EventKind,
 };
 use crate::server::{Scheme, ServerState};
 use crate::sync::bundle::{self, BuildError, MAX_WIRE_BYTES};
@@ -182,6 +182,9 @@ impl FromRequestParts<AppState> for DeviceAuth {
 const WRONG_KEY: &str =
     "That pairing key is wrong or has expired. Make a new one on your account page.";
 const LINKED_ELSEWHERE: &str = "This learner is already linked to another account";
+/// A `team:` id is an event table's, which only the server records under
+/// (Plan 2d, P2): no device pairs, pushes or links one.
+const TEAM_ID: &str = "team: ids belong to event tables, which only the server records";
 
 /// Whether `s` is a plausible id: 1 to 128 characters, no control characters.
 fn plausible_id(s: &str) -> bool {
@@ -206,6 +209,9 @@ async fn pair(
             StatusCode::UNPROCESSABLE_ENTITY,
             "device_id and local_learner_id are 1 to 128 characters",
         ));
+    }
+    if is_team_id(&body.local_learner_id) {
+        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, TEAM_ID));
     }
     let name_chars = name.chars().count();
     if !(1..=MAX_DEVICE_NAME_CHARS).contains(&name_chars) || name.chars().any(char::is_control) {
@@ -428,8 +434,9 @@ struct Sorted {
     rejected: Vec<Rejected>,
 }
 
-/// Decides every event of a batch. A `learner_linked` event counts only
-/// when it would be stored: it names this device's user as `server_id`,
+/// Decides every event of a batch. No event is stored under a `team:` id,
+/// and no link names one on either side (P2). A `learner_linked` event
+/// counts only when it would be stored: it names this device's user as `server_id`,
 /// its `local_id` is neither another user's id nor linked to another user,
 /// and it is carried under the local id, the user or the identity set.
 /// Those links join the identity set; every other event must belong to
@@ -448,6 +455,13 @@ fn sort_events(conn: &Connection, user: &User, pushed: Vec<Pushed>) -> Result<So
     }) {
         let local = detail_str(e, "local_id").filter(|l| plausible_id(l));
         let problem = match local {
+            _ if [detail_str(e, "local_id"), detail_str(e, "server_id")]
+                .into_iter()
+                .flatten()
+                .any(is_team_id) =>
+            {
+                Some(TEAM_ID)
+            }
             _ if detail_str(e, "server_id") != Some(user.id.as_str()) => {
                 Some("a link must name this device's own account as server_id")
             }
@@ -490,6 +504,8 @@ fn sort_events(conn: &Connection, user: &User, pushed: Vec<Pushed>) -> Result<So
         let owner = event_owner(conn, &e.event_id).map_err(internal)?;
         let problem = if let Some(problem) = link_problems.get(&e.event_id) {
             Some(*problem)
+        } else if is_team_id(&e.learner_id) {
+            Some(TEAM_ID)
         } else if !ids.contains(&e.learner_id) {
             Some("this event belongs to another learner")
         } else if owner.as_ref().is_some_and(|o| !ids.contains(o)) {

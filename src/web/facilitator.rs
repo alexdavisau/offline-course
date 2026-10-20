@@ -1,6 +1,7 @@
-//! The facilitator's event routes (Plan 2d Task 2, design §3.10): events,
-//! their settings and tables, and the lifecycle control (Start, Pause,
-//! Resume, Reveal and Close). Mounted only from
+//! The facilitator's event routes (Plan 2d Tasks 2 and 3, design §3.10):
+//! events, their settings and tables, the lifecycle control (Start, Pause,
+//! Resume, Reveal and Close), and the roster: finding learners, adding
+//! them, seating and removing them. Mounted only from
 //! `roles::facilitator_handlers`, behind the facilitator role, and only in
 //! the server role.
 //!
@@ -12,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, MethodRouter};
@@ -20,11 +21,11 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::api::{has_sandbox, internal};
+use super::api::{event_error, has_sandbox, internal};
 use super::auth::{card_origin, server_state};
 use super::{error, ApiError, ApiJson, AppState, OptionalJson};
-use crate::accounts::User;
-use crate::eventmode::{Event, EventError, EventSettings, EventState, Team, MAX_TABLES};
+use crate::accounts::{username_key, User, UserRole};
+use crate::eventmode::{Event, EventError, EventSettings, EventState, SeatBy, Team, MAX_TABLES};
 use crate::server::ServerState;
 
 type ApiResult = Result<Response, ApiError>;
@@ -59,6 +60,22 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             "/api/facilitator/events/{id}/transition",
             post(transition),
         ),
+        (Method::GET, "/api/facilitator/users", get(find_users)),
+        (
+            Method::POST,
+            "/api/facilitator/events/{id}/members",
+            post(add_members),
+        ),
+        (
+            Method::PATCH,
+            "/api/facilitator/events/{id}/members/{user}",
+            patch(seat_member),
+        ),
+        (
+            Method::DELETE,
+            "/api/facilitator/events/{id}/members/{user}",
+            axum::routing::delete(remove_member),
+        ),
     ]
 }
 
@@ -67,22 +84,6 @@ fn server_of(state: &AppState) -> Result<Arc<ServerState>, ApiError> {
     server_state(state)
         .cloned()
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "no such endpoint"))
-}
-
-/// An [`EventError`] as its status, with each problem listed under
-/// `errors` when there are several.
-fn event_error(e: EventError) -> ApiError {
-    match e {
-        EventError::Db(e) => internal(e),
-        EventError::Invalid(errs) => {
-            error(StatusCode::BAD_REQUEST, errs.join("; ")).with("errors", json!(errs))
-        }
-        e => {
-            let status =
-                StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-            error(status, e.to_string())
-        }
-    }
 }
 
 fn bad_request(message: impl Into<String>) -> ApiError {
@@ -369,4 +370,219 @@ async fn transition(
         .map_err(event_error)?;
     audit(&server, &format!("transition_{}", to.as_str()), &id, &actor);
     Ok(Json(event).into_response())
+}
+
+// ------------------------------------------------------------- the roster
+
+/// The most people the picker returns.
+const MAX_PICKED: usize = 50;
+/// The most names one add request may carry.
+const MAX_ADDED: usize = 200;
+
+/// `GET /api/facilitator/users?q=`: up to 50 enabled learner accounts
+/// whose username or display name contains `q` (any case), by username:
+/// `{id, username, display_name, live_event?}`. Nothing else about a user:
+/// no roles, no password or session data.
+async fn find_users(
+    State(state): State<AppState>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let server = server_of(&state)?;
+    let wanted = q
+        .get("q")
+        .map(|q| q.trim().to_lowercase())
+        .unwrap_or_default();
+    let mut users: Vec<User> = server
+        .accounts
+        .list()
+        .map_err(internal)?
+        .into_iter()
+        .filter(|u| !u.disabled && u.has_role(UserRole::Learner))
+        .filter(|u| {
+            wanted.is_empty()
+                || username_key(&u.username).contains(&wanted)
+                || u.display_name.to_lowercase().contains(&wanted)
+        })
+        .collect();
+    users.sort_by_key(|u| username_key(&u.username));
+    let mut out = Vec::new();
+    for u in users.into_iter().take(MAX_PICKED) {
+        let mut row = json!({
+            "id": u.id,
+            "username": u.username,
+            "display_name": u.display_name,
+        });
+        // From the event's plain columns, so an event this version can't
+        // read still shows.
+        if let Some(live) = server.events.live_event_ref(&u.id).map_err(event_error)? {
+            row["live_event"] = json!({"id": live.id, "title": live.title});
+        }
+        out.push(row);
+    }
+    Ok(Json(out).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewMembers {
+    #[serde(default)]
+    user_ids: Vec<String>,
+    /// Pasted usernames, one per entry; blank ones are skipped.
+    #[serde(default)]
+    usernames: Vec<String>,
+    /// The table to seat them at.
+    team: Option<String>,
+}
+
+/// `POST /api/facilitator/events/{id}/members`: adds each person named by
+/// id or username (Task 1's rules), one at a time, so a pasted list
+/// reports unknown names and people already in another live event
+/// without failing the rest: `{added, refused: [{username, reason}],
+/// already}`. Someone already on the roster is listed in `already`. The
+/// event, its state and the table are checked first, for the whole
+/// request.
+async fn add_members(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<NewMembers>,
+) -> ApiResult {
+    let server = server_of(&state)?;
+    let names: Vec<&str> = body
+        .usernames
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty())
+        .collect();
+    if body.user_ids.is_empty() && names.is_empty() {
+        return Err(bad_request("Give user_ids or usernames to add"));
+    }
+    if body.user_ids.len() + names.len() > MAX_ADDED {
+        return Err(bad_request(format!(
+            "Add at most {MAX_ADDED} people at a time"
+        )));
+    }
+    let event = server.events.get(&id).map_err(event_error)?;
+    if !event.state.before_reveal() {
+        return Err(error(
+            StatusCode::CONFLICT,
+            format!(
+                "People can't be added once the event is {}",
+                event.state.as_str()
+            ),
+        ));
+    }
+    if let Some(team) = &body.team {
+        let teams = server.events.teams(&id).map_err(event_error)?;
+        if !teams.iter().any(|t| t.id == *team) {
+            return Err(error(StatusCode::NOT_FOUND, "No such table in this event"));
+        }
+    }
+
+    let everyone = server.accounts.list().map_err(internal)?;
+    let mut refused = Vec::new();
+    let mut wanted: Vec<&User> = Vec::new();
+    let named = body
+        .user_ids
+        .iter()
+        .map(|uid| (uid.as_str(), everyone.iter().find(|u| u.id == *uid)))
+        .chain(names.iter().map(|n| {
+            let key = username_key(n);
+            (
+                *n,
+                everyone.iter().find(|u| username_key(&u.username) == key),
+            )
+        }));
+    for (given, user) in named {
+        match user {
+            None => refused.push(json!({"username": given, "reason": "No such user"})),
+            Some(u) if !wanted.iter().any(|w| w.id == u.id) => wanted.push(u),
+            Some(_) => {}
+        }
+    }
+
+    let (mut added, mut already) = (Vec::new(), Vec::new());
+    for u in wanted {
+        let row = json!({"user_id": u.id, "username": u.username, "display_name": u.display_name});
+        match server
+            .events
+            .add_members(&id, &[&u.id], body.team.as_deref(), &actor.id)
+        {
+            Ok(ids) if ids.is_empty() => already.push(row),
+            Ok(_) => added.push(row),
+            Err(EventError::Invalid(why)) => {
+                refused.push(json!({"username": u.username, "reason": why.join("; ")}));
+            }
+            Err(EventError::Conflict(why) | EventError::Forbidden(why)) => {
+                refused.push(json!({"username": u.username, "reason": why}));
+            }
+            Err(e) => return Err(event_error(e)),
+        }
+    }
+    if !added.is_empty() {
+        audit(&server, "add_members", &id, &actor);
+    }
+    Ok(Json(json!({"added": added, "refused": refused, "already": already})).into_response())
+}
+
+/// `PATCH /api/facilitator/events/{id}/members/{user}` with `{team}`: a
+/// table's id seats or moves them, `null` unseats them (until the
+/// reveal). Returns `{user_id, team_id, table}`.
+async fn seat_member(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path((id, user)): Path<(String, String)>,
+    ApiJson(body): ApiJson<Value>,
+) -> ApiResult {
+    let server = server_of(&state)?;
+    let team = match body.as_object() {
+        Some(o) if o.len() == 1 => match o.get("team") {
+            Some(Value::String(t)) => Some(t.as_str()),
+            Some(Value::Null) => None,
+            _ => return Err(bad_request("Give {\"team\": <table id or null>}")),
+        },
+        _ => return Err(bad_request("Give {\"team\": <table id or null>}")),
+    };
+    let before = server
+        .events
+        .members(&id)
+        .map_err(event_error)?
+        .into_iter()
+        .find(|m| m.user_id == user)
+        .map(|m| m.team_id);
+    server
+        .events
+        .seat(&id, &user, team, SeatBy::Facilitator(&actor.id))
+        .map_err(event_error)?;
+    // A seat that changes nothing writes nothing, so it isn't audited.
+    if before != Some(team.map(str::to_string)) {
+        audit(&server, "seat", &id, &actor);
+    }
+    let table = match team {
+        Some(t) => server
+            .events
+            .teams(&id)
+            .map_err(event_error)?
+            .into_iter()
+            .find(|x| x.id == t)
+            .map(|x| x.name),
+        None => None,
+    };
+    Ok(Json(json!({"user_id": user, "team_id": team, "table": table})).into_response())
+}
+
+/// `DELETE /api/facilitator/events/{id}/members/{user}`: takes them off the
+/// roster (until the reveal). What they did stays with their table.
+async fn remove_member(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path((id, user)): Path<(String, String)>,
+) -> ApiResult {
+    let server = server_of(&state)?;
+    server
+        .events
+        .remove(&id, &user, &actor.id)
+        .map_err(event_error)?;
+    audit(&server, "remove_member", &id, &actor);
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

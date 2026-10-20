@@ -278,7 +278,8 @@ async fn logout(State(state): State<AppState>, peer: Peer, headers: HeaderMap) -
 
 type ApiResult = Result<Response, ApiError>;
 
-/// Who this is. Server: the signed-in user, or 401. Local: the one
+/// Who this is. Server: the signed-in user (with `event` while they are a
+/// member of a live event), or 401. Local: the one
 /// learner, who may do everything (`display_name` is `null` before the
 /// first run).
 async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
@@ -286,14 +287,22 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
         let user = current_user(&state, &headers)
             .map_err(internal)?
             .ok_or_else(sign_in_first)?;
-        return Ok(Json(json!({
+        let mut body = json!({
             "role": "server",
             "id": user.id,
             "username": user.username,
             "display_name": user.display_name,
             "roles": user.roles,
-        }))
-        .into_response());
+        });
+        // A member of a live event: `{id, title, team?}` (Plan 2d).
+        if let Some(event) = server_state(&state)
+            .map(|server| super::event::me_event(server, &user.id))
+            .transpose()?
+            .flatten()
+        {
+            body["event"] = event;
+        }
+        return Ok(Json(body).into_response());
     }
     let learner = resolve_learner(&state, &headers).map_err(internal)?;
     Ok(Json(json!({
