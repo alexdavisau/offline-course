@@ -52,6 +52,9 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/facilitator/events/{id}/teams"),
     (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
     (Method::POST, "/api/facilitator/events/{id}/transition"),
+    // The leaderboard (Task 5): in every state, with each table's
+    // breakdown. Members see theirs from the reveal (`/api/event/leaderboard`).
+    (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
     // The roster (Task 3): the learner picker (enabled learners only, no
     // secrets), adding by id or pasted usernames, seating, moving,
     // unseating and removing (until the reveal).

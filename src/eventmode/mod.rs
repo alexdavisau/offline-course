@@ -5,8 +5,9 @@
 //! [`settings`] holds the event's settings and their validation;
 //! [`state`] decides transitions and reads the clock back from the log;
 //! [`roster`] decides membership and seating; [`identity`] says who a
-//! person acts as on a module, and [`gate`] applies the event's rules to
-//! each lesson request.
+//! person acts as on a module, [`gate`] applies the event's rules to
+//! each lesson request, and [`score`] reads the leaderboard back from
+//! progress events and the log.
 //! Every write that touches an event, its teams, its roster or its log
 //! appends to `em_log` and bumps the event's `version` in the same
 //! IMMEDIATE transaction; nothing ever updates or deletes a log row.
@@ -15,6 +16,7 @@ pub mod gate;
 pub mod hints;
 pub mod identity;
 pub mod roster;
+pub mod score;
 pub mod settings;
 pub mod state;
 
@@ -760,6 +762,11 @@ impl EventStore {
     /// can't read (a kind or data from a newer version), so one such row
     /// never breaks a reader that only needs the rows it knows.
     pub fn readable_log(&self, id: &str) -> EventResult<Vec<LogRow>> {
+        Ok(self.readable_log_counted(id)?.0)
+    }
+
+    /// [`EventStore::readable_log`], and how many rows it left out.
+    pub fn readable_log_counted(&self, id: &str) -> EventResult<(Vec<LogRow>, usize)> {
         let conn = self.conn();
         get_event(&conn, id)?;
         let mut stmt = conn.prepare(
@@ -782,10 +789,14 @@ impl EventStore {
             Ok(read())
         })?;
         let mut out = Vec::new();
+        let mut skipped = 0;
         for row in rows {
-            out.extend(row?);
+            match row? {
+                Some(r) => out.push(r),
+                None => skipped += 1,
+            }
         }
-        Ok(out)
+        Ok((out, skipped))
     }
 
     /// Seconds the event has spent running, by the store's clock (paused

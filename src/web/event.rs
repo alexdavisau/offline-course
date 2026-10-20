@@ -1,7 +1,8 @@
-//! A member's event routes (Plan 2d Task 3, design §3.10): the status a
-//! member's screen polls, and picking a table in a `self_select` event.
-//! Server role only, behind the session; each answers about the caller's
-//! own event and nothing else.
+//! A member's event routes (Plan 2d Tasks 3 and 5, design §3.10): the
+//! status a member's screen polls, picking a table in a `self_select`
+//! event, and the leaderboard from the reveal (Alex Q7). Server role only,
+//! behind the session; each answers about the caller's own event and
+//! nothing else.
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use serde_json::{json, Value};
 
 use super::api::{event_error, internal};
 use super::auth::server_state;
-use super::{error, ApiError, ApiJson, AppState};
+use super::{error, leaderboard, ApiError, ApiJson, AppState};
 use crate::accounts::User;
 use crate::eventmode::identity::UNREADABLE_MEMBER;
 use crate::eventmode::{Event, EventError, EventState, SeatBy, Team, TeamMode};
@@ -28,6 +29,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/event/status", get(status))
         .route("/api/event/team", post(choose_team))
+        .route("/api/event/leaderboard", get(leaderboard))
 }
 
 fn server_of(state: &AppState) -> Result<Arc<ServerState>, ApiError> {
@@ -45,34 +47,69 @@ fn member_error(e: EventError) -> ApiError {
     }
 }
 
+/// The caller's event: their live one, or the one they were in that
+/// closed in the last 7 days, with their table.
+fn my_event(server: &ServerState, user: &str) -> Result<Option<(Event, Option<Team>)>, ApiError> {
+    if let Some(found) = server.events.live_membership(user).map_err(member_error)? {
+        return Ok(Some(found));
+    }
+    match server
+        .events
+        .recent_closed_membership(user)
+        .map_err(member_error)?
+    {
+        Some(event) => {
+            let team = team_of(server, &event, user)?;
+            Ok(Some((event, team)))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Whether members see the leaderboard: from the reveal on, the close
+/// included (Alex Q7, a fixed rule).
+fn leaderboard_visible(event: &Event) -> bool {
+    matches!(event.state, EventState::Revealed | EventState::Closed)
+}
+
+/// What a member is told before the reveal.
+pub const LEADERBOARD_LATER: &str = "The leaderboard opens at the reveal";
+
 /// `GET /api/event/status`: the caller's live event, or the one they were
 /// in that closed in the last 7 days (with its board visible), or
 /// `{event: null}`. `score` and `rank` join from the reveal (Task 5).
 async fn status(State(state): State<AppState>, Extension(user): Extension<User>) -> ApiResult {
     let server = server_of(&state)?;
-    let found = match server
-        .events
-        .live_membership(&user.id)
-        .map_err(member_error)?
-    {
-        Some((event, team)) => Some((event, team)),
-        None => match server
-            .events
-            .recent_closed_membership(&user.id)
-            .map_err(member_error)?
-        {
-            Some(event) => {
-                let team = team_of(&server, &event, &user.id)?;
-                Some((event, team))
+    let body = match my_event(&server, &user.id)? {
+        Some((event, team)) => {
+            let mut body = status_json(&server, &event, team.as_ref())?;
+            if let (Some(t), true) = (&team, leaderboard_visible(&event)) {
+                let board = leaderboard::board(&state, &server, &event)?;
+                if let Some(row) = board.rows.iter().find(|r| r.team_id == t.id) {
+                    body["score"] = json!(row.total);
+                    body["rank"] = json!(row.rank);
+                }
             }
-            None => None,
-        },
-    };
-    let body = match found {
-        Some((event, team)) => status_json(&server, &event, team.as_ref())?,
+            body
+        }
         None => json!({ "event": null }),
     };
     Ok(Json(body).into_response())
+}
+
+/// `GET /api/event/leaderboard`: the board of the caller's event (as
+/// [`status`] finds it), from the reveal on; 403 before, 404 when they
+/// aren't in one. Only ever the caller's own event.
+async fn leaderboard(State(state): State<AppState>, Extension(user): Extension<User>) -> ApiResult {
+    let server = server_of(&state)?;
+    let Some((event, _)) = my_event(&server, &user.id)? else {
+        return Err(error(StatusCode::NOT_FOUND, "You aren't in an event"));
+    };
+    if !leaderboard_visible(&event) {
+        return Err(error(StatusCode::FORBIDDEN, LEADERBOARD_LATER));
+    }
+    let board = leaderboard::board(&state, &server, &event)?;
+    Ok(Json(leaderboard::board_json(&event, &board)).into_response())
 }
 
 /// `user`'s table in `event`, from its roster.
@@ -141,7 +178,7 @@ fn status_json(
         "team": team_json,
         "tables": tables,
         "can_choose_team": self_select && event.state == EventState::Lobby,
-        "leaderboard_visible": matches!(event.state, EventState::Revealed | EventState::Closed),
+        "leaderboard_visible": leaderboard_visible(event),
     }))
 }
 

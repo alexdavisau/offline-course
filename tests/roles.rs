@@ -90,9 +90,11 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/account/pairing-keys"),
     (Method::GET, "/api/account/devices"),
     (Method::POST, "/api/account/devices/{id}/revoke"),
-    // A member's event status and table choice (server role, session).
+    // A member's event status, table choice and leaderboard (server role,
+    // session).
     (Method::GET, "/api/event/status"),
     (Method::POST, "/api/event/team"),
+    (Method::GET, "/api/event/leaderboard"),
     (Method::POST, "/api/sync/pair"),
     (Method::POST, "/api/sync/push"),
     (Method::GET, "/api/sync/pull"),
@@ -123,6 +125,7 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/facilitator/events/{id}/teams"),
     (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
     (Method::POST, "/api/facilitator/events/{id}/transition"),
+    (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
     (Method::GET, "/api/facilitator/users"),
     (Method::POST, "/api/facilitator/events/{id}/members"),
     (Method::PATCH, "/api/facilitator/events/{id}/members/{user}"),

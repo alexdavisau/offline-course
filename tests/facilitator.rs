@@ -713,3 +713,346 @@ async fn an_unreadable_event_does_not_break_the_list() {
     let (status, _) = s.go(&good, "lobby").await;
     assert_eq!(status, StatusCode::OK, "the others still work");
 }
+
+// ------------------------------------------------- the leaderboard (Task 5)
+
+#[path = "support/events.rs"]
+mod events;
+
+/// The leaderboard routes (Plan 2d Task 5) on the event fixture: play
+/// `01-warm-up` (clues `first`, `second`, the accusation `finale`),
+/// gated `03-debrief`.
+mod leaderboard {
+    use axum::http::{Method, StatusCode};
+    use serde_json::{json, Value};
+    use trainer::accounts::{unix_seconds, Clock};
+    use trainer::progress::{Event, EventKind};
+
+    use super::events::{Ev, Server};
+
+    const LATER: &str = "The leaderboard opens at the reveal";
+
+    /// A check one second after the last thing that happened, so the
+    /// manual clock keeps solve times and transitions apart.
+    async fn check(s: &Server, cookie: &str, key: &str, answer: &str) -> Value {
+        s.clock.advance(std::time::Duration::from_secs(1));
+        let (status, body) = s
+            .send(
+                cookie,
+                Method::POST,
+                &format!("/api/lessons/events/{key}/check"),
+                Some(json!({ "answer": answer })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{key}: {body}");
+        body
+    }
+
+    async fn member_board(s: &Server, cookie: &str) -> (StatusCode, Value) {
+        s.send(cookie, Method::GET, "/api/event/leaderboard", None)
+            .await
+    }
+
+    async fn fac_board(s: &Server, ev: &Ev) -> Value {
+        let (status, body) = s
+            .fac(
+                Method::GET,
+                &format!("/api/facilitator/events/{}/leaderboard", ev.id),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    async fn member_status(s: &Server, cookie: &str) -> Value {
+        let (status, body) = s.send(cookie, Method::GET, "/api/event/status", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    fn total_of(board: &Value, team: &str) -> i64 {
+        board["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["team_id"] == team)
+            .unwrap_or_else(|| panic!("no row for {team}: {board}"))["total"]
+            .as_i64()
+            .unwrap()
+    }
+
+    fn team_ids(board: &Value) -> Vec<String> {
+        let mut ids: Vec<String> = board["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["team_id"].as_str().unwrap().to_string())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// A progress event as the server records one, now, on the fixture.
+    fn server_event(s: &Server, learner: &str, key: &str, kind: EventKind, detail: Value) -> Event {
+        Event {
+            event_id: uuid::Uuid::new_v4().to_string(),
+            learner_id: learner.to_string(),
+            device_id: s.state.device_id.clone(),
+            module_id: "events".into(),
+            module_version: "0.1.0".into(),
+            lesson_id: format!("events/{key}"),
+            kind,
+            detail,
+            at: unix_seconds(s.clock.now()),
+        }
+    }
+
+    #[tokio::test]
+    async fn member_leaderboard_hidden_until_reveal() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let bob = s.learner("bob");
+        let (a, b) = (s.cookie(&ann), s.cookie(&bob));
+        let ev = s.event("events", 2, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.seat_at(&ev, &[&bob], 1).await;
+
+        s.go(&ev, "lobby").await;
+        assert_eq!(
+            member_board(&s, &a).await,
+            (StatusCode::FORBIDDEN, json!({"error": LATER}))
+        );
+        assert_eq!(
+            fac_board(&s, &ev).await["rows"].as_array().unwrap().len(),
+            2
+        );
+
+        s.go(&ev, "running").await;
+        assert_eq!(check(&s, &a, "first", "one").await["passed"], true);
+        assert_eq!(check(&s, &b, "first", "one").await["passed"], true);
+        assert_eq!(check(&s, &a, "finale", "three").await["passed"], true);
+        for state in ["running", "paused"] {
+            if state == "paused" {
+                s.go(&ev, "paused").await;
+            }
+            let (status, body) = member_board(&s, &a).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{state}: {body}");
+            assert_eq!(body["error"], LATER);
+            assert!(body.get("rows").is_none());
+            let st = status_body_without_score(&s, &a).await;
+            assert_eq!(st["leaderboard_visible"], false, "{state}");
+            // The facilitator always sees it.
+            let board = fac_board(&s, &ev).await;
+            assert_eq!(total_of(&board, &ev.teams[0]), 150 + 600);
+            assert_eq!(total_of(&board, &ev.teams[1]), 130);
+        }
+
+        s.clock.advance(std::time::Duration::from_secs(1));
+        s.go(&ev, "revealed").await;
+        for state in ["revealed", "closed"] {
+            if state == "closed" {
+                s.go(&ev, "closed").await;
+            }
+            let (status, board) = member_board(&s, &a).await;
+            assert_eq!(status, StatusCode::OK, "{state}: {board}");
+            assert_eq!(board["event"]["id"], ev.id.as_str());
+            assert_eq!(board["rows"][0]["team_id"], ev.teams[0].as_str());
+            assert_eq!(board["rows"][0]["rank"], 1);
+            assert_eq!(total_of(&board, &ev.teams[1]), 130);
+            assert_eq!(
+                board,
+                fac_board(&s, &ev).await,
+                "{state}: one board for all"
+            );
+
+            let st = member_status(&s, &a).await;
+            assert_eq!(st["leaderboard_visible"], true, "{state}");
+            assert_eq!(st["score"], 750, "{state}: {st}");
+            assert_eq!(st["rank"], 1);
+            let st = member_status(&s, &b).await;
+            assert_eq!(
+                (st["score"].clone(), st["rank"].clone()),
+                (json!(130), json!(2))
+            );
+        }
+    }
+
+    /// The member's status before the reveal: no score or rank.
+    async fn status_body_without_score(s: &Server, cookie: &str) -> Value {
+        let st = member_status(s, cookie).await;
+        assert!(st.get("score").is_none(), "{st}");
+        assert!(st.get("rank").is_none(), "{st}");
+        st
+    }
+
+    #[tokio::test]
+    async fn member_cannot_see_another_events_leaderboard() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let bob = s.learner("bob");
+        let carol = s.learner("carol");
+        let (a, b) = (s.cookie(&ann), s.cookie(&bob));
+        let mine = s.event("events", 1, json!({})).await;
+        s.seat_at(&mine, &[&ann], 0).await;
+        s.reach(&mine, "running").await;
+        let other = s.event("events", 2, json!({})).await;
+        s.seat_at(&other, &[&bob], 0).await;
+        s.reach(&other, "running").await;
+        check(&s, &b, "first", "one").await;
+        s.go(&other, "revealed").await;
+
+        // Bob's board is visible to Bob, and nothing of it reaches Ann.
+        assert_eq!(member_board(&s, &b).await.0, StatusCode::OK);
+        let leaks = |body: &Value| {
+            let text = body.to_string();
+            std::iter::once(&other.id)
+                .chain(&other.teams)
+                .any(|id| text.contains(id.as_str()))
+        };
+        for path in [
+            "/api/event/leaderboard".to_string(),
+            format!("/api/event/leaderboard?event={}", other.id),
+        ] {
+            let (status, body) = s.send(&a, Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
+            assert!(!leaks(&body), "{path}: {body}");
+        }
+
+        s.go(&mine, "revealed").await;
+        for path in [
+            "/api/event/leaderboard".to_string(),
+            format!("/api/event/leaderboard?event={}", other.id),
+        ] {
+            let (status, body) = s.send(&a, Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {body}");
+            assert_eq!(body["event"]["id"], mine.id.as_str());
+            assert_eq!(team_ids(&body), mine.teams);
+            assert!(!leaks(&body), "{path}: {body}");
+        }
+
+        // Someone in no event gets nothing.
+        let (status, body) = member_board(&s, &s.cookie(&carol)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert!(!leaks(&body));
+    }
+
+    #[tokio::test]
+    async fn team_events_read_by_exact_id() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let sam = s.learner("sam");
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        s.clock.advance(std::time::Duration::from_secs(5));
+        let team = ev.team_learner(0);
+
+        // Sam's own passes, as the server would record them, and links
+        // naming the table's id both ways, written straight to the store.
+        let passed =
+            json!({"passed": true, "right": 1, "of": 1, "optional_met": 0, "blank": false});
+        for key in ["first", "second", "finale"] {
+            let e = server_event(&s, &sam.id, key, EventKind::Attempt, passed.clone());
+            assert!(s.state.store.append(&e).unwrap());
+        }
+        for (local, server) in [(&team, &sam.id), (&sam.id, &team)] {
+            let link = server_event(
+                &s,
+                &team,
+                "",
+                EventKind::LearnerLinked,
+                json!({"local_id": local, "server_id": server}),
+            );
+            assert!(s.state.store.append(&link).unwrap());
+        }
+        assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 0);
+
+        // The same pass under the table's own id does count.
+        let e = server_event(&s, &team, "first", EventKind::Attempt, passed);
+        s.state.store.append(&e).unwrap();
+        assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 150);
+    }
+
+    #[tokio::test]
+    async fn board_shows_counts_never_accusation_failures() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        let wrong = check(&s, &a, "finale", "not it").await;
+        assert_eq!(wrong["passed"], false);
+        let stored = s.events_by_id(&ev.team_learner(0));
+        assert!(
+            stored.iter().any(|e| e.detail.get("failures").is_some()),
+            "the stored attempt has its failures"
+        );
+        s.clock.advance(std::time::Duration::from_secs(1));
+        s.go(&ev, "revealed").await;
+        for body in [
+            member_board(&s, &a).await.1,
+            member_status(&s, &a).await,
+            fac_board(&s, &ev).await,
+        ] {
+            assert!(!body.to_string().contains("failures"), "{body}");
+        }
+        let board = member_board(&s, &a).await.1;
+        assert_eq!(board["rows"][0]["wrong_answers"], 1);
+        assert_eq!(board["rows"][0]["total"], 0);
+    }
+
+    #[tokio::test]
+    async fn rows_this_version_cannot_read_are_skipped_and_logged_once() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        check(&s, &a, "first", "one").await;
+
+        let team = ev.team_learner(0);
+        let raw = rusqlite::Connection::open(s.state.data_dir.join("progress.db")).unwrap();
+        for data in [r#"{"points": "lots"}"#, "not json"] {
+            raw.execute(
+                "INSERT INTO em_log (event_id, at, actor_user_id, kind, team_id, user_id, data_json) \
+                 VALUES (?1, 0, 'fay', 'award', ?2, NULL, ?3)",
+                rusqlite::params![ev.id, ev.teams[0], data],
+            )
+            .unwrap();
+        }
+        for (id, kind, detail) in [
+            ("future", "a_future_kind", "{}"),
+            ("garbled", "attempt", "not json"),
+        ] {
+            raw.execute(
+                "INSERT INTO events (event_id, learner_id, device_id, module_id, module_version, \
+                 lesson_id, kind, detail, at, seq) VALUES (?1, ?2, ?3, 'events', '0.1.0', \
+                 'events/second', ?4, ?5, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM events))",
+                rusqlite::params![id, team, s.state.device_id, kind, detail],
+            )
+            .unwrap();
+        }
+
+        for _ in 0..2 {
+            assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 150);
+        }
+        let lines: Vec<String> = s
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.starts_with("leaderboard:"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            lines,
+            vec![format!(
+                "leaderboard: event {} skipped 4 rows this version can't read",
+                ev.id
+            )]
+        );
+    }
+}

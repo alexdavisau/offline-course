@@ -285,6 +285,35 @@ impl ProgressStore {
         Ok(page)
     }
 
+    /// Every event of exactly `ids` (no identity set), with its `seq`, in
+    /// `seq` order, and how many rows were left out: a kind this binary
+    /// doesn't know, or a row that doesn't read (detail that isn't JSON).
+    /// One such row never stops the rest (the event scorer reads with
+    /// this; sync keeps [`ProgressStore::events_after`]'s strictness).
+    pub fn readable_events(&self, ids: &[String]) -> anyhow::Result<(Vec<(i64, Event)>, usize)> {
+        let conn = self.conn();
+        let sql = format!(
+            "SELECT {EVENT_COLUMNS}, seq FROM events
+             WHERE learner_id IN ({}) ORDER BY seq",
+            placeholders(ids.len())
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let args = ids.iter().map(|s| rusqlite::types::Value::from(s.clone()));
+        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
+            let seq = r.get::<_, i64>(9).ok();
+            Ok(event_row(r).ok().flatten().zip(seq))
+        })?;
+        let mut out = Vec::new();
+        let mut skipped = 0;
+        for row in rows {
+            match row? {
+                Some((event, seq)) => out.push((seq, event)),
+                None => skipped += 1,
+            }
+        }
+        Ok((out, skipped))
+    }
+
     /// How many events of `ids` recorded by `device_id` have `seq > after`:
     /// this device's events still to sync. Pulled events are left out.
     pub fn count_after(

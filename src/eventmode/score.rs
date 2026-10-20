@@ -1,0 +1,397 @@
+//! Event scoring (Plan 2d Task 5, Alex Q2): points by solve order, read
+//! back from progress events and the event's log every time, never
+//! stored as totals.
+//!
+//! | Item | Points (settings) | Rule |
+//! |---|---|---|
+//! | Clue | `clue` | Each play-scope lesson but the accusation, once per table |
+//! | Clue bonus | `clue_bonus[0..3]` | The first three tables to pass that clue |
+//! | Accusation | `accusation` | Once per table |
+//! | Accusation bonus | `accusation_bonus[0..3]` | The first three tables to pass it |
+//! | Optional goal | `optional_goal` each | `optional_met` in the table's first passing accusation |
+//! | Debrief | `debrief` | Each gated lesson passed between the reveal and the close; no bonus |
+//! | Award | its own points | An `award` log row not cancelled by a `void` |
+//!
+//! Wrong answers and hints cost nothing (Alex). A table's solve time on a
+//! lesson is its first passing `attempt` there; equal seconds go to the
+//! lower progress `seq`, and later passes change nothing.
+//!
+//! Only `attempt`s the server itself recorded (`device_id`), under the
+//! table's learner id, on this module and version, inside the lesson's
+//! window ([`Window::for_lesson`]) count. A server fault can't pass, and
+//! isn't a wrong answer ([`is_wrong_answer`]). Rows show counts and points
+//! only: never an attempt's per-goal failures (Task 4 review M1).
+//!
+//! Pure: the caller reads each table's events by its exact learner id,
+//! with their `seq` ([`crate::progress::ProgressStore::events_after`]),
+//! never through an identity set (P3).
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use super::hints::{is_wrong_answer, Window};
+use super::{EventSettings, LogKind, LogRow, Team};
+use crate::module::{Lesson, Module};
+use crate::progress::{Event, EventKind};
+
+/// A table's id (`em_teams.id`), keying its events.
+pub type TeamId = String;
+
+/// The `data` of an `award` log row (Task 6): `{points, label}`.
+pub fn award_data(points: i64, label: &str) -> Value {
+    json!({ "points": points, "label": label })
+}
+
+/// The `data` of a `void` log row: the `seq` of the award it cancels.
+pub fn void_data(award_seq: i64) -> Value {
+    json!({ "award": award_seq })
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Leaderboard {
+    /// By rank.
+    pub rows: Vec<Row>,
+    /// Log rows the scorer couldn't read (an award or void whose data
+    /// doesn't fit), skipped. For the caller's log line, not the board.
+    #[serde(skip)]
+    pub skipped: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Row {
+    pub team_id: String,
+    pub name: String,
+    /// 1-based; no two rows share one (the tie-breaks decide).
+    pub rank: usize,
+    pub total: i64,
+    /// Why the total is what it is, lesson by lesson in module order, then
+    /// the awards in log order.
+    pub breakdown: Vec<Item>,
+    /// The lessons the table has passed in the window, in module order.
+    pub solves: Vec<Solve>,
+    /// When the table first passed the accusation.
+    pub accusation_at: Option<i64>,
+    /// Counted wrong answers (the hint rule's), over the whole event.
+    pub wrong_answers: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemKind {
+    Clue,
+    ClueBonus,
+    Accusation,
+    AccusationBonus,
+    OptionalGoal,
+    Debrief,
+    Award,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Item {
+    pub item: ItemKind,
+    /// The lesson's key, for lesson items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lesson: Option<String>,
+    /// An award's label.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// An award's log `seq`, which a void names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub award: Option<i64>,
+    pub points: i64,
+}
+
+impl Item {
+    fn lesson(item: ItemKind, key: &str, points: u32) -> Item {
+        Item {
+            item,
+            lesson: Some(key.to_string()),
+            label: None,
+            award: None,
+            points: i64::from(points),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Solve {
+    pub lesson: String,
+    pub at: i64,
+    /// The table's place among those that passed it; `None` for a gated
+    /// lesson (the race is over).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<usize>,
+}
+
+/// What a lesson is worth to the event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Clue,
+    Accusation,
+    Debrief,
+}
+
+/// A solve time: the server's second, then the progress `seq`.
+type When = (i64, i64);
+
+/// The event's leaderboard. See the module docs for the rules.
+pub fn score(
+    settings: &EventSettings,
+    m: &Module,
+    teams: &[Team],
+    events: &HashMap<TeamId, Vec<(i64, Event)>>,
+    log: &[LogRow],
+    server_device: &str,
+) -> Leaderboard {
+    // The log in `seq` order, whatever order it came in.
+    let mut log = log.to_vec();
+    log.sort_by_key(|r| r.seq);
+    let accusation = settings.accusation_lesson(m).map(|l| l.key.clone());
+    let mut lessons: Vec<(&Lesson, Role)> = settings
+        .play_scope(m)
+        .into_iter()
+        .map(|l| {
+            let role = if accusation.as_deref() == Some(l.key.as_str()) {
+                Role::Accusation
+            } else {
+                Role::Clue
+            };
+            (l, role)
+        })
+        .collect();
+    lessons.extend(
+        settings
+            .gated_lessons(m)
+            .into_iter()
+            .map(|l| (l, Role::Debrief)),
+    );
+    let play = Window::for_lesson(&log, false);
+    let gated = Window::for_lesson(&log, true);
+    let window = |role: Role| if role == Role::Debrief { gated } else { play };
+
+    // Teams by position, so every later step is in a fixed order.
+    let mut teams: Vec<&Team> = teams.iter().collect();
+    teams.sort_by(|a, b| (a.position, &a.id).cmp(&(b.position, &b.id)));
+
+    // Each table's events that count at all: server-recorded, its own,
+    // this module and version.
+    let counted: Vec<Vec<(i64, &Event)>> = teams
+        .iter()
+        .map(|t| {
+            events
+                .get(&t.id)
+                .into_iter()
+                .flatten()
+                .filter(|(_, e)| {
+                    e.device_id == server_device
+                        && e.learner_id == t.learner_id
+                        && e.module_id == m.id
+                        && e.module_version == m.version
+                })
+                .map(|(seq, e)| (*seq, e))
+                .collect()
+        })
+        .collect();
+
+    // Each table's first pass of each lesson: (time, seq, the attempt).
+    let first: Vec<HashMap<&str, (When, &Event)>> = counted
+        .iter()
+        .map(|evs| {
+            let mut out: HashMap<&str, (When, &Event)> = HashMap::new();
+            for &(l, role) in &lessons {
+                let id = m.lesson_id(l);
+                let w = window(role);
+                let best = evs
+                    .iter()
+                    .filter(|(_, e)| is_pass(e, &id) && w.contains(e.at))
+                    .map(|(seq, e)| ((e.at, *seq), *e))
+                    .min_by_key(|(when, _)| *when);
+                if let Some(b) = best {
+                    out.insert(l.key.as_str(), b);
+                }
+            }
+            out
+        })
+        .collect();
+
+    // The place of each table on each lesson, by solve time.
+    let mut places: HashMap<(&str, usize), usize> = HashMap::new();
+    for &(l, _) in &lessons {
+        let mut order: Vec<(When, usize)> = first
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| f.get(l.key.as_str()).map(|(w, _)| (*w, i)))
+            .collect();
+        order.sort();
+        for (place, (_, i)) in order.into_iter().enumerate() {
+            places.insert((l.key.as_str(), i), place + 1);
+        }
+    }
+
+    let (awards, skipped) = awards(&log);
+    let p = &settings.points;
+    let bonus = |table: &[u32; 3], place: usize| table.get(place - 1).copied();
+
+    let mut rows: Vec<(Row, Option<When>, Option<When>, i64)> = Vec::new();
+    for (i, t) in teams.iter().enumerate() {
+        let mut breakdown = Vec::new();
+        let mut solves = Vec::new();
+        let mut accusation_when = None;
+        let mut last_clue: Option<When> = None;
+        for &(l, role) in &lessons {
+            let key = l.key.as_str();
+            let Some((when, attempt)) = first[i].get(key) else {
+                continue;
+            };
+            let place = places[&(key, i)];
+            match role {
+                Role::Clue => {
+                    breakdown.push(Item::lesson(ItemKind::Clue, key, p.clue));
+                    if let Some(b) = bonus(&p.clue_bonus, place) {
+                        breakdown.push(Item::lesson(ItemKind::ClueBonus, key, b));
+                    }
+                    last_clue = last_clue.max(Some(*when));
+                }
+                Role::Accusation => {
+                    breakdown.push(Item::lesson(ItemKind::Accusation, key, p.accusation));
+                    if let Some(b) = bonus(&p.accusation_bonus, place) {
+                        breakdown.push(Item::lesson(ItemKind::AccusationBonus, key, b));
+                    }
+                    let met = optional_met(attempt);
+                    if met > 0 {
+                        let mut item = Item::lesson(ItemKind::OptionalGoal, key, 0);
+                        item.points = i64::from(p.optional_goal).saturating_mul(met);
+                        breakdown.push(item);
+                    }
+                    accusation_when = Some(*when);
+                }
+                Role::Debrief => {
+                    breakdown.push(Item::lesson(ItemKind::Debrief, key, p.debrief));
+                }
+            }
+            solves.push(Solve {
+                lesson: key.to_string(),
+                at: when.0,
+                place: (role != Role::Debrief).then_some(place),
+            });
+        }
+        for (seq, a) in &awards {
+            if a.team == t.id {
+                breakdown.push(Item {
+                    item: ItemKind::Award,
+                    lesson: None,
+                    label: Some(a.label.clone()),
+                    award: Some(*seq),
+                    points: a.points,
+                });
+            }
+        }
+        let wrong_answers = lessons
+            .iter()
+            .map(|&(l, role)| {
+                let id = m.lesson_id(l);
+                counted[i]
+                    .iter()
+                    .filter(|(_, e)| is_wrong_answer(e, &id, window(role), server_device))
+                    .count()
+            })
+            .sum();
+        let total = breakdown
+            .iter()
+            .fold(0i64, |sum, item| sum.saturating_add(item.points));
+        rows.push((
+            Row {
+                team_id: t.id.clone(),
+                name: t.name.clone(),
+                rank: 0,
+                total,
+                breakdown,
+                solves,
+                accusation_at: accusation_when.map(|w| w.0),
+                wrong_answers,
+            },
+            accusation_when,
+            last_clue,
+            t.position,
+        ));
+    }
+
+    // The higher total; then the earlier accusation, the earlier last
+    // clue (none is latest), the table's position.
+    let later = |w: Option<When>| (w.is_none(), w);
+    rows.sort_by_key(|(r, acc, clue, pos)| {
+        (
+            Reverse(r.total),
+            later(*acc),
+            later(*clue),
+            *pos,
+            r.team_id.clone(),
+        )
+    });
+    let rows = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, (mut r, ..))| {
+            r.rank = i + 1;
+            r
+        })
+        .collect();
+    Leaderboard { rows, skipped }
+}
+
+/// Whether `e` is a passing attempt on `lesson_id`.
+fn is_pass(e: &Event, lesson_id: &str) -> bool {
+    e.kind == EventKind::Attempt
+        && e.lesson_id == lesson_id
+        && e.detail.get("passed").and_then(Value::as_bool) == Some(true)
+        && e.detail.get("fault").and_then(Value::as_bool) != Some(true)
+}
+
+/// The optional goals a passing accusation met (0 when it doesn't say).
+fn optional_met(e: &Event) -> i64 {
+    e.detail
+        .get("optional_met")
+        .and_then(Value::as_u64)
+        .map_or(0, |n| i64::try_from(n).unwrap_or(i64::MAX))
+}
+
+struct Award {
+    team: String,
+    points: i64,
+    label: String,
+}
+
+/// The awards still standing, by log `seq`, and how many award and void
+/// rows didn't read.
+fn awards(log: &[LogRow]) -> (BTreeMap<i64, Award>, usize) {
+    let mut out = BTreeMap::new();
+    let mut skipped = 0;
+    for r in log.iter().filter(|r| r.kind == LogKind::Award) {
+        let read = || {
+            Some(Award {
+                team: r.team_id.clone()?,
+                points: r.data.get("points")?.as_i64()?,
+                label: r.data.get("label")?.as_str()?.to_string(),
+            })
+        };
+        match read() {
+            Some(a) => {
+                out.insert(r.seq, a);
+            }
+            None => skipped += 1,
+        }
+    }
+    for r in log.iter().filter(|r| r.kind == LogKind::Void) {
+        match r.data.get("award").and_then(Value::as_i64) {
+            Some(seq) => {
+                out.remove(&seq);
+            }
+            None => skipped += 1,
+        }
+    }
+    (out, skipped)
+}

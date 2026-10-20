@@ -29,6 +29,7 @@ pub mod client_ip;
 mod event;
 mod facilitator;
 mod health;
+mod leaderboard;
 mod prefs;
 #[cfg(feature = "local")]
 mod pty;

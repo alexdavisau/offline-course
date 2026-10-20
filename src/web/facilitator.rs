@@ -1,7 +1,7 @@
-//! The facilitator's event routes (Plan 2d Tasks 2 and 3, design §3.10):
-//! events, their settings and tables, the lifecycle control (Start, Pause,
-//! Resume, Reveal and Close), and the roster: finding learners, adding
-//! them, seating and removing them. Mounted only from
+//! The facilitator's event routes (Plan 2d Tasks 2, 3 and 5, design
+//! §3.10): events, their settings and tables, the lifecycle control
+//! (Start, Pause, Resume, Reveal and Close), the leaderboard, and the
+//! roster: finding learners, adding them, seating and removing them. Mounted only from
 //! `roles::facilitator_handlers`, behind the facilitator role, and only in
 //! the server role.
 //!
@@ -59,6 +59,11 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             Method::POST,
             "/api/facilitator/events/{id}/transition",
             post(transition),
+        ),
+        (
+            Method::GET,
+            "/api/facilitator/events/{id}/leaderboard",
+            get(leaderboard),
         ),
         (Method::GET, "/api/facilitator/users", get(find_users)),
         (
@@ -231,6 +236,15 @@ async fn create_event(
 async fn event_detail(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult {
     let server = server_of(&state)?;
     Ok(Json(detail_json(&server, &id)?).into_response())
+}
+
+/// `GET …/leaderboard`: the event's board, in any state (the facilitator
+/// always sees it), with each table's breakdown.
+async fn leaderboard(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    let server = server_of(&state)?;
+    let event = server.events.get(&id).map_err(event_error)?;
+    let board = super::leaderboard::board(&state, &server, &event)?;
+    Ok(Json(super::leaderboard::board_json(&event, &board)).into_response())
 }
 
 #[derive(Deserialize)]
