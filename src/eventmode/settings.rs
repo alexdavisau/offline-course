@@ -103,6 +103,16 @@ impl Default for EventSettings {
 }
 
 impl EventSettings {
+    /// Reads settings stored in `em_events`, ignoring keys this binary
+    /// doesn't know, so a row written by a newer binary still lists. Request
+    /// bodies are parsed strictly instead (unknown keys are refused).
+    pub fn from_stored(json: &str) -> serde_json::Result<EventSettings> {
+        let mut v: serde_json::Value = serde_json::from_str(json)?;
+        let known = serde_json::to_value(EventSettings::default())?;
+        keep_known(&mut v, &known);
+        serde_json::from_value(v)
+    }
+
     /// The defaults for `m`: the module's first chapter whose scope can all
     /// be played on this server, and its last chapter, gated. Validation
     /// still decides; a module with no playable chapter gets its first.
@@ -229,6 +239,17 @@ impl EventSettings {
             Ok(())
         } else {
             Err(errs)
+        }
+    }
+}
+
+/// Drops every key of `v` that `known` (the same shape) lacks, at every
+/// level where both are objects.
+fn keep_known(v: &mut serde_json::Value, known: &serde_json::Value) {
+    if let (Some(obj), Some(known)) = (v.as_object_mut(), known.as_object()) {
+        obj.retain(|k, _| known.contains_key(k));
+        for (k, child) in obj.iter_mut() {
+            keep_known(child, &known[k]);
         }
     }
 }

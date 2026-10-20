@@ -295,11 +295,13 @@ impl EventStore {
         unix_seconds(self.clock.now())
     }
 
-    /// Runs `f` in one IMMEDIATE transaction, committed only on `Ok`.
+    /// Runs `f` in one IMMEDIATE transaction, committed only on `Ok`. The
+    /// clock is read once the transaction holds the write lock, so log
+    /// times never run backwards against `seq`.
     fn write<T>(&self, f: impl FnOnce(&Transaction<'_>, i64) -> EventResult<T>) -> EventResult<T> {
-        let now = self.now();
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = self.now();
         let out = f(&tx, now)?;
         tx.commit()?;
         Ok(out)
@@ -321,18 +323,18 @@ impl EventStore {
         settings
             .validate(m, sandbox_on)
             .map_err(EventError::Invalid)?;
-        let event = Event {
-            id: uuid::Uuid::new_v4().to_string(),
-            title: title.to_string(),
-            module_id: m.id.clone(),
-            module_version: m.version.clone(),
-            settings,
-            state: EventState::Draft,
-            created_by: by.to_string(),
-            created_at: self.now(),
-            version: 1,
-        };
-        self.write(|tx, _| {
+        self.write(|tx, now| {
+            let event = Event {
+                id: uuid::Uuid::new_v4().to_string(),
+                title: title.to_string(),
+                module_id: m.id.clone(),
+                module_version: m.version.clone(),
+                settings,
+                state: EventState::Draft,
+                created_by: by.to_string(),
+                created_at: now,
+                version: 1,
+            };
             tx.execute(
                 "INSERT INTO em_events (id, title, module_id, module_version, settings_json, \
                  state, created_by, created_at, version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -348,9 +350,8 @@ impl EventStore {
                     event.version,
                 ],
             )?;
-            Ok(())
-        })?;
-        Ok(event)
+            Ok(event)
+        })
     }
 
     pub fn get(&self, id: &str) -> EventResult<Event> {
@@ -656,7 +657,7 @@ fn event_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<EventResult<Event>>
     Ok((|| {
         let (id, title, module_id, module_version, created_by, created_at, version) = base;
         Ok(Event {
-            settings: serde_json::from_str(&settings)?,
+            settings: EventSettings::from_stored(&settings)?,
             state: EventState::parse(&state)
                 .ok_or_else(|| EventError::Db(anyhow::anyhow!("unknown event state {state:?}")))?,
             id,

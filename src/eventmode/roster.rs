@@ -45,8 +45,10 @@ impl EventStore {
     /// Adds `user_ids` to the roster, seated at `team` if given. Each must
     /// be an enabled account with the `learner` role, and not in another
     /// live event. Allowed until the reveal, so latecomers can be added.
-    /// Someone already on this roster is left as they are. Returns the ids
-    /// actually added.
+    /// Someone already on this roster is left as they are when `team` is
+    /// `None` or their own table; asking to seat them elsewhere is 409
+    /// (seating is [`seat`](Self::seat)'s job), so a seat request is never
+    /// dropped silently. Returns the ids actually added.
     pub fn add_members(
         &self,
         id: &str,
@@ -91,6 +93,24 @@ impl EventStore {
                     conflicts.push(format!(
                         "{} is already in the live event \"{}\"",
                         u.username, other.title
+                    ));
+                }
+            }
+            if !conflicts.is_empty() {
+                return Err(EventError::Conflict(conflicts.join("; ")));
+            }
+            for u in &users {
+                let Some(m) = member(tx, id, &u.id)? else {
+                    continue;
+                };
+                if team.is_some() && m.team_id.as_deref() != team {
+                    let at = match &m.team_id {
+                        Some(t) => format!("at \"{}\"", get_team(tx, id, t)?.name),
+                        None => "not seated".to_string(),
+                    };
+                    conflicts.push(format!(
+                        "{} is already in this event ({at}); move them to a table instead",
+                        u.username
                     ));
                 }
             }
@@ -244,9 +264,10 @@ impl EventStore {
     }
 
     /// The most recent event `user` is on the roster of that closed within
-    /// [`RECENT_CLOSED_SECS`] before `now` (P27).
-    pub fn recent_closed_membership(&self, user: &str, now: i64) -> EventResult<Option<Event>> {
+    /// [`RECENT_CLOSED_SECS`] before now, by the store's clock (P9, P27).
+    pub fn recent_closed_membership(&self, user: &str) -> EventResult<Option<Event>> {
         let conn = self.conn();
+        let now = self.now();
         let id: Option<String> = conn
             .query_row(
                 "SELECT e.id FROM em_events e

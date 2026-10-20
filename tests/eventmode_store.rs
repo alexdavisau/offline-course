@@ -611,23 +611,14 @@ fn recent_closed_membership_is_seven_days() {
     let sam = env.learner("sam");
     let id = env.event(&fac, "Done");
     env.events.add_members(&id, &[&sam], None, &fac).unwrap();
-    assert!(env
-        .events
-        .recent_closed_membership(&sam, START as i64)
-        .unwrap()
-        .is_none());
+    assert!(env.events.recent_closed_membership(&sam).unwrap().is_none());
     env.events.close(&id, &fac).unwrap();
-    let closed_at = START as i64;
-    let got = env
-        .events
-        .recent_closed_membership(&sam, closed_at + 7 * 86_400)
-        .unwrap();
+    // Read against the store's own clock (P9), not a caller's.
+    env.advance(7 * 86_400);
+    let got = env.events.recent_closed_membership(&sam).unwrap();
     assert_eq!(got.map(|e| e.id), Some(id.clone()));
-    assert!(env
-        .events
-        .recent_closed_membership(&sam, closed_at + 7 * 86_400 + 1)
-        .unwrap()
-        .is_none());
+    env.advance(1);
+    assert!(env.events.recent_closed_membership(&sam).unwrap().is_none());
 }
 
 // -------------------------------------------------------------------- log
@@ -758,4 +749,193 @@ fn case_fixtures_untouched() {
         }
     }
     assert_eq!(case_digest(), before, "the case modules changed");
+}
+
+// ------------------------------------------------- Task 1 review rulings
+
+/// Two stores on one `progress.db` (two connections), each adding the same
+/// learner to a different live event at the same moment: exactly one wins,
+/// every round (M3).
+#[test]
+fn one_live_event_per_person_survives_a_race() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let a = env.event(&fac, "A");
+    let b = env.event(&fac, "B");
+    env.go(&a, EventState::Lobby, &fac);
+    env.go(&b, EventState::Lobby, &fac);
+    let other = EventStore::open(
+        &env._dir.path().join("progress.db"),
+        env.accounts.clone(),
+        env.clock.clone(),
+    )
+    .unwrap();
+    for round in 0..20 {
+        let sam = env.learner(&format!("sam{round}"));
+        let barrier = std::sync::Barrier::new(2);
+        let (ra, rb) = std::thread::scope(|sc| {
+            let ha = sc.spawn(|| {
+                barrier.wait();
+                env.events.add_members(&a, &[&sam], None, &fac)
+            });
+            let hb = sc.spawn(|| {
+                barrier.wait();
+                other.add_members(&b, &[&sam], None, &fac)
+            });
+            (ha.join().unwrap(), hb.join().unwrap())
+        });
+        let (winner, loser) = match (&ra, &rb) {
+            (Ok(_), Err(e)) => (&a, e),
+            (Err(e), Ok(_)) => (&b, e),
+            _ => panic!("round {round}: exactly one add wins: {ra:?} {rb:?}"),
+        };
+        assert_eq!(loser.status(), 409, "round {round}: {loser}");
+        let (live, _) = env.events.live_membership(&sam).unwrap().unwrap();
+        assert_eq!(&live.id, winner, "round {round}");
+    }
+}
+
+/// `play_scope` follows `builds_on` one level: a play lesson's direct
+/// `builds_on` is in scope, what that lesson builds on is not (M4).
+#[test]
+fn play_scope_follows_builds_on_one_level() {
+    let mut m = fixture();
+    let wrap = m.chapters[1]
+        .lessons
+        .iter_mut()
+        .find(|l| l.key == "wrap")
+        .unwrap();
+    wrap.builds_on = vec!["finale".into()];
+    let s = settings(&["02-python"], &["03-debrief"]);
+    let keys: Vec<&str> = s.play_scope(&m).iter().map(|l| l.key.as_str()).collect();
+    // `finale` builds on `first` and `second`, which stay out.
+    assert_eq!(keys, ["finale", "script", "wrap"]);
+}
+
+/// A member may pick their own table in `draft` too (M4).
+#[test]
+fn self_select_members_can_seat_in_draft() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let mut s = settings(&["01-warm-up"], &["03-debrief"]);
+    s.team_mode = TeamMode::SelfSelect;
+    let id = env.event_with(&fac, "Draft seats", s);
+    let t = env.events.add_team(&id, None, &fac).unwrap().id;
+    env.events.add_members(&id, &[&sam], None, &fac).unwrap();
+    env.events
+        .seat(&id, &sam, Some(&t), SeatBy::Member)
+        .unwrap();
+    let m = env.events.members(&id).unwrap();
+    assert_eq!(m[0].team_id.as_deref(), Some(t.as_str()));
+}
+
+/// Adding someone already on the roster, with no table or their own, does
+/// nothing: no log row, no version bump (M4).
+#[test]
+fn re_adding_a_member_is_a_no_op() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let id = env.event(&fac, "Twice");
+    let t = env.events.add_team(&id, None, &fac).unwrap().id;
+    let added = env
+        .events
+        .add_members(&id, &[&sam, &sam], Some(&t), &fac)
+        .unwrap();
+    assert_eq!(
+        added,
+        std::slice::from_ref(&sam),
+        "listed twice, added once"
+    );
+    let before = (env.log_len(&id), env.events.get(&id).unwrap().version);
+    for team in [None, Some(t.as_str())] {
+        let added = env.events.add_members(&id, &[&sam], team, &fac).unwrap();
+        assert!(added.is_empty(), "{team:?}");
+    }
+    assert_eq!(
+        (env.log_len(&id), env.events.get(&id).unwrap().version),
+        before
+    );
+}
+
+/// Re-adding a member with a different table is a clear 409, not a seat
+/// request silently dropped (M5).
+#[test]
+fn re_adding_a_member_at_another_table_is_409() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let kim = env.learner("kim");
+    let id = env.event(&fac, "Moves");
+    let t1 = env.events.add_team(&id, None, &fac).unwrap().id;
+    let t2 = env.events.add_team(&id, None, &fac).unwrap().id;
+    env.events
+        .add_members(&id, &[&sam], Some(&t1), &fac)
+        .unwrap();
+    env.events.add_members(&id, &[&kim], None, &fac).unwrap();
+    let before = env.log_len(&id);
+
+    let err = env
+        .events
+        .add_members(&id, &[&sam], Some(&t2), &fac)
+        .unwrap_err();
+    assert_eq!(err.status(), 409);
+    assert!(
+        err.to_string()
+            .contains("sam is already in this event (at \"Table 1\")"),
+        "{err}"
+    );
+    let err = env
+        .events
+        .add_members(&id, &[&kim], Some(&t2), &fac)
+        .unwrap_err();
+    assert_eq!(err.status(), 409);
+    assert!(
+        err.to_string()
+            .contains("kim is already in this event (not seated)"),
+        "{err}"
+    );
+    // A newcomer in the same request isn't added either.
+    let lee = env.learner("lee");
+    assert!(env
+        .events
+        .add_members(&id, &[&lee, &sam], Some(&t2), &fac)
+        .is_err());
+    assert_eq!(env.events.members(&id).unwrap().len(), 2);
+    assert_eq!(env.log_len(&id), before, "nothing changed");
+    let m = env.events.members(&id).unwrap();
+    assert_eq!(
+        m[0].team_id.as_deref(),
+        Some(t1.as_str()),
+        "still at Table 1"
+    );
+}
+
+/// A settings row written by a newer binary, with keys this one doesn't
+/// know, still reads and lists; request bodies stay strict (M7).
+#[test]
+fn stored_settings_with_unknown_keys_still_read() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Newer");
+    let raw = rusqlite::Connection::open(env._dir.path().join("progress.db")).unwrap();
+    let mut v = serde_json::to_value(env.events.get(&id).unwrap().settings).unwrap();
+    v["show_timer"] = serde_json::json!(true);
+    v["points"]["streak"] = serde_json::json!(25);
+    v["points"]["clue"] = serde_json::json!(120);
+    raw.execute(
+        "UPDATE em_events SET settings_json = ?2 WHERE id = ?1",
+        rusqlite::params![id, v.to_string()],
+    )
+    .unwrap();
+
+    let ev = env.events.get(&id).expect("reads");
+    assert_eq!(ev.settings.points.clue, 120, "known keys kept");
+    assert_eq!(ev.settings.play_chapters, ["01-warm-up"]);
+    assert_eq!(env.events.list().expect("lists").len(), 1);
+    assert!(
+        serde_json::from_value::<EventSettings>(v).is_err(),
+        "a request body with those keys is still refused"
+    );
 }
