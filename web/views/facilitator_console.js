@@ -95,6 +95,48 @@ export function clockText(elapsed, remaining) {
   return `${mmss(elapsed || 0)} elapsed`;
 }
 
+/** The console's clock: as the member bar, once play is over the state
+ * says so ("Revealed", then "Ended") in place of a frozen time left. */
+export function consoleClockText(state, elapsed, remaining) {
+  if (state === "revealed") return "Revealed";
+  if (state === "closed") return "Ended";
+  return clockText(elapsed, remaining);
+}
+
+/** Whether a prize can still be cancelled: not once the event is closed
+ * (its final board is kept). */
+export const prizeCancelAllowed = (state) => state !== "closed";
+
+/** Whether prizes can be given: from the start until the close. */
+export const awardsOpen = (state) => ["running", "paused", "revealed"].includes(state);
+
+/** Whether a table can be renamed: until the reveal. */
+export const renameOpen = (state) => state !== "revealed" && state !== "closed";
+
+/** What a failed cancel says: the server's 409 after the close reads as
+ * "This event has closed". */
+export const isClosedConflict = (e) => !!e && e.status === 409 && /closed/i.test(String(e.message || ""));
+
+export function voidErrorText(e) {
+  if (isClosedConflict(e)) return "This event has closed";
+  return (e && e.message) || "Something went wrong";
+}
+
+/** The prize whose cancel confirm is open, while it still stands; null
+ * once it has gone (cancelled, or no longer listed). A redraw of the list
+ * reopens it. */
+export function openConfirm(confirming, awards) {
+  return confirming !== null && confirming !== undefined && awards.some((a) => a.award === confirming) ? confirming : null;
+}
+
+/** Whether the sheet's people are rebuilt now: when who sits where
+ * changed, unless a control in the list has focus. Right after one of the
+ * sheet's own moves or removals settles they are rebuilt anyway, so the
+ * person moves at once (focus then goes to the list). */
+export function rebuildPeopleNow({ shapeChanged, focusInside, justActed }) {
+  return !!shapeChanged && (!focusInside || !!justActed);
+}
+
 /** "just now", "4 min ago", "2 h ago". */
 export function agoText(seconds) {
   if (seconds < 60) return "just now";
@@ -305,15 +347,33 @@ export async function facilitatorConsoleView({ id }, ctx) {
             const sid = `sheet-seat-${m.user_id}`;
             const seat = tableSelect(teamsOf(), row.team_id, { id: sid });
             const remove = h("button", { type: "button", class: "danger", "aria-label": `Remove ${m.display_name}` }, "Remove");
-            const act = (fn) => {
+            const act = (fn, ok) => {
+              // Disabling the control while it's busy drops its focus; it
+              // comes back to the list once the move settles.
+              const hadFocus = v.membersBox.contains(document.activeElement);
               const p = guard.run(key, async () => {
-                await fn();
-                await poll();
+                try {
+                  await fn();
+                  v.done.textContent = ok();
+                  v.justActed = true;
+                  await poll();
+                } finally {
+                  v.justActed = false;
+                  const lost = !document.activeElement || document.activeElement === document.body;
+                  if (hadFocus && sheetView === v && lost) v.membersBox.focus();
+                }
               });
               if (p) p.catch((e) => v.fail(e, () => (seat.value = row.team_id)));
             };
-            seat.addEventListener("change", () => act(() => api.seatMember(id, m.user_id, seat.value || null)));
-            remove.addEventListener("click", () => act(() => api.removeMember(id, m.user_id)));
+            const tableName = (team) => (teamsOf().find((t) => t.id === team) || {}).name;
+            seat.addEventListener("change", () => {
+              const to = seat.value || null;
+              act(
+                () => api.seatMember(id, m.user_id, to),
+                () => (to ? `Moved ${m.display_name} to ${tableName(to) || "another table"}.` : `${m.display_name} is no longer seated.`),
+              );
+            });
+            remove.addEventListener("click", () => act(() => api.removeMember(id, m.user_id), () => `Removed ${m.display_name}.`));
             const dot = h("span", { class: `active-dot${m.active ? " is-active" : ""}`, "aria-hidden": "true" });
             const said = h("span", { class: "visually-hidden" }, m.active ? " (active)" : " (not active)");
             v.people.set(m.user_id, { key, seat, remove, dot, said, before });
@@ -344,8 +404,12 @@ export async function facilitatorConsoleView({ id }, ctx) {
       v.titleEl.textContent = row.name;
     }
     if (membersShape(row, teamsOf(), state) !== v.shape) {
-      if (v.membersBox.contains(document.activeElement)) v.dirty = true;
-      else memberRows(row, v);
+      const focusInside = v.membersBox.contains(document.activeElement);
+      if (rebuildPeopleNow({ shapeChanged: true, focusInside, justActed: v.justActed })) {
+        memberRows(row, v);
+        // The focused control may have gone with its person: keep focus in the list.
+        if (focusInside && !v.membersBox.contains(document.activeElement)) v.membersBox.focus();
+      } else v.dirty = true;
       return;
     }
     for (const m of row.members) {
@@ -367,38 +431,64 @@ export async function facilitatorConsoleView({ id }, ctx) {
   }
 
   function drawAwards(v, awards) {
-    const open = state !== "closed";
+    // An open "Cancel this prize?" survives the redraw, with its focus.
+    v.confirming = openConfirm(v.confirming, awards);
+    const el = document.activeElement;
+    const focused = el && v.awardsList.contains(el) && el.dataset.role ? { role: el.dataset.role, award: Number(el.dataset.award) } : null;
+    let refocus = null;
     v.awardButtons = [];
     v.awardsList.replaceChildren(
       ...(awards.length
         ? awards.map((a) => {
             const key = `void:${a.award}`;
             const actions = h("div", { class: "prize-actions" });
-            const cancel = h("button", { type: "button", "aria-label": `Cancel the prize ${a.label}` }, "Cancel");
-            const showCancel = () => actions.replaceChildren(cancel);
-            cancel.addEventListener("click", () => {
-              const yes = h("button", { type: "button", class: "danger" }, "Yes, cancel it");
-              const keep = h("button", { type: "button", onclick: () => (showCancel(), cancel.focus()) }, "Keep it");
+            const cancel = h("button", { type: "button", "data-role": "cancel", "data-award": a.award, "aria-label": `Cancel the prize ${a.label}` }, "Cancel");
+            const showCancel = () => {
+              if (v.confirming === a.award) v.confirming = null;
+              actions.replaceChildren(cancel);
+            };
+            const showConfirm = () => {
+              v.confirming = a.award;
+              const yes = h("button", { type: "button", class: "danger", "data-role": "yes", "data-award": a.award }, "Yes, cancel it");
+              const keep = h("button", { type: "button", "data-role": "keep", "data-award": a.award, onclick: () => (showCancel(), cancel.focus()) }, "Keep it");
               yes.addEventListener("click", () => {
                 const p = guard.run(key, async () => {
                   await api.voidAward(id, a.award);
+                  v.confirming = null;
                   v.done.textContent = `Cancelled ${signed(a.points)}, ${a.label}.`;
                   await loadAwards(v);
                   await poll();
                 });
-                if (p) p.catch((e) => v.fail(e, showCancel));
+                if (p)
+                  p.catch((e) => {
+                    if (isClosedConflict(e)) {
+                      state = "closed";
+                      poll();
+                    }
+                    v.fail(new Error(voidErrorText(e)), showCancel);
+                    syncBusy();
+                  });
               });
               v.awardButtons.push({ key, el: yes });
               actions.replaceChildren(h("span", { class: "meta" }, "Cancel this prize?"), yes, keep);
               syncBusy();
-              keep.focus();
-            });
-            v.awardButtons.push({ key, el: cancel, closedOff: !open });
-            showCancel();
+              return { yes, keep };
+            };
+            cancel.addEventListener("click", () => showConfirm().keep.focus());
+            v.awardButtons.push({ key, el: cancel });
+            const mine = focused && focused.award === a.award;
+            if (v.confirming === a.award) {
+              const c = showConfirm();
+              if (mine) refocus = focused.role === "yes" ? c.yes : c.keep;
+            } else {
+              showCancel();
+              if (mine) refocus = cancel;
+            }
             return h("li", { class: "prize-row" }, h("span", { class: "prize-label" }, h("strong", {}, signed(a.points)), " ", a.label), actions);
           })
         : [h("li", { class: "meta" }, "No prizes yet.")]),
     );
+    if (refocus) refocus.focus();
     syncBusy();
   }
 
@@ -408,7 +498,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
     actionMsg.hidden = true;
     const msg = h("p", { class: "error", role: "alert", hidden: true });
     const done = h("p", { class: "meta", role: "status" });
-    const v = { teamId, people: new Map(), shape: null, dirty: false, done, awardButtons: [] };
+    const v = { teamId, people: new Map(), shape: null, dirty: false, done, awardButtons: [], confirming: null, justActed: false };
     v.fail = (e, undo) => {
       msg.textContent = e.message;
       msg.hidden = false;
@@ -443,7 +533,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
       h("label", { for: "sheet-name" }, "Table name"),
       h("div", { class: "inline-row" }, v.nameInput, v.renameButton),
     );
-    v.membersBox = h("ul", { class: "member-list" });
+    v.membersBox = h("ul", { class: "member-list", tabindex: "-1", "aria-label": "People at this table" });
     v.membersBox.addEventListener("focusout", () =>
       setTimeout(() => {
         const r = rowOf(teamId);
@@ -451,7 +541,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
       }),
     );
 
-    const awardOpen = ["running", "paused", "revealed"].includes(state);
+    const awardOpen = awardsOpen(state);
     const label = h("input", { id: "award-label", maxlength: 60, autocomplete: "off", placeholder: "What for? e.g. Best teamwork" });
     const points = h("input", { id: "award-points", type: "number", inputmode: "numeric", min: -1000, max: 1000, step: 1, placeholder: "Points" });
     const give = (n) => {
@@ -475,8 +565,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
       give(n);
     });
     v.giveButtons = [h("button", { type: "button", onclick: () => give(50) }, "+50"), h("button", { type: "button", onclick: () => give(100) }, "+100"), custom];
-    v.awardOpen = awardOpen;
-    const awardBox = h(
+    v.awardBox = h(
       "fieldset",
       { class: "award-box", disabled: !awardOpen },
       h("legend", {}, "Award points"),
@@ -487,6 +576,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
       h("label", { for: "award-points" }, "Or a custom amount"),
       h("div", { class: "inline-row" }, points, custom),
     );
+    const awardBox = v.awardBox;
     v.awardsList = h("ul", { class: "prize-list", "aria-label": "Prizes given" }, h("li", { class: "meta" }, "Loading prizes…"));
 
     sheetView = v;
@@ -599,9 +689,12 @@ export async function facilitatorConsoleView({ id }, ctx) {
       p.seat.disabled = off;
       p.remove.disabled = off;
     }
-    for (const b of v.giveButtons || []) b.disabled = !v.awardOpen || guard.busy("award");
+    // The state can move with the sheet open: prizes and renames follow it.
+    v.awardBox.disabled = !awardsOpen(state);
+    for (const b of v.giveButtons || []) b.disabled = !awardsOpen(state) || guard.busy("award");
+    v.nameInput.disabled = !renameOpen(state);
     v.renameButton.disabled = v.nameInput.disabled || guard.busy("rename");
-    for (const b of v.awardButtons || []) b.el.disabled = !!b.closedOff || guard.busy(b.key);
+    for (const b of v.awardButtons || []) b.el.disabled = !prizeCancelAllowed(state) || guard.busy(b.key);
   }
   guard.onChange = syncBusy;
 
@@ -666,7 +759,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
   function render() {
     if (!board) return;
     state = board.header.state || state;
-    drawControls();
+    syncBusy();
     clock = { elapsed: board.header.elapsed, remaining: board.header.remaining, at: performance.now() };
     tickClock();
     if (board.token !== renderedToken) {
@@ -687,7 +780,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
     const running = state === "running";
     const delta = running ? (performance.now() - clock.at) / 1000 : 0;
     const remaining = clock.remaining === null || clock.remaining === undefined ? null : Math.max(0, clock.remaining - delta);
-    setText(clockEl, clockText(clock.elapsed + delta, remaining));
+    setText(clockEl, consoleClockText(state, clock.elapsed + delta, remaining));
   }
 
   // ---------- polling ----------

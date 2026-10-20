@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
+use trainer::accounts::User;
 use trainer::eventmode::board::{self, BoardCache, Person, Poll, Source, Stamp};
 use trainer::eventmode::presence::{Presence, ACTIVE_SECS, SWEEP_SECS};
 use trainer::eventmode::score::{score, Leaderboard, TeamId};
@@ -745,4 +746,203 @@ async fn bonus_mode_shown_in_list_and_status() {
     assert_eq!(status_of(&s, &a).await["bonus_mode"], "fastest");
     s.go(&ev, "closed").await;
     assert_eq!(status_of(&s, &a).await["bonus_mode"], "fastest");
+}
+
+// ------------------------------------- cache invalidation, end to end
+
+/// The board after `change`: it was rebuilt (one more build), and a poll
+/// with the old token gets the whole board, not "unchanged".
+async fn refreshed_by<F: std::future::Future<Output = ()>>(
+    s: &Server,
+    ev: &Ev,
+    what: &str,
+    change: F,
+) -> Value {
+    let before = board_of(s, ev, None).await;
+    let token = before["token"].as_str().unwrap().to_string();
+    assert_eq!(board_of(s, ev, Some(&token)).await["unchanged"], true);
+    let built = builds(s);
+    change.await;
+    let after = board_of(s, ev, Some(&token)).await;
+    assert!(after.get("unchanged").is_none(), "{what}: {after}");
+    assert_eq!(builds(s), built + 1, "{what}: one rebuild");
+    after
+}
+
+/// A seated, running event on the fixture with ann at table 1 and bob at
+/// table 2, ann having passed `first`.
+async fn busy_event(s: &Server) -> (Ev, User, User) {
+    let ann = s.learner("ann");
+    let bob = s.learner("bob");
+    let ev = s.event("events", 2, json!({})).await;
+    s.seat_at(&ev, &[&ann], 0).await;
+    s.seat_at(&ev, &[&bob], 1).await;
+    s.reach(&ev, "running").await;
+    let a = s.cookie(&ann);
+    assert_eq!(check(s, &a, "first", "one").await["passed"], true);
+    (ev, ann, bob)
+}
+
+#[tokio::test]
+async fn a_void_refreshes_the_board() {
+    let s = Server::new();
+    let (ev, ..) = busy_event(&s).await;
+    let (status, body) = s
+        .fac(
+            Method::POST,
+            &format!("/api/facilitator/events/{}/awards", ev.id),
+            Some(json!({"team": ev.teams[0], "points": 70, "label": "Tidy"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let award = body["award"].as_i64().unwrap();
+    let with = table(&board_of(&s, &ev, None).await, &ev.teams[0])["total"].clone();
+    let after = refreshed_by(&s, &ev, "void", async {
+        let (status, body) = s
+            .fac(
+                Method::POST,
+                &format!("/api/facilitator/events/{}/awards/{award}/void", ev.id),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await;
+    assert_eq!(with, 220);
+    assert_eq!(table(&after, &ev.teams[0])["total"], 150);
+    assert_eq!(after["header"]["ticker"][0]["kind"], "void");
+}
+
+#[tokio::test]
+async fn a_rename_refreshes_the_board() {
+    let s = Server::new();
+    let (ev, ..) = busy_event(&s).await;
+    let after = refreshed_by(&s, &ev, "rename", async {
+        let (status, body) = s
+            .fac(
+                Method::PATCH,
+                &format!("/api/facilitator/events/{}/teams/{}", ev.id, ev.teams[1]),
+                Some(json!({"name": "The Owls"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await;
+    assert_eq!(table(&after, &ev.teams[1])["name"], "The Owls");
+    // The leaderboard the board scored carries the new name too.
+    let (_, lb) = s
+        .fac(
+            Method::GET,
+            &format!("/api/facilitator/events/{}/leaderboard", ev.id),
+            None,
+        )
+        .await;
+    assert!(lb["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["name"] == "The Owls"));
+}
+
+#[tokio::test]
+async fn a_member_move_refreshes_the_board() {
+    let s = Server::new();
+    let (ev, _, bob) = busy_event(&s).await;
+    let after = refreshed_by(&s, &ev, "move", async {
+        let (status, body) = s.seat(&ev, &bob, json!(ev.teams[0])).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await;
+    let mut names: Vec<String> = members_of(&after, &ev.teams[0])
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["ann display", "bob display"]);
+    assert!(members_of(&after, &ev.teams[1]).is_empty());
+}
+
+#[tokio::test]
+async fn a_module_reload_refreshes_the_board() {
+    let s = Server::new();
+    let (ev, ..) = busy_event(&s).await;
+    let reload = |m: Module| {
+        s.state
+            .modules
+            .swap(vec![events::module("modules/case-0"), m], Vec::new())
+    };
+    // The same version, loaded again: a rebuild, the same board.
+    let before = board_of(&s, &ev, None).await;
+    let after = refreshed_by(&s, &ev, "reload", async {
+        reload(events::module("tests/fixtures_events/events"))
+    })
+    .await;
+    assert_eq!(after["tables"], before["tables"]);
+    // Another version: the board can't be drawn, and says why.
+    let mut other = events::module("tests/fixtures_events/events");
+    other.version = "9.9.9".into();
+    let token = after["token"].as_str().unwrap().to_string();
+    reload(other);
+    let (status, body) = s
+        .fac(
+            Method::GET,
+            &format!("/api/facilitator/events/{}/board?since={token}", ev.id),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("another version"),
+        "{body}"
+    );
+}
+
+/// A closed event whose final board couldn't be kept at the close keeps
+/// it on a later read, though no token moved (Task 7 review M1).
+#[tokio::test]
+async fn a_failed_final_board_keep_is_retried_on_every_read() {
+    let s = Server::new();
+    let (ev, ann, _) = busy_event(&s).await;
+    let a = s.cookie(&ann);
+    s.clock.advance(Duration::from_secs(1));
+    s.go(&ev, "revealed").await;
+    // Every insert of a final board fails until the trigger goes.
+    let db = rusqlite::Connection::open(s.server().config.data_dir.join("progress.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER no_keep BEFORE INSERT ON em_final_boards \
+         BEGIN SELECT RAISE(ABORT, 'disk on fire'); END;",
+    )
+    .unwrap();
+    s.go(&ev, "closed").await;
+    let failed = || {
+        s.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.contains("the final board wasn't kept"))
+            .count()
+    };
+    assert_eq!(failed(), 1, "the close tried once");
+    assert!(s.server().events.final_board(&ev.id).unwrap().is_none());
+    let built = builds(&s);
+    // Reads of the cached snapshot each try again, without rescoring.
+    for n in 2..=3 {
+        assert_eq!(status_of(&s, &a).await["score"], 150);
+        assert_eq!(failed(), n);
+    }
+    db.execute_batch("DROP TRIGGER no_keep;").unwrap();
+    let st = status_of(&s, &a).await;
+    assert_eq!(st["score"], 150);
+    let kept = s.server().events.final_board(&ev.id).unwrap();
+    assert_eq!(kept.expect("kept on this read").rows[0].total, 150);
+    // Once kept, reads don't try again: a keep now would fail and log.
+    db.execute_batch(
+        "CREATE TRIGGER no_keep BEFORE INSERT ON em_final_boards \
+         BEGIN SELECT RAISE(ABORT, 'disk on fire'); END;",
+    )
+    .unwrap();
+    board_of(&s, &ev, None).await;
+    status_of(&s, &a).await;
+    assert_eq!(failed(), 3);
+    assert_eq!(builds(&s), built, "no read rescored");
 }

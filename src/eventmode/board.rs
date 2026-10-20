@@ -22,7 +22,7 @@
 
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -183,6 +183,11 @@ pub struct Snapshot {
     pub leaderboard: Result<Leaderboard, &'static str>,
     /// The leaderboard is the frozen final board.
     pub from_final: bool,
+    /// A closed event's leaderboard, scored here, has been kept as its
+    /// final board. Until then every read of this snapshot tries to keep
+    /// it again (Task 7 review M1), so a failed keep isn't left until the
+    /// token next moves.
+    kept: AtomicBool,
     /// The tables, or why they can't be drawn (the module).
     pub tables: Result<Tables, &'static str>,
     /// Members not yet at a table, by display name.
@@ -195,6 +200,21 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Whether this snapshot's leaderboard still has to be kept as the
+    /// final board: the event is closed, it was scored here (not read from
+    /// a kept board), and no keep has succeeded yet.
+    pub fn needs_keeping(&self) -> bool {
+        self.state == EventState::Closed
+            && !self.from_final
+            && self.leaderboard.is_ok()
+            && !self.kept.load(Ordering::Acquire)
+    }
+
+    /// Records that the leaderboard was kept as the final board.
+    pub fn mark_kept(&self) {
+        self.kept.store(true, Ordering::Release);
+    }
+
     /// Seconds the event has run by `now`: paused time doesn't count, and
     /// no transition happens without a new token, so the running clock
     /// carries on from the build.
@@ -445,6 +465,7 @@ fn snapshot(src: &Source<'_>, token: &str, stamp: Stamp, scorer: impl Scorer) ->
         built_at: src.now,
         leaderboard,
         from_final,
+        kept: AtomicBool::new(false),
         tables,
         unseated: src
             .roster

@@ -21,6 +21,25 @@ export function pastedUsernames(text) {
   return out;
 }
 
+/** `fn` wrapped so a call while the last one is still in flight is
+ * dropped (returns null): a double submit sends one request. */
+export function singleFlight(fn) {
+  let busy = false;
+  return (...args) => {
+    if (busy) return null;
+    busy = true;
+    let p;
+    try {
+      p = Promise.resolve(fn(...args));
+    } catch (e) {
+      p = Promise.reject(e);
+    }
+    return p.finally(() => {
+      busy = false;
+    });
+  };
+}
+
 export function unseatedText(n) {
   if (n === 0) return "Everyone is seated.";
   return `${n} ${n === 1 ? "person isn't" : "people aren't"} seated yet.`;
@@ -188,22 +207,21 @@ export async function facilitatorRosterView({ id }, ctx) {
   ctx.onLeave(() => clearTimeout(timer));
 
   const paste = h("textarea", { id: "people-paste", rows: 5, autocapitalize: "none", spellcheck: "false", placeholder: "One username per line" });
-  const pasteButton = h(
-    "button",
-    {
-      type: "button",
-      onclick: async () => {
-        const usernames = pastedUsernames(paste.value);
-        if (!usernames.length) return;
-        pasteButton.disabled = true;
-        const r = await add({ usernames });
-        // Keep only the names that weren't added, so they can be fixed.
-        if (r) paste.value = r.refused.map((x) => x.username).join("\n");
-        pasteButton.disabled = false;
-      },
-    },
-    "Add these people",
-  );
+  // One paste-add at a time: a double tap or a second submit while the
+  // first is in flight sends nothing.
+  const addPasted = singleFlight(async () => {
+    const usernames = pastedUsernames(paste.value);
+    if (!usernames.length) return;
+    pasteButton.disabled = true;
+    try {
+      const r = await add({ usernames });
+      // Keep only the names that weren't added, so they can be fixed.
+      if (r) paste.value = r.refused.map((x) => x.username).join("\n");
+    } finally {
+      pasteButton.disabled = false;
+    }
+  });
+  const pasteButton = h("button", { type: "button", onclick: () => addPasted() }, "Add these people");
 
   function draw() {
     const unseated = event.roster.filter((m) => !m.team_id).length;

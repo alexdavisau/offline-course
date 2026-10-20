@@ -78,12 +78,18 @@ pub(super) fn freeze_at_close(state: &AppState, server: &ServerState, event: &Ev
     }
 }
 
-fn keep(server: &ServerState, event: &Event, board: &Leaderboard) {
-    if let Err(e) = server.events.freeze_board(&event.id, board) {
-        (server.log)(format!(
-            "leaderboard: event {}: the final board wasn't kept: {e}",
-            event.id
-        ));
+/// Keeps `board` as `event`'s final board; whether it is kept now (by this
+/// call or an earlier one).
+fn keep(server: &ServerState, event: &Event, board: &Leaderboard) -> bool {
+    match server.events.freeze_board(&event.id, board) {
+        Ok(_) => true,
+        Err(e) => {
+            (server.log)(format!(
+                "leaderboard: event {}: the final board wasn't kept: {e}",
+                event.id
+            ));
+            false
+        }
     }
 }
 
@@ -133,9 +139,15 @@ pub(super) fn poll(
         if snap.skipped > 0 {
             log_skipped(server, &event.id, snap.skipped);
         }
-        if event.state == EventState::Closed && !snap.from_final {
-            if let Ok(b) = &snap.leaderboard {
-                keep(server, event, b);
+    }
+    // A closed event's board is kept on the read that built it, and, if
+    // that keep failed, on every read after until one succeeds, whatever
+    // the token does (Task 7 review M1).
+    let snap = poll.snapshot();
+    if event.state == EventState::Closed && snap.needs_keeping() {
+        if let Ok(b) = &snap.leaderboard {
+            if keep(server, event, b) {
+                snap.mark_kept();
             }
         }
     }

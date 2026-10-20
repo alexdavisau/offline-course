@@ -1766,7 +1766,19 @@ mod leaderboard {
         let ev = s.event("events", 1, json!({})).await;
         s.seat_at(&ev, &[&ann], 0).await;
         s.reach(&ev, "running").await;
-        award_ok(&s, &ev, 0, 333, "Secret prize").await;
+        // A label and points no random id or clock value can spell: the
+        // label is checked as text, the points as a JSON number anywhere.
+        const LABEL: &str = "PRIZE-MARKER-7f3c";
+        const POINTS: i64 = 737;
+        fn has_number(v: &Value, n: i64) -> bool {
+            match v {
+                Value::Number(x) => x.as_i64() == Some(n),
+                Value::Array(a) => a.iter().any(|x| has_number(x, n)),
+                Value::Object(o) => o.values().any(|x| has_number(x, n)),
+                _ => false,
+            }
+        }
+        award_ok(&s, &ev, 0, POINTS, LABEL).await;
         for state in ["running", "paused"] {
             if state == "paused" {
                 s.go(&ev, "paused").await;
@@ -1777,7 +1789,7 @@ mod leaderboard {
             for body in [&st, &board] {
                 let text = body.to_string();
                 assert!(
-                    !text.contains("Secret") && !text.contains("333") && !text.contains("award"),
+                    !text.contains(LABEL) && !has_number(body, POINTS) && !text.contains("award"),
                     "{state}: {text}"
                 );
             }
@@ -1785,8 +1797,8 @@ mod leaderboard {
         s.go(&ev, "revealed").await;
         let (status, board) = member_board(&s, &a).await;
         assert_eq!(status, StatusCode::OK, "{board}");
-        assert_eq!(awards_in(&board, &ev.teams[0])[0].0, "Secret prize");
-        assert_eq!(member_status(&s, &a).await["score"], 333);
+        assert_eq!(awards_in(&board, &ev.teams[0])[0].0, LABEL);
+        assert_eq!(member_status(&s, &a).await["score"], POINTS);
     }
 
     #[tokio::test]
