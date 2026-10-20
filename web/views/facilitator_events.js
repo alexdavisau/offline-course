@@ -283,6 +283,7 @@ export async function eventFormView({ id }, ctx) {
       class: "account-card event-form",
       onsubmit: async (ev) => {
         ev.preventDefault();
+        if (save.disabled) return; // already saving
         msg.replaceChildren();
         save.disabled = true;
         try {
@@ -291,15 +292,26 @@ export async function eventFormView({ id }, ctx) {
             if (ctx.live()) location.hash = `${eventHref(made.id)}/people`;
             return;
           }
+          // Each step records what it did, so a retry after a failure part
+          // way through repeats nothing (no table is added twice).
           const change = {};
           if (!closed && title.value.trim() !== event.title) change.title = title.value.trim();
           if (open) change.settings = read();
-          if (Object.keys(change).length) await api.updateEvent(event.id, change);
-          for (const { team, input } of nameInputs) {
-            const name = input.value.trim();
-            if (!input.disabled && name && name !== team.name) await api.renameTable(event.id, team.id, name);
+          if (Object.keys(change).length) {
+            const saved = await api.updateEvent(event.id, change);
+            event.title = saved.title;
+            event.settings = saved.settings;
           }
-          for (const input of newTables) await api.addTable(event.id, input.value.trim() || null);
+          for (const entry of nameInputs) {
+            const name = entry.input.value.trim();
+            if (!entry.input.disabled && name && name !== entry.team.name) entry.team = await api.renameTable(event.id, entry.team.id, name);
+          }
+          while (newTables.length) {
+            const input = newTables[0];
+            await api.addTable(event.id, input.value.trim() || null);
+            newTables.shift();
+            input.disabled = true;
+          }
           if (ctx.live()) location.hash = eventHref(event.id);
         } catch (e) {
           msg.replaceChildren(errorList(e));

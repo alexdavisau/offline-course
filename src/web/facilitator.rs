@@ -192,7 +192,8 @@ async fn list_events(State(state): State<AppState>) -> ApiResult {
 
 /// `GET /api/facilitator/modules`: the modules an event can play on this
 /// server (their default settings validate, sandbox or not), for the
-/// console's create form: `{id, title, version, defaults, chapters}`, each
+/// console: `{id, title, version, defaults, chapters, lesson_titles}`
+/// (`lesson_titles` maps each lesson key to its title), each
 /// chapter `{dir, title, lessons, needs_local}`, where `needs_local`
 /// counts its lessons that can't be in an event here (they need the
 /// learner's own computer, or run learner Python).
@@ -223,12 +224,18 @@ async fn event_modules(State(state): State<AppState>) -> ApiResult {
                     })
                 })
                 .collect();
+            // The board names lessons by key; the console shows these.
+            let titles: serde_json::Map<String, Value> = m
+                .lessons()
+                .map(|l| (l.key.clone(), json!(l.title)))
+                .collect();
             Some(json!({
                 "id": m.id,
                 "title": m.title,
                 "version": m.version,
                 "defaults": defaults,
                 "chapters": chapters,
+                "lesson_titles": titles,
             }))
         })
         .collect();

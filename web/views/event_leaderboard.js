@@ -43,19 +43,24 @@ export async function eventLeaderboardView({ id }, ctx) {
     );
   }
 
+  // One refresh loop: a reply from an older refresh (the tab hidden and
+  // shown while it was out) neither draws nor schedules another.
+  let seq = 0;
   async function refresh() {
     clearTimeout(timer);
     timer = null;
     if (!alive || document.hidden) return;
+    const mine = ++seq;
     try {
       const b = await fetchBoard();
-      if (alive) draw(b);
+      if (!alive || mine !== seq) return;
+      draw(b);
     } catch (e) {
-      if (!alive || e.status === 401) return;
+      if (!alive || mine !== seq || e.status === 401) return;
       // Keep the last board; say why it isn't moving.
       msg.textContent = e.status === 0 ? "Reconnecting…" : e.message;
     }
-    if (alive && !document.hidden) timer = setTimeout(refresh, REFRESH_MS);
+    if (alive && !document.hidden && mine === seq) timer = setTimeout(refresh, REFRESH_MS);
   }
   const onVisibility = () => (document.hidden ? clearTimeout(timer) : refresh());
   document.addEventListener("visibilitychange", onVisibility);

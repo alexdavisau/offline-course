@@ -1684,8 +1684,9 @@ button.table-card {
 .table-total { font-family: var(--font-mono); font-weight: 600; font-size: 18px; }
 .dots { display: flex; flex-wrap: wrap; gap: 6px; }
 .dot { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); font-size: 11px; font-weight: 700; }
-.dot-attempted { border-color: var(--xp); background: var(--xp-tint); }
-.dot-hint_unlocked { border-color: var(--fail); background: var(--fail-tint); }
+/* Shape tells the states apart where a theme gives pass and xp one colour (Playground). */
+.dot-attempted { border-color: var(--xp); border-style: dashed; background: var(--surface); }
+.dot-hint_unlocked { border-color: var(--fail); border-style: dotted; border-width: 3px; background: var(--fail-tint); }
 .dot-passed { border-color: var(--pass); background: var(--pass-tint); }
 .dot-place { line-height: 1; color: var(--text); }
 .members { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 14px; }
@@ -1802,3 +1803,9 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
   .events-text { display: none; }
   .topbar:has(.events-link:not([hidden])) { padding-left: 8px; padding-right: 8px; }
 }
+
+/* The table sheet's prizes, each with its own Cancel. */
+.prize-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.prize-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.prize-label { min-width: 0; overflow-wrap: anywhere; }
+.prize-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

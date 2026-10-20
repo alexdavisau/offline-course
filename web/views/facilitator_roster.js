@@ -58,14 +58,22 @@ export async function facilitatorRosterView({ id }, ctx) {
     const name = m.display_name || m.username || "Unknown person";
     const sid = `seat-${m.user_id}`;
     const seat = tableSelect(event.teams, m.team_id, { id: sid, disabled: !before() });
+    // One request at a time per person: their controls are off until it
+    // settles and the list is read again.
+    const busy = (on) => {
+      seat.disabled = on || !before();
+      remove.disabled = on || !before();
+    };
     seat.addEventListener("change", async () => {
       listMsg.hidden = true;
+      busy(true);
       try {
         await api.seatMember(id, m.user_id, seat.value || null);
         await reload();
       } catch (e) {
         fail(listMsg)(e);
         seat.value = m.team_id || "";
+        busy(false);
       }
     });
     const remove = h(
@@ -76,12 +84,15 @@ export async function facilitatorRosterView({ id }, ctx) {
         disabled: !before(),
         "aria-label": `Remove ${name}`,
         onclick: async () => {
+          if (remove.disabled) return;
           listMsg.hidden = true;
+          busy(true);
           try {
             await api.removeMember(id, m.user_id);
             await reload();
           } catch (e) {
             fail(listMsg)(e);
+            busy(false);
           }
         },
       },
@@ -148,7 +159,18 @@ export async function facilitatorRosterView({ id }, ctx) {
                 h("div", { class: "member-name" }, h("strong", {}, u.display_name), h("span", { class: "meta" }, u.username), elsewhere ? h("span", { class: "meta" }, `In ${elsewhere.title}`) : null),
                 h(
                   "button",
-                  { type: "button", disabled: here || !before(), "aria-label": here ? `${u.display_name} is on the list` : `Add ${u.display_name}`, onclick: async () => (await add({ user_ids: [u.id] })) && runSearch() },
+                  {
+                    type: "button",
+                    disabled: here || !before(),
+                    "aria-label": here ? `${u.display_name} is on the list` : `Add ${u.display_name}`,
+                    onclick: async (ev) => {
+                      const b = ev.currentTarget;
+                      if (b.disabled) return;
+                      b.disabled = true;
+                      if (await add({ user_ids: [u.id] })) runSearch();
+                      else b.disabled = false;
+                    },
+                  },
                   here ? "Added" : "Add",
                 ),
               );

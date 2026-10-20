@@ -296,6 +296,10 @@ async fn event_modules_list_playable_modules_and_chapters() {
     assert_eq!(case[0].0, "01-the-case");
     assert!(case[0].2 > 0, "{case:?}");
     assert_eq!(case[1], ("02-without-sql".to_string(), case[1].1, 0));
+    // Lesson titles by key, for the board's cards.
+    let titles = &list[1]["lesson_titles"];
+    assert_eq!(titles.as_object().unwrap().len(), 14, "{titles}");
+    assert_eq!(titles["upstream-no-sql"], "Clue 1: Upstream");
     let defaults = &list[1]["defaults"];
     assert_eq!(strings(&defaults["play_chapters"]), ["02-without-sql"]);
     assert_eq!(defaults["bonus_mode"], "first");

@@ -177,6 +177,8 @@ export const eventBoard = (id, since) => request("GET", `${eventPath(id)}/board$
 export const facilitatorLeaderboard = (id) => request("GET", `${eventPath(id)}/leaderboard`);
 // A prize (or penalty) for one table: -1000 to 1000 points, a 1–60 character label.
 export const award = (id, team, points, label) => request("POST", `${eventPath(id)}/awards`, { team, points, label });
+// Cancels the award at that log `seq` (once; 409 after the close).
+export const voidAward = (id, award) => request("POST", `${eventPath(id)}/awards/${seg(String(award))}/void`);
 // Enabled learners whose username or display name contains `q`.
 export const findUsers = (q) => request("GET", `/api/facilitator/users?q=${seg(q)}`);
 // {user_ids?, usernames?, team?}: {added, refused: [{username, reason}], already}.

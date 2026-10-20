@@ -160,30 +160,102 @@ export function byRank(tables) {
   return [...tables].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
 }
 
+/** A lesson's title from `titles` (key → title), or its key made readable. */
+export function lessonTitle(key, titles) {
+  return (titles && titles[key]) || String(key || "").replace(/[-_]+/g, " ");
+}
+
+/**
+ * Guards one-shot actions: `run(key, fn)` starts `fn` unless the same key
+ * is still in flight (a double tap), in which case it returns null and
+ * does nothing. `onChange(key, busy)` runs as a key starts and settles, so
+ * the controls can disable themselves.
+ */
+export function inFlight() {
+  const keys = new Set();
+  const g = {
+    onChange: null,
+    busy: (key) => keys.has(key),
+    any: () => keys.size > 0,
+    run(key, fn) {
+      if (keys.has(key)) return null;
+      keys.add(key);
+      if (g.onChange) g.onChange(key, true);
+      let p;
+      try {
+        p = Promise.resolve(fn());
+      } catch (e) {
+        p = Promise.reject(e);
+      }
+      return p.finally(() => {
+        keys.delete(key);
+        if (g.onChange) g.onChange(key, false);
+      });
+    },
+  };
+  return g;
+}
+
+/** What a table card shows, as one string: the card is rebuilt only when it changes. */
+export function cardSignature(row, now) {
+  const last = row.last_activity_at ? agoText(now - row.last_activity_at) : "";
+  return JSON.stringify([
+    row.rank,
+    row.name,
+    row.total,
+    row.lessons,
+    row.current,
+    row.wrong_on_current,
+    last,
+    row.members.map((m) => [m.user_id, m.display_name, !!m.active]),
+  ]);
+}
+
+/** Who sits at a table and where they could move, without who is active:
+ * the sheet's people are rebuilt only when this changes; activity is patched. */
+export function membersShape(row, teams, state = "") {
+  return JSON.stringify([state, row.team_id, row.members.map((m) => [m.user_id, m.display_name]), teams.map((t) => [t.id, t.name])]);
+}
+
+/** A table's prizes still standing, from the leaderboard's breakdown
+ * (a cancelled one is no longer there). */
+export function awardsOf(board, teamId) {
+  const row = board && Array.isArray(board.rows) ? board.rows.find((r) => r.team_id === teamId) : null;
+  if (!row || !Array.isArray(row.breakdown)) return [];
+  return row.breakdown.filter((i) => i.item === "award").map(({ award, label, points }) => ({ award, label, points }));
+}
+
 const DOT_LABELS = { untouched: "not started", attempted: "tried", hint_unlocked: "hint open", passed: "solved" };
 const PLACE_LABELS = { 1: "first", 2: "second", 3: "third" };
-const lessonName = (key) => String(key || "").replace(/[-_]+/g, " ");
 const time = new Intl.DateTimeFormat("en-AU", { hour: "numeric", minute: "2-digit" });
+const BEFORE_REVEAL = ["draft", "lobby", "running", "paused"];
 
 export async function facilitatorConsoleView({ id }, ctx) {
   const event = await api.eventDetail(id);
   let gated = [];
+  let titles = {};
   try {
     const m = (await api.eventModules()).find((x) => x.id === event.module_id);
-    if (m) gated = m.chapters.filter((c) => event.settings.gated_chapters.includes(c.dir)).map((c) => shortTitle(c.title));
+    if (m) {
+      gated = m.chapters.filter((c) => event.settings.gated_chapters.includes(c.dir)).map((c) => shortTitle(c.title));
+      titles = m.lesson_titles || {};
+    }
   } catch {
-    // The confirm copy names "the final chapter" instead.
+    // The confirm copy names "the final chapter"; lessons show their keys.
   }
 
   let board = null;
   let token = null;
+  let renderedToken = null;
   let state = event.state;
   let failures = 0;
   let timer = null;
   let alive = true;
   let pollSeq = 0;
-  let openTeam = null; // the table whose sheet is open
   let clock = { elapsed: 0, remaining: null, at: performance.now() };
+  const guard = inFlight();
+  const cards = new Map(); // team id → {el, sig}
+  let sheetView = null; // the open table sheet's parts
 
   // ---------- the header ----------
   const pillBox = h("span", {}, statePill(state));
@@ -213,78 +285,171 @@ export async function facilitatorConsoleView({ id }, ctx) {
     actionMsg.hidden = false;
   }
 
+  const setText = (el, text) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+
+  const rowOf = (teamId) => (board ? board.tables.find((t) => t.team_id === teamId) : null);
+  const teamsOf = () => (board ? board.tables.map((t) => ({ id: t.team_id, name: t.name })) : event.teams);
+
   // ---------- the table sheet ----------
   const sheet = h("dialog", { class: "sheet table-sheet", "aria-labelledby": "sheet-title" });
-  sheet.addEventListener("close", () => {
-    openTeam = null;
-  });
 
-  function teamsOf() {
-    return board ? board.tables.map((t) => ({ id: t.team_id, name: t.name })) : event.teams;
-  }
-
-  function drawSheetMembers(row, box) {
-    const before = ["draft", "lobby", "running", "paused"].includes(state);
-    box.replaceChildren(
+  function memberRows(row, v) {
+    const before = BEFORE_REVEAL.includes(state);
+    v.people.clear();
+    v.membersBox.replaceChildren(
       ...(row.members.length
         ? row.members.map((m) => {
+            const key = `member:${m.user_id}`;
             const sid = `sheet-seat-${m.user_id}`;
-            const seat = tableSelect(teamsOf(), row.team_id, { id: sid, disabled: !before });
+            const seat = tableSelect(teamsOf(), row.team_id, { id: sid });
+            const remove = h("button", { type: "button", class: "danger", "aria-label": `Remove ${m.display_name}` }, "Remove");
+            const act = (fn) => {
+              const p = guard.run(key, async () => {
+                await fn();
+                await poll();
+              });
+              if (p) p.catch((e) => v.fail(e, () => (seat.value = row.team_id)));
+            };
             seat.addEventListener("change", () => act(() => api.seatMember(id, m.user_id, seat.value || null)));
+            remove.addEventListener("click", () => act(() => api.removeMember(id, m.user_id)));
+            const dot = h("span", { class: `active-dot${m.active ? " is-active" : ""}`, "aria-hidden": "true" });
+            const said = h("span", { class: "visually-hidden" }, m.active ? " (active)" : " (not active)");
+            v.people.set(m.user_id, { key, seat, remove, dot, said, before });
             return h(
               "li",
               { class: "member-row" },
-              h("div", { class: "member-name" }, h("span", { class: `active-dot${m.active ? " is-active" : ""}`, "aria-hidden": "true" }), h("strong", {}, m.display_name), h("span", { class: "visually-hidden" }, m.active ? " (active)" : " (not active)")),
-              h(
-                "div",
-                { class: "member-actions" },
-                h("label", { class: "visually-hidden", for: sid }, `Move ${m.display_name}`),
-                seat,
-                h("button", { type: "button", class: "danger", disabled: !before, "aria-label": `Remove ${m.display_name}`, onclick: () => act(() => api.removeMember(id, m.user_id)) }, "Remove"),
-              ),
+              h("div", { class: "member-name" }, dot, h("strong", {}, m.display_name), said),
+              h("div", { class: "member-actions" }, h("label", { class: "visually-hidden", for: sid }, `Move ${m.display_name}`), seat, remove),
             );
           })
         : [h("li", { class: "meta" }, "Nobody at this table yet.")]),
     );
+    v.shape = membersShape(row, teamsOf(), state);
+    v.dirty = false;
+    syncBusy();
   }
 
-  let sheetMembers = null;
-  let sheetTitle = null;
+  /** The open sheet follows the board without losing focus: activity is
+   * patched in place; the people are rebuilt only when who sits where
+   * changed, and never under a focused control (then once it's left). */
+  function updateSheet() {
+    const v = sheetView;
+    if (!v) return;
+    const row = rowOf(v.teamId);
+    if (!row) return;
+    if (v.titleEl.textContent !== row.name) {
+      if (document.activeElement !== v.nameInput && v.nameInput.value === v.titleEl.textContent) v.nameInput.value = row.name;
+      v.titleEl.textContent = row.name;
+    }
+    if (membersShape(row, teamsOf(), state) !== v.shape) {
+      if (v.membersBox.contains(document.activeElement)) v.dirty = true;
+      else memberRows(row, v);
+      return;
+    }
+    for (const m of row.members) {
+      const p = v.people.get(m.user_id);
+      if (!p) continue;
+      p.dot.classList.toggle("is-active", !!m.active);
+      setText(p.said, m.active ? " (active)" : " (not active)");
+    }
+  }
 
-  function openSheet(row) {
-    openTeam = row.team_id;
+  async function loadAwards(v) {
+    try {
+      const lb = await api.facilitatorLeaderboard(id);
+      if (sheetView !== v) return;
+      drawAwards(v, awardsOf(lb, v.teamId));
+    } catch (e) {
+      if (sheetView === v) v.awardsList.replaceChildren(h("li", { class: "meta" }, e.message));
+    }
+  }
+
+  function drawAwards(v, awards) {
+    const open = state !== "closed";
+    v.awardButtons = [];
+    v.awardsList.replaceChildren(
+      ...(awards.length
+        ? awards.map((a) => {
+            const key = `void:${a.award}`;
+            const actions = h("div", { class: "prize-actions" });
+            const cancel = h("button", { type: "button", "aria-label": `Cancel the prize ${a.label}` }, "Cancel");
+            const showCancel = () => actions.replaceChildren(cancel);
+            cancel.addEventListener("click", () => {
+              const yes = h("button", { type: "button", class: "danger" }, "Yes, cancel it");
+              const keep = h("button", { type: "button", onclick: () => (showCancel(), cancel.focus()) }, "Keep it");
+              yes.addEventListener("click", () => {
+                const p = guard.run(key, async () => {
+                  await api.voidAward(id, a.award);
+                  v.done.textContent = `Cancelled ${signed(a.points)}, ${a.label}.`;
+                  await loadAwards(v);
+                  await poll();
+                });
+                if (p) p.catch((e) => v.fail(e, showCancel));
+              });
+              v.awardButtons.push({ key, el: yes });
+              actions.replaceChildren(h("span", { class: "meta" }, "Cancel this prize?"), yes, keep);
+              syncBusy();
+              keep.focus();
+            });
+            v.awardButtons.push({ key, el: cancel, closedOff: !open });
+            showCancel();
+            return h("li", { class: "prize-row" }, h("span", { class: "prize-label" }, h("strong", {}, signed(a.points)), " ", a.label), actions);
+          })
+        : [h("li", { class: "meta" }, "No prizes yet.")]),
+    );
+    syncBusy();
+  }
+
+  function openSheet(teamId) {
+    const row = rowOf(teamId);
+    if (!row) return;
     actionMsg.hidden = true;
     const msg = h("p", { class: "error", role: "alert", hidden: true });
     const done = h("p", { class: "meta", role: "status" });
-    const sheetAct = async (fn, ok) => {
+    const v = { teamId, people: new Map(), shape: null, dirty: false, done, awardButtons: [] };
+    v.fail = (e, undo) => {
+      msg.textContent = e.message;
+      msg.hidden = false;
+      if (undo) undo();
+    };
+    const guarded = (key, fn, ok) => {
       msg.hidden = true;
       done.textContent = "";
-      try {
+      const p = guard.run(key, async () => {
         await fn();
         if (ok) done.textContent = ok;
-        poll();
-      } catch (e) {
-        msg.textContent = e.message;
-        msg.hidden = false;
-      }
+        await poll();
+      });
+      if (p) p.catch((e) => v.fail(e));
+      return p;
     };
-    sheetTitle = h("h2", { id: "sheet-title" }, row.name);
-    const name = h("input", { id: "sheet-name", maxlength: 40, value: row.name, autocomplete: "off", disabled: state === "revealed" || state === "closed" });
+
+    v.titleEl = h("h2", { id: "sheet-title" }, row.name);
+    v.nameInput = h("input", { id: "sheet-name", maxlength: 40, value: row.name, autocomplete: "off", disabled: state === "revealed" || state === "closed" });
+    v.renameButton = h("button", { type: "submit", disabled: v.nameInput.disabled }, "Rename");
     const rename = h(
       "form",
       {
         class: "sheet-row",
         onsubmit: (ev) => {
           ev.preventDefault();
-          const v = name.value.trim();
-          if (v && v !== row.name) sheetAct(() => api.renameTable(id, row.team_id, v), "Renamed.");
+          const name = v.nameInput.value.trim();
+          const current = (rowOf(teamId) || row).name;
+          if (name && name !== current) guarded("rename", () => api.renameTable(id, teamId, name), "Renamed.");
         },
       },
       h("label", { for: "sheet-name" }, "Table name"),
-      h("div", { class: "inline-row" }, name, h("button", { type: "submit", disabled: name.disabled }, "Rename")),
+      h("div", { class: "inline-row" }, v.nameInput, v.renameButton),
     );
-    sheetMembers = h("ul", { class: "member-list" });
-    drawSheetMembers(row, sheetMembers);
+    v.membersBox = h("ul", { class: "member-list" });
+    v.membersBox.addEventListener("focusout", () =>
+      setTimeout(() => {
+        const r = rowOf(teamId);
+        if (sheetView === v && v.dirty && r && !v.membersBox.contains(document.activeElement)) memberRows(r, v);
+      }),
+    );
 
     const awardOpen = ["running", "paused", "revealed"].includes(state);
     const label = h("input", { id: "award-label", maxlength: 60, autocomplete: "off", placeholder: "What for? e.g. Best teamwork" });
@@ -292,13 +457,25 @@ export async function facilitatorConsoleView({ id }, ctx) {
     const give = (n) => {
       const text = label.value.trim();
       if (!text) {
-        msg.textContent = "Say what the prize is for.";
-        msg.hidden = false;
+        v.fail(new Error("Say what the prize is for."));
         label.focus();
         return;
       }
-      sheetAct(() => api.award(id, row.team_id, n, text), `${signed(n)} given to ${row.name}.`);
+      const name = (rowOf(teamId) || row).name;
+      const p = guarded("award", () => api.award(id, teamId, n, text), `${signed(n)} given to ${name}.`);
+      if (p) p.then(() => loadAwards(v), () => {});
     };
+    const custom = h("button", { type: "button" }, "Award");
+    custom.addEventListener("click", () => {
+      const n = Number(points.value);
+      if (!Number.isInteger(n) || n === 0 || Math.abs(n) > 1000) {
+        v.fail(new Error("Give a whole number from -1000 to 1000."));
+        return;
+      }
+      give(n);
+    });
+    v.giveButtons = [h("button", { type: "button", onclick: () => give(50) }, "+50"), h("button", { type: "button", onclick: () => give(100) }, "+100"), custom];
+    v.awardOpen = awardOpen;
     const awardBox = h(
       "fieldset",
       { class: "award-box", disabled: !awardOpen },
@@ -306,71 +483,48 @@ export async function facilitatorConsoleView({ id }, ctx) {
       awardOpen ? null : h("p", { class: "meta" }, "Prizes open once the event starts."),
       h("label", { for: "award-label" }, "Label"),
       label,
-      h("div", { class: "inline-row" }, h("button", { type: "button", onclick: () => give(50) }, "+50"), h("button", { type: "button", onclick: () => give(100) }, "+100")),
+      h("div", { class: "inline-row" }, v.giveButtons[0], v.giveButtons[1]),
       h("label", { for: "award-points" }, "Or a custom amount"),
-      h(
-        "div",
-        { class: "inline-row" },
-        points,
-        h(
-          "button",
-          {
-            type: "button",
-            onclick: () => {
-              const n = Number(points.value);
-              if (!Number.isInteger(n) || n === 0 || Math.abs(n) > 1000) {
-                msg.textContent = "Give a whole number from -1000 to 1000.";
-                msg.hidden = false;
-                return;
-              }
-              give(n);
-            },
-          },
-          "Award",
-        ),
-      ),
+      h("div", { class: "inline-row" }, points, custom),
     );
-    // Seating and removal report through the sheet while it's open.
-    act = (fn) => sheetAct(fn);
+    v.awardsList = h("ul", { class: "prize-list", "aria-label": "Prizes given" }, h("li", { class: "meta" }, "Loading prizes…"));
+
+    sheetView = v;
+    memberRows(row, v);
     sheet.replaceChildren(
-      h("div", { class: "sheet-head" }, sheetTitle, h("button", { type: "button", class: "sheet-close", "aria-label": "Close", onclick: () => sheet.close() }, icon("close"))),
+      h("div", { class: "sheet-head" }, v.titleEl, h("button", { type: "button", class: "sheet-close", "aria-label": "Close", onclick: () => sheet.close() }, icon("close"))),
       rename,
       h("h3", {}, "People"),
-      sheetMembers,
+      v.membersBox,
       awardBox,
+      h("h3", {}, "Prizes"),
+      v.awardsList,
       done,
       msg,
     );
     sheet.showModal();
+    loadAwards(v);
   }
   sheet.addEventListener("close", () => {
-    act = boardAct;
-    sheetMembers = null;
+    const v = sheetView;
+    sheetView = null;
+    // Back to the card that opened it (it may have been redrawn meanwhile).
+    const card = v && cards.get(v.teamId);
+    if (card && card.el.isConnected) card.el.focus();
   });
 
   // ---------- actions ----------
-  const boardAct = async (fn) => {
-    actionMsg.hidden = true;
-    try {
-      await fn();
-      poll();
-    } catch (e) {
-      showError(e);
-    }
-  };
-  let act = boardAct;
-
-  async function move(to) {
+  /** Start, Pause, Resume, Reveal and Close: one at a time; the buttons
+   * stay disabled until the move returns and the board has refreshed. */
+  function move(to) {
     closeMenu();
     actionMsg.hidden = true;
-    try {
+    const p = guard.run("state", async () => {
       const ev = await api.moveEvent(id, to);
       state = ev.state;
-      drawControls();
-      poll();
-    } catch (e) {
-      showError(e);
-    }
+      await poll();
+    });
+    if (p) p.catch(showError);
   }
 
   // The confirm sheet sits at the top of the screen, away from the bottom
@@ -378,27 +532,18 @@ export async function facilitatorConsoleView({ id }, ctx) {
   const confirmSheet = h("dialog", { class: "sheet confirm-sheet", "aria-labelledby": "confirm-title" });
   function confirmMove(to) {
     closeMenu();
+    if (guard.busy("state")) return;
     const copy = confirmCopy(to, { gated, state });
+    const yes = h("button", { type: "button", class: "primary confirm-yes" }, copy.button);
+    yes.addEventListener("click", () => {
+      yes.disabled = true;
+      confirmSheet.close();
+      move(to);
+    });
     confirmSheet.replaceChildren(
       h("h2", { id: "confirm-title" }, copy.title),
       h("p", {}, copy.body),
-      h(
-        "div",
-        { class: "confirm-actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "primary confirm-yes",
-            onclick: () => {
-              confirmSheet.close();
-              move(to);
-            },
-          },
-          copy.button,
-        ),
-        h("button", { type: "button", class: "confirm-no", onclick: () => confirmSheet.close() }, "Cancel"),
-      ),
+      h("div", { class: "confirm-actions" }, yes, h("button", { type: "button", class: "confirm-no", onclick: () => confirmSheet.close() }, "Cancel")),
     );
     confirmSheet.showModal();
     // Nothing is focused by default, so a second tap can't confirm.
@@ -409,7 +554,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
   const primary = h("button", { type: "button", class: "primary bar-primary" });
   primary.addEventListener("click", () => {
     const a = primaryAction(state);
-    if (a.to) (needsConfirm(a.to) ? confirmMove : move)(a.to);
+    if (a.to && !guard.busy("state")) (needsConfirm(a.to) ? confirmMove : move)(a.to);
   });
   const reveal = h("button", { type: "button", class: "bar-reveal", onclick: () => confirmMove("revealed") }, "Reveal");
   const leaderboard = h("a", { class: "button bar-leaderboard", href: `#/event/leaderboard/${encodeURIComponent(id)}` }, "Leaderboard");
@@ -435,29 +580,48 @@ export async function facilitatorConsoleView({ id }, ctx) {
 
   function drawControls() {
     const a = primaryAction(state);
-    primary.textContent = a.label;
-    primary.disabled = !a.to;
-    reveal.disabled = !revealAllowed(state);
-    closeItem.disabled = !closeAllowed(state);
-    pillBox.replaceChildren(statePill(state));
+    const moving = guard.busy("state");
+    setText(primary, a.label);
+    primary.disabled = !a.to || moving;
+    primary.setAttribute("aria-busy", String(moving));
+    reveal.disabled = !revealAllowed(state) || moving;
+    closeItem.disabled = !closeAllowed(state) || moving;
+    if (pillBox.firstChild && pillBox.firstChild.textContent !== (STATE_LABELS[state] || "Unknown")) pillBox.replaceChildren(statePill(state));
   }
+
+  /** Disables each control whose request is in flight. */
+  function syncBusy() {
+    drawControls();
+    const v = sheetView;
+    if (!v) return;
+    for (const p of v.people.values()) {
+      const off = !p.before || guard.busy(p.key);
+      p.seat.disabled = off;
+      p.remove.disabled = off;
+    }
+    for (const b of v.giveButtons || []) b.disabled = !v.awardOpen || guard.busy("award");
+    v.renameButton.disabled = v.nameInput.disabled || guard.busy("rename");
+    for (const b of v.awardButtons || []) b.el.disabled = !!b.closedOff || guard.busy(b.key);
+  }
+  guard.onChange = syncBusy;
 
   // ---------- the board ----------
   function tableCard(row) {
     const now = Date.now() / 1000;
     const dots = row.lessons.map((l) => {
       const place = l.place && PLACE_LABELS[l.place] ? `, ${PLACE_LABELS[l.place]}` : "";
-      const text = `${lessonName(l.key)}: ${DOT_LABELS[l.state] || l.state}${place}`;
+      const text = `${lessonTitle(l.key, titles)}: ${DOT_LABELS[l.state] || l.state}${place}`;
       return h("span", { class: `dot dot-${l.state}`, title: text }, h("span", { class: "visually-hidden" }, text), l.place && l.place <= 3 ? h("span", { class: "dot-place", "aria-hidden": "true" }, String(l.place)) : null);
     });
     const members = row.members.length
       ? row.members.map((m) => h("span", { class: "member-chip" }, h("span", { class: `active-dot${m.active ? " is-active" : ""}`, "aria-hidden": "true" }), m.display_name, h("span", { class: "visually-hidden" }, m.active ? " (active)" : " (not active)")))
       : [h("span", { class: "meta" }, "Nobody seated")];
-    const wrong = row.current ? (row.wrong_on_current ? `${row.wrong_on_current} wrong on ${lessonName(row.current)}` : `On ${lessonName(row.current)}`) : null;
+    const lesson = row.current ? lessonTitle(row.current, titles) : null;
+    const wrong = lesson ? (row.wrong_on_current ? `${row.wrong_on_current} wrong on ${lesson}` : `On ${lesson}`) : null;
     const last = row.last_activity_at ? `Last activity ${agoText(now - row.last_activity_at)}` : "No activity yet";
     return h(
       "button",
-      { type: "button", class: "table-card", "data-team": row.team_id, onclick: () => openSheet(row) },
+      { type: "button", class: "table-card", "data-team": row.team_id, onclick: () => openSheet(row.team_id) },
       h("span", { class: "table-card-head" }, h("span", { class: "table-rank" }, row.rank ? `#${row.rank}` : "–"), h("span", { class: "table-name" }, row.name), h("span", { class: "table-total" }, `${row.total} pts`)),
       h("span", { class: "dots" }, ...dots),
       h("span", { class: "members" }, ...members),
@@ -465,41 +629,65 @@ export async function facilitatorConsoleView({ id }, ctx) {
     );
   }
 
+  /** Cards are kept and replaced one by one, only when what they show
+   * changed, and reordered only when the ranks moved; focus stays put. */
+  function drawCards() {
+    const now = Date.now() / 1000;
+    const rows = byRank(board.tables);
+    const focusedTeam = document.activeElement && grid.contains(document.activeElement) ? document.activeElement.dataset.team : null;
+    const wanted = rows.map((row) => {
+      const sig = cardSignature(row, now);
+      const had = cards.get(row.team_id);
+      if (had && had.sig === sig) return had.el;
+      const el = tableCard(row);
+      if (had && had.el.isConnected) had.el.replaceWith(el);
+      cards.set(row.team_id, { el, sig });
+      return el;
+    });
+    const ids = new Set(rows.map((r) => r.team_id));
+    for (const [team, c] of cards) {
+      if (!ids.has(team)) {
+        c.el.remove();
+        cards.delete(team);
+      }
+    }
+    if (!rows.length) {
+      grid.replaceChildren(h("p", { class: "meta" }, "No tables yet."));
+      return;
+    }
+    const inOrder = grid.children.length === wanted.length && wanted.every((el, i) => grid.children[i] === el);
+    if (!inOrder) grid.replaceChildren(...wanted);
+    if (focusedTeam && !grid.contains(document.activeElement)) {
+      const again = cards.get(focusedTeam);
+      if (again) again.el.focus();
+    }
+  }
+
   function render() {
     if (!board) return;
     state = board.header.state || state;
     drawControls();
-    const n = board.header.unseated.count;
-    unseatedEl.textContent = n ? unseatedText(n) : "Everyone is seated.";
-    unseatedEl.classList.toggle("has-unseated", n > 0);
-    bonusEl.textContent = bonusModeText(board.bonus_mode) || "";
     clock = { elapsed: board.header.elapsed, remaining: board.header.remaining, at: performance.now() };
     tickClock();
-    const ticks = board.header.ticker.map((t) => [t, tickText(t)]).filter(([, text]) => text);
-    tickerSummary.textContent = ticks.length ? `${time.format(new Date(ticks[0][0].at * 1000))} ${ticks[0][1]}` : "Nothing yet";
-    tickerList.replaceChildren(...ticks.map(([t, text]) => h("li", {}, h("span", { class: "meta" }, time.format(new Date(t.at * 1000))), " ", text)));
-
-    const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.team : null;
-    const rows = byRank(board.tables);
-    grid.replaceChildren(...(rows.length ? rows.map(tableCard) : [h("p", { class: "meta" }, "No tables yet.")]));
-    if (focused) {
-      const again = grid.querySelector(`[data-team="${CSS.escape(focused)}"]`);
-      if (again) again.focus();
+    if (board.token !== renderedToken) {
+      renderedToken = board.token;
+      const n = board.header.unseated.count;
+      setText(unseatedEl, n ? unseatedText(n) : "Everyone is seated.");
+      unseatedEl.classList.toggle("has-unseated", n > 0);
+      setText(bonusEl, bonusModeText(board.bonus_mode) || "");
+      const ticks = board.header.ticker.map((t) => [t, tickText(t)]).filter(([, text]) => text);
+      setText(tickerSummary, ticks.length ? `${time.format(new Date(ticks[0][0].at * 1000))} ${ticks[0][1]}` : "Nothing yet");
+      tickerList.replaceChildren(...ticks.map(([t, text]) => h("li", {}, h("span", { class: "meta" }, time.format(new Date(t.at * 1000))), " ", text)));
     }
-    if (openTeam && sheetMembers) {
-      const row = board.tables.find((t) => t.team_id === openTeam);
-      if (row) {
-        drawSheetMembers(row, sheetMembers);
-        sheetTitle.textContent = row.name;
-      }
-    }
+    drawCards();
+    updateSheet();
   }
 
   function tickClock() {
     const running = state === "running";
     const delta = running ? (performance.now() - clock.at) / 1000 : 0;
     const remaining = clock.remaining === null || clock.remaining === undefined ? null : Math.max(0, clock.remaining - delta);
-    clockEl.textContent = clockText(clock.elapsed + delta, remaining);
+    setText(clockEl, clockText(clock.elapsed + delta, remaining));
   }
 
   // ---------- polling ----------
