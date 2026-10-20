@@ -49,6 +49,51 @@ const MAX_CHECK_RETRIES = 20;
 
 const sentence = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
+const DRAFT_PREFIX = "offline-course.draft:";
+
+/**
+ * Where a member's draft is kept on this device while the event is paused:
+ * one person, at one table of one event, on one lesson part (M-1), so a
+ * shared tablet never carries it to someone else. Null without all three.
+ */
+export function draftKey(who, moduleId, key, part) {
+  if (!who || !who.user || !who.event || !who.team) return null;
+  return `${DRAFT_PREFIX}${who.user}:${who.event}:${who.team}:${moduleId}/${key}:${part}`;
+}
+
+/** Drops every draft kept on this device (signing out). */
+export function dropKeptDrafts(storage) {
+  try {
+    const keys = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith(DRAFT_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) storage.removeItem(k);
+  } catch {
+    // No storage: nothing was kept.
+  }
+}
+
+/** A kept draft's get, set and drop; all do nothing without a key or storage. */
+function keeper(storageKey) {
+  const run = (fn, fallback = null) => {
+    if (!storageKey) return fallback;
+    try {
+      return fn(window.localStorage);
+    } catch {
+      return fallback;
+    }
+  };
+  return {
+    get: () => run((st) => JSON.parse(st.getItem(storageKey) || "null")),
+    set: (v) => run((st) => st.setItem(storageKey, JSON.stringify(v))),
+    drop: () => run((st) => st.removeItem(storageKey)),
+  };
+}
+
+const KEPT = "Kept on this device · it saves when play resumes";
+
 /**
  * Lesson links can only go to the web or to mail; no script URLs, and no
  * `#…` links, which the hash router would open as "Page not found" (see
@@ -296,6 +341,7 @@ function workArea(kind, id, key, l, ctx) {
     afterReset: async () => {},
     setBusy: () => {},
     shown: () => {}, // the Work tab became visible (phones): re-measure
+    pause: () => {}, // an event was paused: keep what isn't saved on the device
     resume: () => {}, // an event's play resumed after a pause
     dispose: () => {},
   };
@@ -318,6 +364,11 @@ function workArea(kind, id, key, l, ctx) {
     panel.classList.add("answer-card");
     panel.append(h("label", { for: "answer" }, "Your answer"), input, h("p", { class: "muted" }, "Press Enter to check."));
     queueMicrotask(() => ctx.autofocus() && input.focus());
+    // A member's answer typed before a pause is kept on the device until
+    // a Check takes it (M-2); a reload during the pause gets it back.
+    const kept = ctx.keep("answer");
+    const was = kept.get();
+    if (typeof was === "string") input.value = was;
     // On the server, Check saves the answer as a draft: send the seq it was
     // read at, so another device's newer answer is kept, not replaced.
     let seq = null;
@@ -332,7 +383,15 @@ function workArea(kind, id, key, l, ctx) {
       ...none,
       answer: () => input.value,
       baseSeq: () => seq,
+      // Checking: what is checked is what is on screen (M-4).
+      setBusy: (on) => {
+        input.readOnly = on;
+      },
+      pause: () => {
+        if (ctx.member && input.value) kept.set(input.value);
+      },
       afterCheck: (out) => {
+        kept.drop();
         if ("seq" in out) seq = out.seq ?? null;
         // Another device's answer holds the draft now: show it.
         if (out.conflict) loadSeq().then((f) => f && ctx.live() && (input.value = f.content)).catch(() => {});
@@ -358,11 +417,27 @@ function workArea(kind, id, key, l, ctx) {
     let busy = false; // a lesson request is in flight
     let refocus = false; // the editor had focus when the request started
     let seq = null; // the stored seq the editor holds, sent back on save
+    // A member's edits refused while the event is paused (423), or not
+    // saved when it paused, are kept on the device until a save takes
+    // them (M-2); a reload during the pause gets them back.
+    const kept = ctx.keep("editor");
+    let loaded = ""; // the file as last read or saved
     const save = async () => {
       if (loading) return;
       const mine = cm.getValue();
-      const r = await api.writeFile(id, key, file, mine, seq);
+      let r;
+      try {
+        r = await api.writeFile(id, key, file, mine, seq);
+      } catch (e) {
+        if (ctx.member && e.status === 423) {
+          kept.set(mine);
+          state.textContent = KEPT;
+        }
+        throw e;
+      }
       seq = r.seq ?? null;
+      loaded = mine;
+      kept.drop();
       if (!r.conflict) {
         state.textContent = "Saved";
         return;
@@ -420,10 +495,16 @@ function workArea(kind, id, key, l, ctx) {
       const f = await api.readFile(id, key, file);
       seq = f.seq ?? null;
       cm.setValue(f.content);
+      loaded = f.content;
       cm.clearHistory(); // undo must not step back past the loaded file
       loading = false;
       lock();
       state.textContent = "Saved";
+      const mine = kept.get();
+      if (typeof mine === "string" && mine !== f.content) {
+        cm.setValue(mine);
+        state.textContent = KEPT;
+      }
     };
     // Ctrl-S anywhere on the lesson page; inside the editor extraKeys handles
     // it and prevents the default, so it is not saved twice.
@@ -443,7 +524,19 @@ function workArea(kind, id, key, l, ctx) {
       after: hint,
       shown: () => cm.refresh(),
       beforeCheck: save,
-      afterReset: load,
+      afterReset: async () => {
+        kept.drop();
+        await load();
+      },
+      pause: () => {
+        if (ctx.member && !loading && cm.getValue() !== loaded) {
+          kept.set(cm.getValue());
+          state.textContent = KEPT;
+        }
+      },
+      resume: () => {
+        if (typeof kept.get() === "string") saveNow();
+      },
       setBusy: (on) => {
         // Read-only "nocursor" drops focus; give it back when the request ends.
         if (on) refocus = cm.hasFocus();
@@ -582,38 +675,23 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     const same = values().every((v, i) => v === (mine[i] || ""));
     state.textContent = same ? `· Saved · ${otherVersion(ctx.member)} answers are kept as ${keptAs}` : `· ${ctx.member ? "A teammate" : "Another device"} saved newer answers · yours are kept as ${keptAs}`;
   };
-  // A member's save refused while the event is paused (423) is kept on this
-  // device and saved when play resumes, so nothing typed is lost.
-  const localKey = `offline-course.draft:${id}/${key}`;
-  const keepLocal = (answers) => {
-    try {
-      localStorage.setItem(localKey, JSON.stringify(answers));
-    } catch {
-      // No storage: the boxes still hold it until the page is left.
-    }
-  };
+  // A member's save refused while the event is paused (423), or not yet
+  // made when it paused, is kept on this device and saved when play
+  // resumes, so nothing typed is lost.
+  const kept = ctx.keep("answers");
+  const keepLocal = (answers) => kept.set(answers);
   const localDraft = () => {
-    try {
-      const v = JSON.parse(localStorage.getItem(localKey) || "null");
-      return Array.isArray(v) ? v : null;
-    } catch {
-      return null;
-    }
+    const v = kept.get();
+    return Array.isArray(v) ? v : null;
   };
-  const dropLocal = () => {
-    try {
-      localStorage.removeItem(localKey);
-    } catch {
-      // Nothing kept.
-    }
-  };
+  const dropLocal = () => kept.drop();
   const saveNow = () =>
     save()
       .then(() => ctx.member && dropLocal())
       .catch((e) => {
         if (ctx.member && e.status === 423) {
           keepLocal(values());
-          if (ctx.live()) state.textContent = "· Kept on this device · it saves when play resumes";
+          if (ctx.live()) state.textContent = `· ${KEPT}`;
           return;
         }
         if (ctx.live()) ctx.showError(e);
@@ -667,6 +745,19 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     beforeCheck: async () => {
       clearTimeout(timer);
       timer = null;
+    },
+    // Checking: what is checked is what is on screen (M-4).
+    setBusy: (on) => {
+      for (const x of inputs) x.readOnly = on;
+    },
+    // Paused with a save still waiting: keep it here.
+    pause: () => {
+      if (ctx.member && timer) {
+        clearTimeout(timer);
+        timer = null;
+        keepLocal(values());
+        state.textContent = `· ${KEPT}`;
+      }
     },
     // Play resumed: save what was kept during the pause.
     resume: () => {
@@ -794,6 +885,7 @@ function localOnlyArea(l) {
     afterReset: async () => {},
     setBusy: noop,
     shown: noop,
+    pause: noop,
     resume: noop,
     dispose: noop,
   };
@@ -851,6 +943,10 @@ export async function lessonView({ id, key, preview }, ctx) {
   // A member of a live event playing this module: the JSON has `hint`
   // (whether and when it opens) in place of the hint itself.
   const member = !!l.hint && typeof l.hint === "object";
+  // A member's kept drafts are theirs, at their table, in this event (M-1).
+  const seat = member && ctx.event ? ctx.event() : null;
+  const who = seat && seat.event && seat.team ? { user: ctx.me && ctx.me.id, event: seat.event.id, team: seat.team.id } : null;
+  const keep = (part) => keeper(member ? draftKey(who, id, key, part) : null);
   const flat = m.chapters.flatMap((c) => c.lessons);
   const idx = flat.findIndex((x) => x.key === key);
   const next = idx >= 0 ? flat[idx + 1] : undefined;
@@ -1047,7 +1143,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   // jump the page (and raise a phone's keyboard) before anything is read.
   const autofocus = () => !(stacked && phone.matches);
   const wa = here
-    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member })
+    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep })
     : localOnlyArea(l);
   const busy = (on) => {
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
@@ -1144,6 +1240,8 @@ export async function lessonView({ id, key, preview }, ctx) {
       // A wrong answer may have opened the hint.
       if (member) refreshMember();
     } catch (e) {
+      // Paused while checking: keep what was typed on this device.
+      if (member && e.status === 423) wa.pause();
       showError(e);
     } finally {
       busy(false);
@@ -1210,7 +1308,8 @@ export async function lessonView({ id, key, preview }, ctx) {
   if (member) {
     ctx.onEventStatus((st, err, changed) => {
       if (err || !st || !st.event) return;
-      // Play resumed: drafts kept during the pause are saved now.
+      // Paused: keep what isn't saved. Resumed: save what was kept.
+      if (changed && st.event.state === "paused") wa.pause();
       if (changed && st.event.state === "running") wa.resume();
       refreshMember();
     });

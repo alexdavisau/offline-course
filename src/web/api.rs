@@ -634,7 +634,7 @@ async fn module_detail(
     };
     // A member sees the event's lessons only, with their table's progress
     // (none before they are seated); gated ones are `locked` until the
-    // reveal.
+    // reveal, and each chapter says its `part` in the event.
     let (done, event) = match (&view, &who) {
         (ModuleView::Own, Some(who)) => (done_set(&state, &who.id, m)?, None),
         (ModuleView::Own, None) => (HashSet::new(), None),
@@ -665,8 +665,23 @@ async fn module_detail(
                     row
                 })
                 .collect();
-            (event.is_none() || !lessons.is_empty())
-                .then(|| json!({"title": c.title, "lessons": lessons}))
+            if event.is_some() && lessons.is_empty() {
+                return None;
+            }
+            let mut chapter = json!({"title": c.title, "lessons": lessons});
+            // In an event, what the chapter is to it: played, opened at the
+            // reveal, or only the brief the played lessons build on.
+            if let Some(v) = event {
+                let s = &v.event.settings;
+                chapter["part"] = json!(if s.gated_chapters.contains(&c.dir) {
+                    "gated"
+                } else if s.play_chapters.contains(&c.dir) {
+                    "play"
+                } else {
+                    "brief"
+                });
+            }
+            Some(chapter)
         })
         .collect();
     Ok(Json(json!({

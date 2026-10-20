@@ -1947,3 +1947,8 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 @media (max-width: 800px) {
   .event-bar { padding: 4px 16px; gap: 0 10px; }
 }
+
+/* Phones: a result or message brought into view clears the sticky action bar. */
+@media (max-width: 800px) {
+  .work .status, .work .goals, .work .pass-moment { scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom)); }
+}

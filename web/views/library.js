@@ -58,11 +58,12 @@ function loadProblems(errors) {
   );
 }
 
-function moduleCard(m, index) {
+function moduleCard(m, index, inEvent = false) {
   // `false` on the server for a module none of whose lessons run here.
-  const here = m.runs_here !== false;
+  // A member's event module counts the event's lessons, which all play here.
+  const here = m.runs_here !== false || inEvent;
   // On the server, a module some of whose lessons run here says how many.
-  const local = here ? m.local_lessons || 0 : 0;
+  const local = here && !inEvent ? m.local_lessons || 0 : 0;
   const status = here ? moduleStatus(m.done, m.total) : { key: "local", label: "Local app" };
   return h(
     "article",
@@ -163,6 +164,11 @@ export async function libraryView(_params, ctx) {
     }
   };
   let offline = false;
+  // The module of the member's live event, whose card counts the event's lessons.
+  const eventModule = () => {
+    const ev = liveEvent(ctx.event ? ctx.event() : null);
+    return ev ? ev.module_id : null;
+  };
   const render = (list) => {
     const local = list.filter((m) => !m.remote);
     // Offline, the library is what's on this computer.
@@ -172,7 +178,7 @@ export async function libraryView(_params, ctx) {
       return;
     }
     cards.replaceChildren(
-      local.length ? h("div", { class: "cards" }, local.map((m, i) => moduleCard(m, i))) : "",
+      local.length ? h("div", { class: "cards" }, local.map((m, i) => moduleCard(m, i, m.id === eventModule()))) : "",
       remote.length
         ? h(
             "section",

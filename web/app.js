@@ -22,7 +22,8 @@ import { facilitatorConsoleView } from "./views/facilitator_console.js";
 import { eventCardsView } from "./views/event_cards.js";
 import { eventLeaderboardView } from "./views/event_leaderboard.js";
 import { eventEntryView, eventLinkOf, rememberEventLink, takeEventLink, forgetEventLink } from "./views/event_entry.js";
-import { eventBar, pauseOverlay, liveEvent, eventHome, pollMs, statusKey } from "./views/event_bar.js";
+import { eventBar, pauseOverlay, liveEvent, eventHome, pollMs, statusKey, memberChromeOn } from "./views/event_bar.js";
+import { dropKeptDrafts } from "./views/lesson.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -141,7 +142,7 @@ function renderHeader() {
 // ---------- a member's event (server role) ----------
 
 const bar = eventBar();
-const overlay = pauseOverlay([view, document.querySelector(".topbar")]);
+const overlay = pauseOverlay([view, document.querySelector(".topbar"), bar.el]);
 document.querySelector(".topbar").after(bar.el);
 document.body.append(overlay.el);
 let statusListeners = new Set();
@@ -162,13 +163,22 @@ function eventStatusIn(status, err) {
   const key = err ? `error:${err.status}:${err.message}` : statusKey(status);
   const changed = key !== eventKey;
   eventKey = key;
-  // The unreadable event's title is in /api/me; the message is the bar.
-  bar.update(eventStatus, eventProblem);
-  overlay.update(eventStatus);
+  showMemberChrome();
   for (const fn of statusListeners) fn(eventStatus, err && err.status === 409 ? err : null, changed);
   // The event closed: a member goes back to their own library, unless they
-  // are on its pages (the final leaderboard, the landing).
-  if (liveEvent(before) && !liveEvent(eventStatus) && !err && !onEventPage()) location.hash = "#/";
+  // are on its pages (the final leaderboard, the landing) or running it
+  // from the facilitator's pages.
+  if (liveEvent(before) && !liveEvent(eventStatus) && !err && !onEventPage() && memberChromeOn(location.hash)) location.hash = "#/";
+}
+
+/** The event bar and pause overlay, for the page shown now: never on the
+ * facilitator's pages, so a facilitator seated at a table can always run
+ * the event (Resume, Close, Sign out). */
+function showMemberChrome() {
+  const on = memberChromeOn(location.hash);
+  bar.update(on ? eventStatus : null, on ? eventProblem : null);
+  const ev = liveEvent(eventStatus);
+  overlay.update(on ? eventStatus : null, ev && isFacilitator() ? `#/facilitator/e/${encodeURIComponent(ev.id)}` : null);
 }
 
 async function pollEvent() {
@@ -256,6 +266,8 @@ async function loadMe() {
 /** Forget who was signed in and show the sign-in page, then come back here. */
 function signedOut() {
   stopEventPoll();
+  // Drafts kept on this device during a pause are that person's only.
+  dropKeptDrafts(storage());
   me = { role: "server" };
   learner = undefined;
   summary = null;
@@ -373,6 +385,8 @@ let shownHash = null;
 
 async function route() {
   for (const fn of leaveHooks.splice(0)) fn();
+  // Leaving or entering the facilitator's pages shows or hides the bar and overlay.
+  showMemberChrome();
   const token = ++seq;
   const live = () => token === seq;
   const show = (...nodes) => {

@@ -23,6 +23,18 @@ function lessonRow(id, l) {
   );
 }
 
+/** The order a member sees an event's chapters in: the case brief (the
+ * lessons the play builds on, from another chapter) first, under its own
+ * heading, then the play, then what opens at the end. Without `part` (not
+ * an event) the chapters are returned as they are. */
+export function eventChapters(chapters) {
+  if (!chapters.some((c) => c.part)) return chapters;
+  const order = { brief: 0, play: 1, gated: 2 };
+  return [...chapters]
+    .sort((a, b) => (order[a.part] ?? 1) - (order[b.part] ?? 1))
+    .map((c) => (c.part === "brief" ? { ...c, title: "Case brief" } : c));
+}
+
 export async function moduleView({ id }, ctx) {
   const [m, mods] = await Promise.all([api.moduleDetail(id), api.modules()]);
   const index = mods.findIndex((x) => x.id === id);
@@ -34,11 +46,15 @@ export async function moduleView({ id }, ctx) {
     const key = JSON.stringify(m);
     if (key === shown) return;
     shown = key;
-    const lessons = m.chapters.flatMap((c) => c.lessons);
+    // In an event: its lessons only (play, brief and what opens at the
+    // end), counted as the event's, with no "local app" line.
+    const inEvent = m.chapters.some((c) => c.part);
+    const chapters = eventChapters(m.chapters);
+    const lessons = chapters.flatMap((c) => c.lessons);
     const done = lessons.filter((l) => l.done).length;
     // `false` on the server for a module none of whose lessons run here.
-    const here = m.runs_here !== false;
-    const local = here ? m.local_lessons || 0 : 0;
+    const here = m.runs_here !== false || inEvent;
+    const local = here && !inEvent ? m.local_lessons || 0 : 0;
     const status = here ? moduleStatus(done, lessons.length) : { key: "local", label: "Local app" };
     page.replaceChildren(
       h("p", { class: "crumbs" }, h("a", { href: "#/" }, "Library"), " › ", m.title),
@@ -51,6 +67,7 @@ export async function moduleView({ id }, ctx) {
           { class: "module-head-text" },
           h("h1", {}, m.title),
           listed.summary ? h("p", { class: "summary" }, listed.summary) : null,
+          inEvent ? h("p", { class: "meta" }, `${lessons.length} lessons in this event`) : null,
           local ? h("p", { class: "meta where" }, bestOnComputer(), " ", lessonsHere(lessons.length - local, lessons.length)) : null,
           h(
             "div",
@@ -61,7 +78,7 @@ export async function moduleView({ id }, ctx) {
           ),
         ),
       ),
-      ...m.chapters.map((c) => {
+      ...chapters.map((c) => {
         const cdone = c.lessons.filter((l) => l.done).length;
         return h(
           "section",

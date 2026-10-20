@@ -797,6 +797,11 @@ async fn member_sees_only_event_chapters() {
     assert_eq!(keys(&chapters[2]), ["five-decisions"]);
     assert_eq!(chapters[2]["lessons"][0]["locked"], true);
     assert_eq!(chapters[1]["lessons"][0]["locked"], false);
+    let parts: Vec<&str> = chapters
+        .iter()
+        .map(|c| c["part"].as_str().unwrap())
+        .collect();
+    assert_eq!(parts, ["brief", "play", "gated"]);
 
     // Outside the scope: 403 on GET and on every acting route.
     for key in ["upstream", "accusation", "counted-twice"] {

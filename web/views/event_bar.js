@@ -45,10 +45,20 @@ export function eventHome(status) {
   return `#/m/${enc(ev.module_id)}`;
 }
 
-/** The clock in the bar: none before the start; the time left when the
- * event has a duration, else the time played. */
+/** Whether the member's event bar, pause overlay and redirects apply on
+ * this page: everywhere but the facilitator's own pages, so a facilitator
+ * seated at a table can always run the event. */
+export function memberChromeOn(hash) {
+  const first = String(hash || "").replace(/^#\/?/, "").split(/[/?]/)[0];
+  return first !== "facilitator";
+}
+
+/** The clock in the bar: none before the start, and none once play is
+ * over (the state then says "Revealed", or "Ended" after the close, in
+ * place of a frozen time left); else the time left when the event has a
+ * duration, or the time played. */
 function clockOf(ev, elapsed) {
-  if (ev.state === "lobby") return null;
+  if (ev.state === "lobby" || ev.state === "revealed" || ev.state === "closed") return null;
   const remaining = ev.duration_min ? ev.duration_min * 60 - elapsed : null;
   return clockText(elapsed, remaining);
 }
@@ -117,8 +127,8 @@ export function eventBar() {
   const tick = () => {
     const ev = liveEvent(last);
     if (!ev) return;
-    const running = ev.state === "running";
-    const elapsed = base.elapsed + (running ? Math.floor((Date.now() - base.at) / 1000) : 0);
+    if (ev.state !== "running") return; // only a running clock moves
+    const elapsed = base.elapsed + Math.floor((Date.now() - base.at) / 1000);
     set(clock, barModel(last, elapsed).clock);
   };
 
@@ -155,27 +165,43 @@ export function eventBar() {
 }
 
 /**
- * The pause overlay: `update(status)` shows it while paused and makes the
- * page behind it inert (no typing, no taps), and hides it on resume.
+ * The pause overlay: `update(status)` shows it while paused, makes
+ * everything behind it inert (no typing, taps or tabbing), announces it,
+ * and on resume hides it and puts focus back where it was.
  */
 export function pauseOverlay(behind) {
   const heading = h("h2", { id: "pause-title" });
   const el = h(
     "div",
-    { class: "pause-overlay", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "pause-title", hidden: true, tabindex: "-1" },
+    { class: "pause-overlay", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "pause-title", "aria-describedby": "pause-body", hidden: true, tabindex: "-1" },
     heading,
-    h("p", {}, "Your work is kept. Play carries on when the facilitator resumes."),
+    h("p", { id: "pause-body" }, "Your work is kept. Play carries on when the facilitator resumes."),
   );
+  // A facilitator seated at a table gets a way to their console.
+  const toConsole = h("a", { class: "button primary", hidden: true }, "Go to the console");
+  el.append(toConsole);
+  // Read out as it appears, even where a dialog taking focus isn't.
+  const said = h("p", { class: "visually-hidden", role: "status", "aria-live": "assertive" });
+  let before = null; // what had focus when the pause began
   return {
-    el,
-    update(status) {
+    el: h("div", {}, el, said),
+    /** `consoleHref`: the event's console, for a facilitator; else null. */
+    update(status, consoleHref = null) {
       const text = overlayText(status);
       const on = !!text;
       if (on) heading.textContent = text;
+      toConsole.hidden = !consoleHref;
+      if (consoleHref) toConsole.setAttribute("href", consoleHref);
       if (el.hidden === !on) return;
+      if (on) before = document.activeElement;
       el.hidden = !on;
       for (const node of behind) if (node) node.inert = on;
+      said.textContent = on ? text : "Play resumed";
       if (on) el.focus();
+      else {
+        if (before && before.isConnected && before !== document.body) before.focus({ preventScroll: true });
+        before = null;
+      }
     },
   };
 }
