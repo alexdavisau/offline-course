@@ -5,9 +5,9 @@
 //! | Item | Points (settings) | Rule |
 //! |---|---|---|
 //! | Clue | `clue` | Each play-scope lesson but the accusation, once per table |
-//! | Clue bonus | `clue_bonus[0..3]` | The first three tables to pass that clue |
+//! | Clue bonus | `clue_bonus[0..3]` | The first three tables to pass that clue (by `bonus_mode`) |
 //! | Accusation | `accusation` | Once per table |
-//! | Accusation bonus | `accusation_bonus[0..3]` | The first three tables to pass it |
+//! | Accusation bonus | `accusation_bonus[0..3]` | The first three tables to pass it (by `bonus_mode`) |
 //! | Optional goal | `optional_goal` each | `optional_met` in the table's first passing accusation |
 //! | Debrief | `debrief` | Each gated lesson passed between the reveal and the close; no bonus |
 //! | Award | its own points | An `award` log row not cancelled by a `void` |
@@ -15,6 +15,12 @@
 //! Wrong answers and hints cost nothing (Alex). A table's solve time on a
 //! lesson is its first passing `attempt` there; equal seconds go to the
 //! lower progress `seq`, and later passes change nothing.
+//!
+//! `bonus_mode` (Task 5b, Alex) decides who the "first three" are:
+//! `first` places tables by solve time; `fastest` by split, the running
+//! seconds since the table's previous counted solve in the play scope (or
+//! since the event first ran), paused time left out, equal splits to the
+//! lower `seq`. Base points are the same in both.
 //!
 //! Only `attempt`s the server itself recorded (`device_id`), under the
 //! table's learner id, on this module and version, inside the lesson's
@@ -33,7 +39,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::hints::{is_wrong_answer, Window};
-use super::{EventSettings, LogKind, LogRow, Team};
+use super::state::running_between;
+use super::{BonusMode, EventSettings, LogKind, LogRow, Team};
 use crate::module::{Lesson, Module};
 use crate::progress::{Event, EventKind};
 
@@ -53,6 +60,10 @@ pub fn void_data(award_seq: i64) -> Value {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Leaderboard {
+    /// The bonus mode the board was scored under. A board kept before the
+    /// setting existed reads as `first`, the only rule there was.
+    #[serde(default)]
+    pub bonus_mode: BonusMode,
     /// By rank.
     pub rows: Vec<Row>,
     /// Log rows the scorer couldn't read (an award or void whose data
@@ -219,13 +230,17 @@ pub fn score(
         })
         .collect();
 
-    // The place of each table on each lesson, by solve time.
+    // The place of each table on each lesson, by its bonus mode's key.
+    let rank_by: Vec<HashMap<&str, When>> = first
+        .iter()
+        .map(|f| rank_keys(settings.bonus_mode, f, &lessons, &log, play.from))
+        .collect();
     let mut places: HashMap<(&str, usize), usize> = HashMap::new();
     for &(l, _) in &lessons {
-        let mut order: Vec<(When, usize)> = first
+        let mut order: Vec<(When, usize)> = rank_by
             .iter()
             .enumerate()
-            .filter_map(|(i, f)| f.get(l.key.as_str()).map(|(w, _)| (*w, i)))
+            .filter_map(|(i, r)| r.get(l.key.as_str()).map(|w| (*w, i)))
             .collect();
         order.sort();
         for (place, (_, i)) in order.into_iter().enumerate() {
@@ -341,7 +356,44 @@ pub fn score(
             r
         })
         .collect();
-    Leaderboard { rows, skipped }
+    Leaderboard {
+        bonus_mode: settings.bonus_mode,
+        rows,
+        skipped,
+    }
+}
+
+/// What one table's solves are placed by: `(seconds, seq)`, lowest
+/// first. Under [`BonusMode::First`], the solve time. Under
+/// [`BonusMode::Fastest`], a clue's or the accusation's split: the running
+/// seconds (paused time left out) since the table's previous solve of a
+/// play lesson, or since `play_from` for its first. Only `first`'s solves
+/// count, so a pass that doesn't count, or a second pass, is never a
+/// previous solve. Debrief lessons, which carry no bonus, keep their time.
+fn rank_keys<'a>(
+    mode: BonusMode,
+    first: &HashMap<&'a str, (When, &Event)>,
+    lessons: &[(&Lesson, Role)],
+    log: &[LogRow],
+    play_from: Option<i64>,
+) -> HashMap<&'a str, When> {
+    let mut keys: HashMap<&'a str, When> = first.iter().map(|(k, (w, _))| (*k, *w)).collect();
+    if mode == BonusMode::Fastest {
+        let mut race: Vec<(When, &'a str)> = lessons
+            .iter()
+            .filter(|(_, role)| *role != Role::Debrief)
+            .filter_map(|(l, _)| first.get_key_value(l.key.as_str()))
+            .map(|(k, (w, _))| (*w, *k))
+            .collect();
+        race.sort();
+        // A play solve is inside the window, so the window has a start.
+        let mut prev = play_from.unwrap_or(i64::MIN);
+        for ((at, seq), key) in race {
+            keys.insert(key, (running_between(log, prev, at), seq));
+            prev = at;
+        }
+    }
+    keys
 }
 
 /// Whether `e` is a passing attempt on `lesson_id`.

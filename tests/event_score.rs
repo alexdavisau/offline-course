@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 use trainer::eventmode::score::{award_data, score, void_data, ItemKind, Leaderboard, Row};
-use trainer::eventmode::{EventSettings, LogKind, LogRow, Points, Team};
+use trainer::eventmode::{BonusMode, EventSettings, LogKind, LogRow, Points, Team};
 use trainer::module::{load_module, Module};
 use trainer::progress::{Event, EventKind};
 
@@ -793,4 +793,212 @@ fn an_abort_before_the_reveal_closes_the_play_window() {
     let b = run(&s, &m, 1, &sc, &log);
     assert_eq!(total(&b, "t1"), 150, "{b:#?}");
     assert_eq!(row(&b, "t1").wrong_answers, 0);
+}
+
+// ------------------------------------------- bonus mode (Task 5b, Alex)
+
+/// The fixture's settings with `mode`.
+fn with_mode(mode: BonusMode) -> (Module, EventSettings) {
+    let (m, mut s) = fixture();
+    s.bonus_mode = mode;
+    (m, s)
+}
+
+/// `team`'s clue or accusation bonus on `key`, if it got one.
+fn bonus_on(b: &Leaderboard, team: &str, key: &str) -> Option<i64> {
+    row(b, team)
+        .breakdown
+        .iter()
+        .find(|i| {
+            matches!(i.item, ItemKind::ClueBonus | ItemKind::AccusationBonus)
+                && i.lesson.as_deref() == Some(key)
+        })
+        .map(|i| i.points)
+}
+
+/// The tables in their order of place on `key`.
+fn places_on(b: &Leaderboard, key: &str) -> Vec<String> {
+    let mut out: Vec<(usize, String)> = b
+        .rows
+        .iter()
+        .filter_map(|r| {
+            let s = r.solves.iter().find(|s| s.lesson == key)?;
+            Some((s.place?, r.team_id.clone()))
+        })
+        .collect();
+    out.sort();
+    out.into_iter().map(|(_, t)| t).collect()
+}
+
+#[test]
+fn fastest_mode_rewards_split_times() {
+    // t1 is first to everything, but slow on `second` (190 s against
+    // t2's 150 s); its accusation comes 10 s after.
+    for mode in [BonusMode::First, BonusMode::Fastest] {
+        let (m, s) = with_mode(mode);
+        let mut sc = Script::new(&m);
+        sc.pass("t1", "first", RUNNING + 10);
+        sc.pass("t2", "first", RUNNING + 100);
+        sc.pass("t1", "second", RUNNING + 200);
+        sc.pass("t2", "second", RUNNING + 250);
+        sc.accuse("t1", RUNNING + 210, 0);
+        sc.accuse("t2", RUNNING + 400, 0);
+        let b = run(&s, &m, 2, &sc, &full_log());
+        assert_eq!(b.bonus_mode, mode);
+        // Base points never change with the mode.
+        for t in ["t1", "t2"] {
+            assert_eq!(items(&b, t, ItemKind::Clue), vec![100, 100], "{mode:?}");
+            assert_eq!(items(&b, t, ItemKind::Accusation), vec![300], "{mode:?}");
+        }
+        assert_eq!(bonus_on(&b, "t1", "first"), Some(50), "{mode:?}");
+        assert_eq!(bonus_on(&b, "t1", "finale"), Some(300), "{mode:?}");
+        match mode {
+            BonusMode::First => {
+                assert_eq!(bonus_on(&b, "t1", "second"), Some(50));
+                assert_eq!(bonus_on(&b, "t2", "second"), Some(30));
+                assert_eq!(places_on(&b, "second"), ["t1", "t2"]);
+            }
+            BonusMode::Fastest => {
+                assert_eq!(bonus_on(&b, "t2", "second"), Some(50));
+                assert_eq!(bonus_on(&b, "t1", "second"), Some(30));
+                assert_eq!(places_on(&b, "second"), ["t2", "t1"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn fastest_mode_first_split_from_window_start() {
+    let (m, s) = with_mode(BonusMode::Fastest);
+    let mut sc = Script::new(&m);
+    // `second` is t1's and t3's first solve, so their splits run from
+    // the first `running` (80 s and 50 s); t2's from its `first` (70 s),
+    // though t2 solves it last.
+    sc.pass("t2", "first", RUNNING + 60);
+    sc.pass("t3", "second", RUNNING + 50);
+    sc.pass("t1", "second", RUNNING + 80);
+    sc.pass("t2", "second", RUNNING + 130);
+    let b = run(&s, &m, 3, &sc, &full_log());
+    assert_eq!(places_on(&b, "second"), ["t3", "t2", "t1"]);
+    assert_eq!(bonus_on(&b, "t3", "second"), Some(50));
+    assert_eq!(bonus_on(&b, "t2", "second"), Some(30));
+    assert_eq!(bonus_on(&b, "t1", "second"), Some(20));
+
+    // The window opens at the first `running`, not the lobby, and a
+    // re-entered `running` after a pause doesn't move it.
+    let log = vec![
+        transition(1, 0, "draft", "lobby"),
+        transition(2, RUNNING, "lobby", "running"),
+        transition(3, RUNNING + 1, "running", "paused"),
+        transition(4, RUNNING + 2, "paused", "running"),
+        transition(5, REVEALED, "running", "revealed"),
+    ];
+    let b = run(&s, &m, 3, &sc, &log);
+    assert_eq!(places_on(&b, "second"), ["t3", "t2", "t1"]);
+}
+
+#[test]
+fn fastest_mode_excludes_paused_time() {
+    let (m, s) = with_mode(BonusMode::Fastest);
+    let mut sc = Script::new(&m);
+    // A 100 s pause falls inside t1's `second` split (140 s, 40 s of it
+    // running) and inside t2's first split (130 s, 30 s running).
+    sc.pass("t1", "first", RUNNING + 10);
+    sc.pass("t2", "first", RUNNING + 130);
+    sc.pass("t1", "second", RUNNING + 150);
+    sc.pass("t2", "second", RUNNING + 180);
+    let log = vec![
+        transition(1, 0, "draft", "lobby"),
+        transition(2, RUNNING, "lobby", "running"),
+        transition(3, RUNNING + 20, "running", "paused"),
+        transition(4, RUNNING + 120, "paused", "running"),
+        transition(5, REVEALED, "running", "revealed"),
+        transition(6, CLOSED, "revealed", "closed"),
+    ];
+    let b = run(&s, &m, 2, &sc, &log);
+    assert_eq!(places_on(&b, "first"), ["t1", "t2"]);
+    assert_eq!(places_on(&b, "second"), ["t1", "t2"], "40 s beats 50 s");
+    assert_eq!(bonus_on(&b, "t1", "second"), Some(50));
+
+    // The same solves with no pause: t1's 140 s loses to t2's 50 s.
+    let b = run(&s, &m, 2, &sc, &full_log());
+    assert_eq!(places_on(&b, "second"), ["t2", "t1"]);
+}
+
+#[test]
+fn fastest_mode_ties_by_seq() {
+    let (m, s) = with_mode(BonusMode::Fastest);
+    let mut sc = Script::new(&m);
+    // Both splits on `second` are 30 s; t2 solved later in time but its
+    // row has the lower seq.
+    sc.pass("t1", "first", RUNNING + 10);
+    sc.pass("t2", "first", RUNNING + 20);
+    sc.pass("t2", "second", RUNNING + 50);
+    sc.pass("t1", "second", RUNNING + 40);
+    let b = run(&s, &m, 2, &sc, &full_log());
+    assert_eq!(places_on(&b, "second"), ["t2", "t1"]);
+    assert_eq!(bonus_on(&b, "t2", "second"), Some(50));
+    assert_eq!(bonus_on(&b, "t1", "second"), Some(30));
+}
+
+#[test]
+fn fastest_mode_counts_only_counted_solves_as_previous() {
+    let (m, s) = with_mode(BonusMode::Fastest);
+    // t2's `second` split is 60 s in each case, though it solves it
+    // after t1.
+    let t2 = |sc: &mut Script| {
+        sc.pass("t2", "first", RUNNING + 100);
+        sc.pass("t2", "second", RUNNING + 160);
+    };
+    // t1's `first` passes on a laptop, faulted, and before the window
+    // start none of its splits: `second`'s runs from the first
+    // `running` (100 s).
+    let mut sc = Script::new(&m);
+    t2(&mut sc);
+    sc.pass("t1", "first", RUNNING + 90).device_id = "laptop".into();
+    sc.pass("t1", "first", RUNNING + 95).detail["fault"] = json!(true);
+    sc.pass("t1", "first", RUNNING - 5);
+    sc.pass("t1", "second", RUNNING + 100);
+    let b = run(&s, &m, 2, &sc, &full_log());
+    assert_eq!(places_on(&b, "second"), ["t2", "t1"]);
+
+    // A second pass of `first` isn't a solve: t1's `second` split runs
+    // from its first pass (90 s), not the later one (10 s).
+    let mut sc = Script::new(&m);
+    t2(&mut sc);
+    sc.pass("t1", "first", RUNNING + 10);
+    sc.pass("t1", "first", RUNNING + 90);
+    sc.pass("t1", "second", RUNNING + 100);
+    let b = run(&s, &m, 2, &sc, &full_log());
+    assert_eq!(places_on(&b, "second"), ["t2", "t1"]);
+}
+
+#[test]
+fn fastest_mode_is_deterministic() {
+    let (m, s) = with_mode(BonusMode::Fastest);
+    let mut sc = Script::new(&m);
+    for i in 1..=4i64 {
+        let t = format!("t{i}");
+        sc.pass(&t, "first", RUNNING + 5 * i);
+        sc.pass(&t, "second", RUNNING + 40 - i);
+        sc.accuse(&t, RUNNING + 60, 0);
+    }
+    let log = vec![
+        transition(1, 0, "draft", "lobby"),
+        transition(2, RUNNING, "lobby", "running"),
+        transition(3, RUNNING + 1, "running", "paused"),
+        transition(4, RUNNING + 3, "paused", "running"),
+        transition(5, REVEALED, "running", "revealed"),
+    ];
+    let want = run(&s, &m, 4, &sc, &log);
+    let mut shuffled = sc.events.clone();
+    for list in shuffled.values_mut() {
+        list.reverse();
+    }
+    let mut shuffled_log = log.clone();
+    shuffled_log.reverse();
+    let mut shuffled_teams = teams(4);
+    shuffled_teams.reverse();
+    let got = score(&s, &m, &shuffled_teams, &shuffled, &shuffled_log, SERVER);
+    assert_eq!(got, want);
 }

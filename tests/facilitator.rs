@@ -14,7 +14,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::accounts::{User, UserRole};
-use trainer::eventmode::{EventSettings, LogKind};
+use trainer::eventmode::{BonusMode, EventSettings, LogKind};
 use trainer::module::{load_module, Module};
 use trainer::server::{ServerConfig, ServerHooks};
 use trainer::web::auth::SESSION_COOKIE;
@@ -714,6 +714,112 @@ async fn an_unreadable_event_does_not_break_the_list() {
     assert_eq!(status, StatusCode::OK, "the others still work");
 }
 
+// ------------------------------------------- bonus mode (Task 5b, Alex)
+
+#[tokio::test]
+async fn bonus_mode_default_is_first() {
+    let s = Server::fixture();
+    let id = s.event("Default", 1).await;
+    let (status, body) = s
+        .send(Method::GET, &format!("/api/facilitator/events/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["settings"]["bonus_mode"], "first", "{body}");
+    assert_eq!(EventSettings::default().bonus_mode, BonusMode::First);
+    // A row stored before the setting existed reads as `first`.
+    let mut v = serde_json::to_value(EventSettings::default()).unwrap();
+    v.as_object_mut().unwrap().remove("bonus_mode");
+    let read = EventSettings::from_stored(&v.to_string()).unwrap();
+    assert_eq!(read.bonus_mode, BonusMode::First);
+
+    // Created as `fastest`, it says so.
+    let (status, body) = s
+        .send(
+            Method::POST,
+            "/api/facilitator/events",
+            Some(json!({"title": "Fast", "module_id": "events", "tables": 1,
+                        "settings": {"bonus_mode": "fastest"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["settings"]["bonus_mode"], "fastest");
+    // Only the two values are settings.
+    for bad in [json!("slowest"), json!(1), json!(null), json!("First")] {
+        let (status, body) = s
+            .send(
+                Method::POST,
+                "/api/facilitator/events",
+                Some(json!({"title": "Bad", "module_id": "events", "tables": 1,
+                            "settings": {"bonus_mode": bad}})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn bonus_mode_change_refused_after_lobby() {
+    let s = Server::fixture();
+    let id = s.event("Modes", 1).await;
+    let mode = |s: &Server| s.server().events.get(&id).unwrap().settings.bonus_mode;
+    let (status, body) = s
+        .patch(&id, json!({"settings": {"bonus_mode": "fastest"}}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "draft: {body}");
+    assert_eq!(body["settings"]["bonus_mode"], "fastest");
+    let (status, body) = s
+        .patch(&id, json!({"settings": {"bonus_mode": "slowest"}}))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(mode(&s), BonusMode::Fastest);
+
+    s.go(&id, "lobby").await;
+    let (status, body) = s
+        .patch(&id, json!({"settings": {"bonus_mode": "first"}}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "lobby: {body}");
+    assert_eq!(mode(&s), BonusMode::First);
+
+    for to in ["running", "paused", "revealed", "closed"] {
+        let (status, body) = s.go(&id, to).await;
+        assert_eq!(status, StatusCode::OK, "{to}: {body}");
+        let (status, body) = s
+            .patch(&id, json!({"settings": {"bonus_mode": "fastest"}}))
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{to}: {body}");
+        assert_eq!(mode(&s), BonusMode::First, "{to}");
+    }
+
+    // A stored value this binary doesn't know shows as unreadable.
+    let other = s.event("Newer mode", 1).await;
+    let raw = rusqlite::Connection::open(s.state.data_dir.join("progress.db")).unwrap();
+    let mut v = serde_json::to_value(s.server().events.get(&other).unwrap().settings).unwrap();
+    v["bonus_mode"] = json!("slowest");
+    raw.execute(
+        "UPDATE em_events SET settings_json = ?2 WHERE id = ?1",
+        rusqlite::params![other, v.to_string()],
+    )
+    .unwrap();
+    let (status, list) = s.send(Method::GET, "/api/facilitator/events", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let entry = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == other.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(entry["unreadable"], true, "{entry}");
+    let (status, _) = s
+        .send(
+            Method::GET,
+            &format!("/api/facilitator/events/{other}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
 // ------------------------------------------------- the leaderboard (Task 5)
 
 #[path = "support/events.rs"]
@@ -1136,6 +1242,65 @@ mod leaderboard {
         );
     }
 
+    /// Kills the "no freeze at close" mutant: the close keeps the board
+    /// (under its bonus mode) before anything reads it, so a redeploy
+    /// straight after can't lose it.
+    #[tokio::test]
+    async fn bonus_mode_in_frozen_board() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let bob = s.learner("bob");
+        let (a, b) = (s.cookie(&ann), s.cookie(&bob));
+        let ev = s.event("events", 2, json!({"bonus_mode": "fastest"})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.seat_at(&ev, &[&bob], 1).await;
+        s.reach(&ev, "running").await;
+        // Ann is first to both clues; Bob is faster on `second` (2 s
+        // against Ann's 102 s).
+        check(&s, &a, "first", "one").await;
+        s.clock.advance(std::time::Duration::from_secs(100));
+        check(&s, &b, "first", "one").await;
+        check(&s, &a, "second", "two").await;
+        check(&s, &b, "second", "two").await;
+        s.clock.advance(std::time::Duration::from_secs(1));
+        s.go(&ev, "revealed").await;
+        s.go(&ev, "closed").await;
+        redeploy(&s, "0.2.0");
+
+        let board = fac_board(&s, &ev).await;
+        assert_eq!(board["bonus_mode"], "fastest", "{board}");
+        let bonus = |team: &str, key: &str| -> Option<i64> {
+            board["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["team_id"] == team)
+                .unwrap()["breakdown"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["item"] == "clue_bonus" && i["lesson"] == key)
+                .and_then(|i| i["points"].as_i64())
+        };
+        assert_eq!(bonus(&ev.teams[0], "first"), Some(50));
+        assert_eq!(bonus(&ev.teams[1], "first"), Some(30));
+        assert_eq!(bonus(&ev.teams[1], "second"), Some(50), "{board}");
+        assert_eq!(bonus(&ev.teams[0], "second"), Some(30));
+        let (status, member) = member_board(&s, &a).await;
+        assert_eq!(status, StatusCode::OK, "{member}");
+        assert_eq!(member, board);
+    }
+
+    #[tokio::test]
+    async fn the_board_says_its_bonus_mode() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        assert_eq!(fac_board(&s, &ev).await["bonus_mode"], "first");
+    }
+
     #[tokio::test]
     async fn a_closed_event_without_a_final_board_keeps_one_when_it_can() {
         let s = Server::new();
@@ -1304,6 +1469,50 @@ mod leaderboard {
                 )
             })
             .collect()
+    }
+
+    /// Task 6 review M1: a void cancels only its own table's award. The
+    /// void route names no table (it takes the award's), so a void naming
+    /// another table can only be a row written outside it: that row,
+    /// which reads, must leave the award standing.
+    #[tokio::test]
+    async fn a_void_through_the_routes_cancels_only_its_own_teams_award() {
+        let s = Server::new();
+        let ev = s.event("events", 2, json!({})).await;
+        s.reach(&ev, "running").await;
+        let a = award_ok(&s, &ev, 0, 70, "Kept").await;
+        let b = award_ok(&s, &ev, 1, 40, "Gone").await;
+
+        // A void row naming A's award but table B.
+        let raw = rusqlite::Connection::open(s.state.data_dir.join("progress.db")).unwrap();
+        raw.execute(
+            "INSERT INTO em_log (event_id, at, actor_user_id, kind, team_id, user_id, data_json) \
+             VALUES (?1, 0, 'fay', 'void', ?2, NULL, ?3)",
+            rusqlite::params![ev.id, ev.teams[1], json!({"award": a}).to_string()],
+        )
+        .unwrap();
+        let board = fac_board(&s, &ev).await;
+        assert_eq!(total_of(&board, &ev.teams[0]), 70, "{board}");
+        assert_eq!(awards_in(&board, &ev.teams[0]), [("Kept".into(), 70, a)]);
+        assert_eq!(total_of(&board, &ev.teams[1]), 40);
+
+        // The route voids B's own award, under B, and nothing of A's.
+        let (status, body) = void(&s, &ev.id, &b.to_string()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let log = s.server().events.readable_log(&ev.id).unwrap();
+        let row = log
+            .iter()
+            .find(|r| r.seq == body["void"].as_i64().unwrap())
+            .unwrap();
+        assert_eq!(row.team_id.as_deref(), Some(ev.teams[1].as_str()));
+        let board = fac_board(&s, &ev).await;
+        assert_eq!(total_of(&board, &ev.teams[0]), 70, "{board}");
+        assert_eq!(total_of(&board, &ev.teams[1]), 0);
+        // A's award, with B's stray void beside it, still voids once
+        // through the route.
+        let (status, body) = void(&s, &ev.id, &a.to_string()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 0);
     }
 
     #[tokio::test]

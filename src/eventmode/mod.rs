@@ -35,7 +35,7 @@ use crate::check::runs_on_server;
 use crate::module::{Lesson, Module};
 
 pub use roster::{Member, SeatBy};
-pub use settings::{EventSettings, Points, TeamMode, MAX_HINT_UNLOCK_AFTER, MAX_POINTS};
+pub use settings::{BonusMode, EventSettings, Points, TeamMode, MAX_HINT_UNLOCK_AFTER, MAX_POINTS};
 pub use state::EventState;
 
 /// Why an event can't include a lesson whose check runs the learner's

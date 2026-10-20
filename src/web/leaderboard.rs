@@ -156,6 +156,7 @@ fn log_skipped(server: &ServerState, event_id: &str, skipped: usize) {
 pub(super) fn board_json(event: &Event, board: &Leaderboard) -> Value {
     json!({
         "event": {"id": event.id, "title": event.title, "state": event.state},
+        "bonus_mode": board.bonus_mode,
         "rows": board.rows,
     })
 }

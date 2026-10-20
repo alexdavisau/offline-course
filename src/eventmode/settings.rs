@@ -19,6 +19,19 @@ pub enum TeamMode {
     SelfSelect,
 }
 
+/// Who gets a lesson's first, second and third bonuses (Task 5b, Alex):
+/// the first tables to solve it, or the fastest. Base points never change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BonusMode {
+    /// By the time of the solve (the default).
+    #[default]
+    First,
+    /// By the split: the running time since the table's previous solve in
+    /// the play scope, or since the event started running.
+    Fastest,
+}
+
 /// The highest value of any [`Points`] number.
 pub const MAX_POINTS: u32 = 1000;
 /// The highest `hint_unlock_after`.
@@ -82,6 +95,8 @@ pub struct EventSettings {
     /// `project` lesson.
     pub accusation: Option<String>,
     pub points: Points,
+    /// Who gets the solve bonuses.
+    pub bonus_mode: BonusMode,
     /// Wrong answers on a lesson before its hint unlocks (0–10).
     pub hint_unlock_after: u8,
     /// Shown to the room; nothing enforces it.
@@ -96,6 +111,7 @@ impl Default for EventSettings {
             gated_chapters: Vec::new(),
             accusation: None,
             points: Points::default(),
+            bonus_mode: BonusMode::First,
             hint_unlock_after: 2,
             duration_min: Some(20),
         }

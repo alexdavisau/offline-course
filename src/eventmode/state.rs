@@ -103,9 +103,25 @@ pub(super) fn transitions(
 /// Seconds the event has spent `running` up to `now`: the sum of its
 /// running intervals, so paused time doesn't count.
 pub fn elapsed(log: &[LogRow], now: i64) -> i64 {
+    running_until(transitions(log), now)
+}
+
+/// Seconds the event spent `running` from `from` to `to` (the transitions
+/// in `log` order): paused time in between doesn't count. Zero when `to`
+/// isn't after `from`.
+pub fn running_between(log: &[LogRow], from: i64, to: i64) -> i64 {
+    let until = |t: i64| running_until(transitions(log).filter(|(at, ..)| *at <= t), t);
+    (until(to) - until(from)).max(0)
+}
+
+/// The running seconds of `transitions` up to `now`.
+fn running_until(
+    transitions: impl Iterator<Item = (i64, EventState, EventState)>,
+    now: i64,
+) -> i64 {
     let mut total = 0;
     let mut since = None;
-    for (at, _, to) in transitions(log) {
+    for (at, _, to) in transitions {
         match (to, since) {
             (EventState::Running, None) => since = Some(at),
             (EventState::Running, Some(_)) => {}
