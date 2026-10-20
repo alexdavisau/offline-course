@@ -295,10 +295,19 @@ fn concrete_with(path: &str, p: &Params<'_>) -> String {
 async fn every_admin_route_rejects_learner_and_anonymous() {
     let s = Server::new();
     let learner = s.learner_cookie();
+    // Facilitator doesn't imply admin.
+    let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
+    let facilitator = s.cookie(&fay);
     for (method, path) in ADMIN_ROUTES {
         let uri = concrete(path, &s.admin.id);
         let (status, _) = s.send(method, &uri, Some(&learner)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "learner: {method} {path}");
+        let (status, _) = s.send(method, &uri, Some(&facilitator)).await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "facilitator: {method} {path}"
+        );
         let (status, _) = s.send(method, &uri, None).await;
         assert_eq!(
             status,
@@ -352,7 +361,8 @@ impl Server {
                 &["Table 1".to_string()],
                 &by.id,
             )
-            .unwrap();
+            .unwrap()
+            .0;
         let team = server.events.teams(&event.id).unwrap()[0].id.clone();
         let member = self.user("mel", &[UserRole::Learner]);
         server

@@ -105,7 +105,9 @@ impl Default for EventSettings {
 impl EventSettings {
     /// Reads settings stored in `em_events`, ignoring keys this binary
     /// doesn't know, so a row written by a newer binary still lists. Request
-    /// bodies are parsed strictly instead (unknown keys are refused).
+    /// bodies are parsed strictly instead (unknown keys are refused). The
+    /// ignored keys stay in the row: `EventStore::update` writes changes
+    /// over the stored JSON rather than replacing it.
     pub fn from_stored(json: &str) -> serde_json::Result<EventSettings> {
         let mut v: serde_json::Value = serde_json::from_str(json)?;
         let known = serde_json::to_value(EventSettings::default())?;
@@ -119,10 +121,11 @@ impl EventSettings {
     /// the wrong shape is refused. Validation is the caller's next step.
     pub fn patched(&self, patch: &serde_json::Value) -> Result<EventSettings, Vec<String>> {
         if !patch.is_object() {
-            return Err(vec!["settings is an object".into()]);
+            return Err(vec!["The settings are an object".into()]);
         }
         let current = serde_json::to_value(self).map_err(|e| vec![e.to_string()])?;
-        serde_json::from_value(merged(&current, patch)).map_err(|e| vec![format!("settings: {e}")])
+        serde_json::from_value(merged(&current, patch))
+            .map_err(|e| vec![format!("The settings don't fit: {e}")])
     }
 
     /// The defaults for `m`: the module's first chapter whose scope can all
@@ -194,22 +197,25 @@ impl EventSettings {
             (&self.gated_chapters, "gated_chapters"),
         ] {
             if list.is_empty() {
-                errs.push(format!("{name} needs at least one chapter"));
+                errs.push(format!("The setting {name} needs at least one chapter"));
             }
             let mut seen = HashSet::new();
             for c in list {
                 if !chapters.contains(c.as_str()) {
-                    errs.push(format!("{name}: there is no chapter \"{c}\" in {}", m.id));
+                    errs.push(format!(
+                        "In {name}, there is no chapter \"{c}\" in {}",
+                        m.id
+                    ));
                 }
                 if !seen.insert(c) {
-                    errs.push(format!("{name} lists \"{c}\" twice"));
+                    errs.push(format!("The setting {name} lists \"{c}\" twice"));
                 }
             }
         }
         for c in &self.play_chapters {
             if self.gated_chapters.contains(c) {
                 errs.push(format!(
-                    "\"{c}\" is in both play_chapters and gated_chapters; a chapter is one or the other"
+                    "The chapter \"{c}\" is in both play_chapters and gated_chapters; a chapter is one or the other"
                 ));
             }
         }
@@ -219,7 +225,7 @@ impl EventSettings {
         for l in lessons {
             if let Err(why) = runs_in_event(l, sandbox_on) {
                 errs.push(format!(
-                    "lesson \"{}\" ({}) can't be in an event: it {}",
+                    "The lesson \"{}\" ({}) can't be in an event: it {}",
                     l.key,
                     l.chapter_dir,
                     why.strip_prefix("this lesson ").unwrap_or(why)
@@ -229,8 +235,10 @@ impl EventSettings {
 
         if !self.play_chapters.is_empty() && self.accusation_lesson(m).is_none() {
             errs.push(match &self.accusation {
-                Some(k) => format!("accusation: there is no lesson \"{k}\" in the play chapters"),
-                None => "the play chapters need exactly one accusation (a project lesson); \
+                Some(k) => {
+                    format!("For accusation, there is no lesson \"{k}\" in the play chapters")
+                }
+                None => "The play chapters need exactly one accusation (a project lesson); \
                          with more than one, choose it with accusation"
                     .to_string(),
             });
@@ -238,13 +246,15 @@ impl EventSettings {
 
         if self.hint_unlock_after > MAX_HINT_UNLOCK_AFTER {
             errs.push(format!(
-                "hint_unlock_after is 0 to {MAX_HINT_UNLOCK_AFTER} (got {})",
+                "The setting hint_unlock_after is 0 to {MAX_HINT_UNLOCK_AFTER} (got {})",
                 self.hint_unlock_after
             ));
         }
         for (name, v) in self.points.named() {
             if v > MAX_POINTS {
-                errs.push(format!("points.{name} is 0 to {MAX_POINTS} (got {v})"));
+                errs.push(format!(
+                    "The setting points.{name} is 0 to {MAX_POINTS} (got {v})"
+                ));
             }
         }
         if errs.is_empty() {

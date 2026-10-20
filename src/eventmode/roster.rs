@@ -62,12 +62,12 @@ impl EventStore {
         let mut users = Vec::new();
         for uid in user_ids {
             match self.accounts.get(uid)? {
-                None => invalid.push(format!("no such user ({uid})")),
+                None => invalid.push(format!("No such user ({uid})")),
                 Some(u) if u.disabled => {
-                    invalid.push(format!("{} is disabled", u.username));
+                    invalid.push(format!("The account {} is disabled", u.username));
                 }
                 Some(u) if !u.has_role(UserRole::Learner) => invalid.push(format!(
-                    "{} isn't a learner account, so can't play in an event",
+                    "The account {} isn't a learner account, so can't play in an event",
                     u.username
                 )),
                 Some(u) => users.push(u),
@@ -80,7 +80,7 @@ impl EventStore {
             let ev = get_event(tx, id)?;
             if !ev.state.before_reveal() {
                 return Err(EventError::Conflict(format!(
-                    "people can't be added once the event is {}",
+                    "People can't be added once the event is {}",
                     ev.state.as_str()
                 )));
             }
@@ -91,7 +91,7 @@ impl EventStore {
             for u in &users {
                 if let Some(other) = other_live_event(tx, &u.id, id)? {
                     conflicts.push(format!(
-                        "{} is already in the live event \"{}\"",
+                        "The account {} is already in the live event \"{}\"",
                         u.username, other.title
                     ));
                 }
@@ -109,7 +109,7 @@ impl EventStore {
                         None => "not seated".to_string(),
                     };
                     conflicts.push(format!(
-                        "{} is already in this event ({at}); move them to a table instead",
+                        "The account {} is already in this event ({at}); move them to a table instead",
                         u.username
                     ));
                 }
@@ -156,12 +156,12 @@ impl EventStore {
         self.write(|tx, now| {
             let ev = get_event(tx, id)?;
             let current = member(tx, id, user)?
-                .ok_or_else(|| EventError::NotFound("that person isn't in this event".into()))?;
+                .ok_or_else(|| EventError::NotFound("That person isn't in this event".into()))?;
             let actor = match by {
                 SeatBy::Facilitator(f) => {
                     if !ev.state.before_reveal() {
                         return Err(EventError::Conflict(format!(
-                            "tables are fixed once the event is {}",
+                            "Tables are fixed once the event is {}",
                             ev.state.as_str()
                         )));
                     }
@@ -170,12 +170,12 @@ impl EventStore {
                 SeatBy::Member => {
                     if ev.settings.team_mode != TeamMode::SelfSelect {
                         return Err(EventError::Forbidden(
-                            "the facilitator assigns tables in this event".into(),
+                            "The facilitator assigns tables in this event".into(),
                         ));
                     }
                     if !matches!(ev.state, EventState::Draft | EventState::Lobby) {
                         return Err(EventError::Conflict(
-                            "tables are fixed once the event has started".into(),
+                            "Tables are fixed once the event has started".into(),
                         ));
                     }
                     user
@@ -213,12 +213,12 @@ impl EventStore {
             let ev = get_event(tx, id)?;
             if !ev.state.before_reveal() {
                 return Err(EventError::Conflict(format!(
-                    "people can't be removed once the event is {}",
+                    "People can't be removed once the event is {}",
                     ev.state.as_str()
                 )));
             }
             let current = member(tx, id, user)?
-                .ok_or_else(|| EventError::NotFound("that person isn't in this event".into()))?;
+                .ok_or_else(|| EventError::NotFound("That person isn't in this event".into()))?;
             tx.execute(
                 "DELETE FROM em_members WHERE event_id = ?1 AND user_id = ?2",
                 params![id, user],
@@ -346,7 +346,7 @@ pub(super) fn check_no_other_live_event(
         if let Some(other) = other_live_event(tx, u, id)? {
             let name = accounts.get(u)?.map_or_else(|| u.clone(), |a| a.username);
             conflicts.push(format!(
-                "{name} is already in the live event \"{}\"",
+                "The account {name} is already in the live event \"{}\"",
                 other.title
             ));
         }

@@ -271,6 +271,15 @@ async fn create_event_checks_its_tables_module_and_settings() {
             json!({"title": "E", "module_id": "events", "tables": 31}),
             "too many",
         ),
+        // Checked before any name is made: no allocation, no panic (I2).
+        (
+            json!({"title": "E", "module_id": "events", "tables": 1u64 << 40}),
+            "2^40",
+        ),
+        (
+            json!({"title": "E", "module_id": "events", "tables": usize::MAX}),
+            "usize::MAX",
+        ),
         (json!({"title": "E", "module_id": "events"}), "neither"),
         (
             json!({"title": "E", "module_id": "events", "tables": 2, "names": ["A"]}),
@@ -469,7 +478,7 @@ async fn illegal_transition_is_409_with_reason() {
     );
     let (status, body) = s.go(&id, "draft").await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["error"], "the event is already in that state");
+    assert_eq!(body["error"], "The event is already in that state");
     let (status, _) = s.go(&id, "started").await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "no such state");
 
@@ -481,12 +490,12 @@ async fn illegal_transition_is_409_with_reason() {
     }
     let (status, body) = s.go(&id, "running").await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["error"], "a revealed event can only be closed");
+    assert_eq!(body["error"], "A revealed event can only be closed");
     let (status, _) = s.go(&id, "closed").await;
     assert_eq!(status, StatusCode::OK);
     let (status, body) = s.go(&id, "lobby").await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["error"], "nothing leaves a closed event");
+    assert_eq!(body["error"], "Nothing leaves a closed event");
     assert_eq!(
         s.server().events.get(&id).unwrap().state.as_str(),
         "closed",
@@ -614,4 +623,93 @@ async fn facilitator_actions_logged() {
         ]
     );
     assert!(log.iter().all(|r| r.actor_user_id == s.fay.id), "{log:?}");
+}
+
+/// A PATCH that changes nothing writes nothing: no log row, no version
+/// bump, no audit line (M4).
+#[tokio::test]
+async fn a_no_op_patch_writes_nothing() {
+    let s = Server::fixture();
+    let id = s.event("Same", 1).await;
+    let before = s.server().events.get(&id).unwrap();
+    let log = s.server().events.log(&id).unwrap().len();
+    let lines = s.lines().len();
+    for same in [
+        json!({"settings": {}}),
+        json!({"points": {}}),
+        json!({"title": "Same"}),
+        json!({"settings": {"team_mode": "assigned"}, "points": {"clue": 100}}),
+    ] {
+        let (status, body) = s.patch(&id, same.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{same}: {body}");
+        assert_eq!(body["version"], before.version, "{same}");
+    }
+    assert_eq!(s.server().events.get(&id).unwrap(), before);
+    assert_eq!(s.server().events.log(&id).unwrap().len(), log);
+    assert_eq!(s.lines().len(), lines, "no audit line");
+}
+
+/// A stored row this version can't read (a newer binary's team mode, a
+/// number too wide) is listed as unreadable; the other events list as
+/// usual, and only that event's detail and actions are refused (I1).
+#[tokio::test]
+async fn an_unreadable_event_does_not_break_the_list() {
+    let s = Server::fixture();
+    let good = s.event("Good", 1).await;
+    let newer = s.event("Newer", 1).await;
+    let wide = s.event("Wide", 1).await;
+    let raw = rusqlite::Connection::open(s.state.data_dir.join("progress.db")).unwrap();
+    for (id, key, value) in [
+        (&newer, "team_mode", json!("random")),
+        (&wide, "hint_unlock_after", json!(70000)),
+    ] {
+        let mut v = serde_json::to_value(s.server().events.get(id).unwrap().settings).unwrap();
+        v[key] = value;
+        raw.execute(
+            "UPDATE em_events SET settings_json = ?2 WHERE id = ?1",
+            rusqlite::params![id, v.to_string()],
+        )
+        .unwrap();
+    }
+
+    let (status, list) = s.send(Method::GET, "/api/facilitator/events", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 3);
+    let entry = |id: &str| list.iter().find(|e| e["id"] == id).unwrap().clone();
+    assert_eq!(entry(&good)["state"], "draft");
+    assert_eq!(entry(&good)["unreadable"], Value::Null);
+    for (id, title) in [(&newer, "Newer"), (&wide, "Wide")] {
+        let e = entry(id);
+        assert_eq!(e["unreadable"], true, "{e}");
+        assert_eq!(e["title"], title);
+        assert_eq!(e["state"], Value::Null);
+        assert!(
+            e["reason"]
+                .as_str()
+                .unwrap()
+                .contains("saved by a newer version"),
+            "{e}"
+        );
+    }
+
+    let (status, body) = s
+        .send(
+            Method::GET,
+            &format!("/api/facilitator/events/{newer}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("saved by a newer version"),
+        "{body}"
+    );
+    let (status, _) = s.go(&newer, "lobby").await;
+    assert_eq!(status, StatusCode::CONFLICT, "its actions are refused too");
+    let (status, _) = s.go(&good, "lobby").await;
+    assert_eq!(status, StatusCode::OK, "the others still work");
 }

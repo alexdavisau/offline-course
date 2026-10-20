@@ -72,11 +72,11 @@ fn checked_name(raw: &str, max: usize, what: &str) -> EventResult<String> {
 }
 
 fn team_name(raw: &str) -> EventResult<String> {
-    checked_name(raw, MAX_TEAM_NAME_CHARS, "a table's name")
+    checked_name(raw, MAX_TEAM_NAME_CHARS, "A table's name")
 }
 
 fn event_title(raw: &str) -> EventResult<String> {
-    checked_name(raw, MAX_TITLE_CHARS, "an event's title")
+    checked_name(raw, MAX_TITLE_CHARS, "An event's title")
 }
 
 // ------------------------------------------------------------------- types
@@ -113,6 +113,15 @@ impl Team {
     pub fn learner_id_for(team_id: &str) -> String {
         format!("team:{team_id}")
     }
+}
+
+/// An event in a listing whose stored row this binary can't read: its id,
+/// its title if that much reads, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableEvent {
+    pub id: String,
+    pub title: Option<String>,
+    pub reason: String,
 }
 
 /// An event with the size of its room, for the facilitator's list.
@@ -200,6 +209,10 @@ pub enum EventError {
     Forbidden(String),
     /// Not in the event's current state, or clashes with another event (409).
     Conflict(String),
+    /// The event's stored row has a value this binary can't read, most
+    /// likely written by a newer version (409). Only that event is
+    /// affected: listings show it as unreadable.
+    Unreadable(String),
     Db(anyhow::Error),
 }
 
@@ -210,7 +223,7 @@ impl EventError {
             EventError::NotFound(_) => 404,
             EventError::Invalid(_) => 400,
             EventError::Forbidden(_) => 403,
-            EventError::Conflict(_) => 409,
+            EventError::Conflict(_) | EventError::Unreadable(_) => 409,
             EventError::Db(_) => 500,
         }
     }
@@ -219,9 +232,10 @@ impl EventError {
 impl fmt::Display for EventError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            EventError::NotFound(m) | EventError::Forbidden(m) | EventError::Conflict(m) => {
-                write!(f, "{m}")
-            }
+            EventError::NotFound(m)
+            | EventError::Forbidden(m)
+            | EventError::Conflict(m)
+            | EventError::Unreadable(m) => write!(f, "{m}"),
             EventError::Invalid(errs) => write!(f, "{}", errs.join("; ")),
             EventError::Db(e) => write!(f, "events database: {e}"),
         }
@@ -362,10 +376,12 @@ impl EventStore {
         by: &str,
     ) -> EventResult<Event> {
         self.create_with_tables(title, m, settings, sandbox_on, &[], by)
+            .map(|(event, _)| event)
     }
 
     /// Creates a draft event for `m` with a table for each of `tables`
-    /// (names), all in one transaction. The settings must validate.
+    /// (names), all in one transaction. The settings must validate. Returns
+    /// the event and its tables as the transaction wrote them.
     pub fn create_with_tables(
         &self,
         title: &str,
@@ -374,14 +390,14 @@ impl EventStore {
         sandbox_on: bool,
         tables: &[String],
         by: &str,
-    ) -> EventResult<Event> {
+    ) -> EventResult<(Event, Vec<Team>)> {
         let title = event_title(title)?;
         settings
             .validate(m, sandbox_on)
             .map_err(EventError::Invalid)?;
         if tables.len() > MAX_TABLES {
             return Err(EventError::Invalid(vec![format!(
-                "an event has at most {MAX_TABLES} tables"
+                "An event has at most {MAX_TABLES} tables"
             )]));
         }
         let names = tables
@@ -421,10 +437,11 @@ impl EventStore {
                     }),
                 },
             )?;
-            for name in &names {
-                insert_team(tx, &id, Some(name), now, by)?;
-            }
-            get_event(tx, &id)
+            let teams = names
+                .iter()
+                .map(|name| insert_team(tx, &id, Some(name), now, by))
+                .collect::<EventResult<Vec<_>>>()?;
+            Ok((get_event(tx, &id)?, teams))
         })
     }
 
@@ -443,7 +460,9 @@ impl EventStore {
     }
 
     /// Every event, newest first, with its number of tables and members.
-    pub fn summaries(&self) -> EventResult<Vec<EventSummary>> {
+    /// An event whose row this binary can't read is listed as an
+    /// [`UnreadableEvent`] instead of failing the whole list.
+    pub fn summaries(&self) -> EventResult<Vec<Result<EventSummary, UnreadableEvent>>> {
         let conn = self.conn();
         // The columns of SELECT_EVENT, then the two counts.
         let mut stmt = conn.prepare(
@@ -458,14 +477,24 @@ impl EventStore {
                 event_from_row(r)?,
                 r.get::<_, i64>(9)?,
                 r.get::<_, i64>(10)?,
+                // Read on their own, for a row that doesn't read whole.
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1).ok(),
             ))
         })?;
         rows.map(|row| {
-            let (event, tables, members) = row?;
-            Ok(EventSummary {
-                event: event?,
-                tables,
-                members,
+            let (event, tables, members, id, title) = row?;
+            Ok(match event {
+                Ok(event) => Ok(EventSummary {
+                    event,
+                    tables,
+                    members,
+                }),
+                Err(e) => Err(UnreadableEvent {
+                    id,
+                    title,
+                    reason: e.to_string(),
+                }),
             })
         })
         .collect()
@@ -483,7 +512,10 @@ impl EventStore {
     /// Changes the title (until the event closes) and lays `patch` over
     /// the settings ([`EventSettings::patched`]; in `draft` or `lobby`
     /// only, validated again against `m`, the event's module), in one
-    /// transaction: a refused part changes nothing.
+    /// transaction: a refused part changes nothing. A part that changes
+    /// nothing writes nothing (no log row, no version bump); the flag says
+    /// whether anything changed. Stored setting keys this binary doesn't
+    /// know (from a newer one) are kept.
     pub fn update(
         &self,
         id: &str,
@@ -492,25 +524,25 @@ impl EventStore {
         patch: Option<&serde_json::Value>,
         sandbox_on: bool,
         by: &str,
-    ) -> EventResult<Event> {
+    ) -> EventResult<(Event, bool)> {
         let title = title.map(event_title).transpose()?;
         self.write(|tx, now| {
             let ev = get_event(tx, id)?;
             if ev.state == EventState::Closed {
-                return Err(EventError::Conflict("the event is closed".into()));
+                return Err(EventError::Conflict("The event is closed".into()));
             }
             let settings = match patch {
                 None => None,
                 Some(patch) => {
                     if !matches!(ev.state, EventState::Draft | EventState::Lobby) {
                         return Err(EventError::Conflict(format!(
-                            "settings and points can only change before the event starts (it is {})",
+                            "Settings and points can only change before the event starts (it is {})",
                             ev.state.as_str()
                         )));
                     }
                     let m = m.filter(|m| m.id == ev.module_id).ok_or_else(|| {
                         EventError::Invalid(vec![format!(
-                            "this event's settings are checked against {}",
+                            "This event's settings are checked against {}",
                             ev.module_id
                         )])
                     })?;
@@ -518,10 +550,11 @@ impl EventStore {
                     settings
                         .validate(m, sandbox_on)
                         .map_err(EventError::Invalid)?;
-                    Some(settings)
+                    Some(settings).filter(|s| *s != ev.settings)
                 }
             };
-            if let Some(title) = &title {
+            let title = title.as_ref().filter(|t| **t != ev.title);
+            if let Some(title) = title {
                 tx.execute(
                     "UPDATE em_events SET title = ?2 WHERE id = ?1",
                     params![id, title],
@@ -540,9 +573,16 @@ impl EventStore {
                 )?;
             }
             if let Some(settings) = &settings {
+                let stored: String = tx.query_row(
+                    "SELECT settings_json FROM em_events WHERE id = ?1",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                let stored: serde_json::Value = serde_json::from_str(&stored)?;
+                let json = settings::merged(&stored, &serde_json::to_value(settings)?);
                 tx.execute(
                     "UPDATE em_events SET settings_json = ?2 WHERE id = ?1",
-                    params![id, serde_json::to_string(settings)?],
+                    params![id, json.to_string()],
                 )?;
                 record(
                     tx,
@@ -557,7 +597,8 @@ impl EventStore {
                     },
                 )?;
             }
-            get_event(tx, id)
+            let changed = title.is_some() || settings.is_some();
+            Ok((get_event(tx, id)?, changed))
         })
     }
 
@@ -575,13 +616,13 @@ impl EventStore {
             let ev = get_event(tx, id)?;
             if !matches!(ev.state, EventState::Draft | EventState::Lobby) {
                 return Err(EventError::Conflict(format!(
-                    "settings can only change before the event starts (it is {})",
+                    "Settings can only change before the event starts (it is {})",
                     ev.state.as_str()
                 )));
             }
             if m.id != ev.module_id {
                 return Err(EventError::Invalid(vec![format!(
-                    "this event plays {}, not {}",
+                    "This event plays {}, not {}",
                     ev.module_id, m.id
                 )]));
             }
@@ -652,7 +693,7 @@ impl EventStore {
             let ev = get_event(tx, id)?;
             if !ev.state.before_reveal() {
                 return Err(EventError::Conflict(format!(
-                    "tables can't be added once the event is {}",
+                    "Tables can't be added once the event is {}",
                     ev.state.as_str()
                 )));
             }
@@ -663,7 +704,7 @@ impl EventStore {
             )?;
             if count >= MAX_TABLES as i64 {
                 return Err(EventError::Conflict(format!(
-                    "an event has at most {MAX_TABLES} tables"
+                    "An event has at most {MAX_TABLES} tables"
                 )));
             }
             insert_team(tx, id, name.as_deref(), now, by)
@@ -676,7 +717,7 @@ impl EventStore {
         self.write(|tx, now| {
             let ev = get_event(tx, id)?;
             if ev.state == EventState::Closed {
-                return Err(EventError::Conflict("the event is closed".into()));
+                return Err(EventError::Conflict("The event is closed".into()));
             }
             let old = get_team(tx, id, team_id)?;
             tx.execute(
@@ -843,7 +884,7 @@ pub(crate) fn get_event(conn: &Connection, id: &str) -> EventResult<Event> {
         event_from_row,
     )
     .optional()?
-    .ok_or_else(|| EventError::NotFound("no such event".into()))?
+    .ok_or_else(|| EventError::NotFound("No such event".into()))?
 }
 
 pub(crate) fn get_team(conn: &Connection, event_id: &str, team_id: &str) -> EventResult<Team> {
@@ -853,37 +894,37 @@ pub(crate) fn get_team(conn: &Connection, event_id: &str, team_id: &str) -> Even
         team_from_row,
     )
     .optional()?
-    .ok_or_else(|| EventError::NotFound("no such table in this event".into()))
+    .ok_or_else(|| EventError::NotFound("No such table in this event".into()))
 }
 
-/// Reads an event row; the inner result carries a bad stored value.
+/// Why a stored event can't be read, for the person looking at it.
+pub const UNREADABLE_REASON: &str =
+    "This event was saved by a newer version of the trainer, so this version can't read it";
+
+/// Reads an event row. The outer result is the database's; the inner one
+/// is [`EventError::Unreadable`] when a stored value doesn't fit this
+/// binary (an unknown state or team mode, a number too wide), so one such
+/// row never breaks a listing.
 fn event_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<EventResult<Event>> {
-    let settings: String = r.get(4)?;
-    let state: String = r.get(5)?;
-    let base = (
-        r.get::<_, String>(0)?,
-        r.get::<_, String>(1)?,
-        r.get::<_, String>(2)?,
-        r.get::<_, String>(3)?,
-        r.get::<_, String>(6)?,
-        r.get::<_, i64>(7)?,
-        r.get::<_, i64>(8)?,
-    );
-    Ok((|| {
-        let (id, title, module_id, module_version, created_by, created_at, version) = base;
+    let read = || -> Result<Event, String> {
+        let text = |i: usize| r.get::<_, String>(i).map_err(|e| e.to_string());
+        let int = |i: usize| r.get::<_, i64>(i).map_err(|e| e.to_string());
+        let settings = text(4)?;
+        let state = text(5)?;
         Ok(Event {
-            settings: EventSettings::from_stored(&settings)?,
-            state: EventState::parse(&state)
-                .ok_or_else(|| EventError::Db(anyhow::anyhow!("unknown event state {state:?}")))?,
-            id,
-            title,
-            module_id,
-            module_version,
-            created_by,
-            created_at,
-            version,
+            id: text(0)?,
+            title: text(1)?,
+            module_id: text(2)?,
+            module_version: text(3)?,
+            settings: EventSettings::from_stored(&settings)
+                .map_err(|e| format!("settings: {e}"))?,
+            state: EventState::parse(&state).ok_or_else(|| format!("unknown state {state:?}"))?,
+            created_by: text(6)?,
+            created_at: int(7)?,
+            version: int(8)?,
         })
-    })())
+    };
+    Ok(read().map_err(|why| EventError::Unreadable(format!("{UNREADABLE_REASON} ({why})"))))
 }
 
 pub(crate) fn team_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Team> {

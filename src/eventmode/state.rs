@@ -67,19 +67,19 @@ impl EventState {
 pub fn transition(from: EventState, to: EventState) -> Result<(), &'static str> {
     use EventState::*;
     match (from, to) {
-        (Closed, _) => Err("nothing leaves a closed event"),
+        (Closed, _) => Err("Nothing leaves a closed event"),
         (Revealed, Closed) => Ok(()),
-        (Revealed, _) => Err("a revealed event can only be closed"),
-        (a, b) if a == b => Err("the event is already in that state"),
+        (Revealed, _) => Err("A revealed event can only be closed"),
+        (a, b) if a == b => Err("The event is already in that state"),
         (Draft, Lobby)
         | (Lobby, Running)
         | (Running, Paused)
         | (Paused, Running)
         | (Running | Paused, Revealed)
         | (Draft | Lobby | Running | Paused, Closed) => Ok(()),
-        (_, Revealed) => Err("an event can only be revealed once it has run"),
-        (_, Draft) => Err("an event can't go back to draft"),
-        _ => Err("the event can't move to that state from here"),
+        (_, Revealed) => Err("An event can only be revealed once it has run"),
+        (_, Draft) => Err("An event can't go back to draft"),
+        _ => Err("The event can't move to that state from here"),
     }
 }
 

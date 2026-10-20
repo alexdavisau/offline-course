@@ -24,7 +24,7 @@ use super::api::{has_sandbox, internal};
 use super::auth::{card_origin, server_state};
 use super::{error, ApiError, ApiJson, AppState, OptionalJson};
 use crate::accounts::User;
-use crate::eventmode::{EventError, EventSettings, EventState, MAX_TABLES};
+use crate::eventmode::{Event, EventError, EventSettings, EventState, Team, MAX_TABLES};
 use crate::server::ServerState;
 
 type ApiResult = Result<Response, ApiError>;
@@ -116,14 +116,20 @@ fn detail_json(server: &ServerState, id: &str) -> Result<Value, ApiError> {
             "table": m.team_id.as_deref().and_then(|t| names.get(t)),
         }));
     }
-    let mut v = serde_json::to_value(&event).map_err(internal)?;
-    v["teams"] = serde_json::to_value(&teams).map_err(internal)?;
-    v["roster"] = json!(roster);
-    v["card_origin"] = json!(card_origin(&server.config));
-    Ok(v)
+    Ok(detail_value(server, &event, &teams, json!(roster)))
 }
 
-/// Every event, newest first, with its number of tables and members.
+fn detail_value(server: &ServerState, event: &Event, teams: &[Team], roster: Value) -> Value {
+    let mut v = json!(event);
+    v["teams"] = json!(teams);
+    v["roster"] = roster;
+    v["card_origin"] = json!(card_origin(&server.config));
+    v
+}
+
+/// Every event, newest first, with its number of tables and members. An
+/// event this version can't read is listed with `unreadable: true` and a
+/// `reason`, never failing the list.
 async fn list_events(State(state): State<AppState>) -> ApiResult {
     let server = server_of(&state)?;
     let list: Vec<Value> = server
@@ -131,8 +137,8 @@ async fn list_events(State(state): State<AppState>) -> ApiResult {
         .summaries()
         .map_err(event_error)?
         .into_iter()
-        .map(|s| {
-            json!({
+        .map(|row| match row {
+            Ok(s) => json!({
                 "id": s.event.id,
                 "title": s.event.title,
                 "module_id": s.event.module_id,
@@ -142,7 +148,16 @@ async fn list_events(State(state): State<AppState>) -> ApiResult {
                 "members": s.members,
                 "created_by": s.event.created_by,
                 "created_at": s.event.created_at,
-            })
+            }),
+            // Listed, so the console can say so; its detail and actions
+            // answer 409 with the same reason.
+            Err(u) => json!({
+                "id": u.id,
+                "title": u.title,
+                "state": null,
+                "unreadable": true,
+                "reason": u.reason,
+            }),
         })
         .collect();
     Ok(Json(list).into_response())
@@ -162,23 +177,20 @@ struct NewEvent {
 }
 
 /// The tables a new event starts with: `tables` (1 to [`MAX_TABLES`])
-/// named "Table 1…n", or `names`.
+/// named "Table 1…n", or `names`. The count is checked before any name is
+/// made, so a huge `tables` costs nothing.
 fn table_names(tables: Option<usize>, names: Option<Vec<String>>) -> Result<Vec<String>, ApiError> {
-    let names = match (tables, names) {
-        (Some(n), None) => (1..=n).map(|i| format!("Table {i}")).collect(),
-        (None, Some(names)) => names,
-        _ => {
-            return Err(bad_request(format!(
-                "Give either tables (1 to {MAX_TABLES}) or names"
-            )))
+    let out_of_range = || bad_request(format!("An event starts with 1 to {MAX_TABLES} tables"));
+    match (tables, names) {
+        (Some(n), None) if (1..=MAX_TABLES).contains(&n) => {
+            Ok((1..=n).map(|i| format!("Table {i}")).collect())
         }
-    };
-    if !(1..=MAX_TABLES).contains(&names.len()) {
-        return Err(bad_request(format!(
-            "An event starts with 1 to {MAX_TABLES} tables"
-        )));
+        (None, Some(names)) if (1..=MAX_TABLES).contains(&names.len()) => Ok(names),
+        (Some(_), None) | (None, Some(_)) => Err(out_of_range()),
+        _ => Err(bad_request(format!(
+            "Give either tables (1 to {MAX_TABLES}) or names"
+        ))),
     }
-    Ok(names)
 }
 
 /// Creates a draft event with its tables: 201 with the event as
@@ -203,12 +215,16 @@ async fn create_event(
             .patched(patch)
             .map_err(|e| event_error(EventError::Invalid(e)))?;
     }
-    let event = server
+    let (event, teams) = server
         .events
         .create_with_tables(&body.title, m, settings, sandbox_on, &names, &actor.id)
         .map_err(event_error)?;
     audit(&server, "create", &event.id, &actor);
-    Ok((StatusCode::CREATED, Json(detail_json(&server, &event.id)?)).into_response())
+    // Built from what the create's own transaction returned (no roster yet,
+    // no further reads), so nothing after the commit can fail and tempt a
+    // retry into a duplicate event.
+    let body = detail_value(&server, &event, &teams, json!([]));
+    Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
 async fn event_detail(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult {
@@ -241,7 +257,7 @@ async fn update_event(
         (settings, points) => {
             let mut patch = settings.unwrap_or_else(|| json!({}));
             if !patch.is_object() {
-                return Err(bad_request("settings is an object"));
+                return Err(bad_request("The settings are an object"));
             }
             if let Some(points) = points {
                 patch["points"] = match patch.get("points") {
@@ -267,7 +283,7 @@ async fn update_event(
             ),
         ));
     }
-    server
+    let (_, changed) = server
         .events
         .update(
             &id,
@@ -278,7 +294,9 @@ async fn update_event(
             &actor.id,
         )
         .map_err(event_error)?;
-    audit(&server, "update", &id, &actor);
+    if changed {
+        audit(&server, "update", &id, &actor);
+    }
     Ok(Json(detail_json(&server, &id)?).into_response())
 }
 
@@ -342,8 +360,9 @@ async fn transition(
     ApiJson(body): ApiJson<Transition>,
 ) -> ApiResult {
     let server = server_of(&state)?;
-    let to = EventState::parse(&body.to)
-        .ok_or_else(|| bad_request("to is one of lobby, running, paused, revealed or closed"))?;
+    let to = EventState::parse(&body.to).ok_or_else(|| {
+        bad_request("The state to move to is one of lobby, running, paused, revealed or closed")
+    })?;
     let event = server
         .events
         .transition(&id, to, &actor.id)

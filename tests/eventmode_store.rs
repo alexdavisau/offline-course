@@ -939,3 +939,95 @@ fn stored_settings_with_unknown_keys_still_read() {
         "a request body with those keys is still refused"
     );
 }
+
+/// A change made by this binary keeps the stored keys it doesn't know
+/// (Task 2 review M1), and a change that changes nothing writes nothing
+/// (M4).
+#[test]
+fn update_keeps_unknown_stored_keys_and_skips_no_ops() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Newer");
+    let raw = rusqlite::Connection::open(env._dir.path().join("progress.db")).unwrap();
+    let mut v = serde_json::to_value(env.events.get(&id).unwrap().settings).unwrap();
+    v["show_timer"] = serde_json::json!(true);
+    v["points"]["streak"] = serde_json::json!(25);
+    raw.execute(
+        "UPDATE em_events SET settings_json = ?2 WHERE id = ?1",
+        rusqlite::params![id, v.to_string()],
+    )
+    .unwrap();
+    let m = fixture();
+    let before = (env.log_len(&id), env.events.get(&id).unwrap().version);
+    let empty = serde_json::json!({});
+    let (_, changed) = env
+        .events
+        .update(&id, Some(&m), Some("Newer"), Some(&empty), true, &fac)
+        .unwrap();
+    assert!(!changed);
+    assert_eq!(
+        (env.log_len(&id), env.events.get(&id).unwrap().version),
+        before,
+        "a no-op writes nothing"
+    );
+
+    let patch = serde_json::json!({"hint_unlock_after": 4, "points": {"clue": 90}});
+    let (ev, changed) = env
+        .events
+        .update(&id, Some(&m), None, Some(&patch), true, &fac)
+        .unwrap();
+    assert!(changed);
+    assert_eq!(ev.settings.hint_unlock_after, 4);
+    let stored: String = raw
+        .query_row(
+            "SELECT settings_json FROM em_events WHERE id = ?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let stored: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(stored["show_timer"], true, "{stored}");
+    assert_eq!(stored["points"]["streak"], 25, "{stored}");
+    assert_eq!(stored["points"]["clue"], 90);
+    assert_eq!(stored["hint_unlock_after"], 4);
+}
+
+/// One unreadable row: listed as such, the rest list normally, and only
+/// that event is refused, with a 409 saying why (Task 2 review I1).
+#[test]
+fn an_unreadable_row_is_listed_not_fatal() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let good = env.event(&fac, "Good");
+    let bad = env.event(&fac, "Bad");
+    let raw = rusqlite::Connection::open(env._dir.path().join("progress.db")).unwrap();
+    // A newer team mode, and a number stored wider than this binary reads.
+    raw.execute(
+        "UPDATE em_events SET settings_json = '{\"team_mode\":\"random\"}', \
+         version = 1.5 WHERE id = ?1",
+        [&bad],
+    )
+    .unwrap();
+    let rows = env.events.summaries().expect("the list still reads");
+    assert_eq!(rows.len(), 2);
+    let unreadable: Vec<_> = rows.iter().filter_map(|r| r.as_ref().err()).collect();
+    assert_eq!(unreadable.len(), 1);
+    assert_eq!(unreadable[0].id, bad);
+    assert_eq!(unreadable[0].title.as_deref(), Some("Bad"));
+    assert!(unreadable[0]
+        .reason
+        .contains(trainer::eventmode::UNREADABLE_REASON));
+    assert!(rows
+        .iter()
+        .any(|r| r.as_ref().is_ok_and(|s| s.event.id == good)));
+
+    let err = env.events.get(&bad).unwrap_err();
+    assert_eq!(err.status(), 409, "{err}");
+    assert!(matches!(err, EventError::Unreadable(_)));
+    let err = env
+        .events
+        .transition(&bad, EventState::Lobby, &fac)
+        .unwrap_err();
+    assert_eq!(err.status(), 409);
+    assert!(env.events.get(&good).is_ok());
+}
