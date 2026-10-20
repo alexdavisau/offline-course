@@ -1,11 +1,36 @@
 // Library: the continue banner, load problems and one card per module.
 // In the local app, a paired profile also sees the server's modules it
 // hasn't downloaded (each with a Download button), and the offline banner
-// (views/offline.js) while the server can't be reached.
+// (views/offline.js) while the server can't be reached. On the server, a
+// member's event shows at the top: the way back to a live one, or a closed
+// one's final leaderboard (Plan 2d Task 9).
 
 import * as api from "../api.js";
 import { h, icon, progressBar, moduleTile, moduleStatus, moduleHref, lessonHref, bestOnComputer, lessonsHere } from "../ui.js";
 import { offlineBanner } from "./offline.js";
+import { liveEvent, eventHome, memberLeaderboardHref } from "./event_bar.js";
+
+/** The member's event, as the library shows it: null for none. */
+function eventBanner(status, problem) {
+  if (problem) return h("div", { class: "banner event-banner", role: "status" }, problem);
+  const ev = status && status.event;
+  if (!ev) return null;
+  if (liveEvent(status)) {
+    return h(
+      "div",
+      { class: "event-banner live", role: "status" },
+      h("span", { class: "event-banner-text" }, h("span", { class: "eyebrow" }, "Your event"), h("strong", {}, ev.title), status.team ? h("span", { class: "meta" }, status.team.name) : null),
+      h("a", { class: "button primary", href: eventHome(status) }, "Go to the event", icon("arrow")),
+    );
+  }
+  // Closed in the last week: its final board, or that it ended early.
+  return h(
+    "div",
+    { class: "event-banner closed", role: "status" },
+    h("span", { class: "event-banner-text" }, h("span", { class: "eyebrow" }, "Event finished"), h("strong", {}, ev.title), status.notice ? h("span", { class: "meta" }, status.notice) : null),
+    status.leaderboard_visible ? h("a", { class: "button", href: memberLeaderboardHref(ev.id) }, "Final leaderboard") : null,
+  );
+}
 
 function continueBanner(c, mods) {
   const mod = mods.find((m) => m.id === c.module_id);
@@ -160,6 +185,21 @@ export async function libraryView(_params, ctx) {
     );
   };
 
+  // The member's event, kept up to date by the status poll.
+  const eventSlot = h("div", { class: "event-slot" });
+  let eventShown = null;
+  const drawEvent = () => {
+    const status = ctx.event ? ctx.event() : null;
+    const problem = ctx.eventProblem ? ctx.eventProblem() : null;
+    const key = JSON.stringify([problem, status && status.event ? { ...status.event, elapsed: 0 } : null, status && status.team, status && status.notice, status && status.leaderboard_visible]);
+    if (key === eventShown) return;
+    eventShown = key;
+    const banner = eventBanner(status, problem);
+    eventSlot.replaceChildren(...(banner ? [banner] : []));
+  };
+  drawEvent();
+  if (ctx.onEventStatus) ctx.onEventStatus(drawEvent);
+  page.append(eventSlot);
   if (ctx.summary && ctx.summary.continue) page.append(continueBanner(ctx.summary.continue, mods));
   page.append(h("div", { class: "page-head" }, h("h1", {}, "Library")));
   const watch = await offlineBanner(ctx, (now) => {

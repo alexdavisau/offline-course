@@ -2,11 +2,52 @@
 // hint, and the work column (work area, goals, pass moment and action bar).
 // Safety rule: only the server's lesson `html` and `hint_html` go through
 // innerHTML; every other string (titles, failures, file contents) is text.
+//
+// For a member of a live event (the lesson JSON carries `hint` in place of
+// `hint_html`, Plan 2d Task 9): a lesson before its time is a card that
+// opens by itself when the status poll says so; the hint opens after the
+// table's wrong answers and comes from `POST …/hint`; Show answer is off;
+// the accusation says only how many are right; a busy check retries; a
+// draft refused while paused is kept on the device until play resumes;
+// and another copy of a file is a teammate's.
 
 import * as api from "../api.js";
 import { openTerminal } from "../terminal.js";
 import { linkAction } from "../links.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
+import { seatedText, LOBBY_LINE } from "./event_entry.js";
+
+// ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
+
+/** A member's hint button for the lesson JSON's `hint`, or null for none. */
+export function hintButtonState(hint) {
+  if (!hint || !hint.exists) return null;
+  if (hint.unlocked) return { label: "Show hint", disabled: false };
+  const n = hint.unlocks_after;
+  return { label: `Hint opens after ${n} wrong ${n === 1 ? "answer" : "answers"} (${hint.wrong} so far)`, disabled: true };
+}
+
+/** An accusation's outcome: how many are right, and nothing per goal. */
+export function countOnly(out) {
+  return !!out && !out.criteria && !("failures" in out) && typeof out.right === "number" && typeof out.of === "number";
+}
+
+export const accusationText = (out) => `${out.right} of ${out.of} right.`;
+
+/** How long a check refused as busy (503) or over the limit (429) waits
+ * before it tries again: the server's Retry-After, 1 to 30 s. */
+export function retryDelayMs(e) {
+  const s = e && e.retryAfter > 0 ? e.retryAfter : 2;
+  return Math.min(30, Math.max(1, s)) * 1000;
+}
+
+/** Whose the other copy of a draft is: a member shares it with their table. */
+export const otherVersion = (member) => (member ? "a teammate's" : "another device's");
+
+/** The most busy checks a member's page retries before it says so. */
+const MAX_CHECK_RETRIES = 20;
+
+const sentence = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
 /**
  * Lesson links can only go to the web or to mail; no script URLs, and no
@@ -255,6 +296,7 @@ function workArea(kind, id, key, l, ctx) {
     afterReset: async () => {},
     setBusy: () => {},
     shown: () => {}, // the Work tab became visible (phones): re-measure
+    resume: () => {}, // an event's play resumed after a pause
     dispose: () => {},
   };
 
@@ -327,7 +369,8 @@ function workArea(kind, id, key, l, ctx) {
       }
       // Another device saved too: show what the file holds now.
       await load();
-      state.textContent = cm.getValue() === mine ? `Saved · another device's version is kept as ${r.conflict}` : `Another device saved a newer version · yours is kept as ${r.conflict}`;
+      const other = otherVersion(ctx.member);
+      state.textContent = cm.getValue() === mine ? `Saved · ${other} version is kept as ${r.conflict}` : `${ctx.member ? "A teammate" : "Another device"} saved a newer version · yours is kept as ${r.conflict}`;
     };
     const saveNow = () => save().catch((e) => ctx.showError(e));
     const cm = CodeMirror(host, {
@@ -537,9 +580,44 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     await load();
     if (!ctx.live()) return;
     const same = values().every((v, i) => v === (mine[i] || ""));
-    state.textContent = same ? `· Saved · another device's answers are kept as ${keptAs}` : `· Another device saved newer answers · yours are kept as ${keptAs}`;
+    state.textContent = same ? `· Saved · ${otherVersion(ctx.member)} answers are kept as ${keptAs}` : `· ${ctx.member ? "A teammate" : "Another device"} saved newer answers · yours are kept as ${keptAs}`;
   };
-  const saveNow = () => save().catch((e) => ctx.live() && ctx.showError(e));
+  // A member's save refused while the event is paused (423) is kept on this
+  // device and saved when play resumes, so nothing typed is lost.
+  const localKey = `offline-course.draft:${id}/${key}`;
+  const keepLocal = (answers) => {
+    try {
+      localStorage.setItem(localKey, JSON.stringify(answers));
+    } catch {
+      // No storage: the boxes still hold it until the page is left.
+    }
+  };
+  const localDraft = () => {
+    try {
+      const v = JSON.parse(localStorage.getItem(localKey) || "null");
+      return Array.isArray(v) ? v : null;
+    } catch {
+      return null;
+    }
+  };
+  const dropLocal = () => {
+    try {
+      localStorage.removeItem(localKey);
+    } catch {
+      // Nothing kept.
+    }
+  };
+  const saveNow = () =>
+    save()
+      .then(() => ctx.member && dropLocal())
+      .catch((e) => {
+        if (ctx.member && e.status === 423) {
+          keepLocal(values());
+          if (ctx.live()) state.textContent = "· Kept on this device · it saves when play resumes";
+          return;
+        }
+        if (ctx.live()) ctx.showError(e);
+      });
   const queueSave = () => {
     state.textContent = "";
     clearTimeout(timer);
@@ -563,6 +641,14 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     });
     problem.textContent = saved.problem ? "Your saved answers couldn't be read, so you're starting fresh." : "";
     problem.hidden = !saved.problem;
+    // What was kept on this device during a pause wins, and is saved again.
+    const kept = ctx.member ? localDraft() : null;
+    if (kept) {
+      inputs.forEach((x, i) => {
+        if (!touched.has(i)) x.value = kept[i] || "";
+        touched.add(i);
+      });
+    }
     loading = false;
     if (touched.size) queueSave();
   };
@@ -581,6 +667,10 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     beforeCheck: async () => {
       clearTimeout(timer);
       timer = null;
+    },
+    // Play resumed: save what was kept during the pause.
+    resume: () => {
+      if (localDraft()) saveNow();
     },
     afterCheck: (out) => {
       if ("seq" in out) seq = out.seq ?? null;
@@ -638,7 +728,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
  * Another device's version of a file, kept by sync as `<name>.conflict`:
  * "Use it" makes it the file, "Dismiss" drops it. Either reloads the lesson.
  */
-function conflictNotices(id, key, names, ctx) {
+function conflictNotices(id, key, names, ctx, member = false) {
   if (!names || !names.length) return null;
   const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
   return h(
@@ -659,7 +749,7 @@ function conflictNotices(id, key, names, ctx) {
         const f = await api.readFile(id, key, copy);
         if (name === "answers.toml") {
           // Answer boxes go back through the answers route.
-          if (!Array.isArray(f.answers)) throw new Error("The other device's answers can't be read.");
+          if (!Array.isArray(f.answers)) throw new Error(member ? "Your teammate's answers can't be read." : "The other device's answers can't be read.");
           const current = await api.readAnswers(id, key);
           await api.writeAnswers(id, key, f.answers, current.seq ?? null);
           await api.dismissFile(id, key, copy);
@@ -673,7 +763,7 @@ function conflictNotices(id, key, names, ctx) {
       return h(
         "p",
         { class: "conflict-notice", role: "alert" },
-        "Your other device saved a different version. It's in ",
+        member ? "A teammate's version is in " : "Your other device saved a different version. It's in ",
         h("code", {}, copy),
         ". ",
         h("button", { type: "button", class: "outline", onclick: () => act(useIt) }, "Use it"),
@@ -704,8 +794,51 @@ function localOnlyArea(l) {
     afterReset: async () => {},
     setBusy: noop,
     shown: noop,
+    resume: noop,
     dispose: noop,
   };
+}
+
+/**
+ * A member's lesson before its time (`{key, title, locked, reason}`): the
+ * lobby line, or "The facilitator opens this at the end." It asks again
+ * on each status poll (a card is small), and opens without a reload.
+ */
+function lockedLesson(l, id, key, m, ctx) {
+  const text = h("p", { class: "entry-lead" });
+  const draw = () => {
+    const st = ctx.event();
+    const lobby = st && st.event && st.event.state === "lobby";
+    text.textContent = lobby && st.team ? `${seatedText(st.team)} ${LOBBY_LINE}` : sentence(l.reason || "This isn't open yet");
+  };
+  draw();
+  // Asks on every poll, not only on a change: a change seen while an
+  // earlier ask was out must not leave the card shut.
+  let asking = false;
+  ctx.onEventStatus((_s, err) => {
+    if (err || asking) return;
+    asking = true;
+    draw();
+    api
+      .lesson(id, key)
+      .then((fresh) => {
+        if (!ctx.live()) return;
+        if (!fresh.locked) window.dispatchEvent(new HashChangeEvent("hashchange"));
+        else {
+          l = fresh;
+          draw();
+        }
+      })
+      .catch(() => {}) // the next change asks again
+      .finally(() => (asking = false));
+  });
+  return h(
+    "section",
+    { class: "page narrow locked-lesson" },
+    h("p", { class: "crumbs" }, h("a", { href: moduleHref(id) }, m.title)),
+    h("h1", {}, l.title),
+    h("div", { class: "locked-card", role: "status" }, icon("info"), text),
+  );
 }
 
 // ---------- the screen ----------
@@ -714,6 +847,10 @@ export async function lessonView({ id, key, preview }, ctx) {
   const [l, m] = await Promise.all([api.lesson(id, key), api.moduleDetail(id)]);
   // Navigated away meanwhile: open no session and bind no keys for a stale view.
   if (!ctx.live()) return null;
+  if (l.locked) return lockedLesson(l, id, key, m, ctx);
+  // A member of a live event playing this module: the JSON has `hint`
+  // (whether and when it opens) in place of the hint itself.
+  const member = !!l.hint && typeof l.hint === "object";
   const flat = m.chapters.flatMap((c) => c.lessons);
   const idx = flat.findIndex((x) => x.key === key);
   const next = idx >= 0 ? flat[idx + 1] : undefined;
@@ -796,7 +933,32 @@ export async function lessonView({ id, key, preview }, ctx) {
   let hintBtn = null;
   let hintLabel = null;
   let hintRecorded = false;
-  if (l.hint_html && here) {
+  // A member's hint: locked until the table's wrong answers open it, then
+  // fetched from the hint route, whose answer (not the flag) decides.
+  let hintLocked = false;
+  let hintFetched = false;
+  let hintBusy = false;
+  let hintKey = null;
+  const hintMsg = h("p", { class: "hint-msg meta", role: "status", hidden: true });
+  const drawMemberHint = (hint) => {
+    const st = hintButtonState(hint);
+    const k = JSON.stringify(st);
+    if (!hintBtn || hintFetched || k === hintKey) return;
+    hintKey = k;
+    hintLocked = st.disabled;
+    hintLabel.textContent = st.label;
+    hintBtn.disabled = st.disabled || hintBusy;
+  };
+  if (member && here && hintButtonState(l.hint)) {
+    hintLabel = h("span", {});
+    hintBtn = h(
+      "button",
+      { type: "button", class: "outline hint", "aria-expanded": "false", "aria-controls": "lesson-hint", onclick: () => memberHint() },
+      icon("bulb"),
+      hintLabel,
+    );
+    drawMemberHint(l.hint);
+  } else if (l.hint_html && here) {
     hintBox.innerHTML = l.hint_html; // server-rendered and escaped, like `html`
     neuterLinks(hintBox);
     prepareImages(hintBox, viewer);
@@ -808,10 +970,37 @@ export async function lessonView({ id, key, preview }, ctx) {
       hintLabel,
     );
   }
+  const memberHint = async () => {
+    // Once fetched, the button shows and hides it, like any hint.
+    if (hintFetched) return toggleHint();
+    if (hintBusy || hintLocked) return; // a double tap asks once
+    hintBusy = true;
+    hintBtn.disabled = true;
+    hintMsg.hidden = true;
+    try {
+      const out = await api.hint(id, key);
+      if (!ctx.live()) return;
+      hintBox.innerHTML = out.hint_html; // server-rendered and escaped, like `html`
+      neuterLinks(hintBox);
+      prepareImages(hintBox, viewer);
+      hintFetched = true;
+      hintRecorded = true;
+      toggleHint();
+      refreshBadge().catch(() => {});
+    } catch (e) {
+      if (!ctx.live()) return;
+      // Refused (paused, after the reveal, not open yet): say why.
+      hintMsg.textContent = e.message;
+      hintMsg.hidden = false;
+    } finally {
+      hintBusy = false;
+      if (ctx.live() && hintBtn) hintBtn.disabled = hintLocked && !hintFetched;
+    }
+  };
   const toggleHint = () => {
     hintBox.hidden = !hintBox.hidden;
     hintBtn.setAttribute("aria-expanded", String(!hintBox.hidden));
-    hintLabel.textContent = hintBox.hidden ? "Show a hint" : "Hide hint";
+    hintLabel.textContent = hintBox.hidden ? (member ? "Show hint" : "Show a hint") : "Hide hint";
     if (!hintBox.hidden && phone.matches) hintBox.scrollIntoView({ block: "nearest" }); // on the Lesson tab, under its button
     // Preview is for authors checking a lesson: nothing is recorded.
     if (!hintBox.hidden && !hintRecorded && !preview) {
@@ -858,10 +1047,12 @@ export async function lessonView({ id, key, preview }, ctx) {
   // jump the page (and raise a phone's keyboard) before anything is read.
   const autofocus = () => !(stacked && phone.matches);
   const wa = here
-    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED })
+    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member })
     : localOnlyArea(l);
   const busy = (on) => {
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
+    // A member's hint stays disabled until it opens.
+    if (hintBtn && !on) hintBtn.disabled = hintBusy || (hintLocked && !hintFetched);
     wa.setBusy(on);
   };
   ctx.onLeave(() => wa.dispose());
@@ -924,13 +1115,15 @@ export async function lessonView({ id, key, preview }, ctx) {
     status.textContent = "Checking…";
     try {
       await wa.beforeCheck();
-      const out = await trusted(() => api.check(id, key, typed, wa.baseSeq()));
+      const out = await checkWithRetries(typed);
+      if (out === null) return; // left the page while waiting to retry
       if (out === UNTRUSTED) {
         status.textContent = NOT_TRUSTED;
         return;
       }
       status.textContent = "";
-      if (out.criteria || !out.passed) renderGoals(goals, l.goals, l.stretch, out, "Goals", GOAL_MSG);
+      if (countOnly(out)) renderCount(goals, out);
+      else if (out.criteria || !out.passed) renderGoals(goals, l.goals, l.stretch, out, "Goals", GOAL_MSG);
       else goals.hidden = !l.goals.length; // a single check: the pass moment says it
       if (out.passed) {
         renderPass(passBox, out, ctx, nextLink);
@@ -944,14 +1137,83 @@ export async function lessonView({ id, key, preview }, ctx) {
       } else {
         passBox.hidden = true;
         showWork(goals);
-        if (!revealed) answerBtn.hidden = false;
+        // Show answer is off in an event.
+        if (!revealed && !member) answerBtn.hidden = false;
       }
       wa.afterCheck(out);
+      // A wrong answer may have opened the hint.
+      if (member) refreshMember();
     } catch (e) {
       showError(e);
     } finally {
       busy(false);
     }
+  }
+
+  /**
+   * A member's check that the server refuses as busy (503) or over the
+   * limit (429) isn't an attempt: it shows "Checking…" and tries again
+   * after Retry-After (P11). Null when the page was left meanwhile.
+   */
+  async function checkWithRetries(typed) {
+    for (let tries = 0; ; tries++) {
+      try {
+        return await trusted(() => api.check(id, key, typed, wa.baseSeq()));
+      } catch (e) {
+        const busyServer = e.status === 503 || e.status === 429;
+        if (!member || !busyServer || tries >= MAX_CHECK_RETRIES) throw e;
+        status.textContent = "Checking…";
+        await new Promise((r) => setTimeout(r, retryDelayMs(e)));
+        if (!ctx.live()) return null;
+      }
+    }
+  }
+
+  /** The accusation's result: the count, and no goal-by-goal list. */
+  function renderCount(card, out) {
+    card.replaceChildren(
+      h("div", { class: "goals-head" }, h("h2", {}, "Goals"), h("span", { class: "count" }, `${out.right} of ${out.of}`)),
+      h("p", { class: "count-only" }, accusationText(out)),
+    );
+    card.hidden = false;
+  }
+
+  // ---- a member's lesson follows the event (each status poll) ----
+  const solved = h("p", { class: "table-solved", role: "status", hidden: true }, icon("check", 16), "Your table has solved this.");
+  const isDone = (lessons) => !!(lessons.find((x) => x.key === key) || {}).done;
+  if (member) solved.hidden = !isDone(ch.lessons);
+  let refreshing = false;
+  let stripKey = JSON.stringify(ch.lessons);
+  /** Re-reads the lesson: a teammate's pass, the hint opening, a lock. */
+  async function refreshMember() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const fresh = await api.lesson(id, key);
+      if (!ctx.live()) return;
+      // The event moved on and locked it (or a module change): show the card.
+      if (fresh.locked) return window.dispatchEvent(new HashChangeEvent("hashchange"));
+      if (fresh.hint) drawMemberHint(fresh.hint);
+      const k = JSON.stringify(fresh.chapter.lessons);
+      if (k !== stripKey) {
+        stripKey = k;
+        ch.lessons = fresh.chapter.lessons;
+        strip.replaceWith((strip = chapterStrip(ch, key)));
+        solved.hidden = !isDone(ch.lessons);
+      }
+    } catch {
+      // Keep what is shown; the next poll tries again.
+    } finally {
+      refreshing = false;
+    }
+  }
+  if (member) {
+    ctx.onEventStatus((st, err, changed) => {
+      if (err || !st || !st.event) return;
+      // Play resumed: drafts kept during the pause are saved now.
+      if (changed && st.event.state === "running") wa.resume();
+      refreshMember();
+    });
   }
 
   async function runRun() {
@@ -1056,9 +1318,11 @@ export async function lessonView({ id, key, preview }, ctx) {
     { class: "lesson-text" },
     h("div", { class: "lesson-meta" }, crumbs, strip),
     titleRow,
+    member ? solved : null,
     uses,
     content,
     hintBtn || answerBtn ? h("div", { class: "help-row" }, hintBtn, answerBtn) : null,
+    member ? hintMsg : null,
     hintBox,
   );
 
@@ -1066,7 +1330,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const right = h(
     "div",
     { class: "work" },
-    here ? conflictNotices(id, key, l.conflicts, ctx) : null,
+    here ? conflictNotices(id, key, l.conflicts, ctx, member) : null,
     wa.before,
     wa.panel,
     wa.after,

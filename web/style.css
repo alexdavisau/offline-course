@@ -397,7 +397,13 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 /* ---------- account, invite and user admin (server) ---------- */
 
-.account-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; text-decoration: none; color: var(--muted); }
+.account-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 0; text-decoration: none; color: var(--muted); }
+
+.account-name { display: block; min-width: 0; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.topbar-end { min-width: 0; }
+
+.topbar-end .signout { flex: none; }
 
 .account-link:hover { color: var(--text); }
 
@@ -1794,7 +1800,10 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 
 /* Every header link is a 44px target, on phones too. */
 .brand, .topbar nav a { min-width: 44px; justify-content: center; }
-.topbar-end .learner.account-link { width: 44px; }
+/* The account link is its icon only on phones; on wider screens it carries
+   the name, which is cut short (never over Sign out). */
+.topbar-end .learner.account-link { min-width: 44px; }
+@media (max-width: 800px) { .topbar-end .learner.account-link { width: 44px; } }
 .events-icon { display: none; }
 /* Narrow phones: a facilitator's Events link is its flag (labelled), and
    the header's sides come in, so the extra link fits without scrolling. */
@@ -1809,3 +1818,132 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 .prize-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-md); }
 .prize-label { min-width: 0; overflow-wrap: anywhere; }
 .prize-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* ---------- a member's event (Plan 2d Task 9, server role) ----------
+   The event bar under the header, the pause overlay, the landing and the
+   lesson's event pieces. Every name in them is text, and wraps. */
+
+.event-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 6px 28px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.event-bar[hidden], .event-bar [hidden] { display: none; }
+
+.event-bar a { display: inline-flex; align-items: center; min-height: 44px; }
+
+.eb-title { font-weight: 700; color: var(--text); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+
+.eb-table, .eb-score { color: var(--text); overflow-wrap: anywhere; }
+
+.eb-clock { font-variant-numeric: tabular-nums; color: var(--muted); }
+
+.eb-board { margin-left: auto; }
+
+.eb-problem { color: var(--text); background: var(--fail-tint); border: 1px solid var(--fail); border-radius: var(--r-sm); padding: 4px 10px; overflow-wrap: anywhere; }
+
+.pause-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+  background: var(--ground);
+  color: var(--text);
+}
+
+.pause-overlay[hidden] { display: none; }
+
+.pause-overlay h2 { font-family: var(--font-display); font-size: 32px; margin: 0; }
+
+.pause-overlay p { max-width: 28rem; color: var(--muted); margin: 0; }
+
+.pause-overlay:focus { outline: none; }
+
+.event-entry h1, .locked-lesson h1 { overflow-wrap: anywhere; }
+
+.entry-lead { font-size: 20px; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
+
+.entry-body { display: flex; flex-direction: column; gap: 16px; }
+
+.entry-members { overflow-wrap: anywhere; }
+
+.entry-pick { display: flex; flex-direction: column; gap: 16px; }
+
+.table-picker { display: flex; flex-direction: column; gap: 8px; }
+
+.table-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.table-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+
+.table-choice input { width: 20px; height: 20px; flex: none; margin: 0; }
+
+.entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+.entry-msg:empty { display: none; }
+
+.locked-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.locked-card .icon { margin-top: 4px; color: var(--accent); }
+
+.tag-locked { background: var(--surface); border-color: var(--line); color: var(--muted); }
+
+.table-solved { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--pass); font-weight: 600; }
+
+.table-solved[hidden] { display: none; }
+
+.count-only { font-size: 20px; font-weight: 700; margin: 4px 0 0; }
+
+.hint-msg[hidden] { display: none; }
+
+.event-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-lg);
+  background: var(--accent-tint);
+}
+
+.event-banner.closed { border-color: var(--line); background: var(--surface); }
+
+.event-banner-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+
+.event-slot:empty { display: none; }
+
+@media (max-width: 800px) {
+  .event-bar { padding: 4px 16px; gap: 0 10px; }
+}

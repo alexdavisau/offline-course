@@ -201,7 +201,7 @@ fn team_of(server: &ServerState, event: &Event, user: &str) -> Result<Option<Tea
         .find(|t| t.id == team_id))
 }
 
-/// What a member's screen shows: the event, their table and its members'
+/// What a member's screen shows: the event (with the module it plays), their table and its members'
 /// display names, the tables to pick from (self-select only), and whether
 /// they may pick and see the board.
 fn status_json(
@@ -241,6 +241,8 @@ fn status_json(
         "event": {
             "id": event.id,
             "title": event.title,
+            // The module the event plays, so a member's screen can open it.
+            "module_id": event.module_id,
             "state": event.state,
             "elapsed": elapsed,
             "duration_min": event.settings.duration_min,

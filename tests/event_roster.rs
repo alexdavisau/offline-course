@@ -345,6 +345,7 @@ async fn self_select_member_picks_and_switches_in_lobby() {
     assert_eq!(st["event"]["id"], ev.id.as_str());
     assert_eq!(st["event"]["state"], "lobby");
     assert_eq!(st["event"]["team_mode"], "self_select");
+    assert_eq!(st["event"]["module_id"], "case-0");
     assert_eq!(st["can_choose_team"], true);
     assert_eq!(st["team"], Value::Null);
     let tables: Vec<&str> = st["tables"]

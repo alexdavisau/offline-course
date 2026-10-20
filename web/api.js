@@ -142,7 +142,8 @@ export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT",
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.
 export const solution = (id, key) => request("POST", `${lessonPath(id, key)}/solution`);
-// The learner opened the hint: recorded so a later pass earns half XP.
+// The learner opened the hint: recorded so a later pass earns half XP. A
+// member of an event gets {hint_html} once their table's wrong answers open it.
 export const hint = (id, key) => request("POST", `${lessonPath(id, key)}/hint`);
 export const reset = (id, key) => request("POST", `${lessonPath(id, key)}/reset`);
 export const previewCheck = (id, key) => request("POST", `${lessonPath(id, key)}/preview-check`);
@@ -188,3 +189,9 @@ export const seatMember = (id, user, team) => request("PATCH", `${eventPath(id)}
 export const removeMember = (id, user) => request("DELETE", `${eventPath(id)}/members/${seg(user)}`);
 // A member's own event's board, from the reveal on (403 before).
 export const memberLeaderboard = () => request("GET", "/api/event/leaderboard");
+// A member's event (server role): {event: {id, title, module_id, state,
+// elapsed, duration_min, team_mode}, team, tables, can_choose_team,
+// leaderboard_visible, score?, rank?, notice?}, or {event: null}.
+export const eventStatus = () => request("GET", "/api/event/status");
+// Picks (or switches) table in a self-select event's lobby; answers the status.
+export const chooseTeam = (team) => request("POST", "/api/event/team", { team });
