@@ -1,0 +1,717 @@
+//! Import vetting jobs (Plan 2e): every course read from a package is
+//! checked before anyone can see it, and nothing of it runs on the host.
+//!
+//! Per course, in this order (E3): the version rules
+//! ([`CourseStore::plan_install_files`]); staging ([`layout::stage`]:
+//! unpack, load, `static_problems`); with the sandbox on, the vetting
+//! runner on the staged folder ([`crate::validate::vet_in_sandbox`]: each
+//! sandboxable lesson's check against its solution, which must pass, and
+//! its starter, which must fail); then, unless it's a dry run,
+//! [`layout::commit`] and the `cm_versions` row; then, for a **new** id
+//! only, activation and a reload (no event can use an id never loaded). An
+//! update stays `ready`. A course that fails anywhere has its staging
+//! folder dropped, so nothing of it stays on disk. Vetting never calls
+//! `validate_module`, whose host runner runs code natively.
+//!
+//! One job runs at a time, off the async workers. A person's second import
+//! is refused ([`ANOTHER_IMPORT`], or [`CHECK_RUNNING`] while the
+//! scheduler's runs); the scheduler's job waits for the slot instead, so a
+//! person's import never makes the daily check fail (E8). Jobs are kept in
+//! memory with the last [`KEPT_JOBS`] reports. Each writes `job_started`
+//! and `job_ended` rows to `cm_log`; at start-up, [`recover`] gives every
+//! `job_started` without an end a `job_interrupted` row, and removes any
+//! version folder without a `cm_versions` row (a crash between commit and
+//! record), so that version can be imported again (E37). A crashed job's
+//! `.staging-*` folder is swept by the library load once it is
+//! [`crate::module::STALE_STAGING`] old.
+
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use serde_json::json;
+use tokio::sync::{watch, Semaphore};
+
+use super::package::{Bundle, Package};
+use super::{layout, CourseStore, InstallPlan, LogEntry, Origin, Refusal};
+use crate::diag::Diagnostic;
+use crate::server::LogSink;
+use crate::web::{AppState, LibrarySource, SharedModules};
+
+/// A job's id.
+pub type JobId = String;
+
+/// How many jobs (and their reports) are kept in memory.
+pub const KEPT_JOBS: usize = 20;
+/// A person's import while another person's runs.
+pub const ANOTHER_IMPORT: &str = "Another import is running";
+/// A person's import while the scheduler's daily check runs.
+pub const CHECK_RUNNING: &str = "The daily check is running; try again in a minute";
+/// Why a lesson got only the static checks, as its report says.
+pub const STATICALLY_ONLY: &str = "checked statically only";
+
+/// What became of one course.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// A new id, installed and active.
+    Installed,
+    /// An update, installed and waiting to be activated.
+    Ready,
+    /// That version is already installed with the same content.
+    Noop,
+    /// Not installed: see its diagnostics.
+    Refused,
+    /// An upload's update that a live event holds back (Task 4).
+    WaitingForEvent,
+}
+
+impl Outcome {
+    fn as_str(self) -> &'static str {
+        match self {
+            Outcome::Installed => "installed",
+            Outcome::Ready => "ready",
+            Outcome::Noop => "noop",
+            Outcome::Refused => "refused",
+            Outcome::WaitingForEvent => "waiting_for_event",
+        }
+    }
+}
+
+/// A lesson that got only the static checks, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SkippedLesson {
+    pub key: String,
+    pub reason: String,
+}
+
+/// One course's part of a job's report.
+#[derive(Clone, Debug, Serialize)]
+pub struct CourseReport {
+    pub id: String,
+    pub version: String,
+    /// On a dry run, what would have become of it; nothing was installed.
+    pub outcome: Outcome,
+    pub dry_run: bool,
+    /// What refused it, naming files by their place in the course.
+    pub diagnostics: Vec<String>,
+    pub skipped_lessons: Vec<SkippedLesson>,
+    /// Files in its folder left out (dotfiles, `__pycache__/`).
+    pub skipped_files: Vec<String>,
+}
+
+/// What a job did.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct JobReport {
+    pub courses: Vec<CourseReport>,
+    /// Package files outside every course folder, left out.
+    pub skipped_files: Vec<String>,
+}
+
+/// Where a job is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum JobState {
+    /// Waiting for the import slot (the scheduler's job only).
+    Waiting,
+    Running,
+    Done,
+    /// Stopped before the end, never because of a course: the sandbox
+    /// stayed busy, or the job failed itself.
+    Interrupted {
+        reason: String,
+    },
+}
+
+/// One job as the manage screens see it.
+#[derive(Clone, Debug, Serialize)]
+pub struct Job {
+    pub id: JobId,
+    /// The person's user id; `None` for the scheduler.
+    pub by: Option<String>,
+    pub dry_run: bool,
+    #[serde(flatten)]
+    pub state: JobState,
+    pub lessons_checked: usize,
+    pub lessons_total: usize,
+    pub report: JobReport,
+}
+
+impl Job {
+    pub fn finished(&self) -> bool {
+        matches!(self.state, JobState::Done | JobState::Interrupted { .. })
+    }
+}
+
+/// Who holds the import slot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holder {
+    Person,
+    Scheduler,
+}
+
+/// The import slot and the jobs kept in memory. One per server
+/// (`ServerState.jobs`).
+pub struct Jobs {
+    slot: Arc<Semaphore>,
+    holder: Mutex<Option<Holder>>,
+    jobs: Mutex<VecDeque<Job>>,
+    changed: watch::Sender<()>,
+    #[cfg(feature = "sandbox")]
+    busy: Mutex<crate::validate::BusyPolicy>,
+}
+
+impl Default for Jobs {
+    fn default() -> Self {
+        Self {
+            slot: Arc::new(Semaphore::new(1)),
+            holder: Mutex::new(None),
+            jobs: Mutex::new(VecDeque::new()),
+            changed: watch::channel(()).0,
+            #[cfg(feature = "sandbox")]
+            busy: Mutex::new(Default::default()),
+        }
+    }
+}
+
+impl std::fmt::Debug for Jobs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Jobs")
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Jobs {
+    /// The job `id`, if it is still kept.
+    pub fn get(&self, id: &str) -> Option<Job> {
+        lock(&self.jobs).iter().find(|j| j.id == id).cloned()
+    }
+
+    /// The kept jobs, oldest first.
+    pub fn list(&self) -> Vec<Job> {
+        lock(&self.jobs).iter().cloned().collect()
+    }
+
+    /// Waits until job `id` has finished and returns it; `None` if it
+    /// isn't kept.
+    pub async fn wait(&self, id: &str) -> Option<Job> {
+        let mut rx = self.changed.subscribe();
+        loop {
+            match self.get(id) {
+                Some(j) if !j.finished() => {}
+                other => return other,
+            }
+            if rx.changed().await.is_err() {
+                return self.get(id);
+            }
+        }
+    }
+
+    /// How vetting treats a busy sandbox (tests shorten the wait).
+    #[cfg(feature = "sandbox")]
+    pub fn set_busy_policy(&self, p: crate::validate::BusyPolicy) {
+        *lock(&self.busy) = p;
+    }
+
+    fn refusal(&self) -> Refusal {
+        Refusal::Conflict(
+            match *lock(&self.holder) {
+                Some(Holder::Scheduler) => CHECK_RUNNING,
+                _ => ANOTHER_IMPORT,
+            }
+            .to_string(),
+        )
+    }
+
+    fn add(&self, job: Job) {
+        let mut jobs = lock(&self.jobs);
+        jobs.push_back(job);
+        while jobs.len() > KEPT_JOBS {
+            match jobs.iter().position(Job::finished) {
+                Some(i) => {
+                    jobs.remove(i);
+                }
+                None => break,
+            }
+        }
+        drop(jobs);
+        self.changed.send_replace(());
+    }
+
+    fn update(&self, id: &str, f: impl FnOnce(&mut Job)) {
+        if let Some(j) = lock(&self.jobs).iter_mut().find(|j| j.id == id) {
+            f(j);
+        }
+        self.changed.send_replace(());
+    }
+}
+
+/// Everything a job's blocking body needs.
+struct Ctx {
+    id: JobId,
+    jobs: Arc<Jobs>,
+    store: Arc<CourseStore>,
+    modules: Arc<SharedModules>,
+    modules_dir: PathBuf,
+    data_dir: PathBuf,
+    #[cfg(feature = "sandbox")]
+    sandbox: Option<Arc<crate::sandbox::Sandbox>>,
+    #[cfg(feature = "sandbox")]
+    busy: crate::validate::BusyPolicy,
+    log: LogSink,
+    by: Option<String>,
+    origin: Origin,
+    dry_run: bool,
+}
+
+/// Starts a job that vets and installs `package`'s courses from `origin`,
+/// as `by` (a user id; `None` is the scheduler), and returns its id at
+/// once; [`Jobs::get`] and [`Jobs::wait`] follow it. A dry run stages and
+/// vets, then drops the folder: no folder, row or reload. Refused with
+/// 409 while another job holds the slot, unless `by` is `None`: the
+/// scheduler's job waits for it. Call it inside a tokio runtime.
+pub fn run(
+    state: &AppState,
+    package: Package,
+    origin: Origin,
+    by: Option<&str>,
+    dry_run: bool,
+) -> Result<JobId, Refusal> {
+    let server = state
+        .server
+        .as_ref()
+        .ok_or_else(|| Refusal::Conflict("course imports are on the server only".into()))?;
+    let Some(LibrarySource::Server {
+        modules_dir,
+        data_dir,
+        courses,
+    }) = state.modules.source()
+    else {
+        return Err(Refusal::Conflict(
+            "this server's library can't take imported courses".into(),
+        ));
+    };
+    let handle = tokio::runtime::Handle::try_current()
+        .map_err(|_| Refusal::Store(anyhow::anyhow!("vet::run needs a tokio runtime")))?;
+    let jobs = server.jobs.clone();
+    // A person never waits: the slot is free or the import is refused.
+    let permit = match by {
+        Some(_) => {
+            let p = jobs
+                .slot
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| jobs.refusal())?;
+            *lock(&jobs.holder) = Some(Holder::Person);
+            Some(p)
+        }
+        None => None,
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    jobs.add(Job {
+        id: id.clone(),
+        by: by.map(str::to_string),
+        dry_run,
+        state: if permit.is_some() {
+            JobState::Running
+        } else {
+            JobState::Waiting
+        },
+        lessons_checked: 0,
+        lessons_total: 0,
+        report: JobReport {
+            courses: Vec::new(),
+            skipped_files: package.skipped.clone(),
+        },
+    });
+    let ctx = Ctx {
+        id: id.clone(),
+        jobs: jobs.clone(),
+        store: courses.clone(),
+        modules: state.modules.clone(),
+        modules_dir: modules_dir.clone(),
+        data_dir: data_dir.clone(),
+        #[cfg(feature = "sandbox")]
+        sandbox: state.sandbox.clone(),
+        #[cfg(feature = "sandbox")]
+        busy: *lock(&jobs.busy),
+        log: server.log.clone(),
+        by: by.map(str::to_string),
+        origin,
+        dry_run,
+    };
+    handle.spawn(async move {
+        let permit = match permit {
+            Some(p) => p,
+            None => match jobs.slot.clone().acquire_owned().await {
+                Ok(p) => {
+                    *lock(&jobs.holder) = Some(Holder::Scheduler);
+                    jobs.update(&ctx.id, |j| j.state = JobState::Running);
+                    p
+                }
+                Err(_) => return,
+            },
+        };
+        let (id, store, log) = (ctx.id.clone(), ctx.store.clone(), ctx.log.clone());
+        let state = match tokio::task::spawn_blocking(move || work(ctx, package.bundles)).await {
+            Ok(s) => s,
+            // The body panicked: its end row is written here instead.
+            Err(_) => {
+                let reason = "interrupted: the import stopped unexpectedly".to_string();
+                end(&store, &log, &id, None, &reason);
+                JobState::Interrupted { reason }
+            }
+        };
+        *lock(&jobs.holder) = None;
+        drop(permit);
+        jobs.update(&id, |j| j.state = state);
+    });
+    Ok(id)
+}
+
+/// Writes a job's end row and log line.
+fn end(store: &CourseStore, log: &LogSink, id: &str, by: Option<&str>, outcome: &str) {
+    let _ = store.append_log(&LogEntry {
+        actor: by,
+        action: "job_ended",
+        course_id: None,
+        source_id: None,
+        outcome,
+        data: json!({ "job": id }),
+    });
+    log(format!("course import job {id}: {outcome}"));
+}
+
+/// A job's body, on a blocking thread holding the import slot.
+fn work(ctx: Ctx, bundles: Vec<Bundle>) -> JobState {
+    let by = ctx.by.as_deref();
+    let names: Vec<String> = bundles
+        .iter()
+        .map(|b| format!("{}@{}", b.id, b.version))
+        .collect();
+    let started = ctx.store.append_log(&LogEntry {
+        actor: by,
+        action: "job_started",
+        course_id: None,
+        source_id: ctx.origin.source_id(),
+        outcome: "started",
+        data: json!({ "job": ctx.id, "dry_run": ctx.dry_run, "courses": names }),
+    });
+    if started.is_err() {
+        let reason = "interrupted: the course store failed".to_string();
+        (ctx.log)(format!("course import job {}: {reason}", ctx.id));
+        return JobState::Interrupted { reason };
+    }
+    (ctx.log)(format!(
+        "course import job {} started by {}: {}{}",
+        ctx.id,
+        by.unwrap_or("the scheduler"),
+        names.join(", "),
+        if ctx.dry_run { " (dry run)" } else { "" }
+    ));
+    // A crash between an earlier commit and its record left a folder that
+    // would refuse this version again.
+    for line in remove_orphans(&ctx.store, &ctx.data_dir) {
+        (ctx.log)(line);
+    }
+    let bundled = crate::module::bundled_ids(&ctx.modules_dir);
+    let mut state = JobState::Done;
+    let mut reload = false;
+    for b in bundles {
+        match course(&ctx, b, &bundled) {
+            Ok((report, activated)) => {
+                reload |= activated;
+                (ctx.log)(format!(
+                    "course import {}@{}: {}{} by {}",
+                    report.id,
+                    report.version,
+                    report.outcome.as_str(),
+                    if report.dry_run { " (dry run)" } else { "" },
+                    by.unwrap_or("the scheduler")
+                ));
+                ctx.jobs.update(&ctx.id, |j| j.report.courses.push(report));
+            }
+            Err(reason) => {
+                state = JobState::Interrupted { reason };
+                break;
+            }
+        }
+    }
+    if reload {
+        ctx.modules.reload();
+    }
+    let outcome = match &state {
+        JobState::Interrupted { reason } => reason.clone(),
+        _ => "done".to_string(),
+    };
+    end(&ctx.store, &ctx.log, &ctx.id, by, &outcome);
+    state
+}
+
+/// One course through the steps; `Err` only when the job must stop (the
+/// sandbox stayed busy), never because of the course. The flag says
+/// whether a new course was activated (the library needs a reload).
+fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseReport, bool), String> {
+    let name = format!("{}@{}", b.id, b.version);
+    let mut report = CourseReport {
+        id: b.id.clone(),
+        version: b.version.clone(),
+        outcome: Outcome::Refused,
+        dry_run: ctx.dry_run,
+        diagnostics: Vec::new(),
+        skipped_lessons: Vec::new(),
+        skipped_files: b.skipped.clone(),
+    };
+    let by = ctx.by.as_deref();
+    let done = |mut report: CourseReport, outcome: Outcome, diags: Vec<String>| {
+        report.outcome = outcome;
+        report.diagnostics.extend(diags);
+        // `install` and `activate` log themselves; the rest is logged here.
+        // A dry run's row says what it would have done, under `would`.
+        if !matches!(outcome, Outcome::Installed | Outcome::Ready) || ctx.dry_run {
+            let _ = ctx.store.append_log(&LogEntry {
+                actor: by,
+                action: "vet",
+                course_id: Some(&report.id),
+                source_id: ctx.origin.source_id(),
+                outcome: if ctx.dry_run {
+                    "dry_run"
+                } else {
+                    outcome.as_str()
+                },
+                data: json!({
+                    "job": ctx.id,
+                    "version": report.version,
+                    "would": outcome.as_str(),
+                    "problems": report.diagnostics.len(),
+                }),
+            });
+        }
+        report
+    };
+    let text = |d: Vec<Diagnostic>| d.iter().map(ToString::to_string).collect::<Vec<_>>();
+
+    let plan = match ctx
+        .store
+        .plan_install_files(&b.id, &b.version, &b.files, &ctx.origin, bundled)
+    {
+        Ok(p) => p,
+        Err(r) => {
+            return Ok((
+                done(report, Outcome::Refused, vec![format!("{name}: {r}")]),
+                false,
+            ))
+        }
+    };
+    if plan == InstallPlan::NoOp {
+        return Ok((done(report, Outcome::Noop, vec![]), false));
+    }
+    let staged = match layout::stage(&ctx.data_dir, &b.id, &b.version, &b.files) {
+        Ok(s) => s,
+        Err(d) => return Ok((done(report, Outcome::Refused, text(d)), false)),
+    };
+    drop(b);
+    let lessons = staged.module().lessons().count();
+    ctx.jobs.update(&ctx.id, |j| j.lessons_total += lessons);
+    // The vetting runner, or the static checks only (staging made them).
+    let (problems, vetting) = vet(ctx, &staged, &name, &mut report)?;
+    if !problems.is_empty() {
+        return Ok((done(report, Outcome::Refused, problems), false));
+    }
+    let would = match plan {
+        InstallPlan::New { .. } => Outcome::Installed,
+        _ => Outcome::Ready,
+    };
+    if ctx.dry_run {
+        return Ok((done(report, would, vec![]), false));
+    }
+    let dir = match layout::commit(staged, &ctx.data_dir) {
+        Ok(d) => d,
+        Err(d) => return Ok((done(report, Outcome::Refused, text(d)), false)),
+    };
+    let vetting = json!({ "vetting": vetting, "skipped_files": report.skipped_files });
+    if let Err(r) = ctx.store.record_install(
+        &report.id,
+        &report.version,
+        &plan,
+        &ctx.origin,
+        &vetting,
+        by,
+    ) {
+        // Never a folder without its row.
+        let _ = std::fs::remove_dir_all(&dir);
+        return Ok((
+            done(report, Outcome::Refused, vec![format!("{name}: {r}")]),
+            false,
+        ));
+    }
+    if would == Outcome::Ready {
+        return Ok((done(report, Outcome::Ready, vec![]), false));
+    }
+    match ctx.store.activate(&report.id, &report.version, by) {
+        Ok(()) => Ok((done(report, Outcome::Installed, vec![]), true)),
+        Err(r) => {
+            let why = format!("{name} is installed but couldn't be activated: {r}");
+            Ok((done(report, Outcome::Ready, vec![why]), false))
+        }
+    }
+}
+
+/// The vetting runner on a staged course: its problems (files named by
+/// their place in the course) and what to record in `vetting_json`. With
+/// no sandbox, every lesson is listed as checked statically only.
+fn vet(
+    ctx: &Ctx,
+    staged: &crate::sync::bundle::Staged,
+    name: &str,
+    report: &mut CourseReport,
+) -> Result<(Vec<String>, serde_json::Value), String> {
+    let m = staged.module();
+    #[cfg(feature = "sandbox")]
+    if let Some(sb) = &ctx.sandbox {
+        let jobs = ctx.jobs.clone();
+        let mut on_lesson = || jobs.update(&ctx.id, |j| j.lessons_checked += 1);
+        let v = crate::validate::vet_in_sandbox(m, sb, ctx.busy, &mut on_lesson)?;
+        report.skipped_lessons = v
+            .statically_only
+            .iter()
+            .map(|(key, why)| SkippedLesson {
+                key: key.clone(),
+                reason: format!("{STATICALLY_ONLY}: {why}"),
+            })
+            .collect();
+        let problems = v
+            .diagnostics
+            .into_iter()
+            .map(|d| in_course(d, staged.path(), name).to_string())
+            .collect();
+        let keys: Vec<&str> = v.statically_only.iter().map(|(k, _)| k.as_str()).collect();
+        return Ok((
+            problems,
+            json!({ "sandbox": true, "lessons_run": v.lessons_run, "statically_only": keys }),
+        ));
+    }
+    #[cfg(not(feature = "sandbox"))]
+    let _ = name;
+    report.skipped_lessons = m
+        .lessons()
+        .map(|l| SkippedLesson {
+            key: l.key.clone(),
+            reason: format!("{STATICALLY_ONLY}: this server has no sandbox to run checks in"),
+        })
+        .collect();
+    let lessons = report.skipped_lessons.len();
+    ctx.jobs.update(&ctx.id, |j| j.lessons_checked += lessons);
+    let keys: Vec<&str> = report
+        .skipped_lessons
+        .iter()
+        .map(|s| s.key.as_str())
+        .collect();
+    Ok((
+        Vec::new(),
+        json!({ "sandbox": false, "lessons_run": 0, "statically_only": keys }),
+    ))
+}
+
+/// `d` naming its file by its place in the course (`<id>@<version>/…`),
+/// not the staging folder.
+#[cfg(feature = "sandbox")]
+fn in_course(d: Diagnostic, staging: &Path, name: &str) -> Diagnostic {
+    Diagnostic {
+        file: d
+            .file
+            .strip_prefix(staging)
+            .map(|rel| Path::new(name).join(rel))
+            .unwrap_or(d.file),
+        ..d
+    }
+}
+
+/// Removes every version folder under `{data}/courses` that has no
+/// `cm_versions` row (a crash between `layout::commit` and
+/// `record_install`), logging each in `cm_log`, and returns a log line for
+/// each. Only folders an install could have made are touched: an id folder
+/// and a version folder, real (never a link), named as an id and a
+/// `MAJOR.MINOR.PATCH` version. Callers hold the import slot, or run
+/// before the server starts, so no install is between its two steps.
+pub fn remove_orphans(store: &CourseStore, data_dir: &Path) -> Vec<String> {
+    let real_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    let names = |p: &Path| -> Vec<(String, PathBuf)> {
+        let Ok(rd) = std::fs::read_dir(p) else {
+            return Vec::new();
+        };
+        rd.flatten()
+            .filter_map(|e| Some((e.file_name().into_string().ok()?, e.path())))
+            .filter(|(_, p)| real_dir(p))
+            .collect()
+    };
+    let mut lines = Vec::new();
+    for (id, id_dir) in names(&crate::module::courses_dir(data_dir)) {
+        if !crate::module::is_identifier(&id) {
+            continue;
+        }
+        for (version, dir) in names(&id_dir) {
+            if crate::module::parse_version(&version).is_none() {
+                continue;
+            }
+            match store.has_version(&id, &version) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(e) => {
+                    lines.push(format!("courses: can't check {id} {version}: {e}"));
+                    continue;
+                }
+            }
+            let outcome = match std::fs::remove_dir_all(&dir) {
+                Ok(()) => "removed",
+                Err(_) => "not_removed",
+            };
+            let _ = store.append_log(&LogEntry {
+                actor: None,
+                action: "orphan_removed",
+                course_id: Some(&id),
+                source_id: None,
+                outcome,
+                data: json!({ "version": version }),
+            });
+            lines.push(format!(
+                "courses: {id} {version} was on disk without its record (an install cut short): {}",
+                if outcome == "removed" {
+                    "removed, so it can be imported again"
+                } else {
+                    "couldn't be removed"
+                }
+            ));
+        }
+    }
+    lines
+}
+
+/// Start-up recovery (E37), before anything loads: each job that logged
+/// `job_started` and no end gets a `job_interrupted` row, and orphan
+/// version folders are removed ([`remove_orphans`]). Returns a line for
+/// each thing done.
+pub fn recover(store: &CourseStore, data_dir: &Path) -> anyhow::Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for job in store.unfinished_jobs()? {
+        store
+            .append_log(&LogEntry {
+                actor: None,
+                action: "job_interrupted",
+                course_id: None,
+                source_id: None,
+                outcome: "interrupted",
+                data: json!({ "job": job }),
+            })
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        lines.push(format!(
+            "courses: import job {job} was cut short by a restart; marked interrupted"
+        ));
+    }
+    lines.extend(remove_orphans(store, data_dir));
+    Ok(lines)
+}

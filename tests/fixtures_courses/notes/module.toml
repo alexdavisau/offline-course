@@ -1,0 +1,5 @@
+id = "notes"
+version = "1.0.0"
+title = "Notes"
+kind = "tech"
+summary = "A second neutral fixture course for library imports."

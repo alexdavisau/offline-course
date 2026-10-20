@@ -386,7 +386,31 @@ impl Runner for Here {
 /// A lesson whose check runs code but can't be done on a server
 /// ([`crate::check::runs_on_server`]) is skipped, by name.
 #[cfg(feature = "sandbox")]
-struct InSandbox<'a>(&'a std::sync::Arc<crate::sandbox::Sandbox>);
+struct InSandbox<'a> {
+    sandbox: &'a std::sync::Arc<crate::sandbox::Sandbox>,
+    /// Why the last run that tried the sandbox ran nothing (busy), if it
+    /// was refused: read by the vetting runner ([`vet_in_sandbox`]), so a
+    /// busy slot never reads as "solution fails" or "starter passes".
+    refused: std::sync::Mutex<Option<crate::sandbox::Refusal>>,
+}
+
+#[cfg(feature = "sandbox")]
+impl<'a> InSandbox<'a> {
+    fn new(sandbox: &'a std::sync::Arc<crate::sandbox::Sandbox>) -> Self {
+        Self {
+            sandbox,
+            refused: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// The refusal of the runs since the last call, clearing it.
+    fn take_refusal(&self) -> Option<crate::sandbox::Refusal> {
+        self.refused
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+    }
+}
 
 #[cfg(feature = "sandbox")]
 impl Runner for InSandbox<'_> {
@@ -416,8 +440,12 @@ impl Runner for InSandbox<'_> {
             Ok(i) => i,
             Err(e) => return io_failure(e),
         };
-        let exec = crate::sandbox::SandboxExec::new(self.0.clone(), inputs);
-        run_in_with(m, l, &l.dir, answer, answers, &exec)
+        let exec = crate::sandbox::SandboxExec::new(self.sandbox.clone(), inputs);
+        let outcome = run_in_with(m, l, &l.dir, answer, answers, &exec);
+        if let Some(r) = exec.refusal() {
+            *self.refused.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+        }
+        outcome
     }
 
     fn notes(&self, skipped: &[(&str, &str)]) -> Vec<String> {
@@ -700,6 +728,66 @@ fn image_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
     out
 }
 
+/// The link schemes a lesson may use (Plan 2e, "Imported markdown"):
+/// anything else, `javascript:`, `data:` and `vbscript:` among them, is
+/// refused by validation and shown as plain text by the renderer. A link
+/// with no scheme (relative, `#…` or `//host/…`) passes here; the lesson
+/// page shows those as plain text too (`web/links.js`).
+pub const LINK_SCHEMES: [&str; 3] = ["https", "http", "mailto"];
+
+/// The scheme of the link `dest` if it isn't one of [`LINK_SCHEMES`]
+/// (lower case), read as a browser reads it: tabs and newlines anywhere are
+/// dropped and leading spaces and control characters trimmed, so
+/// `java\tscript:` is `javascript`. `None` for an allowed link.
+pub fn refused_link_scheme(dest: &str) -> Option<String> {
+    let cleaned: String = dest
+        .trim_start_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    // A scheme is a letter, then letters, digits, `+`, `-` or `.`, then
+    // `:`, before any `/`, `?` or `#`.
+    let end = cleaned.find([':', '/', '?', '#'])?;
+    if !cleaned[end..].starts_with(':') {
+        return None;
+    }
+    let scheme = cleaned[..end].to_ascii_lowercase();
+    let well_formed = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    // Anything else before a `:` isn't a scheme to a browser either, but
+    // fail closed: refuse it rather than guess.
+    if well_formed && LINK_SCHEMES.contains(&scheme.as_str()) {
+        return None;
+    }
+    Some(scheme)
+}
+
+/// Links in the lesson's Markdown whose scheme isn't allowed
+/// ([`refused_link_scheme`]), each at its line in `lesson.md`.
+fn link_problems(l: &Lesson) -> Vec<Diagnostic> {
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    let md = &l.body_md;
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    Parser::new_ext(md, opts)
+        .into_offset_iter()
+        .filter_map(|(e, range)| {
+            let Event::Start(Tag::Link { dest_url, .. }) = e else {
+                return None;
+            };
+            let scheme = refused_link_scheme(&dest_url)?;
+            Some(Diagnostic {
+                file: l.file.clone(),
+                line: Some(l.body_line + md[..range.start].matches('\n').count()),
+                message: format!(
+                    "link `{dest_url}` uses the `{scheme}:` scheme, which a lesson can't: only https:, http: and mailto: links work"
+                ),
+            })
+        })
+        .collect()
+}
+
 /// Problems with an `answers` lesson's `solutions/…/answers.toml`, reported
 /// at that file's own line. The flag says whether running the solution is
 /// pointless (no file, or one that can't be read).
@@ -767,7 +855,7 @@ fn answers_solution_problem(m: &Module, l: &Lesson) -> Option<(Diagnostic, bool)
 }
 
 /// The checks of [`validate_module`] that run nothing: editable files have
-/// starters, images are sound, checks are well formed and an answers
+/// starters, images are sound, links use an allowed scheme, checks are well formed and an answers
 /// solution parses. A downloaded module gets only these (design §3.12:
 /// its checks, starters and solutions are code from elsewhere).
 pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
@@ -790,6 +878,7 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
             });
         }
         out.extend(image_problems(m, l));
+        out.extend(link_problems(l));
         for msg in l.check.problems() {
             out.push(Diagnostic {
                 file: l.file.clone(),
@@ -875,7 +964,121 @@ pub fn validate_module_sandbox(
     root: &Path,
     sandbox: &std::sync::Arc<crate::sandbox::Sandbox>,
 ) -> ValidationReport {
-    validate_with(&InSandbox(sandbox), root)
+    validate_with(&InSandbox::new(sandbox), root)
+}
+
+/// How the vetting runner treats a busy sandbox (Plan 2e, E5): it waits
+/// `retry` and runs the lesson again, at most `retries` more times.
+#[cfg(feature = "sandbox")]
+#[derive(Clone, Copy, Debug)]
+pub struct BusyPolicy {
+    pub retry: std::time::Duration,
+    pub retries: u32,
+}
+
+#[cfg(feature = "sandbox")]
+impl Default for BusyPolicy {
+    /// [`crate::sandbox::BUSY_RETRY`], six times.
+    fn default() -> Self {
+        Self {
+            retry: crate::sandbox::BUSY_RETRY,
+            retries: 6,
+        }
+    }
+}
+
+/// Why a vetting job stopped when the sandbox stayed busy. It is the
+/// server's state, never a problem with the course.
+#[cfg(feature = "sandbox")]
+pub const STAYED_BUSY: &str = "interrupted: the server stayed busy";
+
+/// What vetting a staged course in the sandbox found.
+#[cfg(feature = "sandbox")]
+#[derive(Debug, Default)]
+pub struct SandboxVetting {
+    /// A starter that passes, a solution that fails.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Lessons whose check ran on their starter and solution.
+    pub lessons_run: usize,
+    /// Lessons checked statically only, as (key, why): their check can't
+    /// run on a server.
+    pub statically_only: Vec<(String, String)>,
+}
+
+/// The import vetting runner (Plan 2e): every lesson whose check can run
+/// on a server is run against its starter (it must fail) and its solution
+/// (it must pass), as [`validate_module_sandbox`] runs them, with every
+/// check that runs code inside `sandbox` under no user's quota, one run
+/// and so at most one slot at a time. Nothing of the module runs on the
+/// host: a check that runs code runs only in the sandbox, and one that runs
+/// nothing only reads files. The static checks are the caller's (staging
+/// made them). `m` is code from elsewhere (a staging folder), which
+/// `validate` refuses to run; this runs it, but only in the sandbox.
+///
+/// A run refused because every slot stayed busy is retried after
+/// `busy.retry`, at most `busy.retries` more times; then vetting stops with
+/// [`STAYED_BUSY`], never with a diagnostic about the course. `on_lesson`
+/// is called once per lesson done. Blocking: call it inside a tokio
+/// runtime's context but off its async workers.
+#[cfg(feature = "sandbox")]
+pub fn vet_in_sandbox(
+    m: &Module,
+    sandbox: &std::sync::Arc<crate::sandbox::Sandbox>,
+    busy: BusyPolicy,
+    on_lesson: &mut dyn FnMut(),
+) -> Result<SandboxVetting, String> {
+    let runner = InSandbox::new(sandbox);
+    let attempt = |run: &dyn Fn() -> Result<CheckOutcome, String>| {
+        let mut retries = 0;
+        loop {
+            runner.take_refusal();
+            let out = run();
+            match runner.take_refusal() {
+                None => return Ok(out),
+                Some(_) if retries < busy.retries => {
+                    retries += 1;
+                    std::thread::sleep(busy.retry);
+                }
+                Some(_) => return Err(STAYED_BUSY.to_string()),
+            }
+        }
+    };
+    let mut out = SandboxVetting::default();
+    for l in m.lessons() {
+        let diag = |line, message: String| Diagnostic {
+            file: l.file.clone(),
+            line,
+            message,
+        };
+        if let Some(why) = runner.skip(l) {
+            out.statically_only.push((l.key.clone(), why.to_string()));
+            on_lesson();
+            continue;
+        }
+        // An answers solution that can't be read: staging refused it already.
+        if answers_solution_problem(m, l).is_some_and(|(_, fatal)| fatal) {
+            on_lesson();
+            continue;
+        }
+        out.lessons_run += 1;
+        if attempt(&|| Ok(starter_with(&runner, m, l)))?.is_ok_and(|o| o.passed) {
+            out.diagnostics.push(diag(
+                Some(l.check_line),
+                "starter already passes — the check can't tell done from not done".into(),
+            ));
+        }
+        match attempt(&|| solution_with(&runner, m, l))? {
+            Ok(o) if o.passed => {}
+            Ok(o) => {
+                let first = o.failures.first().cloned().unwrap_or_default();
+                out.diagnostics
+                    .push(diag(Some(l.check_line), format!("solution fails: {first}")));
+            }
+            Err(msg) => out.diagnostics.push(diag(None, msg)),
+        }
+        on_lesson();
+    }
+    Ok(out)
 }
 
 fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
@@ -913,6 +1116,7 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
             diagnostics.push(diag(editable_line(l), linked_starter_message(name)));
         }
         diagnostics.extend(image_problems(&m, l));
+        diagnostics.extend(link_problems(l));
         for msg in l.check.problems() {
             diagnostics.push(diag(Some(l.check_line), msg));
         }
@@ -987,6 +1191,35 @@ mod tests {
 
     fn lines(r: &Removed) -> Vec<Option<usize>> {
         r.problems.iter().map(|(l, _)| *l).collect()
+    }
+
+    #[test]
+    fn link_schemes_are_read_as_a_browser_reads_them() {
+        for (dest, want) in [
+            ("javascript:alert(1)", Some("javascript")),
+            ("JAVASCRIPT:x", Some("javascript")),
+            ("java\tscript:x", Some("javascript")),
+            ("java\nscript:x", Some("javascript")),
+            (" \u{1}javascript:x", Some("javascript")),
+            ("data:text/html,x", Some("data")),
+            ("vbscript:x", Some("vbscript")),
+            ("file:///etc/passwd", Some("file")),
+            ("blob:x", Some("blob")),
+            ("1nope:x", Some("1nope")),
+            ("https://e.com/a:b", None),
+            ("HTTP://e.com", None),
+            ("mailto:a@e.com", None),
+            ("page.md", None),
+            ("../a/b.md", None),
+            ("./a:b", None),
+            ("a/b:c", None),
+            ("#frag:x", None),
+            ("?q=a:b", None),
+            ("//e.com/x", None),
+            ("", None),
+        ] {
+            assert_eq!(refused_link_scheme(dest).as_deref(), want, "{dest:?}");
+        }
     }
 
     #[test]

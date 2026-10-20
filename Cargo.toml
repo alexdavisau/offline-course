@@ -43,6 +43,14 @@ wasmtime-wasi = { version = "36.0.18", optional = true }
 # only for its `bytes` re-export, so the capped output stream can implement
 # `OutputStream` itself.
 wasmtime-wasi-io = { version = "36.0.18", optional = true }
+# C2 (Alex 2026-10-20): reading course packages (uploads and GitHub
+# zipballs) and writing the starter module: stored and deflate only, no
+# bzip2, zstd, lzma, AES or time. Pinned: zip has frequent major releases.
+zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2"] }
+# Named only to pick flate2's pure-Rust backend (miniz_oxide): zip's
+# `deflate-flate2` turns flate2 on with no backend, and a dependent can't
+# set `flate2/rust_backend` through zip (Task 1).
+flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 
 [target.'cfg(unix)'.dependencies]
 # A3: promoted from Cargo.lock. The no-echo password prompt (termios).

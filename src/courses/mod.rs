@@ -25,7 +25,9 @@ use crate::sync::bundle::Bundle;
 use crate::theme::base64;
 
 pub mod layout;
+pub mod package;
 pub mod secrets;
+pub mod vet;
 
 /// The `cm_*` tables. Additive only: new tables, indexes and triggers,
 /// never a change to a table another store owns.
@@ -660,6 +662,38 @@ impl CourseStore {
             append(tx, now, entry)?;
             Ok(tx.last_insert_rowid())
         })
+    }
+
+    /// Whether `course` has a `cm_versions` row for `version`.
+    pub fn has_version(&self, course: &str, version: &str) -> anyhow::Result<bool> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM cm_versions WHERE course_id = ?1 AND version = ?2",
+                params![course, version],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    /// The jobs (their `data.job` ids) that logged `job_started` and never
+    /// an end, `job_ended` or `job_interrupted`, oldest first (E37).
+    pub fn unfinished_jobs(&self) -> anyhow::Result<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT json_extract(s.data_json, '$.job') FROM cm_log s \
+             WHERE s.action = 'job_started' AND NOT EXISTS ( \
+                 SELECT 1 FROM cm_log e WHERE e.action IN ('job_ended', 'job_interrupted') \
+                 AND json_extract(e.data_json, '$.job') = json_extract(s.data_json, '$.job')) \
+             ORDER BY s.seq",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, Option<String>>(0))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.extend(r?);
+        }
+        Ok(out)
     }
 
     /// The last `limit` `cm_log` rows about `course`, newest first.

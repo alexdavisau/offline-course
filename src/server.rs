@@ -376,6 +376,9 @@ pub struct ServerState {
     pub verify_gate: Arc<VerifyGate>,
     /// The sandbox's run log, which rate-limits refusal lines.
     pub run_log: RunLog,
+    /// Course import jobs: the one-at-a-time slot and the last reports
+    /// (Plan 2e).
+    pub jobs: Arc<crate::courses::vet::Jobs>,
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
 }
@@ -415,6 +418,7 @@ impl ServerState {
             limiter: RateLimiter::new(),
             verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
             run_log: RunLog::default(),
+            jobs: Default::default(),
             clock: hooks.clock,
             log: hooks.log,
         }))
@@ -961,6 +965,13 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
         )
         .with_context(|| format!("cannot open courses in {}", config.data_dir.display()))?,
     );
+    // Jobs a restart cut short, and version folders left without their
+    // record, before anything loads (E37).
+    for line in crate::courses::vet::recover(&courses, &config.data_dir)
+        .context("refusing to start: the course store can't be checked")?
+    {
+        println!("{line}");
+    }
     // The bundled modules, then each imported course's active version;
     // every reload after this one runs off the async workers.
     let (modules, _) = SharedModules::library(crate::web::LibrarySource::Server {

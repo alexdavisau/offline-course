@@ -10,7 +10,7 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use pulldown_cmark::{html, Event as Md, Options, Parser, Tag};
+use pulldown_cmark::{html, Event as Md, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -36,7 +36,9 @@ use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, Im
 use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
-use crate::validate::{removed_list, run_against_solution, run_in_with, with_context_exec};
+use crate::validate::{
+    refused_link_scheme, removed_list, run_against_solution, run_in_with, with_context_exec,
+};
 use crate::work_store::{Saved, WorkError};
 
 type ApiResult = Result<Response, ApiError>;
@@ -697,7 +699,9 @@ async fn module_detail(
 /// Lesson markdown to HTML. Modules are not fully trusted: raw HTML is shown
 /// as text, never run same-origin. An image becomes an `<img>` only when it
 /// points into the module's `assets/` (served by `/module-assets/`); any other
-/// image shows its alt text as plain text.
+/// image shows its alt text as plain text. A link whose scheme isn't
+/// `https:`, `http:`, `mailto:` or none (relative) shows only its text, in
+/// every module ([`refused_link_scheme`]; validation refuses them too).
 fn render(md: &str, module_id: &str) -> String {
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut events = Parser::new_ext(md, opts).map(|e| match e {
@@ -705,7 +709,26 @@ fn render(md: &str, module_id: &str) -> String {
         e => e,
     });
     let mut out_events = Vec::new();
+    // For each open link, whether it was dropped (its end goes too).
+    let mut links: Vec<bool> = Vec::new();
     while let Some(e) = events.next() {
+        let e = match e {
+            Md::Start(Tag::Link { ref dest_url, .. }) => {
+                let refused = refused_link_scheme(dest_url).is_some();
+                links.push(refused);
+                if refused {
+                    continue;
+                }
+                e
+            }
+            Md::End(TagEnd::Link) => {
+                if links.pop().unwrap_or(false) {
+                    continue;
+                }
+                e
+            }
+            e => e,
+        };
         let Md::Start(Tag::Image { dest_url, .. }) = e else {
             out_events.push(e);
             continue;
@@ -1682,6 +1705,85 @@ mod tests {
             }
         }
         assert!(seen > 20, "only {seen} lessons compared");
+    }
+
+    /// A few bundled lessons' rendered HTML (body and hint), as SHA-256,
+    /// recorded with the renderer from before the link-scheme rule: the rule
+    /// must not change them.
+    #[test]
+    fn bundled_lessons_render_as_before_the_link_rule() {
+        use sha2::{Digest, Sha256};
+        let snapshots = [
+            (
+                "modules/python",
+                "hello",
+                "87d73026585d140f336137c2f06e89bf3ef9bd3b4e04800266ad8481ac24dcf7",
+            ),
+            (
+                "modules/sql",
+                "select-columns",
+                "0bf76a2375eb33224fb9d6d99736c49cfaa306d3516a2479dcb9ef95abd6fe49",
+            ),
+            (
+                "modules/case-0",
+                "upstream",
+                "df0aa164be62adc60161bdf92d97d47ef6cb9d05e1a38d8be91a67a5ffee69c7",
+            ),
+            (
+                "modules/shell",
+                "what-is-a-folder",
+                "ed68ac49375f6df95dc35183785532750fc0fc676f55a603fcaeb4eb836dcecf",
+            ),
+            (
+                "modules/foundations",
+                "grain",
+                "0db7bd73cbabfb191d4fb48b27c11d0a8b82cf9d44d83d7e816b1a5523aed3bd",
+            ),
+        ];
+        for (dir, key, want) in snapshots {
+            let m = crate::module::load_module(std::path::Path::new(dir)).unwrap();
+            let l = m.lesson(key).unwrap_or_else(|| panic!("{dir} {key}"));
+            let (shown, hint) = crate::module::learner_sections(&l.body_md);
+            let mut h = Sha256::new();
+            h.update(render(&shown, &m.id));
+            h.update(
+                hint.as_deref()
+                    .map(|h| render(h, &m.id))
+                    .unwrap_or_default(),
+            );
+            let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(hex, want, "{dir} {key}");
+        }
+    }
+
+    #[test]
+    fn unsafe_link_schemes_render_as_text() {
+        for md in [
+            "[go](javascript:alert(1))",
+            "[go](JavaScript:alert(1))",
+            "[go](<java\tscript:alert(1)>)",
+            "[go](&#106;avascript:alert(1))",
+            "[go](<  javascript:alert(1)>)",
+            "[go](data:text/html,x)",
+            "[go](vbscript:msgbox)",
+            "[go](file:///etc/passwd)",
+            "[go][ref]\n\n[ref]: javascript:alert(1)",
+            "[go](javascript:alert(1) \"title\")",
+        ] {
+            assert_eq!(render(md, "m"), "<p>go</p>\n", "{md:?}");
+        }
+        // An autolink keeps its text, the URL itself, as text.
+        let html = render("<javascript:alert(1)>", "m");
+        assert!(!html.contains("href"), "{html}");
+        // Markup inside the link text stays; so do the links around it.
+        assert_eq!(
+            render("a [*b*](javascript:x) [c](https://e.com/) [d](#x) [e](x/y.md)", "m"),
+            "<p>a <em>b</em> <a href=\"https://e.com/\">c</a> <a href=\"#x\">d</a> <a href=\"x/y.md\">e</a></p>\n"
+        );
+        assert_eq!(
+            render("[m](mailto:a@e.com) [h](http://e.com) [p](//e.com/x)", "m"),
+            "<p><a href=\"mailto:a@e.com\">m</a> <a href=\"http://e.com\">h</a> <a href=\"//e.com/x\">p</a></p>\n"
+        );
     }
 
     #[test]

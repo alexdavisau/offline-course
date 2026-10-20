@@ -88,7 +88,7 @@ impl From<io::Error> for BuildError {
 /// a bundle carries, because without it a solution that deletes a starter
 /// file fails once downloaded. Install checks it as `validate` does
 /// (`static_problems`), and it is only ever read.
-fn is_solution_removed_list(path: &str) -> bool {
+pub(crate) fn is_solution_removed_list(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     parts.len() == 4 && parts[0] == "solutions" && parts[3] == REMOVED_FILE
 }
