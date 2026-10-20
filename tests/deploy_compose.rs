@@ -1,7 +1,7 @@
 //! `deploy/compose.yml` is what `deploy/render-compose.sh` writes for the
 //! deployed capacity (8 slots, a 3g floor), so the two can't drift; the
 //! script sizes everything from the one number; and `deploy/compose.prev.yml`
-//! is the stack it replaces (Plan 2c's), for rollback.
+//! is the stack it replaces (Plan 2d's), for rollback.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -84,20 +84,20 @@ fn image(text: &str) -> &str {
         .expect("the compose names an image")
 }
 
-/// The rollback stack is the one this compose replaces: the Plan 2c
+/// The rollback stack is the one this compose replaces: the Plan 2d
 /// stack, byte for byte, which differs from this one only in its image
 /// (P15), so it goes back as it was (deploy/README.md, "Rollback").
 #[test]
 fn the_previous_compose_is_a_whole_rollback() {
     let prev = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.prev.yml")).unwrap();
     let now = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.yml")).unwrap();
-    assert_eq!(image(&prev), "trainer-local:2026-10-20-76fce01");
+    assert_eq!(image(&prev), "trainer-local:2026-10-21-85b3e62");
     assert_ne!(image(&prev), image(&now));
-    // The 2c stack was this script's output for its image.
+    // The 2d stack was this script's output for its image.
     assert_eq!(
-        rendered(&[("TRAINER_IMAGE", "trainer-local:2026-10-20-76fce01")]),
+        rendered(&[("TRAINER_IMAGE", "trainer-local:2026-10-21-85b3e62")]),
         prev,
-        "compose.prev.yml is not the 2c stack"
+        "compose.prev.yml is not the 2d stack"
     );
     let differ: Vec<(&str, &str)> = prev
         .lines()
