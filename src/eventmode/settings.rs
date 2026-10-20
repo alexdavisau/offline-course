@@ -1,0 +1,234 @@
+//! Event settings (Plan 2d): team mode, the play and gated chapters, the
+//! accusation, scoring numbers and the hint rule, and their validation
+//! against a module.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use super::runs_in_event;
+use crate::module::{Lesson, Module};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TeamMode {
+    /// The facilitator seats everyone (the default: it needs nothing from the room).
+    #[default]
+    Assigned,
+    /// Members pick their own table until the event starts running.
+    SelfSelect,
+}
+
+/// The highest value of any [`Points`] number.
+pub const MAX_POINTS: u32 = 1000;
+/// The highest `hint_unlock_after`.
+pub const MAX_HINT_UNLOCK_AFTER: u8 = 10;
+
+/// Scoring numbers (Task 5's rules table). Each is 0–[`MAX_POINTS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Points {
+    pub clue: u32,
+    pub clue_bonus: [u32; 3],
+    pub accusation: u32,
+    pub accusation_bonus: [u32; 3],
+    pub optional_goal: u32,
+    pub debrief: u32,
+}
+
+impl Default for Points {
+    fn default() -> Self {
+        Points {
+            clue: 100,
+            clue_bonus: [50, 30, 20],
+            accusation: 300,
+            accusation_bonus: [300, 200, 100],
+            optional_goal: 50,
+            debrief: 150,
+        }
+    }
+}
+
+impl Points {
+    fn named(&self) -> Vec<(String, u32)> {
+        let mut out = vec![
+            ("clue".to_string(), self.clue),
+            ("accusation".to_string(), self.accusation),
+            ("optional_goal".to_string(), self.optional_goal),
+            ("debrief".to_string(), self.debrief),
+        ];
+        for (i, v) in self.clue_bonus.iter().enumerate() {
+            out.push((format!("clue_bonus[{i}]"), *v));
+        }
+        for (i, v) in self.accusation_bonus.iter().enumerate() {
+            out.push((format!("accusation_bonus[{i}]"), *v));
+        }
+        out
+    }
+}
+
+/// An event's settings. Show answer (off), accusation feedback (count
+/// only) and leaderboard visibility (from `revealed`) are fixed event
+/// rules, not settings. Unknown keys are rejected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EventSettings {
+    pub team_mode: TeamMode,
+    /// Chapter directories (`02-without-sql`) played for points.
+    pub play_chapters: Vec<String>,
+    /// Chapter directories hidden until the reveal (the debrief).
+    pub gated_chapters: Vec<String>,
+    /// The accusation's lesson key; `None` means the play chapters' one
+    /// `project` lesson.
+    pub accusation: Option<String>,
+    pub points: Points,
+    /// Wrong answers on a lesson before its hint unlocks (0–10).
+    pub hint_unlock_after: u8,
+    /// Shown to the room; nothing enforces it.
+    pub duration_min: Option<u16>,
+}
+
+impl Default for EventSettings {
+    fn default() -> Self {
+        EventSettings {
+            team_mode: TeamMode::Assigned,
+            play_chapters: Vec::new(),
+            gated_chapters: Vec::new(),
+            accusation: None,
+            points: Points::default(),
+            hint_unlock_after: 2,
+            duration_min: Some(20),
+        }
+    }
+}
+
+impl EventSettings {
+    /// The defaults for `m`: the module's first chapter whose scope can all
+    /// be played on this server, and its last chapter, gated. Validation
+    /// still decides; a module with no playable chapter gets its first.
+    pub fn default_for(m: &Module, sandbox_on: bool) -> EventSettings {
+        let Some((last, rest)) = m.chapters.split_last() else {
+            return EventSettings::default();
+        };
+        let candidate = |c: &str| EventSettings {
+            play_chapters: vec![c.to_string()],
+            gated_chapters: vec![last.dir.clone()],
+            ..EventSettings::default()
+        };
+        rest.iter()
+            .map(|c| candidate(&c.dir))
+            .find(|s| s.validate(m, sandbox_on).is_ok())
+            .unwrap_or_else(|| candidate(&m.chapters[0].dir))
+    }
+
+    fn in_chapters<'a>(chapters: &'a [String]) -> impl Fn(&Lesson) -> bool + 'a {
+        move |l| chapters.contains(&l.chapter_dir)
+    }
+
+    /// The lessons an event plays (P5): the play chapters' lessons, then
+    /// every lesson they `builds_on` that isn't in a gated chapter, in
+    /// module order. The gate, the module view, the scorer and the board
+    /// all use this.
+    pub fn play_scope<'a>(&self, m: &'a Module) -> Vec<&'a Lesson> {
+        let in_play = Self::in_chapters(&self.play_chapters);
+        let in_gated = Self::in_chapters(&self.gated_chapters);
+        let built_on: HashSet<&str> = m
+            .lessons()
+            .filter(|l| in_play(l))
+            .flat_map(|l| l.builds_on.iter().map(String::as_str))
+            .collect();
+        m.lessons()
+            .filter(|l| in_play(l) || (built_on.contains(l.key.as_str()) && !in_gated(l)))
+            .collect()
+    }
+
+    /// The gated chapters' lessons, in module order.
+    pub fn gated_lessons<'a>(&self, m: &'a Module) -> Vec<&'a Lesson> {
+        let in_gated = Self::in_chapters(&self.gated_chapters);
+        m.lessons().filter(|l| in_gated(l)).collect()
+    }
+
+    /// The accusation: the lesson `accusation` names, or the play
+    /// chapters' one `project` lesson. `None` when that isn't exactly one.
+    pub fn accusation_lesson<'a>(&self, m: &'a Module) -> Option<&'a Lesson> {
+        let in_play = Self::in_chapters(&self.play_chapters);
+        let mut play = m.lessons().filter(|l| in_play(l));
+        match &self.accusation {
+            Some(key) => play.find(|l| l.key == *key),
+            None => {
+                let projects: Vec<&Lesson> = play.filter(|l| l.project).collect();
+                (projects.len() == 1).then(|| projects[0])
+            }
+        }
+    }
+
+    /// Whether these settings can run `m` on this server (P7: the web layer
+    /// passes whether the sandbox is on). Every problem is listed.
+    pub fn validate(&self, m: &Module, sandbox_on: bool) -> Result<(), Vec<String>> {
+        let mut errs = Vec::new();
+        let chapters: HashSet<&str> = m.chapters.iter().map(|c| c.dir.as_str()).collect();
+        for (list, name) in [
+            (&self.play_chapters, "play_chapters"),
+            (&self.gated_chapters, "gated_chapters"),
+        ] {
+            if list.is_empty() {
+                errs.push(format!("{name} needs at least one chapter"));
+            }
+            let mut seen = HashSet::new();
+            for c in list {
+                if !chapters.contains(c.as_str()) {
+                    errs.push(format!("{name}: there is no chapter \"{c}\" in {}", m.id));
+                }
+                if !seen.insert(c) {
+                    errs.push(format!("{name} lists \"{c}\" twice"));
+                }
+            }
+        }
+        for c in &self.play_chapters {
+            if self.gated_chapters.contains(c) {
+                errs.push(format!(
+                    "\"{c}\" is in both play_chapters and gated_chapters; a chapter is one or the other"
+                ));
+            }
+        }
+
+        let mut lessons = self.play_scope(m);
+        lessons.extend(self.gated_lessons(m));
+        for l in lessons {
+            if let Err(why) = runs_in_event(l, sandbox_on) {
+                errs.push(format!(
+                    "lesson \"{}\" ({}) can't be in an event: it {}",
+                    l.key,
+                    l.chapter_dir,
+                    why.strip_prefix("this lesson ").unwrap_or(why)
+                ));
+            }
+        }
+
+        if !self.play_chapters.is_empty() && self.accusation_lesson(m).is_none() {
+            errs.push(match &self.accusation {
+                Some(k) => format!("accusation: there is no lesson \"{k}\" in the play chapters"),
+                None => "the play chapters need exactly one accusation (a project lesson); \
+                         with more than one, choose it with accusation"
+                    .to_string(),
+            });
+        }
+
+        if self.hint_unlock_after > MAX_HINT_UNLOCK_AFTER {
+            errs.push(format!(
+                "hint_unlock_after is 0 to {MAX_HINT_UNLOCK_AFTER} (got {})",
+                self.hint_unlock_after
+            ));
+        }
+        for (name, v) in self.points.named() {
+            if v > MAX_POINTS {
+                errs.push(format!("points.{name} is 0 to {MAX_POINTS} (got {v})"));
+            }
+        }
+        if errs.is_empty() {
+            Ok(())
+        } else {
+            Err(errs)
+        }
+    }
+}
