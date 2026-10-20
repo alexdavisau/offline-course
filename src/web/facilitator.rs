@@ -167,6 +167,7 @@ async fn list_events(State(state): State<AppState>) -> ApiResult {
                 "module_id": s.event.module_id,
                 "state": s.event.state,
                 "team_mode": s.event.settings.team_mode,
+                "bonus_mode": s.event.settings.bonus_mode,
                 "tables": s.tables,
                 "members": s.members,
                 "created_by": s.event.created_by,

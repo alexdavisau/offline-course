@@ -19,7 +19,8 @@
 //! `bonus_mode` (Task 5b, Alex) decides who the "first three" are:
 //! `first` places tables by solve time; `fastest` by split, the running
 //! seconds since the table's previous counted solve in the play scope (or
-//! since the event first ran), paused time left out, equal splits to the
+//! since the event first ran, or since the table was added if it joined
+//! later), paused time left out, equal splits to the
 //! lower `seq`. Base points are the same in both.
 //!
 //! Only `attempt`s the server itself recorded (`device_id`), under the
@@ -233,7 +234,11 @@ pub fn score(
     // The place of each table on each lesson, by its bonus mode's key.
     let rank_by: Vec<HashMap<&str, When>> = first
         .iter()
-        .map(|f| rank_keys(settings.bonus_mode, f, &lessons, &log, play.from))
+        .zip(&teams)
+        .map(|(f, t)| {
+            let start = play.from.map(|from| from.max(added_at(t, &log)));
+            rank_keys(settings.bonus_mode, f, &lessons, &log, start)
+        })
         .collect();
     let mut places: HashMap<(&str, usize), usize> = HashMap::new();
     for &(l, _) in &lessons {
@@ -363,11 +368,22 @@ pub fn score(
     }
 }
 
+/// When `t` was added to the event: its `team_added` log row, or its
+/// `created_at` when that row doesn't read. A table there before the
+/// window opened starts its first split at the window; one added while
+/// the event runs starts it when it was added (Task 5b review).
+fn added_at(t: &Team, log: &[LogRow]) -> i64 {
+    log.iter()
+        .find(|r| r.kind == LogKind::TeamAdded && r.team_id.as_deref() == Some(t.id.as_str()))
+        .map_or(t.created_at, |r| r.at)
+}
+
 /// What one table's solves are placed by: `(seconds, seq)`, lowest
 /// first. Under [`BonusMode::First`], the solve time. Under
 /// [`BonusMode::Fastest`], a clue's or the accusation's split: the running
 /// seconds (paused time left out) since the table's previous solve of a
-/// play lesson, or since `play_from` for its first. Only `first`'s solves
+/// play lesson, or since `play_from` for its first: the window's start,
+/// or when the table was added if that was later ([`added_at`]). Only `first`'s solves
 /// count, so a pass that doesn't count, or a second pass, is never a
 /// previous solve. Debrief lessons, which carry no bonus, keep their time.
 fn rank_keys<'a>(

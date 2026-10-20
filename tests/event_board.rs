@@ -720,3 +720,29 @@ async fn unseated_members_listed() {
         "dee display"
     );
 }
+
+#[tokio::test]
+async fn bonus_mode_shown_in_list_and_status() {
+    let s = Server::new();
+    let ann = s.learner("ann");
+    let a = s.cookie(&ann);
+    let ev = s.event("events", 2, json!({"bonus_mode": "fastest"})).await;
+    s.seat_at(&ev, &[&ann], 0).await;
+    let (status, list) = s.fac(Method::GET, "/api/facilitator/events", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == ev.id.as_str())
+        .unwrap();
+    assert_eq!(row["bonus_mode"], "fastest");
+
+    s.reach(&ev, "running").await;
+    // Hidden with the leaderboard until the reveal.
+    assert!(status_of(&s, &a).await.get("bonus_mode").is_none());
+    s.go(&ev, "revealed").await;
+    assert_eq!(status_of(&s, &a).await["bonus_mode"], "fastest");
+    s.go(&ev, "closed").await;
+    assert_eq!(status_of(&s, &a).await["bonus_mode"], "fastest");
+}

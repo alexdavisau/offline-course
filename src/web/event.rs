@@ -94,7 +94,8 @@ pub const EVENT_ENDED: &str = "This event ended.";
 
 /// `GET /api/event/status`: the caller's live event, or the one they were
 /// in that closed in the last 7 days (with its board visible), or
-/// `{event: null}`. `score` and `rank` join from the reveal (Task 5);
+/// `{event: null}`. `score`, `rank` and `bonus_mode` join from the reveal
+/// (Tasks 5 and 5b);
 /// a closed event's come from its final board. When the board can't be
 /// scored, `score_unavailable` says why instead. An event closed before
 /// its reveal has `notice` "This event ended." and no board.
@@ -131,6 +132,15 @@ async fn status(State(state): State<AppState>, Extension(user): Extension<User>)
             let mut body = status_json(&server, &event, team.as_ref(), visible, elapsed)?;
             if event.state == EventState::Closed && !visible {
                 body["notice"] = json!(EVENT_ENDED);
+            }
+            if visible {
+                // The rule the board was scored under, so the screen can
+                // label it: a closed event's is its final board's.
+                let mode = match snap.as_ref().map(|s| &s.leaderboard) {
+                    Some(Ok(board)) => board.bonus_mode,
+                    _ => event.settings.bonus_mode,
+                };
+                body["bonus_mode"] = json!(mode);
             }
             if let (Some(t), true, Some(snap)) = (&team, visible, &snap) {
                 // A board that can't be scored costs the score, never the

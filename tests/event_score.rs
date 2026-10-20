@@ -1002,3 +1002,44 @@ fn fastest_mode_is_deterministic() {
     let got = score(&s, &m, &shuffled_teams, &shuffled, &shuffled_log, SERVER);
     assert_eq!(got, want);
 }
+
+#[test]
+fn fastest_mode_late_table_splits_from_when_it_was_added() {
+    // t2 joins 100 s into the event and solves `first` 10 s later; t1,
+    // there from the start, takes 50 s. A late table's first split runs
+    // from its own `team_added` row, so t2 is fastest.
+    let (m, s) = with_mode(BonusMode::Fastest);
+    let mut sc = Script::new(&m);
+    sc.pass("t1", "first", RUNNING + 50);
+    sc.pass("t2", "first", RUNNING + 110);
+    let mut log = full_log();
+    log.push(log_row(
+        5,
+        0,
+        LogKind::TeamAdded,
+        Some("t1"),
+        json!({"name": "Table 1", "position": 1}),
+    ));
+    log.push(log_row(
+        6,
+        RUNNING + 100,
+        LogKind::TeamAdded,
+        Some("t2"),
+        json!({"name": "Table 2", "position": 2}),
+    ));
+    let b = run(&s, &m, 2, &sc, &log);
+    assert_eq!(places_on(&b, "first"), ["t2", "t1"]);
+    assert_eq!(bonus_on(&b, "t2", "first"), Some(50));
+    assert_eq!(bonus_on(&b, "t1", "first"), Some(30));
+
+    // Without a readable row, the table's `created_at` says when.
+    let mut late = teams(2);
+    late[1].created_at = RUNNING + 100;
+    let b = score(&s, &m, &late, &sc.events, &full_log(), SERVER);
+    assert_eq!(places_on(&b, "first"), ["t2", "t1"]);
+
+    // Under `first`, solve time alone decides, late or not.
+    let (m, s) = with_mode(BonusMode::First);
+    let b = run(&s, &m, 2, &sc, &log);
+    assert_eq!(places_on(&b, "first"), ["t1", "t2"]);
+}
