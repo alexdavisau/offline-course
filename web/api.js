@@ -39,6 +39,8 @@ async function request(method, path, body, raw) {
   if (!res.ok) {
     const err = new ApiError(res.status, (data && data.error) || `request failed (${res.status})`);
     err.diagnostics = (data && data.diagnostics) || [];
+    // An event's settings answer 400 with each problem under `errors`.
+    err.errors = (data && Array.isArray(data.errors) && data.errors) || [];
     // A downloaded module's code wants the person's trust first: {id, version, title, origin}.
     err.needsTrust = (data && data.needs_trust) || null;
     // 429 and 503 say when to try again, in seconds.
@@ -152,3 +154,35 @@ export const ptyUrl = (id, key) => {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   return `${scheme}//${location.host}/api/pty/${seg(id)}/${seg(key)}`;
 };
+
+// The facilitator console (server role, facilitator). Events are shared by
+// every facilitator; settings and points change only in draft or lobby.
+const eventPath = (id) => `/api/facilitator/events/${seg(id)}`;
+// The modules an event can play here: [{id, title, version, defaults,
+// chapters: [{dir, title, lessons, needs_local}]}].
+export const eventModules = () => request("GET", "/api/facilitator/modules");
+export const events = () => request("GET", "/api/facilitator/events");
+// {title, module_id, settings?, names?|tables?}: 201 with the event's detail.
+export const createEvent = (body) => request("POST", "/api/facilitator/events", body);
+// The event with its settings, `teams`, `roster` and `card_origin`.
+export const eventDetail = (id) => request("GET", eventPath(id));
+// {title?, settings?, points?}: answers the detail.
+export const updateEvent = (id, change) => request("PATCH", eventPath(id), change);
+export const addTable = (id, name) => request("POST", `${eventPath(id)}/teams`, name ? { name } : {});
+export const renameTable = (id, team, name) => request("PATCH", `${eventPath(id)}/teams/${seg(team)}`, { name });
+// `to` is lobby, running, paused, revealed or closed; 409 with the reason.
+export const moveEvent = (id, to) => request("POST", `${eventPath(id)}/transition`, { to });
+// The live board; with `since` the current token it is {unchanged, token, live}.
+export const eventBoard = (id, since) => request("GET", `${eventPath(id)}/board${since ? `?since=${seg(since)}` : ""}`);
+export const facilitatorLeaderboard = (id) => request("GET", `${eventPath(id)}/leaderboard`);
+// A prize (or penalty) for one table: -1000 to 1000 points, a 1–60 character label.
+export const award = (id, team, points, label) => request("POST", `${eventPath(id)}/awards`, { team, points, label });
+// Enabled learners whose username or display name contains `q`.
+export const findUsers = (q) => request("GET", `/api/facilitator/users?q=${seg(q)}`);
+// {user_ids?, usernames?, team?}: {added, refused: [{username, reason}], already}.
+export const addMembers = (id, body) => request("POST", `${eventPath(id)}/members`, body);
+// `team` is a table's id, or null to unseat.
+export const seatMember = (id, user, team) => request("PATCH", `${eventPath(id)}/members/${seg(user)}`, { team });
+export const removeMember = (id, user) => request("DELETE", `${eventPath(id)}/members/${seg(user)}`);
+// A member's own event's board, from the reveal on (403 before).
+export const memberLeaderboard = () => request("GET", "/api/event/leaderboard");

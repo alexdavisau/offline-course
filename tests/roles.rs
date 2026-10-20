@@ -132,6 +132,7 @@ const ALL_ROUTES: &[(Method, &str)] = &[
         Method::POST,
         "/api/facilitator/events/{id}/awards/{award}/void",
     ),
+    (Method::GET, "/api/facilitator/modules"),
     (Method::GET, "/api/facilitator/users"),
     (Method::POST, "/api/facilitator/events/{id}/members"),
     (Method::PATCH, "/api/facilitator/events/{id}/members/{user}"),

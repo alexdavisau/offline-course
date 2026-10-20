@@ -27,7 +27,9 @@ use super::auth::{card_origin, server_state};
 use super::{error, ApiError, ApiJson, AppState, OptionalJson};
 use crate::accounts::{unix_seconds, username_key, User, UserRole};
 use crate::eventmode::board::Poll;
-use crate::eventmode::{Event, EventError, EventSettings, EventState, SeatBy, Team, MAX_TABLES};
+use crate::eventmode::{
+    runs_in_event, Event, EventError, EventSettings, EventState, SeatBy, Team, MAX_TABLES,
+};
 use crate::server::ServerState;
 
 type ApiResult = Result<Response, ApiError>;
@@ -82,6 +84,7 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             "/api/facilitator/events/{id}/awards/{award}/void",
             post(void_award),
         ),
+        (Method::GET, "/api/facilitator/modules", get(event_modules)),
         (Method::GET, "/api/facilitator/users", get(find_users)),
         (
             Method::POST,
@@ -182,6 +185,51 @@ async fn list_events(State(state): State<AppState>) -> ApiResult {
                 "unreadable": true,
                 "reason": u.reason,
             }),
+        })
+        .collect();
+    Ok(Json(list).into_response())
+}
+
+/// `GET /api/facilitator/modules`: the modules an event can play on this
+/// server (their default settings validate, sandbox or not), for the
+/// console's create form: `{id, title, version, defaults, chapters}`, each
+/// chapter `{dir, title, lessons, needs_local}`, where `needs_local`
+/// counts its lessons that can't be in an event here (they need the
+/// learner's own computer, or run learner Python).
+async fn event_modules(State(state): State<AppState>) -> ApiResult {
+    server_of(&state)?;
+    let sandbox_on = has_sandbox(&state);
+    let set = state.modules.snapshot();
+    let list: Vec<Value> = set
+        .modules
+        .iter()
+        .filter_map(|m| {
+            let defaults = EventSettings::default_for(m, sandbox_on);
+            defaults.validate(m, sandbox_on).ok()?;
+            let chapters: Vec<Value> = m
+                .chapters
+                .iter()
+                .map(|c| {
+                    let needs_local = c
+                        .lessons
+                        .iter()
+                        .filter(|l| runs_in_event(l, sandbox_on).is_err())
+                        .count();
+                    json!({
+                        "dir": c.dir,
+                        "title": c.title,
+                        "lessons": c.lessons.len(),
+                        "needs_local": needs_local,
+                    })
+                })
+                .collect();
+            Some(json!({
+                "id": m.id,
+                "title": m.title,
+                "version": m.version,
+                "defaults": defaults,
+                "chapters": chapters,
+            }))
         })
         .collect();
     Ok(Json(list).into_response())

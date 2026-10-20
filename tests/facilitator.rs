@@ -249,6 +249,70 @@ async fn create_event_defaults_on_case_0() {
     case_0_defaults(&s, "02-without-sql").await;
 }
 
+/// The create form's module list: only modules an event can play here,
+/// each chapter with how many of its lessons can't be in an event.
+#[tokio::test]
+async fn event_modules_list_playable_modules_and_chapters() {
+    let s = Server::new(
+        vec![
+            module("tests/fixtures_events/events"),
+            module("modules/case-0"),
+            module("modules/vim"),
+        ],
+        |_| {},
+    );
+    let (status, body) = s.send(Method::GET, "/api/facilitator/modules", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let list = body.as_array().unwrap();
+    let ids: Vec<&str> = list.iter().map(|m| m["id"].as_str().unwrap()).collect();
+    // Vim's lessons need a terminal: no event can play it here.
+    assert_eq!(ids, ["events", "case-0"]);
+
+    let chapters = |id: &str| -> Vec<(String, u64, u64)> {
+        list.iter().find(|m| m["id"] == id).unwrap()["chapters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["dir"].as_str().unwrap().to_string(),
+                    c["lessons"].as_u64().unwrap(),
+                    c["needs_local"].as_u64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    // Learner Python can't be in an event (P4).
+    assert_eq!(
+        chapters("events"),
+        [
+            ("01-warm-up".to_string(), 3, 0),
+            ("02-python".to_string(), 2, 1),
+            ("03-debrief".to_string(), 1, 0),
+        ]
+    );
+    // Without the sandbox, case-0's SQL chapter needs the local app.
+    let case = chapters("case-0");
+    assert_eq!(case[0].0, "01-the-case");
+    assert!(case[0].2 > 0, "{case:?}");
+    assert_eq!(case[1], ("02-without-sql".to_string(), case[1].1, 0));
+    let defaults = &list[1]["defaults"];
+    assert_eq!(strings(&defaults["play_chapters"]), ["02-without-sql"]);
+    assert_eq!(defaults["bonus_mode"], "first");
+
+    // Facilitators only.
+    let lee = s.user("lee", &[UserRole::Learner]);
+    let (status, _) = s
+        .send_as(
+            &s.cookie_for(&lee),
+            Method::GET,
+            "/api/facilitator/modules",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
 #[cfg(feature = "sandbox")]
 #[tokio::test]
 async fn create_event_defaults_on_case_0_with_the_sandbox() {

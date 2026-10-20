@@ -68,6 +68,9 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
         Method::POST,
         "/api/facilitator/events/{id}/awards/{award}/void",
     ),
+    // The create form's module list (Task 8): the modules an event can
+    // play here, with each chapter's lessons that can't be in one.
+    (Method::GET, "/api/facilitator/modules"),
     // The roster (Task 3): the learner picker (enabled learners only, no
     // secrets), adding by id or pasted usernames, seating, moving,
     // unseating and removing (until the reveal).

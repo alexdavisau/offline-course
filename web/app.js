@@ -16,6 +16,11 @@ import { accountView } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
+import { facilitatorEventsView, eventFormView } from "./views/facilitator_events.js";
+import { facilitatorRosterView } from "./views/facilitator_roster.js";
+import { facilitatorConsoleView } from "./views/facilitator_console.js";
+import { eventCardsView } from "./views/event_cards.js";
+import { eventLeaderboardView } from "./views/event_leaderboard.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -118,6 +123,9 @@ function renderHeader() {
   // The configurator is admin only (always the case in the local app).
   const themeLink = document.querySelector('[data-nav="theme"]');
   if (themeLink) themeLink.hidden = !isAdmin();
+  // The facilitator console: server role, facilitator only.
+  const eventsLink = document.querySelector('[data-nav="events"]');
+  if (eventsLink) eventsLink.hidden = !isFacilitator();
   document.body.classList.toggle("signed-out", isServer() && !me.id);
   document.body.classList.toggle("signed-in", isServer() && !!me.id);
   headerEnd.replaceChildren(...end);
@@ -132,6 +140,11 @@ function isServer() {
 /** Whether /api/me lists the admin role (the local app's one learner does). */
 function isAdmin() {
   return !!me && Array.isArray(me.roles) && me.roles.includes("admin");
+}
+
+/** Whether the signed-in server user may run events. */
+function isFacilitator() {
+  return isServer() && !!me.id && Array.isArray(me.roles) && me.roles.includes("facilitator");
 }
 
 async function loadMe() {
@@ -333,12 +346,25 @@ async function route() {
     } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && isServer() && isAdmin()) {
       setNav(null);
       show(await adminUsersView({}, ctx));
+    } else if (parts[0] === "facilitator" && isFacilitator()) {
+      setNav("events");
+      const [, e, id, sub] = parts;
+      if (parts.length === 1) show(await facilitatorEventsView({}, ctx));
+      else if (e === "new" && parts.length === 2) show(await eventFormView({}, ctx));
+      else if (e === "e" && parts.length === 3) show(await facilitatorConsoleView({ id }, ctx));
+      else if (e === "e" && parts.length === 4 && sub === "people") show(await facilitatorRosterView({ id }, ctx));
+      else if (e === "e" && parts.length === 4 && sub === "cards") show(await eventCardsView({ id }, ctx));
+      else if (e === "e" && parts.length === 4 && sub === "edit") show(await eventFormView({ id }, ctx));
+      else show(notFound());
+    } else if (parts[0] === "event" && parts[1] === "leaderboard" && parts.length === 3 && isServer()) {
+      setNav(null);
+      show(await eventLeaderboardView({ id: parts[2] }, ctx));
     } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
       setNav("theme");
       show(await settingsView({ name: params.get("name") }, ctx));
     } else {
       setNav(null);
-      show(h("section", { class: "page" }, h("h1", {}, "Page not found"), h("p", {}, h("a", { href: "#/" }, "Back to the library"))));
+      show(notFound());
     }
   } catch (e) {
     if (e.status === 401) {
@@ -351,6 +377,10 @@ async function route() {
     }
     show(h("section", { class: "page" }, errorBox(e)));
   }
+}
+
+function notFound() {
+  return h("section", { class: "page" }, h("h1", {}, "Page not found"), h("p", {}, h("a", { href: "#/" }, "Back to the library")));
 }
 
 // ---------- first run ----------

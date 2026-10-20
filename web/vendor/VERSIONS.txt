@@ -92,3 +92,10 @@ Vendored once from jsdelivr on 2026-10-17 (@fontsource 5.3.0, published 2026-07-
   sha256 cb84238e7b852f2d22b91a598289f13b31cbc7a2d618fd2c0628ecb69459fbeb  fonts/nunito-sans-latin-700-normal.woff2
   https://cdn.jsdelivr.net/npm/@fontsource/nunito-sans@5.3.0/LICENSE
   sha256 6632e6c45fcc18cc03909a0a53d84e9775185e06203ff80d6367cf93959b91a8  fonts/LICENSE-nunito-sans.txt
+
+Vendored once from jsdelivr on 2026-10-20; served offline from web/vendor/qrcode/. Files are byte-for-byte upstream (MIT, its licence header kept in the file). Loaded only by the table cards view (#/facilitator/e/<id>/cards), on first use.
+2.0.x moved the file to dist/; 1.5.2 (published 2025-06-26) is the latest release with qrcode.js at the package root, the approved URL.
+
+qrcode-generator@1.5.2
+  https://cdn.jsdelivr.net/npm/qrcode-generator@1.5.2/qrcode.js
+  sha256 18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780  qrcode/qrcode.js
