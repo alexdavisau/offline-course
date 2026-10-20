@@ -1,14 +1,14 @@
 // The event bar (Plan 2d Task 9): a strip under the header for a member of
 // a live event, on every screen: the event's title, their table, its state,
 // the clock, and their table's score and rank once the leaderboard is
-// visible. While the event is paused a full-screen overlay covers the page
+// visible (never in a test event, which shows a TEST badge instead). While the event is paused a full-screen overlay covers the page
 // (the page stays underneath, so nothing typed is lost). app.js polls the
 // member status and feeds both; they patch their text in place, so a poll
 // that changes nothing changes nothing on screen. Every name is text.
 
 import { h } from "../ui.js";
 import { clockText, backoffMs } from "./facilitator_console.js";
-import { STATE_LABELS } from "./facilitator_events.js";
+import { STATE_LABELS, TEST_LABEL, TEST_TITLE } from "./facilitator_events.js";
 
 /** A member's status poll: often enough for the pause overlay to show
  * within 5 s of the pause. */
@@ -75,6 +75,7 @@ export function barModel(status, elapsed) {
     table: status.team ? status.team.name : "No table yet",
     state: STATE_LABELS[ev.state] || ev.state,
     stateKey: ev.state,
+    test: !!ev.test,
     clock: clockOf(ev, elapsed ?? ev.elapsed ?? 0),
     score: shown && typeof status.score === "number" && typeof status.rank === "number" ? `${status.score} points · ${rankText(status.rank)}` : null,
     leaderboard: shown ? memberLeaderboardHref(ev.id) : null,
@@ -109,13 +110,14 @@ export function statusKey(status) {
  */
 export function eventBar() {
   const title = h("a", { class: "eb-title" });
+  const test = h("span", { class: "tag test-badge eb-test", title: TEST_TITLE, hidden: true }, TEST_LABEL);
   const table = h("span", { class: "eb-table" });
   const state = h("span", { class: "tag state-pill eb-state" });
   const clock = h("span", { class: "eb-clock", role: "timer", "aria-live": "off" });
   const score = h("span", { class: "eb-score" });
   const board = h("a", { class: "eb-board" }, "Leaderboard");
   const problem = h("span", { class: "eb-problem", role: "alert" });
-  const el = h("div", { class: "event-bar", role: "region", "aria-label": "Your event", hidden: true }, title, table, state, clock, score, board, problem);
+  const el = h("div", { class: "event-bar", role: "region", "aria-label": "Your event", hidden: true }, title, test, table, state, clock, score, board, problem);
   let last = null; // the last status shown
   let base = { elapsed: 0, at: 0 }; // the clock as of the last poll
   let ticker = null;
@@ -146,11 +148,12 @@ export function eventBar() {
       el.hidden = false;
       set(problem, problemText);
       if (!m) {
-        for (const n of [title, table, state, clock, score, board]) n.hidden = true;
+        for (const n of [title, test, table, state, clock, score, board]) n.hidden = true;
         return;
       }
       set(title, m.title);
       if (title.getAttribute("href") !== m.home) title.setAttribute("href", m.home);
+      test.hidden = !m.test;
       set(table, m.table);
       set(state, m.state);
       state.className = `tag state-pill eb-state state-${m.stateKey}`;

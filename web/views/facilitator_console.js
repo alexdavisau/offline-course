@@ -10,7 +10,7 @@
 
 import * as api from "../api.js";
 import { h, icon } from "../ui.js";
-import { STATE_LABELS, bonusModeText, eventHref, statePill } from "./facilitator_events.js";
+import { STATE_LABELS, bonusModeText, eventHref, isTest, statePill, testBadge } from "./facilitator_events.js";
 import { tableSelect, unseatedText } from "./facilitator_roster.js";
 
 export const POLL_MS = 3000;
@@ -42,6 +42,25 @@ export function primaryAction(state) {
 
 export const revealAllowed = (state) => state === "running" || state === "paused";
 export const closeAllowed = (state) => !!state && state !== "closed";
+
+/** Whether a test event can be deleted now: in draft, or once closed
+ * (Plan 2d.1). A real event never can. */
+export const deleteAllowed = (test, state) => !!test && (state === "draft" || state === "closed");
+
+/** The delete confirm's words: what goes, and what stays. `tables` is the
+ * event's number of tables; `state` its state. */
+export function deleteCopy({ tables = 0, state } = {}) {
+  const t = `${tables} table${tables === 1 ? "" : "s"}`;
+  const what =
+    state === "closed"
+      ? `the event, its ${t}, its list of people, everything the tables did (their answers, files and points) and the final leaderboard`
+      : `the event, its ${t} and its list of people`;
+  return {
+    title: "Delete this test event?",
+    body: `Deletes ${what}. People's own practice is kept. This can't be undone.`,
+    button: "Delete test event",
+  };
+}
 
 /** Moves that can't be undone ask first. */
 export const needsConfirm = (to) => to === "revealed" || to === "closed";
@@ -313,7 +332,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
   const header = h(
     "header",
     { class: "console-head" },
-    h("div", { class: "console-title" }, h("h1", {}, event.title), pillBox, reconnect),
+    h("div", { class: "console-title" }, h("h1", {}, event.title), isTest(event) ? testBadge() : null, pillBox, reconnect),
     h("div", { class: "console-meta" }, clockEl, unseatedEl, bonusEl),
     ticker,
     warning,
@@ -640,6 +659,31 @@ export async function facilitatorConsoleView({ id }, ctx) {
     confirmSheet.querySelector(".confirm-no").focus();
   }
 
+  /** Deletes a test event, after its confirm; then back to the list. */
+  function confirmDelete() {
+    closeMenu();
+    if (guard.busy("state") || !deleteAllowed(test, state)) return;
+    const copy = deleteCopy({ tables: board ? board.tables.length : event.teams.length, state });
+    const yes = h("button", { type: "button", class: "danger confirm-yes" }, copy.button);
+    yes.addEventListener("click", () => {
+      yes.disabled = true;
+      confirmSheet.close();
+      actionMsg.hidden = true;
+      const p = guard.run("state", async () => {
+        await api.deleteEvent(id);
+        if (ctx.live()) location.hash = "#/facilitator";
+      });
+      if (p) p.catch(showError);
+    });
+    confirmSheet.replaceChildren(
+      h("h2", { id: "confirm-title" }, copy.title),
+      h("p", {}, copy.body),
+      h("div", { class: "confirm-actions" }, yes, h("button", { type: "button", class: "confirm-no", onclick: () => confirmSheet.close() }, "Cancel")),
+    );
+    confirmSheet.showModal();
+    confirmSheet.querySelector(".confirm-no").focus();
+  }
+
   // ---------- the bottom bar ----------
   const primary = h("button", { type: "button", class: "primary bar-primary" });
   primary.addEventListener("click", () => {
@@ -649,6 +693,8 @@ export async function facilitatorConsoleView({ id }, ctx) {
   const reveal = h("button", { type: "button", class: "bar-reveal", onclick: () => confirmMove("revealed") }, "Reveal");
   const leaderboard = h("a", { class: "button bar-leaderboard", href: `#/event/leaderboard/${encodeURIComponent(id)}` }, "Leaderboard");
   const closeItem = h("button", { type: "button", class: "danger", role: "menuitem", onclick: () => confirmMove("closed") }, "Close the event");
+  const test = isTest(event);
+  const deleteItem = h("button", { type: "button", class: "danger", role: "menuitem", hidden: !deleteAllowed(test, state), onclick: () => confirmDelete() }, "Delete test event");
   const menu = h(
     "div",
     { class: "bar-menu", id: "console-menu", role: "menu", hidden: true },
@@ -656,6 +702,7 @@ export async function facilitatorConsoleView({ id }, ctx) {
     h("a", { class: "button", role: "menuitem", href: `${eventHref(id)}/cards` }, "Cards"),
     h("a", { class: "button", role: "menuitem", href: `${eventHref(id)}/edit` }, "Settings"),
     closeItem,
+    deleteItem,
   );
   const more = h("button", { type: "button", class: "bar-more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "console-menu" }, "More");
   function closeMenu() {
@@ -676,6 +723,8 @@ export async function facilitatorConsoleView({ id }, ctx) {
     primary.setAttribute("aria-busy", String(moving));
     reveal.disabled = !revealAllowed(state) || moving;
     closeItem.disabled = !closeAllowed(state) || moving;
+    deleteItem.hidden = !deleteAllowed(test, state);
+    deleteItem.disabled = moving;
     if (pillBox.firstChild && pillBox.firstChild.textContent !== (STATE_LABELS[state] || "Unknown")) pillBox.replaceChildren(statePill(state));
   }
 

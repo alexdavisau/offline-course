@@ -171,6 +171,8 @@ export const eventDetail = (id) => request("GET", eventPath(id));
 export const updateEvent = (id, change) => request("PATCH", eventPath(id), change);
 export const addTable = (id, name) => request("POST", `${eventPath(id)}/teams`, name ? { name } : {});
 export const renameTable = (id, team, name) => request("PATCH", `${eventPath(id)}/teams/${seg(team)}`, { name });
+// Deletes a test event, in draft or once closed (409 with the reason otherwise).
+export const deleteEvent = (id) => request("DELETE", eventPath(id));
 // `to` is lobby, running, paused, revealed or closed; 409 with the reason.
 export const moveEvent = (id, to) => request("POST", `${eventPath(id)}/transition`, { to });
 // The live board; with `since` the current token it is {unchanged, token, live}.
@@ -180,8 +182,9 @@ export const facilitatorLeaderboard = (id) => request("GET", `${eventPath(id)}/l
 export const award = (id, team, points, label) => request("POST", `${eventPath(id)}/awards`, { team, points, label });
 // Cancels the award at that log `seq` (once; 409 after the close).
 export const voidAward = (id, award) => request("POST", `${eventPath(id)}/awards/${seg(String(award))}/void`);
-// Enabled learners whose username or display name contains `q`.
-export const findUsers = (q) => request("GET", `/api/facilitator/users?q=${seg(q)}`);
+// Enabled learners whose username or display name contains `q`; for a
+// test event (`event`), facilitators too.
+export const findUsers = (q, event) => request("GET", `/api/facilitator/users?q=${seg(q)}${event ? `&event=${seg(event)}` : ""}`);
 // {user_ids?, usernames?, team?}: {added, refused: [{username, reason}], already}.
 export const addMembers = (id, body) => request("POST", `${eventPath(id)}/members`, body);
 // `team` is a table's id, or null to unseat.
@@ -190,7 +193,7 @@ export const removeMember = (id, user) => request("DELETE", `${eventPath(id)}/me
 // A member's own event's board, from the reveal on (403 before).
 export const memberLeaderboard = () => request("GET", "/api/event/leaderboard");
 // A member's event (server role): {event: {id, title, module_id, state,
-// elapsed, duration_min, team_mode}, team, tables, can_choose_team,
+// elapsed, duration_min, team_mode, test}, team, tables, can_choose_team,
 // leaderboard_visible, score?, rank?, notice?}, or {event: null}.
 export const eventStatus = () => request("GET", "/api/event/status");
 // Picks (or switches) table in a self-select event's lobby; answers the status.

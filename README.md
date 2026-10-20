@@ -191,6 +191,8 @@ The facilitator can seat, move or remove anyone until the reveal. A move takes n
 
 **Prizes.** The facilitator can give a table a prize: points (up to 1,000 either way) and a label (up to 60 characters), for example for the best explanation. A prize can be cancelled. Awards are leaderboard lines, not messages, and members see them from the reveal.
 
+**Test events** (Plan 2d.1). Tick **Test event** on create (changeable in `draft` and `lobby`) to rehearse a module under the event's exact rules without publishing results: members, facilitators added to it included, never see a score, rank or leaderboard, even after the reveal (`/api/event/leaderboard` answers 403 "Results are hidden for a test event"), while facilitators see everything. It carries a TEST badge on the console, the list, the cards and the member's screens, and the events list keeps `test: true` on it, so reports and certificates must leave such events out. **Delete test event** (draft or closed only) removes its tables, roster, final board and its tables' progress and files; its `em_log` rows are append-only, so they and the event row stay, marked in `em_deleted_events` and never shown again. A 2d binary doesn't know the flag: after a rollback to 2d a test event reads as a real one.
+
 **The live board.** The console polls every 3 seconds and members' screens every 5, by polling rather than WebSocket. Polling stops while the tab is hidden. An unchanged board costs one small request.
 
 **Known limits.**

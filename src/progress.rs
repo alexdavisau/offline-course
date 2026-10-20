@@ -401,6 +401,21 @@ pub fn is_team_id(id: &str) -> bool {
     id.starts_with(TEAM_ID_PREFIX)
 }
 
+/// Deletes every progress event recorded under `team_id`, a table's
+/// `team:` id, read by that exact id (P3), on `conn` (inside the caller's
+/// transaction): only a test event's delete does this (Plan 2d.1). Any
+/// other id is refused, so no person's progress can go this way. Returns
+/// how many rows went.
+pub fn delete_team_events(conn: &Connection, team_id: &str) -> anyhow::Result<usize> {
+    if !is_team_id(team_id) {
+        anyhow::bail!("only a table's progress can be deleted");
+    }
+    if !crate::db::has_table(conn, "events")? {
+        return Ok(0);
+    }
+    Ok(conn.execute("DELETE FROM events WHERE learner_id = ?1", [team_id])?)
+}
+
 /// [`ProgressStore::claim_link`] on `conn` (inside a [`ProgressStore::write`]).
 /// A table's `team:` id is never linked to anyone (P2).
 pub fn claim_link(conn: &Connection, local_id: &str, user_id: &str) -> anyhow::Result<bool> {

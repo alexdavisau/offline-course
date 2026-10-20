@@ -1607,6 +1607,15 @@ select:focus-visible { border-color: var(--accent); }
 .state-revealed { background: var(--xp-tint); border-color: var(--xp); }
 .state-closed { background: var(--surface); border-color: var(--line); }
 
+/* A test event's badge (Plan 2d.1): dashed, so it never reads as a state. */
+.test-badge { background: var(--raised); border: 1px dashed var(--text); letter-spacing: 0.08em; font-weight: 700; }
+.pill-row { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.test-choice { align-items: flex-start; }
+.test-choice > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.entry-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--muted); }
+.entry-test[hidden] { display: none; }
+.lb-hidden { font-size: clamp(20px, 3vw, 36px); color: var(--text); }
+
 .event-list, .member-list, .search-results, .ticker-list, .lb-list { list-style: none; margin: 0; padding: 0; }
 
 .event-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 12px; }
@@ -1718,6 +1727,7 @@ button.table-card {
 .bar-buttons > * { padding: 0 8px; min-width: 0; }
 .bar-menu { position: absolute; right: 16px; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 8px; min-width: 12rem; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .bar-menu .button, .bar-menu button { width: 100%; justify-content: flex-start; }
+.bar-menu [hidden] { display: none; }
 
 /* Sheets: a bottom sheet on a phone, a side panel on a tablet. */
 dialog.sheet {
@@ -1794,6 +1804,7 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
   .card-sheet { display: grid; grid-template-columns: 105mm 105mm; grid-auto-rows: 148mm; gap: 0; }
   .print-card { width: 105mm; height: 148mm; padding: 10mm; border: 0.2mm dashed black; border-radius: 0; background: white; color: black; justify-content: center; break-inside: avoid; }
   .print-card .card-event, .print-card .card-url { color: black; }
+  .print-card .test-badge { background: white; color: black; border: 0.4mm dashed black; font-size: 14px; }
   .qr { max-width: 70mm; }
   .event-sheet { break-before: page; grid-template-columns: 210mm; grid-auto-rows: 148mm; margin: 0; }
   .event-print-card { width: 210mm; height: 148mm; }

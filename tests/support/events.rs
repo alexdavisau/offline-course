@@ -1,7 +1,7 @@
 //! The test server the event tests share (Plan 2d): a server-role app on
 //! a scratch data directory and a manual clock, with a facilitator, and
-//! helpers to make, seat and walk events. Used by `tests/event_roster.rs`
-//! and `tests/event_gate.rs`.
+//! helpers to make, seat and walk events. Used by `tests/event_roster.rs`,
+//! `tests/event_gate.rs` and `tests/event_test_mode.rs`, among others.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -295,6 +295,12 @@ impl Server {
         self.seat_at(&ev, members, 0).await;
         self.reach(&ev, state).await;
         ev
+    }
+
+    /// The scratch `progress.db`, for a test that reads rows no route
+    /// shows (Plan 2d.1: a deleted event's log rows).
+    pub fn db_path(&self) -> PathBuf {
+        self._data.path().join("progress.db")
     }
 
     pub fn clock_now(&self) -> SystemTime {

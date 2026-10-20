@@ -11,13 +11,16 @@
 //! board as it stood at the close, [`board`] builds and caches the
 //! facilitator's live board by change token, and [`presence`] keeps who
 //! is polling, in memory. [`expiry`] closes an event left live for a
-//! day.
+//! day. [`deletion`] deletes a test event (Plan 2d.1).
 //! Every write that touches an event, its teams, its roster or its log
 //! appends to `em_log` and bumps the event's `version` in the same
-//! IMMEDIATE transaction; nothing ever updates or deletes a log row.
+//! IMMEDIATE transaction; nothing ever updates or deletes a log row. The
+//! one exception is deleting a test event, which marks it in
+//! `em_deleted_events` instead (its log rows, and so its row, stay).
 
 pub mod awards;
 pub mod board;
+pub mod deletion;
 pub mod expiry;
 pub mod final_board;
 pub mod gate;
@@ -347,10 +350,23 @@ CREATE TABLE IF NOT EXISTS em_final_boards (
 );
 CREATE TRIGGER IF NOT EXISTS em_final_boards_no_update BEFORE UPDATE ON em_final_boards
 BEGIN SELECT RAISE(ABORT, 'a final board never changes'); END;
+CREATE TABLE IF NOT EXISTS em_deleted_events (
+    event_id TEXT PRIMARY KEY REFERENCES em_events (id),
+    at INTEGER NOT NULL,
+    actor_user_id TEXT NOT NULL,
+    data_json TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS em_deleted_events_no_update BEFORE UPDATE ON em_deleted_events
+BEGIN SELECT RAISE(ABORT, 'a deleted event stays deleted'); END;
+CREATE TRIGGER IF NOT EXISTS em_deleted_events_no_delete BEFORE DELETE ON em_deleted_events
+BEGIN SELECT RAISE(ABORT, 'a deleted event stays deleted'); END;
 ";
 
 const SELECT_EVENT: &str = "SELECT id, title, module_id, module_version, settings_json, state, \
      created_by, created_at, version FROM em_events";
+/// Leaves out the events marked deleted ([`deletion`]): their rows stay,
+/// because their log rows can't go, but nothing reads them as events.
+const NOT_DELETED: &str = "id NOT IN (SELECT event_id FROM em_deleted_events)";
 const SELECT_TEAM: &str =
     "SELECT id, event_id, name, position, learner_id, created_at FROM em_teams";
 
@@ -514,7 +530,7 @@ impl EventStore {
         self.close_idle_if_due()?;
         let conn = self.conn();
         let mut stmt = conn.prepare(&format!(
-            "{SELECT_EVENT} ORDER BY created_at DESC, rowid DESC"
+            "{SELECT_EVENT} WHERE {NOT_DELETED} ORDER BY created_at DESC, rowid DESC"
         ))?;
         let rows = stmt.query_map([], event_from_row)?;
         rows.map(|r| r?).collect()
@@ -534,13 +550,13 @@ impl EventStore {
         };
         let conn = self.conn();
         // The columns of SELECT_EVENT, then the two counts.
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT id, title, module_id, module_version, settings_json, state, created_by, \
              created_at, version, \
              (SELECT COUNT(*) FROM em_teams t WHERE t.event_id = em_events.id), \
              (SELECT COUNT(*) FROM em_members m WHERE m.event_id = em_events.id) \
-             FROM em_events ORDER BY created_at DESC, rowid DESC",
-        )?;
+             FROM em_events WHERE {NOT_DELETED} ORDER BY created_at DESC, rowid DESC"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 event_from_row(r)?,
@@ -627,6 +643,9 @@ impl EventStore {
                     Some(settings).filter(|s| *s != ev.settings)
                 }
             };
+            if let Some(s) = &settings {
+                self.check_real_roster(tx, &ev, s)?;
+            }
             // Before the start, the event follows the course as loaded now,
             // when its settings (the new ones, if any) still fit it.
             let followed = match m.filter(|m| m.id == ev.module_id) {
@@ -715,6 +734,7 @@ impl EventStore {
             settings
                 .validate(m, sandbox_on)
                 .map_err(EventError::Invalid)?;
+            self.check_real_roster(tx, &ev, &settings)?;
             // Checked against the course as loaded now, so it follows it.
             follow_course(tx, now, &ev, &settings, m, sandbox_on, by)?;
             let json = serde_json::to_string(&settings)?;
@@ -736,6 +756,29 @@ impl EventStore {
             )?;
             get_event(tx, id)
         })
+    }
+
+    /// A test event becomes a real one (`settings` turns `test` off) only
+    /// when everyone on its roster could play a real one: 409 naming the
+    /// facilitators added while it was a test (Plan 2d.1).
+    fn check_real_roster(
+        &self,
+        tx: &Transaction<'_>,
+        ev: &Event,
+        settings: &EventSettings,
+    ) -> EventResult<()> {
+        if !ev.settings.test || settings.test {
+            return Ok(());
+        }
+        let names = roster::non_learners(tx, &self.accounts, &ev.id)?;
+        if names.is_empty() {
+            return Ok(());
+        }
+        Err(EventError::Conflict(format!(
+            "Only a test event takes accounts without the learner role; remove {} first, \
+             or keep it a test event",
+            names.join(", ")
+        )))
     }
 
     /// Moves the event to `to`, if [`state::transition`] allows it. Opening
@@ -1144,7 +1187,7 @@ fn teams_of(conn: &Connection, event_id: &str) -> EventResult<Vec<Team>> {
 
 pub(crate) fn get_event(conn: &Connection, id: &str) -> EventResult<Event> {
     conn.query_row(
-        &format!("{SELECT_EVENT} WHERE id = ?1"),
+        &format!("{SELECT_EVENT} WHERE id = ?1 AND {NOT_DELETED}"),
         [id],
         event_from_row,
     )

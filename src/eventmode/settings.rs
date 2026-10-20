@@ -81,8 +81,8 @@ impl Points {
 }
 
 /// An event's settings. Show answer (off), accusation feedback (count
-/// only) and leaderboard visibility (from `revealed`) are fixed event
-/// rules, not settings. Unknown keys are rejected.
+/// only) and leaderboard visibility (from `revealed`, never in a `test`
+/// event) are fixed event rules, not settings. Unknown keys are rejected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EventSettings {
@@ -101,6 +101,13 @@ pub struct EventSettings {
     pub hint_unlock_after: u8,
     /// Shown to the room; nothing enforces it.
     pub duration_min: Option<u16>,
+    /// A test event (Plan 2d.1): it runs exactly as a real one, but its
+    /// members never see a score, a rank or the leaderboard (facilitators
+    /// still see everything), it is marked as a test wherever it is
+    /// listed, and it can be deleted in draft or once closed. Set on
+    /// create, or in draft or lobby like every setting. Absent in a row
+    /// written before 2d.1: a real event.
+    pub test: bool,
 }
 
 impl Default for EventSettings {
@@ -114,6 +121,7 @@ impl Default for EventSettings {
             bonus_mode: BonusMode::First,
             hint_unlock_after: 2,
             duration_min: Some(20),
+            test: false,
         }
     }
 }

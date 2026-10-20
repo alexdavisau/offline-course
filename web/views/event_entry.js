@@ -10,11 +10,14 @@
 import * as api from "../api.js";
 import { h, errorBox } from "../ui.js";
 import { liveEvent, memberLeaderboardHref } from "./event_bar.js";
+import { testBadge } from "./facilitator_events.js";
 
 export const NOT_ON_LIST = "You're not on this event's list. Ask the facilitator to add you.";
 export const WAIT_TO_BE_SEATED = "The facilitator will seat you shortly.";
 export const LOBBY_LINE = "The facilitator will start the case shortly.";
 export const EVENT_ENDED = "This event ended.";
+/** A closed test event (Plan 2d.1): it has no results to show. */
+export const TEST_ENDED = "This test event has finished. Results stay hidden for a test event.";
 
 export const seatedText = (team) => `You're at ${team.name}.`;
 
@@ -33,6 +36,7 @@ export function landingState(status, eventId, cardTeam, changing = false) {
   const ev = status && status.event;
   if (!ev || ev.id !== eventId) return { kind: "not-member", text: NOT_ON_LIST };
   if (ev.state === "closed") {
+    if (ev.test) return { kind: "ended", title: ev.title, leaderboard: false, text: TEST_ENDED };
     return { kind: "ended", title: ev.title, leaderboard: !!status.leaderboard_visible, text: status.notice || `${ev.title} has finished.` };
   }
   const tables = status.tables || [];
@@ -113,6 +117,8 @@ export async function eventEntryView({ id, team: cardTeam }, ctx) {
   if (!ctx.live()) return null;
 
   const title = h("h1", {}, "Your event");
+  // A test event says so (Plan 2d.1).
+  const badge = h("p", { class: "entry-test", hidden: true }, testBadge(), " Test event: results stay hidden.");
   const body = h("div", { class: "entry-body" });
   const msg = h("p", { class: "entry-msg", role: "status" });
   let changing = false;
@@ -142,6 +148,7 @@ export async function eventEntryView({ id, team: cardTeam }, ctx) {
     if (key === shownKey && !force) return;
     shownKey = key;
     if (status && status.event && status.event.id === id) title.textContent = status.event.title;
+    badge.hidden = !(status && status.event && status.event.id === id && status.event.test);
     if (s.kind === "not-member" || s.kind === "waiting") {
       body.replaceChildren(h("p", { class: "entry-lead" }, s.text));
       return;
@@ -263,5 +270,5 @@ export async function eventEntryView({ id, team: cardTeam }, ctx) {
   });
 
   draw();
-  return h("section", { class: "page narrow event-entry" }, h("p", { class: "eyebrow" }, "Event"), title, body, msg);
+  return h("section", { class: "page narrow event-entry" }, h("p", { class: "eyebrow" }, "Event"), title, badge, body, msg);
 }

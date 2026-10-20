@@ -12,7 +12,7 @@ use super::{
     get_event, get_team, record, Event, EventError, EventResult, EventState, EventStore, LogKind,
     Record, Team, TeamMode,
 };
-use crate::accounts::{AccountStore, UserRole};
+use crate::accounts::{AccountStore, User, UserRole};
 
 /// How long a closed event still shows on a member's status (P27).
 pub const RECENT_CLOSED_SECS: i64 = 7 * 86_400;
@@ -50,10 +50,37 @@ pub enum SeatBy<'a> {
 
 const LIVE_STATES: &str = "('lobby', 'running', 'paused', 'revealed')";
 
+/// Whether `user` may be on `event`'s roster: a learner, or in a test
+/// event a facilitator too (Plan 2d.1).
+pub fn may_play(user: &User, event: &Event) -> bool {
+    user.has_role(UserRole::Learner)
+        || (event.settings.test && user.has_role(UserRole::Facilitator))
+}
+
+/// The usernames on `event_id`'s roster that couldn't be on a real
+/// event's: no `learner` role (facilitators added to a test event). A
+/// test event becomes a real one only without them.
+pub(super) fn non_learners(
+    conn: &Connection,
+    accounts: &AccountStore,
+    event_id: &str,
+) -> EventResult<Vec<String>> {
+    let mut out = Vec::new();
+    for m in members_of(conn, event_id)? {
+        if let Some(u) = accounts.get(&m.user_id)? {
+            if !u.has_role(UserRole::Learner) {
+                out.push(u.username);
+            }
+        }
+    }
+    Ok(out)
+}
+
 impl EventStore {
     /// Adds `user_ids` to the roster, seated at `team` if given. Each must
-    /// be an enabled account with the `learner` role, and not in another
-    /// live event. Allowed until the reveal, so latecomers can be added.
+    /// be an enabled account with the `learner` role (or, in a test event,
+    /// the `facilitator` role: colleagues rehearsing, Plan 2d.1), and not in
+    /// another live event. Allowed until the reveal, so latecomers can be added.
     /// Someone already on this roster is left as they are when `team` is
     /// `None` or their own table; asking to seat them elsewhere is 409
     /// (seating is [`seat`](Self::seat)'s job), so a seat request is never
@@ -69,6 +96,7 @@ impl EventStore {
             // The accounts are read (on their own connection) while this
             // transaction holds the write lock, so an account disabled or
             // made a non-learner meanwhile can't be added (review M7).
+            let ev = get_event(tx, id)?;
             let mut invalid = Vec::new();
             let mut users = Vec::new();
             for uid in user_ids {
@@ -77,9 +105,14 @@ impl EventStore {
                     Some(u) if u.disabled => {
                         invalid.push(format!("The account {} is disabled", u.username));
                     }
-                    Some(u) if !u.has_role(UserRole::Learner) => invalid.push(format!(
-                        "The account {} isn't a learner account, so can't play in an event",
-                        u.username
+                    Some(u) if !may_play(&u, &ev) => invalid.push(format!(
+                        "The account {} isn't a learner account, so can't play in an event{}",
+                        u.username,
+                        if u.has_role(UserRole::Facilitator) {
+                            " (a facilitator can play only in a test event)"
+                        } else {
+                            ""
+                        }
                     )),
                     Some(u) => users.push(u),
                 }
@@ -87,7 +120,6 @@ impl EventStore {
             if !invalid.is_empty() {
                 return Err(EventError::Invalid(invalid));
             }
-            let ev = get_event(tx, id)?;
             if !ev.state.before_reveal() {
                 return Err(EventError::Conflict(format!(
                     "People can't be added once the event is {}",
