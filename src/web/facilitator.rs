@@ -33,7 +33,6 @@ use super::auth::{card_origin, server_state};
 use super::{error, ApiError, ApiJson, AppState, OptionalJson};
 use crate::accounts::{unix_seconds, username_key, User, UserRole};
 use crate::eventmode::board::Poll;
-use crate::eventmode::expiry::AUTO_CLOSE_SECS;
 use crate::eventmode::{
     runs_in_event, Event, EventError, EventSettings, EventState, SeatBy, Team, MAX_TABLES,
 };
@@ -263,9 +262,11 @@ async fn list_events(State(state): State<AppState>) -> ApiResult {
                 "members": s.members,
                 "created_by": s.event.created_by,
                 "created_at": s.event.created_at,
-                // A live event closes itself a day after this.
+                // When it was last opened, started or resumed, and when it
+                // closes itself if nothing changes (a day after its last
+                // change, or a week while paused).
                 "live_since": s.live_since,
-                "auto_close_at": s.live_since.map(|t| t + AUTO_CLOSE_SECS),
+                "auto_close_at": s.auto_close_at,
             }),
             // Listed, so the console can say so; its detail and actions
             // answer 409 with the same reason.

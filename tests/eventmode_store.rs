@@ -10,7 +10,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use trainer::accounts::{AccountStore, ManualClock, UserRole};
-use trainer::eventmode::expiry::{AUTO_CLOSE_ACTOR, AUTO_CLOSE_SECS};
+use trainer::eventmode::expiry::{AUTO_CLOSE_ACTOR, AUTO_CLOSE_SECS, PAUSED_AUTO_CLOSE_SECS};
 use trainer::eventmode::state::{elapsed, scoring_window, transition};
 use trainer::eventmode::{
     EventError, EventSettings, EventState, EventStore, LogKind, SeatBy, TeamMode,
@@ -1085,12 +1085,12 @@ fn a_forgotten_lobby_closes_after_a_day() {
     assert_eq!(row.at, opened + AUTO_CLOSE_SECS);
     assert_eq!(
         row.data,
-        serde_json::json!({"from": "lobby", "to": "closed", "auto": true, "live_since": opened})
+        serde_json::json!({"from": "lobby", "to": "closed", "auto": true, "changed_at": opened})
     );
     assert_eq!(
         *lines.lock().unwrap(),
         [format!(
-            "event: action auto_close event {id} from lobby live since {opened} (no start or resume for 24 h)"
+            "event: action auto_close event {id} from lobby last changed {opened} (no change for 24 h)"
         )]
     );
     // Closed once: later reads write nothing more.
@@ -1105,11 +1105,11 @@ fn a_forgotten_lobby_closes_after_a_day() {
     env.go(&next, EventState::Lobby, &fac);
 }
 
-/// The day counts from the last open, Start or Resume: a resumed event
-/// gets a fresh day; a paused one closes a day after it was last running
-/// from a start or resume; a draft never closes.
+/// The day counts from the event's last change of any kind: each
+/// transition (open, Start, Pause, Resume) gives a fresh day; a draft
+/// never closes.
 #[test]
-fn the_day_counts_from_the_last_start_or_resume() {
+fn the_day_counts_from_the_last_change() {
     let env = Env::new();
     let fac = env.facilitator();
     let id = env.event(&fac, "Long night");
@@ -1119,14 +1119,78 @@ fn the_day_counts_from_the_last_start_or_resume() {
     env.go(&id, EventState::Running, &fac);
     env.advance(DAY - 10);
     env.go(&id, EventState::Paused, &fac);
+    env.advance(DAY - 10);
     env.go(&id, EventState::Running, &fac); // resumed
     env.advance(DAY - 1);
-    env.go(&id, EventState::Paused, &fac);
-    assert_eq!(env.events.get(&id).unwrap().state, EventState::Paused);
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Running);
     env.advance(1);
     assert_eq!(env.events.get(&id).unwrap().state, EventState::Closed);
-    assert_eq!(last_row(&env, &id).data["from"], "paused");
+    assert_eq!(last_row(&env, &id).data["from"], "running");
     assert_eq!(env.events.get(&draft).unwrap().state, EventState::Draft);
+}
+
+/// Re-review ruling: an event paused overnight is still there to resume
+/// the next morning, and plays on with a fresh day.
+#[test]
+fn a_paused_event_resumes_the_next_morning() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Overnight");
+    env.go(&id, EventState::Lobby, &fac);
+    env.go(&id, EventState::Running, &fac);
+    env.advance(3 * 3600);
+    env.go(&id, EventState::Paused, &fac);
+    env.advance(DAY + 12 * 3600); // a day and a half paused
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Paused);
+    env.go(&id, EventState::Running, &fac);
+    env.advance(DAY - 1);
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Running);
+}
+
+/// A paused event waits a week from its pause, then closes itself (an
+/// abort, before the reveal).
+#[test]
+fn a_paused_event_closes_after_a_week() {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let env = Env::with_audit(Some(lines.clone()));
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Left paused");
+    env.go(&id, EventState::Lobby, &fac);
+    env.go(&id, EventState::Running, &fac);
+    env.advance(600);
+    env.go(&id, EventState::Paused, &fac);
+    let paused = START as i64 + 600;
+    env.advance(PAUSED_AUTO_CLOSE_SECS as u64 - 1);
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Paused);
+    assert!(lines.lock().unwrap().is_empty());
+    env.advance(DAY + 1); // 8 days paused
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Closed);
+    let row = last_row(&env, &id);
+    assert_eq!(row.actor_user_id, AUTO_CLOSE_ACTOR);
+    assert_eq!(
+        row.data,
+        serde_json::json!({"from": "paused", "to": "closed", "auto": true, "changed_at": paused})
+    );
+    assert_eq!(
+        *lines.lock().unwrap(),
+        [format!(
+            "event: action auto_close event {id} from paused last changed {paused} (no change for 168 h)"
+        )]
+    );
+}
+
+/// A running event left idle for 25 hours, with no transition since its
+/// Start, has closed itself.
+#[test]
+fn a_running_event_idle_for_25_hours_closes() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Idle");
+    env.go(&id, EventState::Lobby, &fac);
+    env.go(&id, EventState::Running, &fac);
+    env.advance(25 * 3600);
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Closed);
+    assert_eq!(last_row(&env, &id).data["from"], "running");
 }
 
 /// A revealed event closes the same way: an ordinary close after the

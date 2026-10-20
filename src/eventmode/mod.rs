@@ -147,9 +147,11 @@ pub struct EventSummary {
     pub event: Event,
     pub tables: i64,
     pub members: i64,
-    /// For a live event: when it was last opened, started or resumed (it
-    /// closes itself [`expiry::AUTO_CLOSE_SECS`] after).
+    /// For a live event: when it was last opened, started or resumed.
     pub live_since: Option<i64>,
+    /// For a live event: when it closes itself if nothing changes
+    /// ([`expiry::auto_close_at`]).
+    pub auto_close_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -409,8 +411,8 @@ impl EventStore {
 
     /// Runs `f` in one IMMEDIATE transaction, committed only on `Ok`. The
     /// clock is read once the transaction holds the write lock, so log
-    /// times never run backwards against `seq`. Events left live for a
-    /// day are closed first ([`expiry`]).
+    /// times never run backwards against `seq`. Events left idle (a day,
+    /// or a week while paused) are closed first ([`expiry`]).
     fn write<T>(&self, f: impl FnOnce(&Transaction<'_>, i64) -> EventResult<T>) -> EventResult<T> {
         self.close_idle_if_due()?;
         let mut conn = self.conn();
@@ -523,10 +525,11 @@ impl EventStore {
     /// [`UnreadableEvent`] instead of failing the whole list.
     pub fn summaries(&self) -> EventResult<Vec<Result<EventSummary, UnreadableEvent>>> {
         self.close_idle_if_due()?;
-        let live_since: std::collections::HashMap<String, i64> = {
+        // Each live event's "live since" and last change.
+        let live_since: std::collections::HashMap<String, (i64, i64)> = {
             let conn = self.conn();
             let mut stmt = conn.prepare(expiry::LIVE_SINCE)?;
-            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(3)?)))?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, (r.get(3)?, r.get(4)?))))?;
             rows.collect::<Result<_, _>>()?
         };
         let conn = self.conn();
@@ -552,7 +555,10 @@ impl EventStore {
             let (event, tables, members, id, title) = row?;
             Ok(match event {
                 Ok(event) => Ok(EventSummary {
-                    live_since: live_since.get(&event.id).copied(),
+                    live_since: live_since.get(&event.id).map(|l| l.0),
+                    auto_close_at: live_since
+                        .get(&event.id)
+                        .map(|l| expiry::auto_close_at(event.state, l.1)),
                     event,
                     tables,
                     members,

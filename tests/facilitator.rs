@@ -1697,21 +1697,23 @@ mod leaderboard {
         let started = unix_seconds(s.clock.now());
         check(&s, &a, "first", "one").await;
         s.go(&ev, "revealed").await;
+        let revealed = unix_seconds(s.clock.now());
         let at_reveal = fac_board(&s, &ev).await;
 
         let (_, list) = s.fac(Method::GET, "/api/facilitator/events", None).await;
         let row = &list[0];
         assert_eq!(row["state"], "revealed", "{list}");
         assert_eq!(row["live_since"], started, "{list}");
-        assert_eq!(row["auto_close_at"], started + 24 * 3600, "{list}");
+        // A day after its last change, the reveal.
+        assert_eq!(row["auto_close_at"], revealed + 24 * 3600, "{list}");
 
         s.clock.advance(std::time::Duration::from_secs(24 * 3600));
         let (_, list) = s.fac(Method::GET, "/api/facilitator/events", None).await;
         assert_eq!(list[0]["state"], "closed", "{list}");
         assert!(list[0]["live_since"].is_null(), "{list}");
         let want = format!(
-            "event: action auto_close event {} from revealed live since {started} \
-             (no start or resume for 24 h)",
+            "event: action auto_close event {} from revealed last changed {revealed} \
+             (no change for 24 h)",
             ev.id
         );
         assert!(s.log.lock().unwrap().contains(&want), "{want}");
