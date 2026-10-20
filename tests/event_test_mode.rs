@@ -793,3 +793,87 @@ async fn the_triggers_still_hold() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
     }
 }
+
+// ------------------------------------------- the shared rules still hold
+
+/// A test event counts for "one live event per person", both ways, like a
+/// real one (review M5).
+#[tokio::test]
+async fn a_test_event_counts_for_one_live_event_per_person() {
+    let s = Server::new();
+    let ann = s.learner("ann");
+    let bob = s.learner("bob");
+    let test = event(&s, 1, true).await;
+    let real = event(&s, 1, false).await;
+    s.seat_at(&test, &[&ann], 0).await;
+    s.seat_at(&real, &[&bob], 0).await;
+    s.go(&test, "lobby").await;
+    s.go(&real, "lobby").await;
+
+    let add = |ev: &Ev, who: &User| {
+        let path = format!("/api/facilitator/events/{}/members", ev.id);
+        let body = json!({"user_ids": [who.id]});
+        (path, body)
+    };
+    // Ann, live in the test event, can't join the real one.
+    let (path, body) = add(&real, &ann);
+    let (_, r) = s.fac(Method::POST, &path, Some(body)).await;
+    assert_eq!(r["added"], json!([]), "{r}");
+    assert!(
+        r["refused"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("already in the live event"),
+        "{r}"
+    );
+    // Bob, live in the real one, can't join the test event.
+    let (path, body) = add(&test, &bob);
+    let (_, r) = s.fac(Method::POST, &path, Some(body)).await;
+    assert_eq!(r["added"], json!([]), "{r}");
+    assert!(
+        r["refused"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("already in the live event"),
+        "{r}"
+    );
+}
+
+/// A forgotten test event closes itself a day after its last change, like
+/// a real one (review M5), and its members are told it ended in its own
+/// words, with no board.
+#[tokio::test]
+async fn a_test_event_closes_itself_and_says_so() {
+    let s = Server::new();
+    let ann = s.learner("ann");
+    let a = s.cookie(&ann);
+    let ev = event(&s, 1, true).await;
+    s.seat_at(&ev, &[&ann], 0).await;
+    s.reach(&ev, "running").await;
+    s.clock.advance(Duration::from_secs(
+        trainer::eventmode::expiry::AUTO_CLOSE_SECS as u64 + 1,
+    ));
+    let (_, d) = detail(&s, &ev).await;
+    assert_eq!(d["state"], "closed", "{d}");
+    assert!(
+        s.log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("auto_close") && l.contains(&ev.id)),
+        "an audit line for the automatic close"
+    );
+    let st = scan_member(&s, &a, "auto-closed", false).await;
+    assert_eq!(st["notice"], "This test event has ended.", "{st}");
+}
+
+/// The facilitator's board names a test event as one, for the projector's
+/// badge (review M1); a real event's says it isn't.
+#[tokio::test]
+async fn the_facilitator_board_says_test() {
+    let s = Server::new();
+    let test = event(&s, 1, true).await;
+    let real = event(&s, 1, false).await;
+    assert_eq!(fac_board(&s, &test).await["event"]["test"], true);
+    assert_eq!(fac_board(&s, &real).await["event"]["test"], false);
+}

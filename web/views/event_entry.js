@@ -17,7 +17,7 @@ export const WAIT_TO_BE_SEATED = "The facilitator will seat you shortly.";
 export const LOBBY_LINE = "The facilitator will start the case shortly.";
 export const EVENT_ENDED = "This event ended.";
 /** A closed test event (Plan 2d.1): it has no results to show. */
-export const TEST_ENDED = "This test event has finished. Results stay hidden for a test event.";
+export const TEST_ENDED = "This test event has ended.";
 
 export const seatedText = (team) => `You're at ${team.name}.`;
 

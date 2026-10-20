@@ -50,6 +50,7 @@ export async function eventLeaderboardView({ id }, ctx) {
 
   const title = h("h1", {}, "Leaderboard");
   const pill = h("span", {});
+  const badge = h("span", { hidden: true }, testBadge());
   const bonus = h("p", { class: "meta lb-bonus" });
   const list = h("ol", { class: "lb-list", "aria-label": "Tables by rank" });
   const msg = h("p", { class: "lb-msg", role: "status" });
@@ -59,6 +60,8 @@ export async function eventLeaderboardView({ id }, ctx) {
   function draw(b) {
     title.textContent = b.event.title;
     pill.replaceChildren(statePill(b.event.state));
+    // A test event's board, on the facilitator's projector, says so.
+    badge.hidden = !b.event.test;
     bonus.textContent = bonusModeText(b.bonus_mode) || "";
     msg.textContent = "";
     list.replaceChildren(
@@ -100,7 +103,7 @@ export async function eventLeaderboardView({ id }, ctx) {
     "section",
     { class: "page leaderboard-page" },
     facilitator ? h("p", { class: "crumbs" }, h("a", { href: eventHref(id) }, "Back to the board")) : null,
-    h("div", { class: "lb-head" }, title, pill),
+    h("div", { class: "lb-head" }, title, badge, pill),
     bonus,
     msg,
     list,

@@ -98,6 +98,8 @@ pub const LEADERBOARD_LATER: &str = "The leaderboard opens at the reveal";
 pub const EVENT_ENDED: &str = "This event ended.";
 /// What a member of a test event is told when they ask for its board.
 pub const TEST_RESULTS_HIDDEN: &str = "Results are hidden for a test event";
+/// What a member of a closed test event is told (its results stay hidden).
+pub const TEST_EVENT_ENDED: &str = "This test event has ended.";
 
 /// `GET /api/event/status`: the caller's live event, or the one they were
 /// in that closed in the last 7 days (with its board visible), or
@@ -105,7 +107,8 @@ pub const TEST_RESULTS_HIDDEN: &str = "Results are hidden for a test event";
 /// (Tasks 5 and 5b);
 /// a closed event's come from its final board. When the board can't be
 /// scored, `score_unavailable` says why instead. An event closed before
-/// its reveal has `notice` "This event ended." and no board. A test
+/// its reveal has `notice` "This event ended." and no board; a closed
+/// test event has "This test event has ended." A test
 /// event's status says `test: true` and never carries the board: no
 /// `score`, `rank` or `bonus_mode`, and `leaderboard_visible` is false.
 ///
@@ -141,7 +144,11 @@ async fn status(State(state): State<AppState>, Extension(user): Extension<User>)
             };
             let mut body = status_json(&server, &event, team.as_ref(), visible, elapsed)?;
             if event.state == EventState::Closed && !visible {
-                body["notice"] = json!(EVENT_ENDED);
+                body["notice"] = json!(if event.settings.test {
+                    TEST_EVENT_ENDED
+                } else {
+                    EVENT_ENDED
+                });
             }
             if visible {
                 // The rule the board was scored under, so the screen can

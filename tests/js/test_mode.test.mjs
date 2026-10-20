@@ -60,7 +60,7 @@ test("the member bar shows the TEST badge and never a score", () => {
 test("a closed test event's landing has no leaderboard", () => {
   const s = landingState(status({ state: "closed" }, { notice: "This event ended." }), "e1", null);
   assert.deepEqual(s, { kind: "ended", title: "Rehearsal", leaderboard: false, text: TEST_ENDED });
-  assert.equal(TEST_ENDED, "This test event has finished. Results stay hidden for a test event.");
+  assert.equal(TEST_ENDED, "This test event has ended.");
 });
 
 test("the projector hides a test event's board from a member", () => {

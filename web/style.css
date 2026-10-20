@@ -1772,6 +1772,7 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 /* The projector leaderboard: large type on a big screen, still a phone list. */
 .leaderboard-page { max-width: 1400px; width: 100%; }
 .lb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.lb-head [hidden] { display: none; }
 .lb-head h1 { font-size: clamp(28px, 4vw, 56px); overflow-wrap: anywhere; }
 .lb-bonus { font-size: clamp(14px, 1.4vw, 22px); margin: 0; }
 .lb-msg { margin: 0; color: var(--muted); }
