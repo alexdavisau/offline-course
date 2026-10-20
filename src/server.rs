@@ -86,6 +86,10 @@ pub struct ServeArgs {
     /// use it
     #[arg(long, requires = "sandbox_runtime")]
     pub sandbox_dev_scratch: bool,
+    /// Which imported courses a facilitator manages: `all`, or `own` (the
+    /// ones they imported) [default: all]
+    #[arg(long, value_enum, value_name = "SCOPE")]
+    pub facilitator_course_scope: Option<crate::courses::policy::FacilitatorScope>,
 }
 
 /// The sandbox's capacity, one setting each: a flag, else this variable.
@@ -379,6 +383,15 @@ pub struct ServerState {
     /// Course import jobs: the one-at-a-time slot and the last reports
     /// (Plan 2e).
     pub jobs: Arc<crate::courses::vet::Jobs>,
+    /// The library gate (Plan 2e, E1): a course change
+    /// ([`crate::courses::swap`]) holds it to write across its live-event
+    /// check, its commit and the reload; creating an event, opening its
+    /// lobby and Start hold it to read across their module snapshot and
+    /// their write, so an event never opens on a version a change is
+    /// replacing. Never held across an `.await`.
+    pub library_gate: Arc<std::sync::RwLock<()>>,
+    /// Who may manage which course (`--facilitator-course-scope`).
+    pub course_policy: crate::courses::policy::CoursePolicy,
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
 }
@@ -404,6 +417,8 @@ impl ServerState {
             EventStore::open(&db, accounts.clone(), hooks.clock.clone())?
                 .with_audit(hooks.log.clone()),
         );
+        let course_policy =
+            crate::courses::policy::CoursePolicy::new(config.facilitator_course_scope);
         Ok(Arc::new(ServerState {
             config,
             accounts,
@@ -419,6 +434,8 @@ impl ServerState {
             verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
             run_log: RunLog::default(),
             jobs: Default::default(),
+            library_gate: Default::default(),
+            course_policy,
             clock: hooks.clock,
             log: hooks.log,
         }))
@@ -433,6 +450,8 @@ pub struct ServerConfig {
     pub cookie_secure: CookieSecure,
     pub data_dir: PathBuf,
     pub modules_dir: PathBuf,
+    /// Which courses a facilitator manages (Plan 2e, Alex Q1: `all`).
+    pub facilitator_course_scope: crate::courses::policy::FacilitatorScope,
 }
 
 /// When session cookies carry `Secure`. `Auto` decides per request: yes
@@ -506,6 +525,7 @@ impl ServerConfig {
             modules_dir: overrides
                 .modules
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_MODULES_DIR)),
+            facilitator_course_scope: overrides.facilitator_course_scope.unwrap_or_default(),
         })
     }
 }
@@ -1047,6 +1067,35 @@ mod tests {
         let mut argv = vec!["serve"];
         argv.extend_from_slice(args);
         <P as clap::Parser>::try_parse_from(argv).unwrap().serve
+    }
+
+    /// `--facilitator-course-scope`: `all` unless given (Alex Q1), and
+    /// both values parse into the server's course policy.
+    #[test]
+    fn facilitator_course_scope_flag() {
+        use crate::courses::policy::FacilitatorScope;
+        let data = tempfile::tempdir().unwrap();
+        for (args, want) in [
+            (&[][..], FacilitatorScope::All),
+            (
+                &["--facilitator-course-scope", "all"][..],
+                FacilitatorScope::All,
+            ),
+            (
+                &["--facilitator-course-scope", "own"][..],
+                FacilitatorScope::Own,
+            ),
+        ] {
+            let c = ServerConfig::load(data.path(), serve_args(args)).unwrap();
+            assert_eq!(c.facilitator_course_scope, want, "{args:?}");
+        }
+        #[derive(clap::Parser, Debug)]
+        struct P {
+            #[command(flatten)]
+            serve: ServeArgs,
+        }
+        let bad = ["serve", "--facilitator-course-scope", "some"];
+        assert!(<P as clap::Parser>::try_parse_from(bad).is_err());
     }
 
     /// Capacity is one setting each: the flag, else its variable, else the

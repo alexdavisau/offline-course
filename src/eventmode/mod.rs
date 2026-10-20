@@ -41,7 +41,7 @@ use crate::accounts::{unix_seconds, AccountStore, Clock};
 use crate::check::runs_on_server;
 use crate::module::{Lesson, Module};
 
-pub use roster::{Member, SeatBy};
+pub use roster::{Member, ModuleEvent, SeatBy};
 pub use settings::{BonusMode, EventSettings, Points, TeamMode, MAX_HINT_UNLOCK_AFTER, MAX_POINTS};
 pub use state::EventState;
 

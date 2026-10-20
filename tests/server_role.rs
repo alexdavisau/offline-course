@@ -218,6 +218,7 @@ fn config(data: &Path, modules: &Path, origins: &[&str]) -> ServerConfig {
         cookie_secure: CookieSecure::Auto,
         data_dir: data.to_path_buf(),
         modules_dir: modules.to_path_buf(),
+        facilitator_course_scope: Default::default(),
     }
 }
 

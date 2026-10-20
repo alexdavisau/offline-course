@@ -34,7 +34,8 @@ use serde_json::json;
 use tokio::sync::{watch, Semaphore};
 
 use super::package::{Bundle, Package};
-use super::{layout, CourseStore, InstallPlan, LogEntry, Origin, Refusal};
+use super::swap::{self, Change};
+use super::{layout, CourseState, CourseStore, InstallPlan, LogEntry, Origin, Refusal};
 use crate::diag::Diagnostic;
 use crate::server::LogSink;
 use crate::web::{AppState, LibrarySource, SharedModules};
@@ -55,7 +56,8 @@ pub const STATICALLY_ONLY: &str = "checked statically only";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
-    /// A new id, installed and active.
+    /// Installed and active: a new id, an upload's update (through
+    /// [`super::swap`]), or a removed course restored by its re-import.
     Installed,
     /// An update, installed and waiting to be activated.
     Ready,
@@ -63,7 +65,9 @@ pub enum Outcome {
     Noop,
     /// Not installed: see its diagnostics.
     Refused,
-    /// An upload's update that a live event holds back (Task 4).
+    /// An upload's update that a live event holds back: installed as
+    /// `ready`, waiting in "Updates available"; its diagnostics name the
+    /// event.
     WaitingForEvent,
 }
 
@@ -253,6 +257,8 @@ impl Jobs {
 /// Everything a job's blocking body needs.
 struct Ctx {
     id: JobId,
+    /// For [`super::swap`]: an upload's update activates through it.
+    app: AppState,
     jobs: Arc<Jobs>,
     store: Arc<CourseStore>,
     modules: Arc<SharedModules>,
@@ -330,6 +336,7 @@ pub fn run(
     });
     let ctx = Ctx {
         id: id.clone(),
+        app: state.clone(),
         jobs: jobs.clone(),
         store: courses.clone(),
         modules: state.modules.clone(),
@@ -507,8 +514,23 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             ))
         }
     };
+    // A removed course comes back when its source imports it again.
+    let removed = ctx.store.course(&b.id).ok().flatten().is_some_and(|c| {
+        c.state == CourseState::Removed && c.source_id.as_deref() == ctx.origin.source_id()
+    });
     if plan == InstallPlan::NoOp {
-        return Ok((done(report, Outcome::Noop, vec![]), false));
+        if !removed {
+            return Ok((done(report, Outcome::Noop, vec![]), false));
+        }
+        if ctx.dry_run {
+            return Ok((done(report, Outcome::Installed, vec![]), false));
+        }
+        let change = Change::Restore {
+            course: report.id.clone(),
+            version: report.version.clone(),
+        };
+        let (outcome, why) = through_swap(ctx, &change, &name);
+        return Ok((done(report, outcome, why), false));
     }
     let staged = match layout::stage(&ctx.data_dir, &b.id, &b.version, &b.files) {
         Ok(s) => s,
@@ -527,7 +549,25 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         _ => Outcome::Ready,
     };
     if ctx.dry_run {
-        return Ok((done(report, would, vec![]), false));
+        // What a real import would do now: an upload's update (or a
+        // restore) activates unless a live event holds it back.
+        let mut why = Vec::new();
+        let would = match would {
+            Outcome::Ready if removed || ctx.origin == Origin::Upload => {
+                match live_event(ctx, &report.id) {
+                    Some(title) => {
+                        why.push(format!(
+                            "{name} would wait in Updates available: {}",
+                            swap::in_use(&title)
+                        ));
+                        Outcome::WaitingForEvent
+                    }
+                    None => Outcome::Installed,
+                }
+            }
+            w => w,
+        };
+        return Ok((done(report, would, why), false));
     }
     let dir = match layout::commit(staged, &ctx.data_dir) {
         Ok(d) => d,
@@ -550,7 +590,23 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         ));
     }
     if would == Outcome::Ready {
-        return Ok((done(report, Outcome::Ready, vec![]), false));
+        // An upload is the explicit act: its update activates now, unless
+        // a live event uses the course. A source's update waits for Update.
+        let change = if removed {
+            Change::Restore {
+                course: report.id.clone(),
+                version: report.version.clone(),
+            }
+        } else if ctx.origin == Origin::Upload {
+            Change::Activate {
+                course: report.id.clone(),
+                version: report.version.clone(),
+            }
+        } else {
+            return Ok((done(report, Outcome::Ready, vec![]), false));
+        };
+        let (outcome, why) = through_swap(ctx, &change, &name);
+        return Ok((done(report, outcome, why), false));
     }
     match ctx.store.activate(&report.id, &report.version, by) {
         Ok(()) => Ok((done(report, Outcome::Installed, vec![]), true)),
@@ -558,6 +614,33 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             let why = format!("{name} is installed but couldn't be activated: {r}");
             Ok((done(report, Outcome::Ready, vec![why]), false))
         }
+    }
+}
+
+/// The title of a live event on `course`, if any (for a dry run's report).
+fn live_event(ctx: &Ctx, course: &str) -> Option<String> {
+    let server = ctx.app.server.as_ref()?;
+    match server.events.live_events_for_module(course) {
+        Ok(list) => list.into_iter().next().map(|(_, title, _)| title),
+        Err(_) => None,
+    }
+}
+
+/// `change` through [`swap::swap_blocking`] (this is a blocking thread),
+/// for a version just recorded: `Installed` when it is loaded now,
+/// `WaitingForEvent` naming the live event that holds it back, otherwise
+/// `Ready` with the reason.
+fn through_swap(ctx: &Ctx, change: &Change, name: &str) -> (Outcome, Vec<String>) {
+    match swap::swap_blocking(&ctx.app, change, ctx.by.as_deref()) {
+        Ok(_) => (Outcome::Installed, Vec::new()),
+        Err(Refusal::InUse(why)) => (
+            Outcome::WaitingForEvent,
+            vec![format!("{name} waits in Updates available: {why}")],
+        ),
+        Err(r) => (
+            Outcome::Ready,
+            vec![format!("{name} is installed but wasn't activated: {r}")],
+        ),
     }
 }
 

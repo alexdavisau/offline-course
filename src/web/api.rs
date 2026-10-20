@@ -1655,6 +1655,7 @@ mod tests {
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
             modules_dir: data.path().to_path_buf(),
+            facilitator_course_scope: Default::default(),
         };
         let server = AppState::server(shared(), config).unwrap();
         for l in m.lessons() {

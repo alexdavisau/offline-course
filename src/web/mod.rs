@@ -26,10 +26,11 @@ use crate::workspace::Workspace;
 pub mod api;
 pub mod auth;
 pub mod client_ip;
+mod courses;
 mod event;
 mod facilitator;
 mod health;
-mod leaderboard;
+pub(crate) mod leaderboard;
 mod prefs;
 #[cfg(feature = "local")]
 mod pty;
@@ -355,8 +356,10 @@ pub fn app(state: AppState) -> Router {
     // Device pairing and sync exist only on the server (the local app's
     // own sync controls are `/api/sync-client/*`).
     let mut devices = Router::new();
-    // Facilitator routes exist only on the server (404 in the local app).
+    // Facilitator and course routes exist only on the server (404 in the
+    // local app).
     let mut facilitator = Router::new();
+    let mut courses = Router::new();
     if !state.is_server() {
         learner = learner
             .merge(sync_client::routes())
@@ -367,6 +370,7 @@ pub fn app(state: AppState) -> Router {
     if state.is_server() {
         devices = sync::routes();
         facilitator = roles::facilitator_router(&state);
+        courses = roles::course_router(&state);
         learner = learner
             .merge(sync::account_routes())
             // A member's event status and table choice (Plan 2d).
@@ -383,6 +387,7 @@ pub fn app(state: AppState) -> Router {
     learner
         .merge(roles::admin_router(&state))
         .merge(facilitator)
+        .merge(courses)
         .merge(api::public_routes())
         .merge(theme::public_routes())
         .merge(auth::routes(state.is_server()))

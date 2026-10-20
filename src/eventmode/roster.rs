@@ -50,6 +50,19 @@ pub enum SeatBy<'a> {
 
 const LIVE_STATES: &str = "('lobby', 'running', 'paused', 'revealed')";
 
+/// An event on a module, from its plain columns only, so it reads even
+/// when its settings don't (Plan 2e: a course change names the events it
+/// touches).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModuleEvent {
+    pub id: String,
+    pub title: String,
+    pub state: EventState,
+    pub module_version: String,
+    /// Whether a final board is kept for it (`em_final_boards`).
+    pub board_kept: bool,
+}
+
 impl EventStore {
     /// Adds `user_ids` to the roster, seated at `team` if given. Each must
     /// be an enabled account with the `learner` role, and not in another
@@ -294,6 +307,78 @@ impl EventStore {
                 },
             )
             .optional()?)
+    }
+
+    /// The live events (lobby, running, paused or revealed) on module
+    /// `module_id`, oldest first, as `(id, title, state)`. Events left idle
+    /// are closed first, so one that has closed itself never holds a
+    /// course back (Plan 2e: nothing changes a course a live event uses).
+    pub fn live_events_for_module(
+        &self,
+        module_id: &str,
+    ) -> EventResult<Vec<(String, String, EventState)>> {
+        self.close_idle_if_due()?;
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, title, state FROM em_events
+             WHERE module_id = ?1 AND state IN {LIVE_STATES}
+             ORDER BY created_at, id"
+        ))?;
+        let rows = stmt.query_map([module_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get(1)?, r.get::<_, String>(2)?))
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (id, title, state) = r?;
+            let state = EventState::parse(&state)
+                .ok_or_else(|| EventError::Unreadable(format!("event {id} has state {state}")))?;
+            out.push((id, title, state));
+        }
+        Ok(out)
+    }
+
+    /// The events on module `module_id` in one of `states`, oldest first,
+    /// with whether each has a final board kept: a course change names
+    /// the drafts that follow it and keeps the closed events' boards
+    /// first. Events left idle are closed first.
+    pub fn events_for_module(
+        &self,
+        module_id: &str,
+        states: &[EventState],
+    ) -> EventResult<Vec<ModuleEvent>> {
+        self.close_idle_if_due()?;
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT e.id, e.title, e.state, e.module_version,
+                    EXISTS (SELECT 1 FROM em_final_boards b WHERE b.event_id = e.id)
+             FROM em_events e WHERE e.module_id = ?1
+             ORDER BY e.created_at, e.id",
+        )?;
+        let rows = stmt.query_map([module_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, bool>(4)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (id, title, state, module_version, board_kept) = r?;
+            let state = EventState::parse(&state)
+                .ok_or_else(|| EventError::Unreadable(format!("event {id} has state {state}")))?;
+            if states.contains(&state) {
+                out.push(ModuleEvent {
+                    id,
+                    title,
+                    state,
+                    module_version,
+                    board_kept,
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// The most recent event `user` is on the roster of that closed within

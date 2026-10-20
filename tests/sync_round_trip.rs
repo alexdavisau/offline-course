@@ -92,6 +92,7 @@ impl Server {
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
             modules_dir: MODULES.into(),
+            facilitator_course_scope: Default::default(),
         };
         let state = AppState::server(modules(), config).unwrap();
         let task = Some(serve(state.clone(), listener));

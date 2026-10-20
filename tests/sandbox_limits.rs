@@ -199,6 +199,7 @@ impl Server {
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
             modules_dir: modules.path().to_path_buf(),
+            facilitator_course_scope: Default::default(),
         };
         let mut state = AppState::server_with(shared_modules, config, hooks).unwrap();
         state.sandbox = Some(shared().sandbox.clone());

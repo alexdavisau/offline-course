@@ -26,7 +26,9 @@ use crate::theme::base64;
 
 pub mod layout;
 pub mod package;
+pub mod policy;
 pub mod secrets;
+pub mod swap;
 pub mod vet;
 
 /// The `cm_*` tables. Additive only: new tables, indexes and triggers,
@@ -119,6 +121,9 @@ pub enum Refusal {
     /// A rule says no (409): a bundled id, changed content under one
     /// version, an older version, another source's id.
     Conflict(String),
+    /// A live event uses the course, so it can't change now (409); the
+    /// message names the event.
+    InUse(String),
     /// No such course or version (404).
     NotFound(String),
     /// The course itself can't be installed as given (422).
@@ -130,7 +135,7 @@ pub enum Refusal {
 impl Refusal {
     pub fn status(&self) -> u16 {
         match self {
-            Refusal::Conflict(_) => 409,
+            Refusal::Conflict(_) | Refusal::InUse(_) => 409,
             Refusal::NotFound(_) => 404,
             Refusal::Invalid(_) => 422,
             Refusal::Store(_) => 500,
@@ -141,7 +146,10 @@ impl Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::Conflict(m) | Refusal::NotFound(m) | Refusal::Invalid(m) => f.write_str(m),
+            Refusal::Conflict(m)
+            | Refusal::InUse(m)
+            | Refusal::NotFound(m)
+            | Refusal::Invalid(m) => f.write_str(m),
             Refusal::Store(_) => f.write_str("the course store failed"),
         }
     }
@@ -591,8 +599,30 @@ impl CourseStore {
     /// rows and appends to `cm_log`. The caller then reloads the library
     /// ([`crate::web::SharedModules::reload`], off the async workers).
     /// Callers hold the library gate and have made the live-event and
-    /// final-board checks (Task 4's `swap`); this does neither.
+    /// final-board checks ([`swap`]); this does neither. A removed course
+    /// is refused: [`restore`](Self::restore) brings it back.
     pub fn activate(&self, course: &str, version: &str, by: Option<&str>) -> Result<(), Refusal> {
+        self.point_at(course, version, by, "activate")
+    }
+
+    /// Brings a removed `course` back, loading `version` (a re-import of
+    /// it from the same source), and logs `restore`. Called from
+    /// [`swap`] only.
+    pub fn restore(&self, course: &str, version: &str, by: Option<&str>) -> Result<(), Refusal> {
+        self.point_at(course, version, by, "restore")
+    }
+
+    /// [`activate`](Self::activate) (`action` "activate", a course that
+    /// isn't removed) or [`restore`](Self::restore) ("restore", a removed
+    /// one, which becomes active again).
+    fn point_at(
+        &self,
+        course: &str,
+        version: &str,
+        by: Option<&str>,
+        action: &str,
+    ) -> Result<(), Refusal> {
+        let restoring = action == "restore";
         self.write(|tx, now| {
             let c = get_course(tx, course)?
                 .ok_or_else(|| Refusal::NotFound(format!("no imported course {course}")))?;
@@ -608,10 +638,16 @@ impl CourseStore {
                     "{course} has no installed version {version}"
                 )));
             }
-            if c.state == CourseState::Removed {
-                return Err(Refusal::Conflict(format!(
-                    "{course} has been removed; import it again to restore it"
-                )));
+            match (c.state, restoring) {
+                (CourseState::Removed, false) => {
+                    return Err(Refusal::Conflict(format!(
+                        "{course} has been removed; import it again to restore it"
+                    )))
+                }
+                (CourseState::Active, true) => {
+                    return Err(Refusal::Conflict(format!("{course} isn't removed")))
+                }
+                _ => {}
             }
             // A pointer to a folder that isn't there would only show as a load error.
             let real = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
@@ -622,20 +658,20 @@ impl CourseStore {
                 )));
             }
             let from = c.active_version.clone();
-            let outcome = if from.as_deref() == Some(version) {
+            let outcome = if from.as_deref() == Some(version) && !restoring {
                 "unchanged"
             } else {
                 tx.execute(
                     "UPDATE cm_versions SET state = 'superseded' \
-                     WHERE course_id = ?1 AND state = 'active'",
-                    [course],
+                     WHERE course_id = ?1 AND state = 'active' AND version <> ?2",
+                    params![course, version],
                 )?;
                 tx.execute(
                     "UPDATE cm_versions SET state = 'active' WHERE course_id = ?1 AND version = ?2",
                     params![course, version],
                 )?;
                 tx.execute(
-                    "UPDATE cm_courses SET active_version = ?2 WHERE id = ?1",
+                    "UPDATE cm_courses SET active_version = ?2, state = 'active' WHERE id = ?1",
                     params![course, version],
                 )?;
                 "ok"
@@ -645,11 +681,43 @@ impl CourseStore {
                 now,
                 &LogEntry {
                     actor: by,
-                    action: "activate",
+                    action,
                     course_id: Some(course),
                     source_id: c.source_id.as_deref(),
                     outcome,
                     data: serde_json::json!({ "from": from, "to": version }),
+                },
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Unloads `course` and marks it removed, in one IMMEDIATE transaction
+    /// that logs `remove`. Its versions, files and progress stay; a
+    /// re-import from the same source restores it. Callers hold the
+    /// library gate and have made the live-event and final-board checks
+    /// ([`swap`]), then reload.
+    pub fn remove(&self, course: &str, by: Option<&str>) -> Result<(), Refusal> {
+        self.write(|tx, now| {
+            let c = get_course(tx, course)?
+                .ok_or_else(|| Refusal::NotFound(format!("no imported course {course}")))?;
+            if c.state == CourseState::Removed {
+                return Err(Refusal::Conflict(format!("{course} is already removed")));
+            }
+            tx.execute(
+                "UPDATE cm_courses SET state = 'removed' WHERE id = ?1",
+                [course],
+            )?;
+            append(
+                tx,
+                now,
+                &LogEntry {
+                    actor: by,
+                    action: "remove",
+                    course_id: Some(course),
+                    source_id: c.source_id.as_deref(),
+                    outcome: "ok",
+                    data: serde_json::json!({ "version": c.active_version }),
                 },
             )?;
             Ok(())

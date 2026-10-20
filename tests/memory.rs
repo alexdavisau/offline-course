@@ -71,6 +71,7 @@ impl Server {
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
             modules_dir: modules.path().to_path_buf(),
+            facilitator_course_scope: Default::default(),
         };
         let state = AppState::server(Arc::new(SharedModules::new(loaded, errors)), config).unwrap();
         let server = state.server.as_ref().unwrap();

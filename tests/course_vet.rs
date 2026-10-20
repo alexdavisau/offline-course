@@ -83,6 +83,7 @@ impl Env {
             cookie_secure: Default::default(),
             data_dir: data.clone(),
             modules_dir: tmp.path().join("bundled"),
+            facilitator_course_scope: Default::default(),
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = log.clone();
@@ -688,17 +689,21 @@ async fn sandbox_failed_version_leaves_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn updates_stay_ready_and_repeats_are_noops() {
+async fn upload_updates_activate_and_repeats_are_noops() {
     let env = Env::new();
     let job = env.import(&greet_zip(&course("greet")), false).await;
     assert_eq!(only(&job).outcome, Outcome::Installed);
     let job = env.import(&greet_zip(&course("greet")), false).await;
     assert_eq!(only(&job).outcome, Outcome::Noop);
+    // An upload is the explicit act: its update activates at once, through
+    // the library gate (Task 4; a live event holds it back, as
+    // `tests/course_routes.rs` shows).
     let job = env
         .import(&greet_zip(&versioned(course("greet"), "1.1.0")), false)
         .await;
-    assert_eq!(only(&job).outcome, Outcome::Ready);
-    assert_eq!(env.store.active_map().unwrap()["greet"], "1.0.0");
+    assert_eq!(only(&job).outcome, Outcome::Installed);
+    assert_eq!(env.store.active_map().unwrap()["greet"], "1.1.0");
+    assert_eq!(env.store.active_map().unwrap()["greet"], "1.1.0");
     let job = env
         .import(&greet_zip(&with(course("greet"), "_lib/x.txt", "x")), false)
         .await;
@@ -715,7 +720,8 @@ async fn updates_stay_ready_and_repeats_are_noops() {
     );
     let job = env.import(&lib, false).await;
     let outcomes: Vec<Outcome> = job.report.courses.iter().map(|c| c.outcome).collect();
-    assert_eq!(outcomes, [Outcome::Ready, Outcome::Installed]);
+    assert_eq!(outcomes, [Outcome::Installed, Outcome::Installed]);
+    assert_eq!(env.store.active_map().unwrap()["greet"], "1.2.0");
     let mut listed = env.listed().await;
     listed.sort();
     assert_eq!(listed, ["greet", "notes"]);
@@ -724,6 +730,21 @@ async fn updates_stay_ready_and_repeats_are_noops() {
         lines.contains("course import notes@1.0.0: installed by u-admin"),
         "{lines}"
     );
+    let env = Env::new();
+    // A source's update stays ready until Update (Task 6).
+    let from_source = |version: &str| {
+        let p = package::read(&zip_course("notes/", &versioned(course("notes"), version))).unwrap();
+        let origin = Origin::Source {
+            source: "s1".into(),
+            commit: version.into(),
+        };
+        vet::run(&env.state, p, origin, Some("u-admin"), false).unwrap()
+    };
+    let job = env.jobs().wait(&from_source("1.0.0")).await.unwrap();
+    assert_eq!(only(&job).outcome, Outcome::Installed, "{job:#?}");
+    let job = env.jobs().wait(&from_source("1.1.0")).await.unwrap();
+    assert_eq!(only(&job).outcome, Outcome::Ready, "{job:#?}");
+    assert_eq!(env.store.active_map().unwrap()["notes"], "1.0.0");
 }
 
 #[tokio::test(flavor = "multi_thread")]

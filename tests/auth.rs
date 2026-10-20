@@ -65,6 +65,7 @@ impl Server {
             cookie_secure,
             data_dir: data.path().to_path_buf(),
             modules_dir: modules.path().to_path_buf(),
+            facilitator_course_scope: Default::default(),
         };
         let clock = Arc::new(ManualClock::new(
             SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),

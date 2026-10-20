@@ -1,21 +1,22 @@
 //! Role gating (design §3.9–3.11) and the route inventory.
 //!
-//! Every mutating route is classified in exactly one table here. Admin and
-//! facilitator routes are mounted only from [`admin_handlers`] and
-//! [`facilitator_handlers`], whose `(Method, path)` pairs must equal
-//! [`ADMIN_ROUTES`] and [`FACILITATOR_ROUTES`]; `tests/roles.rs` fails when
-//! a route is registered without a row.
+//! Every mutating route is classified in exactly one table here. Admin,
+//! facilitator and course routes are mounted only from [`admin_handlers`],
+//! [`facilitator_handlers`] and [`course_handlers`], whose `(Method, path)`
+//! pairs must equal [`ADMIN_ROUTES`], [`FACILITATOR_ROUTES`] and
+//! [`COURSE_ROUTES`]; `tests/roles.rs` fails when a route is registered
+//! without a row.
 
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, MethodRouter};
+use axum::routing::{get, MethodRouter};
 use axum::Router;
 
 use super::api::internal;
 use super::auth::{current_user, run_as, sign_in_first};
-use super::{api, error, facilitator, method_not_allowed, theme, users, ApiError, AppState};
+use super::{api, courses, error, facilitator, method_not_allowed, theme, users, AppState};
 use crate::accounts::UserRole;
 
 /// Routes that need the `admin` role in the server role.
@@ -35,8 +36,6 @@ pub const ADMIN_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/admin/users/{id}/invite"),
     (Method::POST, "/api/admin/users/{id}/reset"),
     (Method::PATCH, "/api/admin/users/{id}"),
-    // Phase 4 module install: gated before it exists.
-    (Method::POST, "/api/admin/modules"),
 ];
 
 /// Facilitator controls (design §3.10, Plan 2d): the `facilitator` role,
@@ -86,6 +85,37 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
         Method::DELETE,
         "/api/facilitator/events/{id}/members/{user}",
     ),
+];
+
+/// Course management (Plan 2e): admins and facilitators (roles are
+/// separate: an admin doesn't hold `facilitator`), server role only (not
+/// mounted in the local app). Importing a new course and reading need only
+/// the role; changing an existing one asks `CoursePolicy::can_manage`
+/// (`--facilitator-course-scope`: `all`, the default, or `own`, 403 for a
+/// course someone else imported). A bundled course is read-only for
+/// everyone: activate and remove are 409. Every change goes through the
+/// library gate (`courses::swap`) and is audited in `cm_log`.
+pub const COURSE_ROUTES: &[(Method, &str)] = &[
+    // Bundled and imported courses, with their live and draft events.
+    (Method::GET, "/api/manage/courses"),
+    // A raw `application/zip` body (415 otherwise), 25 MB at most (413);
+    // `?dry_run=true` vets and installs nothing. 202 with a job id; 409
+    // while another import or the daily check runs. An update of an
+    // existing course needs the right to manage it (403) and activates at
+    // once unless a live event uses the course (`waiting_for_event`).
+    (Method::POST, "/api/manage/courses/upload"),
+    // A vetting job: state, "checked N of M lessons", report.
+    (Method::GET, "/api/manage/jobs/{job}"),
+    // Versions with vetting results, visibility, assignments, last 50
+    // `cm_log` rows (500 when a row can't be read).
+    (Method::GET, "/api/manage/courses/{id}"),
+    // `{version}`: update or roll back. 409 while a live event uses the
+    // course (naming it) or when a closed event's final board can't be
+    // kept first; 200 names the draft events that follow.
+    (Method::POST, "/api/manage/courses/{id}/activate"),
+    // Unloads and marks removed (versions, files and progress stay); 409
+    // while a live event uses it.
+    (Method::DELETE, "/api/manage/courses/{id}"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.
@@ -169,11 +199,31 @@ pub async fn require_role(
     req: Request,
     next: Next,
 ) -> Response {
+    check_roles(|u| u.has_role(role), state, req, next).await
+}
+
+/// [`require_role`] for any one of `roles`: 401 without a live session,
+/// 403 without any of them; otherwise the request runs as the user.
+pub async fn require_any_role(
+    roles: &'static [UserRole],
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    check_roles(|u| roles.iter().any(|r| u.has_role(*r)), state, req, next).await
+}
+
+async fn check_roles(
+    allowed: impl Fn(&crate::accounts::User) -> bool,
+    state: AppState,
+    req: Request,
+    next: Next,
+) -> Response {
     if !state.is_server() {
         return next.run(req).await;
     }
     match current_user(&state, req.headers()) {
-        Ok(Some(user)) if user.has_role(role) => run_as(user, req, next).await,
+        Ok(Some(user)) if allowed(&user) => run_as(user, req, next).await,
         Ok(Some(_)) => {
             error(StatusCode::FORBIDDEN, "You don't have access to this").into_response()
         }
@@ -189,7 +239,6 @@ fn admin_handlers() -> Handlers {
     let mut handlers = theme::admin_handlers();
     handlers.push((Method::GET, "/api/load-errors", get(api::load_errors)));
     handlers.extend(users::admin_handlers());
-    handlers.push((Method::POST, "/api/admin/modules", post(not_built)));
     handlers
 }
 
@@ -199,19 +248,33 @@ fn facilitator_handlers() -> Handlers {
     facilitator::handlers()
 }
 
+/// The only place course routes are mounted; must match [`COURSE_ROUTES`].
+fn course_handlers() -> Handlers {
+    courses::handlers()
+}
+
+/// Who the course routes admit.
+const COURSE_ROLES: &[UserRole] = &[UserRole::Admin, UserRole::Facilitator];
+
 /// The admin routes behind `require_role(Admin)`. Same-path public `GET`s
 /// stay in the public router; this layer wraps only the admin methods.
 pub fn admin_router(state: &AppState) -> Router<AppState> {
-    gated(admin_handlers(), state, UserRole::Admin)
+    gated(admin_handlers(), state, &[UserRole::Admin])
 }
 
 /// The facilitator routes behind `require_role(Facilitator)`. Merged only
 /// in the server role.
 pub fn facilitator_router(state: &AppState) -> Router<AppState> {
-    gated(facilitator_handlers(), state, UserRole::Facilitator)
+    gated(facilitator_handlers(), state, &[UserRole::Facilitator])
 }
 
-fn gated(handlers: Handlers, state: &AppState, role: UserRole) -> Router<AppState> {
+/// The course routes behind `require_any_role(&[Admin, Facilitator])`.
+/// Merged only in the server role.
+pub fn course_router(state: &AppState) -> Router<AppState> {
+    gated(course_handlers(), state, COURSE_ROLES)
+}
+
+fn gated(handlers: Handlers, state: &AppState, roles: &'static [UserRole]) -> Router<AppState> {
     let mut router = Router::new();
     for (_, path, handler) in handlers {
         router = router.route(path, handler);
@@ -219,16 +282,13 @@ fn gated(handlers: Handlers, state: &AppState, role: UserRole) -> Router<AppStat
     router
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
-            move |s: State<AppState>, req: Request, next: Next| require_role(role, s, req, next),
+            move |s: State<AppState>, req: Request, next: Next| {
+                require_any_role(roles, s, req, next)
+            },
         ))
         // `route_layer` also wraps each path's "method not allowed"
         // answer; replacing it keeps a wrong method a 405 for anyone.
         .method_not_allowed_fallback(method_not_allowed)
-}
-
-/// A reserved route whose feature is not built yet.
-async fn not_built() -> ApiError {
-    error(StatusCode::NOT_IMPLEMENTED, "Not built yet")
 }
 
 #[cfg(test)]
@@ -252,6 +312,7 @@ mod tests {
     fn admin_router_matches_table() {
         assert_eq!(pairs(admin_handlers()), table(ADMIN_ROUTES));
         assert_eq!(pairs(facilitator_handlers()), table(FACILITATOR_ROUTES));
+        assert_eq!(pairs(course_handlers()), table(COURSE_ROUTES));
     }
 
     #[test]
@@ -259,6 +320,7 @@ mod tests {
         let tables = [
             ADMIN_ROUTES,
             FACILITATOR_ROUTES,
+            COURSE_ROUTES,
             LEARNER_MUTATIONS,
             SYNC_ROUTES,
         ];

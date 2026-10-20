@@ -69,6 +69,7 @@ impl Server {
             cookie_secure: Default::default(),
             data_dir: data.path().to_path_buf(),
             modules_dir: data.path().join("modules"),
+            facilitator_course_scope: Default::default(),
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = log.clone();

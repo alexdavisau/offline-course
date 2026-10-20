@@ -373,6 +373,12 @@ async fn create_event(
 ) -> ApiResult {
     let server = server_of(&state)?;
     let names = table_names(body.tables, body.names)?;
+    // The library gate (Plan 2e, E1), read across the snapshot and the
+    // write, so a course change can't land between them.
+    let gate = server
+        .library_gate
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let set = state.modules.snapshot();
     let m = set
         .modules
@@ -390,6 +396,7 @@ async fn create_event(
         .events
         .create_with_tables(&body.title, m, settings, sandbox_on, &names, &actor.id)
         .map_err(event_error)?;
+    drop(gate);
     audit(
         &server,
         "create",
@@ -633,6 +640,15 @@ async fn transition(
     let to = EventState::parse(&body.to).ok_or_else(|| {
         bad_request("The state to move to is one of lobby, running, paused, revealed or closed")
     })?;
+    // Opening the lobby and Start bring the event to the course as loaded
+    // now: the library gate (Plan 2e, E1) is read across the snapshot and
+    // the write, so a course change can't land between them.
+    let gate = matches!(to, EventState::Lobby | EventState::Running).then(|| {
+        server
+            .library_gate
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+    });
     let before = server.events.get(&id).map_err(event_error)?;
     let set = state.modules.snapshot();
     let loaded = set.modules.iter().find(|m| m.id == before.module_id);
@@ -640,6 +656,7 @@ async fn transition(
         .events
         .transition(&id, to, loaded, has_sandbox(&state), &actor.id)
         .map_err(event_error)?;
+    drop(gate);
     let mut detail = format!("from {} to {}", before.state.as_str(), to.as_str());
     if event.module_version != before.module_version {
         detail = format!("{detail} {}", course_moved(&before, &event));

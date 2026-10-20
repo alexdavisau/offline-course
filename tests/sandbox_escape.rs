@@ -1061,17 +1061,39 @@ print('wrote 512 MiB')
 
 // Review round 2: printing runs at block-buffered speed, and output written
 // before a timeout is still kept (`written_output_survives_a_timeout`).
+//
+// Judged against a baseline measured in the same run, so a loaded machine
+// (the gates run builds and suites side by side) slows both alike: the same
+// 300k prints into an in-memory `StringIO`, which never touches the
+// sandbox's output. Printing to stdout must take under twice that. Measured
+// on an idle M-series Mac (2026-10-21): stdout 0.43 s, the baseline 0.57 s;
+// a write per line (`print(i, flush=True)`, what unbuffered or line-buffered
+// output costs) 1.9 s, over three times the baseline. Each is the best of
+// three runs, taken in turn, so one stall doesn't decide it.
 #[tokio::test]
 async fn printing_is_fast() {
     let _g = SERIAL.lock().await;
     shared(); // compiled before the clock starts
-    let t = Instant::now();
-    let o = py("for i in range(300000): print(i)", &[], secs(10)).await;
-    let took = t.elapsed();
-    assert_eq!(o.exit_code, Some(0), "{o:?}");
-    assert!(o.stdout.ends_with("299999\n") || o.truncated, "{o:?}");
-    println!("300k lines took {took:?}");
-    assert!(took < secs(1), "300k lines took {took:?}");
+    const PRINT: &str = "for i in range(300000): print(i)";
+    const BASELINE: &str = "import io\nb = io.StringIO()\nfor i in range(300000): print(i, file=b)";
+    let (mut printing, mut baseline) = (Duration::MAX, Duration::MAX);
+    for _ in 0..3 {
+        let t = Instant::now();
+        let o = py(BASELINE, &[], secs(60)).await;
+        baseline = baseline.min(t.elapsed());
+        assert_eq!(o.exit_code, Some(0), "{o:?}");
+        let t = Instant::now();
+        let o = py(PRINT, &[], secs(60)).await;
+        printing = printing.min(t.elapsed());
+        assert_eq!(o.exit_code, Some(0), "{o:?}");
+        assert!(!o.timed_out, "{o:?}");
+        assert!(o.stdout.ends_with("299999\n") || o.truncated, "{o:?}");
+    }
+    println!("300k lines took {printing:?}; the same into a StringIO {baseline:?}");
+    assert!(
+        printing < baseline * 2,
+        "300k lines took {printing:?}, against {baseline:?} into a StringIO: printing isn't block-buffered"
+    );
 }
 
 // Review round 2, I3: each run uses only its own slot's scratch folder.
