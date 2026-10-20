@@ -7,17 +7,21 @@
 //! [`roster`] decides membership and seating; [`identity`] says who a
 //! person acts as on a module, [`gate`] applies the event's rules to
 //! each lesson request, [`score`] reads the leaderboard back from
-//! progress events and the log, and [`final_board`] keeps a closed
-//! event's board as it stood at the close.
+//! progress events and the log, [`final_board`] keeps a closed event's
+//! board as it stood at the close, [`board`] builds and caches the
+//! facilitator's live board by change token, and [`presence`] keeps who
+//! is polling, in memory.
 //! Every write that touches an event, its teams, its roster or its log
 //! appends to `em_log` and bumps the event's `version` in the same
 //! IMMEDIATE transaction; nothing ever updates or deletes a log row.
 
 pub mod awards;
+pub mod board;
 pub mod final_board;
 pub mod gate;
 pub mod hints;
 pub mod identity;
+pub mod presence;
 pub mod roster;
 pub mod score;
 pub mod settings;

@@ -1,6 +1,7 @@
-//! The facilitator's event routes (Plan 2d Tasks 2, 3 and 5, design
+//! The facilitator's event routes (Plan 2d Tasks 2, 3, 5, 6 and 7, design
 //! §3.10): events, their settings and tables, the lifecycle control
-//! (Start, Pause, Resume, Reveal and Close), the leaderboard, and the
+//! (Start, Pause, Resume, Reveal and Close), the leaderboard, prizes, the
+//! live board, and the
 //! roster: finding learners, adding them, seating and removing them. Mounted only from
 //! `roles::facilitator_handlers`, behind the facilitator role, and only in
 //! the server role.
@@ -24,7 +25,8 @@ use serde_json::{json, Value};
 use super::api::{event_error, has_sandbox, internal};
 use super::auth::{card_origin, server_state};
 use super::{error, ApiError, ApiJson, AppState, OptionalJson};
-use crate::accounts::{username_key, User, UserRole};
+use crate::accounts::{unix_seconds, username_key, User, UserRole};
+use crate::eventmode::board::Poll;
 use crate::eventmode::{Event, EventError, EventSettings, EventState, SeatBy, Team, MAX_TABLES};
 use crate::server::ServerState;
 
@@ -64,6 +66,11 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             Method::GET,
             "/api/facilitator/events/{id}/leaderboard",
             get(leaderboard),
+        ),
+        (
+            Method::GET,
+            "/api/facilitator/events/{id}/board",
+            get(live_board),
         ),
         (
             Method::POST,
@@ -256,6 +263,36 @@ async fn leaderboard(State(state): State<AppState>, Path(id): Path<String>) -> A
     let event = server.events.get(&id).map_err(event_error)?;
     let board = super::leaderboard::board(&state, &server, &event)?;
     Ok(Json(super::leaderboard::board_json(&event, &board)).into_response())
+}
+
+/// `GET …/board?since=<token>`: the live board (Task 7), in any state.
+/// With `since` equal to the event's change token it is
+/// `{unchanged: true, token, live}`, read without scoring and without the
+/// event's progress or log; `live` carries only what moves without a new
+/// token (`elapsed`, `remaining`, and each table's members with `active`).
+/// Otherwise the whole board: `{event, token, bonus_mode, header, tables}`.
+/// 409 when the event's module can't draw it (missing, or another
+/// version loaded).
+async fn live_board(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let server = server_of(&state)?;
+    let event = server.events.get(&id).map_err(event_error)?;
+    let since = q.get("since").map(String::as_str);
+    let poll = super::leaderboard::poll(&state, &server, &event, since)?;
+    let now = unix_seconds(server.clock.now());
+    let active = server.presence.active(&event.id, now);
+    let snap = poll.snapshot();
+    if let Poll::Unchanged(_) = poll {
+        return Ok(Json(snap.unchanged_json(&active, now)).into_response());
+    }
+    let mut body = snap
+        .board_json(&active, now)
+        .map_err(|why| error(StatusCode::CONFLICT, why))?;
+    body["event"] = json!({"id": event.id, "title": event.title, "state": event.state});
+    Ok(Json(body).into_response())
 }
 
 #[derive(Deserialize)]

@@ -16,11 +16,10 @@ use serde_json::{json, Value};
 
 use super::api::{event_error, internal};
 use super::auth::server_state;
-use super::leaderboard::{self, BoardError};
+use super::leaderboard;
 use super::{error, ApiError, ApiJson, AppState};
-use crate::accounts::User;
+use crate::accounts::{unix_seconds, User};
 use crate::eventmode::identity::UNREADABLE_MEMBER;
-use crate::eventmode::state::scoring_window;
 use crate::eventmode::{Event, EventError, EventState, SeatBy, Team, TeamMode};
 use crate::server::ServerState;
 
@@ -70,22 +69,22 @@ fn my_event(server: &ServerState, user: &str) -> Result<Option<(Event, Option<Te
 
 /// Whether members see the leaderboard: from the reveal on, the close
 /// included (Alex Q7, a fixed rule), but never for an event aborted
-/// before its reveal.
-fn leaderboard_visible(server: &ServerState, event: &Event) -> Result<bool, ApiError> {
+/// before its reveal. A closed event's answer comes from its board
+/// snapshot, read once per change token.
+fn leaderboard_visible(
+    state: &AppState,
+    server: &ServerState,
+    event: &Event,
+) -> Result<bool, ApiError> {
     Ok(match event.state {
         EventState::Revealed => true,
-        EventState::Closed => was_revealed(server, event)?,
+        EventState::Closed => {
+            leaderboard::poll(state, server, event, None)?
+                .snapshot()
+                .revealed
+        }
         _ => false,
     })
-}
-
-/// Whether `event`'s log has its reveal.
-fn was_revealed(server: &ServerState, event: &Event) -> Result<bool, ApiError> {
-    let log = server
-        .events
-        .readable_log(&event.id)
-        .map_err(member_error)?;
-    Ok(scoring_window(&log).1.is_some())
 }
 
 /// What a member is told before the reveal.
@@ -99,27 +98,51 @@ pub const EVENT_ENDED: &str = "This event ended.";
 /// a closed event's come from its final board. When the board can't be
 /// scored, `score_unavailable` says why instead. An event closed before
 /// its reveal has `notice` "This event ended." and no board.
+///
+/// Each poll of a live event marks the caller active on the facilitator's
+/// board (in memory, Task 7). From the reveal on, the board, the reveal
+/// and the clock come from the event's board snapshot, so polls between
+/// changes neither score nor read the log.
 async fn status(State(state): State<AppState>, Extension(user): Extension<User>) -> ApiResult {
     let server = server_of(&state)?;
     let body = match my_event(&server, &user.id)? {
         Some((event, team)) => {
-            let visible = leaderboard_visible(&server, &event)?;
-            let mut body = status_json(&server, &event, team.as_ref(), visible)?;
+            let now = unix_seconds(server.clock.now());
+            if event.state.is_live() {
+                server.presence.seen(&event.id, &user.id, now);
+            }
+            let snap = match event.state {
+                EventState::Revealed | EventState::Closed => Some(
+                    leaderboard::poll(&state, &server, &event, None)?
+                        .snapshot()
+                        .clone(),
+                ),
+                _ => None,
+            };
+            let visible = match (event.state, &snap) {
+                (EventState::Revealed, _) => true,
+                (EventState::Closed, Some(s)) => s.revealed,
+                _ => false,
+            };
+            let elapsed = match &snap {
+                Some(s) => s.elapsed(now),
+                None => server.events.elapsed(&event.id).map_err(member_error)?,
+            };
+            let mut body = status_json(&server, &event, team.as_ref(), visible, elapsed)?;
             if event.state == EventState::Closed && !visible {
                 body["notice"] = json!(EVENT_ENDED);
             }
-            if let (Some(t), true) = (&team, visible) {
+            if let (Some(t), true, Some(snap)) = (&team, visible, &snap) {
                 // A board that can't be scored costs the score, never the
                 // status that tells the member's screen where the event is.
-                match leaderboard::board(&state, &server, &event) {
+                match &snap.leaderboard {
                     Ok(board) => {
                         if let Some(row) = board.rows.iter().find(|r| r.team_id == t.id) {
                             body["score"] = json!(row.total);
                             body["rank"] = json!(row.rank);
                         }
                     }
-                    Err(BoardError::Unscorable(why)) => body["score_unavailable"] = json!(why),
-                    Err(BoardError::Api(e)) => return Err(e),
+                    Err(why) => body["score_unavailable"] = json!(why),
                 }
             }
             body
@@ -137,7 +160,7 @@ async fn leaderboard(State(state): State<AppState>, Extension(user): Extension<U
     let Some((event, _)) = my_event(&server, &user.id)? else {
         return Err(error(StatusCode::NOT_FOUND, "You aren't in an event"));
     };
-    if !leaderboard_visible(&server, &event)? {
+    if !leaderboard_visible(&state, &server, &event)? {
         let why = if event.state == EventState::Closed {
             EVENT_ENDED
         } else {
@@ -176,8 +199,8 @@ fn status_json(
     event: &Event,
     team: Option<&Team>,
     leaderboard_visible: bool,
+    elapsed: i64,
 ) -> Result<Value, ApiError> {
-    let elapsed = server.events.elapsed(&event.id).map_err(member_error)?;
     let team_json = match team {
         Some(t) => {
             let mut names = Vec::new();
@@ -254,8 +277,16 @@ async fn choose_team(
     }
     let team = team_of(&server, &event, &user.id)?;
     let event = server.events.get(&event.id).map_err(member_error)?;
-    let visible = leaderboard_visible(&server, &event)?;
-    Ok(Json(status_json(&server, &event, team.as_ref(), visible)?).into_response())
+    let visible = leaderboard_visible(&state, &server, &event)?;
+    let elapsed = server.events.elapsed(&event.id).map_err(member_error)?;
+    Ok(Json(status_json(
+        &server,
+        &event,
+        team.as_ref(),
+        visible,
+        elapsed,
+    )?)
+    .into_response())
 }
 
 /// `/api/me`'s `event` for a member of a live event: `{id, title, team?}`,

@@ -368,6 +368,10 @@ pub struct ServerState {
     pub devices: DeviceStore,
     /// Events, their tables, rosters and logs (Plan 2d).
     pub events: Arc<EventStore>,
+    /// Who is polling each event's status, in memory only (Task 7).
+    pub presence: Arc<crate::eventmode::presence::Presence>,
+    /// Each event's live board, cached by change token (Task 7).
+    pub boards: Arc<crate::eventmode::board::BoardCache>,
     pub limiter: RateLimiter,
     pub verify_gate: Arc<VerifyGate>,
     /// The sandbox's run log, which rate-limits refusal lines.
@@ -407,6 +411,8 @@ impl ServerState {
             prefs,
             devices,
             events,
+            presence: Default::default(),
+            boards: Default::default(),
             limiter: RateLimiter::new(),
             verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
             run_log: RunLog::default(),

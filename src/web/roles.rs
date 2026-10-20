@@ -55,6 +55,10 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     // The leaderboard (Task 5): in every state, with each table's
     // breakdown. Members see theirs from the reveal (`/api/event/leaderboard`).
     (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
+    // The live board (Task 7), polled with `?since=<change token>`: an
+    // unchanged token answers `{unchanged: true}` without scoring. In
+    // every state; 409 when the event's module can't draw it.
+    (Method::GET, "/api/facilitator/events/{id}/board"),
     // Prizes (Task 6): a scoring adjustment shown only in the leaderboard
     // breakdown. Running, paused or revealed only (409 otherwise); a void
     // cancels an award of this event, once (404 unknown, 409 not an award,

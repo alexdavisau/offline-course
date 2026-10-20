@@ -316,6 +316,22 @@ impl ProgressStore {
         Ok((out, skipped))
     }
 
+    /// The highest `seq` of any event of exactly `ids` (no identity set),
+    /// read or not: half of an event board's change token. `None` when
+    /// there is none.
+    pub fn max_seq(&self, ids: &[String]) -> anyhow::Result<Option<i64>> {
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.conn();
+        let sql = format!(
+            "SELECT MAX(seq) FROM events WHERE learner_id IN ({})",
+            placeholders(ids.len())
+        );
+        let args = ids.iter().map(|s| rusqlite::types::Value::from(s.clone()));
+        Ok(conn.query_row(&sql, rusqlite::params_from_iter(args), |r| r.get(0))?)
+    }
+
     /// How many events of `ids` recorded by `device_id` have `seq > after`:
     /// this device's events still to sync. Pulled events are left out.
     pub fn count_after(

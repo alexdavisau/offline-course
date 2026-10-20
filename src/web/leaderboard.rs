@@ -1,10 +1,13 @@
-//! Reading an event's leaderboard (Plan 2d Task 5) for the facilitator's
+//! Reading an event's board (Plan 2d Tasks 5 and 7) for the facilitator's
 //! and the member's routes: each table's events by its exact learner id
 //! (P3), the log rows this binary can read, and the pure scorer
 //! ([`crate::eventmode::score`]); for a closed event, the final board
-//! kept at the close instead. Who may see it is the routes' rule.
+//! kept at the close instead. All of it goes through the board cache
+//! ([`crate::eventmode::board`]), so it is read and scored once per
+//! change token, however many screens poll. Who may see it is the
+//! routes' rule.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 use axum::http::StatusCode;
@@ -12,8 +15,11 @@ use serde_json::{json, Value};
 
 use super::api::{event_error, internal};
 use super::{error, ApiError, AppState};
+use crate::accounts::unix_seconds;
+use crate::eventmode::board::{self, Person, Poll, Source, Stamp};
 use crate::eventmode::score::{score, Leaderboard};
-use crate::eventmode::{Event, EventError, EventState};
+use crate::eventmode::{Event, EventError, EventState, Team};
+use crate::module::Module;
 use crate::server::ServerState;
 
 /// Why a board can't be scored: the event's module isn't loaded.
@@ -38,36 +44,29 @@ impl From<BoardError> for ApiError {
     }
 }
 
-/// The leaderboard of `event`: a closed event's final board when one was
-/// kept (never re-scored against the module loaded now), otherwise scored
-/// now. A closed event without one gets it kept on this first read.
+/// The leaderboard of `event`, from its board snapshot ([`poll`]): a
+/// closed event's final board when one was kept (never re-scored against
+/// the module loaded now), otherwise as scored for the current change
+/// token. A closed event without one gets it kept on this first read.
 pub(super) fn board(
     state: &AppState,
     server: &ServerState,
     event: &Event,
 ) -> Result<Leaderboard, BoardError> {
-    if event.state != EventState::Closed {
-        return score_now(state, server, event);
-    }
-    match server.events.final_board(&event.id) {
-        Ok(Some(board)) => return Ok(board),
-        Ok(None) => {}
-        Err(EventError::Unreadable(why)) => {
-            (server.log)(format!("leaderboard: event {}: {why}", event.id));
-        }
-        Err(e) => return Err(BoardError::Api(event_error(e))),
-    }
-    let board = score_now(state, server, event)?;
-    keep(server, event, &board);
-    Ok(board)
+    let poll = poll(state, server, event, None).map_err(BoardError::Api)?;
+    poll.snapshot()
+        .leaderboard
+        .clone()
+        .map_err(BoardError::Unscorable)
 }
 
 /// Keeps the final board of `event`, just closed, as it stands now. When it
 /// can't be scored the close still stands, the reason is logged, and the
 /// first later read that can score it keeps it.
 pub(super) fn freeze_at_close(state: &AppState, server: &ServerState, event: &Event) {
-    match score_now(state, server, event) {
-        Ok(board) => keep(server, event, &board),
+    match board(state, server, event) {
+        // `poll` kept it.
+        Ok(_) => {}
         Err(BoardError::Unscorable(why)) => (server.log)(format!(
             "leaderboard: event {} closed without a final board: {why}",
             event.id
@@ -88,47 +87,138 @@ fn keep(server: &ServerState, event: &Event, board: &Leaderboard) {
     }
 }
 
-/// The leaderboard of `event`, scored now against the loaded module.
-fn score_now(
+/// The current change token of `event` ([`board::token`]): its version
+/// and the latest progress `seq` under its tables' learner ids. Returns
+/// the tables too, read for it.
+fn token_of(
     state: &AppState,
     server: &ServerState,
     event: &Event,
-) -> Result<Leaderboard, BoardError> {
+) -> Result<(String, Vec<Team>), ApiError> {
+    let teams = server.events.teams(&event.id).map_err(event_error)?;
+    let ids: Vec<String> = teams.iter().map(|t| t.learner_id.clone()).collect();
+    let max = state.store.max_seq(&ids).map_err(internal)?;
+    Ok((board::token(event.version, max), teams))
+}
+
+/// A poll of `event`'s board ([`board::build`]): cached per change token
+/// and loaded module set, so a poll whose token hasn't moved neither
+/// reads the event's progress or log nor scores. With `since` equal to
+/// the token it is [`Poll::Unchanged`].
+pub(super) fn poll(
+    state: &AppState,
+    server: &ServerState,
+    event: &Event,
+    since: Option<&str>,
+) -> Result<Poll, ApiError> {
+    let (token, teams) = token_of(state, server, event)?;
     let set = state.modules.snapshot();
-    let m = set
-        .modules
-        .iter()
-        .find(|m| m.id == event.module_id)
-        .ok_or(BoardError::Unscorable(MODULE_MISSING))?;
-    // Events are scored for the event's module version only.
-    if m.version != event.module_version {
-        return Err(BoardError::Unscorable(MODULE_CHANGED));
+    let stamp = Stamp::new(set.clone());
+    let module = match set.modules.iter().find(|m| m.id == event.module_id) {
+        None => Err(MODULE_MISSING),
+        // Events are scored for the event's module version only.
+        Some(m) if m.version != event.module_version => Err(MODULE_CHANGED),
+        Some(m) => Ok(m),
+    };
+    let poll = board::build(
+        &server.boards,
+        &event.id,
+        &token,
+        &stamp,
+        since,
+        || load(state, server, event, module, teams),
+        score,
+    )?;
+    if let Poll::Built(snap) = &poll {
+        if snap.skipped > 0 {
+            log_skipped(server, &event.id, snap.skipped);
+        }
+        if event.state == EventState::Closed && !snap.from_final {
+            if let Ok(b) = &snap.leaderboard {
+                keep(server, event, b);
+            }
+        }
     }
-    let api = |e: ApiError| BoardError::Api(e);
-    let teams = server
-        .events
-        .teams(&event.id)
-        .map_err(|e| api(event_error(e)))?;
-    let (log, mut skipped) = server
+    Ok(poll)
+}
+
+/// Reads what a board is built from: the roster with display names, each
+/// table's events by its exact learner id (P3), the readable log, and a
+/// closed event's final board.
+fn load<'a>(
+    state: &'a AppState,
+    server: &ServerState,
+    event: &'a Event,
+    module: Result<&'a Module, &'static str>,
+    teams: Vec<Team>,
+) -> Result<Source<'a>, ApiError> {
+    let final_board = if event.state == EventState::Closed {
+        match server.events.final_board(&event.id) {
+            Ok(b) => b,
+            Err(EventError::Unreadable(why)) => {
+                (server.log)(format!("leaderboard: event {}: {why}", event.id));
+                None
+            }
+            Err(e) => return Err(event_error(e)),
+        }
+    } else {
+        None
+    };
+    let (log, mut read_skipped) = server
         .events
         .readable_log_counted(&event.id)
-        .map_err(|e| api(event_error(e)))?;
+        .map_err(event_error)?;
+    let members = server.events.members(&event.id).map_err(event_error)?;
+    let named: HashSet<&str> = members
+        .iter()
+        .map(|m| m.user_id.as_str())
+        .chain(log.iter().filter_map(|r| r.user_id.as_deref()))
+        .collect();
+    let names: HashMap<String, String> = server
+        .accounts
+        .list()
+        .map_err(internal)?
+        .into_iter()
+        .filter(|u| named.contains(u.id.as_str()))
+        .map(|u| (u.id, u.display_name))
+        .collect();
+    let roster = members
+        .into_iter()
+        .map(|m| Person {
+            display_name: names
+                .get(&m.user_id)
+                .cloned()
+                .unwrap_or_else(|| UNKNOWN_PERSON.to_string()),
+            user_id: m.user_id,
+            team_id: m.team_id,
+        })
+        .collect();
     let mut events = HashMap::new();
     for t in &teams {
         let (list, unread) = state
             .store
             .readable_events(std::slice::from_ref(&t.learner_id))
-            .map_err(|e| api(internal(e)))?;
-        skipped += unread;
+            .map_err(internal)?;
+        read_skipped += unread;
         events.insert(t.id.clone(), list);
     }
-    let board = score(&event.settings, m, &teams, &events, &log, &state.device_id);
-    skipped += board.skipped;
-    if skipped > 0 {
-        log_skipped(server, &event.id, skipped);
-    }
-    Ok(board)
+    Ok(Source {
+        event,
+        module,
+        teams,
+        roster,
+        names,
+        events,
+        log,
+        final_board,
+        read_skipped,
+        server_device: &state.device_id,
+        now: unix_seconds(server.clock.now()),
+    })
 }
+
+/// The name shown for a roster entry whose account can't be found.
+const UNKNOWN_PERSON: &str = "Unknown person";
 
 /// A log line for rows the scorer left out (written by a newer version),
 /// once per event per process and again whenever their number grows, so a
