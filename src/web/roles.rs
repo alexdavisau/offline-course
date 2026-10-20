@@ -80,7 +80,9 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // (Task 4) 409 for a lesson with an editable `.py` (P4), 403 for Show
     // answer, 423 in the lobby, while paused, on a gated lesson before the
     // reveal and on play lessons after it, and 423 for a hint the table's
-    // wrong answers haven't opened yet.
+    // wrong answers haven't opened yet. While the event is live, every
+    // acting route is 409 when the loaded module isn't the version the
+    // event plays (Task 5 fix round 1).
     (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
     (Method::POST, "/api/lessons/{id}/{key}/check"),
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),

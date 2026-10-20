@@ -239,7 +239,8 @@ async fn event_detail(State(state): State<AppState>, Path(id): Path<String>) -> 
 }
 
 /// `GET …/leaderboard`: the event's board, in any state (the facilitator
-/// always sees it), with each table's breakdown.
+/// always sees it), with each table's breakdown; a closed event's is the
+/// final board kept at the close.
 async fn leaderboard(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult {
     let server = server_of(&state)?;
     let event = server.events.get(&id).map_err(event_error)?;
@@ -367,7 +368,8 @@ struct Transition {
 }
 
 /// Start, Pause, Resume, Reveal and Close: `{to}` through the state
-/// machine. An illegal move is 409 with the reason.
+/// machine. An illegal move is 409 with the reason. Closing keeps the
+/// final board.
 async fn transition(
     State(state): State<AppState>,
     Extension(actor): Extension<User>,
@@ -383,6 +385,10 @@ async fn transition(
         .transition(&id, to, &actor.id)
         .map_err(event_error)?;
     audit(&server, &format!("transition_{}", to.as_str()), &id, &actor);
+    if to == EventState::Closed {
+        // The final board, as it stands at the close (never re-scored).
+        super::leaderboard::freeze_at_close(&state, &server, &event);
+    }
     Ok(Json(event).into_response())
 }
 

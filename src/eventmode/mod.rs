@@ -6,12 +6,14 @@
 //! [`state`] decides transitions and reads the clock back from the log;
 //! [`roster`] decides membership and seating; [`identity`] says who a
 //! person acts as on a module, [`gate`] applies the event's rules to
-//! each lesson request, and [`score`] reads the leaderboard back from
-//! progress events and the log.
+//! each lesson request, [`score`] reads the leaderboard back from
+//! progress events and the log, and [`final_board`] keeps a closed
+//! event's board as it stood at the close.
 //! Every write that touches an event, its teams, its roster or its log
 //! appends to `em_log` and bumps the event's `version` in the same
 //! IMMEDIATE transaction; nothing ever updates or deletes a log row.
 
+pub mod final_board;
 pub mod gate;
 pub mod hints;
 pub mod identity;
@@ -325,6 +327,13 @@ CREATE TRIGGER IF NOT EXISTS em_log_no_update BEFORE UPDATE ON em_log
 BEGIN SELECT RAISE(ABORT, 'em_log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS em_log_no_delete BEFORE DELETE ON em_log
 BEGIN SELECT RAISE(ABORT, 'em_log is append-only'); END;
+CREATE TABLE IF NOT EXISTS em_final_boards (
+    event_id TEXT PRIMARY KEY REFERENCES em_events (id),
+    at INTEGER NOT NULL,
+    board_json TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS em_final_boards_no_update BEFORE UPDATE ON em_final_boards
+BEGIN SELECT RAISE(ABORT, 'a final board never changes'); END;
 ";
 
 const SELECT_EVENT: &str = "SELECT id, title, module_id, module_version, settings_json, state, \

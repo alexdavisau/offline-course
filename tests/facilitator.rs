@@ -1039,20 +1039,215 @@ mod leaderboard {
         for _ in 0..2 {
             assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 150);
         }
-        let lines: Vec<String> = s
-            .log
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|l| l.starts_with("leaderboard:"))
-            .cloned()
-            .collect();
-        assert_eq!(
-            lines,
-            vec![format!(
-                "leaderboard: event {} skipped 4 rows this version can't read",
+        let skip_lines = || -> Vec<String> {
+            s.log
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|l| l.starts_with("leaderboard:"))
+                .cloned()
+                .collect()
+        };
+        let line = |n: usize| {
+            format!(
+                "leaderboard: event {} skipped {n} rows this version can't read",
                 ev.id
-            )]
+            )
+        };
+        assert_eq!(skip_lines(), vec![line(4)]);
+
+        // The hint path reads per row too: the table still checks, and
+        // its wrong answers still open the hint.
+        for _ in 0..2 {
+            assert_eq!(check(&s, &a, "second", "nope").await["passed"], false);
+        }
+        let (status, body) = s
+            .send(&a, Method::POST, "/api/lessons/events/second/hint", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(check(&s, &a, "second", "two").await["passed"], true);
+
+        // A new corrupt row is logged again; an unchanged count isn't.
+        raw.execute(
+            "INSERT INTO em_log (event_id, at, actor_user_id, kind, team_id, user_id, data_json) \
+             VALUES (?1, 0, 'fay', 'void', ?2, NULL, '{}')",
+            rusqlite::params![ev.id, ev.teams[0]],
+        )
+        .unwrap();
+        for _ in 0..2 {
+            assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 300);
+        }
+        assert_eq!(skip_lines(), vec![line(4), line(5)]);
+    }
+
+    /// The fixture module again, as another version.
+    fn redeploy(s: &Server, version: &str) {
+        let mut events = super::events::module("tests/fixtures_events/events");
+        events.version = version.to_string();
+        let case = super::events::module("modules/case-0");
+        s.state.modules.swap(vec![case, events], Vec::new());
+    }
+
+    #[tokio::test]
+    async fn final_board_survives_a_redeploy_after_close() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let bob = s.learner("bob");
+        let (a, b) = (s.cookie(&ann), s.cookie(&bob));
+        let ev = s.event("events", 2, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.seat_at(&ev, &[&bob], 1).await;
+        s.reach(&ev, "running").await;
+        check(&s, &a, "first", "one").await;
+        check(&s, &b, "first", "one").await;
+        s.clock.advance(std::time::Duration::from_secs(1));
+        s.go(&ev, "revealed").await;
+        let at_reveal = fac_board(&s, &ev).await;
+        s.go(&ev, "closed").await;
+        let at_close = fac_board(&s, &ev).await;
+        assert_eq!(at_close["rows"], at_reveal["rows"]);
+
+        redeploy(&s, "0.2.0");
+        // Even a pass that would now count changes nothing.
+        let late = server_event(
+            &s,
+            &ev.team_learner(1),
+            "second",
+            EventKind::Attempt,
+            json!({"passed": true}),
         );
+        s.state.store.append(&late).unwrap();
+        assert_eq!(fac_board(&s, &ev).await, at_close);
+        let (status, board) = member_board(&s, &a).await;
+        assert_eq!(status, StatusCode::OK, "{board}");
+        assert_eq!(board, at_close);
+        let st = member_status(&s, &a).await;
+        assert_eq!(
+            (st["score"].clone(), st["rank"].clone()),
+            (json!(150), json!(1)),
+            "{st}"
+        );
+        let st = member_status(&s, &b).await;
+        assert_eq!(
+            (st["score"].clone(), st["rank"].clone()),
+            (json!(130), json!(2)),
+            "{st}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_closed_event_without_a_final_board_keeps_one_when_it_can() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let kept = s.event("events", 1, json!({})).await;
+        s.seat_at(&kept, &[&ann], 0).await;
+        s.reach(&kept, "revealed").await;
+        // Closed in the store directly: no final board was kept.
+        let fay = s.fay.id.clone();
+        s.server().events.close(&kept.id, &fay).unwrap();
+        assert!(s.server().events.final_board(&kept.id).unwrap().is_none());
+        let first = fac_board(&s, &kept).await;
+        assert!(s.server().events.final_board(&kept.id).unwrap().is_some());
+        redeploy(&s, "0.2.0");
+        assert_eq!(fac_board(&s, &kept).await, first);
+
+        // One closed with the module already replaced can't be scored:
+        // the board says so, and the member's status still answers.
+        redeploy(&s, "0.1.0");
+        let carl = s.learner("carl");
+        let c = s.cookie(&carl);
+        let lost = s.event("events", 1, json!({})).await;
+        s.seat_at(&lost, &[&carl], 0).await;
+        s.reach(&lost, "revealed").await;
+        redeploy(&s, "0.3.0");
+        s.server().events.close(&lost.id, &fay).unwrap();
+        let (status, body) = s
+            .fac(
+                Method::GET,
+                &format!("/api/facilitator/events/{}/leaderboard", lost.id),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let st = member_status(&s, &c).await;
+        assert_eq!(st["event"]["state"], "closed", "{st}");
+        assert!(st.get("score").is_none(), "{st}");
+        assert!(st["score_unavailable"].is_string(), "{st}");
+    }
+
+    #[tokio::test]
+    async fn a_redeploy_during_a_live_event_refuses_members_acting() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        redeploy(&s, "0.2.0");
+        let before = s.events_by_id(&ev.team_learner(0)).len();
+        let (status, body) = s
+            .send(
+                &a,
+                Method::POST,
+                "/api/lessons/events/first/check",
+                Some(json!({"answer": "one"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(
+            body["error"],
+            "This event's course changed on the server. Ask your facilitator."
+        );
+        let (status, _) = s
+            .send(
+                &a,
+                Method::PUT,
+                "/api/lessons/events/first/answers",
+                Some(json!({"answers": ["one"]})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(s.events_by_id(&ev.team_learner(0)).len(), before);
+        // Reading still works; the board says why it can't be scored.
+        let (status, body) = s
+            .send(&a, Method::GET, "/api/lessons/events/first", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = s
+            .fac(
+                Method::GET,
+                &format!("/api/facilitator/events/{}/leaderboard", ev.id),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+        // Back on the event's version, the table plays again.
+        redeploy(&s, "0.1.0");
+        assert_eq!(check(&s, &a, "first", "one").await["passed"], true);
+    }
+
+    #[tokio::test]
+    async fn members_of_an_aborted_event_see_it_ended_and_no_board() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        check(&s, &a, "first", "one").await;
+        s.clock.advance(std::time::Duration::from_secs(1));
+        s.go(&ev, "closed").await;
+        let st = member_status(&s, &a).await;
+        assert_eq!(st["event"]["state"], "closed", "{st}");
+        assert_eq!(st["notice"], "This event ended.");
+        assert_eq!(st["leaderboard_visible"], false);
+        assert!(st.get("score").is_none(), "{st}");
+        let (status, body) = member_board(&s, &a).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body, json!({"error": "This event ended."}));
+        // The facilitator still has the board, its play window shut at
+        // the abort.
+        assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 150);
     }
 }

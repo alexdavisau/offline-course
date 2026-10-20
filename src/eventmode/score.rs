@@ -29,7 +29,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::hints::{is_wrong_answer, Window};
@@ -45,12 +45,13 @@ pub fn award_data(points: i64, label: &str) -> Value {
     json!({ "points": points, "label": label })
 }
 
-/// The `data` of a `void` log row: the `seq` of the award it cancels.
+/// The `data` of a `void` log row: the `seq` of the award it cancels. The
+/// row's `team_id` must be the award's, or the void changes nothing.
 pub fn void_data(award_seq: i64) -> Value {
     json!({ "award": award_seq })
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Leaderboard {
     /// By rank.
     pub rows: Vec<Row>,
@@ -60,7 +61,7 @@ pub struct Leaderboard {
     pub skipped: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub team_id: String,
     pub name: String,
@@ -78,7 +79,7 @@ pub struct Row {
     pub wrong_answers: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemKind {
     Clue,
@@ -90,17 +91,17 @@ pub enum ItemKind {
     Award,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     pub item: ItemKind,
     /// The lesson's key, for lesson items.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lesson: Option<String>,
     /// An award's label.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// An award's log `seq`, which a void names.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub award: Option<i64>,
     pub points: i64,
 }
@@ -117,13 +118,13 @@ impl Item {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Solve {
     pub lesson: String,
     pub at: i64,
     /// The table's place among those that passed it; `None` for a gated
     /// lesson (the race is over).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<usize>,
 }
 
@@ -385,10 +386,16 @@ fn awards(log: &[LogRow]) -> (BTreeMap<i64, Award>, usize) {
             None => skipped += 1,
         }
     }
+    // A void cancels the award it names, and only one of its own team's.
     for r in log.iter().filter(|r| r.kind == LogKind::Void) {
         match r.data.get("award").and_then(Value::as_i64) {
             Some(seq) => {
-                out.remove(&seq);
+                if out
+                    .get(&seq)
+                    .is_some_and(|a| Some(&a.team) == r.team_id.as_ref())
+                {
+                    out.remove(&seq);
+                }
             }
             None => skipped += 1,
         }

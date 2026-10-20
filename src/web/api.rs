@@ -411,12 +411,11 @@ fn lesson_gate(
 /// Every progress event of a table, read by its exact learner id, never
 /// through an identity set (P3).
 fn table_events(state: &AppState, team: &TableGate) -> Result<Vec<Event>, ApiError> {
+    // Read per row: one row this version can't read never blocks a hint
+    // or a check (the scorer reads the same way).
     let ids = [team.team.learner_id.clone()];
-    Ok(state
-        .store
-        .events_after(&ids, 0, usize::MAX)
-        .map_err(internal)?
-        .events)
+    let (events, _) = state.store.readable_events(&ids).map_err(internal)?;
+    Ok(events.into_iter().map(|(_, e)| e).collect())
 }
 
 /// A table's hint on `t`'s lesson, from its `events`: its counted wrong

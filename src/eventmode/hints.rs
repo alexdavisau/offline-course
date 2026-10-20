@@ -15,8 +15,8 @@ use crate::progress::{Event, EventKind};
 
 /// The part of an event in which a lesson's attempts count, `[from, to)`
 /// in Unix seconds: a play lesson's from the first `running` to the
-/// reveal, a gated lesson's from the reveal to the close. No `from`:
-/// nothing counts yet.
+/// reveal (or the close, for an event aborted before its reveal), a gated
+/// lesson's from the reveal to the close. No `from`: nothing counts yet.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Window {
     pub from: Option<i64>,
@@ -36,7 +36,7 @@ impl Window {
         } else {
             Window {
                 from: running,
-                to: revealed,
+                to: revealed.or(closed),
             }
         }
     }

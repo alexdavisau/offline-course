@@ -168,9 +168,10 @@ impl ProgressStore {
         Ok(new)
     }
 
-    /// Reads the learner's history (their whole identity set), lets
-    /// `decide` look at it, then appends `e`, all under one lock so
-    /// overlapping requests cannot both see "first".
+    /// Reads the learner's history (their whole identity set, per row: a
+    /// row this version can't read is left out), lets `decide` look at it,
+    /// then appends `e`, all under one lock so overlapping requests cannot
+    /// both see "first".
     pub fn append_after<R>(
         &self,
         e: &Event,
@@ -178,22 +179,23 @@ impl ProgressStore {
     ) -> anyhow::Result<R> {
         let conn = self.conn();
         let ids = identity_set(&conn, &e.learner_id)?;
-        let history = read_events(&conn, &ids)?;
+        let history = read_events_tolerant(&conn, &ids)?.0;
         let r = decide(&history);
         insert_event(&conn, e)?;
         Ok(r)
     }
 
     /// Appends `e` unless `already` says the history of `e.learner_id`
-    /// (that exact id, no identity set) holds it, under one lock, so
-    /// overlapping requests record it once. `true` when it was appended.
+    /// (that exact id, no identity set, read per row) holds it, under one
+    /// lock, so overlapping requests record it once. `true` when it was
+    /// appended.
     pub fn append_unless(
         &self,
         e: &Event,
         already: impl FnOnce(&[Event]) -> bool,
     ) -> anyhow::Result<bool> {
         let conn = self.conn();
-        let history = read_events(&conn, std::slice::from_ref(&e.learner_id))?;
+        let history = read_events_tolerant(&conn, std::slice::from_ref(&e.learner_id))?.0;
         if already(&history) {
             return Ok(false);
         }
@@ -522,6 +524,27 @@ pub fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<bool> {
         ],
     )?;
     Ok(n == 1)
+}
+
+/// [`read_events`], per row: a row that doesn't read is left out and
+/// counted, never fatal.
+fn read_events_tolerant(conn: &Connection, ids: &[String]) -> anyhow::Result<(Vec<Event>, usize)> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {EVENT_COLUMNS} FROM events WHERE learner_id IN ({}) ORDER BY at, seq",
+        placeholders(ids.len())
+    ))?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids), |r| {
+        Ok(event_row(r).ok().flatten())
+    })?;
+    let mut out = Vec::new();
+    let mut skipped = 0;
+    for row in rows {
+        match row? {
+            Some(e) => out.push(e),
+            None => skipped += 1,
+        }
+    }
+    Ok((out, skipped))
 }
 
 fn read_events(conn: &Connection, ids: &[String]) -> anyhow::Result<Vec<Event>> {

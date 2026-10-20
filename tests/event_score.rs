@@ -631,7 +631,17 @@ fn leaderboard_is_deterministic() {
         }
         sc.pass(&t, "review", REVEALED + 1);
     }
-    let mut log = full_log();
+    // A pause and resume early on: the play window opens at the first
+    // `running` (t5's and t4's first passes come before the resume), which
+    // only reading the log in `seq` order finds.
+    let mut log = vec![
+        transition(1, 0, "draft", "lobby"),
+        transition(2, RUNNING, "lobby", "running"),
+        transition(3, RUNNING + 3, "running", "paused"),
+        transition(4, RUNNING + 4, "paused", "running"),
+        transition(7, REVEALED, "running", "revealed"),
+        transition(8, CLOSED, "revealed", "closed"),
+    ];
     log.push(log_row(
         5,
         RUNNING,
@@ -718,4 +728,69 @@ fn case_0_scope_scores_every_clue_and_the_stretch_goal() {
     let want = clues.len() as i64 * 150 + 600 + 50 + gated.len() as i64 * 150;
     assert_eq!(total(&b, "t1"), want, "{b:#?}");
     assert_eq!(row(&b, "t1").solves.len(), clues.len() + 1 + gated.len());
+}
+
+#[test]
+fn faulted_pass_never_scores() {
+    let (m, s) = fixture();
+    let mut sc = Script::new(&m);
+    sc.pass("t1", "first", RUNNING + 1).detail["fault"] = json!(true);
+    sc.accuse("t1", RUNNING + 2, 1);
+    sc.events
+        .get_mut("t1")
+        .unwrap()
+        .last_mut()
+        .unwrap()
+        .1
+        .detail["fault"] = json!(true);
+    sc.pass("t2", "first", RUNNING + 3);
+    let b = run(&s, &m, 2, &sc, &full_log());
+    assert_eq!(total(&b, "t1"), 0);
+    assert!(row(&b, "t1").solves.is_empty());
+    assert_eq!(
+        row(&b, "t1").wrong_answers,
+        0,
+        "a fault isn't a wrong answer"
+    );
+    assert_eq!(total(&b, "t2"), 150, "the faulted pass took no place");
+}
+
+#[test]
+fn a_void_cancels_only_its_own_teams_award() {
+    let (m, s) = fixture();
+    let sc = Script::new(&m);
+    let mut log = full_log();
+    log.push(log_row(
+        5,
+        RUNNING,
+        LogKind::Award,
+        Some("t1"),
+        award_data(70, "Kept"),
+    ));
+    log.push(log_row(6, RUNNING, LogKind::Void, Some("t2"), void_data(5)));
+    log.push(log_row(7, RUNNING, LogKind::Void, None, void_data(5)));
+    let b = run(&s, &m, 2, &sc, &log);
+    assert_eq!(total(&b, "t1"), 70);
+    log.push(log_row(8, RUNNING, LogKind::Void, Some("t1"), void_data(5)));
+    let b = run(&s, &m, 2, &sc, &log);
+    assert_eq!(total(&b, "t1"), 0);
+}
+
+#[test]
+fn an_abort_before_the_reveal_closes_the_play_window() {
+    let (m, s) = fixture();
+    let mut sc = Script::new(&m);
+    let aborted = RUNNING + 100;
+    sc.pass("t1", "first", aborted - 1);
+    sc.pass("t1", "second", aborted);
+    sc.wrong("t1", "finale", aborted + 1);
+    sc.pass("t1", "review", aborted + 2);
+    let log = vec![
+        transition(1, 0, "draft", "lobby"),
+        transition(2, RUNNING, "lobby", "running"),
+        transition(3, aborted, "running", "closed"),
+    ];
+    let b = run(&s, &m, 1, &sc, &log);
+    assert_eq!(total(&b, "t1"), 150, "{b:#?}");
+    assert_eq!(row(&b, "t1").wrong_answers, 0);
 }

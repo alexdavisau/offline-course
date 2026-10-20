@@ -62,6 +62,9 @@ pub const PAUSED: &str = "Paused by the facilitator";
 pub const CASE_CLOSED: &str = "The case is closed";
 /// Show answer, for a member, in any state (Alex Q6).
 pub const SOLUTION_OFF: &str = "Show answer is off during events";
+/// Any action while the loaded module isn't the version the event plays
+/// (a redeploy during a live event): nothing is recorded against it.
+pub const MODULE_CHANGED: &str = "This event's course changed on the server. Ask your facilitator.";
 
 /// What a lesson request does, for the state rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,8 +261,9 @@ fn seated(store: &EventStore, user: &str, m: &Module, l: &Lesson) -> EventResult
 }
 
 /// The gate for `user`'s `action` on lesson `l` of `m`: the scope (403),
-/// the seating (423), then for a seated member the Python re-check (409,
-/// P4), Show answer (403) and the state rules (423). A seated member acts
+/// the seating (423), then for a seated member's action the module
+/// version (409 [`MODULE_CHANGED`]) and the Python re-check (409, P4),
+/// Show answer (403) and the state rules (423). A seated member acts
 /// as their table.
 pub fn gate(
     store: &EventStore,
@@ -271,6 +275,10 @@ pub fn gate(
     let g = seated(store, user, m, l)?;
     if let Gate::Event(t) = &g {
         if action != Action::View {
+            // The event is scored against its own module version only.
+            if m.version != t.view.event.module_version {
+                return Err(EventError::Conflict(MODULE_CHANGED.into()));
+            }
             // The lesson as loaded now: a reload can change it (P4).
             refuse_learner_python(l).map_err(|why| EventError::Conflict(why.into()))?;
         }

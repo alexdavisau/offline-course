@@ -16,9 +16,11 @@ use serde_json::{json, Value};
 
 use super::api::{event_error, internal};
 use super::auth::server_state;
-use super::{error, leaderboard, ApiError, ApiJson, AppState};
+use super::leaderboard::{self, BoardError};
+use super::{error, ApiError, ApiJson, AppState};
 use crate::accounts::User;
 use crate::eventmode::identity::UNREADABLE_MEMBER;
+use crate::eventmode::state::scoring_window;
 use crate::eventmode::{Event, EventError, EventState, SeatBy, Team, TeamMode};
 use crate::server::ServerState;
 
@@ -67,27 +69,57 @@ fn my_event(server: &ServerState, user: &str) -> Result<Option<(Event, Option<Te
 }
 
 /// Whether members see the leaderboard: from the reveal on, the close
-/// included (Alex Q7, a fixed rule).
-fn leaderboard_visible(event: &Event) -> bool {
-    matches!(event.state, EventState::Revealed | EventState::Closed)
+/// included (Alex Q7, a fixed rule), but never for an event aborted
+/// before its reveal.
+fn leaderboard_visible(server: &ServerState, event: &Event) -> Result<bool, ApiError> {
+    Ok(match event.state {
+        EventState::Revealed => true,
+        EventState::Closed => was_revealed(server, event)?,
+        _ => false,
+    })
+}
+
+/// Whether `event`'s log has its reveal.
+fn was_revealed(server: &ServerState, event: &Event) -> Result<bool, ApiError> {
+    let log = server
+        .events
+        .readable_log(&event.id)
+        .map_err(member_error)?;
+    Ok(scoring_window(&log).1.is_some())
 }
 
 /// What a member is told before the reveal.
 pub const LEADERBOARD_LATER: &str = "The leaderboard opens at the reveal";
+/// What a member of an event closed before its reveal is told.
+pub const EVENT_ENDED: &str = "This event ended.";
 
 /// `GET /api/event/status`: the caller's live event, or the one they were
 /// in that closed in the last 7 days (with its board visible), or
-/// `{event: null}`. `score` and `rank` join from the reveal (Task 5).
+/// `{event: null}`. `score` and `rank` join from the reveal (Task 5);
+/// a closed event's come from its final board. When the board can't be
+/// scored, `score_unavailable` says why instead. An event closed before
+/// its reveal has `notice` "This event ended." and no board.
 async fn status(State(state): State<AppState>, Extension(user): Extension<User>) -> ApiResult {
     let server = server_of(&state)?;
     let body = match my_event(&server, &user.id)? {
         Some((event, team)) => {
-            let mut body = status_json(&server, &event, team.as_ref())?;
-            if let (Some(t), true) = (&team, leaderboard_visible(&event)) {
-                let board = leaderboard::board(&state, &server, &event)?;
-                if let Some(row) = board.rows.iter().find(|r| r.team_id == t.id) {
-                    body["score"] = json!(row.total);
-                    body["rank"] = json!(row.rank);
+            let visible = leaderboard_visible(&server, &event)?;
+            let mut body = status_json(&server, &event, team.as_ref(), visible)?;
+            if event.state == EventState::Closed && !visible {
+                body["notice"] = json!(EVENT_ENDED);
+            }
+            if let (Some(t), true) = (&team, visible) {
+                // A board that can't be scored costs the score, never the
+                // status that tells the member's screen where the event is.
+                match leaderboard::board(&state, &server, &event) {
+                    Ok(board) => {
+                        if let Some(row) = board.rows.iter().find(|r| r.team_id == t.id) {
+                            body["score"] = json!(row.total);
+                            body["rank"] = json!(row.rank);
+                        }
+                    }
+                    Err(BoardError::Unscorable(why)) => body["score_unavailable"] = json!(why),
+                    Err(BoardError::Api(e)) => return Err(e),
                 }
             }
             body
@@ -105,8 +137,13 @@ async fn leaderboard(State(state): State<AppState>, Extension(user): Extension<U
     let Some((event, _)) = my_event(&server, &user.id)? else {
         return Err(error(StatusCode::NOT_FOUND, "You aren't in an event"));
     };
-    if !leaderboard_visible(&event) {
-        return Err(error(StatusCode::FORBIDDEN, LEADERBOARD_LATER));
+    if !leaderboard_visible(&server, &event)? {
+        let why = if event.state == EventState::Closed {
+            EVENT_ENDED
+        } else {
+            LEADERBOARD_LATER
+        };
+        return Err(error(StatusCode::FORBIDDEN, why));
     }
     let board = leaderboard::board(&state, &server, &event)?;
     Ok(Json(leaderboard::board_json(&event, &board)).into_response())
@@ -138,6 +175,7 @@ fn status_json(
     server: &ServerState,
     event: &Event,
     team: Option<&Team>,
+    leaderboard_visible: bool,
 ) -> Result<Value, ApiError> {
     let elapsed = server.events.elapsed(&event.id).map_err(member_error)?;
     let team_json = match team {
@@ -178,7 +216,7 @@ fn status_json(
         "team": team_json,
         "tables": tables,
         "can_choose_team": self_select && event.state == EventState::Lobby,
-        "leaderboard_visible": leaderboard_visible(event),
+        "leaderboard_visible": leaderboard_visible,
     }))
 }
 
@@ -216,7 +254,8 @@ async fn choose_team(
     }
     let team = team_of(&server, &event, &user.id)?;
     let event = server.events.get(&event.id).map_err(member_error)?;
-    Ok(Json(status_json(&server, &event, team.as_ref())?).into_response())
+    let visible = leaderboard_visible(&server, &event)?;
+    Ok(Json(status_json(&server, &event, team.as_ref(), visible)?).into_response())
 }
 
 /// `/api/me`'s `event` for a member of a live event: `{id, title, team?}`,
