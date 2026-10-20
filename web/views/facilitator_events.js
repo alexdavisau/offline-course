@@ -63,6 +63,25 @@ function errorList(e) {
 
 // ---------- the list ----------
 
+export const LIVE_STATES = ["lobby", "running", "paused", "revealed"];
+
+const listTime = new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const timeText = (secs) => listTime.format(new Date(secs * 1000));
+
+/** Live events first, each part in the server's order (newest first). */
+export function listOrder(list) {
+  const live = (ev) => !ev.unreadable && LIVE_STATES.includes(ev.state);
+  return [...list.filter(live), ...list.filter((ev) => !live(ev))];
+}
+
+/** What a live event's card says about how long it has been live and
+ * when it closes by itself; null for any other. `fmt` makes a time. */
+export function liveNote(ev, fmt = timeText) {
+  if (ev.unreadable || !LIVE_STATES.includes(ev.state) || ev.live_since == null) return null;
+  const closes = ev.auto_close_at == null ? "" : `. Closes by itself ${fmt(ev.auto_close_at)}`;
+  return `Live since ${fmt(ev.live_since)}${closes}`;
+}
+
 export async function facilitatorEventsView() {
   const [list, modules] = await Promise.all([api.events(), api.eventModules().catch(() => [])]);
   const titles = new Map(modules.map((m) => [m.id, m.title]));
@@ -71,19 +90,21 @@ export async function facilitatorEventsView() {
       return h("li", { class: "event-card is-unreadable" }, h("h2", {}, ev.title || "An event"), h("p", { class: "meta" }, ev.reason));
     }
     const people = `${ev.tables} table${ev.tables === 1 ? "" : "s"} · ${ev.members} ${ev.members === 1 ? "person" : "people"}`;
+    const live = liveNote(ev);
     return h(
       "li",
-      { class: "event-card" },
+      { class: live ? "event-card is-live" : "event-card" },
       h("div", { class: "event-card-head" }, h("h2", {}, h("a", { href: eventHref(ev.id) }, ev.title)), statePill(ev.state)),
       h("p", { class: "meta" }, titles.get(ev.module_id) || ev.module_id),
       h("p", { class: "meta" }, `${TEAM_MODE_LABELS[ev.team_mode] || ""} · ${people}`),
+      live ? h("p", { class: "live-note" }, live) : null,
     );
   };
   return h(
     "section",
     { class: "page facilitator-page" },
     h("div", { class: "page-head" }, h("h1", {}, "Events"), h("a", { class: "button primary", href: "#/facilitator/new" }, "New event")),
-    list.length ? h("ul", { class: "event-list" }, ...list.map(card)) : h("p", { class: "meta" }, "No events yet. Make one for your next session."),
+    list.length ? h("ul", { class: "event-list" }, ...listOrder(list).map(card)) : h("p", { class: "meta" }, "No events yet. Make one for your next session."),
   );
 }
 

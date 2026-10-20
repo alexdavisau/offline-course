@@ -63,7 +63,8 @@ pub const CASE_CLOSED: &str = "The case is closed";
 /// Show answer, for a member, in any state (Alex Q6).
 pub const SOLUTION_OFF: &str = "Show answer is off during events";
 /// Any action while the loaded module isn't the version the event plays
-/// (a redeploy during a live event): nothing is recorded against it.
+/// (a redeploy once the event has started): nothing is recorded against
+/// it. Before the start the event follows the course instead.
 pub const MODULE_CHANGED: &str = "This event's course changed on the server. Ask your facilitator.";
 
 /// What a lesson request does, for the state rules.
@@ -225,6 +226,15 @@ impl Gate {
         }
     }
 
+    /// Whether a Check saves the typed answer before it runs. Practice
+    /// does, as before events, so a busy or failed run never loses it. An
+    /// event check saves it only once the check may be recorded for the
+    /// table (after the second gate read), so a check that spans a pause,
+    /// close or move changes nothing for the old table.
+    pub fn saves_draft_before_check(&self) -> bool {
+        matches!(self, Gate::Own { .. })
+    }
+
     /// The event's view of the module, when acting for a table.
     pub fn view(&self) -> Option<&EventView> {
         match self {
@@ -275,8 +285,10 @@ pub fn gate(
     let g = seated(store, user, m, l)?;
     if let Gate::Event(t) = &g {
         if action != Action::View {
-            // The event is scored against its own module version only.
-            if m.version != t.view.event.module_version {
+            // The event is scored against its own module version only. In
+            // the lobby every action waits anyway: Start brings the event
+            // to the course as loaded then, or refuses (I1).
+            if t.view.event.state != EventState::Lobby && m.version != t.view.event.module_version {
                 return Err(EventError::Conflict(MODULE_CHANGED.into()));
             }
             // The lesson as loaded now: a reload can change it (P4).
@@ -318,11 +330,49 @@ pub fn same_table(first: &Gate, again: &Gate) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{same_table, Gate};
+    use super::{same_table, EventView, Gate, TableGate};
+    use crate::eventmode::{Event, EventSettings, EventState, Team};
 
     #[test]
     fn same_table_compares_who_the_request_writes_as() {
         assert!(same_table(&Gate::own("ann"), &Gate::own("ann")));
         assert!(!same_table(&Gate::own("ann"), &Gate::own("team:x")));
+    }
+
+    /// Final review M4: practice saves the typed answer before its check
+    /// runs, as before events; an event check only once it may record.
+    #[test]
+    fn only_practice_saves_the_draft_before_the_check() {
+        assert!(Gate::own("ann").saves_draft_before_check());
+        let team = Team {
+            id: "t".into(),
+            event_id: "e".into(),
+            name: "Table 1".into(),
+            position: 1,
+            learner_id: Team::learner_id_for("t"),
+            created_at: 0,
+        };
+        let event = Event {
+            id: "e".into(),
+            title: "Night".into(),
+            module_id: "m".into(),
+            module_version: "1".into(),
+            settings: EventSettings::default(),
+            state: EventState::Running,
+            created_by: "fay".into(),
+            created_at: 0,
+            version: 1,
+        };
+        let g = Gate::Event(Box::new(TableGate {
+            view: EventView {
+                event,
+                team: Some(team.clone()),
+                play: Default::default(),
+                gated: Default::default(),
+            },
+            team,
+            actor_user_id: "ann".into(),
+        }));
+        assert!(!g.saves_draft_before_check());
     }
 }

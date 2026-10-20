@@ -652,7 +652,9 @@ fn ticker(
                 Value::Object(out)
             };
             let detail = match r.kind {
-                LogKind::Transition | LogKind::TeamRenamed => pick(&["from", "to"]),
+                // `auto`: an automatic close (expiry).
+                LogKind::Transition => pick(&["from", "to", "auto"]),
+                LogKind::TeamRenamed => pick(&["from", "to"]),
                 LogKind::Award => pick(&["points", "label"]),
                 LogKind::Void => pick(&["award"]),
                 _ => json!({}),

@@ -5,14 +5,16 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use trainer::accounts::{AccountStore, ManualClock, UserRole};
+use trainer::eventmode::expiry::{AUTO_CLOSE_ACTOR, AUTO_CLOSE_SECS};
 use trainer::eventmode::state::{elapsed, scoring_window, transition};
 use trainer::eventmode::{
-    EventError, EventSettings, EventState, EventStore, SeatBy, TeamMode, EVENT_PYTHON_REASON,
+    EventError, EventSettings, EventState, EventStore, LogKind, SeatBy, TeamMode,
+    EVENT_PYTHON_REASON,
 };
 use trainer::module::{load_module, Module};
 
@@ -75,11 +77,19 @@ struct Env {
 
 impl Env {
     fn new() -> Env {
+        Env::with_audit(None)
+    }
+
+    /// An env whose store writes its own audit lines to `sink`.
+    fn with_audit(sink: Option<Arc<Mutex<Vec<String>>>>) -> Env {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("progress.db");
         let clock = Arc::new(ManualClock::new(UNIX_EPOCH + Duration::from_secs(START)));
         let accounts = Arc::new(AccountStore::open(&db).unwrap());
-        let events = EventStore::open(&db, accounts.clone(), clock.clone()).unwrap();
+        let mut events = EventStore::open(&db, accounts.clone(), clock.clone()).unwrap();
+        if let Some(sink) = sink {
+            events = events.with_audit(Arc::new(move |line| sink.lock().unwrap().push(line)));
+        }
         Env {
             _dir: dir,
             clock,
@@ -120,7 +130,9 @@ impl Env {
     }
 
     fn go(&self, id: &str, to: EventState, by: &str) {
-        self.events.transition(id, to, by).expect("transition");
+        self.events
+            .transition(id, to, Some(&fixture()), true, by)
+            .expect("transition");
     }
 
     fn log_len(&self, id: &str) -> usize {
@@ -180,7 +192,7 @@ fn nothing_leaves_closed_or_returns_from_revealed() {
     let before = env.events.get(&id).unwrap();
     let err = env
         .events
-        .transition(&id, EventState::Running, &fac)
+        .transition(&id, EventState::Running, Some(&fixture()), true, &fac)
         .unwrap_err();
     assert_eq!(err.status(), 409);
     let after = env.events.get(&id).unwrap();
@@ -190,7 +202,7 @@ fn nothing_leaves_closed_or_returns_from_revealed() {
     assert_eq!(env.events.get(&id).unwrap().state, EventState::Closed);
     assert_eq!(
         env.events
-            .transition(&id, EventState::Lobby, &fac)
+            .transition(&id, EventState::Lobby, Some(&fixture()), true, &fac)
             .unwrap_err()
             .status(),
         409
@@ -460,7 +472,7 @@ fn user_in_one_live_event_at_a_time() {
     env.events.add_members(&first, &[&kim], None, &fac).unwrap();
     let err = env
         .events
-        .transition(&third, EventState::Lobby, &fac)
+        .transition(&third, EventState::Lobby, Some(&fixture()), true, &fac)
         .unwrap_err();
     assert_eq!(err.status(), 409);
     assert!(err.to_string().contains("First night"), "{err}");
@@ -727,7 +739,7 @@ fn errors_carry_their_status() {
     ));
     assert_eq!(
         env.events
-            .transition("nope", EventState::Lobby, &fac)
+            .transition("nope", EventState::Lobby, Some(&fixture()), true, &fac)
             .unwrap_err()
             .status(),
         404
@@ -1026,8 +1038,117 @@ fn an_unreadable_row_is_listed_not_fatal() {
     assert!(matches!(err, EventError::Unreadable(_)));
     let err = env
         .events
-        .transition(&bad, EventState::Lobby, &fac)
+        .transition(&bad, EventState::Lobby, Some(&fixture()), true, &fac)
         .unwrap_err();
     assert_eq!(err.status(), 409);
     assert!(env.events.get(&good).is_ok());
+}
+
+// ------------------------------------------------------ auto-close (M2)
+
+const DAY: u64 = AUTO_CLOSE_SECS as u64;
+
+/// The last log row of `id`.
+fn last_row(env: &Env, id: &str) -> trainer::eventmode::LogRow {
+    env.events.log(id).unwrap().pop().unwrap()
+}
+
+/// Final review M2: a lobby left for a day closes itself (an abort), on
+/// the next read, by the store's clock; its member is free again.
+#[test]
+fn a_forgotten_lobby_closes_after_a_day() {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let env = Env::with_audit(Some(lines.clone()));
+    let fac = env.facilitator();
+    let sam = env.learner("sam");
+    let id = env.event(&fac, "Forgotten");
+    env.events.add_members(&id, &[&sam], None, &fac).unwrap();
+    env.advance(3600); // a draft never closes itself
+    env.go(&id, EventState::Lobby, &fac);
+    let opened = START as i64 + 3600;
+
+    env.advance(DAY - 1);
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Lobby);
+    assert!(env.events.live_membership(&sam).unwrap().is_some());
+    assert!(lines.lock().unwrap().is_empty());
+
+    env.advance(1);
+    assert!(
+        env.events.live_membership(&sam).unwrap().is_none(),
+        "free again"
+    );
+    let ev = env.events.get(&id).unwrap();
+    assert_eq!(ev.state, EventState::Closed);
+    let row = last_row(&env, &id);
+    assert_eq!(row.kind, LogKind::Transition);
+    assert_eq!(row.actor_user_id, AUTO_CLOSE_ACTOR);
+    assert_eq!(row.at, opened + AUTO_CLOSE_SECS);
+    assert_eq!(
+        row.data,
+        serde_json::json!({"from": "lobby", "to": "closed", "auto": true, "live_since": opened})
+    );
+    assert_eq!(
+        *lines.lock().unwrap(),
+        [format!(
+            "event: action auto_close event {id} from lobby live since {opened} (no start or resume for 24 h)"
+        )]
+    );
+    // Closed once: later reads write nothing more.
+    let n = env.log_len(&id);
+    env.advance(DAY);
+    env.events.get(&id).unwrap();
+    assert_eq!(env.log_len(&id), n);
+
+    // They can join and play another event.
+    let next = env.event(&fac, "Next night");
+    env.events.add_members(&next, &[&sam], None, &fac).unwrap();
+    env.go(&next, EventState::Lobby, &fac);
+}
+
+/// The day counts from the last open, Start or Resume: a resumed event
+/// gets a fresh day; a paused one closes a day after it was last running
+/// from a start or resume; a draft never closes.
+#[test]
+fn the_day_counts_from_the_last_start_or_resume() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Long night");
+    let draft = env.event(&fac, "Still a draft");
+    env.go(&id, EventState::Lobby, &fac);
+    env.advance(DAY - 10);
+    env.go(&id, EventState::Running, &fac);
+    env.advance(DAY - 10);
+    env.go(&id, EventState::Paused, &fac);
+    env.go(&id, EventState::Running, &fac); // resumed
+    env.advance(DAY - 1);
+    env.go(&id, EventState::Paused, &fac);
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Paused);
+    env.advance(1);
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Closed);
+    assert_eq!(last_row(&env, &id).data["from"], "paused");
+    assert_eq!(env.events.get(&draft).unwrap().state, EventState::Draft);
+}
+
+/// A revealed event closes the same way: an ordinary close after the
+/// reveal (its final board is kept on the first read that scores it).
+/// Writes find it closed too.
+#[test]
+fn a_forgotten_reveal_closes_after_a_day() {
+    let env = Env::new();
+    let fac = env.facilitator();
+    let id = env.event(&fac, "Revealed");
+    let team = env.events.add_team(&id, None, &fac).unwrap();
+    env.go(&id, EventState::Lobby, &fac);
+    env.go(&id, EventState::Running, &fac);
+    env.go(&id, EventState::Revealed, &fac);
+    env.advance(DAY);
+    let err = env
+        .events
+        .award(&id, &team.id, 10, "Late", &fac)
+        .unwrap_err();
+    assert_eq!(err.status(), 409, "{err}");
+    assert_eq!(env.events.get(&id).unwrap().state, EventState::Closed);
+    assert_eq!(last_row(&env, &id).data["from"], "revealed");
+    let (_, _, closed) = scoring_window(&env.events.log(&id).unwrap());
+    assert_eq!(closed, Some(START as i64 + AUTO_CLOSE_SECS));
 }

@@ -16,8 +16,8 @@ import {
   byRank,
   shortTitle,
 } from "../../web/views/facilitator_console.js";
-import { cardUrl, CARD_LINE } from "../../web/views/event_cards.js";
-import { bonusModeText, chapterNote, tableNames, settingsOpen } from "../../web/views/facilitator_events.js";
+import { cardUrl, cardOrigin, CARD_LINE, NO_PUBLIC_ORIGIN } from "../../web/views/event_cards.js";
+import { bonusModeText, chapterNote, tableNames, settingsOpen, listOrder, liveNote } from "../../web/views/facilitator_events.js";
 import { pastedUsernames, unseatedText } from "../../web/views/facilitator_roster.js";
 
 test("the one control button follows the state", () => {
@@ -72,6 +72,8 @@ test("the clock shows time left when there is a duration", () => {
 test("ticker rows read as text; unknown kinds are skipped", () => {
   assert.equal(tickText({ kind: "transition", detail: { from: "lobby", to: "running" } }), "Started");
   assert.equal(tickText({ kind: "transition", detail: { from: "paused", to: "running" } }), "Resumed");
+  assert.equal(tickText({ kind: "transition", detail: { from: "running", to: "closed" } }), "Closed");
+  assert.equal(tickText({ kind: "transition", detail: { from: "running", to: "closed", auto: true } }), "Closed by itself: a day without a start or resume");
   assert.equal(tickText({ kind: "award", table: "Table 2", detail: { points: 50, label: "Teamwork" } }), "Table 2: +50, Teamwork");
   assert.equal(tickText({ kind: "member_seated", person: "Ann", table: "Table 1", detail: {} }), "Ann sat at Table 1");
   assert.equal(tickText({ kind: "member_seated", person: "Ann", detail: {} }), "Ann was unseated");
@@ -116,6 +118,17 @@ test("qr_payload_is_plain_event_url", () => {
   assert.equal(CARD_LINE, "Sign in as yourself. One person types the accusation");
 });
 
+test("cards fall back to the page's own origin when the server has no public one", () => {
+  const page = "http://127.0.0.1:4800";
+  assert.deepEqual(cardOrigin("https://course.example.net", page), { origin: "https://course.example.net", fallback: false });
+  for (const none of ["", null, undefined, "not a url"]) {
+    assert.deepEqual(cardOrigin(none, page), { origin: page, fallback: true }, String(none));
+  }
+  // The fallback still makes a working link, never a thrown error.
+  assert.equal(cardUrl(cardOrigin("", page).origin, "e1", "t9"), "http://127.0.0.1:4800/#/event/e1/t/t9");
+  assert.equal(NO_PUBLIC_ORIGIN, "No public address is set; cards use this page's address.");
+});
+
 test("labels for the board and the form", () => {
   assert.equal(bonusModeText("first"), "Bonuses for the first solve");
   assert.equal(bonusModeText("fastest"), "Bonuses for the fastest solve");
@@ -134,4 +147,20 @@ test("pasted usernames and the unseated count", () => {
   assert.equal(unseatedText(0), "Everyone is seated.");
   assert.equal(unseatedText(1), "1 person isn't seated yet.");
   assert.equal(unseatedText(3), "3 people aren't seated yet.");
+});
+
+test("live events list first, saying when they close by themselves", () => {
+  const list = [
+    { id: "d", state: "draft" },
+    { id: "r", state: "running", live_since: 100, auto_close_at: 86500 },
+    { id: "c", state: "closed" },
+    { id: "u", unreadable: true, state: null },
+    { id: "l", state: "lobby", live_since: 50, auto_close_at: 86450 },
+  ];
+  assert.deepEqual(listOrder(list).map((e) => e.id), ["r", "l", "d", "c", "u"]);
+  const fmt = (t) => `t${t}`;
+  assert.equal(liveNote(list[1], fmt), "Live since t100. Closes by itself t86500");
+  for (const ev of [list[0], list[2], list[3]]) assert.equal(liveNote(ev, fmt), null, ev.id);
+  // The real formatter gives text, never a throw.
+  assert.match(liveNote(list[4]), /^Live since .+\. Closes by itself .+/);
 });

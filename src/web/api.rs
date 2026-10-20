@@ -998,7 +998,10 @@ const TABLE_CHANGED: &str = "Your table changed while this was checking. Check a
 /// What running a check gave, before anything is saved or recorded.
 struct Ran {
     outcome: CheckOutcome,
+    /// An event check's draft, saved once the check may be recorded.
     draft: Option<crate::work_store::Draft>,
+    /// A practice check's draft, saved before it ran.
+    saved: Option<Saved>,
     blank: bool,
     /// The run couldn't be set up (M7).
     fault: bool,
@@ -1034,6 +1037,7 @@ async fn check(
 
     // The work checked is the acting learner's (a member's table's).
     let (st, lid, uid) = (state.clone(), g.learner_id().to_string(), who.id.clone());
+    let save_first = g.saves_draft_before_check();
     let (t, outcome, refusal) = tokio::task::spawn_blocking(move || {
         let mut refusal = None;
         let run = || -> Result<Ran, ApiError> {
@@ -1044,6 +1048,7 @@ async fn check(
                     return Ok(Ran {
                         outcome: CheckOutcome::from_failures(vec![msg]),
                         draft: None,
+                        saved: None,
                         blank: true,
                         fault: false,
                     })
@@ -1051,6 +1056,13 @@ async fn check(
                 r => r.map_err(work_error)?,
             };
             let blank = inputs.is_blank(l);
+            let (draft, saved) = match inputs.draft {
+                Some(d) if save_first => (
+                    None,
+                    Some(st.work.save_draft(&lid, m, l, &d).map_err(work_error)?),
+                ),
+                d => (d, None),
+            };
             let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
             // On the server the learner's files, if any, go to the sandbox.
             let (outcome, fault) = match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
@@ -1063,7 +1075,8 @@ async fn check(
             };
             Ok(Ran {
                 outcome,
-                draft: inputs.draft,
+                draft,
+                saved,
                 blank,
                 fault,
             })
@@ -1080,6 +1093,7 @@ async fn check(
     let Ran {
         mut outcome,
         draft,
+        saved,
         blank,
         fault,
     } = outcome?;
@@ -1098,7 +1112,7 @@ async fn check(
                 .save_draft(g.learner_id(), t.module(), t.lesson(), d)
                 .map_err(work_error)?,
         ),
-        None => None,
+        None => saved,
     };
     let tally = outcome.tally_for(&t.lesson().check);
     let mut attempt = event(

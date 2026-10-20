@@ -396,7 +396,10 @@ impl Server {
         // Running, with one award to void, so the prize routes have a real
         // `{award}` to probe with (Task 2 review carry).
         for to in [EventState::Lobby, EventState::Running] {
-            server.events.transition(&event.id, to, &by.id).unwrap();
+            server
+                .events
+                .transition(&event.id, to, Some(m), false, &by.id)
+                .unwrap();
         }
         let award = server
             .events

@@ -659,19 +659,20 @@ async fn facilitator_actions_logged() {
     let (status, _) = s.go(&id, "revealed").await;
     assert_eq!(status, StatusCode::CONFLICT);
 
+    // Each names what it touched (review M3).
     let lines = s.lines();
     let want = [
-        "create",
-        "add_table",
-        "rename_table",
-        "update",
-        "transition_lobby",
+        ("create", "module \"events\" tables 1"),
+        ("add_table", "table \"Table 2\""),
+        ("rename_table", "table \"Table 2\" to \"Owls\""),
+        ("update", "title settings"),
+        ("transition_lobby", "from draft to lobby"),
     ];
     assert_eq!(lines.len(), want.len(), "{lines:?}");
-    for (line, action) in lines.iter().zip(want) {
+    for (line, (action, detail)) in lines.iter().zip(want) {
         assert_eq!(
             *line,
-            format!("facilitator: action {action} event {id} actor fay"),
+            format!("facilitator: action {action} event {id} actor fay {detail}"),
         );
     }
 
@@ -1461,6 +1462,275 @@ mod leaderboard {
         assert_eq!(check(&s, &a, "first", "one").await["passed"], true);
     }
 
+    /// The fixture module as another version whose warm-up chapter has a
+    /// new folder name, so an event playing `01-warm-up` no longer fits it.
+    fn redeploy_without_warm_up(s: &Server, version: &str) {
+        let mut events = super::events::module("tests/fixtures_events/events");
+        events.version = version.to_string();
+        let ch = &mut events.chapters[0];
+        assert_eq!(ch.dir, "01-warm-up");
+        ch.dir = "01-renamed".to_string();
+        for l in &mut ch.lessons {
+            l.chapter_dir = "01-renamed".to_string();
+        }
+        let case = super::events::module("modules/case-0");
+        s.state.modules.swap(vec![case, events], Vec::new());
+    }
+
+    async fn start(s: &Server, ev: &Ev, to: &str) -> (StatusCode, Value) {
+        s.fac(
+            Method::POST,
+            &format!("/api/facilitator/events/{}/transition", ev.id),
+            Some(json!({ "to": to })),
+        )
+        .await
+    }
+
+    /// Final review I1: a redeploy before Start is followed. In the lobby
+    /// members still just wait; Start re-checks the settings against the
+    /// course as loaded, takes its version (a log row and the audit line
+    /// say so), and the table plays and scores.
+    #[tokio::test]
+    async fn a_redeploy_before_start_is_followed() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.go(&ev, "lobby").await;
+        assert_eq!(
+            s.server().events.get(&ev.id).unwrap().module_version,
+            "0.1.0"
+        );
+        redeploy(&s, "0.2.0");
+
+        // The lobby's rule, not the version's 409.
+        let (status, body) = s
+            .send(
+                &a,
+                Method::POST,
+                "/api/lessons/events/first/check",
+                Some(json!({"answer": "one"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::LOCKED, "{body}");
+
+        s.go(&ev, "running").await;
+        let event = s.server().events.get(&ev.id).unwrap();
+        assert_eq!(event.module_version, "0.2.0");
+        let log = s.server().events.log(&ev.id).unwrap();
+        let moved = log
+            .iter()
+            .find(|r| r.kind == LogKind::SettingsChanged)
+            .expect("a log row for the new version");
+        assert_eq!(
+            moved.data,
+            json!({"module_version": {"from": "0.1.0", "to": "0.2.0"}})
+        );
+        assert_eq!(moved.actor_user_id, s.fay.id);
+        let want = format!(
+            "facilitator: action transition_running event {} actor fay from lobby to running \
+             module_version \"0.1.0\" to \"0.2.0\"",
+            ev.id
+        );
+        assert!(s.log.lock().unwrap().contains(&want), "{want}");
+
+        assert_eq!(check(&s, &a, "first", "one").await["passed"], true);
+        assert!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]) > 0);
+    }
+
+    /// A draft follows the course on the facilitator's own reads and
+    /// edits too, so the console never shows a stale version.
+    #[tokio::test]
+    async fn a_draft_follows_the_course_on_read() {
+        let s = Server::new();
+        let ev = s.event("events", 1, json!({})).await;
+        redeploy(&s, "0.2.0");
+        let (status, body) = s
+            .fac(
+                Method::GET,
+                &format!("/api/facilitator/events/{}", ev.id),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["module_version"], "0.2.0", "{body}");
+        assert!(body.get("course_changed").is_none(), "{body}");
+        let want = format!(
+            "facilitator: action follow_course event {} actor fay module_version \"0.1.0\" to \"0.2.0\"",
+            ev.id
+        );
+        assert!(s.log.lock().unwrap().contains(&want), "{want}");
+
+        // A settings edit validated against the new course takes it too.
+        redeploy(&s, "0.3.0");
+        let (status, body) = s
+            .fac(
+                Method::PATCH,
+                &format!("/api/facilitator/events/{}", ev.id),
+                Some(json!({"points": {"clue": 90}})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["module_version"], "0.3.0", "{body}");
+    }
+
+    /// Final review I1: when the course no longer fits the event's
+    /// settings, the lobby and Start are refused with a 409 naming what
+    /// doesn't fit, and nothing is written. The console says so too.
+    #[tokio::test]
+    async fn start_refused_when_the_course_no_longer_fits() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        redeploy_without_warm_up(&s, "0.2.0");
+
+        let before = s.server().events.get(&ev.id).unwrap();
+        let (status, body) = start(&s, &ev, "lobby").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let why = body["error"].as_str().unwrap().to_string();
+        assert!(
+            why.starts_with("The course changed on the server (version 0.1.0 to 0.2.0)"),
+            "{why}"
+        );
+        assert!(why.contains("\"01-warm-up\""), "names the chapter: {why}");
+        assert!(why.ends_with("Edit the event's settings."), "{why}");
+        assert_eq!(
+            s.server().events.get(&ev.id).unwrap(),
+            before,
+            "nothing written"
+        );
+
+        // The console's reads say the same, and write nothing.
+        let (status, body) = s
+            .fac(
+                Method::GET,
+                &format!("/api/facilitator/events/{}", ev.id),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["course_changed"], why, "{body}");
+        assert_eq!(body["module_version"], "0.1.0");
+        let (status, body) = s
+            .fac(
+                Method::GET,
+                &format!("/api/facilitator/events/{}/board", ev.id),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["error"], why);
+        assert_eq!(s.server().events.get(&ev.id).unwrap(), before);
+
+        // An event already in the lobby can't Start either.
+        redeploy(&s, "0.1.0");
+        s.go(&ev, "lobby").await;
+        redeploy_without_warm_up(&s, "0.2.0");
+        let (status, body) = start(&s, &ev, "running").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("\"01-warm-up\""),
+            "{body}"
+        );
+        assert_eq!(
+            s.server().events.get(&ev.id).unwrap().state,
+            trainer::eventmode::EventState::Lobby
+        );
+
+        // Nor without the module loaded at all.
+        s.state
+            .modules
+            .swap(vec![super::events::module("modules/case-0")], Vec::new());
+        let (status, body) = start(&s, &ev, "running").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("isn't loaded"),
+            "{body}"
+        );
+    }
+
+    /// Final review I1: once running, a redeploy still refuses members,
+    /// and Pause and Resume don't take the new version.
+    #[tokio::test]
+    async fn running_keeps_its_version_through_pause_and_resume() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        redeploy(&s, "0.2.0");
+        s.go(&ev, "paused").await;
+        s.go(&ev, "running").await;
+        assert_eq!(
+            s.server().events.get(&ev.id).unwrap().module_version,
+            "0.1.0"
+        );
+        let (status, body) = s
+            .send(
+                &a,
+                Method::POST,
+                "/api/lessons/events/first/check",
+                Some(json!({"answer": "one"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(
+            body["error"],
+            "This event's course changed on the server. Ask your facilitator."
+        );
+    }
+
+    /// Final review M2: the list says when each live event closes itself;
+    /// a revealed event left for a day is closed on the next read, with an
+    /// audit line, its final board kept, and its members free.
+    #[tokio::test]
+    async fn a_forgotten_event_closes_itself_with_its_board() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        let started = unix_seconds(s.clock.now());
+        check(&s, &a, "first", "one").await;
+        s.go(&ev, "revealed").await;
+        let at_reveal = fac_board(&s, &ev).await;
+
+        let (_, list) = s.fac(Method::GET, "/api/facilitator/events", None).await;
+        let row = &list[0];
+        assert_eq!(row["state"], "revealed", "{list}");
+        assert_eq!(row["live_since"], started, "{list}");
+        assert_eq!(row["auto_close_at"], started + 24 * 3600, "{list}");
+
+        s.clock.advance(std::time::Duration::from_secs(24 * 3600));
+        let (_, list) = s.fac(Method::GET, "/api/facilitator/events", None).await;
+        assert_eq!(list[0]["state"], "closed", "{list}");
+        assert!(list[0]["live_since"].is_null(), "{list}");
+        let want = format!(
+            "event: action auto_close event {} from revealed live since {started} \
+             (no start or resume for 24 h)",
+            ev.id
+        );
+        assert!(s.log.lock().unwrap().contains(&want), "{want}");
+
+        assert!(s.server().events.final_board(&ev.id).unwrap().is_none());
+        let at_close = fac_board(&s, &ev).await;
+        assert_eq!(at_close["rows"], at_reveal["rows"]);
+        assert!(
+            s.server().events.final_board(&ev.id).unwrap().is_some(),
+            "kept"
+        );
+        assert_eq!(member_status(&s, &a).await["event"]["state"], "closed");
+
+        // Ann is herself again, free for another event.
+        let next = s.event("events", 1, json!({})).await;
+        s.seat_at(&next, &[&ann], 0).await;
+        s.go(&next, "lobby").await;
+    }
+
     #[tokio::test]
     async fn members_of_an_aborted_event_see_it_ended_and_no_board() {
         let s = Server::new();
@@ -1666,18 +1936,29 @@ mod leaderboard {
             .filter(|l| l.contains("award"))
             .cloned()
             .collect();
-        let want: Vec<String> = [
-            "award",
-            "award",
-            "void_award",
-            "award",
-            "award",
-            "void_award",
-        ]
-        .iter()
-        .map(|a| format!("facilitator: action {a} event {} actor fay", ev.id))
-        .collect();
+        // Each names the table, the points and the award's `seq`, and a
+        // void the award it cancels; never the label (review M3).
+        let head = |a: &str| format!("facilitator: action {a} event {} actor fay", ev.id);
+        let award_line = |t: usize, points: i64, seq: i64| {
+            format!(
+                "{} table \"Table {t}\" points {points} award {seq}",
+                head("award")
+            )
+        };
+        let void_line =
+            |award: i64, void: i64| format!("{} award {award} void {void}", head("void_award"));
+        let want = vec![
+            award_line(1, 75, rows[0].seq),
+            award_line(1, -20, rows[1].seq),
+            void_line(rows[0].seq, rows[2].seq),
+            award_line(2, 1000, rows[3].seq),
+            award_line(2, -1000, rows[4].seq),
+            void_line(rows[1].seq, rows[5].seq),
+        ];
         assert_eq!(lines, want);
+        for label in ["Best explanation", "Noise", "Top table", "Cap"] {
+            assert!(!lines.iter().any(|l| l.contains(label)), "{label}");
+        }
     }
 
     #[tokio::test]

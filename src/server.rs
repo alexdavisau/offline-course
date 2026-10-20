@@ -397,11 +397,10 @@ impl ServerState {
         let files = Arc::new(FileStore::open(&db, hooks.clock.clone(), &device_id)?);
         let prefs = PrefsStore::open(&db)?;
         let devices = DeviceStore::open(&db, hooks.clock.clone())?;
-        let events = Arc::new(EventStore::open(
-            &db,
-            accounts.clone(),
-            hooks.clock.clone(),
-        )?);
+        let events = Arc::new(
+            EventStore::open(&db, accounts.clone(), hooks.clock.clone())?
+                .with_audit(hooks.log.clone()),
+        );
         Ok(Arc::new(ServerState {
             config,
             accounts,

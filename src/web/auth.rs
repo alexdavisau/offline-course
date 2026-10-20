@@ -441,8 +441,9 @@ fn preferred_origin(origins: &[PublicOrigin]) -> Option<&PublicOrigin> {
 }
 
 /// The origin an event's printed cards carry (P14): [`preferred_origin`],
-/// never the browser's own, so cards printed from the LAN still open over
-/// the tunnel.
+/// not the browser's own, so cards printed from the LAN still open over
+/// the tunnel. Empty when no public origin is set; the cards page then
+/// uses its own origin and says so.
 pub fn card_origin(cfg: &ServerConfig) -> String {
     preferred_origin(&cfg.public_origins)
         .map(|p| p.origin())

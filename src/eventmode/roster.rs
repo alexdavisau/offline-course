@@ -65,27 +65,28 @@ impl EventStore {
         team: Option<&str>,
         by: &str,
     ) -> EventResult<Vec<String>> {
-        // Accounts first (their own connection), then everything else in
-        // one transaction.
-        let mut invalid = Vec::new();
-        let mut users = Vec::new();
-        for uid in user_ids {
-            match self.accounts.get(uid)? {
-                None => invalid.push(format!("No such user ({uid})")),
-                Some(u) if u.disabled => {
-                    invalid.push(format!("The account {} is disabled", u.username));
-                }
-                Some(u) if !u.has_role(UserRole::Learner) => invalid.push(format!(
-                    "The account {} isn't a learner account, so can't play in an event",
-                    u.username
-                )),
-                Some(u) => users.push(u),
-            }
-        }
-        if !invalid.is_empty() {
-            return Err(EventError::Invalid(invalid));
-        }
         self.write(|tx, now| {
+            // The accounts are read (on their own connection) while this
+            // transaction holds the write lock, so an account disabled or
+            // made a non-learner meanwhile can't be added (review M7).
+            let mut invalid = Vec::new();
+            let mut users = Vec::new();
+            for uid in user_ids {
+                match self.accounts.get(uid)? {
+                    None => invalid.push(format!("No such user ({uid})")),
+                    Some(u) if u.disabled => {
+                        invalid.push(format!("The account {} is disabled", u.username));
+                    }
+                    Some(u) if !u.has_role(UserRole::Learner) => invalid.push(format!(
+                        "The account {} isn't a learner account, so can't play in an event",
+                        u.username
+                    )),
+                    Some(u) => users.push(u),
+                }
+            }
+            if !invalid.is_empty() {
+                return Err(EventError::Invalid(invalid));
+            }
             let ev = get_event(tx, id)?;
             if !ev.state.before_reveal() {
                 return Err(EventError::Conflict(format!(
@@ -256,6 +257,7 @@ impl EventStore {
 
     /// The one live event `user` is in, and their table if seated.
     pub fn live_membership(&self, user: &str) -> EventResult<Option<(Event, Option<Team>)>> {
+        self.close_idle_if_due()?;
         let conn = self.conn();
         let Some(ev) = other_live_event(&conn, user, "")? else {
             return Ok(None);
@@ -272,6 +274,7 @@ impl EventStore {
     /// what [`live_membership`](Self::live_membership) finds, even when the
     /// event itself doesn't read.
     pub fn live_event_ref(&self, user: &str) -> EventResult<Option<LiveEventRef>> {
+        self.close_idle_if_due()?;
         let conn = self.conn();
         Ok(conn
             .query_row(
@@ -296,6 +299,7 @@ impl EventStore {
     /// The most recent event `user` is on the roster of that closed within
     /// [`RECENT_CLOSED_SECS`] before now, by the store's clock (P9, P27).
     pub fn recent_closed_membership(&self, user: &str) -> EventResult<Option<Event>> {
+        self.close_idle_if_due()?;
         let conn = self.conn();
         let now = self.now();
         let id: Option<String> = conn

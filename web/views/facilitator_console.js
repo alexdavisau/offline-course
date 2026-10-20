@@ -157,7 +157,7 @@ export function tickText(t) {
       if (d.to === "running") return d.from === "paused" ? "Resumed" : "Started";
       if (d.to === "paused") return "Paused";
       if (d.to === "revealed") return "Revealed";
-      if (d.to === "closed") return "Closed";
+      if (d.to === "closed") return d.auto ? "Closed by itself: a day without a start or resume" : "Closed";
       return null;
     case "award":
       return `${table}: ${signed(d.points)}, ${d.label}`;

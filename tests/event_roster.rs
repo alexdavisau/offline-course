@@ -193,14 +193,23 @@ async fn facilitator_adds_by_id_and_by_pasted_usernames() {
     let (status, _) = s.fac(Method::DELETE, &member, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
+    // Each audit line names what it touched (review M3): the members and
+    // the table, by name.
     let lines = s.log.lock().unwrap().clone();
-    for action in ["add_members", "seat", "remove_member"] {
-        assert!(
-            lines
-                .iter()
-                .any(|l| l == &format!("facilitator: action {action} event {} actor fay", ev.id)),
-            "{action}: {lines:?}"
-        );
+    let head = |action: &str| format!("facilitator: action {action} event {} actor fay", ev.id);
+    for want in [
+        format!(
+            "{} members \"kim\",\"sam\" table \"Table 2\"",
+            head("add_members")
+        ),
+        format!(
+            "{} member \"sam\" table \"Table 2\" to \"Table 1\"",
+            head("seat")
+        ),
+        format!("{} member \"sam\" table \"Table 1\" to none", head("seat")),
+        format!("{} member \"sam\"", head("remove_member")),
+    ] {
+        assert!(lines.contains(&want), "{want}: {lines:?}");
     }
 }
 

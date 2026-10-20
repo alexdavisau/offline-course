@@ -1059,6 +1059,76 @@ async fn non_members_unaffected() {
     assert_locked_card(&body, GATED_KEY, GATED);
 }
 
+// ------------------------------------------------------------ the drafts
+
+/// The answer saved for `learner` on the events fixture's lesson `key`.
+fn saved_answer(s: &Server, learner: &str, key: &str) -> Option<String> {
+    let set = s.state.modules.snapshot();
+    let m = set.modules.iter().find(|m| m.id == "events").unwrap();
+    let l = m.lesson(key).unwrap();
+    s.server()
+        .files
+        .get(learner, "events", key, i64::from(l.revision), "answer.txt")
+        .unwrap()
+        .map(|f| f.content)
+}
+
+/// Final review M4: practice saves the typed answer before its check runs
+/// (as before events), so a wrong or failed check still keeps it under
+/// the person's own id and returns its `seq`.
+#[tokio::test]
+async fn practice_check_keeps_the_typed_answer() {
+    let s = Server::new();
+    let ann = s.learner("ann");
+    let a = s.cookie(&ann);
+    let (status, body) = s
+        .send(
+            &a,
+            Method::POST,
+            "/api/lessons/events/first/check",
+            Some(json!({"answer": "not it"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["passed"], false, "{body}");
+    assert!(body["seq"].is_i64(), "{body}");
+    assert_eq!(
+        saved_answer(&s, &ann.id, "first").as_deref(),
+        Some("not it")
+    );
+}
+
+/// An event check saves the typed answer under the table, with the
+/// attempt; one the gate refuses (paused) saves nothing (Task 4 M2).
+#[tokio::test]
+async fn event_check_saves_the_answer_only_when_it_records() {
+    let s = Server::new();
+    let ann = s.learner("ann");
+    let a = s.cookie(&ann);
+    let ev = s.event("events", 1, json!({})).await;
+    s.seat_at(&ev, &[&ann], 0).await;
+    s.reach(&ev, "running").await;
+    let check = |answer: &'static str| {
+        s.send(
+            &a,
+            Method::POST,
+            "/api/lessons/events/first/check",
+            Some(json!({ "answer": answer })),
+        )
+    };
+    let (status, body) = check("not it").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["seq"].is_i64(), "{body}");
+    let team = ev.team_learner(0);
+    assert_eq!(saved_answer(&s, &team, "first").as_deref(), Some("not it"));
+    assert_eq!(saved_answer(&s, &ann.id, "first"), None, "not her own copy");
+
+    s.go(&ev, "paused").await;
+    let (status, body) = check("changed").await;
+    assert_eq!(status, StatusCode::LOCKED, "{body}");
+    assert_eq!(saved_answer(&s, &team, "first").as_deref(), Some("not it"));
+}
+
 // ------------------------------------------------------------------ clock
 
 /// Progress events on the server take their time from the server's clock,

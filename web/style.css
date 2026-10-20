@@ -1615,6 +1615,8 @@ select:focus-visible { border-color: var(--accent); }
 .event-card > * { margin: 0; }
 .event-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .event-card h2 a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); }
+.event-card.is-live { border-color: var(--pass); border-width: 2px; padding: 15px; }
+.event-card .live-note { font-size: 14px; font-weight: 600; }
 
 /* The create and edit form. */
 .event-form { gap: 18px; }

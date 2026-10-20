@@ -95,8 +95,9 @@ pub struct CheckInputs {
     pub answer: Option<String>,
     /// `None` lets an `answers` check read the working copy's file (local).
     pub answers: Option<Vec<String>>,
-    /// The draft the request brought, saved by [`WorkStore::save_draft`]
-    /// once the check may be recorded; `None` when nothing was sent.
+    /// The draft the request brought, saved by [`WorkStore::save_draft`]:
+    /// in practice before the check runs, in an event once the check may
+    /// be recorded for the table. `None` when nothing was sent.
     pub draft: Option<Draft>,
     /// On the server, for a lesson whose check runs code: the learner's
     /// files, as the sandbox's `/work` gets them. `None` in the local app,
@@ -494,8 +495,9 @@ impl WorkStore {
     }
 
     /// What the check reads, with what the Check brought as its `draft`
-    /// (saved by [`WorkStore::save_draft`] once the check may be recorded,
-    /// so a refused one changes nothing). Without a body the saved draft is
+    /// (saved by [`WorkStore::save_draft`]: in practice before the check
+    /// runs, so a busy or failed run keeps it; in an event only once the
+    /// check may be recorded, so a refused one changes nothing). Without a body the saved draft is
     /// checked. On the
     /// server the lesson folder stands in as the work dir, and nothing is
     /// read from it: answer checks read the answers, and a check that runs

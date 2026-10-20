@@ -9,7 +9,13 @@
 //! Events are shared by every facilitator (co-facilitators in a big room);
 //! `created_by` records who made one. Every write appends to `em_log` with
 //! the acting user's id (the store does that) and logs one audit line
-//! (§3.12): the action, the event id and the actor's username.
+//! (§3.12): the action, the event id, the actor's username and what was
+//! touched (a member's username, a table's name, an award's points and
+//! log `seq`, a move's from and to), never an award's label or a secret.
+//! Names are quoted, so a name can't add a line.
+//!
+//! Before the start (`draft` or `lobby`) the facilitator's reads and
+//! writes bring an event to the course as loaded now ([`follow`], I1).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,6 +33,7 @@ use super::auth::{card_origin, server_state};
 use super::{error, ApiError, ApiJson, AppState, OptionalJson};
 use crate::accounts::{unix_seconds, username_key, User, UserRole};
 use crate::eventmode::board::Poll;
+use crate::eventmode::expiry::AUTO_CLOSE_SECS;
 use crate::eventmode::{
     runs_in_event, Event, EventError, EventSettings, EventState, SeatBy, Team, MAX_TABLES,
 };
@@ -115,17 +122,94 @@ fn bad_request(message: impl Into<String>) -> ApiError {
     error(StatusCode::BAD_REQUEST, message)
 }
 
-/// The audit line for one facilitator write (§3.12).
-fn audit(server: &ServerState, action: &str, event_id: &str, actor: &User) {
+/// The audit line for one facilitator write (§3.12), with `detail`, what
+/// it touched, when there is any.
+fn audit(server: &ServerState, action: &str, event_id: &str, actor: &User, detail: &str) {
+    let detail = if detail.is_empty() {
+        String::new()
+    } else {
+        format!(" {detail}")
+    };
     (server.log)(format!(
-        "facilitator: action {action} event {event_id} actor {}",
+        "facilitator: action {action} event {event_id} actor {}{detail}",
         actor.username
     ));
 }
 
+/// A table's name for an audit line, quoted, or its id when it is gone.
+fn table_label(server: &ServerState, event_id: &str, team_id: Option<&str>) -> String {
+    let Some(team_id) = team_id else {
+        return "none".to_string();
+    };
+    server
+        .events
+        .teams(event_id)
+        .ok()
+        .and_then(|ts| ts.into_iter().find(|t| t.id == team_id))
+        .map_or_else(|| format!("id {team_id}"), |t| format!("{:?}", t.name))
+}
+
+/// A person's username for an audit line, quoted, or their id when the
+/// account is gone.
+fn user_label(server: &ServerState, user_id: &str) -> String {
+    match server.accounts.get(user_id) {
+        Ok(Some(u)) => format!("{:?}", u.username),
+        _ => format!("id {user_id}"),
+    }
+}
+
+/// Before the start, brings event `id` to the course as loaded now
+/// ([`crate::eventmode::EventStore::follow_loaded`]), with an audit line
+/// when it moves. Returns the event and, when its settings no longer fit
+/// the course, what doesn't fit.
+fn follow(
+    state: &AppState,
+    server: &ServerState,
+    id: &str,
+    actor: &User,
+) -> Result<(Event, Option<String>), ApiError> {
+    let before = server.events.get(id).map_err(event_error)?;
+    if !matches!(before.state, EventState::Draft | EventState::Lobby) {
+        return Ok((before, None));
+    }
+    let set = state.modules.snapshot();
+    let m = set.modules.iter().find(|m| m.id == before.module_id);
+    let (event, why) = server
+        .events
+        .follow_loaded(id, m, has_sandbox(state), &actor.id)
+        .map_err(event_error)?;
+    if event.module_version != before.module_version {
+        audit(
+            server,
+            "follow_course",
+            id,
+            actor,
+            &course_moved(&before, &event),
+        );
+    }
+    Ok((event, why))
+}
+
+/// The audit detail for an event that now plays another module version.
+fn course_moved(before: &Event, after: &Event) -> String {
+    format!(
+        "module_version {:?} to {:?}",
+        before.module_version, after.module_version
+    )
+}
 /// The event as the facilitator console sees it: the event (with its
 /// settings and state), its tables, its roster and the origin cards print.
 fn detail_json(server: &ServerState, id: &str) -> Result<Value, ApiError> {
+    detail_json_with(server, id, None)
+}
+
+/// [`detail_json`], with `course_changed`: why the event's settings no
+/// longer fit the course as loaded now, when they don't.
+fn detail_json_with(
+    server: &ServerState,
+    id: &str,
+    course_changed: Option<String>,
+) -> Result<Value, ApiError> {
     let (event, teams, members) = server.events.detail(id).map_err(event_error)?;
     let names: HashMap<&str, &str> = teams
         .iter()
@@ -142,7 +226,11 @@ fn detail_json(server: &ServerState, id: &str) -> Result<Value, ApiError> {
             "table": m.team_id.as_deref().and_then(|t| names.get(t)),
         }));
     }
-    Ok(detail_value(server, &event, &teams, json!(roster)))
+    let mut v = detail_value(server, &event, &teams, json!(roster));
+    if let Some(why) = course_changed {
+        v["course_changed"] = json!(why);
+    }
+    Ok(v)
 }
 
 fn detail_value(server: &ServerState, event: &Event, teams: &[Team], roster: Value) -> Value {
@@ -175,6 +263,9 @@ async fn list_events(State(state): State<AppState>) -> ApiResult {
                 "members": s.members,
                 "created_by": s.event.created_by,
                 "created_at": s.event.created_at,
+                // A live event closes itself a day after this.
+                "live_since": s.live_since,
+                "auto_close_at": s.live_since.map(|t| t + AUTO_CLOSE_SECS),
             }),
             // Listed, so the console can say so; its detail and actions
             // answer 409 with the same reason.
@@ -298,7 +389,13 @@ async fn create_event(
         .events
         .create_with_tables(&body.title, m, settings, sandbox_on, &names, &actor.id)
         .map_err(event_error)?;
-    audit(&server, "create", &event.id, &actor);
+    audit(
+        &server,
+        "create",
+        &event.id,
+        &actor,
+        &format!("module {:?} tables {}", event.module_id, teams.len()),
+    );
     // Built from what the create's own transaction returned (no roster yet,
     // no further reads), so nothing after the commit can fail and tempt a
     // retry into a duplicate event.
@@ -306,17 +403,43 @@ async fn create_event(
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
-async fn event_detail(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult {
+/// The event as the console shows it; before the start it first follows
+/// the course as loaded now, and says (`course_changed`) when its settings
+/// no longer fit it.
+async fn event_detail(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path(id): Path<String>,
+) -> ApiResult {
     let server = server_of(&state)?;
-    Ok(Json(detail_json(&server, &id)?).into_response())
+    let (_, why) = follow(&state, &server, &id, &actor)?;
+    Ok(Json(detail_json_with(&server, &id, why)?).into_response())
+}
+
+/// Before the start, a board can't be drawn for settings that no longer
+/// fit the course: 409 saying what doesn't.
+fn followed_for_board(
+    state: &AppState,
+    server: &ServerState,
+    id: &str,
+    actor: &User,
+) -> Result<Event, ApiError> {
+    match follow(state, server, id, actor)? {
+        (_, Some(why)) => Err(error(StatusCode::CONFLICT, why)),
+        (event, None) => Ok(event),
+    }
 }
 
 /// `GET …/leaderboard`: the event's board, in any state (the facilitator
 /// always sees it), with each table's breakdown; a closed event's is the
 /// final board kept at the close.
-async fn leaderboard(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult {
+async fn leaderboard(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path(id): Path<String>,
+) -> ApiResult {
     let server = server_of(&state)?;
-    let event = server.events.get(&id).map_err(event_error)?;
+    let event = followed_for_board(&state, &server, &id, &actor)?;
     let board = super::leaderboard::board(&state, &server, &event)?;
     Ok(Json(super::leaderboard::board_json(&event, &board)).into_response())
 }
@@ -331,11 +454,12 @@ async fn leaderboard(State(state): State<AppState>, Path(id): Path<String>) -> A
 /// version loaded).
 async fn live_board(
     State(state): State<AppState>,
+    Extension(actor): Extension<User>,
     Path(id): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
     let server = server_of(&state)?;
-    let event = server.events.get(&id).map_err(event_error)?;
+    let event = followed_for_board(&state, &server, &id, &actor)?;
     let since = q.get("since").map(String::as_str);
     let poll = super::leaderboard::poll(&state, &server, &event, since)?;
     let now = unix_seconds(server.clock.now());
@@ -402,7 +526,7 @@ async fn update_event(
             ),
         ));
     }
-    let (_, changed) = server
+    let (after, changed) = server
         .events
         .update(
             &id,
@@ -414,7 +538,17 @@ async fn update_event(
         )
         .map_err(event_error)?;
     if changed {
-        audit(&server, "update", &id, &actor);
+        let mut what = Vec::new();
+        if after.title != event.title {
+            what.push("title".to_string());
+        }
+        if after.settings != event.settings {
+            what.push("settings".to_string());
+        }
+        if after.module_version != event.module_version {
+            what.push(course_moved(&event, &after));
+        }
+        audit(&server, "update", &id, &actor, &what.join(" "));
     }
     Ok(Json(detail_json(&server, &id)?).into_response())
 }
@@ -439,7 +573,13 @@ async fn add_team(
         .events
         .add_team(&id, name.as_deref(), &actor.id)
         .map_err(event_error)?;
-    audit(&server, "add_table", &id, &actor);
+    audit(
+        &server,
+        "add_table",
+        &id,
+        &actor,
+        &format!("table {:?}", team.name),
+    );
     Ok((StatusCode::CREATED, Json(team)).into_response())
 }
 
@@ -456,11 +596,18 @@ async fn rename_team(
     ApiJson(body): ApiJson<TeamRename>,
 ) -> ApiResult {
     let server = server_of(&state)?;
+    let before = table_label(&server, &id, Some(&team));
     let team = server
         .events
         .rename_team(&id, &team, &body.name, &actor.id)
         .map_err(event_error)?;
-    audit(&server, "rename_table", &id, &actor);
+    audit(
+        &server,
+        "rename_table",
+        &id,
+        &actor,
+        &format!("table {before} to {:?}", team.name),
+    );
     Ok(Json(team).into_response())
 }
 
@@ -471,8 +618,10 @@ struct Transition {
 }
 
 /// Start, Pause, Resume, Reveal and Close: `{to}` through the state
-/// machine. An illegal move is 409 with the reason. Closing keeps the
-/// final board.
+/// machine. An illegal move is 409 with the reason. Opening the lobby and
+/// Start bring the event to the course as loaded now, or are 409 naming
+/// what in its settings no longer fits (I1). Closing keeps the final
+/// board.
 async fn transition(
     State(state): State<AppState>,
     Extension(actor): Extension<User>,
@@ -483,11 +632,24 @@ async fn transition(
     let to = EventState::parse(&body.to).ok_or_else(|| {
         bad_request("The state to move to is one of lobby, running, paused, revealed or closed")
     })?;
+    let before = server.events.get(&id).map_err(event_error)?;
+    let set = state.modules.snapshot();
+    let loaded = set.modules.iter().find(|m| m.id == before.module_id);
     let event = server
         .events
-        .transition(&id, to, &actor.id)
+        .transition(&id, to, loaded, has_sandbox(&state), &actor.id)
         .map_err(event_error)?;
-    audit(&server, &format!("transition_{}", to.as_str()), &id, &actor);
+    let mut detail = format!("from {} to {}", before.state.as_str(), to.as_str());
+    if event.module_version != before.module_version {
+        detail = format!("{detail} {}", course_moved(&before, &event));
+    }
+    audit(
+        &server,
+        &format!("transition_{}", to.as_str()),
+        &id,
+        &actor,
+        &detail,
+    );
     if to == EventState::Closed {
         // The final board, as it stands at the close (never re-scored).
         super::leaderboard::freeze_at_close(&state, &server, &event);
@@ -521,7 +683,17 @@ async fn award(
         .events
         .award(&id, &body.team, body.points, &body.label, &actor.id)
         .map_err(event_error)?;
-    audit(&server, "award", &id, &actor);
+    audit(
+        &server,
+        "award",
+        &id,
+        &actor,
+        &format!(
+            "table {} points {} award {seq}",
+            table_label(&server, &id, Some(&body.team)),
+            body.points
+        ),
+    );
     Ok((
         StatusCode::CREATED,
         Json(json!({
@@ -550,7 +722,13 @@ async fn void_award(
         .events
         .void_award(&id, seq, &actor.id)
         .map_err(event_error)?;
-    audit(&server, "void_award", &id, &actor);
+    audit(
+        &server,
+        "void_award",
+        &id,
+        &actor,
+        &format!("award {seq} void {void}"),
+    );
     Ok(Json(json!({"award": seq, "void": void})).into_response())
 }
 
@@ -702,7 +880,21 @@ async fn add_members(
         }
     }
     if !added.is_empty() {
-        audit(&server, "add_members", &id, &actor);
+        let names: Vec<String> = added
+            .iter()
+            .map(|r| format!("{:?}", r["username"].as_str().unwrap_or_default()))
+            .collect();
+        audit(
+            &server,
+            "add_members",
+            &id,
+            &actor,
+            &format!(
+                "members {} table {}",
+                names.join(","),
+                table_label(&server, &id, body.team.as_deref())
+            ),
+        );
     }
     Ok(Json(json!({"added": added, "refused": refused, "already": already})).into_response())
 }
@@ -738,7 +930,19 @@ async fn seat_member(
         .map_err(event_error)?;
     // A seat that changes nothing writes nothing, so it isn't audited.
     if before != Some(team.map(str::to_string)) {
-        audit(&server, "seat", &id, &actor);
+        let from = before.flatten();
+        audit(
+            &server,
+            "seat",
+            &id,
+            &actor,
+            &format!(
+                "member {} table {} to {}",
+                user_label(&server, &user),
+                table_label(&server, &id, from.as_deref()),
+                table_label(&server, &id, team)
+            ),
+        );
     }
     let table = match team {
         Some(t) => server
@@ -765,6 +969,12 @@ async fn remove_member(
         .events
         .remove(&id, &user, &actor.id)
         .map_err(event_error)?;
-    audit(&server, "remove_member", &id, &actor);
+    audit(
+        &server,
+        "remove_member",
+        &id,
+        &actor,
+        &format!("member {}", user_label(&server, &user)),
+    );
     Ok(StatusCode::NO_CONTENT.into_response())
 }

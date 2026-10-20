@@ -10,13 +10,15 @@
 //! progress events and the log, [`final_board`] keeps a closed event's
 //! board as it stood at the close, [`board`] builds and caches the
 //! facilitator's live board by change token, and [`presence`] keeps who
-//! is polling, in memory.
+//! is polling, in memory. [`expiry`] closes an event left live for a
+//! day.
 //! Every write that touches an event, its teams, its roster or its log
 //! appends to `em_log` and bumps the event's `version` in the same
 //! IMMEDIATE transaction; nothing ever updates or deletes a log row.
 
 pub mod awards;
 pub mod board;
+pub mod expiry;
 pub mod final_board;
 pub mod gate;
 pub mod hints;
@@ -29,6 +31,7 @@ pub mod state;
 
 use std::fmt;
 use std::path::Path;
+use std::sync::atomic::AtomicI64;
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -144,6 +147,9 @@ pub struct EventSummary {
     pub event: Event,
     pub tables: i64,
     pub members: i64,
+    /// For a live event: when it was last opened, started or resumed (it
+    /// closes itself [`expiry::AUTO_CLOSE_SECS`] after).
+    pub live_since: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,10 +352,18 @@ const SELECT_EVENT: &str = "SELECT id, title, module_id, module_version, setting
 const SELECT_TEAM: &str =
     "SELECT id, event_id, name, position, learner_id, created_at FROM em_teams";
 
+/// Where the store writes audit lines that no request makes (an
+/// automatic close): the server's log.
+pub type AuditSink = Arc<dyn Fn(String) + Send + Sync>;
+
 pub struct EventStore {
     conn: Mutex<Connection>,
     accounts: Arc<AccountStore>,
     clock: Arc<dyn Clock>,
+    audit: Option<AuditSink>,
+    /// When [`expiry`] next needs to look (Unix seconds): the earliest
+    /// live event's auto-close, or 0 after a write.
+    next_auto_close: AtomicI64,
 }
 
 impl EventStore {
@@ -367,7 +381,22 @@ impl EventStore {
             conn: Mutex::new(conn),
             accounts,
             clock,
+            audit: None,
+            next_auto_close: AtomicI64::new(0),
         })
+    }
+
+    /// This store, writing its own audit lines (an automatic close) to
+    /// `sink`.
+    pub fn with_audit(mut self, sink: AuditSink) -> Self {
+        self.audit = Some(sink);
+        self
+    }
+
+    fn audit(&self, line: String) {
+        if let Some(sink) = &self.audit {
+            sink(line);
+        }
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -380,13 +409,16 @@ impl EventStore {
 
     /// Runs `f` in one IMMEDIATE transaction, committed only on `Ok`. The
     /// clock is read once the transaction holds the write lock, so log
-    /// times never run backwards against `seq`.
+    /// times never run backwards against `seq`. Events left live for a
+    /// day are closed first ([`expiry`]).
     fn write<T>(&self, f: impl FnOnce(&Transaction<'_>, i64) -> EventResult<T>) -> EventResult<T> {
+        self.close_idle_if_due()?;
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = self.now();
         let out = f(&tx, now)?;
         tx.commit()?;
+        self.auto_close_unknown();
         Ok(out)
     }
 
@@ -471,11 +503,13 @@ impl EventStore {
     }
 
     pub fn get(&self, id: &str) -> EventResult<Event> {
+        self.close_idle_if_due()?;
         get_event(&self.conn(), id)
     }
 
     /// Every event, newest first.
     pub fn list(&self) -> EventResult<Vec<Event>> {
+        self.close_idle_if_due()?;
         let conn = self.conn();
         let mut stmt = conn.prepare(&format!(
             "{SELECT_EVENT} ORDER BY created_at DESC, rowid DESC"
@@ -488,6 +522,13 @@ impl EventStore {
     /// An event whose row this binary can't read is listed as an
     /// [`UnreadableEvent`] instead of failing the whole list.
     pub fn summaries(&self) -> EventResult<Vec<Result<EventSummary, UnreadableEvent>>> {
+        self.close_idle_if_due()?;
+        let live_since: std::collections::HashMap<String, i64> = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare(expiry::LIVE_SINCE)?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(3)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
         let conn = self.conn();
         // The columns of SELECT_EVENT, then the two counts.
         let mut stmt = conn.prepare(
@@ -511,6 +552,7 @@ impl EventStore {
             let (event, tables, members, id, title) = row?;
             Ok(match event {
                 Ok(event) => Ok(EventSummary {
+                    live_since: live_since.get(&event.id).copied(),
                     event,
                     tables,
                     members,
@@ -527,6 +569,7 @@ impl EventStore {
 
     /// The event, its tables and its roster, read together.
     pub fn detail(&self, id: &str) -> EventResult<(Event, Vec<Team>, Vec<roster::Member>)> {
+        self.close_idle_if_due()?;
         let conn = self.conn();
         let event = get_event(&conn, id)?;
         let teams = teams_of(&conn, id)?;
@@ -578,6 +621,18 @@ impl EventStore {
                     Some(settings).filter(|s| *s != ev.settings)
                 }
             };
+            // Before the start, the event follows the course as loaded now,
+            // when its settings (the new ones, if any) still fit it.
+            let followed = match m.filter(|m| m.id == ev.module_id) {
+                Some(m) if matches!(ev.state, EventState::Draft | EventState::Lobby) => {
+                    let effective = settings.as_ref().unwrap_or(&ev.settings);
+                    matches!(
+                        follow_course(tx, now, &ev, effective, m, sandbox_on, by)?,
+                        Follow::Moved
+                    )
+                }
+                _ => false,
+            };
             let title = title.as_ref().filter(|t| **t != ev.title);
             if let Some(title) = title {
                 tx.execute(
@@ -622,7 +677,7 @@ impl EventStore {
                     },
                 )?;
             }
-            let changed = title.is_some() || settings.is_some();
+            let changed = title.is_some() || settings.is_some() || followed;
             Ok((get_event(tx, id)?, changed))
         })
     }
@@ -654,6 +709,8 @@ impl EventStore {
             settings
                 .validate(m, sandbox_on)
                 .map_err(EventError::Invalid)?;
+            // Checked against the course as loaded now, so it follows it.
+            follow_course(tx, now, &ev, &settings, m, sandbox_on, by)?;
             let json = serde_json::to_string(&settings)?;
             tx.execute(
                 "UPDATE em_events SET settings_json = ?2 WHERE id = ?1",
@@ -677,10 +734,40 @@ impl EventStore {
 
     /// Moves the event to `to`, if [`state::transition`] allows it. Opening
     /// the lobby also checks that no member is in another live event.
-    pub fn transition(&self, id: &str, to: EventState, by: &str) -> EventResult<Event> {
+    ///
+    /// Opening the lobby and Start also bring the event to the course as
+    /// loaded now (`loaded`, the module set's copy of it, if any): when its
+    /// version moved since the event was set up, the settings are checked
+    /// against it again; they fit, and the event follows it (a log row
+    /// says so), or they don't, and the move is 409 naming what no longer
+    /// fits. Neither opens without the module loaded. From `running` on the
+    /// event keeps the version it started with.
+    pub fn transition(
+        &self,
+        id: &str,
+        to: EventState,
+        loaded: Option<&Module>,
+        sandbox_on: bool,
+        by: &str,
+    ) -> EventResult<Event> {
         self.write(|tx, now| {
             let ev = get_event(tx, id)?;
             state::transition(ev.state, to).map_err(|e| EventError::Conflict(e.to_string()))?;
+            if matches!(to, EventState::Lobby | EventState::Running)
+                && matches!(ev.state, EventState::Draft | EventState::Lobby)
+            {
+                let m = loaded.filter(|m| m.id == ev.module_id).ok_or_else(|| {
+                    EventError::Conflict(format!(
+                        "The module {} isn't loaded on this server, so the event can't open",
+                        ev.module_id
+                    ))
+                })?;
+                if let Follow::NoLongerFits(errs) =
+                    follow_course(tx, now, &ev, &ev.settings, m, sandbox_on, by)?
+                {
+                    return Err(EventError::Conflict(course_changed(&ev, m, &errs)));
+                }
+            }
             if to == EventState::Lobby {
                 roster::check_no_other_live_event(tx, &self.accounts, id)?;
             }
@@ -707,7 +794,44 @@ impl EventStore {
     /// Closes the event (from any state but `closed`). Its members then act
     /// as themselves again; the roster, teams, log and results stay.
     pub fn close(&self, id: &str, by: &str) -> EventResult<Event> {
-        self.transition(id, EventState::Closed, by)
+        self.transition(id, EventState::Closed, None, false, by)
+    }
+
+    /// Before the start (`draft` or `lobby`), brings the event to `loaded`,
+    /// the course as loaded now, as [`transition`](Self::transition) does
+    /// on opening, for the facilitator's reads. Returns the event and, when
+    /// its settings no longer fit the course, what doesn't fit (nothing is
+    /// written then: Start says so). Any other state, another module or
+    /// none loaded leaves the event as it is.
+    pub fn follow_loaded(
+        &self,
+        id: &str,
+        loaded: Option<&Module>,
+        sandbox_on: bool,
+        by: &str,
+    ) -> EventResult<(Event, Option<String>)> {
+        let ev = self.get(id)?;
+        let m = match loaded {
+            Some(m)
+                if m.id == ev.module_id
+                    && m.version != ev.module_version
+                    && matches!(ev.state, EventState::Draft | EventState::Lobby) =>
+            {
+                m
+            }
+            _ => return Ok((ev, None)),
+        };
+        self.write(|tx, now| {
+            let ev = get_event(tx, id)?;
+            if !matches!(ev.state, EventState::Draft | EventState::Lobby) {
+                return Ok((ev, None));
+            }
+            let why = match follow_course(tx, now, &ev, &ev.settings, m, sandbox_on, by)? {
+                Follow::NoLongerFits(errs) => Some(course_changed(&ev, m, &errs)),
+                Follow::Same | Follow::Moved => None,
+            };
+            Ok((get_event(tx, id)?, why))
+        })
     }
 
     /// Adds a table. `name` defaults to "Table <position>". Not after the
@@ -856,6 +980,68 @@ impl EventStore {
 }
 
 // ------------------------------------------------------- shared row access
+
+/// What [`follow_course`] did.
+enum Follow {
+    /// The event already plays this version.
+    Same,
+    /// It now plays this version, and a log row says so.
+    Moved,
+    /// Its settings don't fit this version: why not. Nothing was written.
+    NoLongerFits(Vec<String>),
+}
+
+/// Brings `ev` (before the start) to `m`, the same module as loaded now,
+/// when `m` is another version: `settings` (what the event will play) are
+/// validated against it, and only if they fit is the stored version
+/// changed, with a `settings_changed` row `{module_version: {from, to}}`.
+fn follow_course(
+    tx: &Transaction<'_>,
+    now: i64,
+    ev: &Event,
+    settings: &EventSettings,
+    m: &Module,
+    sandbox_on: bool,
+    by: &str,
+) -> EventResult<Follow> {
+    if m.version == ev.module_version {
+        return Ok(Follow::Same);
+    }
+    if let Err(errs) = settings.validate(m, sandbox_on) {
+        return Ok(Follow::NoLongerFits(errs));
+    }
+    tx.execute(
+        "UPDATE em_events SET module_version = ?2 WHERE id = ?1",
+        params![ev.id, m.version],
+    )?;
+    record(
+        tx,
+        &Record {
+            event_id: &ev.id,
+            at: now,
+            actor: by,
+            kind: LogKind::SettingsChanged,
+            team_id: None,
+            user_id: None,
+            data: serde_json::json!({
+                "module_version": {"from": ev.module_version, "to": m.version},
+            }),
+        },
+    )?;
+    Ok(Follow::Moved)
+}
+
+/// The 409 for an event whose settings no longer fit the course as loaded
+/// now, naming each thing that doesn't.
+fn course_changed(ev: &Event, m: &Module, errs: &[String]) -> String {
+    format!(
+        "The course changed on the server (version {} to {}) and this event's settings \
+         no longer fit it: {}. Edit the event's settings.",
+        ev.module_version,
+        m.version,
+        errs.join("; ")
+    )
+}
 
 /// One log row to append, with the event's version bump.
 pub(crate) struct Record<'a> {

@@ -45,6 +45,10 @@ pub const ADMIN_ROUTES: &[(Method, &str)] = &[
 pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     // Events, their settings and tables, and the lifecycle (Task 2).
     // Settings and points change only in draft or lobby (409 after).
+    // Before the start the event follows the course as loaded now; opening
+    // the lobby or Start is 409 when its settings no longer fit it, or the
+    // module isn't loaded (final review I1). A live event closes itself a
+    // day after it was last opened, started or resumed (M2).
     (Method::GET, "/api/facilitator/events"),
     (Method::POST, "/api/facilitator/events"),
     (Method::GET, "/api/facilitator/events/{id}"),
@@ -53,7 +57,8 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
     (Method::POST, "/api/facilitator/events/{id}/transition"),
     // The leaderboard (Task 5): in every state, with each table's
-    // breakdown. Members see theirs from the reveal (`/api/event/leaderboard`).
+    // breakdown; 409 when the event's module can't score it. Members see
+    // theirs from the reveal (`/api/event/leaderboard`).
     (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
     // The live board (Task 7), polled with `?since=<change token>`: an
     // unchanged token answers `{unchanged: true}` without scoring. In

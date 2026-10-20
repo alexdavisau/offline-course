@@ -1,8 +1,10 @@
 // Printable table cards (#/facilitator/e/<id>/cards, server role,
 // facilitator): one A6 card per table with a QR code of its join link, and
 // one A5 event card for the projector or the door. Links use the event's
-// `card_origin` (the server's public address), never this browser's own
-// origin, so cards made on the LAN still work from the tunnel (P14).
+// `card_origin` (the server's public address), not this browser's own
+// origin, so cards made on the LAN still work from the tunnel (P14). A
+// server with no public address set falls back to this page's own origin,
+// and the page says so.
 //
 // The QR generator (web/vendor/qrcode/qrcode.js, A1) is a classic script
 // that sets `window.qrcode`; it is loaded here once, on first use. The code
@@ -21,6 +23,23 @@ export function cardUrl(origin, eventId, teamId) {
   const base = new URL(origin).origin;
   const event = `${base}/#/event/${encodeURIComponent(eventId)}`;
   return teamId === undefined || teamId === null ? event : `${event}/t/${encodeURIComponent(teamId)}`;
+}
+
+/** What a page tells the facilitator when the server has no public address. */
+export const NO_PUBLIC_ORIGIN = "No public address is set; cards use this page's address.";
+
+/** The origin cards carry: the server's public one, or, when it has none
+ * (or it doesn't parse), `pageOrigin`, this page's own. `fallback` says
+ * which. */
+export function cardOrigin(serverOrigin, pageOrigin) {
+  if (serverOrigin) {
+    try {
+      return { origin: new URL(serverOrigin).origin, fallback: false };
+    } catch {
+      // Not a URL: use the page's own, below.
+    }
+  }
+  return { origin: new URL(pageOrigin).origin, fallback: true };
 }
 
 export const CARD_LINE = "Sign in as yourself. One person types the accusation";
@@ -69,9 +88,10 @@ export async function eventCardsView({ id }) {
   const qrcode = await loadQr();
   // Links are plain ASCII, but a name in a future link shouldn't be mangled.
   if (qrcode.stringToBytesFuncs && qrcode.stringToBytesFuncs["UTF-8"]) qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+  const { origin, fallback } = cardOrigin(event.card_origin, window.location.origin);
 
   const tableCard = (t) => {
-    const url = cardUrl(event.card_origin, event.id, t.id);
+    const url = cardUrl(origin, event.id, t.id);
     return h(
       "article",
       { class: "print-card table-print-card" },
@@ -82,7 +102,7 @@ export async function eventCardsView({ id }) {
       h("p", { class: "card-url" }, url),
     );
   };
-  const eventUrl = cardUrl(event.card_origin, event.id);
+  const eventUrl = cardUrl(origin, event.id);
   const eventCard = h(
     "article",
     { class: "print-card event-print-card" },
@@ -102,7 +122,8 @@ export async function eventCardsView({ id }) {
       h("h1", {}, "Table cards"),
       h("button", { type: "button", class: "primary", onclick: () => window.print() }, "Print"),
     ),
-    h("p", { class: "meta no-print" }, `One card per table, four to an A4 page, then the event card on its own page. The links use ${event.card_origin}.`),
+    h("p", { class: "meta no-print" }, `One card per table, four to an A4 page, then the event card on its own page. The links use ${origin}.`),
+    fallback ? h("p", { class: "meta no-print", role: "note" }, NO_PUBLIC_ORIGIN) : null,
     h("div", { class: "card-sheet" }, ...event.teams.map(tableCard)),
     h("div", { class: "card-sheet event-sheet" }, eventCard),
   );
