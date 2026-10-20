@@ -1,0 +1,73 @@
+# The Python sandbox runtime: every artefact it is made from.
+#
+# The artefacts themselves are never committed. scripts/build-python-wasi.sh
+# (our own build) and scripts/fetch-python-wasi.sh (the interim fallback)
+# read the `key: value` lines below, check what they get against them and
+# install the runtime in third_party/python-wasi/runtime/ (gitignored).
+# Sizes are in bytes. Recorded 2026-10-19 (Sydney) from Plan 2c Tasks 1 and 4b.
+
+## Interim test runtime (a fallback for tests only)
+# Approved by Alex 2026-10-19 as a test runtime only. It is never shipped in an
+# image; our own build (below) replaces it from Task 4b. It has no _sqlite3,
+# so SQL lessons can't run on it.
+interim_name: Brett Cannon's CPython WASI build, v3.15.0
+interim_version: CPython 3.15.0, wasi-sdk 33, wasm32-wasip1 (published 2026-10-09)
+interim_url: https://github.com/brettcannon/cpython-wasi-build/releases/download/v3.15.0/python-3.15.0-wasi_sdk-33.zip
+interim_licence: PSF-2.0 (CPython; LICENSE-CPython.txt is the zip's own LICENSE). The build scripts are MIT. The zip carries no wasi-libc licence text.
+interim_zip_size: 15430316
+interim_zip_sha256: 00b791b3729230f97a625087f534d71978433fb1e068e13a9cac8cd3f2541742
+interim_wasm_size: 32151962
+interim_wasm_sha256: 9f58ad347987d0a23def7eefa5aa5e8ffaef529fba26979350c44376d6b8fae3
+interim_stdlib: lib/python3.15
+
+## Our own build (B2 option b, B3): CPython 3.15.0 for WASI with _sqlite3
+# deploy/python-wasi.Dockerfile, run by scripts/build-python-wasi.sh on Pinky
+# (Plan 2c Task 4b, 2026-10-19). The build checks each source below against its
+# SHA-256; the script checks the built python.wasm against build_wasm_*.
+# Licence texts shipped: LICENSE-CPython.txt, LICENSE-SQLite.txt (the public-
+# domain notice). The wasi-sdk tarball carries no wasi-libc licence texts
+# (Apache-2.0 WITH LLVM-exception, MIT, musl MIT); see Task 4b's report.
+cpython_url: https://www.python.org/ftp/python/3.15.0/Python-3.15.0.tar.xz
+cpython_licence: PSF-2.0 (LICENSE-CPython.txt)
+cpython_size: 35688820
+cpython_sha256: ba4bed1ba346b916890b76d9e320451420aa69f6408997d33c66482eeae3d575
+sqlite_url: https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip
+sqlite_version: 3.54.1 (Alex 2026-10-19, replacing 3.54.0)
+sqlite_licence: public domain
+sqlite_size: 2990966
+sqlite_sha256: 0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9
+sqlite_sha3_256: 92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30 (matches sqlite.org's download page)
+wasi_sdk_url: https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz
+wasi_sdk_licence: Apache-2.0 WITH LLVM-exception
+wasi_sdk_size: 193563606
+wasi_sdk_sha256: 0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce
+build_image: python-wasi-build:3.15.0 (on Pinky), FROM debian:bookworm-slim@sha256:67b30a61dc87758f0caf819646104f29ecbda97d920aaf5edc834128ac8493d3
+build_options: wasi-sdk 33, wasm32-wasip1, --disable-test-modules; SQLite -O2 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_ENABLE_MATH_FUNCTIONS
+build_wasm_size: 31267478
+build_wasm_sha256: 46e657bfe43ea739a1c540d0418e43b2375dd9fc2cbb3bb09d7196925d6bd870
+build_sqlite_version: 3.54.1
+build_stdlib: lib/python3.15 (pruned: test, idlelib, tkinter, ensurepip, lib2to3, pydoc_data, turtledemo; 594 .pyc)
+# The standard library's digest (Plan 2c Task 9): the SHA-256 of the
+# sha256sum manifest of every regular file under lib/, sorted by path bytes.
+# From inside lib/: find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+# Measured 2026-10-19 on the Mac's installed tree and in python-wasi-build:3.15.0
+# on Pinky (1,218 files). `trainer serve` refuses a runtime whose python.wasm or
+# lib/ differs from build_wasm_sha256 and build_stdlib_sha256.
+build_stdlib_files: 1218
+build_stdlib_sha256: 36bd6164dba50c9be2a6b1ea709a87e0036272160401b4f02d4ea87823ac54bb
+
+## wasi-libc licence texts (Alex approved 2026-10-19)
+# python.wasm statically links wasi-libc from wasi-sdk 33, whose VERSION file
+# names wasi-libc commit 161b3195fc25. The tarball carries no licence texts, so
+# these were fetched from that commit and are committed under wasi-libc/ (and
+# shipped in the image at /app/licences/wasi-libc/). The top-level LICENSE says
+# dlmalloc is CC0 with its notice in dlmalloc/src/malloc.c, which is not fetched.
+wasi_libc_url: https://github.com/WebAssembly/wasi-libc/tree/161b3195fc2558d2b1ba3eb9ffae3b2b47407623
+wasi_libc_licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; portions MIT (musl), BSD-2-Clause (cloudlibc), BSD-3-Clause (musl-fts), CC0 (dlmalloc)
+wasi_libc_LICENSE_sha256: 2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a
+wasi_libc_LICENSE-APACHE_sha256: a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
+wasi_libc_LICENSE-APACHE-LLVM_sha256: 268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5
+wasi_libc_LICENSE-MIT_sha256: 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
+wasi_libc_LICENSE-cloudlibc_sha256: c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0 (libc-bottom-half/cloudlibc/LICENSE)
+wasi_libc_COPYRIGHT-musl_sha256: f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af (libc-top-half/musl/COPYRIGHT)
+wasi_libc_COPYING-musl-fts_sha256: 55af87e4017668f54467a3380e7ebbac5e672d8c763bfe95e6fc882a6fdc4046 (fts/musl-fts/COPYING)

@@ -1,0 +1,4 @@
+status   log_level  COUNT(*)
+-------  ---------  --------
+gave_up  INFO             16
+success  INFO              6

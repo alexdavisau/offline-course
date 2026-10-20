@@ -1,0 +1,7 @@
+          name            price
+------------------------  -----
+Iced coffee                 7.0
+Ham and cheese croissant    8.5
+Avocado toast              16.0
+Bacon and egg roll         12.5
+Almond croissant            7.0

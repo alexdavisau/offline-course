@@ -11,7 +11,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::accounts::UserRole;
-use trainer::module::load_modules;
+use trainer::module::{load_modules, WorkArea};
 use trainer::progress::EventKind;
 use trainer::server::{CookieSecure, IpNet, PublicOrigin, ServeArgs, ServerConfig};
 use trainer::web::{app, AppRole, AppState, SharedModules};
@@ -77,6 +77,16 @@ fn modules_dir() -> tempfile::TempDir {
         "work_area = \"terminal\"\neditable = [\"notes.txt\"]\nproject = true\n\n[check]\ntype = \"file_contains\"\nfile = \"notes.txt\"\nneedles = [\"x\"]",
     );
     std::fs::write(shell.join("notes.txt"), "\n").unwrap();
+    // An answer work area whose criteria include a command goal still runs
+    // code, so it stays local whatever its work area.
+    lesson(
+        &ch.join("07-answer-command"),
+        "work_area = \"answer\"\n\n[check]\ntype = \"criteria\"\n\n\
+         [[check.items]]\nname = \"Says hello\"\n[check.items.check]\ntype = \"answer\"\nexpected = \"hello\"\n\n\
+         [[check.items]]\nname = \"Runs\"\n[check.items.check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran\"]",
+    );
+
+    sandbox_module(root.path());
 
     let loc = root.path().join("loc");
     let ch = loc.join("01-ch");
@@ -92,7 +102,112 @@ fn modules_dir() -> tempfile::TempDir {
         "work_area = \"answer\"\nproject = true\n\n[check]\ntype = \"answers\"\n\n\
          [[check.items]]\nlabel = \"Only\"\nexpected = \"one\"",
     );
+    let sol = loc.join("solutions/01-ch/01-answers");
+    std::fs::create_dir_all(&sol).unwrap();
+    std::fs::write(sol.join("answers.toml"), "answers = [\"one\"]\n").unwrap();
     root
+}
+
+/// Module `sbx`: one lesson of each editor class the sandbox tells apart,
+/// and a terminal and a Neovim lesson. Each starter passes its check.
+fn sandbox_module(root: &Path) {
+    let sbx = root.join("sbx");
+    let ch = sbx.join("01-ch");
+    std::fs::create_dir_all(&ch).unwrap();
+    std::fs::write(
+        sbx.join("module.toml"),
+        "id = \"sbx\"\nversion = \"1\"\ntitle = \"Sbx\"\nkind = \"tech\"\n",
+    )
+    .unwrap();
+    std::fs::write(ch.join("_chapter.md"), "# Ch\n").unwrap();
+    let says_hi = "import pathlib\n\
+                   if 'print' not in pathlib.Path('main.py').read_text():\n    \
+                   print('{\"fail\": \"main.py should print\"}')\n";
+    let py = ch.join("01-python");
+    lesson(
+        &py,
+        "work_area = \"editor\"\neditable = [\"main.py\"]\n\n\
+         [check]\ntype = \"python\"\nscript = \"check.py\"\n\n[run]\npython = \"main.py\"",
+    );
+    std::fs::write(py.join("main.py"), "print('hi')\n").unwrap();
+    std::fs::write(py.join("check.py"), says_hi).unwrap();
+    let sql = ch.join("02-sql");
+    lesson(
+        &sql,
+        "work_area = \"editor\"\neditable = [\"query.sql\"]\n\n\
+         [check]\ntype = \"sql_rows\"\nseed = \"seed.sql\"\nquery = \"query.sql\"\nexpected = [[1]]\n\n\
+         [run]\nsql = \"query.sql\"\nseed = \"seed.sql\"",
+    );
+    std::fs::write(sql.join("query.sql"), "SELECT x FROM t;\n").unwrap();
+    std::fs::write(
+        sql.join("seed.sql"),
+        "CREATE TABLE t (x);\nINSERT INTO t VALUES (1);\n",
+    )
+    .unwrap();
+    let sqlcheck = ch.join("03-sqlcheck");
+    lesson(
+        &sqlcheck,
+        "work_area = \"editor\"\neditable = [\"query.sql\"]\n\n\
+         [check]\ntype = \"python\"\nscript = \"check.py\"\n\n\
+         [run]\nsql = \"query.sql\"\nseed = \"seed.sql\"",
+    );
+    std::fs::write(sqlcheck.join("query.sql"), "SELECT 1;\n").unwrap();
+    std::fs::write(sqlcheck.join("seed.sql"), "CREATE TABLE t (x);\n").unwrap();
+    std::fs::write(
+        sqlcheck.join("check.py"),
+        "import sqlite3\n\
+         rows = sqlite3.connect(':memory:').execute(open('query.sql').read()).fetchall()\n\
+         if rows != [(1,)]:\n    print('{\"fail\": \"one row holding 1\"}')\n",
+    )
+    .unwrap();
+    let cmd = ch.join("04-command");
+    lesson(
+        &cmd,
+        "work_area = \"editor\"\neditable = [\"main.py\"]\n\n\
+         [check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran\"]",
+    );
+    std::fs::write(cmd.join("main.py"), "print('hi')\n").unwrap();
+    let run_cmd = ch.join("05-run-cmd");
+    lesson(
+        &run_cmd,
+        "work_area = \"editor\"\neditable = [\"main.py\"]\n\n\
+         [check]\ntype = \"python\"\nscript = \"check.py\"\n\n\
+         [run]\ncmd = [\"sh\", \"-c\", \"echo ran\"]",
+    );
+    std::fs::write(run_cmd.join("main.py"), "print('hi')\n").unwrap();
+    std::fs::write(run_cmd.join("check.py"), says_hi).unwrap();
+    let term = ch.join("06-terminal");
+    lesson(
+        &term,
+        "work_area = \"terminal\"\neditable = [\"notes.txt\"]\n\n\
+         [check]\ntype = \"file_contains\"\nfile = \"notes.txt\"\nneedles = [\"x\"]",
+    );
+    std::fs::write(term.join("notes.txt"), "x\n").unwrap();
+    let nvim = ch.join("07-neovim");
+    lesson(
+        &nvim,
+        "work_area = \"neovim\"\neditable = [\"notes.txt\"]\nproject = true\n\n\
+         [check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"x\"",
+    );
+    std::fs::write(nvim.join("notes.txt"), "x\n").unwrap();
+    let file = ch.join("08-file-editor");
+    lesson(
+        &file,
+        "work_area = \"editor\"\neditable = [\"notes.txt\"]\n\n\
+         [check]\ntype = \"file_contains\"\nfile = \"notes.txt\"\nneedles = [\"x\"]",
+    );
+    std::fs::write(file.join("notes.txt"), "x\n").unwrap();
+    let mixed = ch.join("09-mixed");
+    lesson(
+        &mixed,
+        "work_area = \"editor\"\neditable = [\"main.py\"]\n\n\
+         [check]\ntype = \"criteria\"\n\n\
+         [[check.items]]\nname = \"Prints\"\n[check.items.check]\ntype = \"python\"\nscript = \"check.py\"\n\n\
+         [[check.items]]\nname = \"Runs\"\n[check.items.check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran\"]\n\n\
+         [run]\npython = \"main.py\"",
+    );
+    std::fs::write(mixed.join("main.py"), "print('hi')\n").unwrap();
+    std::fs::write(mixed.join("check.py"), says_hi).unwrap();
 }
 
 fn config(data: &Path, modules: &Path, origins: &[&str]) -> ServerConfig {
@@ -114,16 +229,34 @@ struct Server {
     /// The signed-in user, whose id the server records events under.
     user_id: String,
     data: tempfile::TempDir,
-    _modules: tempfile::TempDir,
+    _modules: Option<tempfile::TempDir>,
 }
 
 fn server_with(origins: &[&str]) -> Server {
     let modules = modules_dir();
+    let path = modules.path().to_path_buf();
+    server_over_with(&path, Some(modules), origins)
+}
+
+/// A server over the modules in `dir`; `keep` holds a fixture's folder.
+fn server_over_with(dir: &Path, keep: Option<tempfile::TempDir>, origins: &[&str]) -> Server {
+    server_built(dir, keep, origins, |_| {})
+}
+
+/// [`server_over_with`], with `setup` applied to the state before the app
+/// is made (a sandbox, say).
+fn server_built(
+    dir: &Path,
+    keep: Option<tempfile::TempDir>,
+    origins: &[&str],
+    setup: impl FnOnce(&mut AppState),
+) -> Server {
     let data = tempfile::tempdir().unwrap();
-    let (loaded, errors) = load_modules(modules.path());
+    let (loaded, errors) = load_modules(dir);
     assert!(errors.is_empty(), "{errors:?}");
     let shared = Arc::new(SharedModules::new(loaded, errors));
-    let state = AppState::server(shared, config(data.path(), modules.path(), origins)).unwrap();
+    let mut state = AppState::server(shared, config(data.path(), dir, origins)).unwrap();
+    setup(&mut state);
     let server = state.server.as_ref().unwrap();
     let user = server
         .accounts
@@ -145,7 +278,7 @@ fn server_with(origins: &[&str]) -> Server {
         state,
         user_id: user.id,
         data,
-        _modules: modules,
+        _modules: keep,
     }
 }
 
@@ -319,44 +452,162 @@ async fn answer_lesson_checks_on_server() {
     assert!(!s.data.path().join("work").exists());
 }
 
+/// The card for module `id` in `GET /api/modules`.
+async fn card(app: &Router, id: &str) -> Value {
+    let (_, cards) = send(app, get("/api/modules")).await;
+    cards
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("no card {id}: {cards}"))
+}
+
 #[tokio::test]
-async fn local_only_module_refused_on_server() {
+async fn answer_lessons_run_on_server_whatever_requires() {
     let s = server();
-    for req in acting_requests("loc", "01-answers", "answer.txt") {
-        assert_local_only(&s.app, req).await;
-    }
-    let (status, v) = send(&s.app, get("/api/lessons/loc/01-answers/answers")).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{v}");
-
-    let (status, v) = send(&s.app, get("/api/lessons/loc/01-answers")).await;
+    let base = "/api/lessons/loc/01-answers";
+    let (status, v) = send(&s.app, get(base)).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(v["runs_here"], false);
-    assert!(v["local_reason"].is_string(), "{v}");
+    assert_eq!(v["runs_here"], true, "{v}");
+    assert_eq!(v["local_reason"], Value::Null);
 
-    let (_, cards) = send(&s.app, get("/api/modules")).await;
-    let card = |id: &str| {
-        cards
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|m| m["id"] == id)
-            .cloned()
-            .unwrap()
-    };
-    assert_eq!(card("loc")["runs_here"], false);
-    assert_eq!(card("srv")["runs_here"], true);
+    // Its boxes are saved and read back.
+    let (status, v) = send(
+        &s.app,
+        json_req(
+            "PUT",
+            &format!("{base}/answers"),
+            json!({"answers": ["on"]}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let (status, v) = send(&s.app, get(&format!("{base}/answers"))).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["answers"], json!(["on"]));
+
+    // Hint, check, reveal and reset.
+    let (status, _) = send(&s.app, json_req("POST", &format!("{base}/hint"), json!({}))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, v) = send(
+        &s.app,
+        json_req(
+            "POST",
+            &format!("{base}/check"),
+            json!({"answers": ["one"]}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    let (status, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/solution"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["files"][0]["content"], "Only: one\n", "{v}");
+    let (status, _) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/reset"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, v) = send(&s.app, get(&format!("{base}/answers"))).await;
+    assert_eq!(v["answers"], json!([]), "{v}");
+
+    let events = s.state.store.events_for(&s.user_id).unwrap();
+    for kind in [EventKind::Hinted, EventKind::Passed, EventKind::Revealed] {
+        assert!(
+            events
+                .iter()
+                .any(|e| e.lesson_id == "loc/01-answers" && e.kind == kind),
+            "no {kind:?} event"
+        );
+    }
+
+    // `requires` is only a hint now: the card and the module page start.
+    let loc = card(&s.app, "loc").await;
+    assert_eq!(loc["runs_here"], true, "{loc}");
+    assert_eq!(loc["local_lessons"], 0, "{loc}");
     let (_, detail) = send(&s.app, get("/api/modules/loc")).await;
-    assert_eq!(detail["runs_here"], false);
-    assert_eq!(detail["chapters"][0]["lessons"][0]["runs_here"], false);
+    assert_eq!(detail["runs_here"], true);
+    assert_eq!(detail["local_lessons"], 0);
+    assert_eq!(detail["chapters"][0]["lessons"][0]["runs_here"], true);
+    assert!(!s.data.path().join("work").exists());
+}
 
-    // In `srv`, code lessons say so and answer lessons don't.
+#[tokio::test]
+async fn code_lessons_still_local_on_server() {
+    let s = server();
+    for key in ["04-command", "07-answer-command"] {
+        for req in acting_requests("srv", key, "main.py") {
+            assert_local_only(&s.app, req).await;
+        }
+        let (status, v) = send(&s.app, get(&format!("/api/lessons/srv/{key}/answers"))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{key}: {v}");
+    }
+    let (_, v) = send(&s.app, get("/api/lessons/srv/07-answer-command")).await;
+    assert_eq!(v["runs_here"], false, "{v}");
+    assert_eq!(v["local_reason"], "this lesson runs code on your computer");
+    assert_local_only(&s.app, upgrade("/api/pty/srv/04-command")).await;
     let (_, v) = send(&s.app, get("/api/lessons/srv/04-command")).await;
     assert_eq!(v["runs_here"], false);
     assert_eq!(v["local_reason"], "this lesson runs code on your computer");
     let (_, v) = send(&s.app, get("/api/lessons/srv/01-answer")).await;
     assert_eq!(v["runs_here"], true);
     assert_eq!(v["local_reason"], Value::Null);
+
+    // `srv` has three answer lessons and four that run code or a terminal.
+    let srv = card(&s.app, "srv").await;
+    assert_eq!(srv["runs_here"], true, "{srv}");
+    assert_eq!(srv["total"], 7, "{srv}");
+    assert_eq!(srv["local_lessons"], 4, "{srv}");
+    let (_, detail) = send(&s.app, get("/api/modules/srv")).await;
+    assert_eq!(detail["local_lessons"], 4);
+    assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
     assert!(!s.data.path().join("work").exists());
+}
+
+/// Over the bundled modules, the server runs every `answer` lesson (all of
+/// whose checks are answer checks) and no other.
+#[tokio::test]
+async fn bundled_answer_lessons_all_run_on_server() {
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let s = server_over_with(&modules, None, &[ORIGIN]);
+    let set = s.state.modules.snapshot();
+    let (mut here, mut local) = (0, 0);
+    for m in set.modules.iter() {
+        let path = format!("/api/modules/{}", m.id);
+        let (status, detail) = send(&s.app, get(&path)).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        let rows: Vec<Value> = detail["chapters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| c["lessons"].as_array().unwrap().clone())
+            .collect();
+        let mut module_local = 0;
+        for (l, row) in m.lessons().zip(&rows) {
+            assert_eq!(row["key"], l.key.as_str());
+            let answer = l.work_area == WorkArea::Answer;
+            assert_eq!(row["runs_here"], answer, "{}/{}", m.id, l.key);
+            if answer {
+                here += 1;
+            } else {
+                local += 1;
+                module_local += 1;
+            }
+        }
+        assert_eq!(rows.len(), m.lessons().count(), "{}", m.id);
+        let c = card(&s.app, &m.id).await;
+        assert_eq!(c["local_lessons"], module_local, "{}", m.id);
+        assert_eq!(c["runs_here"], module_local < rows.len(), "{}", m.id);
+    }
+    assert_eq!(here, 115, "answer lessons");
+    assert_eq!(here + local, 265, "all lessons");
 }
 
 #[tokio::test]
@@ -603,4 +854,462 @@ fn refused_migration_prints_no_listening_line() {
     assert!(!out.status.success(), "{stdout}{stderr}");
     assert!(!stdout.contains("listening"), "{stdout}");
     assert!(stderr.contains("differ only in case"), "{stderr}");
+}
+
+/// The lesson classes the route matrix covers: the lesson, and the file its
+/// file routes name.
+const CLASSES: [(&str, &str, &str); 10] = [
+    ("answer, requires=local", "loc/01-answers", "answer.txt"),
+    ("python editor", "sbx/01-python", "main.py"),
+    ("sql_rows editor", "sbx/02-sql", "query.sql"),
+    ("sqlcheck editor", "sbx/03-sqlcheck", "query.sql"),
+    ("command editor", "sbx/04-command", "main.py"),
+    ("[run] cmd editor", "sbx/05-run-cmd", "main.py"),
+    ("terminal", "sbx/06-terminal", "notes.txt"),
+    ("neovim", "sbx/07-neovim", "notes.txt"),
+    ("file_* editor", "sbx/08-file-editor", "notes.txt"),
+    ("python+command criteria editor", "sbx/09-mixed", "main.py"),
+];
+
+/// The routes of [`acting_requests`], in its order.
+const ROUTES: [&str; 10] = [
+    "check",
+    "run",
+    "files PUT",
+    "answers PUT",
+    "reset",
+    "solution",
+    "hint",
+    "preview-check",
+    "PTY upgrade",
+    "PTY ready",
+];
+
+/// Every acting route on every lesson class, with the expected status, the
+/// sandbox off and on. Rows follow [`CLASSES`], columns [`ROUTES`]. 409 is
+/// "Do this in the local app"; 403 a file the lesson doesn't let the learner
+/// edit; 404 no answer boxes, or no solution to show. `preview-check`, the
+/// PTY, and the `command`, `[run] cmd`, `file_*` and mixed python+command
+/// lessons are 409 in every case.
+#[rustfmt::skip]
+const MATRIX_OFF: [[u16; 10]; 10] = [
+    //  check run  file ans  reset sol  hint prev pty  ready
+    [200, 409, 403, 200, 200, 200, 204, 409, 409, 409], // answer, requires=local
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // python editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // sql_rows editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // sqlcheck editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // command editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // [run] cmd editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // terminal
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // neovim
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // file_* editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // python+command criteria editor
+];
+
+#[cfg(feature = "sandbox")]
+#[rustfmt::skip]
+const MATRIX_ON: [[u16; 10]; 10] = [
+    //  check run  file ans  reset sol  hint prev pty  ready
+    [200, 409, 403, 200, 200, 200, 204, 409, 409, 409], // answer, requires=local
+    [200, 200, 200, 404, 200, 404, 204, 409, 409, 409], // python editor
+    [200, 200, 200, 404, 200, 404, 204, 409, 409, 409], // sql_rows editor
+    [200, 200, 200, 404, 200, 404, 204, 409, 409, 409], // sqlcheck editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // command editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // [run] cmd editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // terminal
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // neovim
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // file_* editor
+    [409, 409, 409, 409, 409, 409, 409, 409, 409, 409], // python+command criteria editor
+];
+
+/// Sends every acting request of every class and compares the statuses
+/// with `expected`; a 409 must be "Do this in the local app".
+async fn assert_matrix(s: &Server, expected: &[[u16; 10]; 10], label: &str) {
+    assert_eq!(acting_requests("x", "y", "z").len(), ROUTES.len());
+    let mut wrong = Vec::new();
+    for ((class, lesson, file), row) in CLASSES.iter().zip(expected) {
+        let (id, key) = lesson.split_once('/').unwrap();
+        for ((route, req), want) in ROUTES.iter().zip(acting_requests(id, key, file)).zip(row) {
+            let (status, v) = send(&s.app, req).await;
+            if status.as_u16() != *want {
+                wrong.push(format!("{class} / {route}: {status} (want {want}) {v}"));
+            } else if *want == 409 && v["error"] != LOCAL_ONLY {
+                wrong.push(format!("{class} / {route}: 409 but {v}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "sandbox {label}:\n{}", wrong.join("\n"));
+}
+
+/// Plan 2c Q4: which lessons the server runs, by every acting route, with
+/// the sandbox off and on. With the `local` feature in the build too (the
+/// default build plus `sandbox`), a `command` check and a `[run] cmd` are
+/// still refused: the server never runs a host program.
+#[tokio::test(flavor = "multi_thread")]
+async fn server_route_matrix() {
+    let off = server();
+    assert_matrix(&off, &MATRIX_OFF, "off").await;
+    assert!(!off.data.path().join("work").exists());
+
+    #[cfg(feature = "sandbox")]
+    {
+        let on = sandbox_server();
+        assert_matrix(&on, &MATRIX_ON, "on").await;
+        assert!(!on.data.path().join("work").exists());
+        // The command lessons' programs never ran, whatever the build.
+        let events = on.state.store.events_for(&on.user_id).unwrap();
+        for key in [
+            "04-command",
+            "05-run-cmd",
+            "06-terminal",
+            "07-neovim",
+            "08-file-editor",
+            "09-mixed",
+        ] {
+            let id = format!("sbx/{key}");
+            assert!(
+                events.iter().all(|e| e.lesson_id != id),
+                "{id} recorded an event"
+            );
+        }
+    }
+}
+
+/// With no `--sandbox-runtime`, every Python or SQL editor lesson stays in
+/// the local app: `runs_here: false`, its check 409.
+#[tokio::test]
+async fn sandbox_off_keeps_code_local() {
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let s = server_over_with(&modules, None, &[ORIGIN]);
+    let set = s.state.modules.snapshot();
+    let mut seen = 0;
+    for m in set.modules.iter() {
+        for l in m.lessons().filter(|l| l.work_area == WorkArea::Editor) {
+            let base = format!("/api/lessons/{}/{}", m.id, l.key);
+            let (_, v) = send(&s.app, get(&base)).await;
+            assert_eq!(v["runs_here"], false, "{base}");
+            assert_eq!(v["run_here"], false, "{base}");
+            assert_eq!(v["local_reason"], "this lesson runs code on your computer");
+            assert_local_only(
+                &s.app,
+                json_req("POST", &format!("{base}/check"), json!({})),
+            )
+            .await;
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 106, "editor lessons");
+    assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
+}
+
+#[cfg(feature = "sandbox")]
+#[path = "support/runtime.rs"]
+mod support;
+
+/// The sandbox the tests share: the plan's defaults, on an ordinary folder.
+#[cfg(feature = "sandbox")]
+fn shared_sandbox() -> Arc<trainer::sandbox::Sandbox> {
+    use std::sync::OnceLock;
+    use trainer::sandbox::{Sandbox, SandboxConfig};
+    static S: OnceLock<(Arc<Sandbox>, tempfile::TempDir)> = OnceLock::new();
+    S.get_or_init(|| {
+        support::require_sqlite("the server_role sandbox tests");
+        let scratch = tempfile::tempdir().unwrap();
+        let mut cfg = SandboxConfig::new(support::runtime_dir(), scratch.path());
+        cfg.dev_scratch = true;
+        (Sandbox::new(cfg).unwrap(), scratch)
+    })
+    .0
+    .clone()
+}
+
+/// [`server`] with the shared sandbox.
+#[cfg(feature = "sandbox")]
+fn sandbox_server() -> Server {
+    let modules = modules_dir();
+    let path = modules.path().to_path_buf();
+    server_built(&path, Some(modules), &[ORIGIN], |st| {
+        st.sandbox = Some(shared_sandbox())
+    })
+}
+
+/// What a sandbox server shows and runs: the lesson JSON's `runs_here` and
+/// `run_here`, real verdicts and Run output from the learner's saved files.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread")]
+async fn sandbox_server_runs_python_and_sql() {
+    let s = sandbox_server();
+    for (key, runs, run) in [
+        ("01-python", true, true),
+        ("02-sql", true, true),
+        ("03-sqlcheck", true, true),
+        ("04-command", false, false),
+        ("05-run-cmd", false, false),
+        ("06-terminal", false, false),
+    ] {
+        let (_, v) = send(&s.app, get(&format!("/api/lessons/sbx/{key}"))).await;
+        assert_eq!(v["runs_here"], runs, "{key}: {v}");
+        assert_eq!(v["run_here"], run, "{key}: {v}");
+    }
+    let (_, v) = send(&s.app, get("/api/lessons/loc/01-answers")).await;
+    assert_eq!(
+        (v["runs_here"].clone(), v["run_here"].clone()),
+        (json!(true), json!(false))
+    );
+
+    let base = "/api/lessons/sbx/01-python";
+    let (_, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/check"), json!({})),
+    )
+    .await;
+    assert_eq!(v["passed"], true, "{v}");
+    let (_, v) = send(&s.app, json_req("POST", &format!("{base}/run"), json!({}))).await;
+    assert_eq!(v["stdout"], "hi\n", "{v}");
+    // The learner's saved file, not the starter.
+    let (status, _) = send(
+        &s.app,
+        json_req(
+            "PUT",
+            &format!("{base}/files/main.py"),
+            json!({"content": "x = 1\n"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/check"), json!({})),
+    )
+    .await;
+    assert_eq!(v["failures"], json!(["main.py should print"]), "{v}");
+    let (_, v) = send(&s.app, json_req("POST", &format!("{base}/run"), json!({}))).await;
+    assert_eq!(
+        (v["stdout"].clone(), v["exit_code"].clone()),
+        (json!(""), json!(0)),
+        "{v}"
+    );
+
+    let base = "/api/lessons/sbx/02-sql";
+    let (_, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/check"), json!({})),
+    )
+    .await;
+    assert_eq!(v["passed"], true, "{v}");
+    let (_, v) = send(&s.app, json_req("POST", &format!("{base}/run"), json!({}))).await;
+    assert_eq!(v["stdout"], "x\n-\n1\n", "{v}");
+    let base = "/api/lessons/sbx/03-sqlcheck";
+    let (_, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/check"), json!({})),
+    )
+    .await;
+    assert_eq!(v["passed"], true, "{v}");
+
+    let card = card(&s.app, "sbx").await;
+    assert_eq!(
+        (card["runs_here"].clone(), card["local_lessons"].clone()),
+        (json!(true), json!(6))
+    );
+    assert!(!s.data.path().join("work").exists());
+}
+
+/// Over the bundled modules on a sandbox server: every answer lesson and
+/// every Python or SQL editor lesson runs here; the terminal, Neovim and
+/// Neovim-Run lessons don't. The lists are derived from `modules/*`; the
+/// counts are the plan's.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread")]
+async fn bundled_placement() {
+    use trainer::check::CheckSpec;
+    use trainer::module::RunForm;
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let s = server_built(&modules, None, &[ORIGIN], |st| {
+        st.sandbox = Some(shared_sandbox())
+    });
+    let set = s.state.modules.snapshot();
+    let (mut answer, mut code, mut local) = (0, 0, Vec::new());
+    for m in set.modules.iter() {
+        let (_, detail) = send(&s.app, get(&format!("/api/modules/{}", m.id))).await;
+        let rows: Vec<Value> = detail["chapters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| c["lessons"].as_array().unwrap().clone())
+            .collect();
+        assert_eq!(rows.len(), m.lessons().count(), "{}", m.id);
+        let mut module_local = 0;
+        for (l, row) in m.lessons().zip(&rows) {
+            let id = m.lesson_id(l);
+            assert_eq!(row["key"], l.key.as_str());
+            // A host command anywhere keeps an editor lesson local.
+            let host_command = matches!(l.check, CheckSpec::Command { .. })
+                || matches!(l.run.as_ref().and_then(|r| r.form()), Some(RunForm::Cmd(_)));
+            let expect = match l.work_area {
+                WorkArea::Answer => true,
+                WorkArea::Editor => !host_command,
+                _ => false,
+            };
+            assert_eq!(row["runs_here"], expect, "{id}");
+            let (_, v) = send(&s.app, get(&format!("/api/lessons/{}/{}", m.id, l.key))).await;
+            assert_eq!(v["runs_here"], expect, "{id}");
+            // The Run button shows exactly when the lesson has a Run here.
+            assert_eq!(v["run_here"], expect && l.run.is_some(), "{id}");
+            if expect && l.work_area == WorkArea::Editor {
+                assert!(l.run.is_some(), "{id}: every bundled code lesson has a Run");
+            }
+            match (expect, l.work_area) {
+                (true, WorkArea::Answer) => answer += 1,
+                (true, _) => code += 1,
+                (false, _) => {
+                    local.push(id);
+                    module_local += 1;
+                }
+            }
+        }
+        let c = card(&s.app, &m.id).await;
+        assert_eq!(c["local_lessons"], module_local, "{}", m.id);
+        assert_eq!(c["runs_here"], module_local < rows.len(), "{}", m.id);
+    }
+    assert_eq!((answer, code), (115, 105), "answer and code lessons here");
+    assert_eq!(answer + code, 220);
+    assert_eq!(local.len(), 45, "{local:?}");
+    // The 45: the terminal and Neovim lessons, and the one editor lesson
+    // whose check and Run run Neovim on the host.
+    let nvim_run = local
+        .iter()
+        .filter(|id| {
+            let (mid, key) = id.split_once('/').unwrap();
+            let m = set.modules.iter().find(|m| m.id == mid).unwrap();
+            m.lesson(key).unwrap().work_area == WorkArea::Editor
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(nvim_run, ["neovim-config/run-some-lua"], "{nvim_run:?}");
+}
+
+/// A Check on a 7-goal project whose `main.py` never ends: the goals share
+/// one `CHECK_BUDGET` (20 s), so the request ends within about that, well
+/// inside the tunnel's 100 s, with every goal failed (the first by its own
+/// 15 s, every later one by the budget's timeout message); and the user's in-flight mark and the slot are free
+/// again, so the next check runs at once.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_looping_project_check_ends_within_the_budget() {
+    use std::time::Instant;
+    use trainer::check::{command::timeout_message, CheckSpec, CHECK_BUDGET};
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let s = server_built(&modules, None, &[ORIGIN], |st| {
+        st.sandbox = Some(shared_sandbox())
+    });
+    let set = s.state.modules.snapshot();
+    let m = set.modules.iter().find(|m| m.id == "python").unwrap();
+    let l = m.lesson("bill-any-items").unwrap();
+    let CheckSpec::Criteria { items } = &l.check else {
+        panic!("bill-any-items is a goals check");
+    };
+    assert_eq!(items.len(), 7);
+    let base = "/api/lessons/python/bill-any-items";
+    let (status, _) = send(
+        &s.app,
+        json_req(
+            "PUT",
+            &format!("{base}/files/main.py"),
+            json!({"content": "while True:\n    pass\n"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let started = Instant::now();
+    let (status, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/check"), json!({})),
+    )
+    .await;
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(
+        took < CHECK_BUDGET + std::time::Duration::from_secs(3),
+        "the check took {took:?}"
+    );
+    assert!(took >= CHECK_BUDGET, "the check ended early: {took:?}");
+    assert_eq!(v["passed"], false, "{v}");
+    let budget = timeout_message(CHECK_BUDGET.as_secs());
+    assert_eq!(
+        budget,
+        "the check took longer than 20 s — is there an infinite loop?"
+    );
+    let goals = v["criteria"].as_array().unwrap();
+    assert_eq!(goals.len(), 7, "{v}");
+    // The first goal runs out its own 15 s; the second is stopped by the
+    // budget, and the rest never run.
+    assert_eq!(goals[0]["failures"], json!([timeout_message(15)]), "{v}");
+    for g in &goals[1..] {
+        assert_eq!(g["passed"], false, "{g}");
+        assert_eq!(g["failures"], json!([budget]), "{g}");
+    }
+
+    // The next check runs at once: not 429 (still going), not the budget.
+    let (status, _) = send(
+        &s.app,
+        json_req(
+            "PUT",
+            &format!("{base}/files/main.py"),
+            json!({"content": "print('hi')\n"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let started = Instant::now();
+    let (status, v) = send(
+        &s.app,
+        json_req("POST", &format!("{base}/check"), json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let goals = v["criteria"].as_array().unwrap();
+    assert!(
+        goals.iter().all(|g| g["failures"] != json!([budget])),
+        "{v}"
+    );
+}
+
+/// A Check or Run the user's quota would refuse is refused before anything
+/// is read for it: with the user's last run still going, a lesson whose
+/// folder has gone gets 429 "still going", not an error from reading it.
+/// An answer check, which runs nothing, is not held up by the quota.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_quota_is_asked_before_inputs_are_read() {
+    let s = sandbox_server();
+    let clock = s.state.server.as_ref().unwrap().clock.clone();
+    let quotas = s.state.sandbox.as_ref().unwrap().quotas().clone();
+    let going = quotas.admit(&s.user_id, clock.now()).unwrap();
+    let root = s._modules.as_ref().unwrap().path();
+    std::fs::remove_dir_all(root.join("sbx/01-ch/01-python")).unwrap();
+
+    let base = "/api/lessons/sbx/01-python";
+    for route in ["check", "run"] {
+        let (status, v) = send(
+            &s.app,
+            json_req("POST", &format!("{base}/{route}"), json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{route}: {v}");
+        assert_eq!(v["error"], trainer::sandbox::STILL_GOING, "{route}: {v}");
+    }
+    let (status, v) = send(
+        &s.app,
+        json_req(
+            "POST",
+            "/api/lessons/loc/01-answers/check",
+            json!({"answer": "x"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    drop(going);
+    assert!(s.state.store.events_for(&s.user_id).unwrap().len() == 1);
 }

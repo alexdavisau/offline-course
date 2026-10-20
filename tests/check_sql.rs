@@ -63,6 +63,7 @@ fn run_with(
         answer: None,
         answers: None,
         nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
     };
     run_check(&spec, &ctx)
 }
@@ -630,6 +631,7 @@ fn exhausted_budget_gives_the_stated_message() {
         answer: None,
         answers: None,
         nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
     };
     let spec = |order| trainer::check::sql::RowsSpec {
         seed: SEED_REL,
@@ -733,4 +735,74 @@ fn attach_and_vacuum_into_are_refused() {
         false,
     );
     assert!(o.passed, "{o:?}");
+}
+
+/// Plan 2c, Q2: the native SQL engine's hardening, shared by every `sql_rows`
+/// check and SQL Run.
+#[test]
+fn native_sql_limits() {
+    let f = fx();
+    // A recursive CTE without an end stops at the deadline.
+    let t = std::time::Instant::now();
+    let o = run(
+        &f,
+        SEED_REL,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c",
+        "[[1]]",
+        false,
+    );
+    let took = t.elapsed();
+    assert!(
+        took >= trainer::check::sql::SQL_DEADLINE && took < trainer::check::sql::SQL_DEADLINE * 2,
+        "{took:?}"
+    );
+    assert_eq!(o.failures.len(), 1, "{:?}", o.failures);
+    assert!(
+        o.failures[0].starts_with("your query took too long"),
+        "{:?}",
+        o.failures
+    );
+
+    // 10,001 rows hit the cap.
+    let o = run(
+        &f,
+        SEED_REL,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 10001) SELECT x FROM c",
+        "[[1]]",
+        false,
+    );
+    assert_eq!(
+        o.failures,
+        ["your query returned more than 10,000 rows — is a join missing its ON?"]
+    );
+    // 10,000 rows are fine (the count is then simply wrong).
+    let o = run(
+        &f,
+        SEED_REL,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 10000) SELECT x FROM c",
+        "[[1]]",
+        false,
+    );
+    assert_eq!(o.failures, ["query returned 10000 rows, expected 1"]);
+
+    // A value over 1 MiB is too big.
+    let o = run(
+        &f,
+        SEED_REL,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 2000) SELECT group_concat(printf('%.1000c', 'x'), '') FROM c",
+        "[[1]]",
+        false,
+    );
+    assert_eq!(o.failures.len(), 1, "{:?}", o.failures);
+    assert!(o.failures[0].contains("too big"), "{:?}", o.failures);
+
+    // ATTACH still fails, so nothing reaches a file.
+    let o = run(&f, SEED_REL, "ATTACH 'x.db' AS x", "[[1]]", false);
+    assert_eq!(o.failures.len(), 1, "{:?}", o.failures);
+    assert!(
+        o.failures[0].contains("too many attached databases"),
+        "{:?}",
+        o.failures
+    );
+    assert!(!f.work.join("x.db").exists());
 }

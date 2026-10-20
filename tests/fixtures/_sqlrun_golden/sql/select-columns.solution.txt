@@ -1,0 +1,22 @@
+     name          joined
+---------------  ----------
+Mia Thompson     2025-02-14
+Oliver Nguyen    2025-03-03
+Sam Lee          2025-03-21
+Aisha Rahman     2025-04-09
+Jack O'Brien     2025-05-01
+Priya Natarajan  2025-05-27
+Lucas Rossi      2025-06-18
+Grace Kim        2025-07-07
+Noah Williams    2025-07-30
+Sam Lee          2025-08-22
+Chloe Martin     2025-09-10
+Ethan Brown      2025-10-02
+Zara Ali         2025-10-29
+Leo Fischer      2025-11-15
+Ruby Walker      2025-12-06
+Hamish Campbell  2026-01-12
+Isla Chen        2026-01-28
+Mateo Garcia     2026-02-09
+Hana Sato        2026-02-23
+Tom Davies       2026-03-01

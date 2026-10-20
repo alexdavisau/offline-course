@@ -1,5 +1,5 @@
 use super::{CheckContext, CheckOutcome};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(feature = "local")]
 use {
     crate::process::{allowlisted, spawn_lock},
@@ -10,9 +10,9 @@ use {
     std::time::{Duration, Instant},
 };
 
+/// How much of each output stream a check or Run keeps.
+pub const OUTPUT_CAP: usize = 1024 * 1024;
 // Spawning children is the `local` build's job; the server build has none of it.
-#[cfg(feature = "local")]
-const OUTPUT_CAP: usize = 1024 * 1024;
 #[cfg(feature = "local")]
 const POLL: Duration = Duration::from_millis(50);
 /// How long, in total across both pipes, to wait for them to close after the
@@ -86,7 +86,7 @@ fn fail(msg: impl Into<String>) -> CheckOutcome {
 
 /// What a finished (or stopped) process left behind. Each stream keeps at
 /// most 1 MiB; `truncated` says whether either lost anything.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessOutput {
     pub stdout: String,
     pub stderr: String,
@@ -109,8 +109,9 @@ pub struct ProcessOutput {
 /// `NVIM_LOG_FILE=/dev/null` (`crate::nvim::NO_LOG`). So PYTHONPATH,
 /// CDPATH and the app's tokens never reach a module's code. Shared by the `command`
 /// check and the lesson Run button. The error is a learner-readable reason.
-/// A build without the `local` feature never runs anything: it always refuses
-/// with "Do this in the local app".
+/// A build without the `local` feature never runs anything, nor does an
+/// executor other than the local app's ([`super::exec::Exec::runs_host_programs`], so
+/// never the server's): they refuse with "Do this in the local app".
 pub fn run_process(
     cmd: &[String],
     timeout_secs: u64,
@@ -122,7 +123,12 @@ pub fn run_process(
         Err(crate::process::LOCAL_ONLY.to_string())
     }
     #[cfg(feature = "local")]
-    spawn_and_wait(cmd, timeout_secs, ctx)
+    {
+        if !ctx.exec.runs_host_programs() {
+            return Err(crate::process::LOCAL_ONLY.to_string());
+        }
+        spawn_and_wait(cmd, timeout_secs, ctx)
+    }
 }
 
 #[cfg(feature = "local")]
@@ -230,19 +236,57 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
     if run.is_empty() {
         return fail("this lesson's check has no command to run");
     }
-    let p = match run_process(run, timeout_secs, ctx) {
+    match run_process(run, timeout_secs, ctx) {
+        Ok(p) => interpret(&p, timeout_secs, ctx),
+        Err(e) => fail(e),
+    }
+}
+
+/// A `python` check: `script` (relative to the lesson folder, inside the
+/// module and outside `solutions/`) runs through `ctx.exec` with `args`, and
+/// its output is read by the same fail-line protocol as a `command` check.
+pub fn run_python(
+    script: &str,
+    args: &[String],
+    timeout_secs: u64,
+    ctx: &CheckContext,
+) -> CheckOutcome {
+    let path = match super::module_path(ctx.module_dir, ctx.lesson_dir, script) {
         Ok(p) => p,
         Err(e) => return fail(e),
     };
+    let secs = ctx.exec.check_secs(timeout_secs);
+    match ctx.exec.python(ctx, &path, args, secs) {
+        Ok(p) => interpret(&p, secs, ctx),
+        Err(e) => fail(e),
+    }
+}
+
+/// What a check that ran out of time says: its own `timeout_secs`, or a
+/// goals check's whole budget ([`super::CHECK_BUDGET`]).
+pub fn timeout_message(secs: u64) -> String {
+    format!("the check took longer than {secs} s — is there an infinite loop?")
+}
+
+/// Reads a check script's output (the fail-line protocol, AUTHORING §5.5).
+/// Shared by every executor, so the local app and the server read a
+/// script's output the same way.
+pub fn interpret(p: &ProcessOutput, timeout_secs: u64, ctx: &CheckContext) -> CheckOutcome {
     if p.timed_out {
-        return fail(format!(
-            "the check took longer than {timeout_secs} s — is there an infinite loop?"
-        ));
+        return fail(timeout_message(timeout_secs));
     }
     if p.output_lost {
         return fail("the check script's output couldn't be read");
     }
-    let (stdout, stderr) = (p.stdout, p.stderr);
+    // A fail line may be in what was dropped: a check passes only on output
+    // it saw in full.
+    if p.truncated {
+        return fail(format!(
+            "the check script printed more than {} MiB, so its output was cut short — does it print in a loop?",
+            OUTPUT_CAP / (1024 * 1024)
+        ));
+    }
+    let (stdout, stderr) = (&p.stdout, &p.stderr);
 
     // A line starting `{"fail"` must be exactly `{"fail": "<string>"}`: a
     // broken one is reported, never skipped, so it can't make a check pass.
@@ -267,7 +311,7 @@ pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> Che
             // The recipe's `cquit 3`, reached with nothing reported.
             return fail("the check script crashed: it ended without calling done()");
         }
-        return fail(format!("the check script crashed: {}", crash_line(&stderr)));
+        return fail(format!("the check script crashed: {}", crash_line(stderr)));
     }
     // Neovim exits 0 when the learner's config quits it, before or during
     // the check, so a lesson-mode check passes only once its script said it

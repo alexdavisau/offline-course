@@ -1,0 +1,4 @@
+ outcome    COUNT(*)
+----------  --------
+sent               1
+suppressed         4

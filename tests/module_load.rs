@@ -219,7 +219,10 @@ fn duplicate_module_ids_reported() {
 fn run_table_parsed() {
     let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
     let run = m.lesson("02-file").unwrap().run.as_ref().expect("run");
-    assert_eq!(run.cmd, ["cat", "notes.txt"]);
+    assert_eq!(
+        run.cmd.as_deref(),
+        Some(&["cat".to_string(), "notes.txt".to_string()][..])
+    );
     assert_eq!(run.timeout_secs, 5);
     assert!(m.lesson("01-hello").unwrap().run.is_none());
 }

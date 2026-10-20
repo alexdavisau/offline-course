@@ -1,0 +1,8 @@
+      UPPER(name)         price
+------------------------  -----
+NAN'S BANANA BREAD          6.5
+HAM AND CHEESE CROISSANT    8.5
+AVOCADO TOAST              16.0
+BACON AND EGG ROLL         12.5
+ALMOND CROISSANT            7.0
+BLUEBERRY MUFFIN            5.0

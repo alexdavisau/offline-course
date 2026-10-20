@@ -17,7 +17,8 @@ expected = [
 ]
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/boardpack.sql'\" < query.sql"]
+sql = "query.sql"
+seed = "../../_data/boardpack.sql"
 +++
 # Clue 5: Who was told
 

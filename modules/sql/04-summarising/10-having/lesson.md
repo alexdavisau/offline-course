@@ -12,7 +12,8 @@ column_order = "any"
 expected = [[3, 7], [4, 10], [6, 7], [10, 7], [12, 10], [17, 8]]
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
+sql = "query.sql"
+seed = "../../_data/cafe.sql"
 +++
 # Filtering groups with HAVING
 

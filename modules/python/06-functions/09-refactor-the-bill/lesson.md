@@ -11,55 +11,62 @@ type = "criteria"
 [[check.items]]
 name = "format_line gives each item's line"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" format"]
+type = "python"
+script = "check.py"
+args = ["format"]
 timeout_secs = 15
 
 [[check.items]]
 name = "apply_discount gives the discount"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" discount"]
+type = "python"
+script = "check.py"
+args = ["discount"]
 timeout_secs = 15
 
 [[check.items]]
 name = "fewest_friends finds the fewest friends"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" friends"]
+type = "python"
+script = "check.py"
+args = ["friends"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the functions return, they don't print"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" no-print"]
+type = "python"
+script = "check.py"
+args = ["no-print"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the bill uses the functions"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" uses"]
+type = "python"
+script = "check.py"
+args = ["uses"]
 timeout_secs = 15
 
 [[check.items]]
 name = "receipt printed exactly, for every bill"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" receipt"]
+type = "python"
+script = "check.py"
+args = ["receipt"]
 timeout_secs = 15
 
 [[check.items]]
 name = "every function has a docstring"
 optional = true
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" docstrings"]
+type = "python"
+script = "check.py"
+args = ["docstrings"]
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Project: refactor the bill
 

@@ -11,55 +11,63 @@ type = "criteria"
 [[check.items]]
 name = "the day the tile is showing named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse day"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "day"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the job that gave up named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse job"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "job"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the wrong clock named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse clock"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "clock"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the delaying setting named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse setting"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "setting"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the silencing named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse silence"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "silence"]
 timeout_secs = 15
 
 [[check.items]]
 name = "late deliveries calculated (not typed in)"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse count"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "count"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the on-time rate, Tuesday to Thursday"
 optional = true
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse rate"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "rate"]
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/dashboard.sql'\" < accusation.sql"]
+sql = "accusation.sql"
+seed = "../../_data/dashboard.sql"
 +++
 # The accusation
 

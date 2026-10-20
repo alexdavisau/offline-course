@@ -1,0 +1,5 @@
+       name         price * 6 - 2
+------------------  -------------
+Iced coffee                  40.0
+Fresh orange juice           37.0
+Lemon lime bitters           34.0

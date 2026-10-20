@@ -41,6 +41,8 @@ async function request(method, path, body, raw) {
     err.diagnostics = (data && data.diagnostics) || [];
     // A downloaded module's code wants the person's trust first: {id, version, title, origin}.
     err.needsTrust = (data && data.needs_trust) || null;
+    // 429 and 503 say when to try again, in seconds.
+    err.retryAfter = Number(res.headers.get("retry-after")) || 0;
     throw err;
   }
   return data;

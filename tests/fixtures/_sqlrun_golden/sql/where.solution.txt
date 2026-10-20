@@ -1,0 +1,15 @@
+          name             category
+------------------------  -----------
+English breakfast         tea
+Peppermint tea            tea
+Chai latte                tea
+Iced coffee               cold drinks
+Fresh orange juice        cold drinks
+Lemon lime bitters        cold drinks
+Nan's banana bread        food
+Ham and cheese croissant  food
+Avocado toast             food
+Bacon and egg roll        food
+Almond croissant          food
+Blueberry muffin          food
+Matcha latte              tea

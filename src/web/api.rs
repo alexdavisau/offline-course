@@ -21,15 +21,17 @@ use super::{
 };
 use crate::accounts::files::conflict_name;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
-use crate::check::command::run_process;
+use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
-use crate::check::{runs_on_server, AnswerItem, CheckOutcome, CheckSpec};
+use crate::check::{
+    run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
+};
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
-use crate::module::{learner_sections, Lesson, Module, WorkArea};
+use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
-use crate::validate::{removed_list, run_against_solution, run_in, with_context};
+use crate::validate::{removed_list, run_against_solution, run_in_with, with_context_exec};
 use crate::work_store::{Saved, WorkError};
 
 type ApiResult = Result<Response, ApiError>;
@@ -139,36 +141,203 @@ pub(super) fn local_only() -> ApiError {
     error(StatusCode::CONFLICT, LOCAL_ONLY)
 }
 
-/// The reason a module's lessons can't be done in this role, if any. Only
-/// the server role refuses anything: a `requires = ["local"]` module.
-fn module_refusal(state: &AppState, m: &Module) -> Option<&'static str> {
-    (state.is_server() && m.requires.iter().any(|r| r == "local"))
-        .then_some("this module needs the local app")
-}
-
 /// Whether the lesson can be done here; the error is the reason shown on
-/// its card. Everything runs in the local role.
-fn runs_here(state: &AppState, m: &Module, l: &Lesson) -> Result<(), &'static str> {
-    if !state.is_server() {
-        return Ok(());
-    }
-    match module_refusal(state, m) {
-        Some(reason) => Err(reason),
-        None => runs_on_server(l),
+/// its card. Everything runs in the local role. On the server each lesson
+/// decides by its work area, check and Run, and whether this server has a
+/// sandbox, whatever its module's `requires` (`check::runs_on_server`).
+fn runs_here(state: &AppState, l: &Lesson) -> Result<(), &'static str> {
+    if state.is_server() {
+        runs_on_server(l, has_sandbox(state))
+    } else {
+        Ok(())
     }
 }
 
-/// Whether a module card can be started here: in the server role, not a
-/// local-only module and at least one lesson the server can check.
+/// Whether the lesson's Run button works here: any Run in the local role;
+/// on the server, a `[run] python` or `[run] sql` of a lesson that runs
+/// there, in its sandbox (`check::run_runs_on_server`).
+fn run_here(state: &AppState, l: &Lesson) -> bool {
+    if state.is_server() {
+        run_runs_on_server(l, has_sandbox(state)).is_ok()
+    } else {
+        l.run.is_some()
+    }
+}
+
+/// How many of a module's lessons can't be done here: none in the local
+/// role.
+fn local_lessons(state: &AppState, m: &Module) -> usize {
+    m.lessons().filter(|l| runs_here(state, l).is_err()).count()
+}
+
+/// Whether a module card can be started here: at least one of its lessons
+/// can be done here (any non-empty module, in the local role).
 fn module_runs_here(state: &AppState, m: &Module) -> bool {
-    !state.is_server()
-        || (module_refusal(state, m).is_none() && m.lessons().any(|l| runs_on_server(l).is_ok()))
+    !state.is_server() || m.lessons().any(|l| runs_here(state, l).is_ok())
 }
 
 /// Every acting route on a lesson calls this first: 409 when the lesson
 /// can't be done in this role.
 fn refuse_unless_runs_here(state: &AppState, t: &Target) -> Result<(), ApiError> {
-    runs_here(state, t.module(), t.lesson()).map_err(|_| local_only())
+    runs_here(state, t.lesson()).map_err(|_| local_only())
+}
+
+/// What runs `user`'s code on the server: the sandbox, given the
+/// learner's `files` and the lesson's own, under `user`'s quota, when this
+/// server has one; otherwise nothing ([`NoExec`] refuses). Never the local
+/// app's `NativeExec`, even in a build that has it.
+fn server_exec(
+    state: &AppState,
+    m: &Module,
+    l: &Lesson,
+    files: Vec<(String, Vec<u8>)>,
+    user: &str,
+    kind: &'static str,
+) -> Result<RoleExec, String> {
+    #[cfg(feature = "sandbox")]
+    if let (Some(sandbox), Some(server)) = (&state.sandbox, &state.server) {
+        let inputs = crate::sandbox::LessonInputs::new(m, l, files)?;
+        // Logged when the executor is dropped, inside the blocking work,
+        // so a run whose client went away (or whose check panicked) still
+        // gets its one line.
+        let (log, who, lesson) = (server.clone(), user.to_string(), m.lesson_id(l));
+        let done: crate::sandbox::OnDone = Box::new(move |outcome, took, waited| {
+            log.run_log.record(
+                &log.log,
+                log.clock.now(),
+                &who,
+                &lesson,
+                kind,
+                took,
+                waited,
+                outcome.as_str(),
+                outcome.is_refusal(),
+            );
+        });
+        let exec = crate::sandbox::SandboxExec::new(sandbox.clone(), inputs)
+            .for_user(user, server.clock.clone())
+            .on_done(done);
+        return Ok(RoleExec::Sandbox(Box::new(exec)));
+    }
+    let _ = (state, m, l, files, user, kind);
+    Ok(RoleExec::Server(Box::new(NoExec)))
+}
+
+/// Refuses `user`'s check or Run of `l` up front, before its module files
+/// or stored work are read, when the sandbox would refuse it for the
+/// user's quota anyway (a run still going, or an empty bucket); logged as
+/// the executor would log it. Only on a server with a sandbox, and only for
+/// a request that runs code there (`runs_code`): answers and file checks
+/// never touch the quota. The executor's own admission still decides.
+fn refuse_over_quota(
+    state: &AppState,
+    m: &Module,
+    l: &Lesson,
+    user: &str,
+    kind: &'static str,
+    runs_code: bool,
+) -> Result<(), ApiError> {
+    #[cfg(feature = "sandbox")]
+    if let (Some(sandbox), Some(server), true) = (&state.sandbox, &state.server, runs_code) {
+        let Some(q) = sandbox.quotas().would_refuse(user, server.clock.now()) else {
+            return Ok(());
+        };
+        let outcome = match q {
+            crate::sandbox::QuotaRefusal::StillGoing => crate::sandbox::RunOutcome::InFlight,
+            crate::sandbox::QuotaRefusal::TooMany { .. } => crate::sandbox::RunOutcome::Quota,
+        };
+        let zero = std::time::Duration::ZERO;
+        server.run_log.record(
+            &server.log,
+            server.clock.now(),
+            user,
+            &m.lesson_id(l),
+            kind,
+            zero,
+            zero,
+            outcome.as_str(),
+            true,
+        );
+        return Err(refusal_error(&crate::sandbox::Refusal::Quota(q)));
+    }
+    let _ = (state, m, l, user, kind, runs_code);
+    Ok(())
+}
+
+/// The 429 (quota) or 503 (every slot busy) for a sandbox refusal.
+#[cfg(feature = "sandbox")]
+fn refusal_error(r: &crate::sandbox::Refusal) -> ApiError {
+    let status = match r {
+        crate::sandbox::Refusal::Busy => StatusCode::SERVICE_UNAVAILABLE,
+        crate::sandbox::Refusal::Quota(_) => StatusCode::TOO_MANY_REQUESTS,
+    };
+    let secs = crate::sandbox::whole_secs(r.retry_after());
+    error(status, r.message()).retry_after(secs)
+}
+
+/// The executor a check or Run gets in this role; the only place the web
+/// layer picks one. The local app gets this build's default (`NativeExec`
+/// with the `local` feature). The server gets [`server_exec`] when it has
+/// the learner's `files` to run, and [`NoExec`] otherwise (an answer
+/// check, which runs nothing): never the local app's executor, even in a
+/// build that has it.
+enum RoleExec {
+    Local(&'static dyn Exec),
+    Server(Box<dyn Exec>),
+    #[cfg(feature = "sandbox")]
+    Sandbox(Box<crate::sandbox::SandboxExec>),
+}
+
+impl RoleExec {
+    fn get(&self) -> &dyn Exec {
+        match self {
+            RoleExec::Local(e) => *e,
+            RoleExec::Server(e) => e.as_ref(),
+            #[cfg(feature = "sandbox")]
+            RoleExec::Sandbox(e) => e.as_ref(),
+        }
+    }
+
+    /// The 429 or 503 to answer with when the sandbox refused this
+    /// request; `None` when it ran, or tried nothing there.
+    fn refusal(&self) -> Option<ApiError> {
+        #[cfg(feature = "sandbox")]
+        if let RoleExec::Sandbox(e) = self {
+            return e.refusal().map(|r| refusal_error(&r));
+        }
+        None
+    }
+}
+
+/// The executor for `user`'s check or Run of `l`.
+fn role_exec(
+    state: &AppState,
+    m: &Module,
+    l: &Lesson,
+    files: Option<Vec<(String, Vec<u8>)>>,
+    user: &str,
+    kind: &'static str,
+) -> Result<RoleExec, String> {
+    if !state.is_server() {
+        return Ok(RoleExec::Local(crate::check::exec::default_exec()));
+    }
+    match files {
+        Some(files) => server_exec(state, m, l, files, user, kind),
+        None => Ok(RoleExec::Server(Box::new(NoExec))),
+    }
+}
+
+/// Whether this server can run learner code.
+fn has_sandbox(state: &AppState) -> bool {
+    #[cfg(feature = "sandbox")]
+    {
+        state.sandbox.is_some()
+    }
+    #[cfg(not(feature = "sandbox"))]
+    {
+        let _ = state;
+        false
+    }
 }
 
 pub(super) fn learner(state: &AppState, headers: &HeaderMap) -> Result<Learner, ApiError> {
@@ -280,6 +449,7 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "total": m.lessons().count(),
             "done": done.len(),
             "runs_here": module_runs_here(&state, m),
+            "local_lessons": local_lessons(&state, m),
             "version": m.version,
         }));
     }
@@ -360,7 +530,7 @@ async fn module_detail(
                         "title": l.title,
                         "done": done.contains(&l.key),
                         "project": l.project,
-                        "runs_here": runs_here(&state, m, l).is_ok(),
+                        "runs_here": runs_here(&state, l).is_ok(),
                     })
                 })
                 .collect();
@@ -371,6 +541,7 @@ async fn module_detail(
         "id": m.id,
         "title": m.title,
         "runs_here": module_runs_here(&state, m),
+        "local_lessons": local_lessons(&state, m),
         "chapters": chapters,
     }))
     .into_response())
@@ -453,7 +624,7 @@ async fn lesson(
         .iter()
         .map(|i| json!({"label": i.label, "optional": i.optional}))
         .collect();
-    let local_reason = runs_here(&state, m, l).err();
+    let local_reason = runs_here(&state, l).err();
     let who = resolve_learner(&state, &headers).map_err(internal)?;
     let conflicts = match &who {
         Some(who) if local_reason.is_none() => {
@@ -476,6 +647,8 @@ async fn lesson(
         "editable": l.editable,
         "revision": l.revision,
         "run": l.run.is_some(),
+        // Whether the Run button shows: the lesson's Run works here.
+        "run_here": run_here(&state, l),
         "project": l.project,
         "builds_on": builds_on,
         "chapter": {"title": c.title, "index": t.ci + 1, "lessons": strip},
@@ -636,30 +809,43 @@ async fn check(
         checked_answers(t.lesson(), a)?;
     }
 
-    let (work, lid) = (state.work.clone(), who.id.clone());
-    let (t, outcome) = tokio::task::spawn_blocking(move || {
+    // Before the learner's files or the module's are read for it.
+    let (m, l) = (t.module(), t.lesson());
+    let runs_code = l.work_area != WorkArea::Answer && l.check.runs_code();
+    refuse_over_quota(&state, m, l, &who.id, "check", runs_code)?;
+
+    let (st, lid) = (state.clone(), who.id.clone());
+    let (t, outcome, refusal) = tokio::task::spawn_blocking(move || {
+        let mut refusal = None;
         let run = || -> Result<(CheckOutcome, Option<Saved>), ApiError> {
             let (m, l) = (t.module(), t.lesson());
-            let inputs = match work.check_inputs(&lid, m, l, answer, answers, base_seq) {
+            let inputs = match st.work.check_inputs(&lid, m, l, answer, answers, base_seq) {
                 Err(WorkError::BadAnswers(msg)) => {
                     return Ok((CheckOutcome::from_failures(vec![msg]), None))
                 }
                 r => r.map_err(work_error)?,
             };
-            let outcome = run_in(
-                m,
-                l,
-                &inputs.dir,
-                inputs.answer.as_deref(),
-                inputs.answers.as_deref(),
-            );
+            let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
+            // On the server the learner's files, if any, go to the sandbox.
+            let outcome = match role_exec(&st, m, l, inputs.work_files, &lid, "check") {
+                Ok(exec) => {
+                    let o = run_in_with(m, l, &inputs.dir, answer, answers, exec.get());
+                    refusal = exec.refusal();
+                    o
+                }
+                Err(why) => CheckOutcome::from_failures(vec![why]),
+            };
             Ok((outcome, inputs.saved))
         };
         let outcome = run();
-        (t, outcome)
+        (t, outcome, refusal)
     })
     .await
     .map_err(internal)?;
+    // A refused check ran nothing: it is not an attempt.
+    if let Some(r) = refusal {
+        return Err(r);
+    }
     let (outcome, saved) = outcome?;
 
     let attempt = json!({"passed": outcome.passed, "failures": outcome.failures});
@@ -805,8 +991,8 @@ async fn progress(
     Ok(Json(body).into_response())
 }
 
-/// The Run button (design §3.7): runs the lesson's `[run]` command in the
-/// learner's working copy and returns its output. It is practice, not an
+/// The Run button (design §3.7): runs the lesson's `[run]` table in the
+/// learner's working copy ([`run_button`]) and returns its output. It is practice, not an
 /// attempt, so it records no progress event.
 async fn run(
     State(state): State<AppState>,
@@ -815,9 +1001,14 @@ async fn run(
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &id, &key)?;
-    // Run executes learner code, which the server never does.
     if state.is_server() {
-        return Err(local_only());
+        // Learner code runs on the server only in its sandbox, and only a
+        // `[run] python` or `[run] sql` Run of a lesson that runs there.
+        refuse_unless_runs_here(&state, &t)?;
+        if !run_here(&state, t.lesson()) {
+            return Err(local_only());
+        }
+        return server_run(state, who, t).await;
     }
     if t.lesson().run.is_none() {
         return Err(error(
@@ -831,8 +1022,9 @@ async fn run(
         let (m, l) = (t.module(), t.lesson());
         let spec = l.run.as_ref().expect("checked above");
         let dir = ws.ensure(&who.id, m, l).map_err(io_error)?;
-        let mut out = with_context(m, l, &dir, None, None, |ctx| {
-            run_process(&spec.cmd, spec.timeout_secs, ctx)
+        let exec = role_exec(&state, m, l, None, &who.id, "run").map_err(internal)?;
+        let mut out = with_context_exec(m, l, &dir, None, None, exec.get(), |ctx| {
+            run_button(spec, ctx)
         })
         .map_err(internal)?
         .map_err(internal)?;
@@ -853,6 +1045,34 @@ async fn run(
     })
     .await
     .map_err(internal)??;
+    Ok(Json(out).into_response())
+}
+
+/// Run on the server: the learner's stored files in the sandbox, with only
+/// `/work` mounted; the sandbox's executor shortens `/work/` in the output.
+async fn server_run(state: AppState, who: Learner, t: Target) -> ApiResult {
+    let kind = match t.lesson().run.as_ref().and_then(|r| r.form()) {
+        Some(RunForm::Sql { .. }) => "sql",
+        _ => "run",
+    };
+    refuse_over_quota(&state, t.module(), t.lesson(), &who.id, kind, true)?;
+    let (out, refusal) = tokio::task::spawn_blocking(move || {
+        let (m, l) = (t.module(), t.lesson());
+        let spec = l.run.as_ref().expect("checked by the caller");
+        let files = state.work.work_files(&who.id, m, l).map_err(work_error)?;
+        let exec = role_exec(&state, m, l, Some(files), &who.id, kind).map_err(internal)?;
+        let out = with_context_exec(m, l, &l.dir, None, None, exec.get(), |ctx| {
+            run_button(spec, ctx)
+        });
+        Ok::<_, ApiError>((out, exec.refusal()))
+    })
+    .await
+    .map_err(internal)??;
+    // A refusal is a 429 or 503, never a 500 or a Run that failed.
+    if let Some(r) = refusal {
+        return Err(r);
+    }
+    let out = out.map_err(internal)?.map_err(internal)?;
     Ok(Json(out).into_response())
 }
 
@@ -1041,6 +1261,49 @@ async fn preview_check(
 #[cfg(test)]
 mod tests {
     use super::render;
+
+    /// The server role never holds an executor that may start a host
+    /// program, whatever the build holds: not for a check with the
+    /// learner's files, nor for an answer check, nor for Run. The local app
+    /// gets this build's default.
+    #[test]
+    fn server_role_never_gets_the_native_executor() {
+        use super::{role_exec, AppState};
+        use crate::server::{CookieSecure, ServerConfig};
+        use crate::web::SharedModules;
+        use std::sync::Arc;
+
+        let (mods, errors) =
+            crate::module::load_modules(std::path::Path::new("tests/fixtures_server"));
+        assert!(errors.is_empty(), "{errors:?}");
+        let m = mods.iter().find(|m| m.id == "mem").unwrap().clone();
+        let shared = || Arc::new(SharedModules::new(mods.clone(), vec![]));
+        let data = tempfile::tempdir().unwrap();
+        let config = ServerConfig {
+            bind: "0.0.0.0:8747".parse().unwrap(),
+            public_origins: vec![],
+            trusted_proxies: vec![],
+            cookie_secure: CookieSecure::Auto,
+            data_dir: data.path().to_path_buf(),
+            modules_dir: data.path().to_path_buf(),
+        };
+        let server = AppState::server(shared(), config).unwrap();
+        for l in m.lessons() {
+            for files in [
+                None,
+                Some(vec![]),
+                Some(vec![("notes.md".into(), b"x".to_vec())]),
+            ] {
+                let exec = role_exec(&server, &m, l, files, "u", "check").unwrap();
+                assert!(!exec.get().runs_host_programs(), "{}", l.key);
+            }
+        }
+        let local_dir = tempfile::tempdir().unwrap();
+        let local = AppState::local(shared(), local_dir.path(), 4747).unwrap();
+        let l = m.lessons().next().unwrap();
+        let exec = role_exec(&local, &m, l, None, "u", "run").unwrap();
+        assert_eq!(exec.get().runs_host_programs(), cfg!(feature = "local"));
+    }
     use pulldown_cmark::{html, Event as Md, Options, Parser};
 
     /// The renderer before lesson images existed.

@@ -10,6 +10,7 @@ fn ctx<'a>(dir: &'a Path, answer: Option<&'a str>) -> CheckContext<'a> {
         answer,
         answers: None,
         nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
     }
 }
 

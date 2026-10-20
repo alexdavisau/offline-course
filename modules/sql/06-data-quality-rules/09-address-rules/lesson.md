@@ -11,34 +11,40 @@ type = "criteria"
 [[check.items]]
 name = "question 1: postcodes"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1"]
+type = "python"
+script = "check.py"
+args = ["q1"]
 timeout_secs = 15
 
 [[check.items]]
 name = "question 2: one address of each kind"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q2"]
+type = "python"
+script = "check.py"
+args = ["q2"]
 timeout_secs = 15
 
 [[check.items]]
 name = "question 3: addresses that don't fit the customer"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q3"]
+type = "python"
+script = "check.py"
+args = ["q3"]
 timeout_secs = 15
 
 [[check.items]]
 name = "question 4: kinds that aren't allowed"
 optional = true
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q4"]
+type = "python"
+script = "check.py"
+args = ["q4"]
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" -cmd \".echo on\" < rules.sql"]
+sql = "rules.sql"
+seed = "../../_data/cafe.sql"
+echo = true
 +++
 # Project: the address rule pack
 

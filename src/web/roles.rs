@@ -49,15 +49,23 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
 
 /// Mutating routes open to any learner: public, or behind a session.
 pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
+    // The lesson routes up to `solution` are 409 on the server for a lesson
+    // that doesn't run there (`check::runs_on_server`), whatever its
+    // module's `requires`: answer lessons always run there; Python and SQL
+    // editor lessons only on a server with a sandbox; terminal, Neovim,
+    // `command` and `[run] cmd` lessons never.
     (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
     (Method::POST, "/api/lessons/{id}/{key}/check"),
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),
     (Method::POST, "/api/lessons/{id}/{key}/hint"),
     (Method::POST, "/api/lessons/{id}/{key}/reset"),
-    // 409 on the server: learner code runs only in the local app.
+    // 409 on the server unless the lesson runs there, its Run is `[run]
+    // python` or `[run] sql` and the server has a sandbox
+    // (`check::run_runs_on_server`); a lesson without a Run is 409 there
+    // too (404 in the local app).
     (Method::POST, "/api/lessons/{id}/{key}/run"),
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
-    // 409 on the server, like `run`.
+    // 409 on the server for every lesson.
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
     // Local role only: the server's learners are accounts.
     (Method::POST, "/api/learner"),

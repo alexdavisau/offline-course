@@ -12,6 +12,7 @@ fn ctx(dir: &Path) -> CheckContext<'_> {
         answer: None,
         answers: None,
         nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
     }
 }
 
@@ -73,8 +74,14 @@ fn command_output_capped() {
         "head -c 5242880 /dev/zero | tr '\\0' 'a'; echo; echo '{\"fail\": \"late\"}'",
         10,
     );
-    // Output beyond 1 MiB is discarded, so the late fail line is not seen.
-    assert!(o.passed, "{:?}", o.failures);
+    // Output beyond 1 MiB is discarded, so the late fail line is not seen:
+    // the check fails rather than pass on output it didn't see in full
+    // (Plan 2c Task 4; it used to pass).
+    assert!(!o.passed);
+    assert_eq!(
+        o.failures,
+        ["the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?"]
+    );
 }
 
 #[test]
@@ -360,6 +367,7 @@ fn process_environment_is_allowlisted() {
 fn nvim_ctx(dir: &Path, nvim_lesson: bool) -> CheckContext<'_> {
     CheckContext {
         nvim_lesson,
+        exec: trainer::check::exec::default_exec(),
         ..ctx(dir)
     }
 }
@@ -511,5 +519,114 @@ fn a_lua_crash_names_the_error_not_the_traceback() {
         vec![
             "the check script crashed: E5113: Lua chunk: check.lua:2: attempt to index a nil value"
         ]
+    );
+}
+
+/// Plan 2c: a `python` check runs its script as the `sh -c "exec python3
+/// \"$LESSON_DIR/…\""` command check did, with the same outcome on every
+/// path of the fail-line protocol.
+#[test]
+fn python_check_runs_like_command() {
+    let tmp = tempfile::tempdir().unwrap();
+    let module = tmp.path().join("mod");
+    let lesson = module.join("01-ch/02-lesson");
+    let lib = module.join("_lib");
+    let work = tmp.path().join("work");
+    for d in [&lesson, &lib, &work] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let scripts = [
+        ("pass.py", "print('all good')\n"),
+        ("fail.py", "print('{\"fail\": \"total should be 29 but is 30\"}')\n"),
+        ("crash.py", "raise ValueError('boom')\n"),
+        ("slow.py", "while True:\n    pass\n"),
+        ("malformed.py", "print('{\"fail\": 3}')\n"),
+        (
+            "args.py",
+            "import json, os, sys\nprint(json.dumps({'fail': ' '.join(sys.argv[1:]) + ' ' + os.getcwd()}))\n",
+        ),
+    ];
+    for (name, text) in scripts {
+        std::fs::write(lesson.join(name), text).unwrap();
+    }
+    std::fs::write(lib.join("shared.py"), scripts[1].1).unwrap();
+    let ctx = CheckContext {
+        module_dir: &module,
+        lesson_dir: &lesson,
+        work_dir: &work,
+        answer: None,
+        answers: None,
+        nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
+    };
+    let both = |command: &str, script: &str, args: &[&str], timeout_secs: u64| {
+        let cmd = CheckSpec::Command {
+            run: vec!["sh".into(), "-c".into(), command.into()],
+            timeout_secs,
+        };
+        let py = CheckSpec::Python {
+            script: script.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            timeout_secs,
+        };
+        let (a, b) = (run_check(&cmd, &ctx), run_check(&py, &ctx));
+        assert_eq!((a.passed, &a.failures), (b.passed, &b.failures), "{script}");
+        b
+    };
+    assert!(both("exec python3 \"$LESSON_DIR/pass.py\"", "pass.py", &[], 15).passed);
+    let o = both("exec python3 \"$LESSON_DIR/fail.py\"", "fail.py", &[], 15);
+    assert_eq!(o.failures, ["total should be 29 but is 30"]);
+    let o = both("exec python3 \"$LESSON_DIR/crash.py\"", "crash.py", &[], 15);
+    assert_eq!(o.failures, ["the check script crashed: ValueError: boom"]);
+    let o = both("exec python3 \"$LESSON_DIR/slow.py\"", "slow.py", &[], 1);
+    assert_eq!(
+        o.failures,
+        ["the check took longer than 1 s — is there an infinite loop?"]
+    );
+    let o = both(
+        "exec python3 \"$LESSON_DIR/malformed.py\"",
+        "malformed.py",
+        &[],
+        15,
+    );
+    assert_eq!(
+        o.failures,
+        ["the check script printed a malformed fail line: {\"fail\": 3}"]
+    );
+    let o = both(
+        "exec python3 \"$LESSON_DIR/args.py\" q1 receipt",
+        "args.py",
+        &["q1", "receipt"],
+        15,
+    );
+    let cwd = std::fs::canonicalize(&work).unwrap();
+    assert_eq!(o.failures, [format!("q1 receipt {}", cwd.display())]);
+    // A shared helper, named as the case modules name casecheck.
+    let o = both(
+        "exec python3 \"$MODULE_DIR/_lib/shared.py\"",
+        "../../_lib/shared.py",
+        &[],
+        15,
+    );
+    assert_eq!(o.failures, ["total should be 29 but is 30"]);
+    // A script outside the module, or in its solutions, never runs.
+    let refused = |script: &str| {
+        run_check(
+            &CheckSpec::Python {
+                script: script.into(),
+                args: vec![],
+                timeout_secs: 15,
+            },
+            &ctx,
+        )
+        .failures
+    };
+    assert_eq!(
+        refused("../../../outside.py"),
+        ["../../../outside.py is outside the module folder"]
+    );
+    assert_eq!(
+        refused("../../solutions/01-ch/02-lesson/x.py"),
+        ["../../solutions/01-ch/02-lesson/x.py is in the module's solutions folder"]
     );
 }

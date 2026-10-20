@@ -1,0 +1,7 @@
+ outcome
+----------
+sent
+suppressed
+suppressed
+suppressed
+suppressed

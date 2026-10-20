@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{self, Path, PathBuf};
 
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
+use crate::check::exec::Exec;
 use crate::check::files::{safe_join, safe_join_existing};
 use crate::check::{run_check, CheckContext, CheckOutcome, CheckSpec};
 use crate::diag::Diagnostic;
@@ -111,13 +112,16 @@ fn copy_tree(from: &Path, to: &Path, skip_answer: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Calls `f` with a context of absolute paths for `work`, as checks and Run expect.
-pub(crate) fn with_context<R>(
+/// Calls `f` with a context of absolute paths for `work`, as checks and Run
+/// expect, with Python and SQL run by `exec` (this build's default, or the
+/// server's sandbox).
+pub fn with_context_exec<R>(
     m: &Module,
     l: &Lesson,
     work: &Path,
     answer: Option<&str>,
     answers: Option<&[String]>,
+    exec: &dyn Exec,
     f: impl FnOnce(&CheckContext) -> R,
 ) -> Result<R, String> {
     let abs = |p: &Path| path::absolute(p).map_err(|e| format!("cannot resolve path: {e}"));
@@ -129,6 +133,7 @@ pub(crate) fn with_context<R>(
         answer,
         answers,
         nvim_lesson: l.nvim_config == NvimConfig::Lesson,
+        exec,
     }))
 }
 
@@ -141,8 +146,29 @@ pub(crate) fn run_in(
     answer: Option<&str>,
     answers: Option<&[String]>,
 ) -> CheckOutcome {
-    with_context(m, l, work, answer, answers, |ctx| run_check(&l.check, ctx))
-        .unwrap_or_else(io_failure)
+    run_in_with(
+        m,
+        l,
+        work,
+        answer,
+        answers,
+        crate::check::exec::default_exec(),
+    )
+}
+
+/// [`run_in`] with Python and SQL run by `exec`.
+pub fn run_in_with(
+    m: &Module,
+    l: &Lesson,
+    work: &Path,
+    answer: Option<&str>,
+    answers: Option<&[String]>,
+    exec: &dyn Exec,
+) -> CheckOutcome {
+    with_context_exec(m, l, work, answer, answers, exec, |ctx| {
+        run_check(&l.check, ctx)
+    })
+    .unwrap_or_else(io_failure)
 }
 
 /// Why `trainer check` ran nothing.
@@ -175,7 +201,7 @@ fn downloaded_refusal(m: &Module) -> String {
 }
 
 /// `trainer check`: runs one lesson's check on the folder `work` exactly as
-/// the app's **Check** does (the same [`with_context`], so the same
+/// the app's **Check** does (the same [`with_context_exec`], so the same
 /// `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and Neovim sandbox), for authors
 /// trying their checks on correct variants and mistakes. It never touches a
 /// data folder, a progress store or the network, and never copies starters.
@@ -225,7 +251,122 @@ pub fn check_lesson(
     Ok(run_in(&m, l, work, answer.as_deref(), None))
 }
 
+/// How `validate` runs a lesson's check on a working copy: with this
+/// build's own executor ([`Here`]), or in the server's sandbox
+/// ([`InSandbox`], `trainer validate --sandbox`).
+trait Runner {
+    /// Why the lesson's check isn't run this way, if it isn't.
+    fn skip(&self, l: &Lesson) -> Option<&'static str>;
+    /// The lesson's check on the working copy `work`.
+    fn run(
+        &self,
+        m: &Module,
+        l: &Lesson,
+        work: &Path,
+        answer: Option<&str>,
+        answers: Option<&[String]>,
+    ) -> CheckOutcome;
+    /// The report's notes for the lessons skipped, as (key, reason).
+    fn notes(&self, skipped: &[(&str, &str)]) -> Vec<String>;
+}
+
+/// This build's own executor: natively with `local`, nothing without.
+struct Here;
+
+impl Runner for Here {
+    fn skip(&self, l: &Lesson) -> Option<&'static str> {
+        (!can_run_here(l)).then_some("it needs the local build")
+    }
+
+    fn run(
+        &self,
+        m: &Module,
+        l: &Lesson,
+        work: &Path,
+        answer: Option<&str>,
+        answers: Option<&[String]>,
+    ) -> CheckOutcome {
+        run_in(m, l, work, answer, answers)
+    }
+
+    fn notes(&self, skipped: &[(&str, &str)]) -> Vec<String> {
+        match skipped.len() {
+            0 => vec![],
+            1 => vec!["1 lesson not run: it needs the local build".to_string()],
+            n => vec![format!("{n} lessons not run: they need the local build")],
+        }
+    }
+}
+
+/// The server's sandbox: a check that runs code runs as the server runs
+/// it, on the learner's editable files as bytes, with the lesson folder
+/// standing in as the work dir. A check that runs nothing runs as usual.
+/// A lesson whose check runs code but can't be done on a server
+/// ([`crate::check::runs_on_server`]) is skipped, by name.
+#[cfg(feature = "sandbox")]
+struct InSandbox<'a>(&'a std::sync::Arc<crate::sandbox::Sandbox>);
+
+#[cfg(feature = "sandbox")]
+impl Runner for InSandbox<'_> {
+    fn skip(&self, l: &Lesson) -> Option<&'static str> {
+        if !l.check.runs_code() {
+            return None;
+        }
+        crate::check::runs_on_server(l, true).err()
+    }
+
+    fn run(
+        &self,
+        m: &Module,
+        l: &Lesson,
+        work: &Path,
+        answer: Option<&str>,
+        answers: Option<&[String]>,
+    ) -> CheckOutcome {
+        if !l.check.runs_code() {
+            return run_in(m, l, work, answer, answers);
+        }
+        let files = match editable_files(l, work) {
+            Ok(f) => f,
+            Err(e) => return io_failure(format!("cannot read the working copy: {e}")),
+        };
+        let inputs = match crate::sandbox::LessonInputs::new(m, l, files) {
+            Ok(i) => i,
+            Err(e) => return io_failure(e),
+        };
+        let exec = crate::sandbox::SandboxExec::new(self.0.clone(), inputs);
+        run_in_with(m, l, &l.dir, answer, answers, &exec)
+    }
+
+    fn notes(&self, skipped: &[(&str, &str)]) -> Vec<String> {
+        skipped
+            .iter()
+            .map(|(key, why)| format!("{key} skipped in the sandbox: {why}"))
+            .collect()
+    }
+}
+
+/// The lesson's editable files in `work`, as the server stores a learner's
+/// (missing ones left out).
+#[cfg(feature = "sandbox")]
+fn editable_files(l: &Lesson, work: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
+    let mut out = Vec::new();
+    for name in &l.editable {
+        let path = safe_join_existing(work, name).map_err(std::io::Error::other)?;
+        match fs::read(path) {
+            Ok(b) => out.push((name.clone(), b)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(out)
+}
+
 pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
+    starter_with(&Here, m, l)
+}
+
+fn starter_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> CheckOutcome {
     let work = match tempfile::tempdir() {
         Ok(t) => t,
         Err(e) => return io_failure(format!("cannot create temp dir: {e}")),
@@ -234,7 +375,7 @@ pub fn run_against_starter(m: &Module, l: &Lesson) -> CheckOutcome {
         return io_failure(format!("cannot copy starter: {e}"));
     }
     // The starter is every box left empty.
-    run_in(m, l, work.path(), Some(""), Some(&[]))
+    runner.run(m, l, work.path(), Some(""), Some(&[]))
 }
 
 /// A solution's list of starter files and folders that the finished work no
@@ -354,6 +495,10 @@ fn removed_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
 }
 
 pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
+    solution_with(&Here, m, l)
+}
+
+fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
     let sol = solution_dir(m, l);
     if !sol.is_dir() {
         return Err(format!(
@@ -370,7 +515,7 @@ pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, Stri
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
     // An `answers` lesson reads the copied `answers.toml` itself.
-    Ok(run_in(m, l, work.path(), Some(&answer), None))
+    Ok(runner.run(m, l, work.path(), Some(&answer), None))
 }
 
 /// 1-based line of the `editable` assignment in the lesson file, if any.
@@ -572,8 +717,60 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
         }
         out.extend(answers_solution_problem(m, l).map(|(d, _)| d));
         out.extend(removed_problems(m, l));
+        out.extend(module_path_problems(m, l));
     }
     out
+}
+
+/// The module files a lesson names relative to its folder: each `python`
+/// check's `script` and each seed (`sql_rows`, `[run] sql`), as `(key,
+/// value)`.
+fn module_paths(l: &Lesson) -> Vec<(&'static str, &str)> {
+    fn walk<'a>(c: &'a CheckSpec, out: &mut Vec<(&'static str, &'a str)>) {
+        match c {
+            CheckSpec::Python { script, .. } => out.push(("script", script)),
+            CheckSpec::SqlRows { seed, .. } => out.push(("seed", seed)),
+            CheckSpec::Criteria { items } => items.iter().for_each(|i| walk(&i.check, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(&l.check, &mut out);
+    if let Some(seed) = l.run.as_ref().and_then(|r| r.seed.as_deref()) {
+        out.push(("seed", seed));
+    }
+    out
+}
+
+/// A script or seed that leaves the module or reaches into `solutions/`
+/// ([`crate::check::module_path`]), reported at its own line.
+fn module_path_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
+    let text = fs::read_to_string(&l.file).unwrap_or_default();
+    module_paths(l)
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let e = crate::check::module_path(&m.root, &l.dir, value).err()?;
+            let line = text
+                .lines()
+                .position(|line| {
+                    line.trim_start()
+                        .strip_prefix(key)
+                        .is_some_and(|rest| rest.trim_start().starts_with('='))
+                        && line.contains(&format!("{value:?}"))
+                })
+                .map(|i| i + 1);
+            let message = if e.starts_with(value) {
+                format!("{key} {e}")
+            } else {
+                e
+            };
+            Some(Diagnostic {
+                file: l.file.clone(),
+                line,
+                message,
+            })
+        })
+        .collect()
 }
 
 /// Validates the module at `root`: the static checks, then every lesson's
@@ -582,6 +779,24 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
 /// that run nothing; its code-running checks are refused, as `trainer
 /// check` refuses them (`refused`).
 pub fn validate_module(root: &Path) -> ValidationReport {
+    validate_with(&Here, root)
+}
+
+/// [`validate_module`] with every check that runs code run in `sandbox`,
+/// as the server runs it (`trainer validate --sandbox`, the only mode the
+/// server image has). A lesson whose check runs code but can't be done on
+/// a server is skipped and named in the notes. Blocking: call it inside a
+/// tokio runtime's context but off its async workers (the sandbox's runs
+/// fail closed without one).
+#[cfg(feature = "sandbox")]
+pub fn validate_module_sandbox(
+    root: &Path,
+    sandbox: &std::sync::Arc<crate::sandbox::Sandbox>,
+) -> ValidationReport {
+    validate_with(&InSandbox(sandbox), root)
+}
+
+fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
     let m = match load_module(root) {
         Ok(m) => m,
         Err(diagnostics) => {
@@ -597,7 +812,7 @@ pub fn validate_module(root: &Path) -> ValidationReport {
     let downloaded = is_downloaded(&m);
     let mut diagnostics = Vec::new();
     let mut lessons_checked = 0;
-    let mut not_run = 0;
+    let mut skipped: Vec<(&str, &str)> = Vec::new();
     let mut refused = 0;
     for l in m.lessons() {
         lessons_checked += 1;
@@ -620,8 +835,9 @@ pub fn validate_module(root: &Path) -> ValidationReport {
             diagnostics.push(diag(Some(l.check_line), msg));
         }
         diagnostics.extend(removed_problems(&m, l));
-        if !can_run_here(l) {
-            not_run += 1;
+        diagnostics.extend(module_path_problems(&m, l));
+        if let Some(why) = runner.skip(l) {
+            skipped.push((&l.key, why));
             continue;
         }
         if downloaded && l.check.runs_code() {
@@ -629,7 +845,7 @@ pub fn validate_module(root: &Path) -> ValidationReport {
             refused += 1;
             continue;
         }
-        if run_against_starter(&m, l).passed {
+        if starter_with(runner, &m, l).passed {
             diagnostics.push(diag(
                 Some(l.check_line),
                 "starter already passes — the check can't tell done from not done".into(),
@@ -642,7 +858,7 @@ pub fn validate_module(root: &Path) -> ValidationReport {
                 continue;
             }
         }
-        match run_against_solution(&m, l) {
+        match solution_with(runner, &m, l) {
             Ok(o) if o.passed => {}
             Ok(o) => {
                 let first = o.failures.first().cloned().unwrap_or_default();
@@ -652,11 +868,7 @@ pub fn validate_module(root: &Path) -> ValidationReport {
         }
     }
     diagnostics.extend(missing_projects(&m));
-    let notes = match not_run {
-        0 => vec![],
-        1 => vec!["1 lesson not run: it needs the local build".to_string()],
-        n => vec![format!("{n} lessons not run: they need the local build")],
-    };
+    let notes = runner.notes(&skipped);
     let refused = (refused > 0).then(|| {
         let lessons = match refused {
             1 => "1 lesson's check".to_string(),
@@ -789,7 +1001,7 @@ mod tests {
         assert!(work.join("keep.txt").exists() && base.path().join("outside.txt").exists());
     }
 
-    /// Every check and Run goes through `with_context`, so this is where a
+    /// Every check and Run goes through `with_context_exec`, so this is where a
     /// lesson-mode Neovim lesson's checks learn to use the sandbox.
     #[test]
     fn with_context_marks_lesson_mode_neovim() {
@@ -799,7 +1011,9 @@ mod tests {
             let mut l = lesson(&["notes.txt"]);
             l.work_area = crate::module::WorkArea::Neovim;
             l.nvim_config = cfg;
-            let got = with_context(&m, &l, work.path(), None, None, |ctx| ctx.nvim_lesson);
+            let exec = crate::check::exec::default_exec();
+            let got =
+                with_context_exec(&m, &l, work.path(), None, None, exec, |ctx| ctx.nvim_lesson);
             assert_eq!(got, Ok(want), "{cfg:?}");
         }
     }

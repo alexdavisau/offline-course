@@ -34,6 +34,15 @@ sha2 = "0.11"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
+# B1 (Alex 2026-10-19): the server sandbox, behind the `sandbox` feature.
+# Cranelift + async (epoch interruption needs no extra feature); wasmtime-wasi's
+# default features give WASI preview1.
+wasmtime = { version = "36.0.18", default-features = false, features = ["cranelift", "async"], optional = true }
+wasmtime-wasi = { version = "36.0.18", optional = true }
+# Already in the lock through wasmtime-wasi (B1, Task 1's list): named directly
+# only for its `bytes` re-export, so the capped output stream can implement
+# `OutputStream` itself.
+wasmtime-wasi-io = { version = "36.0.18", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # A3: promoted from Cargo.lock. The no-echo password prompt (termios).
@@ -44,6 +53,18 @@ default = ["local"]
 # Learner-code paths: the PTY, Run, `command` and `sql_rows` checks and
 # author preview. The server image is built without it.
 local = ["dep:portable-pty"]
+# Learner Python (and, from Task 5, SQL) in a wasmtime WebAssembly sandbox.
+# The server image is built with `--no-default-features --features sandbox`.
+sandbox = ["dep:wasmtime", "dep:wasmtime-wasi", "dep:wasmtime-wasi-io"]
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+
+# The sandbox's compiler: an unoptimised Cranelift takes about 50 s to compile
+# python.wasm in a dev or test build; optimised, a few seconds.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3

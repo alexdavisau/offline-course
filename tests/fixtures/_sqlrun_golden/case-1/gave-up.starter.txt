@@ -1,0 +1,4 @@
+status   COUNT(*)
+-------  --------
+gave_up        16
+success         6

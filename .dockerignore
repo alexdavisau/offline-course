@@ -7,3 +7,4 @@ target
 deploy
 tests
 docs
+third_party/python-wasi/runtime

@@ -3,5 +3,4 @@ version = "0.1.0"
 title = "Python"
 kind = "tech"
 summary = "Python fundamentals: variables, types, decisions, lists and loops, functions, and the built-in docs."
-requires = ["local"]
 glyph = "py"

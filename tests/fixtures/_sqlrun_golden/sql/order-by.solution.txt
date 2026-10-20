@@ -1,0 +1,21 @@
+          name            price
+------------------------  -----
+Piccolo                     4.0
+English breakfast           4.5
+Long black                  4.5
+Peppermint tea              4.5
+Blueberry muffin            5.0
+Cappuccino                  5.0
+Flat white                  5.0
+Latte                       5.0
+Chai latte                  5.5
+Mocha                       5.5
+Lemon lime bitters          6.0
+Matcha latte                6.0
+Fresh orange juice          6.5
+Nan's banana bread          6.5
+Almond croissant            7.0
+Iced coffee                 7.0
+Ham and cheese croissant    8.5
+Bacon and egg roll         12.5
+Avocado toast              16.0

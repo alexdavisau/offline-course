@@ -4,12 +4,14 @@ work_area = "editor"
 editable = ["query.sql"]
 
 [check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1"]
+type = "python"
+script = "check.py"
+args = ["q1"]
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]
+sql = "query.sql"
+seed = "../../_data/cafe.sql"
 +++
 # Spotting fan-out with COUNT(DISTINCT)
 

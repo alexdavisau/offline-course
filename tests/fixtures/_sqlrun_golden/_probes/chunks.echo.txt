@@ -1,0 +1,31 @@
+SELECT 1 AS a;  -- trailing
+a
+-
+1
+  
+/* block
+ comment */
+SELECT
+   2 AS b; SELECT 3 AS c
+   ;  SELECT 4 AS d;
+b
+-
+2
+c
+-
+3
+d
+-
+4
+# a hash line
+
+SELECT 'multi
+line;' AS s;
+  s
+-----
+multi
+line;
+SELECT 5 AS e
+e
+-
+5

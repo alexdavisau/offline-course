@@ -4,7 +4,7 @@
 // (views/offline.js) while the server can't be reached.
 
 import * as api from "../api.js";
-import { h, icon, progressBar, moduleTile, moduleStatus, moduleHref, lessonHref } from "../ui.js";
+import { h, icon, progressBar, moduleTile, moduleStatus, moduleHref, lessonHref, bestOnComputer, lessonsHere } from "../ui.js";
 import { offlineBanner } from "./offline.js";
 
 function continueBanner(c, mods) {
@@ -34,19 +34,32 @@ function loadProblems(errors) {
 }
 
 function moduleCard(m, index) {
-  // `false` on the server for a module whose lessons all run code.
+  // `false` on the server for a module none of whose lessons run here.
   const here = m.runs_here !== false;
+  // On the server, a module some of whose lessons run here says how many.
+  const local = here ? m.local_lessons || 0 : 0;
   const status = here ? moduleStatus(m.done, m.total) : { key: "local", label: "Local app" };
   return h(
     "article",
     { class: `card module-card is-${status.key}`, "data-module": m.id },
-    h("div", { class: "card-top" }, moduleTile(m, index), h("span", { class: `tag tag-${status.key}` }, status.label)),
+    h(
+      "div",
+      { class: "card-top" },
+      moduleTile(m, index),
+      h(
+        "span",
+        { class: "card-tags" },
+        h("span", { class: `tag tag-${status.key}` }, status.label),
+        local ? bestOnComputer() : null,
+      ),
+    ),
     h(
       "div",
       { class: "card-text" },
       // The title link stretches over the whole card (see .module-card in style.css).
       h("h2", {}, h("a", { href: moduleHref(m.id) }, m.title)),
       m.summary ? h("p", { class: "summary" }, m.summary) : null,
+      local ? h("p", { class: "meta where" }, lessonsHere(m.total - local, m.total)) : null,
     ),
     here
       ? h(

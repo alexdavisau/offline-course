@@ -4,12 +4,14 @@ work_area = "editor"
 editable = ["query.sql"]
 
 [check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" rows empty-inbox"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["rows", "empty-inbox"]
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/boardpack.sql'\" < query.sql"]
+sql = "query.sql"
+seed = "../../_data/boardpack.sql"
 +++
 # Clue 4: The alarm in an empty room
 

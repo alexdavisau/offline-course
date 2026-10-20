@@ -1,0 +1,7 @@
+order_id    customer              item
+--------  ------------  ------------------------
+      11  Sam Lee       Peppermint tea
+      12  Mateo Garcia  Long black
+      13  Isla Chen     Long black
+      14  Lucas Rossi   Almond croissant
+      15  Grace Kim     Ham and cheese croissant

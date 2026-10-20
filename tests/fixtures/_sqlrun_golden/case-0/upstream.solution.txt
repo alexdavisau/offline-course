@@ -1,0 +1,4 @@
+  upstream      status
+------------  ----------
+customers_v1  deprecated
+addresses     current

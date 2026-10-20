@@ -1,0 +1,5 @@
+          name            price
+------------------------  -----
+Avocado toast              16.0
+Bacon and egg roll         12.5
+Ham and cheese croissant    8.5

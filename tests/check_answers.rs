@@ -12,6 +12,7 @@ fn ctx<'a>(dir: &'a Path, answers: Option<&'a [String]>) -> CheckContext<'a> {
         answer: None,
         answers,
         nvim_lesson: false,
+        exec: trainer::check::exec::default_exec(),
     }
 }
 

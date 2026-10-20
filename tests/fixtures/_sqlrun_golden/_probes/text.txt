@@ -1,0 +1,21 @@
+    t      nl   u      w     comb
+---------  --  ----  ------  ----
+a       b  l1  élan  日本語  éx
+           l2
+ a    b
+---  ---
+x    y
+ c    d      e    f
+---  ----  -----  -
+^Az  r^Ms  AB^@C  p
+       a         b
+---------------  -
+l1               5
+longer line two
+ c   emoji  del   wide   d
+---  -----  ---  ------  -
+ééé  😀😀     ab  𠀀！　  1
+        t              u      d
+-----------------  ---------  -
+x       y       z  ab         1
+                   c       d

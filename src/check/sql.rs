@@ -1,9 +1,31 @@
-use super::files::safe_join;
+use super::exec::{SqlFailure, SqlResult};
+use super::files::{held_text, safe_join};
 use super::{CheckContext, CheckOutcome, ColumnOrder};
-use rusqlite::types::ValueRef;
-use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
+#[cfg(feature = "local")]
+use {
+    rusqlite::types::ValueRef,
+    rusqlite::Connection,
+    std::sync::atomic::{AtomicBool, Ordering},
+    std::sync::{mpsc, Arc},
+    std::thread::JoinHandle,
+};
+
+/// How long a `sql_rows` query (with its seed) may run.
+pub const SQL_DEADLINE: Duration = Duration::from_secs(5);
+/// The most rows a query may return.
+pub const ROW_CAP: usize = 10_000;
+/// `SQLITE_LIMIT_LENGTH`: the longest string or blob a value may be.
+pub const LENGTH_LIMIT: i32 = 1 << 20;
+/// `SQLITE_LIMIT_SQL_LENGTH`: the longest SQL text one prepare may take.
+pub const SQL_LENGTH_LIMIT: i32 = 256 * 1024;
+/// What a query stopped by the deadline reports.
+pub const TOO_LONG: &str = "your query took too long — does a recursive query never stop?";
+/// What a query over [`ROW_CAP`] reports.
+pub const TOO_MANY_ROWS: &str =
+    "your query returned more than 10,000 rows — is a join missing its ON?";
 
 /// Text that is plainly a decimal number (`^-?\d+\.\d+$`, such as `printf('%.1f', ...)`
 /// output) compares as that number, so `'20.0'` equals `20`. Text without a decimal point
@@ -19,16 +41,36 @@ fn decimal_text(s: &str) -> Option<String> {
     }
 }
 
+/// A SQL `NULL`, as `sql_rows` compares it.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) const NULL: &str = "NULL";
+/// A blob, as `sql_rows` compares it.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) const BLOB: &str = "<blob>";
+
+/// A real, as `sql_rows` compares it: Rust's own formatting of the double,
+/// so it depends on the value alone, never on the SQLite that made it.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn render_real(r: f64) -> String {
+    r.to_string()
+}
+
+/// Text, as `sql_rows` compares it: its bytes as lossy UTF-8, and the
+/// decimal-text rule.
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn render_text(t: &[u8]) -> String {
+    let s = String::from_utf8_lossy(t);
+    decimal_text(&s).unwrap_or_else(|| s.into_owned())
+}
+
+#[cfg(feature = "local")]
 fn render_sqlite(v: ValueRef) -> String {
     match v {
-        ValueRef::Null => "NULL".to_string(),
+        ValueRef::Null => NULL.to_string(),
         ValueRef::Integer(i) => i.to_string(),
-        ValueRef::Real(r) => r.to_string(),
-        ValueRef::Text(t) => {
-            let s = String::from_utf8_lossy(t);
-            decimal_text(&s).unwrap_or_else(|| s.into_owned())
-        }
-        ValueRef::Blob(_) => "<blob>".to_string(),
+        ValueRef::Real(r) => render_real(r),
+        ValueRef::Text(t) => render_text(t),
+        ValueRef::Blob(_) => BLOB.to_string(),
     }
 }
 
@@ -45,31 +87,50 @@ fn show(row: &[String]) -> String {
     format!("({})", row.join(", "))
 }
 
-/// Resolve `seed` relative to the lesson dir, requiring the result to stay inside the module dir.
+/// Resolve `seed` relative to the lesson dir, requiring the result to stay inside the
+/// module dir and outside `solutions/` ([`super::module_path`]).
 fn resolve_seed(seed: &str, ctx: &CheckContext) -> Result<PathBuf, String> {
-    let rel = ctx
-        .lesson_dir
-        .strip_prefix(ctx.module_dir)
-        .map_err(|_| "lesson folder is outside its module".to_string())?;
-    let combined = rel.join(seed);
-    safe_join(ctx.module_dir, &combined.to_string_lossy())
-        .map_err(|_| format!("seed {seed} is outside the module folder"))
+    super::module_path(ctx.module_dir, ctx.lesson_dir, seed).map_err(|e| {
+        if e.starts_with(seed) {
+            format!("seed {e}")
+        } else {
+            e
+        }
+    })
 }
 
-fn first_line(s: &str) -> &str {
+#[cfg(any(feature = "local", feature = "sandbox"))]
+pub(crate) fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or(s)
 }
 
+/// rusqlite's words (`Error::InvalidParameterCount`) for a statement that
+/// needs `needed` parameters, which a check never gives.
+#[cfg(feature = "sandbox")]
+pub(crate) fn wrong_parameters(needed: &str) -> String {
+    format!("Wrong number of parameters passed to query. Got 0, needed {needed}")
+}
+
+/// rusqlite's words (`Error::MultipleStatement`) for more than one statement.
+#[cfg(feature = "sandbox")]
+pub(crate) const MULTIPLE_STATEMENTS: &str = "Multiple statements provided";
+
 /// SQLite's own message, one line, without rusqlite's " in <sql> at offset N" tail (which
-/// echoes the learner's whole query), plus a nudge for the classic aggregate-in-WHERE slip.
-/// SQLite says "misuse of aggregate" for a nested aggregate (`SUM(COUNT(*))`) too, so the
-/// nudge is only added when the query, comments aside, has a WHERE.
-fn sqlite_message(e: &rusqlite::Error, sql: &str) -> String {
+/// echoes the learner's whole query).
+#[cfg(feature = "local")]
+pub(crate) fn sqlite_message(e: &rusqlite::Error) -> String {
     let msg = match e {
         rusqlite::Error::SqlInputError { msg, .. } => msg.clone(),
         other => other.to_string(),
     };
-    let msg = first_line(&msg);
+    first_line(&msg).to_string()
+}
+
+/// A query's failure as the learner sees it, plus a nudge for the classic
+/// aggregate-in-WHERE slip. SQLite says "misuse of aggregate" for a nested
+/// aggregate (`SUM(COUNT(*))`) too, so the nudge is only added when the
+/// query, comments aside, has a WHERE.
+fn with_nudge(msg: &str, sql: &str) -> String {
     if msg.starts_with("misuse of aggregate") && has_where(sql) {
         format!("{msg} — aggregates go in HAVING, not WHERE")
     } else {
@@ -321,27 +382,135 @@ fn find_permutation(
     }
 }
 
-fn run_query(conn: &Connection, sql: &str) -> Result<(Vec<String>, Rows), rusqlite::Error> {
+/// Why [`run_query`] stopped.
+#[cfg(feature = "local")]
+enum QueryError {
+    Sqlite(rusqlite::Error),
+    TooManyRows,
+}
+
+#[cfg(feature = "local")]
+impl From<rusqlite::Error> for QueryError {
+    fn from(e: rusqlite::Error) -> Self {
+        QueryError::Sqlite(e)
+    }
+}
+
+#[cfg(feature = "local")]
+fn run_query(conn: &Connection, sql: &str) -> Result<SqlResult, QueryError> {
     let mut stmt = conn.prepare(sql)?;
     let cols = stmt.column_count();
     let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
     let mut rows = stmt.query([])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
+        if out.len() == ROW_CAP {
+            return Err(QueryError::TooManyRows);
+        }
         let mut r = Vec::with_capacity(cols);
         for i in 0..cols {
             r.push(render_sqlite(row.get_ref(i)?));
         }
         out.push(r);
     }
-    Ok((names, out))
+    Ok(SqlResult {
+        columns: names,
+        rows: out,
+    })
 }
 
-/// Neither the seed nor the learner's query may reach a file: with no room
-/// for an attached database, `ATTACH` (and `VACUUM INTO`, which attaches
-/// its target) fails, so the check only ever touches its in-memory one.
-fn no_attached_databases(conn: &Connection) {
-    conn.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_ATTACHED, 0);
+/// The hardening every native SQL connection gets (Plan 2c, Q2). With no
+/// room for an attached database, `ATTACH` (and `VACUUM INTO`, which
+/// attaches its target) fails, so SQL only ever touches its in-memory
+/// database. Values are capped at 1 MiB and one prepare's SQL at 256 KiB.
+#[cfg(feature = "local")]
+pub(crate) fn harden(conn: &Connection) {
+    use rusqlite::limits::Limit;
+    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);
+    conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, LENGTH_LIMIT);
+    conn.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, SQL_LENGTH_LIMIT);
+}
+
+/// Interrupts a connection's SQL once `after` has passed, until dropped.
+/// Declare it after the connection, so it is dropped first.
+#[cfg(feature = "local")]
+pub(crate) struct Deadline {
+    stop: Option<mpsc::Sender<()>>,
+    fired: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+#[cfg(feature = "local")]
+impl Deadline {
+    pub(crate) fn start(conn: &Connection, after: Duration) -> Deadline {
+        let handle = conn.get_interrupt_handle();
+        let (tx, rx) = mpsc::channel::<()>();
+        let fired = Arc::new(AtomicBool::new(false));
+        let flag = fired.clone();
+        let thread = std::thread::spawn(move || {
+            if let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(after) {
+                flag.store(true, Ordering::SeqCst);
+                handle.interrupt();
+            }
+        });
+        Deadline {
+            stop: Some(tx),
+            fired,
+            thread: Some(thread),
+        }
+    }
+
+    /// Whether the deadline passed and interrupted the connection.
+    pub(crate) fn fired(&self) -> bool {
+        self.fired.load(Ordering::SeqCst)
+    }
+}
+
+#[cfg(feature = "local")]
+impl Drop for Deadline {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// [`super::exec::NativeExec`]'s `sql`: the seed into a fresh, hardened
+/// in-memory database, then the query, under [`SQL_DEADLINE`].
+#[cfg(feature = "local")]
+pub(crate) fn native_rows(seed_sql: &str, query_sql: &str) -> Result<SqlResult, SqlFailure> {
+    let conn = Connection::open_in_memory().map_err(|e| SqlFailure::Engine(e.to_string()))?;
+    harden(&conn);
+    let deadline = Deadline::start(&conn, SQL_DEADLINE);
+    if let Err(e) = conn.execute_batch(seed_sql) {
+        if deadline.fired() {
+            return Err(SqlFailure::TooLong);
+        }
+        return Err(SqlFailure::Seed(first_line(&e.to_string()).to_string()));
+    }
+    run_query(&conn, query_sql).map_err(|e| match e {
+        _ if deadline.fired() => SqlFailure::TooLong,
+        QueryError::TooManyRows => SqlFailure::TooManyRows,
+        QueryError::Sqlite(e) => SqlFailure::Query(sqlite_message(&e)),
+    })
+}
+
+/// The learner's file `query`: from the files the executor holds when it
+/// holds them (the server's sandbox, whose `ctx.work_dir` is the lesson
+/// folder), otherwise from `ctx.work_dir`. The error is the failure to show.
+fn learner_text(ctx: &CheckContext, query: &str) -> Result<String, String> {
+    if let Some(files) = ctx.exec.work_files() {
+        return held_text(files, query)?.ok_or_else(|| format!("{query} doesn't exist yet"));
+    }
+    let query_path = safe_join(ctx.work_dir, query)?;
+    match std::fs::read_to_string(&query_path) {
+        Ok(s) => Ok(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("{query} doesn't exist yet"))
+        }
+        Err(e) => Err(format!("{query} couldn't be read: {e}")),
+    }
 }
 
 pub struct RowsSpec<'a> {
@@ -378,40 +547,27 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
         Ok(s) => s,
         Err(e) => return fail(format!("seed {seed} couldn't be read: {e}")),
     };
-    let query_path = match safe_join(ctx.work_dir, query) {
-        Ok(p) => p,
-        Err(m) => return fail(m),
-    };
-    let query_sql = match std::fs::read_to_string(&query_path) {
+    let query_sql = match learner_text(ctx, query) {
         Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return fail(format!("{query} doesn't exist yet"))
-        }
-        Err(e) => return fail(format!("{query} couldn't be read: {e}")),
+        Err(m) => return fail(m),
     };
     if is_blank_sql(&query_sql) {
         return fail("write a query first".to_string());
     }
 
-    let conn = match Connection::open_in_memory() {
-        Ok(c) => c,
-        Err(e) => return fail(format!("couldn't open the SQL engine: {e}")),
-    };
-    no_attached_databases(&conn);
-    if let Err(e) = conn.execute_batch(&seed_sql) {
-        return fail(format!(
-            "seed {seed} failed to load: {}",
-            first_line(&e.to_string())
-        ));
-    }
-    let (names, mut actual) = match run_query(&conn, &query_sql) {
+    let SqlResult {
+        columns: names,
+        rows: mut actual,
+    } = match ctx.exec.sql(ctx, &seed_sql, &query_sql) {
         Ok(r) => r,
-        Err(e) => {
-            return fail(format!(
-                "your query failed: {}",
-                sqlite_message(&e, &query_sql)
-            ))
+        Err(SqlFailure::Unavailable(m)) => return fail(m),
+        Err(SqlFailure::Engine(e)) => return fail(format!("couldn't open the SQL engine: {e}")),
+        Err(SqlFailure::Seed(e)) => return fail(format!("seed {seed} failed to load: {e}")),
+        Err(SqlFailure::Query(e)) => {
+            return fail(format!("your query failed: {}", with_nudge(&e, &query_sql)))
         }
+        Err(SqlFailure::TooLong) => return fail(TOO_LONG.to_string()),
+        Err(SqlFailure::TooManyRows) => return fail(TOO_MANY_ROWS.to_string()),
     };
 
     let want: Vec<Vec<String>> = expected

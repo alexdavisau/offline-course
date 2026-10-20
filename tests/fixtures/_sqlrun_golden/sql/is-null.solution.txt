@@ -1,0 +1,18 @@
+     name           suburb
+---------------  ------------
+Oliver Nguyen    Glebe
+Sam Lee          Marrickville
+Aisha Rahman     Enmore
+Priya Natarajan  Stanmore
+Lucas Rossi      Camperdown
+Grace Kim        NULL
+Noah Williams    Erskineville
+Sam Lee          Glebe
+Ethan Brown      Marrickville
+Zara Ali         Enmore
+Leo Fischer      Glebe
+Ruby Walker      NULL
+Hamish Campbell  Stanmore
+Mateo Garcia     Erskineville
+Hana Sato        Camperdown
+Tom Davies       Marrickville

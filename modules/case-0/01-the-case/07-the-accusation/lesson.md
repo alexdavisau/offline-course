@@ -11,55 +11,63 @@ type = "criteria"
 [[check.items]]
 name = "the deprecated table named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse deprecated"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "deprecated"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the frozen column named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse frozen"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "frozen"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the doubling table named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse doubling"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "doubling"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the dead inbox named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse inbox"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "inbox"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the owner who was never told named"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse owner"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "owner"]
 timeout_secs = 15
 
 [[check.items]]
 name = "corrected count calculated (not typed in)"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse count"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "count"]
 timeout_secs = 15
 
 [[check.items]]
 name = "the corrected slide, by region"
 optional = true
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$MODULE_DIR/_lib/casecheck.py\" accuse region"]
+type = "python"
+script = "../../_lib/casecheck.py"
+args = ["accuse", "region"]
 timeout_secs = 15
 
 [run]
-cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/boardpack.sql'\" < accusation.sql"]
+sql = "accusation.sql"
+seed = "../../_data/boardpack.sql"
 +++
 # The accusation
 

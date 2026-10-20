@@ -5,11 +5,13 @@ No fail lines means the lesson passes.
 """
 
 import ast
+import atexit
+import builtins
 import contextlib
 import importlib.util
 import inspect
 import io
-import json
+import os
 import subprocess
 import sys
 import types
@@ -17,11 +19,176 @@ from typing import NoReturn
 
 sys.dont_write_bytecode = True
 
+# Private references, taken before any learner code runs: what the verdict is written with
+# and how the check really exits. The learner's code runs in this interpreter (load_module,
+# load_with, run_with, call, and run_script on WASI), so it must not be able to rebind them.
+_REAL_EXIT = os._exit
+_REAL_ABORT = os.abort
+_REAL_FSTAT = os.fstat
+_REAL_REGISTER = atexit.register
+_REAL_AUDITHOOK = sys.addaudithook
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _quote(text):
+    """`text` as a JSON string, exactly as json.dumps writes it, without using json (which
+    the learner's code could have changed)."""
+    out = ['"']
+    for ch in text:
+        n = ord(ch)
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ch == "\b":
+            out.append("\\b")
+        elif ch == "\f":
+            out.append("\\f")
+        elif 0x20 <= n <= 0x7E:
+            out.append(ch)
+        elif n > 0xFFFF:
+            n -= 0x10000
+            out.append("\\u%04x\\u%04x" % (0xD800 | (n >> 10), 0xDC00 | (n & 0x3FF)))
+        else:
+            out.append("\\u%04x" % n)
+    out.append('"')
+    return "".join(out)
+
 
 def report(failures):
     """Print one fail line per message."""
     for message in failures:
-        print(json.dumps({"fail": str(message)}), flush=True)
+        sys.stdout.write('{"fail": ' + _quote(str(message)) + "}\n")
+        sys.stdout.flush()
+
+
+class _LearnerExit(BaseException):
+    """os._exit or os.abort in the learner's code: it ends their run, never the check."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+class OutputTampered(BaseException):
+    """The learner's code closed or replaced the check's own output, so no verdict can be
+    trusted. Not an Exception, so nothing in a check catches it: the check crashes, which
+    fails it."""
+
+
+def _fd1():
+    """What the check's stdout (fd 1) is, to see later whether it was swapped or closed."""
+    try:
+        st = _REAL_FSTAT(1)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mode)
+
+
+def _learner_exit(code=0):
+    raise _LearnerExit(code)
+
+
+def _learner_abort():
+    raise _LearnerExit(-6)
+
+
+class _Isolated:
+    """While the learner's code runs in this interpreter: os._exit and os.abort raise
+    _LearnerExit instead of ending the check; atexit.register collects into `exits`;
+    sys.addaudithook does nothing; checkkit and the check's own folder can't be imported
+    (they leave sys.path and sys.modules); and afterwards sys.modules, sys.path, sys.argv,
+    the standard streams, the hooks, builtins and checkkit's own names are put back. If the
+    check's stdout was closed or replaced, it raises OutputTampered.
+
+    `script_dir` is put first on sys.path, as `python script` does. Deliberate tampering
+    that reaches past this (frames, gc, the internals of shared modules) is out of reach of
+    an in-process run: such lessons are self-paced practice, and scored events need
+    isolated runs."""
+
+    _SYS = ("argv", "stdin", "stdout", "stderr", "__stdin__", "__stdout__", "__stderr__",
+            "excepthook", "displayhook", "breakpointhook", "addaudithook", "dont_write_bytecode")
+
+    def __init__(self, script_dir=None):
+        self.script_dir = script_dir
+        self.exits = []
+
+    def __enter__(self):
+        self.sys_attrs = {k: getattr(sys, k) for k in self._SYS if hasattr(sys, k)}
+        self.path = sys.path[:]
+        self.meta_path = sys.meta_path[:]
+        self.path_hooks = sys.path_hooks[:]
+        self.trace, self.profile = sys.gettrace(), sys.getprofile()
+        self.recursion = sys.getrecursionlimit()
+        self.modules = dict(sys.modules)
+        self.builtins = dict(builtins.__dict__)
+        self.kit = dict(globals())
+        self.fd1 = _fd1()
+        self.stdout = sys.stdout
+        main = getattr(sys.modules.get("__main__"), "__file__", None)
+        hidden = {_HERE} | ({os.path.dirname(os.path.abspath(main))} if main else set())
+
+        def is_hidden(path):
+            return bool(path) and os.path.dirname(os.path.abspath(path)) in hidden
+
+        for name, mod in list(sys.modules.items()):
+            if is_hidden(getattr(mod, "__file__", None)):
+                del sys.modules[name]
+        kept = [p for p in self.path if p and os.path.abspath(p) not in hidden]
+        sys.path[:] = ([self.script_dir] if self.script_dir else []) + kept
+        # (object, name, stand-in, the real one to put back)
+        self.patched = [(os, "_exit", _learner_exit, _REAL_EXIT), (os, "abort", _learner_abort, _REAL_ABORT),
+                        (atexit, "register", self._register, _REAL_REGISTER),
+                        (sys, "addaudithook", self._no_hook, _REAL_AUDITHOOK)]
+        posix = sys.modules.get("posix")
+        if posix is not None and getattr(posix, "_exit", None) is _REAL_EXIT:
+            self.patched.append((posix, "_exit", _learner_exit, _REAL_EXIT))
+        if posix is not None and getattr(posix, "abort", None) is _REAL_ABORT:
+            self.patched.append((posix, "abort", _learner_abort, _REAL_ABORT))
+        for obj, name, stand_in, _ in self.patched:
+            setattr(obj, name, stand_in)
+        return self
+
+    def _register(self, fn, *args, **kwargs):
+        self.exits.append((fn, args, kwargs))
+        return fn
+
+    @staticmethod
+    def _no_hook(hook):
+        return None
+
+    def __exit__(self, *exc):
+        for obj, name, _, real in self.patched:
+            setattr(obj, name, real)
+        for k, v in self.sys_attrs.items():
+            setattr(sys, k, v)
+        sys.path[:] = self.path
+        sys.meta_path[:] = self.meta_path
+        sys.path_hooks[:] = self.path_hooks
+        sys.settrace(self.trace)
+        sys.setprofile(self.profile)
+        sys.setrecursionlimit(self.recursion)
+        _restore(sys.modules, self.modules)
+        _restore(builtins.__dict__, self.builtins)
+        _restore(globals(), self.kit)
+        if _fd1() != self.fd1 or getattr(self.stdout, "closed", True):
+            raise OutputTampered("main.py closed or replaced the check's output")
+        return False
+
+
+def _restore(live, saved):
+    """Puts the dict `live` back as `saved` was: added keys go, changed ones come back."""
+    for k in [k for k in live if k not in saved]:
+        del live[k]
+    for k, v in saved.items():
+        if live.get(k, _restore) is not v:
+            live[k] = v
 
 
 def _stop(message) -> NoReturn:
@@ -65,13 +232,13 @@ def load_module(path):
             problem = f"couldn't load {path}"
         else:
             module = importlib.util.module_from_spec(spec)
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with _Isolated(), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 spec.loader.exec_module(module)
     except FileNotFoundError:
         problem = f"couldn't find {path} — has it been saved?"
     except SyntaxError as e:
         problem = _syntax_message(e)
-    except SystemExit:
+    except (SystemExit, _LearnerExit):
         problem = "main.py called exit() while loading — remove it"
     except Exception as e:
         detail = f": {e}" if str(e) else ""
@@ -81,25 +248,102 @@ def load_module(path):
     return module
 
 
+class _Capture(io.StringIO):
+    """A captured stream that remembers how much was flushed: os._exit loses the rest, as
+    a real process's buffered pipe would."""
+
+    flushed = 0
+
+    def flush(self):
+        self.flushed = len(self.getvalue())
+
+
+def _run_in_process(path):
+    """Run the file in this process as `python path` would, for WASI, which has no
+    processes. Returns (returncode, stdout, stderr).
+
+    It runs isolated (_Isolated): stdin is empty, stdout and stderr are captured, the
+    file's folder is first on sys.path, and everything the file could change is put back.
+    SystemExit gives its exit code, as the interpreter would; os._exit and os.abort give
+    theirs and lose stdout not yet flushed; any other exception gives code 1 and ends
+    stderr with its last line ("ValueError: boom"), as a traceback does. atexit functions
+    the file registered run at its end. KeyboardInterrupt is not the learner's error and
+    goes on up.
+    """
+    import runpy
+    import traceback
+
+    run_path, last_line = runpy.run_path, traceback.format_exception_only  # before the file can rebind them
+    out, err = _Capture(), _Capture()
+    code = 0
+    lost = False
+    with _Isolated(os.path.dirname(os.path.abspath(path))) as iso:
+        sys.argv = [path]
+        sys.stdin = io.StringIO("")
+        sys.stdout, sys.stderr = out, err
+
+        def exit_code(e):
+            if e.code is None:
+                return 0
+            if isinstance(e.code, int):
+                return e.code & 0xFF
+            err.write(f"{e.code}\n")
+            return 1
+
+        try:
+            run_path(path, run_name="__main__")
+        except _LearnerExit as e:
+            code, lost = e.code, True
+        except SystemExit as e:
+            code = exit_code(e)
+        except Exception as e:  # the learner's error, reported like a traceback's last line
+            err.write(last_line(e)[-1])
+            code = 1
+        if not lost:
+            for fn, args, kwargs in reversed(iso.exits):
+                try:
+                    fn(*args, **kwargs)
+                except _LearnerExit as e:
+                    code, lost = e.code, True
+                    break
+                except SystemExit as e:
+                    code = exit_code(e)
+                except Exception as e:
+                    err.write("Exception ignored in atexit callback\n")
+                    err.write(last_line(e)[-1])
+    stdout = out.getvalue()
+    if lost:
+        stdout = stdout[: out.flushed]
+    return code, stdout, err.getvalue()
+
+
 def run_script(path, timeout=5):
-    """Run the learner's file and return what it printed (stdout)."""
-    try:
-        done = subprocess.run(
-            [sys.executable, path],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        _stop(f"your script ran for more than {timeout} s — is there an infinite loop?")
-    except OSError as e:
-        _stop(f"couldn't run {path}: {e}")
-    if done.returncode != 0:
-        lines = done.stderr.strip().splitlines()
-        last = lines[-1] if lines else f"exit code {done.returncode}"
+    """Run the learner's file and return what it printed (stdout).
+
+    On WASI (the server's sandbox) the file runs in this process, as there are no
+    processes there: the verdict is the same, but `timeout` can't stop a loop, so the
+    check's own timeout_secs does, with that message instead of this one."""
+    if sys.platform == "wasi":
+        returncode, stdout, stderr = _run_in_process(path)
+    else:
+        try:
+            done = subprocess.run(
+                [sys.executable, path],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired:
+            _stop(f"your script ran for more than {timeout} s — is there an infinite loop?")
+        except OSError as e:
+            _stop(f"couldn't run {path}: {e}")
+        returncode, stdout, stderr = done.returncode, done.stdout, done.stderr
+    if returncode != 0:
+        lines = stderr.strip().splitlines()
+        last = lines[-1] if lines else f"exit code {returncode}"
         _stop(f"your script stopped with an error: {last}")
-    return done.stdout
+    return stdout
 
 
 def _describe(values):
@@ -161,9 +405,9 @@ def _exec_with(path, values, label):
     printed = io.StringIO()
     problem = None
     try:
-        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+        with _Isolated(), contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
             exec(compile(tree, path, "exec"), module.__dict__)
-    except SystemExit:
+    except (SystemExit, _LearnerExit):
         problem = f"{label}, main.py called exit() — remove it"
     except Exception as e:
         detail = f": {e}" if str(e) else ""
@@ -434,9 +678,9 @@ def call(module, name, args=(), kwargs=None, label=None):
     problem = None
     value = None
     try:
-        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+        with _Isolated(), contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
             value = fn(*args, **kwargs)
-    except SystemExit:
+    except (SystemExit, _LearnerExit):
         problem = f"{start} called exit() — remove it"
     except Exception as e:
         detail = f": {e}" if str(e) else ""

@@ -1,0 +1,16 @@
+customer_id       name
+-----------  ---------------
+          1  Mia Thompson
+          2  Oliver Nguyen
+          3  Sam Lee
+          4  Aisha Rahman
+          6  Priya Natarajan
+          8  Grace Kim
+         11  Chloe Martin
+         12  Ethan Brown
+         14  Leo Fischer
+         15  Ruby Walker
+         16  Hamish Campbell
+         17  Isla Chen
+         18  Mateo Garcia
+         19  Hana Sato

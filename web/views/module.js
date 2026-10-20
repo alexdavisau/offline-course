@@ -1,7 +1,7 @@
 // Module: its tile, overall progress and each chapter's lessons.
 
 import * as api from "../api.js";
-import { h, icon, progressBar, projectBadge, moduleTile, moduleStatus, lessonHref } from "../ui.js";
+import { h, icon, progressBar, projectBadge, moduleTile, moduleStatus, lessonHref, bestOnComputer, lessonsHere } from "../ui.js";
 
 function lessonRow(id, l) {
   return h(
@@ -25,8 +25,9 @@ export async function moduleView({ id }, _ctx) {
   const listed = mods[index] || { id, title: m.title };
   const lessons = m.chapters.flatMap((c) => c.lessons);
   const done = lessons.filter((l) => l.done).length;
-  // `false` on the server for a module whose lessons all run code.
+  // `false` on the server for a module none of whose lessons run here.
   const here = m.runs_here !== false;
+  const local = here ? m.local_lessons || 0 : 0;
   const status = here ? moduleStatus(done, lessons.length) : { key: "local", label: "Local app" };
 
   const page = h(
@@ -42,7 +43,7 @@ export async function moduleView({ id }, _ctx) {
         { class: "module-head-text" },
         h("h1", {}, m.title),
         listed.summary ? h("p", { class: "summary" }, listed.summary) : null,
-        listed.requires && listed.requires.length ? h("p", { class: "meta" }, `Needs: ${listed.requires.join(", ")}`) : null,
+        local ? h("p", { class: "meta where" }, bestOnComputer(), " ", lessonsHere(lessons.length - local, lessons.length)) : null,
         h(
           "div",
           { class: "card-foot" },

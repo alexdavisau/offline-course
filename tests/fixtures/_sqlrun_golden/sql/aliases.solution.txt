@@ -1,0 +1,6 @@
+      item         new_price
+-----------------  ---------
+English breakfast        5.5
+Peppermint tea           5.5
+Chai latte               6.5
+Matcha latte             7.0

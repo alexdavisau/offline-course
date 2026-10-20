@@ -59,7 +59,6 @@ version = "0.1.0"
 title = "Python"
 kind = "tech"
 summary = "Python fundamentals: variables, types, decisions, lists and loops, functions, and the built-in docs."
-requires = ["local"]
 glyph = "py"
 ```
 
@@ -70,7 +69,7 @@ glyph = "py"
 | `title` | yes | Shown on the library card and module page. |
 | `kind` | yes | A string. Use `"tech"` for technical modules. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
-| `requires` | no | A list, e.g. `["local"]`. Shown as "Needs: local" on the module page. Use `["local"]` for anything with an editor, terminal, Neovim or `command` check. |
+| `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer decides anything on a server: each lesson's work area, check and Run do, and whether the server has the sandbox (§8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
 | `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
 
@@ -99,12 +98,11 @@ work_area = "editor"
 editable = ["main.py"]
 
 [check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
-timeout_secs = 15
+type = "python"
+script = "check.py"
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Arithmetic in Python
 …
@@ -228,25 +226,39 @@ columns = ["name", "total_cents"]   # optional: required result headers
 
 Failures: `write a query first` (the file is empty or only comments), `your query returns 3 columns (id, name, cost); the answer has 2 columns. Check which columns you chose` (the column count is wrong; shown once instead of every row, with the learner's real header names), `query returned 5 rows, expected 3` (plus ` — did you forget the WHERE clause?` when `where_hint = true` and there are too many), `unexpected row (…)` (one per row of the learner's that isn't in the answer) followed by `1 expected row is missing` or `3 expected rows are missing` (a count only), `row 2 is (…), which isn't the row that belongs there — check the ORDER BY and the values` (ordered: the learner's row, never the expected one), or `your query failed: <SQLite's message>` (one line, without the query echoed back; an aggregate in `WHERE` adds " — aggregates go in HAVING, not WHERE", here and in `sqlcheck`). No failure ever shows an expected row or value: a check must not show the answer. Column names are compared only when `columns` is set. In exact mode, when the values are right but the columns are in a different order, the failure is `right values, columns in the wrong order — check the order in your SELECT`. With `column_order = "any"`, a result so wide or repetitive that the search gives up fails with `couldn't match your columns automatically — list them in the order the question gives`: the learner can always pass by following the question's order. `validate` rejects `columns` whose length differs from the width of `expected`; `column_order = "any"` has no column limit.
 
+The SQL is hardened, in the local app as on a server: `ATTACH` (and `VACUUM INTO`) fails, so nothing reaches a file; a value over 1 MiB fails with SQLite's `string or blob too big`; a query that returns more than 10,000 rows fails with `your query returned more than 10,000 rows — is a join missing its ON?`; and the seed and query together get 5 seconds, after which the check fails with `your query took too long — does a recursive query never stop?`.
+
+**The limits apply to the seed too.** The 5-second deadline starts before the seed loads, and SQLite's limit on SQL text, 256 KiB, applies to the whole seed file, not just to each statement in it: a seed file over 256 KiB fails to load (`the lesson's seed failed to load: statement too long` locally, `… query string is too large` on a server), so every check and Run on it fails. Keep seeds small (the bundled ones are under 16 KiB), and split a large one across lessons rather than growing one file. A learner's query file has the same 256 KiB limit.
+
+Only the query file's **first statement** runs: anything after it is ignored, as `prepare` ignores it, so a file with two queries is graded on the first.
+
+**On a server** the seed and query run inside the sandbox (§10, "On the server"), in our runtime's SQLite 3.54.1, with the same hardening, deadline and row cap; the local app runs them in its own SQLite 3.46. The query is the learner's saved file (or its starter, as `/work` has them in §10), read exactly as written, `\r\n` included; only the runner, the seed and the query are mounted. Values come back exactly (an integer's digits, a real's bits, a text's bytes) and are compared as the local app compares them, so a result, a failure and its wording are the same in both, and `tests/sandbox_sql.rs` checks every bundled `sql_rows` lesson both ways. Known differences:
+
+- SQL that turns a real into text itself (`CAST(x AS TEXT)`, `x || ''`) gets up to 17 significant digits on a server where the local app gets 15: `CAST(1.0/3 AS TEXT)` is `'0.33333333333333332'` there and `'0.333333333333333'` locally, so it compares as `0.3333333333333333` against `0.333333333333333`. A real left as a real compares the same in both. Round values in SQL (`ROUND`, `printf('%.2f', …)`), as the bundled lessons do;
+- SQL functions newer than SQLite 3.46 work only on a server: don't use them in lessons;
+- a result that comes to more than 1 MiB as the sandbox sends it back (text goes as base64, so roughly 1,000 rows of 1,000 characters, or several thousand rows of a few text columns) fails on a server with `the server couldn't run the SQL: its result was too large to send back (more than 1 MiB)`, where the local app would compare it. Either way such a result isn't a lesson's answer, so the verdict, a fail, is the same; only the message differs. A SQL Run whose results are that large shows that message on a server instead of its first 1 MiB.
+
 ### 5.5 `command`: a check script
+
+**Use `command` only for shell or Neovim checks: it never runs on a server.** A Python check script is a `python` check (§5.8), which runs locally exactly as a `command` would, and on a server inside its sandbox.
 
 ```toml
 [check]
 type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
+run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\""]
 timeout_secs = 15
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `run` | The program and its arguments, run directly, **not through a shell**. `$VARIABLES` are not expanded unless you wrap the command in `sh -c`, as above. |
-| `timeout_secs` | Defaults to `5`. The check is killed after this and fails with `the check took longer than 15 s — is there an infinite loop?`. Python checks use `15` to leave room for start-up and a script run. |
+| `timeout_secs` | Defaults to `5`. The check is killed after this many seconds and fails with `the check took longer than N s — is there an infinite loop?`, where N is this value. In `criteria`, the goals also share a 20 s budget (§5.6). |
 
 It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
 - **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (§8.2); in every other lesson it gets `NVIM_LOG_FILE=/dev/null`, so a `nvim --clean` that a check or **Run** starts writes no log into the learner's home folder;
-- **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped.
+- **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped, and a check whose output was cut short fails with `the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?`, since a fail line may have been in what was dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:
 
@@ -296,7 +308,11 @@ file = "practice.txt"
 expected = "…"
 ```
 
-Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11). Name goals as outcomes, in a few words: "total calculated (not typed in)". Goal names are plain text (no Markdown); the app capitalises their first letter, so refer to them in messages exactly as named.
+Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11).
+
+**One time budget for all the goals.** A `criteria` check has 20 s in all, across every goal, in the local app and on a server (where it keeps the response well inside the tunnel's 100 s and frees the run's slot). Each goal still has its own `timeout_secs`. When the 20 s run out, the goal that is running is stopped (on a server; locally it ends at its own `timeout_secs`) and it and every goal after it fail with `the check took longer than 20 s — is there an infinite loop?`, without running. So a learner's infinite loop costs 20 s, not 15 s for every goal in turn. Keep a project's goals well inside the budget on a slow machine: a few seconds in all.
+
+Name goals as outcomes, in a few words: "total calculated (not typed in)". Goal names are plain text (no Markdown); the app capitalises their first letter, so refer to them in messages exactly as named.
 
 A common shape: one check script that takes the goal as its first argument, with one item per goal (§12.4).
 
@@ -344,20 +360,57 @@ Each box is trimmed and matched exactly as a single `answer`. An empty required 
 
 Answers lessons need `solutions/<chapter>/<lesson>/answers.toml` holding one right answer per box, in order: `answers = ["84.50", "priya", "gratuity"]` (§9). Stretch boxes may be left out at the end; **Show answer** skips a stretch box the solution leaves empty. `validate` reports a malformed file at its own line (`solutions/…/answers.toml:2: write `answers = ["…", "…"]`, one string per box (…)`), a missing one, and one with more answers than boxes.
 
+### 5.8 `python`: a Python check script
+
+```toml
+[check]
+type = "python"
+script = "check.py"
+args = ["q1"]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `script` | The check script, **relative to the lesson folder**, like a `sql_rows` seed. It must stay inside the module folder and outside `solutions/`: `"check.py"` for one in the lesson folder, `"../../_lib/casecheck.py"` for a shared engine. `validate` reports one that leaves the module or reaches into `solutions/`, at its line. |
+| `args` | Optional. The script's arguments, e.g. the goal of a criteria item (`["q1"]`, `["rows", "counted-twice"]`). |
+| `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than N s — is there an infinite loop?`, where N is this value (on a server, at most 15). In `criteria`, the goals also share a 20 s budget (§5.6). |
+
+It reads the script's output exactly as `command` does (§5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the §5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there (§10, *On the server*). Use it for every Python check script, including `checkkit` (§10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
+
 ## 6. `[run]`: the Run button
+
+`[run]` has exactly one of three forms:
 
 ```toml
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"       # a Python file of the working copy
+```
+
+```toml
+[run]
+sql = "query.sql"        # a SQL file of the working copy…
+seed = "../../_data/cafe.sql"   # …run after this, relative to the lesson folder
+echo = true              # optional: show each statement before its result
+```
+
+```toml
+[run]
+cmd = ["nvim", "--clean", "-l", "main.lua"]   # any program: local app only
 timeout_secs = 5
 ```
 
-- **Editor lessons only.** `[run]` on any other work area is a validation error.
-- `cmd` is required and not empty: the program and its arguments, run directly (not through a shell). `timeout_secs` defaults to `5`.
-- Run saves the file, then runs `cmd` in the learner's working copy with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
+- **Editor lessons only.** `[run]` on any other work area is a validation error, and so is a table with none of `python`, `sql` and `cmd`, or more than one. `sql` needs `seed`; `seed` and `echo` are only for `sql`. `timeout_secs` defaults to `5`.
+- **`python`** runs the file with `python3` in the learner's working copy, with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). On a server with the sandbox it runs there, with `/work` only, for at most `timeout_secs` capped at 10 s (§10, *On the server*).
+- **`sql`** loads `seed` (read from the module, never the working copy; the same rule as a `sql_rows` seed: inside the module, outside `solutions/`) into a fresh in-memory SQLite database, then runs the learner's file and prints each result as `sqlite3 -header -column -nullvalue NULL` prints it: a column as wide as its widest value or header, numbers right-aligned, text and `NULL` left-aligned, headers centred, columns two spaces apart, the header underlined with dashes. A statement with no rows prints nothing, and results follow each other with no blank line. With `echo = true`, each statement is printed before its result, as `.echo on` does (with comments and blank lines, as written). It needs no `sqlite3` program, and it can run on a server. The SQL is hardened as `sql_rows` is (§5.4): no `ATTACH`, values up to 1 MiB, a statement's result capped at 10,000 rows, at most 256 KiB of SQL text (the seed file as a whole, and the learner's file), and `timeout_secs` as a deadline that covers loading the seed (a seed that runs into it shows `the lesson's data took longer than N s to load`).
+  - Successful output is the same, byte for byte, as the `sqlite3` 3.54 CLI's: `tests/sql_run_format.rs` compares every bundled SQL Run with it.
+  - Errors are the trainer's own: the first error prints `Error in statement N: <SQLite's message>` (for example `Error in statement 2: near "SELEC": syntax error`) and stops, where the CLI prints `Parse error near line N: …` and carries on with the next statement. A CLI dot-command such as `.tables` is an error too: Run takes SQL only.
+  - Known difference: a real number that 15 significant digits don't capture exactly (`1.0/3`) shows with 15 digits locally (`0.333333333333333`), where the 3.54 CLI shows 17 (`0.33333333333333332`). Round shown values (`ROUND`, `printf`), as the bundled lessons do.
+  - On a server the SQL runs in the sandbox's SQLite 3.54.1 (§5.4) for at most `timeout_secs`, capped at 10 s, and its output is laid out by the same code. A real the SQL returns is shown as the local app shows it (15 digits), because the server formats it with the local app's SQLite; SQL that makes the text itself (`CAST(1.0/3 AS TEXT)`) shows the 17 digits of 3.54 there, the one difference in successful output. `tests/sandbox_sql.rs` compares every bundled SQL Run (starter, solution and mistakes) with the local app's.
+- **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment. It never runs on a server, and it keeps the **whole lesson** in the local app there (§8.3), so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
+- **On a server** the Run button shows only when the lesson runs there and its Run is `python` or `sql` (the lesson's JSON says so as `run_here`); otherwise `POST …/run` answers 409 "Do this in the local app".
+- Run saves the file first. Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.
 - Give every editor lesson a Run when the code produces output, and tell the learner to press **Run** in the Example section.
-- SQL editor lessons: load the module's shared data, then run the learner's query through the `sqlite3` CLI (POSIX `sh`), as the bundled lessons do: `cmd = ["sh", "-c", "exec sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd \".read '$MODULE_DIR/_data/cafe.sql'\" < query.sql"]`. `-init /dev/null` stops `sqlite3` reading the learner's `~/.sqliterc` (a `.mode box` or `.headers off` there would change what **Run** shows). `-nullvalue NULL` shows a missing value as `NULL`, matching how `sql_rows` writes it.
 
 ## 7. `lesson.md`: the body
 
@@ -771,6 +824,26 @@ with the starter copied into `$W` first, as above. A replay that types a mapping
 … nvim --headless -n -i NONE -c 'lua vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes([[3ji<lt>cmd>w<lt>cr><Esc>:wq<CR>]], true, true, true), "tx", false)' "$W/config/nvim/init.lua"
 ```
 
+### 8.3 Where lessons run
+
+The local app runs every lesson. On a server each lesson decides from its work area, its check and its `[run]`, and from whether the server was started with the sandbox (`trainer serve --sandbox-runtime …`, §10 *On the server*). The module's `requires` doesn't enter into it.
+
+| Work area | Check | `[run]` | Server with the sandbox | Server without it |
+| --- | --- | --- | --- | --- |
+| `answer` | `answer`, `answers`, or `criteria` made only of `answer` checks | (none) | Runs | Runs |
+| `answer` | anything else | (none) | Local app only | Local app only |
+| `editor` | `python`, `sql_rows`, or `criteria` made only of `python`, `sql_rows` and `answer` checks | none, `python` or `sql` | Runs, Run included | Local app only |
+| `editor` | `command`, `file_equals`, `file_contains`, or `criteria` holding one | any | Local app only | Local app only |
+| `editor` | any | `cmd` | Local app only | Local app only |
+| `terminal`, `neovim` | any | (none) | Local app only | Local app only |
+
+- **Runs** means every acting route works: check, save files and boxes, hint, reveal, reset and, for an editor lesson with a `python` or `sql` Run, **Run**. Learner code runs only inside the sandbox (§5.4, §5.8, §6, §10).
+- **A `command` check or a `[run] cmd` keeps the whole lesson local**: they start a program on the computer, which a server never does. So write Python checks as `python` checks and Python or SQL Runs as `[run] python` or `[run] sql`; keep `command` and `cmd` for shell and Neovim lessons.
+- **A local-only lesson** opens on the server with its text and a note to do it in the local app; every acting route on it (check, save, hint, reveal, reset, Run, the terminal) answers 409 "Do this in the local app". `preview-check` and the terminal are 409 on a server for every lesson.
+- **On a phone**, a terminal or Neovim lesson says it works best on a computer with a keyboard. A Python or SQL editor lesson on a server with the sandbox shows its editor, **Run** and **Check** with no such note.
+- **A module card** can be started when any of its lessons runs there. When some don't, it carries a **Best on a computer** tag and says how many run here ("12 of 52 lessons here; the rest in the local app"). A module none of whose lessons run there shows **Local app**.
+- So on a server with the sandbox the foundations, Python, SQL and case modules run whole. In `vim`, `shell` and `neovim-config` (`requires = ["local"]`) only their `answer` lessons run there, on any server, sandbox or not; their terminal, Neovim and `command` lessons stay in the local app, so their cards say **Best on a computer**, not **Local app**. Without the sandbox every module works on a phone for its `answer` lessons only: Python's concept lessons alongside its editor ones, say, or a case module's no-SQL chapters. `tests/server_role.rs` (`bundled_placement`, `server_route_matrix`) pins both.
+
 ## 9. Starters and solutions
 
 **Starters** are the files named in `editable`, kept in the lesson folder. They're copied into the learner's working copy the first time the lesson opens, and copied again on **Reset** (which first deletes the working copy). Only `editable` files are copied; check scripts stay in the lesson folder and are reached through `$LESSON_DIR`.
@@ -801,9 +874,11 @@ with the starter copied into `$W` first, as above. A replay that types a mapping
 
 It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean.
 
+**In the sandbox:** `trainer validate --sandbox --sandbox-runtime DIR <modules…>` runs steps 3 and 4 of every lesson whose check runs code inside the server's sandbox (§10, On the server), as the server runs them: the learner's editable files as bytes, with the lesson folder standing in as the working copy. A lesson whose check runs code but can't be done on a server (a `command` check, a terminal or Neovim lesson, a `[run] cmd`: §8.3) is skipped and named, `note: <id>: <key> skipped in the sandbox: <reason>`. It needs no `local` build, so it's the one `validate` the server image has, and it keeps its scratch files in a temporary folder of its own. `tests/sandbox_parity.rs` checks that every bundled `python` and `sql_rows` lesson gives the same verdict there as in the local app, on its starter, its solution and its mistake variants.
+
 ## 10. Shared helpers in `_lib/`; `checkkit.py`
 
-Put code that several check scripts share in the module's `_lib/` folder, in any language: a Python library, a shell file of functions, and so on. The loader skips `_lib/` (§1), and every `command` check gets `MODULE_DIR`, so a script finds the helper by that path:
+Put code that several check scripts share in the module's `_lib/` folder, in any language: a Python library, a shell file of functions, and so on. The loader skips `_lib/` (§1), and every `python` and `command` check gets `MODULE_DIR`, so a script finds the helper by that path:
 
 - shell: `. "$MODULE_DIR/_lib/pathcheck.sh"`
 - Python: `sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")`, then `import checkkit`
@@ -825,13 +900,13 @@ import checkkit  # noqa: E402
 path = os.path.join(os.environ["WORK_DIR"], "main.py")
 ```
 
-and is run with `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` and `timeout_secs = 15`.
+and is run as a `python` check (§5.8): `type = "python"` and `script = "check.py"`.
 
 | Function | Returns | Use it when |
 | --- | --- | --- |
 | `report(failures)` | nothing; prints one `{"fail": …}` line per message | Last line of every check: `checkkit.report(fails)`. An empty list means pass. |
 | `load_module(path)` | the learner's file, imported (its prints and stderr are swallowed) | You need the values of variables. A missing file, syntax error, `exit()` or exception becomes one readable fail line and the script stops there (`main.py failed when it was loaded: ValueError: bad`, just `…: ValueError` when the error has no message). Like `call`, it catches `Exception` and `exit()`, not a `KeyboardInterrupt`. |
-| `run_script(path, timeout=5)` | what the file printed (stdout) | You check printed output. A crash or a run over `timeout` seconds becomes a fail line and stops the script. |
+| `run_script(path, timeout=5)` | what the file printed (stdout) | You check printed output. A crash or a run over `timeout` seconds becomes a fail line and stops the script (`your script stopped with an error: ValueError: boom`, the last line of the traceback). On a server it runs the file inside the check's own process instead (see *On the server*, below). |
 | `expect_equal(actual, expected, label, exact_type=True)` | a message, or `None` | Comparing one value. The **type** must match too: `3` is not `3.0`, and `"3"` is not `3`. With `exact_type=False` an int and a float compare by value (`7.0` passes for `7`), but a `bool` never stands in for a number. The message never shows the expected value: a wrong type says `boxes should be a whole number (int), but it's 7.0 (float)` (or `a decimal (float)`, `text (str)`), and a wrong value says `boxes is 8, which isn't right`, plus ` — check spelling, capitals and spaces` for text. Keep the type exact where the type is the lesson (`numbers`, `division`, `arithmetic`); pass `exact_type=False` where the task only asks for the value. |
 | `expect_values(module, expected, exact_type=True)` | a list of messages | Several variables, `{"name": value, …}`. Reports missing names and wrong values or types; `exact_type` as for `expect_equal`. |
 | `expect_computed(module, path, expected, exact_type=True)` | a list of messages | Like `expect_values`, and each variable must also be calculated (its top-level assignment isn't a bare number or string), so a typed-in `total = 29` fails with "typed in by hand". Use it whenever the lesson says "let Python work it out". |
@@ -900,7 +975,7 @@ Limits of `load_with` and `run_with`:
 - **Only constants can be swapped in**: numbers, strings, `True`/`False`, `None`, and lists, tuples and dicts of them. Sets and objects raise a `TypeError` in the check, so test them before you ship. Each run gets a fresh copy, so a learner's `prices.append(...)` never changes the list in your check.
 - **Only plain `name = value` lines are swapped**: the first top-level assignment with a single name on the left. `age: int = 15`, `age = height = 15`, `a, age = 1, 15` and assignments inside an `if` or a function aren't, and a missing line fails with "main.py should set age near the top". Keep each input as its own plain line at the top of the starter.
 - **The learner's code runs as `__name__ == "learner_code"`**, as with `load_module`, so an `if __name__ == "__main__":` block doesn't run. Use `run_script` if a lesson teaches that idiom.
-- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs. In a `while` lesson, call `run_script(path, timeout=3)` once before the swaps (after `has_node`, which has already stopped on a syntax error): a loop that never ends then fails in 3 s with "your script ran for more than 3 s — is there an infinite loop?", instead of the whole check timing out, which in a project would cost the full 15 s for every goal in turn. A loop that ends for the starter's values but not for a swapped one still falls back on `timeout_secs`.
+- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs. In a `while` lesson, call `run_script(path, timeout=3)` once before the swaps (after `has_node`, which has already stopped on a syntax error): a loop that never ends then fails in 3 s with "your script ran for more than 3 s — is there an infinite loop?", instead of the whole check timing out, which in a project would cost the first goal its 15 s and the rest of the 20 s budget (§5.6). A loop that ends for the starter's values but not for a swapped one still falls back on `timeout_secs`.
 
 Swapping a list works the same way, and `has_node` makes the learner use a loop while the values still come from the swap:
 
@@ -922,6 +997,31 @@ Write the expected values as plain values or simple expressions in the check scr
 
 Only a bare number or string counts as "typed in" (`total = -29` counts as calculated, because `-29` is an expression). checkkit's fail messages also hardcode the name `main.py`. If you copy it into another module, keep the learner's file called `main.py` or change the messages.
 
+### On the server
+
+On a server started with the sandbox (`trainer serve --sandbox-runtime DIR --sandbox-scratch DIR`), a `python` check runs inside it (Plan 2c), a WebAssembly build of the same CPython version, and sees only what it needs. A server started without it runs no learner code at all: its Python and SQL lessons stay in the local app (§8.3), and `/healthz` says `"sandbox": "off"`. With it, `/healthz` says `"sandbox": "ok"` only while the sandbox's self-test (Python and an in-memory `sqlite3` query, at start-up and every 5 minutes) passes. The check sees:
+
+- `/work`: the learner's editable files, as last saved, or their starters for files they never touched. A file they deleted isn't there, as in a working copy, until a reset brings its starter back. The script runs there, and `WORK_DIR` is `/work`.
+- `/module`, read-only: the module's `_lib/` and `_data/`, the plain files of the lesson's chapter folder (`_chapter.md`) and the lesson's own folder. `MODULE_DIR` is `/module` and `LESSON_DIR` is `/module/<chapter>/<lesson>`. Nothing else of the module is there: no `solutions/`, no `assets/`, no other lesson and no file at the module root. Hidden names and `__pycache__` are left out, a symbolic link anywhere in those folders fails the check, and the module part may be at most 4 MiB and the run's files at most 256 in all.
+- `/tmp`, empty and writable (`tempfile` works), and the standard library. No network, no other process and none of the server's environment.
+
+The deadline is `timeout_secs`, at most 15 s for a check and 10 s for a **Run** (§6, which sees `/work` only). A run whose files (its inputs included) come to more than 16 MiB fails with `the check script crashed: the program wrote too much: …`.
+
+**There are no processes in the sandbox.** `subprocess`, `os.system` and the like raise `OSError: wasi does not support processes`, so a check script must do its work in-process. `checkkit` already does: on WASI (`sys.platform == "wasi"`) `run_script` runs the file with `runpy.run_path(path, run_name="__main__")` in the check's own process, with empty stdin, stdout and stderr captured, and `sys.argv` (`[path]`), `sys.path` (the file's folder first), `sys.modules["__main__"]` and the modules the file imported put back afterwards. `SystemExit` gives its exit code as the interpreter would, and an exception gives code 1 with `traceback.format_exception_only` as the last stderr line, so `your script stopped with an error: <last line>` reads exactly as it does locally. One message differs: there is **no per-call timeout** in-process, so a loop that never ends is stopped by the check's own deadline, and the learner sees `the check took longer than 15 s — is there an infinite loop?` instead of `your script ran for more than 3 s — …`. The verdict, a fail, is the same. Every other platform runs `run_script` as before, in a child process.
+
+**The learner's code shares the check's interpreter** wherever it runs in-process: `run_script` on WASI, and `load_module`, `load_with`, `run_with` and `call` everywhere. So each of these runs it isolated:
+
+- `os._exit` and `os.abort` end only the learner's run, never the check: in `run_script` they give their exit code (and lose stdout not yet flushed, as a real process's pipe would); in the loaders they read as `exit()`;
+- `checkkit`, the check script's folder and `_lib/` leave `sys.path` and `sys.modules` while it runs, so `import checkkit` fails as it does in a child process;
+- afterwards `sys.modules`, `sys.path`, `sys.argv`, the standard streams, the import hooks, the trace and recursion settings, `builtins` and `checkkit`'s own names are put back; `atexit` functions it registers run at the end of a `run_script` run (and are dropped by the loaders), and `sys.addaudithook` does nothing;
+- `report` writes the fail lines without `json` or `print`, which the learner's code could rebind, and if the check's stdout was closed or replaced (`os.close(1)`, `os.dup2`, `sys.__stdout__.close()`) the check crashes with `checkkit.OutputTampered: main.py closed or replaced the check's output`, so it fails rather than pass on output nobody saw. Rebinding `sys.stdout` is simply undone.
+
+Deliberate tampering beyond that (frames, `gc`, the internals of shared standard-library modules) is out of reach of an in-process run. These lessons are **self-paced practice only; scored events need isolated runs (Plan 2d).**
+
+The timeout message names the deadline the check actually got: on a server, `timeout_secs` capped at 15 s.
+
+The sandbox's Python is our own WASI build of CPython 3.15.0 with `sqlite3` (SQLite 3.54.1), so `sqlcheck` and `casecheck` lessons run there. **Some standard-library modules are missing from it:** `zlib`, `bz2` and `lzma` (their C libraries aren't built for WASI), so `gzip`, `zipfile` with compression, `tarfile` with compression and the like fail with `ModuleNotFoundError`; and `_decimal`, so `decimal` falls back to the pure-Python `_pydecimal`, which gives the same results, only slower. Lesson code (checks, starters, solutions) and the code a lesson asks learners to write must not need `zlib`, `bz2` or `lzma`: it works locally but fails on the server. `tests/sandbox_checks.rs` (`missing_modules_in_sandbox`) pins this list.
+
 ### sqlcheck.py
 
 `modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Most single-query lessons don't need it: `sql_rows` (§5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Use `main_query` (below) for one that needs a text test (`require`, `forbid`), keyed nudges for typical wrong results, or `from_data`, as a single-value result does: one number is easy to type in, so it needs `from_data`, and its typical wrong numbers deserve their own nudges. Standard library only, one copy in the SQL module's `_lib/` (the case modules carry their own engine, `casecheck.py`: see below).
@@ -940,7 +1040,7 @@ QUESTIONS = {"1": {"rows": [...], "columns": ("name", "price"), "sources": (...)
 sqlcheck.main("report.sql", "cafe.sql", QUESTIONS)
 ```
 
-It is run once per question, `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1"]` (then `q2`, …), and the seed is read from `$MODULE_DIR/_data/<seed file>`. Question numbers are single digits.
+It is run once per question, as a `python` check with `script = "check.py"` and `args = ["q1"]` (then `["q2"]`, …), and the seed is read from `$MODULE_DIR/_data/<seed file>`. Question numbers are single digits.
 
 | Key | Meaning |
 | --- | --- |
@@ -966,20 +1066,20 @@ QUESTION = {"rows": [(15,)], "columns": ("the count",), "sources": (None,), "ord
 sqlcheck.main_query("query.sql", "cafe.sql", QUESTION)
 ```
 
-**`labels`: one query, one goal per row.** For a scorecard that is one `UNION ALL` query of `(label, number)` rows, give `main_query` a dict with `labels` (and no `rows`): `{"labels": {"completeness": ("1", "count the rows that have a value"), "uniqueness": ("0.5", "divide by the total")}}`. Each label is the first cell of its row, exact and case-sensitive; the number is the second cell, compared as text (`1.0` matches `1`, `85.0` matches `85`, and nothing looser: an unrounded `0.6666…` does not match `0.67`, so the Try it must say how to round). `require` and `forbid` don't apply to `labels` and raise an error if set. A labels-only dict has no `rows`, so the goal `q1` alone is an unknown goal. The goals, one `command` check each, are:
+**`labels`: one query, one goal per row.** For a scorecard that is one `UNION ALL` query of `(label, number)` rows, give `main_query` a dict with `labels` (and no `rows`): `{"labels": {"completeness": ("1", "count the rows that have a value"), "uniqueness": ("0.5", "divide by the total")}}`. Each label is the first cell of its row, exact and case-sensitive; the number is the second cell, compared as text (`1.0` matches `1`, `85.0` matches `85`, and nothing looser: an unrounded `0.6666…` does not match `0.67`, so the Try it must say how to round). `require` and `forbid` don't apply to `labels` and raise an error if set. A labels-only dict has no `rows`, so the goal `q1` alone is an unknown goal. The goals, one `python` check each, are:
 
 - `q1:<label>` (for example `q1:completeness`): the query is run once and the row whose first cell is exactly that label is found. Fails: "no row labelled 'completeness': each row's first column is its label, spelt exactly", "more than one row is labelled 'completeness': …", or "the completeness row should be a different number — <the nudge>". The figure is never printed.
 - `q1:shape`: two columns, each label exactly once, and no other label. Values are not looked at.
 
 A project file with `-- Question N` sections can grade one section as a labelled query: cut it out with `sqlcheck.sections(text, marker)` and call `sqlcheck.label_goal(q, which, section, seed_sql, no_query, many)`, passing that question's own messages for an empty section and for more than one statement (dq-scorecard's `check.py` is the model).
 
-`run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\" q1:completeness"]`.
+`script = "check.py"`, `args = ["q1:completeness"]`.
 
 Limits: it reads the **first** query under each marker and fails if there are two; a `--` inside a string literal is treated as a comment by `require` (not by the query itself); and it grades the result of one `SELECT`, not the effect of statements that change the database. Fail lines go through `json.dumps`, so quotes in a message are safe.
 
 ### casecheck.py (case modules)
 
-Each case module (`kind = "case"`) carries the case check engine, `_lib/casecheck.py`, adapted from the same code as `sqlcheck.py`. It has two modes: `casecheck.py rows <clue>` checks a clue's `query.sql` (rows in any order, columns in any order, found by their values), and `casecheck.py accuse <goal>` checks one goal of `accusation.sql` (the `-- label:` lines, the corrected count under `-- Corrected count`, a stretch query under `-- Stretch`). Like `sqlcheck.py`, a header that names one of the clue's columns must label that column, so swapped aliases fail.
+Each case module (`kind = "case"`) carries the case check engine, `_lib/casecheck.py`, adapted from the same code as `sqlcheck.py`. It runs as a `python` check with `script = "../../_lib/casecheck.py"`, and has two modes: `casecheck.py rows <clue>` (`args = ["rows", "<clue>"]`) checks a clue's `query.sql` (rows in any order, columns in any order, found by their values), and `casecheck.py accuse <goal>` checks one goal of `accusation.sql` (the `-- label:` lines, the corrected count under `-- Corrected count`, a stretch query under `-- Stretch`). Like `sqlcheck.py`, a header that names one of the clue's columns must label that column, so swapped aliases fail.
 
 The engine is the **same file in every case module**: `tests/lib_copies.rs` fails if the copies differ, so change them all at once (decision 14: one copy per module, kept identical by a test). Everything that differs per case lives next to it in `_lib/clues.py`: `SEED` (the seed's name in `_data/`), `CLUES` (a table per clue, or a function), `LABELS` (each label's accepted pattern and nudges) and `GOALS` (goals that run a query). The engine's docstring and `rows_clue` list the keys. `tests/casecheck_helper.rs` runs each case's variants and wrong turns.
 
@@ -1098,7 +1198,7 @@ Notes:
 - The Concept's snippet uses `n`, never the Try it's `x` (§11).
 - No `## Hint` here, so no **Hint** button. The check's `hint` still appears in the failure message.
 
-### 12.2 Editor lesson with Run (`editor` + `command`): `python/02-calculations/02-arithmetic/`
+### 12.2 Editor lesson with Run (`editor` + `python`): `python/02-calculations/02-arithmetic/`
 
 `lesson.md`:
 
@@ -1109,12 +1209,12 @@ work_area = "editor"
 editable = ["main.py"]
 
 [check]
-type = "command"
-run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]
+type = "python"
+script = "check.py"
 timeout_secs = 15
 
 [run]
-cmd = ["python3", "main.py"]
+python = "main.py"
 +++
 # Arithmetic in Python
 
@@ -1212,7 +1312,7 @@ print(average)
 
 Notes:
 
-- `run` goes through `sh -c` so that `$LESSON_DIR` is expanded; `exec` hands the process over to Python.
+- `script` is relative to the lesson folder, where `check.py` sits; the check finds the learner's file through `WORK_DIR` and the helper through `MODULE_DIR`.
 - The starter fails: `total` isn't defined, so `load_module` reports the error as a fail line.
 - `expect_computed` rejects `total = 29` typed in by hand, and checks that `average` is a `float`.
 - The "what is arithmetic" concept lesson comes just before this one, so the Concept here covers only Python's syntax and the `float` result of `/`.
@@ -1473,7 +1573,7 @@ Notes:
 
 Work through this list for each module.
 
-- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs an editor, terminal, Neovim or a `command` check (§2); `glyph` and `accent` if you want them.
+- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs a terminal or Neovim, or runs a `command` check or a `[run] cmd` (§2, a hint only: §8.3); `glyph` and `accent` if you want them.
 - [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers`) check and `builds_on`.
 - [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
