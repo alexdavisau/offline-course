@@ -207,42 +207,43 @@ pub fn build(m: &Module) -> Result<Bundle, BuildError> {
     })
 }
 
-/// The bundle's files decoded and checked, or the problem.
-fn decode(b: &Bundle) -> Result<Vec<(String, Vec<u8>)>, String> {
-    if b.files.len() > MAX_FILES {
-        return Err(format!("the bundle has more than {MAX_FILES} files"));
+/// Checks one file's path against the bundle's path rules and the paths
+/// seen so far (case-insensitively, as macOS folders are: `A.md` would
+/// overwrite `a.md`).
+fn check_path(seen: &mut HashSet<String>, path: &str) -> Result<(), String> {
+    if let Some(p) = path_problem(path) {
+        return Err(format!("the path {path:?} {p}"));
     }
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut total = 0usize;
-    let mut out = Vec::with_capacity(b.files.len());
-    for f in &b.files {
-        if let Some(p) = path_problem(&f.path) {
-            return Err(format!("the path {:?} {p}", f.path));
-        }
-        // Case-insensitive, as macOS folders are: `A.md` would overwrite `a.md`.
-        if !seen.insert(f.path.to_lowercase()) {
-            return Err(format!("the path {:?} is in the bundle twice", f.path));
-        }
-        // Checked before decoding, so a huge string is never decoded.
-        if f.data_b64.len() > MAX_FILE_BYTES.div_ceil(3) * 4 {
-            return Err(format!("{} is over the size limit", f.path));
-        }
-        let bytes =
-            base64::decode(&f.data_b64).ok_or_else(|| format!("{} isn't valid base64", f.path))?;
-        if bytes.len() > MAX_FILE_BYTES {
-            return Err(format!("{} is over the size limit", f.path));
-        }
-        total += bytes.len();
-        if total > MAX_BUNDLE_BYTES {
-            return Err(format!(
-                "the bundle is over {} MB",
-                MAX_BUNDLE_BYTES / (1024 * 1024)
-            ));
-        }
-        out.push((f.path.clone(), bytes));
+    if !seen.insert(path.to_lowercase()) {
+        return Err(format!("the path {path:?} is in the bundle twice"));
     }
-    // A file can't also be a folder: `a` and `a/b`.
-    for (path, _) in &out {
+    Ok(())
+}
+
+/// Counts one decoded file against the per-file and total caps.
+fn check_size(total: &mut usize, path: &str, len: usize) -> Result<(), String> {
+    if len > MAX_FILE_BYTES {
+        return Err(format!("{path} is over the size limit"));
+    }
+    *total += len;
+    if *total > MAX_BUNDLE_BYTES {
+        return Err(format!(
+            "the bundle is over {} MB",
+            MAX_BUNDLE_BYTES / (1024 * 1024)
+        ));
+    }
+    Ok(())
+}
+
+/// The checks on the whole set of paths: a file can't also be a folder
+/// (`a` and `a/b`), and there is a `module.toml`.
+fn check_layout<'a>(
+    seen: &HashSet<String>,
+    paths: impl Iterator<Item = &'a str>,
+) -> Result<(), String> {
+    let mut has_toml = false;
+    for path in paths {
+        has_toml |= path == "module.toml";
         let lower = path.to_lowercase();
         let mut at = 0;
         while let Some(i) = lower[at..].find('/') {
@@ -252,9 +253,47 @@ fn decode(b: &Bundle) -> Result<Vec<(String, Vec<u8>)>, String> {
             at += i + 1;
         }
     }
-    if !out.iter().any(|(p, _)| p == "module.toml") {
+    if !has_toml {
         return Err("the bundle has no module.toml".to_string());
     }
+    Ok(())
+}
+
+/// The checks [`decode`] makes, on files that are already decoded: the
+/// file count, every path, case clashes, the size caps and `module.toml`.
+fn check_files(files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    if files.len() > MAX_FILES {
+        return Err(format!("the bundle has more than {MAX_FILES} files"));
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut total = 0usize;
+    for (path, bytes) in files {
+        check_path(&mut seen, path)?;
+        check_size(&mut total, path, bytes.len())?;
+    }
+    check_layout(&seen, files.iter().map(|(p, _)| p.as_str()))
+}
+
+/// The bundle's files decoded and checked, or the problem.
+fn decode(b: &Bundle) -> Result<Vec<(String, Vec<u8>)>, String> {
+    if b.files.len() > MAX_FILES {
+        return Err(format!("the bundle has more than {MAX_FILES} files"));
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut total = 0usize;
+    let mut out = Vec::with_capacity(b.files.len());
+    for f in &b.files {
+        check_path(&mut seen, &f.path)?;
+        // Checked before decoding, so a huge string is never decoded.
+        if f.data_b64.len() > MAX_FILE_BYTES.div_ceil(3) * 4 {
+            return Err(format!("{} is over the size limit", f.path));
+        }
+        let bytes =
+            base64::decode(&f.data_b64).ok_or_else(|| format!("{} isn't valid base64", f.path))?;
+        check_size(&mut total, &f.path, bytes.len())?;
+        out.push((f.path.clone(), bytes));
+    }
+    check_layout(&seen, out.iter().map(|(p, _)| p.as_str()))?;
     Ok(out)
 }
 
@@ -306,63 +345,128 @@ fn unpack(staging: &Path, files: &[(String, Vec<u8>)]) -> Result<(), String> {
     Ok(())
 }
 
-/// Installs a bundle into `{data_dir}/modules/<id>@<version>/` and returns
-/// that folder. It is unpacked into `{data_dir}/modules/.staging-<uuid>/`,
-/// loaded, and checked statically (front matter, starter files present,
-/// `CheckSpec::problems`, images and answers solutions); no check,
-/// starter, solution or helper script from it is ever run. A bundle that
-/// fails is removed again and its problems come back; one already
-/// installed at that version is refused, never overwritten. Other
-/// versions of the module stay as they are.
-pub fn install(data_dir: &Path, b: &Bundle) -> Result<PathBuf, Vec<Diagnostic>> {
-    let name = format!("{}@{}", b.id, b.version);
-    let refuse = |message: String| {
-        vec![Diagnostic {
-            file: PathBuf::from(&name),
-            line: None,
-            message,
-        }]
-    };
-    if !is_identifier(&b.id) {
-        return Err(refuse(format!(
-            "module id {:?} must use only letters, digits, `_` and `-`",
-            b.id
-        )));
-    }
-    if parse_version(&b.version).is_none() {
-        return Err(refuse(format!(
-            "version {:?} must be MAJOR.MINOR.PATCH",
-            b.version
-        )));
-    }
-    let files = decode(b).map_err(refuse)?;
+/// One diagnostic about the module `name` (`<id>@<version>`) as a whole.
+fn refusal(name: &str, message: String) -> Vec<Diagnostic> {
+    vec![Diagnostic {
+        file: PathBuf::from(name),
+        line: None,
+        message,
+    }]
+}
 
-    // `{data}/modules` itself may not be a link; nor may the new folder.
-    let root = safe_join_existing(data_dir, "modules").map_err(refuse)?;
-    debug_assert_eq!(root, downloads_dir(data_dir));
-    match fs::symlink_metadata(&root) {
-        Ok(m) if m.is_dir() => {}
-        Ok(_) => return Err(refuse(format!("{} is not a folder", root.display()))),
+/// Why `id` and `version` can't name an installed module, if they can't.
+fn name_problem(id: &str, version: &str) -> Option<String> {
+    if !is_identifier(id) {
+        return Some(format!(
+            "module id {id:?} must use only letters, digits, `_` and `-`"
+        ));
+    }
+    if parse_version(version).is_none() {
+        return Some(format!("version {version:?} must be MAJOR.MINOR.PATCH"));
+    }
+    None
+}
+
+/// Makes `root` a real folder with `mode` if it isn't one yet (never
+/// through a link: the caller joined it with `safe_join_existing`).
+pub(crate) fn ensure_dir(root: &Path, mode: u32) -> Result<(), String> {
+    match fs::symlink_metadata(root) {
+        Ok(m) if m.is_dir() => Ok(()),
+        Ok(_) => Err(format!("{} is not a folder", root.display())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            make_dir(&root).map_err(|e| refuse(format!("cannot create {}: {e}", root.display())))?
+            let mut b = fs::DirBuilder::new();
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut b, mode);
+            #[cfg(not(unix))]
+            let _ = mode;
+            b.create(root)
+                .map_err(|e| format!("cannot create {}: {e}", root.display()))
         }
-        Err(e) => return Err(refuse(format!("cannot check {}: {e}", root.display()))),
+        Err(e) => Err(format!("cannot check {}: {e}", root.display())),
     }
-    let target = safe_join_existing(&root, &name).map_err(refuse)?;
-    let taken = || fs::symlink_metadata(&target).is_ok();
-    if taken() {
-        return Err(refuse(format!("{name} is already installed")));
+}
+
+/// A module unpacked into a staging folder, loaded and checked statically,
+/// and not yet anywhere the app loads from. [`commit`](Self::commit) moves
+/// it into place; dropping it removes the folder, so a failed or abandoned
+/// install leaves nothing behind (a crash leaves a `.staging-*` folder,
+/// swept once it is [`crate::module::STALE_STAGING`] old).
+#[derive(Debug)]
+pub struct Staged {
+    /// `<id>@<version>`, for diagnostics.
+    name: String,
+    path: PathBuf,
+    module: Module,
+    committed: bool,
+}
+
+impl Staged {
+    /// The staging folder: what vetting checks.
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
-    let staging = root.join(format!(".staging-{}", uuid::Uuid::new_v4()));
-    make_dir(&staging).map_err(|e| refuse(format!("cannot create a staging folder: {e}")))?;
-    let cleanup = || {
-        let _ = fs::remove_dir_all(&staging);
-    };
+    /// The module as loaded from the staging folder.
+    pub fn module(&self) -> &Module {
+        &self.module
+    }
+
+    /// Renames the staging folder to `target`, which must not exist (a
+    /// version is never overwritten), and returns `target`. On failure the
+    /// staging folder is removed.
+    pub fn commit(mut self, target: &Path) -> Result<PathBuf, Vec<Diagnostic>> {
+        if fs::symlink_metadata(target).is_ok() {
+            return Err(refusal(
+                &self.name,
+                format!("{} is already installed", self.name),
+            ));
+        }
+        fs::rename(&self.path, target).map_err(|e| {
+            refusal(
+                &self.name,
+                format!("cannot move {} into place: {e}", self.name),
+            )
+        })?;
+        self.committed = true;
+        Ok(target.to_path_buf())
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+/// Stages `id@version` from already-decoded `files` under `root`, which
+/// must be an existing real folder: the checks [`decode`] makes (paths,
+/// case clashes, caps, `module.toml`), then an unpack into
+/// `root/.staging-<uuid>/` through `safe_join_existing`, a load, the id and
+/// version check, and `static_problems` (front matter, starter files
+/// present, `CheckSpec::problems`, images and answers solutions). No
+/// check, starter, solution or helper script is run. On failure the folder
+/// is removed again and the problems come back, naming files by their
+/// place in the module (`<id>@<version>/<path>`).
+pub fn stage_into(
+    root: &Path,
+    id: &str,
+    version: &str,
+    files: &[(String, Vec<u8>)],
+) -> Result<Staged, Vec<Diagnostic>> {
+    let name = format!("{id}@{version}");
+    let refuse = |message: String| refusal(&name, message);
+    if let Some(why) = name_problem(id, version) {
+        return Err(refuse(why));
+    }
+    check_files(files).map_err(refuse)?;
+    let path = root.join(format!(".staging-{}", uuid::Uuid::new_v4()));
+    make_dir(&path).map_err(|e| refuse(format!("cannot create a staging folder: {e}")))?;
     let checked = (|| {
-        unpack(&staging, &files).map_err(refuse)?;
-        let m = load_module(&staging)?;
-        if m.id != b.id || m.version != b.version {
+        unpack(&path, files).map_err(refuse)?;
+        let m = load_module(&path)?;
+        if m.id != id || m.version != version {
             return Err(refuse(format!(
                 "the bundle says {name} but its module.toml says {}@{}",
                 m.id, m.version
@@ -372,33 +476,57 @@ pub fn install(data_dir: &Path, b: &Bundle) -> Result<PathBuf, Vec<Diagnostic>> 
         if !problems.is_empty() {
             return Err(problems);
         }
-        Ok(())
+        Ok(m)
     })();
-    if let Err(diags) = checked {
-        cleanup();
-        // Name files by their place in the bundle, not the staging folder.
-        return Err(diags
-            .into_iter()
-            .map(|d| Diagnostic {
-                file: d
-                    .file
-                    .strip_prefix(&staging)
-                    .map(|rel| Path::new(&name).join(rel))
-                    .unwrap_or(d.file),
-                ..d
-            })
-            .collect());
+    match checked {
+        Ok(module) => Ok(Staged {
+            name,
+            path,
+            module,
+            committed: false,
+        }),
+        Err(diags) => {
+            let _ = fs::remove_dir_all(&path);
+            // Name files by their place in the bundle, not the staging folder.
+            Err(diags
+                .into_iter()
+                .map(|d| Diagnostic {
+                    file: d
+                        .file
+                        .strip_prefix(&path)
+                        .map(|rel| Path::new(&name).join(rel))
+                        .unwrap_or(d.file),
+                    ..d
+                })
+                .collect())
+        }
     }
-    // Installed meanwhile by another download: keep that one.
-    if taken() {
-        cleanup();
+}
+
+/// Installs a bundle into `{data_dir}/modules/<id>@<version>/` and returns
+/// that folder: [`stage_into`] `{data_dir}/modules`, then
+/// [`Staged::commit`]. No check, starter, solution or helper script from
+/// it is ever run. A bundle that fails is removed again and its problems
+/// come back; one already installed at that version is refused, never
+/// overwritten. Other versions of the module stay as they are.
+pub fn install(data_dir: &Path, b: &Bundle) -> Result<PathBuf, Vec<Diagnostic>> {
+    let name = format!("{}@{}", b.id, b.version);
+    let refuse = |message: String| refusal(&name, message);
+    if let Some(why) = name_problem(&b.id, &b.version) {
+        return Err(refuse(why));
+    }
+    let files = decode(b).map_err(refuse)?;
+
+    // `{data}/modules` itself may not be a link; nor may the new folder.
+    let root = safe_join_existing(data_dir, "modules").map_err(refuse)?;
+    debug_assert_eq!(root, downloads_dir(data_dir));
+    ensure_dir(&root, 0o755).map_err(refuse)?;
+    let target = safe_join_existing(&root, &name).map_err(refuse)?;
+    if fs::symlink_metadata(&target).is_ok() {
         return Err(refuse(format!("{name} is already installed")));
     }
-    if let Err(e) = fs::rename(&staging, &target) {
-        cleanup();
-        return Err(refuse(format!("cannot move {name} into place: {e}")));
-    }
-    Ok(target)
+    // Installed meanwhile by another download: `commit` keeps that one.
+    stage_into(&root, &b.id, &b.version, &files)?.commit(&target)
 }
 
 #[cfg(test)]

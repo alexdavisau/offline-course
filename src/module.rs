@@ -896,7 +896,7 @@ pub const STALE_STAGING: std::time::Duration = std::time::Duration::from_secs(60
 
 /// Removes `path` if it is a real folder (never a link) last changed more
 /// than [`STALE_STAGING`] ago. Best effort: a failure leaves it for next time.
-fn sweep_stale_staging(path: &Path) {
+pub(crate) fn sweep_stale_staging(path: &Path) {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return;
     };
@@ -1050,6 +1050,113 @@ pub fn load_library(modules_dir: &Path, data_dir: Option<&Path>) -> Library {
         modules,
         errors,
         notes,
+    }
+}
+
+/// Where the server keeps imported courses (Plan 2e): `{data}/courses`,
+/// one `<id>/<version>` folder per installed version.
+pub fn courses_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("courses")
+}
+
+/// The server's imported courses: exactly the version `active` names for
+/// each id, from `{courses_dir}/<id>/<version>`. Every other folder on
+/// disk (a ready update, an older version, a version folder whose row was
+/// never written) is ignored, a link is never followed, and `.staging-*`
+/// folders older than [`STALE_STAGING`] are swept, as [`load_downloads`]
+/// does.
+pub fn load_installed(courses_dir: &Path, active: &HashMap<String, String>) -> Library {
+    let mut lib = Library {
+        modules: Vec::new(),
+        errors: Vec::new(),
+        notes: Vec::new(),
+    };
+    match fs::read_dir(courses_dir) {
+        Ok(entries) => {
+            for e in entries.flatten() {
+                let name = e.file_name();
+                if name.to_string_lossy().starts_with(".staging-") {
+                    sweep_stale_staging(&e.path());
+                }
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => lib
+            .errors
+            .push(diag(courses_dir, None, format!("cannot read courses: {e}"))),
+    }
+    let mut ids: Vec<&String> = active.keys().collect();
+    ids.sort();
+    for id in ids {
+        let version = &active[id];
+        let path = courses_dir.join(id).join(version);
+        if !is_identifier(id) || parse_version(version).is_none() {
+            lib.errors.push(diag(
+                &path,
+                None,
+                format!("{id} {version} isn't a valid course id and version, so it isn't loaded"),
+            ));
+            continue;
+        }
+        // Neither the id folder nor the version folder may be a link.
+        let real = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+        if !real(&courses_dir.join(id)) || !real(&path) {
+            lib.errors.push(diag(
+                &path,
+                None,
+                format!("course {id} {version} is active but its folder is missing or not a real folder"),
+            ));
+            continue;
+        }
+        match load_module(&path) {
+            Ok(m) if &m.id == id && &m.version == version => lib.modules.push(m),
+            Ok(m) => lib.errors.push(diag(
+                &path.join("module.toml"),
+                None,
+                format!(
+                    "the folder says {id} {version} but module.toml says {}@{}",
+                    m.id, m.version
+                ),
+            )),
+            Err(mut e) => lib.errors.append(&mut e),
+        }
+    }
+    lib
+}
+
+/// The server's library (Plan 2e): the bundled `modules_dir` first, then
+/// the active imports ([`load_installed`]). An import whose id a bundled
+/// folder claims, including a duplicated bundled id that loads for
+/// neither, isn't loaded, and the clash is reported once, naming the
+/// import: bundled ids are reserved, so the folder that ships with the
+/// server wins.
+pub fn load_server_library(
+    modules_dir: &Path,
+    courses_dir: &Path,
+    active: &HashMap<String, String>,
+) -> Library {
+    let (mut modules, mut errors, claimed) = load_folder(modules_dir);
+    let imports = load_installed(courses_dir, active);
+    errors.extend(imports.errors);
+    for m in imports.modules {
+        match claimed.get(&m.id) {
+            Some(folder) => errors.push(diag(
+                &m.root.join("module.toml"),
+                None,
+                format!(
+                    "imported course `{}` {} isn't loaded: {} ships with the server and bundled ids are reserved",
+                    m.id,
+                    m.version,
+                    folder.display()
+                ),
+            )),
+            None => modules.push(m),
+        }
+    }
+    Library {
+        modules,
+        errors,
+        notes: imports.notes,
     }
 }
 

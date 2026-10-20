@@ -294,7 +294,7 @@ fn run_local(
     use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
     // The modules folder, plus the modules downloaded from a server.
-    let (modules, notes) = SharedModules::library(LibrarySource {
+    let (modules, notes) = SharedModules::library(LibrarySource::Local {
         modules_dir: modules_dir.to_path_buf(),
         data_dir: Some(data_dir.to_path_buf()),
     });

@@ -180,7 +180,7 @@ impl Local {
         let data = tempfile::tempdir().unwrap();
         let dev = data.path().join("dev-modules");
         std::fs::create_dir_all(&dev).unwrap();
-        let (modules, _) = SharedModules::library(LibrarySource {
+        let (modules, _) = SharedModules::library(LibrarySource::Local {
             modules_dir: dev,
             data_dir: Some(data.path().to_path_buf()),
         });

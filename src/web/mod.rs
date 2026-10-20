@@ -46,17 +46,63 @@ pub struct ModuleSet {
     pub load_errors: Vec<Diagnostic>,
 }
 
-/// Where a reload reads from: the modules folder and, in the local app,
-/// the downloads in `{data}/modules` ([`crate::module::load_library`]).
+/// Where a reload reads from.
 #[derive(Clone, Debug)]
-pub struct LibrarySource {
-    pub modules_dir: PathBuf,
-    pub data_dir: Option<PathBuf>,
+pub enum LibrarySource {
+    /// The local app: the modules folder and the downloads in
+    /// `{data}/modules` when `data_dir` is given
+    /// ([`crate::module::load_library`]).
+    Local {
+        modules_dir: PathBuf,
+        data_dir: Option<PathBuf>,
+    },
+    /// The server (Plan 2e): the bundled modules folder, then each imported
+    /// course's active version from `{data}/courses`, as `courses` records
+    /// it ([`crate::module::load_server_library`]).
+    Server {
+        modules_dir: PathBuf,
+        data_dir: PathBuf,
+        courses: Arc<crate::courses::CourseStore>,
+    },
 }
 
 impl LibrarySource {
+    /// Blocking: file and database reads.
     pub fn load(&self) -> crate::module::Library {
-        crate::module::load_library(&self.modules_dir, self.data_dir.as_deref())
+        match self {
+            LibrarySource::Local {
+                modules_dir,
+                data_dir,
+            } => crate::module::load_library(modules_dir, data_dir.as_deref()),
+            LibrarySource::Server {
+                modules_dir,
+                data_dir,
+                courses,
+            } => {
+                let courses_dir = crate::module::courses_dir(data_dir);
+                match courses.active_map() {
+                    Ok(active) => {
+                        crate::module::load_server_library(modules_dir, &courses_dir, &active)
+                    }
+                    // The bundled modules still load; the imports are reported.
+                    Err(e) => {
+                        let mut lib = crate::module::load_server_library(
+                            modules_dir,
+                            &courses_dir,
+                            &Default::default(),
+                        );
+                        lib.errors.push(Diagnostic {
+                            file: courses_dir,
+                            line: None,
+                            message: format!(
+                                "cannot read the imported courses, so none loaded: {e}"
+                            ),
+                        });
+                        lib
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -93,12 +139,20 @@ impl SharedModules {
     }
 
     /// Loads the source again and swaps it in (a no-op without one).
-    /// Blocking: file reads.
+    /// Blocking: file reads. From async code use
+    /// [`reload_off_workers`](Self::reload_off_workers).
     pub fn reload(&self) {
         if let Some(src) = &self.source {
             let lib = src.load();
             self.swap(lib.modules, lib.errors);
         }
+    }
+
+    /// [`reload`](Self::reload) inside `spawn_blocking`, so a reload's file
+    /// reads never hold an async worker.
+    pub async fn reload_off_workers(self: &Arc<Self>) -> Result<(), tokio::task::JoinError> {
+        let me = self.clone();
+        tokio::task::spawn_blocking(move || me.reload()).await
     }
 
     /// A cheap clone of the current set.

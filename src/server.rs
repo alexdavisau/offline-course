@@ -949,17 +949,35 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
             config.bind.port()
         );
     }
-    let (loaded, load_errors) = crate::module::load_modules(&config.modules_dir);
-    for d in &load_errors {
+    // Owner-only secrets or no start (§3.12); this also creates the folder.
+    crate::courses::secrets::SecretStore::open(&config.data_dir)
+        .context("refusing to start: the secrets folder can't be used")?;
+    let courses = Arc::new(
+        crate::courses::CourseStore::open(
+            &config.data_dir.join("progress.db"),
+            Arc::new(SystemClock),
+        )
+        .with_context(|| format!("cannot open courses in {}", config.data_dir.display()))?,
+    );
+    // The bundled modules, then each imported course's active version;
+    // every reload after this one runs off the async workers.
+    let (modules, _) = SharedModules::library(crate::web::LibrarySource::Server {
+        modules_dir: config.modules_dir.clone(),
+        data_dir: config.data_dir.clone(),
+        courses,
+    });
+    let set = modules.snapshot();
+    for d in &set.load_errors {
         println!("{d}");
     }
     println!(
         "loaded {} modules from {} ({} problems)",
-        loaded.len(),
+        set.modules.len(),
         config.modules_dir.display(),
-        load_errors.len()
+        set.load_errors.len()
     );
-    let modules = Arc::new(SharedModules::new(loaded, load_errors));
+    drop(set);
+    let modules = Arc::new(modules);
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(config.bind)

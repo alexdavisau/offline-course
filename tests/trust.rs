@@ -146,7 +146,7 @@ impl Local {
         let data = tempfile::tempdir().unwrap();
         let empty = data.path().join("dev-modules");
         fs::create_dir_all(&empty).unwrap();
-        let (modules, _) = SharedModules::library(LibrarySource {
+        let (modules, _) = SharedModules::library(LibrarySource::Local {
             modules_dir: dev.map(Path::to_path_buf).unwrap_or(empty),
             data_dir: Some(data.path().to_path_buf()),
         });

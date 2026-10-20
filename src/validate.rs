@@ -181,24 +181,55 @@ pub enum CheckRefused {
     Refused(String),
 }
 
-/// Whether the module sits in a data folder's downloads,
-/// `<data>/modules/<id>@<version>`, where the local app keeps modules it
-/// downloaded from a server.
-fn is_downloaded(m: &Module) -> bool {
-    let root = fs::canonicalize(&m.root).unwrap_or_else(|_| m.root.clone());
-    let named = |p: &Path, want: &str| p.file_name().is_some_and(|n| n == want);
-    named(&root, &format!("{}@{}", m.id, m.version))
-        && root.parent().is_some_and(|p| named(p, "modules"))
+/// Where a module's code came from, when it is code from elsewhere.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Elsewhere {
+    /// The local app's downloads, `<data>/modules/<id>@<version>`.
+    Download,
+    /// The server's imported courses, `<data>/courses/<id>/<version>` (Plan 2e, E4).
+    Import,
 }
 
-/// Why `trainer check` and `validate` don't run a downloaded module's
-/// code-running checks. Neither can ask for trust or reads the trust record:
-/// only the app runs that code, once the person has trusted the module.
+/// Whether the module sits in a data folder's downloads,
+/// `<data>/modules/<id>@<version>`, where the local app keeps modules it
+/// downloaded from a server, or in its imported courses,
+/// `<data>/courses/<id>/<version>`, where the server keeps courses
+/// uploaded or fetched from GitHub.
+fn elsewhere(m: &Module) -> Option<Elsewhere> {
+    let root = fs::canonicalize(&m.root).unwrap_or_else(|_| m.root.clone());
+    let named = |p: &Path, want: &str| p.file_name().is_some_and(|n| n == want);
+    if named(&root, &format!("{}@{}", m.id, m.version))
+        && root.parent().is_some_and(|p| named(p, "modules"))
+    {
+        return Some(Elsewhere::Download);
+    }
+    let id_dir = root.parent().filter(|_| named(&root, &m.version));
+    if id_dir.is_some_and(|d| named(d, &m.id) && d.parent().is_some_and(|p| named(p, "courses"))) {
+        return Some(Elsewhere::Import);
+    }
+    None
+}
+
+/// Whether the module's code came from elsewhere ([`elsewhere`]).
+fn is_downloaded(m: &Module) -> bool {
+    elsewhere(m).is_some()
+}
+
+/// Why `trainer check` and `validate` don't run a downloaded or imported
+/// module's code-running checks. Neither can ask for trust or reads the
+/// trust record: only the app runs a download's code, once the person has
+/// trusted the module, and only the server's sandbox runs an import's.
 fn downloaded_refusal(m: &Module) -> String {
-    format!(
-        "{} was downloaded from a server, so its checks are code from elsewhere: trainer check and validate don't run them. Open the lesson in the app, which asks you to trust the module first",
-        m.root.display()
-    )
+    match elsewhere(m) {
+        Some(Elsewhere::Import) => format!(
+            "{} is a course imported into a server, so its checks are code from elsewhere: trainer check and validate don't run them. The server runs them only in its sandbox",
+            m.root.display()
+        ),
+        _ => format!(
+            "{} was downloaded from a server, so its checks are code from elsewhere: trainer check and validate don't run them. Open the lesson in the app, which asks you to trust the module first",
+            m.root.display()
+        ),
+    }
 }
 
 /// `trainer check`: runs one lesson's check on the folder `work` exactly as
