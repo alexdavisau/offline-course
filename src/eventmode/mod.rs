@@ -13,6 +13,7 @@
 //! appends to `em_log` and bumps the event's `version` in the same
 //! IMMEDIATE transaction; nothing ever updates or deletes a log row.
 
+pub mod awards;
 pub mod final_board;
 pub mod gate;
 pub mod hints;

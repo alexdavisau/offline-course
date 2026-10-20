@@ -65,6 +65,16 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             "/api/facilitator/events/{id}/leaderboard",
             get(leaderboard),
         ),
+        (
+            Method::POST,
+            "/api/facilitator/events/{id}/awards",
+            post(award),
+        ),
+        (
+            Method::POST,
+            "/api/facilitator/events/{id}/awards/{award}/void",
+            post(void_award),
+        ),
         (Method::GET, "/api/facilitator/users", get(find_users)),
         (
             Method::POST,
@@ -390,6 +400,65 @@ async fn transition(
         super::leaderboard::freeze_at_close(&state, &server, &event);
     }
     Ok(Json(event).into_response())
+}
+
+// ------------------------------------------------------------- prizes
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewAward {
+    team: String,
+    points: i64,
+    label: String,
+}
+
+/// `POST …/awards` with `{team, points, label}`: a prize (or a penalty)
+/// for one table, -1000 to 1000 points, a plain-text label of 1 to 60
+/// characters. Allowed while running, paused or revealed; 409 otherwise.
+/// 201 with `{award, team, points, label}`: `award` is the log `seq` a
+/// void names. It shows only in the leaderboard breakdown.
+async fn award(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<NewAward>,
+) -> ApiResult {
+    let server = server_of(&state)?;
+    let seq = server
+        .events
+        .award(&id, &body.team, body.points, &body.label, &actor.id)
+        .map_err(event_error)?;
+    audit(&server, "award", &id, &actor);
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "award": seq,
+            "team": body.team,
+            "points": body.points,
+            "label": body.label.trim(),
+        })),
+    )
+        .into_response())
+}
+
+/// `POST …/awards/{award}/void`: cancels the award at that log `seq` (the
+/// award stays in the log). 404 for a row this event doesn't have; 409
+/// for one that isn't an award, one already voided, or after the close.
+async fn void_award(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path((id, award)): Path<(String, String)>,
+) -> ApiResult {
+    let server = server_of(&state)?;
+    let seq: i64 = award
+        .parse()
+        .map_err(|_| error(StatusCode::NOT_FOUND, "No such award in this event"))?;
+    let void = server
+        .events
+        .void_award(&id, seq, &actor.id)
+        .map_err(event_error)?;
+    audit(&server, "void_award", &id, &actor);
+    Ok(Json(json!({"award": seq, "void": void})).into_response())
 }
 
 // ------------------------------------------------------------- the roster

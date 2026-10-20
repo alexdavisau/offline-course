@@ -726,6 +726,7 @@ mod leaderboard {
     use axum::http::{Method, StatusCode};
     use serde_json::{json, Value};
     use trainer::accounts::{unix_seconds, Clock};
+    use trainer::eventmode::LogKind;
     use trainer::progress::{Event, EventKind};
 
     use super::events::{Ev, Server};
@@ -1249,5 +1250,342 @@ mod leaderboard {
         // The facilitator still has the board, its play window shut at
         // the abort.
         assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 150);
+    }
+
+    // ------------------------------------------------- prizes (Task 6)
+
+    async fn award(
+        s: &Server,
+        ev: &Ev,
+        team: usize,
+        points: i64,
+        label: &str,
+    ) -> (StatusCode, Value) {
+        s.fac(
+            Method::POST,
+            &format!("/api/facilitator/events/{}/awards", ev.id),
+            Some(json!({"team": ev.teams[team], "points": points, "label": label})),
+        )
+        .await
+    }
+
+    async fn award_ok(s: &Server, ev: &Ev, team: usize, points: i64, label: &str) -> i64 {
+        let (status, body) = award(s, ev, team, points, label).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["award"].as_i64().unwrap()
+    }
+
+    async fn void(s: &Server, event: &str, award: &str) -> (StatusCode, Value) {
+        s.fac(
+            Method::POST,
+            &format!("/api/facilitator/events/{event}/awards/{award}/void"),
+            None,
+        )
+        .await
+    }
+
+    /// The award rows in a table's breakdown, as `(label, points, seq)`.
+    fn awards_in(board: &Value, team: &str) -> Vec<(String, i64, i64)> {
+        board["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["team_id"] == team)
+            .unwrap()["breakdown"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["item"] == "award")
+            .map(|i| {
+                (
+                    i["label"].as_str().unwrap().to_string(),
+                    i["points"].as_i64().unwrap(),
+                    i["award"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn award_and_void_change_total() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 2, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        check(&s, &a, "first", "one").await;
+        let base = total_of(&fac_board(&s, &ev).await, &ev.teams[0]);
+        let other = total_of(&fac_board(&s, &ev).await, &ev.teams[1]);
+
+        let best = award_ok(&s, &ev, 0, 75, "Best explanation").await;
+        assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), base + 75);
+        // A penalty, in a paused event.
+        s.go(&ev, "paused").await;
+        let noise = award_ok(&s, &ev, 0, -20, "Noise").await;
+        assert_ne!(best, noise);
+        let board = fac_board(&s, &ev).await;
+        assert_eq!(total_of(&board, &ev.teams[0]), base + 55);
+        assert_eq!(
+            awards_in(&board, &ev.teams[0]),
+            [
+                ("Best explanation".to_string(), 75, best),
+                ("Noise".to_string(), -20, noise)
+            ]
+        );
+        // Another table is untouched.
+        assert_eq!(total_of(&board, &ev.teams[1]), other);
+
+        // A void takes the award off the total and out of the breakdown;
+        // the award stays in the log.
+        let (status, body) = void(&s, &ev.id, &best.to_string()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["award"], best);
+        let board = fac_board(&s, &ev).await;
+        assert_eq!(total_of(&board, &ev.teams[0]), base - 20);
+        assert_eq!(
+            awards_in(&board, &ev.teams[0]),
+            [("Noise".to_string(), -20, noise)]
+        );
+
+        // And in a revealed event.
+        s.clock.advance(std::time::Duration::from_secs(1));
+        s.go(&ev, "revealed").await;
+        award_ok(&s, &ev, 1, 1000, "Top table").await;
+        award_ok(&s, &ev, 1, -1000, "Cap").await;
+        assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[1]), other);
+        let (status, _) = void(&s, &ev.id, &noise.to_string()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), base);
+
+        // Every write is in the log with Fay as the actor, awards never
+        // deleted, and one audit line each.
+        let log = s.server().events.log(&ev.id).unwrap();
+        let rows: Vec<_> = log
+            .iter()
+            .filter(|r| matches!(r.kind, LogKind::Award | LogKind::Void))
+            .collect();
+        let kinds: Vec<LogKind> = rows.iter().map(|r| r.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                LogKind::Award,
+                LogKind::Award,
+                LogKind::Void,
+                LogKind::Award,
+                LogKind::Award,
+                LogKind::Void
+            ]
+        );
+        assert!(rows.iter().all(|r| r.actor_user_id == s.fay.id));
+        assert_eq!(rows[0].seq, best);
+        assert_eq!(rows[2].data, json!({"award": best}));
+        assert_eq!(rows[2].team_id.as_deref(), Some(ev.teams[0].as_str()));
+        let lines: Vec<String> = s
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.contains("award"))
+            .cloned()
+            .collect();
+        let want: Vec<String> = [
+            "award",
+            "award",
+            "void_award",
+            "award",
+            "award",
+            "void_award",
+        ]
+        .iter()
+        .map(|a| format!("facilitator: action {a} event {} actor fay", ev.id))
+        .collect();
+        assert_eq!(lines, want);
+    }
+
+    #[tokio::test]
+    async fn award_label_is_escaped() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        let label = "<script>alert(1)</script>";
+        award_ok(&s, &ev, 0, 5, label).await;
+        // Plain text, returned as it was typed (JSON, never HTML) on both
+        // boards; the page shows it with textContent.
+        let fac = fac_board(&s, &ev).await;
+        assert_eq!(awards_in(&fac, &ev.teams[0])[0].0, label);
+        s.go(&ev, "revealed").await;
+        let (status, member) = member_board(&s, &a).await;
+        assert_eq!(status, StatusCode::OK, "{member}");
+        assert_eq!(awards_in(&member, &ev.teams[0])[0].0, label);
+
+        // Whitespace is trimmed; markup is not interpreted, but control
+        // characters, an empty label and a long one are refused.
+        let (status, body) = award(&s, &ev, 0, 1, "  padded  ").await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(body["label"], "padded");
+        for bad in ["", "   ", "two\nlines", "bell\u{7}", &"x".repeat(61)] {
+            let (status, body) = award(&s, &ev, 0, 1, bad).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?}: {body}");
+        }
+        let (status, _) = award(&s, &ev, 0, 1, &"é".repeat(60)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        for points in [1001, -1001, i64::MAX] {
+            let (status, body) = award(&s, &ev, 0, points, "x").await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{points}: {body}");
+        }
+        for points in [1000, -1000, 0] {
+            let (status, body) = award(&s, &ev, 0, points, "edge").await;
+            assert_eq!(status, StatusCode::CREATED, "{points}: {body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn awards_refused_in_draft_lobby_and_closed() {
+        let s = Server::new();
+        let ev = s.event("events", 1, json!({})).await;
+        let refused = |why: &str| format!("{why}: nothing may be written");
+        let rows = |s: &Server| {
+            s.server()
+                .events
+                .log(&ev.id)
+                .unwrap()
+                .iter()
+                .filter(|r| matches!(r.kind, LogKind::Award | LogKind::Void))
+                .count()
+        };
+        let (status, body) = award(&s, &ev, 0, 10, "Early").await;
+        assert_eq!(status, StatusCode::CONFLICT, "draft: {body}");
+        s.go(&ev, "lobby").await;
+        let (status, body) = award(&s, &ev, 0, 10, "Early").await;
+        assert_eq!(status, StatusCode::CONFLICT, "lobby: {body}");
+        let (status, _) = void(&s, &ev.id, "1").await;
+        assert_eq!(status, StatusCode::CONFLICT, "void in the lobby");
+        assert_eq!(rows(&s), 0, "{}", refused("before the start"));
+
+        s.go(&ev, "running").await;
+        let kept = award_ok(&s, &ev, 0, 40, "Kept").await;
+        s.go(&ev, "revealed").await;
+        s.go(&ev, "closed").await;
+        let before = fac_board(&s, &ev).await;
+        let (status, body) = award(&s, &ev, 0, 10, "Late").await;
+        assert_eq!(status, StatusCode::CONFLICT, "closed: {body}");
+        let (status, body) = void(&s, &ev.id, &kept.to_string()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "closed void: {body}");
+        assert_eq!(rows(&s), 1, "{}", refused("after the close"));
+        // The frozen final board didn't move.
+        assert_eq!(fac_board(&s, &ev).await, before);
+        assert_eq!(total_of(&before, &ev.teams[0]), 40);
+    }
+
+    #[tokio::test]
+    async fn awards_not_visible_to_members_before_reveal() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let a = s.cookie(&ann);
+        let ev = s.event("events", 1, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        award_ok(&s, &ev, 0, 333, "Secret prize").await;
+        for state in ["running", "paused"] {
+            if state == "paused" {
+                s.go(&ev, "paused").await;
+            }
+            let st = status_body_without_score(&s, &a).await;
+            let (status, board) = member_board(&s, &a).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{state}: {board}");
+            for body in [&st, &board] {
+                let text = body.to_string();
+                assert!(
+                    !text.contains("Secret") && !text.contains("333") && !text.contains("award"),
+                    "{state}: {text}"
+                );
+            }
+        }
+        s.go(&ev, "revealed").await;
+        let (status, board) = member_board(&s, &a).await;
+        assert_eq!(status, StatusCode::OK, "{board}");
+        assert_eq!(awards_in(&board, &ev.teams[0])[0].0, "Secret prize");
+        assert_eq!(member_status(&s, &a).await["score"], 333);
+    }
+
+    #[tokio::test]
+    async fn void_refuses_what_is_not_a_standing_award() {
+        let s = Server::new();
+        let ann = s.learner("ann");
+        let ev = s.event("events", 2, json!({})).await;
+        s.seat_at(&ev, &[&ann], 0).await;
+        s.reach(&ev, "running").await;
+        let other = s.event("events", 1, json!({})).await;
+        s.reach(&other, "running").await;
+
+        let mine = award_ok(&s, &ev, 0, 50, "Mine").await;
+        let theirs = award_ok(&s, &other, 0, 90, "Theirs").await;
+
+        // Another event's award: no such award here, and it stays.
+        let (status, body) = void(&s, &ev.id, &theirs.to_string()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(total_of(&fac_board(&s, &other).await, &other.teams[0]), 90);
+        // Unknown and malformed sequence numbers; unknown event.
+        for bad in ["999999", "0", "-1", "x", "1.5"] {
+            let (status, body) = void(&s, &ev.id, bad).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{bad}: {body}");
+        }
+        let (status, _) = void(&s, "no-such-event", &mine.to_string()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // A row that isn't an award: the event's own creation row.
+        let log = s.server().events.log(&ev.id).unwrap();
+        let first = log.iter().find(|r| r.kind != LogKind::Award).unwrap();
+        let (status, body) = void(&s, &ev.id, &first.seq.to_string()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+        // Voiding twice, and voiding a void.
+        let (status, body) = void(&s, &ev.id, &mine.to_string()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = void(&s, &ev.id, &mine.to_string()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let void_seq = body_void_seq(&s, &ev.id);
+        let (status, body) = void(&s, &ev.id, &void_seq.to_string()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(total_of(&fac_board(&s, &ev).await, &ev.teams[0]), 0);
+
+        // An award for a table that isn't this event's, or unknown fields.
+        let (status, body) = s
+            .fac(
+                Method::POST,
+                &format!("/api/facilitator/events/{}/awards", ev.id),
+                Some(json!({"team": other.teams[0], "points": 1, "label": "x"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let (status, _) = s
+            .fac(
+                Method::POST,
+                &format!("/api/facilitator/events/{}/awards", ev.id),
+                Some(json!({"team": ev.teams[0], "points": 1, "label": "x", "extra": 1})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let rows = s.server().events.log(&ev.id).unwrap();
+        assert_eq!(
+            rows.iter().filter(|r| r.kind == LogKind::Void).count(),
+            1,
+            "only the first void was written"
+        );
+    }
+
+    fn body_void_seq(s: &Server, event: &str) -> i64 {
+        s.server()
+            .events
+            .log(event)
+            .unwrap()
+            .iter()
+            .find(|r| r.kind == LogKind::Void)
+            .unwrap()
+            .seq
     }
 }

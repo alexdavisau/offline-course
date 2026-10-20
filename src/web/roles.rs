@@ -55,6 +55,15 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     // The leaderboard (Task 5): in every state, with each table's
     // breakdown. Members see theirs from the reveal (`/api/event/leaderboard`).
     (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
+    // Prizes (Task 6): a scoring adjustment shown only in the leaderboard
+    // breakdown. Running, paused or revealed only (409 otherwise); a void
+    // cancels an award of this event, once (404 unknown, 409 not an award,
+    // voided or closed).
+    (Method::POST, "/api/facilitator/events/{id}/awards"),
+    (
+        Method::POST,
+        "/api/facilitator/events/{id}/awards/{award}/void",
+    ),
     // The roster (Task 3): the learner picker (enabled learners only, no
     // secrets), adding by id or pasted usernames, seating, moving,
     // unseating and removing (until the reveal).

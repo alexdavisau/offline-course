@@ -16,7 +16,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::accounts::{User, UserRole};
-use trainer::eventmode::EventSettings;
+use trainer::eventmode::{EventSettings, EventState};
 use trainer::module::load_modules;
 use trainer::server::ServerConfig;
 use trainer::theme::ThemeStore;
@@ -126,6 +126,11 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
     (Method::POST, "/api/facilitator/events/{id}/transition"),
     (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
+    (Method::POST, "/api/facilitator/events/{id}/awards"),
+    (
+        Method::POST,
+        "/api/facilitator/events/{id}/awards/{award}/void",
+    ),
     (Method::GET, "/api/facilitator/users"),
     (Method::POST, "/api/facilitator/events/{id}/members"),
     (Method::PATCH, "/api/facilitator/events/{id}/members/{user}"),
@@ -357,6 +362,8 @@ async fn every_admin_route_admits_admin() {
 struct EventFixture {
     event: String,
     team: String,
+    /// The `em_log.seq` of an award on the event.
+    award: i64,
     /// A learner on the event's roster, at its table.
     member: User,
 }
@@ -384,9 +391,19 @@ impl Server {
             .events
             .add_members(&event.id, &[&member.id], Some(&team), &by.id)
             .unwrap();
+        // Running, with one award to void, so the prize routes have a real
+        // `{award}` to probe with (Task 2 review carry).
+        for to in [EventState::Lobby, EventState::Running] {
+            server.events.transition(&event.id, to, &by.id).unwrap();
+        }
+        let award = server
+            .events
+            .award(&event.id, &team, 10, "Probe", &by.id)
+            .unwrap();
         EventFixture {
             event: event.id,
             team,
+            award,
             member,
         }
     }
@@ -398,8 +415,7 @@ impl Server {
                 id: &f.event,
                 team: &f.team,
                 user: &f.member.id,
-                // Task 6 makes a real award to probe with.
-                award: "x",
+                award: &f.award.to_string(),
             },
         )
     }
