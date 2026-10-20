@@ -307,3 +307,14 @@ pub fn lesson_window(store: &EventStore, t: &TableGate, key: &str) -> EventResul
 pub fn same_table(first: &Gate, again: &Gate) -> bool {
     first.learner_id() == again.learner_id()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{same_table, Gate};
+
+    #[test]
+    fn same_table_compares_who_the_request_writes_as() {
+        assert!(same_table(&Gate::own("ann"), &Gate::own("ann")));
+        assert!(!same_table(&Gate::own("ann"), &Gate::own("team:x")));
+    }
+}

@@ -7,27 +7,20 @@
 //! each lesson's shipped solution at test time, so no case text is written
 //! here.
 
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Method, Request, StatusCode};
-use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
-use trainer::accounts::{ManualClock, User, UserRole};
-use trainer::module::{load_module, Module};
+use trainer::accounts::UserRole;
 use trainer::progress::{Event, EventKind};
-use trainer::server::{ServerConfig, ServerHooks};
-use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::roles::LEARNER_MUTATIONS;
 use trainer::web::{app, AppState, SharedModules};
 
-const LAN: &str = "192.168.1.22:8747";
-const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
 const SEAT_ME: &str = "Waiting for the facilitator to seat you";
 const PICK_TABLE: &str = "Pick your table first";
 const NOT_IN_EVENT: &str = "That isn't part of this event";
@@ -38,30 +31,11 @@ const UNREADABLE: &str = "This event can't be opened on this server version. Ask
 #[path = "support/runtime.rs"]
 mod support;
 
-/// The sandbox these tests share, on an ordinary folder.
+#[path = "support/events.rs"]
+mod events;
 #[cfg(feature = "sandbox")]
-fn shared_sandbox() -> Arc<trainer::sandbox::Sandbox> {
-    use std::sync::OnceLock;
-    use trainer::sandbox::{Sandbox, SandboxConfig};
-    static S: OnceLock<(Arc<Sandbox>, tempfile::TempDir)> = OnceLock::new();
-    S.get_or_init(|| {
-        support::require_sqlite("the event roster sandbox tests");
-        let scratch = tempfile::tempdir().unwrap();
-        let mut cfg = SandboxConfig::new(support::runtime_dir(), scratch.path());
-        cfg.dev_scratch = true;
-        (Sandbox::new(cfg).unwrap(), scratch)
-    })
-    .0
-    .clone()
-}
-
-fn repo(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
-}
-
-fn module(path: &str) -> Module {
-    load_module(&repo(path)).expect("module loads")
-}
+use events::shared_sandbox;
+use events::{kinds, module, repo, Server, LAN};
 
 /// The shipped solution of a case-0 lesson, as the learner would type it.
 fn solution(chapter_lesson: &str, file: &str) -> String {
@@ -71,236 +45,6 @@ fn solution(chapter_lesson: &str, file: &str) -> String {
     .unwrap()
     .trim()
     .to_string()
-}
-
-struct Server {
-    app: Router,
-    state: AppState,
-    clock: Arc<ManualClock>,
-    log: Arc<Mutex<Vec<String>>>,
-    fay: User,
-    fay_cookie: String,
-    _data: tempfile::TempDir,
-}
-
-/// One event made through the facilitator's routes: its id and tables.
-struct Ev {
-    id: String,
-    teams: Vec<String>,
-}
-
-impl Ev {
-    fn team_learner(&self, i: usize) -> String {
-        format!("team:{}", self.teams[i])
-    }
-}
-
-impl Server {
-    fn with(setup: impl FnOnce(&mut AppState)) -> Self {
-        let data = tempfile::tempdir().unwrap();
-        let config = ServerConfig {
-            bind: "0.0.0.0:8747".parse().unwrap(),
-            public_origins: vec![LAN_ORIGIN.parse().unwrap()],
-            trusted_proxies: Vec::new(),
-            cookie_secure: Default::default(),
-            data_dir: data.path().to_path_buf(),
-            modules_dir: data.path().join("modules"),
-        };
-        let clock = Arc::new(ManualClock::new(SystemTime::now()));
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let sink = log.clone();
-        let hooks = ServerHooks {
-            clock: clock.clone(),
-            log: Arc::new(move |line| sink.lock().unwrap().push(line)),
-        };
-        let modules = vec![
-            module("modules/case-0"),
-            module("tests/fixtures_events/events"),
-        ];
-        let shared = Arc::new(SharedModules::new(modules, Vec::new()));
-        let mut state = AppState::server_with(shared, config, hooks).unwrap();
-        setup(&mut state);
-        let peer: std::net::SocketAddr = "192.168.1.50:50000".parse().unwrap();
-        let app = app(state.clone()).layer(MockConnectInfo(peer));
-        let mut s = Server {
-            app,
-            state,
-            clock,
-            log,
-            fay: dummy(),
-            fay_cookie: String::new(),
-            _data: data,
-        };
-        s.fay = s.user_with("fay", &[UserRole::Facilitator]);
-        s.fay_cookie = s.cookie(&s.fay);
-        s
-    }
-
-    fn new() -> Self {
-        Self::with(|_| {})
-    }
-
-    fn server(&self) -> &trainer::server::ServerState {
-        self.state.server.as_deref().unwrap()
-    }
-
-    fn user_with(&self, username: &str, roles: &[UserRole]) -> User {
-        self.server()
-            .accounts
-            .create_user(username, &format!("{username} display"), None, roles)
-            .unwrap()
-    }
-
-    fn learner(&self, username: &str) -> User {
-        self.user_with(username, &[UserRole::Learner])
-    }
-
-    fn cookie(&self, user: &User) -> String {
-        let (secret, _) = self.server().sessions.create(&user.id).unwrap();
-        format!("{SESSION_COOKIE}={secret}")
-    }
-
-    async fn send_as(
-        &self,
-        cookie: Option<&str>,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> (StatusCode, Value) {
-        send(&self.app, cookie, method, path, body).await
-    }
-
-    async fn fac(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
-        let cookie = self.fay_cookie.clone();
-        self.send_as(Some(&cookie), method, path, body).await
-    }
-
-    /// A draft event on `module` with `tables` tables and `settings` laid
-    /// over the defaults.
-    async fn event(&self, module: &str, tables: usize, settings: Value) -> Ev {
-        let (status, body) = self
-            .fac(
-                Method::POST,
-                "/api/facilitator/events",
-                Some(
-                    json!({"title": format!("Event on {module}"), "module_id": module,
-                            "tables": tables, "settings": settings}),
-                ),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
-        Ev {
-            id: body["id"].as_str().unwrap().to_string(),
-            teams: body["teams"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|t| t["id"].as_str().unwrap().to_string())
-                .collect(),
-        }
-    }
-
-    async fn add(&self, ev: &Ev, body: Value) -> Value {
-        let (status, body) = self
-            .fac(
-                Method::POST,
-                &format!("/api/facilitator/events/{}/members", ev.id),
-                Some(body),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        body
-    }
-
-    async fn seat(&self, ev: &Ev, user: &User, team: Value) -> (StatusCode, Value) {
-        self.fac(
-            Method::PATCH,
-            &format!("/api/facilitator/events/{}/members/{}", ev.id, user.id),
-            Some(json!({ "team": team })),
-        )
-        .await
-    }
-
-    async fn go(&self, ev: &Ev, to: &str) {
-        let (status, body) = self
-            .fac(
-                Method::POST,
-                &format!("/api/facilitator/events/{}/transition", ev.id),
-                Some(json!({ "to": to })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{to}: {body}");
-    }
-
-    /// A running case-0 event (play `02-without-sql`) with `members`
-    /// seated at its first table.
-    async fn running_case(&self, members: &[&User]) -> Ev {
-        let ev = self.event("case-0", 2, json!({})).await;
-        let ids: Vec<&str> = members.iter().map(|u| u.id.as_str()).collect();
-        self.add(&ev, json!({"user_ids": ids, "team": ev.teams[0]}))
-            .await;
-        self.go(&ev, "lobby").await;
-        self.go(&ev, "running").await;
-        ev
-    }
-
-    fn events_of(&self, learner: &str) -> Vec<Event> {
-        self.state.store.events_for(learner).unwrap()
-    }
-
-    fn file_of(&self, learner: &str, key: &str, name: &str) -> Option<String> {
-        let set = self.state.modules.snapshot();
-        let m = set.modules.iter().find(|m| m.id == "case-0").unwrap();
-        let l = m.lesson(key).unwrap();
-        self.server()
-            .files
-            .get(learner, "case-0", key, i64::from(l.revision), name)
-            .unwrap()
-            .map(|f| f.content)
-    }
-}
-
-fn dummy() -> User {
-    User {
-        id: String::new(),
-        username: String::new(),
-        display_name: String::new(),
-        roles: Vec::new(),
-        team_id: None,
-        created_at: 0,
-        disabled: false,
-    }
-}
-
-async fn send(
-    app: &Router,
-    cookie: Option<&str>,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let mut req = Request::builder()
-        .method(method)
-        .uri(path)
-        .header("host", LAN)
-        .header("origin", LAN_ORIGIN);
-    if let Some(c) = cookie {
-        req = req.header("cookie", c);
-    }
-    let req = match body {
-        Some(b) => req
-            .header("content-type", "application/json")
-            .body(Body::from(b.to_string())),
-        None => req.body(Body::empty()),
-    }
-    .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let status = res.status();
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
 }
 
 fn lesson(key: &str) -> String {
@@ -315,14 +59,6 @@ async fn check(s: &Server, cookie: &str, key: &str, answer: &str) -> (StatusCode
         Some(json!({ "answer": answer })),
     )
     .await
-}
-
-fn kinds(events: &[Event], key: &str) -> Vec<EventKind> {
-    events
-        .iter()
-        .filter(|e| e.lesson_id.ends_with(&format!("/{key}")))
-        .map(|e| e.kind)
-        .collect()
 }
 
 fn usernames(v: &Value) -> Vec<String> {

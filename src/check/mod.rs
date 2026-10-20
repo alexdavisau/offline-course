@@ -213,6 +213,25 @@ impl CheckOutcome {
         self
     }
 
+    /// The goals this outcome of a `spec` check met. An outcome with no
+    /// goals of a check that has them (an answers file that doesn't read)
+    /// met none of the check's required goals, out of all of them (M5).
+    pub fn tally_for(&self, spec: &CheckSpec) -> Tally {
+        let required = match spec {
+            CheckSpec::Answers { items } => Some(items.iter().filter(|i| !i.optional).count()),
+            CheckSpec::Criteria { items } => Some(items.iter().filter(|i| !i.optional).count()),
+            _ => None,
+        };
+        match (&self.criteria, required) {
+            (None, Some(of)) => Tally {
+                right: 0,
+                of,
+                optional_met: 0,
+            },
+            _ => self.tally(),
+        }
+    }
+
     /// The goals this outcome met.
     pub fn tally(&self) -> Tally {
         match &self.criteria {

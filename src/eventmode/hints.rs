@@ -47,7 +47,8 @@ impl Window {
 }
 
 /// Whether `e` is a wrong answer on `lesson_id` that counts: a failed,
-/// non-blank attempt recorded by `server_device`, inside `w`. An attempt
+/// non-blank attempt recorded by `server_device`, inside `w`, that wasn't
+/// the server's fault (a run that couldn't be set up, M7). An attempt
 /// with no `blank` field (written before it existed) counts.
 pub fn is_wrong_answer(e: &Event, lesson_id: &str, w: Window, server_device: &str) -> bool {
     e.kind == EventKind::Attempt
@@ -56,6 +57,7 @@ pub fn is_wrong_answer(e: &Event, lesson_id: &str, w: Window, server_device: &st
         && w.contains(e.at)
         && e.detail.get("passed").and_then(|v| v.as_bool()) == Some(false)
         && e.detail.get("blank").and_then(|v| v.as_bool()) != Some(true)
+        && e.detail.get("fault").and_then(|v| v.as_bool()) != Some(true)
 }
 
 /// How many of `events` are wrong answers on `lesson_id` that count.
@@ -142,6 +144,7 @@ mod tests {
             attempt(9, wrong.clone()),
             attempt(20, wrong.clone()),
             attempt(12, json!({"passed": false, "blank": true})),
+            attempt(12, json!({"passed": false, "blank": false, "fault": true})),
             attempt(12, json!({"passed": true, "blank": false})),
             other_device,
             other_lesson,

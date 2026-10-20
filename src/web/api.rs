@@ -303,6 +303,16 @@ impl RoleExec {
         }
     }
 
+    /// Whether a run couldn't be set up: the server's fault, not the
+    /// learner's (M7), so the attempt never counts as a wrong answer.
+    fn fault(&self) -> bool {
+        #[cfg(feature = "sandbox")]
+        if let RoleExec::Sandbox(e) = self {
+            return e.outcome() == Some(crate::sandbox::RunOutcome::Error);
+        }
+        false
+    }
+
     /// The 429 or 503 to answer with when the sandbox refused this
     /// request; `None` when it ran, or tried nothing there.
     fn refusal(&self) -> Option<ApiError> {
@@ -409,20 +419,20 @@ fn table_events(state: &AppState, team: &TableGate) -> Result<Vec<Event>, ApiErr
         .events)
 }
 
-/// A table's hint on `t`'s lesson: its counted wrong answers there so
-/// far, the lesson's scoring window, and the table's events.
+/// A table's hint on `t`'s lesson, from its `events`: its counted wrong
+/// answers there so far, and the lesson's scoring window.
 fn table_hint(
     state: &AppState,
     team: &TableGate,
     t: &Target,
-) -> Result<(usize, hints::Window, Vec<Event>), ApiError> {
+    events: &[Event],
+) -> Result<(usize, hints::Window), ApiError> {
     let server = server_state(state).ok_or_else(|| internal("an event off the server"))?;
     let window =
         event_gate::lesson_window(&server.events, team, &t.lesson().key).map_err(event_error)?;
-    let events = table_events(state, team)?;
     let lesson_id = t.module().lesson_id(t.lesson());
-    let wrong = hints::wrong_answers(&events, &lesson_id, window, &state.device_id);
-    Ok((wrong, window, events))
+    let wrong = hints::wrong_answers(events, &lesson_id, window, &state.device_id);
+    Ok((wrong, window))
 }
 
 /// How `m` shows to `who` ([`event_gate::module_view`]); the local app
@@ -732,12 +742,16 @@ async fn lesson(
     };
     // Progress and work are the acting learner's: a member's table.
     let acting = g.as_ref().map(Gate::learner_id);
-    let (done, events) = match acting {
-        Some(id) => (
+    // A table's events are read once, by its exact id (P3).
+    let (done, events) = match (&g, acting) {
+        (Some(Gate::Event(team)), Some(id)) => {
+            (done_set(&state, id, m)?, table_events(&state, team)?)
+        }
+        (_, Some(id)) => (
             done_set(&state, id, m)?,
             state.store.events_for(id).map_err(internal)?,
         ),
-        None => (HashSet::new(), vec![]),
+        (_, None) => (HashSet::new(), vec![]),
     };
     // A member is shown only the event's lessons (P32).
     let view = g.as_ref().and_then(Gate::view);
@@ -810,7 +824,7 @@ async fn lesson(
     // A member never gets the hint in the lesson JSON, only whether and
     // when it opens; `POST …/hint` serves it once it has.
     if let Some(Gate::Event(team)) = &g {
-        let (wrong, _, _) = table_hint(&state, team, &t)?;
+        let (wrong, _) = table_hint(&state, team, &t, &events)?;
         let after = team.view.event.settings.hint_unlock_after;
         if let Some(obj) = body.as_object_mut() {
             obj.remove("hint_html");
@@ -967,6 +981,15 @@ fn event(state: &AppState, g: &Gate, t: &Target, kind: EventKind, mut detail: Va
 /// closed records nothing (Task 3 review M3).
 const TABLE_CHANGED: &str = "Your table changed while this was checking. Check again.";
 
+/// What running a check gave, before anything is saved or recorded.
+struct Ran {
+    outcome: CheckOutcome,
+    draft: Option<crate::work_store::Draft>,
+    blank: bool,
+    /// The run couldn't be set up (M7).
+    fault: bool,
+}
+
 async fn check(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -999,27 +1022,37 @@ async fn check(
     let (st, lid, uid) = (state.clone(), g.learner_id().to_string(), who.id.clone());
     let (t, outcome, refusal) = tokio::task::spawn_blocking(move || {
         let mut refusal = None;
-        let run = || -> Result<(CheckOutcome, Option<Saved>, bool), ApiError> {
+        let run = || -> Result<Ran, ApiError> {
             let (m, l) = (t.module(), t.lesson());
             let inputs = match st.work.check_inputs(&lid, m, l, answer, answers, base_seq) {
                 // A saved file that doesn't read isn't an answer: blank.
                 Err(WorkError::BadAnswers(msg)) => {
-                    return Ok((CheckOutcome::from_failures(vec![msg]), None, true))
+                    return Ok(Ran {
+                        outcome: CheckOutcome::from_failures(vec![msg]),
+                        draft: None,
+                        blank: true,
+                        fault: false,
+                    })
                 }
                 r => r.map_err(work_error)?,
             };
             let blank = inputs.is_blank(l);
             let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
             // On the server the learner's files, if any, go to the sandbox.
-            let outcome = match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
+            let (outcome, fault) = match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
                 Ok(exec) => {
                     let o = run_in_with(m, l, &inputs.dir, answer, answers, exec.get());
                     refusal = exec.refusal();
-                    o
+                    (o, exec.fault())
                 }
-                Err(why) => CheckOutcome::from_failures(vec![why]),
+                Err(why) => (CheckOutcome::from_failures(vec![why]), true),
             };
-            Ok((outcome, inputs.saved, blank))
+            Ok(Ran {
+                outcome,
+                draft: inputs.draft,
+                blank,
+                fault,
+            })
         };
         let outcome = run();
         (t, outcome, refusal)
@@ -1030,16 +1063,30 @@ async fn check(
     if let Some(r) = refusal {
         return Err(r);
     }
-    let (mut outcome, saved, blank) = outcome?;
+    let Ran {
+        mut outcome,
+        draft,
+        blank,
+        fault,
+    } = outcome?;
 
-    // The check ran for a while: read the gate again before recording, so
-    // a pause, close, move or removal in the meantime records nothing for
-    // the old table (M3).
+    // The check ran for a while: read the gate again before saving the
+    // draft or recording, so a pause, close, move or removal in the
+    // meantime changes nothing for the old table (M3).
     let again = gate(&state, &who, &t, event_gate::Action::Check)?;
     if !event_gate::same_table(&g, &again) {
         return Err(error(StatusCode::CONFLICT, TABLE_CHANGED));
     }
-    let tally = outcome.tally();
+    let saved = match &draft {
+        Some(d) => Some(
+            state
+                .work
+                .save_draft(g.learner_id(), t.module(), t.lesson(), d)
+                .map_err(work_error)?,
+        ),
+        None => None,
+    };
+    let tally = outcome.tally_for(&t.lesson().check);
     let mut attempt = event(
         &state,
         &g,
@@ -1051,6 +1098,7 @@ async fn check(
             "of": tally.of,
             "optional_met": tally.optional_met,
             "blank": blank,
+            "fault": fault,
         }),
     );
     // In an event the check's hint text waits for the lesson's hint to
@@ -1058,7 +1106,7 @@ async fn check(
     // goals are right (Alex Q5).
     let mut count_only = false;
     if let Gate::Event(team) = &g {
-        let (wrong, window, _) = table_hint(&state, team, &t)?;
+        let (wrong, window) = table_hint(&state, team, &t, &table_events(&state, team)?)?;
         let lesson_id = t.module().lesson_id(t.lesson());
         let this = hints::is_wrong_answer(&attempt, &lesson_id, window, &state.device_id);
         let after = team.view.event.settings.hint_unlock_after;
@@ -1197,18 +1245,21 @@ async fn hint(
         let Some(text) = learner_sections(&t.lesson().body_md).1 else {
             return Err(error(StatusCode::NOT_FOUND, "this lesson has no hint"));
         };
-        let (wrong, _, events) = table_hint(&state, team, &t)?;
+        let (wrong, _) = table_hint(&state, team, &t, &table_events(&state, team)?)?;
         let after = team.view.event.settings.hint_unlock_after;
         if !HintStatus::new(true, wrong, after).unlocked {
             return Err(error(StatusCode::LOCKED, hints::hint_locked(after, wrong)));
         }
-        let lesson_id = t.module().lesson_id(t.lesson());
-        if !hints::hint_opened(&events, &lesson_id, &state.device_id) {
-            state
-                .store
-                .append(&event(&state, &g, &t, EventKind::Hinted, detail))
-                .map_err(internal)?;
-        }
+        // Recorded once, under the store's lock, however many open it at
+        // once (M6).
+        let (lesson_id, device) = (t.module().lesson_id(t.lesson()), state.device_id.clone());
+        state
+            .store
+            .append_unless(
+                &event(&state, &g, &t, EventKind::Hinted, detail),
+                |history| hints::hint_opened(history, &lesson_id, &device),
+            )
+            .map_err(internal)?;
         return Ok(Json(json!({"hint_html": render(&text, &t.module().id)})).into_response());
     }
     state

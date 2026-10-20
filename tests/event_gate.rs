@@ -8,28 +8,15 @@
 //! and the reveal's wording come from the module files at test time, so no
 //! case text is written here.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::path::Path;
+use std::time::{Duration, UNIX_EPOCH};
 
-use axum::body::Body;
-use axum::extract::connect_info::MockConnectInfo;
-use axum::http::{Method, Request, StatusCode};
-use axum::Router;
-use http_body_util::BodyExt;
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
-use tower::ServiceExt;
-use trainer::accounts::{ManualClock, User, UserRole};
 use trainer::check::CheckSpec;
 use trainer::module::{learner_sections, load_module, Lesson, Module};
 use trainer::progress::{Event, EventKind};
-use trainer::server::{ServerConfig, ServerHooks};
-use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::roles::LEARNER_MUTATIONS;
-use trainer::web::{app, AppState, SharedModules};
-
-const LAN: &str = "192.168.1.22:8747";
-const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
 
 const LOBBY: &str = "The facilitator hasn't started yet";
 const GATED: &str = "The facilitator opens this at the end";
@@ -53,29 +40,13 @@ const GATED_KEY: &str = "five-decisions";
 #[path = "support/runtime.rs"]
 mod support;
 
+#[path = "support/events.rs"]
+mod events;
 #[cfg(feature = "sandbox")]
-fn shared_sandbox() -> Arc<trainer::sandbox::Sandbox> {
-    use std::sync::OnceLock;
-    use trainer::sandbox::{Sandbox, SandboxConfig};
-    static S: OnceLock<(Arc<Sandbox>, tempfile::TempDir)> = OnceLock::new();
-    S.get_or_init(|| {
-        support::require_sqlite("the event gate sandbox tests");
-        let scratch = tempfile::tempdir().unwrap();
-        let mut cfg = SandboxConfig::new(support::runtime_dir(), scratch.path());
-        cfg.dev_scratch = true;
-        (Sandbox::new(cfg).unwrap(), scratch)
-    })
-    .0
-    .clone()
-}
-
-fn repo(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
-}
-
-fn module(path: &str) -> Module {
-    load_module(&repo(path)).expect("module loads")
-}
+use events::repo;
+#[cfg(feature = "sandbox")]
+use events::shared_sandbox;
+use events::{kinds, module, send, Server};
 
 fn case0() -> Module {
     module("modules/case-0")
@@ -140,218 +111,8 @@ fn check_hints(m: &Module, key: &str) -> Vec<String> {
     }
 }
 
-struct Server {
-    app: Router,
-    state: AppState,
-    clock: Arc<ManualClock>,
-    fay_cookie: String,
-    _data: tempfile::TempDir,
-}
-
-struct Ev {
-    id: String,
-    teams: Vec<String>,
-}
-
-impl Ev {
-    fn team_learner(&self, i: usize) -> String {
-        format!("team:{}", self.teams[i])
-    }
-}
-
-impl Server {
-    fn with_modules(modules: Vec<Module>, setup: impl FnOnce(&mut AppState)) -> Self {
-        let data = tempfile::tempdir().unwrap();
-        let config = ServerConfig {
-            bind: "0.0.0.0:8747".parse().unwrap(),
-            public_origins: vec![LAN_ORIGIN.parse().unwrap()],
-            trusted_proxies: Vec::new(),
-            cookie_secure: Default::default(),
-            data_dir: data.path().to_path_buf(),
-            modules_dir: data.path().join("modules"),
-        };
-        let clock = Arc::new(ManualClock::new(SystemTime::now()));
-        let hooks = ServerHooks {
-            clock: clock.clone(),
-            log: Arc::new(|_| {}),
-        };
-        let shared = Arc::new(SharedModules::new(modules, Vec::new()));
-        let mut state = AppState::server_with(shared, config, hooks).unwrap();
-        setup(&mut state);
-        let peer: std::net::SocketAddr = "192.168.1.50:50000".parse().unwrap();
-        let app = app(state.clone()).layer(MockConnectInfo(peer));
-        let mut s = Server {
-            app,
-            state,
-            clock,
-            fay_cookie: String::new(),
-            _data: data,
-        };
-        let fay = s.user_with("fay", &[UserRole::Facilitator]);
-        s.fay_cookie = s.cookie(&fay);
-        s
-    }
-
-    fn new() -> Self {
-        Self::with_modules(vec![case0()], |_| {})
-    }
-
-    fn server(&self) -> &trainer::server::ServerState {
-        self.state.server.as_deref().unwrap()
-    }
-
-    fn user_with(&self, username: &str, roles: &[UserRole]) -> User {
-        self.server()
-            .accounts
-            .create_user(username, &format!("{username} display"), None, roles)
-            .unwrap()
-    }
-
-    fn learner(&self, username: &str) -> User {
-        self.user_with(username, &[UserRole::Learner])
-    }
-
-    fn cookie(&self, user: &User) -> String {
-        let (secret, _) = self.server().sessions.create(&user.id).unwrap();
-        format!("{SESSION_COOKIE}={secret}")
-    }
-
-    async fn send(
-        &self,
-        cookie: &str,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> (StatusCode, Value) {
-        send(&self.app, Some(cookie), method, path, body).await
-    }
-
-    async fn fac(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
-        let cookie = self.fay_cookie.clone();
-        self.send(&cookie, method, path, body).await
-    }
-
-    /// A draft event on `module` with `tables` tables and `settings` over
-    /// the defaults.
-    async fn event(&self, module: &str, tables: usize, settings: Value) -> Ev {
-        let (status, body) = self
-            .fac(
-                Method::POST,
-                "/api/facilitator/events",
-                Some(json!({"title": "Gate test", "module_id": module,
-                            "tables": tables, "settings": settings})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
-        Ev {
-            id: body["id"].as_str().unwrap().to_string(),
-            teams: body["teams"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|t| t["id"].as_str().unwrap().to_string())
-                .collect(),
-        }
-    }
-
-    async fn seat(&self, ev: &Ev, users: &[&User], table: usize) {
-        let ids: Vec<&str> = users.iter().map(|u| u.id.as_str()).collect();
-        let (status, body) = self
-            .fac(
-                Method::POST,
-                &format!("/api/facilitator/events/{}/members", ev.id),
-                Some(json!({"user_ids": ids, "team": ev.teams[table]})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-    }
-
-    async fn go(&self, ev: &Ev, to: &str) {
-        let (status, body) = self
-            .fac(
-                Method::POST,
-                &format!("/api/facilitator/events/{}/transition", ev.id),
-                Some(json!({ "to": to })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{to}: {body}");
-    }
-
-    /// Walks a fresh event to `state` (`lobby` … `closed`).
-    async fn reach(&self, ev: &Ev, state: &str) {
-        let path: &[&str] = match state {
-            "lobby" => &["lobby"],
-            "running" => &["lobby", "running"],
-            "paused" => &["lobby", "running", "paused"],
-            "revealed" => &["lobby", "running", "revealed"],
-            "closed" => &["lobby", "running", "revealed", "closed"],
-            other => panic!("no state {other}"),
-        };
-        for to in path {
-            self.go(ev, to).await;
-        }
-    }
-
-    /// A case-0 event (play `02-without-sql`, gated `03-case-closed`) with
-    /// `members` at its first table, in `state`.
-    async fn case_event(&self, members: &[&User], settings: Value, state: &str) -> Ev {
-        let ev = self.event("case-0", 2, settings).await;
-        self.seat(&ev, members, 0).await;
-        self.reach(&ev, state).await;
-        ev
-    }
-
-    /// Every event under `learner`, read by that exact id.
-    fn events_of(&self, learner: &str) -> Vec<Event> {
-        self.state
-            .store
-            .events_after(&[learner.to_string()], 0, 100_000)
-            .unwrap()
-            .events
-    }
-}
-
-async fn send(
-    app: &Router,
-    cookie: Option<&str>,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let mut req = Request::builder()
-        .method(method)
-        .uri(path)
-        .header("host", LAN)
-        .header("origin", LAN_ORIGIN);
-    if let Some(c) = cookie {
-        req = req.header("cookie", c);
-    }
-    let req = match body {
-        Some(b) => req
-            .header("content-type", "application/json")
-            .body(Body::from(b.to_string())),
-        None => req.body(Body::empty()),
-    }
-    .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let status = res.status();
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
-
 fn lesson_path(module: &str, key: &str) -> String {
     format!("/api/lessons/{module}/{key}")
-}
-
-fn kinds(events: &[Event], key: &str) -> Vec<EventKind> {
-    events
-        .iter()
-        .filter(|e| e.lesson_id.ends_with(&format!("/{key}")))
-        .map(|e| e.kind)
-        .collect()
 }
 
 async fn check_answer(s: &Server, cookie: &str, key: &str, answer: &str) -> (StatusCode, Value) {
@@ -479,7 +240,7 @@ async fn drive(
     want: impl Fn(&str) -> Want,
 ) {
     for r in acting_requests(key, answers_lesson) {
-        let before = s.events_of(team).len();
+        let before = s.events_by_id(team).len();
         let (status, body) = s.send(cookie, r.method.clone(), &r.path, r.body).await;
         let msg = body["error"].as_str().unwrap_or("");
         // Preview never runs on the server: 409 for everyone, ungated.
@@ -499,7 +260,7 @@ async fn drive(
                 assert_eq!(status, code, "{key} {}: {body}", r.row);
                 assert_eq!(msg, text, "{key} {}", r.row);
                 assert_eq!(
-                    s.events_of(team).len(),
+                    s.events_by_id(team).len(),
                     before,
                     "{key} {}: a refused request recorded something",
                     r.row
@@ -653,8 +414,8 @@ async fn gate_table_closed_both_columns() {
             .await;
         assert_eq!(status, StatusCode::OK, "{key}");
     }
-    assert!(s.events_of(&team).is_empty(), "nothing for the table");
-    assert!(!s.events_of(&sam.id).is_empty(), "practice is theirs");
+    assert!(s.events_by_id(&team).is_empty(), "nothing for the table");
+    assert!(!s.events_by_id(&sam.id).is_empty(), "practice is theirs");
 }
 
 #[tokio::test]
@@ -674,7 +435,7 @@ async fn paused_event_refuses_every_acting_route() {
         .await;
     assert_eq!(status, StatusCode::OK);
     s.go(&ev, "paused").await;
-    let before = s.events_of(&team).len();
+    let before = s.events_by_id(&team).len();
 
     // A check submitted during the pause is refused and records nothing,
     // even with the right answer.
@@ -694,7 +455,7 @@ async fn paused_event_refuses_every_acting_route() {
         })
         .await;
     }
-    assert_eq!(s.events_of(&team).len(), before);
+    assert_eq!(s.events_by_id(&team).len(), before);
     let (_, got) = s.send(&a, Method::GET, &file, None).await;
     assert_eq!(got["content"], "draft", "the pause changed no draft");
 
@@ -752,7 +513,7 @@ async fn gated_lesson_withheld_until_reveal() {
         .find(|l| l["key"] == GATED_KEY)
         .unwrap();
     assert_eq!(row["locked"], true, "{row}");
-    assert!(s.events_of(&team).is_empty());
+    assert!(s.events_by_id(&team).is_empty());
 
     s.go(&ev, "revealed").await;
     let (status, body) = lesson_get(&s, &c, GATED_KEY).await;
@@ -763,7 +524,7 @@ async fn gated_lesson_withheld_until_reveal() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["passed"], true, "{body}");
     assert_eq!(
-        kinds(&s.events_of(&team), GATED_KEY),
+        kinds(&s.events_by_id(&team), GATED_KEY),
         [EventKind::Attempt, EventKind::Passed]
     );
 }
@@ -932,7 +693,7 @@ async fn hint_locked_until_n_wrong_answers() {
     let (status, again) = open_hint(&s, &b, CLUE).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(again, body);
-    let hinted = kinds(&s.events_of(&team), CLUE)
+    let hinted = kinds(&s.events_by_id(&team), CLUE)
         .into_iter()
         .filter(|k| *k == EventKind::Hinted)
         .count();
@@ -976,7 +737,7 @@ async fn blank_attempts_do_not_unlock_hint() {
         );
     }
     let attempts: Vec<Event> = s
-        .events_of(&team)
+        .events_by_id(&team)
         .into_iter()
         .filter(|e| e.kind == EventKind::Attempt)
         .collect();
@@ -1021,7 +782,7 @@ async fn blank_editor_attempt_does_not_unlock_hint() {
     let (status, body) = open_hint(&s, &c, key).await;
     assert_eq!(status, StatusCode::LOCKED, "{body}");
     let attempt = s
-        .events_of(&team)
+        .events_by_id(&team)
         .into_iter()
         .find(|e| e.kind == EventKind::Attempt)
         .unwrap();
@@ -1119,8 +880,8 @@ async fn wrong_answers_from_another_table_do_not_count() {
     let (ann, bob) = (s.learner("ann"), s.learner("bob"));
     let (a, b) = (s.cookie(&ann), s.cookie(&bob));
     let ev = s.event("case-0", 2, json!({"hint_unlock_after": 1})).await;
-    s.seat(&ev, &[&ann], 0).await;
-    s.seat(&ev, &[&bob], 1).await;
+    s.seat_at(&ev, &[&ann], 0).await;
+    s.seat_at(&ev, &[&bob], 1).await;
     s.reach(&ev, "running").await;
     let (_, body) = check_answer(&s, &b, CLUE, "nope").await;
     assert_eq!(body["passed"], false);
@@ -1144,7 +905,7 @@ async fn wrong_answers_outside_the_window_do_not_count() {
     let sam = s.learner("sam");
     let c = s.cookie(&sam);
     let ev = s.event("case-0", 1, json!({"hint_unlock_after": 1})).await;
-    s.seat(&ev, &[&sam], 0).await;
+    s.seat_at(&ev, &[&sam], 0).await;
     // A wrong answer written under the table before the event ran (as an
     // older binary or a restore might leave one) doesn't count.
     let set = s.state.modules.snapshot();
@@ -1192,7 +953,7 @@ async fn member_solution_refused() {
             assert_eq!(body.get("files"), None);
         }
     }
-    let team = s.events_of(&ev.team_learner(0));
+    let team = s.events_by_id(&ev.team_learner(0));
     assert!(team.iter().all(|e| e.kind != EventKind::Revealed));
 }
 
@@ -1231,7 +992,7 @@ async fn accusation_feedback_is_count_only() {
     }
     // The attempt detail carries the tally (P19, P20) and the person.
     let attempt = s
-        .events_of(&ev.team_learner(0))
+        .events_by_id(&ev.team_learner(0))
         .into_iter()
         .find(|e| e.kind == EventKind::Attempt)
         .unwrap();
@@ -1255,7 +1016,7 @@ async fn accusation_feedback_is_count_only() {
     let (_, practice) = check_answers(&s, &o, ACCUSATION, &answers).await;
     assert!(practice["criteria"].is_array(), "{practice}");
     assert!(practice["failures"].is_array(), "{practice}");
-    let own = s.events_of(&out.id);
+    let own = s.events_by_id(&out.id);
     assert_eq!(own[0].detail["right"], 4, "{:?}", own[0]);
     assert_eq!(own[0].detail.get("actor_user_id"), None);
 }
@@ -1308,24 +1069,287 @@ async fn event_times_come_from_the_server_clock() {
     let (sam, out) = (s.learner("sam"), s.learner("out"));
     let (c, o) = (s.cookie(&sam), s.cookie(&out));
     let ev = s.case_event(&[&sam], json!({}), "running").await;
-    s.clock.advance(Duration::from_secs(40 * 86_400));
+    // Hours, not days: the sessions must outlive the jump.
+    s.clock.advance(Duration::from_secs(3 * 3600));
     let want = s.clock_now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
-    check_answer(&s, &c, CLUE, "nope").await;
-    check_answer(&s, &o, CLUE, "nope").await;
-    for e in s
-        .events_of(&ev.team_learner(0))
-        .into_iter()
-        .chain(s.events_of(&out.id))
-    {
-        assert_eq!(e.at, want, "{e:?}");
+    for cookie in [&c, &o] {
+        let (status, body) = check_answer(&s, cookie, CLUE, "nope").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    for learner in [ev.team_learner(0), out.id.clone()] {
+        let attempts: Vec<Event> = s
+            .events_by_id(&learner)
+            .into_iter()
+            .filter(|e| e.kind == EventKind::Attempt)
+            .collect();
+        assert_eq!(attempts.len(), 1, "{learner}: {attempts:?}");
+        assert_eq!(attempts[0].at, want, "{:?}", attempts[0]);
     }
 }
 
-impl Server {
-    fn clock_now(&self) -> SystemTime {
-        use trainer::accounts::Clock;
-        self.clock.now()
+// ------------------------------------------------------------ edge cases
+
+/// An accusation whose saved boxes don't read still says how many goals
+/// there are: none of the six right, never "0 of 1" (review M5).
+#[tokio::test]
+async fn unreadable_answers_count_out_of_every_goal() {
+    let s = Server::new();
+    let sam = s.learner("sam");
+    let c = s.cookie(&sam);
+    let m = case0();
+    let ev = s.case_event(&[&sam], json!({}), "running").await;
+    let revision = i64::from(lesson_of(&m, ACCUSATION).revision);
+    s.server()
+        .files
+        .save(
+            &ev.team_learner(0),
+            "case-0",
+            ACCUSATION,
+            revision,
+            "answers.toml",
+            "answers = [",
+            None,
+        )
+        .unwrap();
+    let (status, body) = s
+        .send(
+            &c,
+            Method::POST,
+            &format!("{}/check", lesson_path("case-0", ACCUSATION)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["passed"], false, "{body}");
+    assert_eq!(
+        (body["right"].clone(), body["of"].clone()),
+        (json!(0), json!(6)),
+        "{body}"
+    );
+    assert_eq!(body.get("failures"), None, "{body}");
+}
+
+/// Opening a hint from several devices at once records one `hinted` row
+/// (review M6).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_hint_opens_record_one() {
+    let s = Server::new();
+    let (ann, bob) = (s.learner("ann"), s.learner("bob"));
+    let cookies = [s.cookie(&ann), s.cookie(&bob)];
+    let ev = s
+        .case_event(&[&ann, &bob], json!({"hint_unlock_after": 0}), "running")
+        .await;
+    let path = format!("{}/hint", lesson_path("case-0", CLUE));
+    let mut opens = tokio::task::JoinSet::new();
+    for n in 0..16 {
+        let (app, cookie, path) = (s.app.clone(), cookies[n % 2].clone(), path.clone());
+        opens.spawn(async move { send(&app, Some(&cookie), Method::POST, &path, None).await });
     }
+    while let Some(r) = opens.join_next().await {
+        let (status, body) = r.unwrap();
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let hinted = kinds(&s.events_by_id(&ev.team_learner(0)), CLUE)
+        .into_iter()
+        .filter(|k| *k == EventKind::Hinted)
+        .count();
+    assert_eq!(hinted, 1);
+}
+
+/// The store's half of that: the history is read and the row appended
+/// under one lock, so threads that all look at once still append once.
+#[test]
+fn append_unless_appends_once_under_contention() {
+    use trainer::progress::ProgressStore;
+    let dir = tempfile::tempdir().unwrap();
+    let store = std::sync::Arc::new(ProgressStore::open(&dir.path().join("p.db")).unwrap());
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let threads: Vec<_> = (0..8)
+        .map(|n| {
+            let (store, barrier) = (store.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                let e = Event {
+                    event_id: format!("hint-{n}"),
+                    learner_id: "team:t".into(),
+                    device_id: "server".into(),
+                    module_id: "case-0".into(),
+                    module_version: "1".into(),
+                    lesson_id: "case-0/x".into(),
+                    kind: EventKind::Hinted,
+                    detail: json!({}),
+                    at: 0,
+                };
+                barrier.wait();
+                store
+                    .append_unless(&e, |history| {
+                        // Slow to decide, as a busy server might be.
+                        std::thread::sleep(Duration::from_millis(20));
+                        history.iter().any(|h| h.kind == EventKind::Hinted)
+                    })
+                    .unwrap()
+            })
+        })
+        .collect();
+    let appended = threads
+        .into_iter()
+        .map(|t| t.join().unwrap())
+        .filter(|new| *new)
+        .count();
+    assert_eq!(appended, 1);
+    assert_eq!(store.events_for("team:t").unwrap().len(), 1);
+}
+
+/// A run the server couldn't set up fails closed, but it is the server's
+/// fault: it never counts as a wrong answer, so it can't open a hint
+/// (review M7).
+#[cfg(feature = "sandbox")]
+#[tokio::test]
+async fn a_server_fault_is_not_a_wrong_answer() {
+    use trainer::sandbox::{Sandbox, SandboxConfig};
+    support::require_sqlite("the event gate sandbox tests");
+    let scratch = tempfile::tempdir().unwrap();
+    let mut cfg = SandboxConfig::new(support::runtime_dir(), scratch.path());
+    cfg.dev_scratch = true;
+    let sandbox = Sandbox::new(cfg).unwrap();
+    // The scratch folder goes away under it: no run can be set up.
+    std::fs::remove_dir_all(scratch.path()).unwrap();
+    let s = Server::with_modules(vec![case0()], |st| st.sandbox = Some(sandbox));
+    let sam = s.learner("sam");
+    let c = s.cookie(&sam);
+    let ev = s
+        .case_event(
+            &[&sam],
+            json!({"play_chapters": ["01-the-case"], "hint_unlock_after": 1}),
+            "running",
+        )
+        .await;
+    let key = "counted-twice";
+    let base = lesson_path("case-0", key);
+    let (status, _) = s
+        .send(
+            &c,
+            Method::PUT,
+            &format!("{base}/files/query.sql"),
+            Some(json!({"content": "SELECT 1 FROM customers;"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = s
+        .send(&c, Method::POST, &format!("{base}/check"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["passed"], false, "fails closed: {body}");
+    let attempt = s
+        .events_by_id(&ev.team_learner(0))
+        .into_iter()
+        .find(|e| e.kind == EventKind::Attempt)
+        .expect("the attempt is still recorded");
+    assert_eq!(attempt.detail["fault"], true, "{attempt:?}");
+    let (status, body) = open_hint(&s, &c, key).await;
+    assert_eq!(status, StatusCode::LOCKED, "{body}");
+    assert_eq!(
+        body["error"],
+        "The hint opens after 1 wrong answer (0 so far)"
+    );
+}
+
+/// A query slow enough to hold the sandbox for a few seconds, whose rows
+/// are wrong.
+#[cfg(feature = "sandbox")]
+const SLOW_QUERY: &str = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c \
+     WHERE x < 3000000) SELECT count(*), 'slow' FROM c;";
+
+/// Starts a member's slow check, waits until it is running in the
+/// sandbox, then does `meanwhile` and returns the check's answer.
+#[cfg(feature = "sandbox")]
+async fn slow_check_while<F: std::future::Future<Output = ()>>(
+    s: &Server,
+    cookie: &str,
+    member: &str,
+    key: &str,
+    meanwhile: F,
+) -> (StatusCode, Value) {
+    use trainer::sandbox::QuotaRefusal;
+    let base = lesson_path("case-0", key);
+    let (status, _) = s
+        .send(
+            cookie,
+            Method::PUT,
+            &format!("{base}/files/query.sql"),
+            Some(json!({ "content": SLOW_QUERY })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (app, cookie, path) = (s.app.clone(), cookie.to_string(), format!("{base}/check"));
+    let running =
+        tokio::spawn(async move { send(&app, Some(&cookie), Method::POST, &path, None).await });
+    let sandbox = s.state.sandbox.clone().unwrap();
+    let started = std::time::Instant::now();
+    while sandbox.quotas().would_refuse(member, s.clock_now()) != Some(QuotaRefusal::StillGoing) {
+        assert!(
+            !running.is_finished(),
+            "the check ended before it was seen running"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the check never started"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    meanwhile.await;
+    assert!(
+        !running.is_finished(),
+        "the query was too fast to test with"
+    );
+    running.await.unwrap()
+}
+
+/// The gate is read again before an attempt is recorded (review M2): a
+/// check still running when the event pauses, or its member moves table,
+/// records nothing for the old table.
+#[cfg(feature = "sandbox")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn second_gate_read_before_recording() {
+    let s = Server::with_modules(vec![case0()], |st| st.sandbox = Some(shared_sandbox()));
+    let sam = s.learner("sam");
+    let c = s.cookie(&sam);
+    let ev = s
+        .case_event(
+            &[&sam],
+            json!({"play_chapters": ["01-the-case"]}),
+            "running",
+        )
+        .await;
+    let key = "upstream";
+
+    let (status, body) = slow_check_while(&s, &c, &sam.id, key, s.go(&ev, "paused")).await;
+    assert_eq!(status, StatusCode::LOCKED, "{body}");
+    assert_eq!(body["error"], PAUSED);
+    assert!(
+        s.events_by_id(&ev.team_learner(0)).is_empty(),
+        "paused: nothing recorded"
+    );
+
+    s.go(&ev, "running").await;
+    s.clock.advance(Duration::from_secs(3));
+    let move_to_two = async {
+        let (status, body) = s
+            .fac(
+                Method::PATCH,
+                &format!("/api/facilitator/events/{}/members/{}", ev.id, sam.id),
+                Some(json!({ "team": ev.teams[1] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    };
+    let (status, body) = slow_check_while(&s, &c, &sam.id, key, move_to_two).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"],
+        "Your table changed while this was checking. Check again."
+    );
+    assert!(s.events_by_id(&ev.team_learner(0)).is_empty());
+    assert!(s.events_by_id(&ev.team_learner(1)).is_empty());
 }
 
 // ------------------------------------------------- Python and SQL tampering
@@ -1392,7 +1416,7 @@ async fn tampering_cannot_score_in_events() {
     let sam = s.learner("sam");
     let c = s.cookie(&sam);
     let ev = s.event("events", 1, json!({})).await;
-    s.seat(&ev, &[&sam], 0).await;
+    s.seat_at(&ev, &[&sam], 0).await;
     s.reach(&ev, "running").await;
 
     let scratch = tempfile::tempdir().unwrap();
@@ -1434,8 +1458,8 @@ async fn tampering_cannot_score_in_events() {
             assert_eq!(body["error"], EVENT_PYTHON_REASON);
         }
     }
-    assert!(s.events_of(&ev.team_learner(0)).is_empty(), "no attempt");
-    assert!(s.events_of(&sam.id).is_empty());
+    assert!(s.events_by_id(&ev.team_learner(0)).is_empty(), "no attempt");
+    assert!(s.events_by_id(&sam.id).is_empty());
 }
 
 /// Literal SQL for one value of a result row.
@@ -1537,7 +1561,7 @@ async fn sql_tampering_fails_in_events() {
         }
     }
     assert!(s
-        .events_of(&ev.team_learner(0))
+        .events_by_id(&ev.team_learner(0))
         .iter()
         .all(|e| e.kind != EventKind::Passed));
 }

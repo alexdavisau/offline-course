@@ -184,6 +184,22 @@ impl ProgressStore {
         Ok(r)
     }
 
+    /// Appends `e` unless `already` says the history of `e.learner_id`
+    /// (that exact id, no identity set) holds it, under one lock, so
+    /// overlapping requests record it once. `true` when it was appended.
+    pub fn append_unless(
+        &self,
+        e: &Event,
+        already: impl FnOnce(&[Event]) -> bool,
+    ) -> anyhow::Result<bool> {
+        let conn = self.conn();
+        let history = read_events(&conn, std::slice::from_ref(&e.learner_id))?;
+        if already(&history) {
+            return Ok(false);
+        }
+        insert_event(&conn, e)
+    }
+
     /// Every event of the learner's identity set (design §3.4): the
     /// learner and every id linked to them, oldest first.
     pub fn events_for(&self, learner_id: &str) -> anyhow::Result<Vec<Event>> {
