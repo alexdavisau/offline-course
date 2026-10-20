@@ -12,14 +12,38 @@
 //! - the **identity**: a seated member acts as their table
 //!   ([`super::identity`]).
 //!
-//! The state rules (lobby, pause, the gated reveal, hints and Show answer)
-//! are Task 4's, and read the [`Action`]. Everyone else, and every other
-//! module, is untouched.
+//! Then, for a seated member (Task 4), by the [`Action`]:
+//! - **Python** refused at request time: a lesson with an editable `.py`
+//!   (a module reload can make one) is 409 [`super::EVENT_PYTHON_REASON`]
+//!   for every action but viewing (P4);
+//! - **Show answer** is off: 403 [`SOLUTION_OFF`] in every state;
+//! - the **state rules** ([`EventView::rule`]):
+//!
+//! | State | Play lessons | Gated lessons |
+//! |---|---|---|
+//! | `lobby` | a waiting card ([`LOBBY`]); every action 423 | locked ([`GATED`]) |
+//! | `running` | everything; the hint as [`super::hints`] says | locked |
+//! | `paused` | viewing only; every action 423 [`PAUSED`] | locked |
+//! | `revealed` | viewing only; every action 423 [`CASE_CLOSED`] | everything |
+//!
+//! A locked lesson's JSON is a card (`{key, title, locked, reason}`) and
+//! every action on it, its file and answer reads included, is 423. After
+//! `closed` the member is themselves again. Everyone else, and every
+//! other module, is untouched.
+//!
+//! The gate is read once, when a request starts. A check runs for seconds,
+//! so `check` reads it again just before it records the attempt
+//! ([`same_table`]); what is left is the moment between that read and the
+//! write, which the scorer's window covers for the reveal and the close
+//! (Task 5).
 
 use std::collections::HashSet;
 
+use super::hints::Window;
 use super::identity::{event_seat, Seat};
-use super::{Event, EventError, EventResult, EventState, EventStore, Team, TeamMode};
+use super::{
+    refuse_learner_python, Event, EventError, EventResult, EventState, EventStore, Team, TeamMode,
+};
 use crate::module::{Lesson, Module};
 
 /// What a member is told about a lesson outside the event.
@@ -28,6 +52,16 @@ pub const OUT_OF_SCOPE: &str = "That isn't part of this event";
 pub const WAIT_FOR_SEAT: &str = "Waiting for the facilitator to seat you";
 /// What an unseated member of a `self_select` event is told.
 pub const PICK_TABLE: &str = "Pick your table first";
+/// A play lesson before the event starts.
+pub const LOBBY: &str = "The facilitator hasn't started yet";
+/// A gated lesson before the reveal.
+pub const GATED: &str = "The facilitator opens this at the end";
+/// Any action on a play lesson while the event is paused.
+pub const PAUSED: &str = "Paused by the facilitator";
+/// Any action on a play lesson after the reveal.
+pub const CASE_CLOSED: &str = "The case is closed";
+/// Show answer, for a member, in any state (Alex Q6).
+pub const SOLUTION_OFF: &str = "Show answer is off during events";
 
 /// What a lesson request does, for the state rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +109,51 @@ impl EventView {
     /// Whether the lesson is gated and the facilitator hasn't revealed it.
     pub fn locked(&self, key: &str) -> bool {
         self.gated.contains(key) && self.event.state != EventState::Revealed
+    }
+
+    /// Whether the lesson is in a gated chapter.
+    pub fn is_gated(&self, key: &str) -> bool {
+        self.gated.contains(key)
+    }
+
+    /// Why the lesson shows as a card instead of itself: gated before the
+    /// reveal, or any lesson in the lobby.
+    pub fn card(&self, key: &str) -> Option<&'static str> {
+        if self.locked(key) {
+            Some(GATED)
+        } else if self.event.state == EventState::Lobby {
+            Some(LOBBY)
+        } else {
+            None
+        }
+    }
+
+    /// Why the lesson can be viewed but not acted on: a play lesson while
+    /// paused or after the reveal.
+    fn read_only(&self, key: &str) -> Option<&'static str> {
+        if self.gated.contains(key) {
+            return None;
+        }
+        match self.event.state {
+            EventState::Paused => Some(PAUSED),
+            EventState::Revealed => Some(CASE_CLOSED),
+            _ => None,
+        }
+    }
+
+    /// The state rules for a seated member's `a` on `key` (the table in
+    /// the module docs). The hint's own rule is the hint route's.
+    pub fn rule(&self, key: &str, a: Action) -> EventResult<()> {
+        if a == Action::Solution {
+            return Err(EventError::Forbidden(SOLUTION_OFF.into()));
+        }
+        if let Some(why) = self.card(key) {
+            return Err(EventError::Locked(why.into()));
+        }
+        match self.read_only(key) {
+            Some(why) if a != Action::View => Err(EventError::Locked(why.into())),
+            _ => Ok(()),
+        }
     }
 
     /// The learner id the member acts as here: their table's, once seated.
@@ -152,16 +231,9 @@ impl Gate {
     }
 }
 
-/// The gate for `user`'s `action` on lesson `l` of `m`. The scope comes
-/// first (403), then the seating (423); a seated member acts as their
-/// table. Task 4 adds the state rules, which read `_action`.
-pub fn gate(
-    store: &EventStore,
-    user: &str,
-    m: &Module,
-    l: &Lesson,
-    _action: Action,
-) -> EventResult<Gate> {
+/// The scope (403) and the seating (423): who `user` acts as on `l`,
+/// before any rule that reads the action.
+fn seated(store: &EventStore, user: &str, m: &Module, l: &Lesson) -> EventResult<Gate> {
     let view = match module_view(store, user, m)? {
         ModuleView::Own => return Ok(Gate::own(user)),
         ModuleView::Event(view) => view,
@@ -183,4 +255,55 @@ pub fn gate(
         team,
         actor_user_id: user.to_string(),
     })))
+}
+
+/// The gate for `user`'s `action` on lesson `l` of `m`: the scope (403),
+/// the seating (423), then for a seated member the Python re-check (409,
+/// P4), Show answer (403) and the state rules (423). A seated member acts
+/// as their table.
+pub fn gate(
+    store: &EventStore,
+    user: &str,
+    m: &Module,
+    l: &Lesson,
+    action: Action,
+) -> EventResult<Gate> {
+    let g = seated(store, user, m, l)?;
+    if let Gate::Event(t) = &g {
+        if action != Action::View {
+            // The lesson as loaded now: a reload can change it (P4).
+            refuse_learner_python(l).map_err(|why| EventError::Conflict(why.into()))?;
+        }
+        t.view.rule(&l.key, action)?;
+    }
+    Ok(g)
+}
+
+/// The gate for the lesson GET: who `user` acts as, and, for a member,
+/// why the lesson shows as a card (`{key, title, locked, reason}`) rather
+/// than itself (P22: placed after `Target::find`).
+pub fn lesson_gate(
+    store: &EventStore,
+    user: &str,
+    m: &Module,
+    l: &Lesson,
+) -> EventResult<(Gate, Option<&'static str>)> {
+    let g = seated(store, user, m, l)?;
+    let card = g.view().and_then(|v| v.card(&l.key));
+    Ok((g, card))
+}
+
+/// The lesson's scoring window in the member's event, from the log rows
+/// this binary can read (rows of unknown kinds are skipped, per row).
+pub fn lesson_window(store: &EventStore, t: &TableGate, key: &str) -> EventResult<Window> {
+    let log = store.readable_log(&t.view.event.id)?;
+    Ok(Window::for_lesson(&log, t.view.is_gated(key)))
+}
+
+/// Whether `again`, the gate read a second time, still lets the request
+/// write where `first` would: the same learner id, so a check that ran
+/// while the event paused or closed, or while its member was moved or
+/// removed, isn't recorded for the old table (Task 3 review M3).
+pub fn same_table(first: &Gate, again: &Gate) -> bool {
+    first.learner_id() == again.learner_id()
 }

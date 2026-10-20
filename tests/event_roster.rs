@@ -829,18 +829,22 @@ async fn every_lesson_route_acts_for_the_team() {
     let (status, body) = check(&s, &a, key, "wrong").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     covered.push((Method::POST, "/api/lessons/{id}/{key}/check"));
-    // hint
-    let (status, _) = s
-        .send_as(
-            Some(&b),
-            Method::POST,
-            &format!("{}/hint", lesson(key)),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    // hint: Ann's wrong answer is the table's, so Bob's hint counts it;
+    // his own second one opens it (two by default, Task 4).
+    let hint = format!("{}/hint", lesson(key));
+    let (status, body) = s.send_as(Some(&b), Method::POST, &hint, None).await;
+    assert_eq!(status, StatusCode::LOCKED, "{body}");
+    assert_eq!(
+        body["error"],
+        "The hint opens after 2 wrong answers (1 so far)"
+    );
+    let (status, _) = check(&s, &b, key, "wrong too").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = s.send_as(Some(&b), Method::POST, &hint, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["hint_html"].is_string(), "{body}");
     covered.push((Method::POST, "/api/lessons/{id}/{key}/hint"));
-    // solution
+    // solution: Show answer is off for members (Task 4).
     let (status, body) = s
         .send_as(
             Some(&b),
@@ -849,7 +853,7 @@ async fn every_lesson_route_acts_for_the_team() {
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     covered.push((Method::POST, "/api/lessons/{id}/{key}/solution"));
     // reset: the table's draft goes back to its starter.
     assert!(s.file_of(&team, key, "answer.txt").is_some());
@@ -915,7 +919,7 @@ async fn every_lesson_route_acts_for_the_team() {
     let events = s.events_of(&team);
     assert_eq!(
         kinds(&events, key),
-        [EventKind::Attempt, EventKind::Hinted, EventKind::Revealed]
+        [EventKind::Attempt, EventKind::Attempt, EventKind::Hinted]
     );
     assert_eq!(kinds(&events, acc), [EventKind::Attempt]);
     let actors: Vec<&str> = events

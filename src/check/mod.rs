@@ -147,6 +147,12 @@ pub struct CheckOutcome {
     pub passed: bool,
     pub failures: Vec<String>,
     pub criteria: Option<Vec<CriterionResult>>,
+    /// `failures` as they read with every `answer` check's `hint` text
+    /// left off, when any was added (P6): an event withholds it until the
+    /// lesson's hint unlocks ([`CheckOutcome::without_check_hints`]).
+    /// Never serialised: the local app's messages are unchanged.
+    #[serde(skip)]
+    pub unhinted: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -156,6 +162,31 @@ pub struct CriterionResult {
     pub failures: Vec<String>,
     /// A stretch goal: its result never affects `CheckOutcome::passed`.
     pub optional: bool,
+    /// `failures` without the check's `hint` text, as on [`CheckOutcome`].
+    #[serde(skip)]
+    pub unhinted: Option<Vec<String>>,
+}
+
+impl CriterionResult {
+    /// One goal's result from its check's outcome.
+    pub fn of(name: &str, optional: bool, outcome: CheckOutcome) -> Self {
+        CriterionResult {
+            name: name.to_string(),
+            passed: outcome.passed,
+            failures: outcome.failures,
+            optional,
+            unhinted: outcome.unhinted,
+        }
+    }
+}
+
+/// How many goals a check met (P19): `right` of the `of` required goals,
+/// and `optional_met` stretch goals. A check without goals is one goal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tally {
+    pub right: usize,
+    pub of: usize,
+    pub optional_met: usize,
 }
 
 impl CheckOutcome {
@@ -164,6 +195,40 @@ impl CheckOutcome {
             passed: failures.is_empty(),
             failures,
             criteria: None,
+            unhinted: None,
+        }
+    }
+
+    /// This outcome with every `answer` check's `hint` text left off its
+    /// messages; the verdict is unchanged.
+    pub fn without_check_hints(mut self) -> Self {
+        if let Some(u) = self.unhinted.take() {
+            self.failures = u;
+        }
+        for c in self.criteria.iter_mut().flatten() {
+            if let Some(u) = c.unhinted.take() {
+                c.failures = u;
+            }
+        }
+        self
+    }
+
+    /// The goals this outcome met.
+    pub fn tally(&self) -> Tally {
+        match &self.criteria {
+            Some(goals) => {
+                let (required, stretch): (Vec<_>, Vec<_>) = goals.iter().partition(|g| !g.optional);
+                Tally {
+                    right: required.iter().filter(|g| g.passed).count(),
+                    of: required.len(),
+                    optional_met: stretch.iter().filter(|g| g.passed).count(),
+                }
+            }
+            None => Tally {
+                right: usize::from(self.passed),
+                of: 1,
+                optional_met: 0,
+            },
         }
     }
 }
@@ -367,12 +432,7 @@ fn run_criteria(items: &[Criterion], ctx: &CheckContext) -> CheckOutcome {
                     CHECK_BUDGET.as_secs(),
                 )]),
             };
-            CriterionResult {
-                name: item.name.clone(),
-                passed: outcome.passed,
-                failures: outcome.failures,
-                optional: item.optional,
-            }
+            CriterionResult::of(&item.name, item.optional, outcome)
         })
         .collect();
     ctx.exec.set_deadline(outer);
@@ -383,14 +443,22 @@ fn run_criteria(items: &[Criterion], ctx: &CheckContext) -> CheckOutcome {
 /// keep their messages under their own row but stay out of the top-level
 /// `failures`, so `passed` is still "no failures".
 pub(crate) fn goals_outcome(results: Vec<CriterionResult>) -> CheckOutcome {
-    let failures = results
-        .iter()
-        .filter(|r| !r.optional)
+    let required = || results.iter().filter(|r| !r.optional);
+    let failures = required()
         .flat_map(|r| r.failures.iter().map(|f| format!("{}: {f}", r.name)))
         .collect();
+    let unhinted = results.iter().any(|r| r.unhinted.is_some()).then(|| {
+        required()
+            .flat_map(|r| {
+                let fs = r.unhinted.as_ref().unwrap_or(&r.failures);
+                fs.iter().map(|f| format!("{}: {f}", r.name))
+            })
+            .collect()
+    });
     CheckOutcome {
         passed: results.iter().all(|r| r.passed || r.optional),
         failures,
+        unhinted,
         criteria: Some(results),
     }
 }

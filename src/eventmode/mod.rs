@@ -12,6 +12,7 @@
 //! IMMEDIATE transaction; nothing ever updates or deletes a log row.
 
 pub mod gate;
+pub mod hints;
 pub mod identity;
 pub mod roster;
 pub mod settings;

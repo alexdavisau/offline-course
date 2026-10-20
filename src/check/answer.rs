@@ -132,16 +132,12 @@ pub fn check_answers(items: &[AnswerItem], ctx: &CheckContext) -> CheckOutcome {
                         passed: false,
                         failures: vec![],
                         criteria: None,
+                        unhinted: None,
                     }
                 } else {
                     check_answer(&item.expected, item.mode, item.hint.as_deref(), Some(given))
                 };
-                CriterionResult {
-                    name: item.label.clone(),
-                    passed: outcome.passed,
-                    failures: outcome.failures,
-                    optional: item.optional,
-                }
+                CriterionResult::of(&item.label, item.optional, outcome)
             })
             .collect(),
     )
@@ -203,12 +199,15 @@ pub fn check_answer(
     if ok {
         return CheckOutcome::from_failures(vec![]);
     }
-    let mut msg = format!("you answered \"{a}\", which isn't right");
-    if let Some(h) = hint {
-        msg.push_str(" — ");
-        msg.push_str(h);
+    // The hint text is kept apart too, so an event can withhold it (P6).
+    let msg = format!("you answered \"{a}\", which isn't right");
+    match hint {
+        Some(h) => CheckOutcome {
+            unhinted: Some(vec![msg.clone()]),
+            ..CheckOutcome::from_failures(vec![format!("{msg} — {h}")])
+        },
+        None => CheckOutcome::from_failures(vec![msg]),
     }
-    CheckOutcome::from_failures(vec![msg])
 }
 
 /// The value of a `number` answer: a number (`5`, `5.0`) or English number

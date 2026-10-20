@@ -90,6 +90,36 @@ pub struct CheckInputs {
     pub work_files: Option<Vec<(String, Vec<u8>)>>,
 }
 
+impl CheckInputs {
+    /// Whether the check had nothing to check (P20): every answer box
+    /// empty, or every editable file still its starter. Blank attempts
+    /// never count as an event's wrong answers. A local `answers` check
+    /// reads its own file, so it reports `false`.
+    pub fn is_blank(&self, l: &Lesson) -> bool {
+        if is_answers(l) {
+            return self
+                .answers
+                .as_ref()
+                .is_some_and(|a| a.iter().all(|x| x.trim().is_empty()));
+        }
+        if l.work_area == WorkArea::Answer {
+            return self.answer.as_deref().is_none_or(|a| a.trim().is_empty());
+        }
+        l.editable.iter().all(|name| {
+            let mine = match &self.work_files {
+                Some(files) => files
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, b)| b.clone()),
+                None => safe_join(&self.dir, name)
+                    .ok()
+                    .and_then(|p| std::fs::read(p).ok()),
+            };
+            starter_bytes(l, name).ok().flatten() == mine
+        })
+    }
+}
+
 /// What a save did, for the page: the `seq` the name now holds (`None`
 /// on disk) and, after a conflict, where the other version was kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

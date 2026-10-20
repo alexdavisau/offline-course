@@ -21,13 +21,15 @@ use super::{
     error, resolve_learner, ApiError, ApiJson, AppRole, AppState, ModuleSet, OptionalJson,
 };
 use crate::accounts::files::conflict_name;
+use crate::accounts::unix_seconds;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
-use crate::eventmode::gate::{self as event_gate, Gate, ModuleView};
+use crate::eventmode::gate::{self as event_gate, Gate, ModuleView, TableGate};
+use crate::eventmode::hints::{self, HintStatus};
 use crate::eventmode::EventError;
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
@@ -382,6 +384,47 @@ fn gate(
     }
 }
 
+/// The lesson GET's gate ([`event_gate::lesson_gate`]): who `who` acts
+/// as, and why a member's lesson shows as a locked card, if it does.
+fn lesson_gate(
+    state: &AppState,
+    who: &Learner,
+    t: &Target,
+) -> Result<(Gate, Option<&'static str>), ApiError> {
+    match server_state(state) {
+        Some(server) => event_gate::lesson_gate(&server.events, &who.id, t.module(), t.lesson())
+            .map_err(event_error),
+        None => Ok((Gate::own(&who.id), None)),
+    }
+}
+
+/// Every progress event of a table, read by its exact learner id, never
+/// through an identity set (P3).
+fn table_events(state: &AppState, team: &TableGate) -> Result<Vec<Event>, ApiError> {
+    let ids = [team.team.learner_id.clone()];
+    Ok(state
+        .store
+        .events_after(&ids, 0, usize::MAX)
+        .map_err(internal)?
+        .events)
+}
+
+/// A table's hint on `t`'s lesson: its counted wrong answers there so
+/// far, the lesson's scoring window, and the table's events.
+fn table_hint(
+    state: &AppState,
+    team: &TableGate,
+    t: &Target,
+) -> Result<(usize, hints::Window, Vec<Event>), ApiError> {
+    let server = server_state(state).ok_or_else(|| internal("an event off the server"))?;
+    let window =
+        event_gate::lesson_window(&server.events, team, &t.lesson().key).map_err(event_error)?;
+    let events = table_events(state, team)?;
+    let lesson_id = t.module().lesson_id(t.lesson());
+    let wrong = hints::wrong_answers(&events, &lesson_id, window, &state.device_id);
+    Ok((wrong, window, events))
+}
+
 /// How `m` shows to `who` ([`event_gate::module_view`]); the local app
 /// has no events.
 fn module_view(state: &AppState, who: &Learner, m: &Module) -> Result<ModuleView, EventError> {
@@ -608,7 +651,7 @@ async fn module_detail(
                         "runs_here": runs_here(&state, l).is_ok(),
                     });
                     if let Some(v) = event {
-                        row["locked"] = json!(v.locked(&l.key));
+                        row["locked"] = json!(v.card(&l.key).is_some());
                     }
                     row
                 })
@@ -671,7 +714,20 @@ async fn lesson(
     let (m, l) = (t.module(), t.lesson());
     let who = resolve_learner(&state, &headers).map_err(internal)?;
     let g = match &who {
-        Some(who) => Some(gate(&state, who, &t, event_gate::Action::View)?),
+        Some(who) => match lesson_gate(&state, who, &t)? {
+            // A member's lesson before its time: the card, nothing of the
+            // lesson but its title (no body, hint, draft or `runs_here`).
+            (_, Some(reason)) => {
+                return Ok(Json(json!({
+                    "key": l.key,
+                    "title": l.title,
+                    "locked": true,
+                    "reason": reason,
+                }))
+                .into_response())
+            }
+            (g, None) => Some(g),
+        },
         None => None,
     };
     // Progress and work are the acting learner's: a member's table.
@@ -728,7 +784,7 @@ async fn lesson(
         Some(who) if game_off(&state, who)? => Value::Null,
         _ => json!(game::potential_xp(m, l, &events)),
     };
-    Ok(Json(json!({
+    let mut body = json!({
         "title": l.title,
         // `false`: the page shows "Do this in the local app" and `local_reason`.
         "runs_here": local_reason.is_none(),
@@ -750,8 +806,18 @@ async fn lesson(
         // Files with a `.conflict` copy from another device (design §3.11).
         "conflicts": conflicts,
         "xp": xp,
-    }))
-    .into_response())
+    });
+    // A member never gets the hint in the lesson JSON, only whether and
+    // when it opens; `POST …/hint` serves it once it has.
+    if let Some(Gate::Event(team)) = &g {
+        let (wrong, _, _) = table_hint(&state, team, &t)?;
+        let after = team.view.event.settings.hint_unlock_after;
+        if let Some(obj) = body.as_object_mut() {
+            obj.remove("hint_html");
+        }
+        body["hint"] = json!(HintStatus::new(hint.is_some(), wrong, after));
+    }
+    Ok(Json(body).into_response())
 }
 
 async fn read_file(
@@ -869,6 +935,15 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// When a progress event happens: on the server, by `ServerState.clock`,
+/// as the event log is (P9); in the local app, the system clock.
+fn event_time(state: &AppState) -> i64 {
+    match server_state(state) {
+        Some(server) => unix_seconds(server.clock.now()),
+        None => now(),
+    }
+}
+
 /// A progress event for the acting learner. One written for a table
 /// names the real person as `detail.actor_user_id`.
 fn event(state: &AppState, g: &Gate, t: &Target, kind: EventKind, mut detail: Value) -> Event {
@@ -884,9 +959,13 @@ fn event(state: &AppState, g: &Gate, t: &Target, kind: EventKind, mut detail: Va
         lesson_id: t.module().lesson_id(t.lesson()),
         kind,
         detail,
-        at: now(),
+        at: event_time(state),
     }
 }
+
+/// Why a check that ran while its member was moved, removed or the event
+/// closed records nothing (Task 3 review M3).
+const TABLE_CHANGED: &str = "Your table changed while this was checking. Check again.";
 
 async fn check(
     State(state): State<AppState>,
@@ -920,14 +999,16 @@ async fn check(
     let (st, lid, uid) = (state.clone(), g.learner_id().to_string(), who.id.clone());
     let (t, outcome, refusal) = tokio::task::spawn_blocking(move || {
         let mut refusal = None;
-        let run = || -> Result<(CheckOutcome, Option<Saved>), ApiError> {
+        let run = || -> Result<(CheckOutcome, Option<Saved>, bool), ApiError> {
             let (m, l) = (t.module(), t.lesson());
             let inputs = match st.work.check_inputs(&lid, m, l, answer, answers, base_seq) {
+                // A saved file that doesn't read isn't an answer: blank.
                 Err(WorkError::BadAnswers(msg)) => {
-                    return Ok((CheckOutcome::from_failures(vec![msg]), None))
+                    return Ok((CheckOutcome::from_failures(vec![msg]), None, true))
                 }
                 r => r.map_err(work_error)?,
             };
+            let blank = inputs.is_blank(l);
             let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
             // On the server the learner's files, if any, go to the sandbox.
             let outcome = match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
@@ -938,7 +1019,7 @@ async fn check(
                 }
                 Err(why) => CheckOutcome::from_failures(vec![why]),
             };
-            Ok((outcome, inputs.saved))
+            Ok((outcome, inputs.saved, blank))
         };
         let outcome = run();
         (t, outcome, refusal)
@@ -949,13 +1030,50 @@ async fn check(
     if let Some(r) = refusal {
         return Err(r);
     }
-    let (outcome, saved) = outcome?;
+    let (mut outcome, saved, blank) = outcome?;
 
-    let attempt = json!({"passed": outcome.passed, "failures": outcome.failures});
-    state
-        .store
-        .append(&event(&state, &g, &t, EventKind::Attempt, attempt))
-        .map_err(internal)?;
+    // The check ran for a while: read the gate again before recording, so
+    // a pause, close, move or removal in the meantime records nothing for
+    // the old table (M3).
+    let again = gate(&state, &who, &t, event_gate::Action::Check)?;
+    if !event_gate::same_table(&g, &again) {
+        return Err(error(StatusCode::CONFLICT, TABLE_CHANGED));
+    }
+    let tally = outcome.tally();
+    let mut attempt = event(
+        &state,
+        &g,
+        &t,
+        EventKind::Attempt,
+        json!({
+            "passed": outcome.passed,
+            "right": tally.right,
+            "of": tally.of,
+            "optional_met": tally.optional_met,
+            "blank": blank,
+        }),
+    );
+    // In an event the check's hint text waits for the lesson's hint to
+    // open, this attempt counted (P6); the accusation says only how many
+    // goals are right (Alex Q5).
+    let mut count_only = false;
+    if let Gate::Event(team) = &g {
+        let (wrong, window, _) = table_hint(&state, team, &t)?;
+        let lesson_id = t.module().lesson_id(t.lesson());
+        let this = hints::is_wrong_answer(&attempt, &lesson_id, window, &state.device_id);
+        let after = team.view.event.settings.hint_unlock_after;
+        if !HintStatus::new(true, wrong + usize::from(this), after).unlocked {
+            outcome = outcome.without_check_hints();
+        }
+        count_only = team
+            .view
+            .event
+            .settings
+            .accusation_lesson(t.module())
+            .is_some_and(|a| a.key == t.lesson().key);
+    }
+    attempt.detail["failures"] = json!(outcome.failures);
+    state.store.append(&attempt).map_err(internal)?;
     let mut xp_awarded = 0;
     if outcome.passed {
         let passed = json!({"revision": t.lesson().revision});
@@ -967,7 +1085,16 @@ async fn check(
             })
             .map_err(internal)?;
     }
-    let mut body = serde_json::to_value(&outcome).map_err(internal)?;
+    let mut body = if count_only {
+        json!({
+            "passed": outcome.passed,
+            "right": tally.right,
+            "of": tally.of,
+            "optional_met": tally.optional_met,
+        })
+    } else {
+        serde_json::to_value(&outcome).map_err(internal)?
+    };
     if !game_off(&state, &who)? {
         body["xp_awarded"] = json!(xp_awarded);
     }
@@ -1053,6 +1180,9 @@ async fn write_answers(
 }
 
 /// The learner opened the hint (design §3.9): recorded so the pass earns half XP.
+/// A member's table gets it here, not in the lesson JSON, once it has made
+/// `hint_unlock_after` wrong answers on the lesson (423 until then);
+/// opening it again shows it again and records nothing more.
 async fn hint(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1063,6 +1193,24 @@ async fn hint(
     let g = gate(&state, &who, &t, event_gate::Action::Hint)?;
     refuse_unless_runs_here(&state, &t)?;
     let detail = json!({"revision": t.lesson().revision});
+    if let Gate::Event(team) = &g {
+        let Some(text) = learner_sections(&t.lesson().body_md).1 else {
+            return Err(error(StatusCode::NOT_FOUND, "this lesson has no hint"));
+        };
+        let (wrong, _, events) = table_hint(&state, team, &t)?;
+        let after = team.view.event.settings.hint_unlock_after;
+        if !HintStatus::new(true, wrong, after).unlocked {
+            return Err(error(StatusCode::LOCKED, hints::hint_locked(after, wrong)));
+        }
+        let lesson_id = t.module().lesson_id(t.lesson());
+        if !hints::hint_opened(&events, &lesson_id, &state.device_id) {
+            state
+                .store
+                .append(&event(&state, &g, &t, EventKind::Hinted, detail))
+                .map_err(internal)?;
+        }
+        return Ok(Json(json!({"hint_html": render(&text, &t.module().id)})).into_response());
+    }
     state
         .store
         .append(&event(&state, &g, &t, EventKind::Hinted, detail))

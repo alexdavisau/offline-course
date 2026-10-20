@@ -73,7 +73,11 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // `command` and `[run] cmd` lessons never. For a member of a live
     // event, on its module, the event gate answers first (Plan 2d): 403
     // outside the event's lessons, 423 until they are seated, 409 when
-    // the event can't be read; a seated member acts as their table.
+    // the event can't be read; a seated member acts as their table. Then
+    // (Task 4) 409 for a lesson with an editable `.py` (P4), 403 for Show
+    // answer, 423 in the lobby, while paused, on a gated lesson before the
+    // reveal and on play lessons after it, and 423 for a hint the table's
+    // wrong answers haven't opened yet.
     (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
     (Method::POST, "/api/lessons/{id}/{key}/check"),
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),
