@@ -1,0 +1,617 @@
+//! The facilitator's event routes (Plan 2d Task 2): creating events with
+//! their defaults, settings frozen after the lobby, the lifecycle control
+//! and the audit trail. Gating itself is in `tests/roles.rs`.
+
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::{Method, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use trainer::accounts::{User, UserRole};
+use trainer::eventmode::{EventSettings, LogKind};
+use trainer::module::{load_module, Module};
+use trainer::server::{ServerConfig, ServerHooks};
+use trainer::web::auth::SESSION_COOKIE;
+use trainer::web::{app, AppState, SharedModules};
+
+const LAN: &str = "192.168.1.22:8747";
+const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
+const TUNNEL_ORIGIN: &str = "https://course.example.net";
+
+#[cfg(feature = "sandbox")]
+#[path = "support/runtime.rs"]
+mod support;
+
+/// The sandbox these tests share, on an ordinary folder.
+#[cfg(feature = "sandbox")]
+fn shared_sandbox() -> Arc<trainer::sandbox::Sandbox> {
+    use std::sync::OnceLock;
+    use trainer::sandbox::{Sandbox, SandboxConfig};
+    static S: OnceLock<(Arc<Sandbox>, tempfile::TempDir)> = OnceLock::new();
+    S.get_or_init(|| {
+        support::require_sqlite("the facilitator sandbox tests");
+        let scratch = tempfile::tempdir().unwrap();
+        let mut cfg = SandboxConfig::new(support::runtime_dir(), scratch.path());
+        cfg.dev_scratch = true;
+        (Sandbox::new(cfg).unwrap(), scratch)
+    })
+    .0
+    .clone()
+}
+
+struct Server {
+    app: Router,
+    state: AppState,
+    log: Arc<Mutex<Vec<String>>>,
+    fay: User,
+    cookie: String,
+    _data: tempfile::TempDir,
+}
+
+fn module(path: &str) -> Module {
+    load_module(&Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).expect("module loads")
+}
+
+impl Server {
+    /// A server playing `modules`, with a signed-in facilitator, Fay.
+    fn new(modules: Vec<Module>, setup: impl FnOnce(&mut AppState)) -> Self {
+        let data = tempfile::tempdir().unwrap();
+        let config = ServerConfig {
+            bind: "0.0.0.0:8747".parse().unwrap(),
+            public_origins: vec![LAN_ORIGIN.parse().unwrap(), TUNNEL_ORIGIN.parse().unwrap()],
+            trusted_proxies: Vec::new(),
+            cookie_secure: Default::default(),
+            data_dir: data.path().to_path_buf(),
+            modules_dir: data.path().join("modules"),
+        };
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let sink = log.clone();
+        let hooks = ServerHooks {
+            log: Arc::new(move |line| sink.lock().unwrap().push(line)),
+            ..ServerHooks::default()
+        };
+        let shared = Arc::new(SharedModules::new(modules, Vec::new()));
+        let mut state = AppState::server_with(shared, config, hooks).unwrap();
+        setup(&mut state);
+        let peer: SocketAddr = "192.168.1.50:50000".parse().unwrap();
+        let app = app(state.clone()).layer(MockConnectInfo(peer));
+        let mut s = Server {
+            app,
+            state,
+            log,
+            fay: dummy(),
+            cookie: String::new(),
+            _data: data,
+        };
+        s.fay = s.user("fay", &[UserRole::Facilitator]);
+        s.cookie = s.cookie_for(&s.fay);
+        s
+    }
+
+    fn fixture() -> Self {
+        Self::new(vec![module("tests/fixtures_events/events")], |_| {})
+    }
+
+    fn server(&self) -> &trainer::server::ServerState {
+        self.state.server.as_deref().unwrap()
+    }
+
+    fn user(&self, username: &str, roles: &[UserRole]) -> User {
+        self.server()
+            .accounts
+            .create_user(username, username, None, roles)
+            .unwrap()
+    }
+
+    fn cookie_for(&self, user: &User) -> String {
+        let (secret, _) = self.server().sessions.create(&user.id).unwrap();
+        format!("{SESSION_COOKIE}={secret}")
+    }
+
+    async fn send_as(
+        &self,
+        cookie: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", LAN)
+            .header("origin", LAN_ORIGIN)
+            .header("cookie", cookie);
+        let req = match body {
+            Some(b) => req
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.send_as(&self.cookie, method, path, body).await
+    }
+
+    /// A draft event on the fixture with `tables` tables; its id.
+    async fn event(&self, title: &str, tables: usize) -> String {
+        let (status, body) = self
+            .send(
+                Method::POST,
+                "/api/facilitator/events",
+                Some(json!({"title": title, "module_id": "events", "tables": tables})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["id"].as_str().unwrap().to_string()
+    }
+
+    async fn go(&self, id: &str, to: &str) -> (StatusCode, Value) {
+        self.send(
+            Method::POST,
+            &format!("/api/facilitator/events/{id}/transition"),
+            Some(json!({ "to": to })),
+        )
+        .await
+    }
+
+    async fn patch(&self, id: &str, body: Value) -> (StatusCode, Value) {
+        self.send(
+            Method::PATCH,
+            &format!("/api/facilitator/events/{id}"),
+            Some(body),
+        )
+        .await
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+}
+
+fn dummy() -> User {
+    User {
+        id: String::new(),
+        username: String::new(),
+        display_name: String::new(),
+        roles: Vec::new(),
+        team_id: None,
+        created_at: 0,
+        disabled: false,
+    }
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_string())
+        .collect()
+}
+
+/// What creating on case-0 with no settings gives, with or without the
+/// sandbox: the play chapter `play`, `03-case-closed` gated, assigned
+/// tables, hints after two wrong answers, and "Table 1…3".
+async fn case_0_defaults(s: &Server, play: &str) {
+    let (status, body) = s
+        .send(
+            Method::POST,
+            "/api/facilitator/events",
+            Some(json!({"title": "Case night", "module_id": "case-0", "tables": 3})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["state"], "draft");
+    assert_eq!(body["module_id"], "case-0");
+    assert_eq!(body["created_by"], json!(s.fay.id));
+    let settings = &body["settings"];
+    assert_eq!(strings(&settings["play_chapters"]), [play]);
+    assert_eq!(strings(&settings["gated_chapters"]), ["03-case-closed"]);
+    assert_eq!(settings["team_mode"], "assigned");
+    assert_eq!(settings["hint_unlock_after"], 2);
+    let names: Vec<&str> = body["teams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Table 1", "Table 2", "Table 3"]);
+
+    // The case starts in lesson 1 of `01-the-case`, whichever chapter plays.
+    let m = module("modules/case-0");
+    let settings: EventSettings = serde_json::from_value(settings.clone()).unwrap();
+    let scope = settings.play_scope(&m);
+    let first = &m.chapters[0].lessons[0];
+    assert_eq!(m.chapters[0].dir, "01-the-case");
+    assert!(
+        scope.iter().any(|l| l.key == first.key),
+        "lesson 1 of 01-the-case is in the scope"
+    );
+}
+
+#[tokio::test]
+async fn create_event_defaults_on_case_0() {
+    let s = Server::new(vec![module("modules/case-0")], |_| {});
+    case_0_defaults(&s, "02-without-sql").await;
+}
+
+#[cfg(feature = "sandbox")]
+#[tokio::test]
+async fn create_event_defaults_on_case_0_with_the_sandbox() {
+    let s = Server::new(vec![module("modules/case-0")], |st| {
+        st.sandbox = Some(shared_sandbox())
+    });
+    case_0_defaults(&s, "01-the-case").await;
+}
+
+#[tokio::test]
+async fn create_event_checks_its_tables_module_and_settings() {
+    let s = Server::fixture();
+    let new = |body: Value| s.send(Method::POST, "/api/facilitator/events", Some(body));
+    for (body, why) in [
+        (
+            json!({"title": "E", "module_id": "events", "tables": 0}),
+            "no tables",
+        ),
+        (
+            json!({"title": "E", "module_id": "events", "tables": 31}),
+            "too many",
+        ),
+        (json!({"title": "E", "module_id": "events"}), "neither"),
+        (
+            json!({"title": "E", "module_id": "events", "tables": 2, "names": ["A"]}),
+            "both",
+        ),
+        (
+            json!({"title": "E", "module_id": "events", "names": ["x".repeat(41)]}),
+            "a long name",
+        ),
+        (
+            json!({"title": "E", "module_id": "nope", "tables": 1}),
+            "no module",
+        ),
+        (
+            json!({"title": " ", "module_id": "events", "tables": 1}),
+            "no title",
+        ),
+        (
+            json!({"title": "E", "module_id": "events", "tables": 1,
+                   "settings": {"play_chapters": ["02-python"]}}),
+            "learner Python",
+        ),
+        (
+            json!({"title": "E", "module_id": "events", "tables": 1,
+                   "settings": {"show_answer": true}}),
+            "an unknown setting",
+        ),
+    ] {
+        let (status, body) = new(body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}: {body}");
+    }
+    assert!(s.server().events.list().unwrap().is_empty());
+
+    // Named tables, and settings laid over the defaults.
+    let (status, body) = new(json!({
+        "title": "Named", "module_id": "events", "names": ["Red", "Blue"],
+        "settings": {"team_mode": "self_select", "points": {"clue": 120}}
+    }))
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["teams"][1]["name"], "Blue");
+    assert_eq!(body["settings"]["team_mode"], "self_select");
+    assert_eq!(body["settings"]["points"]["clue"], 120);
+    assert_eq!(body["settings"]["points"]["accusation"], 300);
+    assert_eq!(strings(&body["settings"]["play_chapters"]), ["01-warm-up"]);
+}
+
+#[tokio::test]
+async fn events_list_newest_first_and_are_shared() {
+    let s = Server::fixture();
+    let first = s.event("First", 2).await;
+    let second = s.event("Second", 1).await;
+    let sam = s.user("sam", &[UserRole::Learner]);
+    let team = s.server().events.teams(&first).unwrap()[0].id.clone();
+    s.server()
+        .events
+        .add_members(&first, &[&sam.id], Some(&team), &s.fay.id)
+        .unwrap();
+
+    // A co-facilitator sees and runs the same events.
+    let gus = s.user("gus", &[UserRole::Facilitator]);
+    let gus = s.cookie_for(&gus);
+    let (status, list) = s
+        .send_as(&gus, Method::GET, "/api/facilitator/events", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let ids: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [second.as_str(), first.as_str()], "newest first");
+    assert_eq!(list[1]["title"], "First");
+    assert_eq!(list[1]["module_id"], "events");
+    assert_eq!(list[1]["state"], "draft");
+    assert_eq!(list[1]["team_mode"], "assigned");
+    assert_eq!(list[1]["tables"], 2);
+    assert_eq!(list[1]["members"], 1);
+    assert_eq!(list[1]["created_by"], json!(s.fay.id));
+    let (status, _) = s
+        .send_as(
+            &gus,
+            Method::POST,
+            &format!("/api/facilitator/events/{first}/transition"),
+            Some(json!({"to": "lobby"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn event_detail_has_roster_tables_and_card_origin() {
+    let s = Server::fixture();
+    let id = s.event("Detail", 2).await;
+    let teams = s.server().events.teams(&id).unwrap();
+    let sam = s.user("sam", &[UserRole::Learner]);
+    let kim = s.user("kim", &[UserRole::Learner]);
+    s.server()
+        .events
+        .add_members(&id, &[&sam.id], Some(&teams[1].id), &s.fay.id)
+        .unwrap();
+    s.server()
+        .events
+        .add_members(&id, &[&kim.id], None, &s.fay.id)
+        .unwrap();
+    let (status, body) = s
+        .send(Method::GET, &format!("/api/facilitator/events/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["title"], "Detail");
+    assert_eq!(body["state"], "draft");
+    assert_eq!(body["teams"].as_array().unwrap().len(), 2);
+    assert_eq!(body["roster"][0]["username"], "sam");
+    assert_eq!(body["roster"][0]["display_name"], "sam");
+    assert_eq!(body["roster"][0]["table"], "Table 2");
+    assert_eq!(body["roster"][0]["team_id"], json!(teams[1].id));
+    assert_eq!(body["roster"][1]["username"], "kim");
+    assert_eq!(body["roster"][1]["table"], Value::Null);
+    // The tunnel's https origin, though the request came over the LAN (P14).
+    assert_eq!(body["card_origin"], TUNNEL_ORIGIN);
+
+    let (status, _) = s
+        .send(Method::GET, "/api/facilitator/events/nope", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn tables_are_added_and_renamed() {
+    let s = Server::fixture();
+    let id = s.event("Tables", 1).await;
+    let teams = format!("/api/facilitator/events/{id}/teams");
+    let (status, t2) = s.send(Method::POST, &teams, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{t2}");
+    assert_eq!(t2["name"], "Table 2");
+    assert!(t2["learner_id"].as_str().unwrap().starts_with("team:"));
+    let (status, t3) = s
+        .send(Method::POST, &teams, Some(json!({"name": "Late"})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(t3["name"], "Late");
+
+    let rename = format!("{teams}/{}", t2["id"].as_str().unwrap());
+    let (status, body) = s
+        .send(Method::PATCH, &rename, Some(json!({"name": "Owls"})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["name"], "Owls");
+    for bad in [String::new(), "x".repeat(41)] {
+        let (status, _) = s
+            .send(Method::PATCH, &rename, Some(json!({ "name": bad })))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let (status, _) = s
+        .send(
+            Method::PATCH,
+            &rename,
+            Some(json!({"name": "x".repeat(40)})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "40 characters is fine");
+    let (status, _) = s
+        .send(
+            Method::PATCH,
+            &format!("{teams}/nope"),
+            Some(json!({"name": "A"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A late table can start while running, not after the reveal.
+    s.go(&id, "lobby").await;
+    s.go(&id, "running").await;
+    let (status, _) = s.send(Method::POST, &teams, None).await;
+    assert_eq!(status, StatusCode::CREATED, "while running");
+    s.go(&id, "revealed").await;
+    let (status, _) = s.send(Method::POST, &teams, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "after the reveal");
+}
+
+#[tokio::test]
+async fn illegal_transition_is_409_with_reason() {
+    let s = Server::fixture();
+    let id = s.event("Moves", 1).await;
+    let (status, body) = s.go(&id, "running").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["error"],
+        trainer::eventmode::state::transition(
+            trainer::eventmode::EventState::Draft,
+            trainer::eventmode::EventState::Running
+        )
+        .unwrap_err()
+    );
+    let (status, body) = s.go(&id, "draft").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "the event is already in that state");
+    let (status, _) = s.go(&id, "started").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "no such state");
+
+    // Start, Pause, Resume, Reveal and Close.
+    for to in ["lobby", "running", "paused", "running", "revealed"] {
+        let (status, body) = s.go(&id, to).await;
+        assert_eq!(status, StatusCode::OK, "{to}: {body}");
+        assert_eq!(body["state"], to);
+    }
+    let (status, body) = s.go(&id, "running").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "a revealed event can only be closed");
+    let (status, _) = s.go(&id, "closed").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = s.go(&id, "lobby").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "nothing leaves a closed event");
+    assert_eq!(
+        s.server().events.get(&id).unwrap().state.as_str(),
+        "closed",
+        "the refusals changed nothing"
+    );
+}
+
+#[tokio::test]
+async fn settings_frozen_after_lobby() {
+    let s = Server::fixture();
+    let id = s.event("Frozen", 1).await;
+
+    let (status, body) = s
+        .patch(&id, json!({"settings": {"team_mode": "self_select"}}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "draft: {body}");
+    assert_eq!(body["settings"]["team_mode"], "self_select");
+    assert_eq!(strings(&body["settings"]["play_chapters"]), ["01-warm-up"]);
+    // Re-validated, and an unknown key refused.
+    for bad in [
+        json!({"settings": {"play_chapters": ["nope"]}}),
+        json!({"settings": {"hint_unlock_after": 11}}),
+        json!({"points": {"clue": 1001}}),
+        json!({"settings": {"show_answer": true}}),
+        json!({"points": {"bonus": 1}}),
+    ] {
+        let (status, body) = s.patch(&id, bad.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+
+    s.go(&id, "lobby").await;
+    let (status, body) = s
+        .patch(
+            &id,
+            json!({"points": {"clue": 120}, "settings": {"hint_unlock_after": 3}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "lobby: {body}");
+    assert_eq!(body["settings"]["points"]["clue"], 120);
+    assert_eq!(body["settings"]["points"]["debrief"], 150, "the rest kept");
+    assert_eq!(body["settings"]["hint_unlock_after"], 3);
+    let (status, _) = s
+        .patch(&id, json!({"settings": {"team_mode": "assigned"}}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "team mode in the lobby");
+
+    s.go(&id, "running").await;
+    let before = s.server().events.get(&id).unwrap();
+    for frozen in [
+        json!({"settings": {"team_mode": "self_select"}}),
+        json!({"settings": {"hint_unlock_after": 0}}),
+        json!({"points": {"clue": 1}}),
+        json!({"title": "Renamed", "points": {"clue": 1}}),
+    ] {
+        let (status, body) = s.patch(&id, frozen.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{frozen}: {body}");
+    }
+    assert_eq!(
+        s.server().events.get(&id).unwrap(),
+        before,
+        "nothing changed"
+    );
+    // The title can still change.
+    let (status, body) = s.patch(&id, json!({"title": "Renamed"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["title"], "Renamed");
+    let (status, _) = s.patch(&id, json!({})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "nothing to change");
+}
+
+#[tokio::test]
+async fn facilitator_actions_logged() {
+    let s = Server::fixture();
+    let id = s.event("Audit", 1).await;
+    let (_, t) = s
+        .send(
+            Method::POST,
+            &format!("/api/facilitator/events/{id}/teams"),
+            None,
+        )
+        .await;
+    let team = t["id"].as_str().unwrap();
+    s.send(
+        Method::PATCH,
+        &format!("/api/facilitator/events/{id}/teams/{team}"),
+        Some(json!({"name": "Owls"})),
+    )
+    .await;
+    s.patch(&id, json!({"title": "Audited", "points": {"clue": 90}}))
+        .await;
+    s.go(&id, "lobby").await;
+    // A refusal is not a write, and logs nothing.
+    let (status, _) = s.go(&id, "revealed").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let lines = s.lines();
+    let want = [
+        "create",
+        "add_table",
+        "rename_table",
+        "update",
+        "transition_lobby",
+    ];
+    assert_eq!(lines.len(), want.len(), "{lines:?}");
+    for (line, action) in lines.iter().zip(want) {
+        assert_eq!(
+            *line,
+            format!("facilitator: action {action} event {id} actor fay"),
+        );
+    }
+
+    // And every write is in the event's log, with Fay as the actor.
+    let log = s.server().events.log(&id).unwrap();
+    let kinds: Vec<LogKind> = log.iter().map(|r| r.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            LogKind::EventCreated,
+            LogKind::TeamAdded,
+            LogKind::TeamAdded,
+            LogKind::TeamRenamed,
+            LogKind::TitleChanged,
+            LogKind::SettingsChanged,
+            LogKind::Transition,
+        ]
+    );
+    assert!(log.iter().all(|r| r.actor_user_id == s.fay.id), "{log:?}");
+}

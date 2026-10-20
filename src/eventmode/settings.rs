@@ -113,6 +113,18 @@ impl EventSettings {
         serde_json::from_value(v)
     }
 
+    /// These settings with `patch` laid over them: each key of `patch`
+    /// replaces this one's, except that objects (`points`) are merged key
+    /// by key. Strict, like a request body: an unknown key or a value of
+    /// the wrong shape is refused. Validation is the caller's next step.
+    pub fn patched(&self, patch: &serde_json::Value) -> Result<EventSettings, Vec<String>> {
+        if !patch.is_object() {
+            return Err(vec!["settings is an object".into()]);
+        }
+        let current = serde_json::to_value(self).map_err(|e| vec![e.to_string()])?;
+        serde_json::from_value(merged(&current, patch)).map_err(|e| vec![format!("settings: {e}")])
+    }
+
     /// The defaults for `m`: the module's first chapter whose scope can all
     /// be played on this server, and its last chapter, gated. Validation
     /// still decides; a module with no playable chapter gets its first.
@@ -251,5 +263,24 @@ fn keep_known(v: &mut serde_json::Value, known: &serde_json::Value) {
         for (k, child) in obj.iter_mut() {
             keep_known(child, &known[k]);
         }
+    }
+}
+
+/// `patch` laid over `base`: objects merge key by key, anything else in
+/// `patch` replaces what `base` has.
+pub fn merged(base: &serde_json::Value, patch: &serde_json::Value) -> serde_json::Value {
+    match (base, patch) {
+        (serde_json::Value::Object(b), serde_json::Value::Object(p)) => {
+            let mut out = b.clone();
+            for (k, v) in p {
+                let next = match out.get(k) {
+                    Some(old) => merged(old, v),
+                    None => v.clone(),
+                };
+                out.insert(k.clone(), next);
+            }
+            serde_json::Value::Object(out)
+        }
+        _ => patch.clone(),
     }
 }

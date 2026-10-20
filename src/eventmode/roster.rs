@@ -242,11 +242,7 @@ impl EventStore {
     pub fn members(&self, id: &str) -> EventResult<Vec<Member>> {
         let conn = self.conn();
         get_event(&conn, id)?;
-        let mut stmt = conn.prepare(&format!(
-            "{SELECT_MEMBER} WHERE event_id = ?1 ORDER BY added_at, rowid"
-        ))?;
-        let rows = stmt.query_map([id], member_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        members_of(&conn, id)
     }
 
     /// The one live event `user` is in, and their table if seated.
@@ -296,6 +292,15 @@ fn member_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Member> {
         added_at: r.get(4)?,
         seated_at: r.get(5)?,
     })
+}
+
+/// An event's roster, in the order people were added.
+pub(super) fn members_of(conn: &Connection, event_id: &str) -> EventResult<Vec<Member>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT_MEMBER} WHERE event_id = ?1 ORDER BY added_at, rowid"
+    ))?;
+    let rows = stmt.query_map([event_id], member_from_row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 fn member(conn: &Connection, event_id: &str, user: &str) -> EventResult<Option<Member>> {

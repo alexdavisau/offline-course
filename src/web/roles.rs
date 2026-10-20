@@ -15,7 +15,7 @@ use axum::Router;
 
 use super::api::internal;
 use super::auth::{current_user, run_as, sign_in_first};
-use super::{api, error, method_not_allowed, theme, users, ApiError, AppState};
+use super::{api, error, facilitator, method_not_allowed, theme, users, ApiError, AppState};
 use crate::accounts::UserRole;
 
 /// Routes that need the `admin` role in the server role.
@@ -39,12 +39,19 @@ pub const ADMIN_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/admin/modules"),
 ];
 
-/// Facilitator controls (stubs, 501, design §3.10): the `facilitator` role.
+/// Facilitator controls (design §3.10, Plan 2d): the `facilitator` role,
+/// server role only (not mounted in the local app). Events are shared by
+/// every facilitator.
 pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
-    (Method::GET, "/api/facilitator/board"),
-    (Method::POST, "/api/facilitator/hint"),
-    (Method::POST, "/api/facilitator/pause"),
-    (Method::POST, "/api/facilitator/reveal"),
+    // Events, their settings and tables, and the lifecycle (Task 2).
+    // Settings and points change only in draft or lobby (409 after).
+    (Method::GET, "/api/facilitator/events"),
+    (Method::POST, "/api/facilitator/events"),
+    (Method::GET, "/api/facilitator/events/{id}"),
+    (Method::PATCH, "/api/facilitator/events/{id}"),
+    (Method::POST, "/api/facilitator/events/{id}/teams"),
+    (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
+    (Method::POST, "/api/facilitator/events/{id}/transition"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.
@@ -143,12 +150,7 @@ fn admin_handlers() -> Handlers {
 /// The only place facilitator routes are mounted; must match
 /// [`FACILITATOR_ROUTES`].
 fn facilitator_handlers() -> Handlers {
-    vec![
-        (Method::GET, "/api/facilitator/board", get(not_built)),
-        (Method::POST, "/api/facilitator/hint", post(not_built)),
-        (Method::POST, "/api/facilitator/pause", post(not_built)),
-        (Method::POST, "/api/facilitator/reveal", post(not_built)),
-    ]
+    facilitator::handlers()
 }
 
 /// The admin routes behind `require_role(Admin)`. Same-path public `GET`s
@@ -157,7 +159,8 @@ pub fn admin_router(state: &AppState) -> Router<AppState> {
     gated(admin_handlers(), state, UserRole::Admin)
 }
 
-/// The facilitator routes behind `require_role(Facilitator)`.
+/// The facilitator routes behind `require_role(Facilitator)`. Merged only
+/// in the server role.
 pub fn facilitator_router(state: &AppState) -> Router<AppState> {
     gated(facilitator_handlers(), state, UserRole::Facilitator)
 }

@@ -23,7 +23,7 @@ use super::{error, resolve_learner, ApiError, ApiJson, AppState};
 use crate::accounts::invite::InviteError;
 use crate::accounts::session::SESSION_TTL_SECS;
 use crate::accounts::{User, MAX_USERNAME_CHARS};
-use crate::server::{CookieSecure, Scheme, ServerConfig, ServerState, VERIFY_WAIT};
+use crate::server::{CookieSecure, PublicOrigin, Scheme, ServerConfig, ServerState, VERIFY_WAIT};
 
 pub const SESSION_COOKIE: &str = "trainer_session";
 /// The same words whether the user exists or not.
@@ -417,9 +417,25 @@ pub fn invite_url(cfg: &ServerConfig, origin: Option<&str>, secret: &str) -> Str
     let origins = &cfg.public_origins;
     let base = origin
         .and_then(|o| origins.iter().find(|p| p.origin() == o))
-        .or_else(|| origins.iter().find(|p| p.scheme == Scheme::Https))
-        .or_else(|| origins.first())
+        .or_else(|| preferred_origin(origins))
         .map(|p| p.origin())
         .unwrap_or_default();
     format!("{base}/#/invite/{secret}")
+}
+
+/// The first https public origin, else the first.
+fn preferred_origin(origins: &[PublicOrigin]) -> Option<&PublicOrigin> {
+    origins
+        .iter()
+        .find(|p| p.scheme == Scheme::Https)
+        .or_else(|| origins.first())
+}
+
+/// The origin an event's printed cards carry (P14): [`preferred_origin`],
+/// never the browser's own, so cards printed from the LAN still open over
+/// the tunnel.
+pub fn card_origin(cfg: &ServerConfig) -> String {
+    preferred_origin(&cfg.public_origins)
+        .map(|p| p.origin())
+        .unwrap_or_default()
 }

@@ -51,6 +51,34 @@ pub fn runs_in_event(l: &Lesson, sandbox_on: bool) -> Result<(), &'static str> {
     refuse_learner_python(l)
 }
 
+/// The most tables an event has.
+pub const MAX_TABLES: usize = 30;
+/// The longest table name, in characters.
+pub const MAX_TEAM_NAME_CHARS: usize = 40;
+/// The longest event title, in characters.
+pub const MAX_TITLE_CHARS: usize = 80;
+
+/// `raw` trimmed, if it is 1 to `max` characters with no control
+/// characters; otherwise why not, naming `what`.
+fn checked_name(raw: &str, max: usize, what: &str) -> EventResult<String> {
+    let name = raw.trim();
+    let n = name.chars().count();
+    if !(1..=max).contains(&n) || name.chars().any(char::is_control) {
+        return Err(EventError::Invalid(vec![format!(
+            "{what} is 1 to {max} characters"
+        )]));
+    }
+    Ok(name.to_string())
+}
+
+fn team_name(raw: &str) -> EventResult<String> {
+    checked_name(raw, MAX_TEAM_NAME_CHARS, "a table's name")
+}
+
+fn event_title(raw: &str) -> EventResult<String> {
+    checked_name(raw, MAX_TITLE_CHARS, "an event's title")
+}
+
 // ------------------------------------------------------------------- types
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -87,9 +115,20 @@ impl Team {
     }
 }
 
+/// An event with the size of its room, for the facilitator's list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventSummary {
+    pub event: Event,
+    pub tables: i64,
+    pub members: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogKind {
+    /// The event was made (its title, module and settings).
+    EventCreated,
+    TitleChanged,
     Transition,
     Award,
     Void,
@@ -102,7 +141,9 @@ pub enum LogKind {
 }
 
 impl LogKind {
-    const ALL: [LogKind; 9] = [
+    const ALL: [LogKind; 11] = [
+        LogKind::EventCreated,
+        LogKind::TitleChanged,
         LogKind::Transition,
         LogKind::Award,
         LogKind::Void,
@@ -116,6 +157,8 @@ impl LogKind {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            LogKind::EventCreated => "event_created",
+            LogKind::TitleChanged => "title_changed",
             LogKind::Transition => "transition",
             LogKind::Award => "award",
             LogKind::Void => "void",
@@ -245,8 +288,9 @@ CREATE TABLE IF NOT EXISTS em_log (
     event_id TEXT NOT NULL REFERENCES em_events (id),
     at INTEGER NOT NULL,
     actor_user_id TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('transition', 'award', 'void', 'team_added',
-        'team_renamed', 'member_added', 'member_removed', 'member_seated', 'settings_changed')),
+    kind TEXT NOT NULL CHECK (kind IN ('event_created', 'title_changed', 'transition',
+        'award', 'void', 'team_added', 'team_renamed', 'member_added', 'member_removed',
+        'member_seated', 'settings_changed')),
     team_id TEXT,
     user_id TEXT,
     data_json TEXT NOT NULL
@@ -307,7 +351,8 @@ impl EventStore {
         Ok(out)
     }
 
-    /// Creates a draft event for `m`. The settings must validate.
+    /// Creates a draft event for `m`, with no tables. The settings must
+    /// validate.
     pub fn create(
         &self,
         title: &str,
@@ -316,41 +361,70 @@ impl EventStore {
         sandbox_on: bool,
         by: &str,
     ) -> EventResult<Event> {
-        let title = title.trim();
-        if title.is_empty() {
-            return Err(EventError::Invalid(vec!["an event needs a title".into()]));
-        }
+        self.create_with_tables(title, m, settings, sandbox_on, &[], by)
+    }
+
+    /// Creates a draft event for `m` with a table for each of `tables`
+    /// (names), all in one transaction. The settings must validate.
+    pub fn create_with_tables(
+        &self,
+        title: &str,
+        m: &Module,
+        settings: EventSettings,
+        sandbox_on: bool,
+        tables: &[String],
+        by: &str,
+    ) -> EventResult<Event> {
+        let title = event_title(title)?;
         settings
             .validate(m, sandbox_on)
             .map_err(EventError::Invalid)?;
+        if tables.len() > MAX_TABLES {
+            return Err(EventError::Invalid(vec![format!(
+                "an event has at most {MAX_TABLES} tables"
+            )]));
+        }
+        let names = tables
+            .iter()
+            .map(|n| team_name(n))
+            .collect::<EventResult<Vec<_>>>()?;
         self.write(|tx, now| {
-            let event = Event {
-                id: uuid::Uuid::new_v4().to_string(),
-                title: title.to_string(),
-                module_id: m.id.clone(),
-                module_version: m.version.clone(),
-                settings,
-                state: EventState::Draft,
-                created_by: by.to_string(),
-                created_at: now,
-                version: 1,
-            };
+            let id = uuid::Uuid::new_v4().to_string();
             tx.execute(
                 "INSERT INTO em_events (id, title, module_id, module_version, settings_json, \
-                 state, created_by, created_at, version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 state, created_by, created_at, version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)",
                 params![
-                    event.id,
-                    event.title,
-                    event.module_id,
-                    event.module_version,
-                    serde_json::to_string(&event.settings)?,
-                    event.state.as_str(),
-                    event.created_by,
-                    event.created_at,
-                    event.version,
+                    id,
+                    title,
+                    m.id,
+                    m.version,
+                    serde_json::to_string(&settings)?,
+                    EventState::Draft.as_str(),
+                    by,
+                    now,
                 ],
             )?;
-            Ok(event)
+            record(
+                tx,
+                &Record {
+                    event_id: &id,
+                    at: now,
+                    actor: by,
+                    kind: LogKind::EventCreated,
+                    team_id: None,
+                    user_id: None,
+                    data: serde_json::json!({
+                        "title": title,
+                        "module_id": m.id,
+                        "module_version": m.version,
+                        "settings": settings,
+                    }),
+                },
+            )?;
+            for name in &names {
+                insert_team(tx, &id, Some(name), now, by)?;
+            }
+            get_event(tx, &id)
         })
     }
 
@@ -361,9 +435,130 @@ impl EventStore {
     /// Every event, newest first.
     pub fn list(&self) -> EventResult<Vec<Event>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(&format!("{SELECT_EVENT} ORDER BY created_at DESC, id"))?;
+        let mut stmt = conn.prepare(&format!(
+            "{SELECT_EVENT} ORDER BY created_at DESC, rowid DESC"
+        ))?;
         let rows = stmt.query_map([], event_from_row)?;
         rows.map(|r| r?).collect()
+    }
+
+    /// Every event, newest first, with its number of tables and members.
+    pub fn summaries(&self) -> EventResult<Vec<EventSummary>> {
+        let conn = self.conn();
+        // The columns of SELECT_EVENT, then the two counts.
+        let mut stmt = conn.prepare(
+            "SELECT id, title, module_id, module_version, settings_json, state, created_by, \
+             created_at, version, \
+             (SELECT COUNT(*) FROM em_teams t WHERE t.event_id = em_events.id), \
+             (SELECT COUNT(*) FROM em_members m WHERE m.event_id = em_events.id) \
+             FROM em_events ORDER BY created_at DESC, rowid DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                event_from_row(r)?,
+                r.get::<_, i64>(9)?,
+                r.get::<_, i64>(10)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (event, tables, members) = row?;
+            Ok(EventSummary {
+                event: event?,
+                tables,
+                members,
+            })
+        })
+        .collect()
+    }
+
+    /// The event, its tables and its roster, read together.
+    pub fn detail(&self, id: &str) -> EventResult<(Event, Vec<Team>, Vec<roster::Member>)> {
+        let conn = self.conn();
+        let event = get_event(&conn, id)?;
+        let teams = teams_of(&conn, id)?;
+        let members = roster::members_of(&conn, id)?;
+        Ok((event, teams, members))
+    }
+
+    /// Changes the title (until the event closes) and lays `patch` over
+    /// the settings ([`EventSettings::patched`]; in `draft` or `lobby`
+    /// only, validated again against `m`, the event's module), in one
+    /// transaction: a refused part changes nothing.
+    pub fn update(
+        &self,
+        id: &str,
+        m: Option<&Module>,
+        title: Option<&str>,
+        patch: Option<&serde_json::Value>,
+        sandbox_on: bool,
+        by: &str,
+    ) -> EventResult<Event> {
+        let title = title.map(event_title).transpose()?;
+        self.write(|tx, now| {
+            let ev = get_event(tx, id)?;
+            if ev.state == EventState::Closed {
+                return Err(EventError::Conflict("the event is closed".into()));
+            }
+            let settings = match patch {
+                None => None,
+                Some(patch) => {
+                    if !matches!(ev.state, EventState::Draft | EventState::Lobby) {
+                        return Err(EventError::Conflict(format!(
+                            "settings and points can only change before the event starts (it is {})",
+                            ev.state.as_str()
+                        )));
+                    }
+                    let m = m.filter(|m| m.id == ev.module_id).ok_or_else(|| {
+                        EventError::Invalid(vec![format!(
+                            "this event's settings are checked against {}",
+                            ev.module_id
+                        )])
+                    })?;
+                    let settings = ev.settings.patched(patch).map_err(EventError::Invalid)?;
+                    settings
+                        .validate(m, sandbox_on)
+                        .map_err(EventError::Invalid)?;
+                    Some(settings)
+                }
+            };
+            if let Some(title) = &title {
+                tx.execute(
+                    "UPDATE em_events SET title = ?2 WHERE id = ?1",
+                    params![id, title],
+                )?;
+                record(
+                    tx,
+                    &Record {
+                        event_id: id,
+                        at: now,
+                        actor: by,
+                        kind: LogKind::TitleChanged,
+                        team_id: None,
+                        user_id: None,
+                        data: serde_json::json!({ "from": ev.title, "to": title }),
+                    },
+                )?;
+            }
+            if let Some(settings) = &settings {
+                tx.execute(
+                    "UPDATE em_events SET settings_json = ?2 WHERE id = ?1",
+                    params![id, serde_json::to_string(settings)?],
+                )?;
+                record(
+                    tx,
+                    &Record {
+                        event_id: id,
+                        at: now,
+                        actor: by,
+                        kind: LogKind::SettingsChanged,
+                        team_id: None,
+                        user_id: None,
+                        data: serde_json::to_value(settings)?,
+                    },
+                )?;
+            }
+            get_event(tx, id)
+        })
     }
 
     /// Replaces the settings, in `draft` or `lobby` only. `m` must be the
@@ -450,8 +645,9 @@ impl EventStore {
     }
 
     /// Adds a table. `name` defaults to "Table <position>". Not after the
-    /// reveal.
+    /// reveal, and no more than [`MAX_TABLES`].
     pub fn add_team(&self, id: &str, name: Option<&str>, by: &str) -> EventResult<Team> {
+        let name = name.map(team_name).transpose()?;
         self.write(|tx, now| {
             let ev = get_event(tx, id)?;
             if !ev.state.before_reveal() {
@@ -460,59 +656,23 @@ impl EventStore {
                     ev.state.as_str()
                 )));
             }
-            let position: i64 = tx.query_row(
-                "SELECT COALESCE(MAX(position), 0) + 1 FROM em_teams WHERE event_id = ?1",
+            let count: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM em_teams WHERE event_id = ?1",
                 [id],
                 |r| r.get(0),
             )?;
-            let name = match name.map(str::trim) {
-                Some("") => return Err(EventError::Invalid(vec!["a table needs a name".into()])),
-                Some(n) => n.to_string(),
-                None => format!("Table {position}"),
-            };
-            let team_id = uuid::Uuid::new_v4().to_string();
-            let team = Team {
-                learner_id: Team::learner_id_for(&team_id),
-                id: team_id,
-                event_id: id.to_string(),
-                name,
-                position,
-                created_at: now,
-            };
-            tx.execute(
-                "INSERT INTO em_teams (id, event_id, name, position, learner_id, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    team.id,
-                    team.event_id,
-                    team.name,
-                    team.position,
-                    team.learner_id,
-                    team.created_at
-                ],
-            )?;
-            record(
-                tx,
-                &Record {
-                    event_id: id,
-                    at: now,
-                    actor: by,
-                    kind: LogKind::TeamAdded,
-                    team_id: Some(&team.id),
-                    user_id: None,
-                    data: serde_json::json!({ "name": team.name, "position": team.position }),
-                },
-            )?;
-            Ok(team)
+            if count >= MAX_TABLES as i64 {
+                return Err(EventError::Conflict(format!(
+                    "an event has at most {MAX_TABLES} tables"
+                )));
+            }
+            insert_team(tx, id, name.as_deref(), now, by)
         })
     }
 
     /// Renames a table, at any point before the event closes.
     pub fn rename_team(&self, id: &str, team_id: &str, name: &str, by: &str) -> EventResult<Team> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(EventError::Invalid(vec!["a table needs a name".into()]));
-        }
+        let name = team_name(name)?;
         self.write(|tx, now| {
             let ev = get_event(tx, id)?;
             if ev.state == EventState::Closed {
@@ -543,11 +703,7 @@ impl EventStore {
     pub fn teams(&self, id: &str) -> EventResult<Vec<Team>> {
         let conn = self.conn();
         get_event(&conn, id)?;
-        let mut stmt = conn.prepare(&format!(
-            "{SELECT_TEAM} WHERE event_id = ?1 ORDER BY position"
-        ))?;
-        let rows = stmt.query_map([id], team_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        teams_of(&conn, id)
     }
 
     /// The event's log, oldest first.
@@ -619,6 +775,65 @@ pub(crate) fn record(tx: &Transaction<'_>, r: &Record<'_>) -> EventResult<()> {
         [r.event_id],
     )?;
     Ok(())
+}
+
+/// Inserts a table at the next position (named "Table <position>" without
+/// `name`) and logs it.
+fn insert_team(
+    tx: &Transaction<'_>,
+    event_id: &str,
+    name: Option<&str>,
+    now: i64,
+    by: &str,
+) -> EventResult<Team> {
+    let position: i64 = tx.query_row(
+        "SELECT COALESCE(MAX(position), 0) + 1 FROM em_teams WHERE event_id = ?1",
+        [event_id],
+        |r| r.get(0),
+    )?;
+    let team_id = uuid::Uuid::new_v4().to_string();
+    let team = Team {
+        learner_id: Team::learner_id_for(&team_id),
+        id: team_id,
+        event_id: event_id.to_string(),
+        name: name.map_or_else(|| format!("Table {position}"), str::to_string),
+        position,
+        created_at: now,
+    };
+    tx.execute(
+        "INSERT INTO em_teams (id, event_id, name, position, learner_id, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            team.id,
+            team.event_id,
+            team.name,
+            team.position,
+            team.learner_id,
+            team.created_at
+        ],
+    )?;
+    record(
+        tx,
+        &Record {
+            event_id,
+            at: now,
+            actor: by,
+            kind: LogKind::TeamAdded,
+            team_id: Some(&team.id),
+            user_id: None,
+            data: serde_json::json!({ "name": team.name, "position": team.position }),
+        },
+    )?;
+    Ok(team)
+}
+
+/// An event's tables, by position.
+fn teams_of(conn: &Connection, event_id: &str) -> EventResult<Vec<Team>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT_TEAM} WHERE event_id = ?1 ORDER BY position"
+    ))?;
+    let rows = stmt.query_map([event_id], team_from_row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub(crate) fn get_event(conn: &Connection, id: &str) -> EventResult<Event> {

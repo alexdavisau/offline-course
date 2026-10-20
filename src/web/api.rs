@@ -328,7 +328,7 @@ fn role_exec(
 }
 
 /// Whether this server can run learner code.
-fn has_sandbox(state: &AppState) -> bool {
+pub(crate) fn has_sandbox(state: &AppState) -> bool {
     #[cfg(feature = "sandbox")]
     {
         state.sandbox.is_some()

@@ -16,6 +16,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::accounts::{User, UserRole};
+use trainer::eventmode::EventSettings;
 use trainer::module::load_modules;
 use trainer::server::ServerConfig;
 use trainer::theme::ThemeStore;
@@ -111,11 +112,14 @@ const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/admin/users/{id}/reset"),
     (Method::PATCH, "/api/admin/users/{id}"),
     (Method::POST, "/api/admin/modules"),
-    // Facilitator.
-    (Method::GET, "/api/facilitator/board"),
-    (Method::POST, "/api/facilitator/hint"),
-    (Method::POST, "/api/facilitator/pause"),
-    (Method::POST, "/api/facilitator/reveal"),
+    // Facilitator (server role only).
+    (Method::GET, "/api/facilitator/events"),
+    (Method::POST, "/api/facilitator/events"),
+    (Method::GET, "/api/facilitator/events/{id}"),
+    (Method::PATCH, "/api/facilitator/events/{id}"),
+    (Method::POST, "/api/facilitator/events/{id}/teams"),
+    (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
+    (Method::POST, "/api/facilitator/events/{id}/transition"),
 ];
 
 fn peer() -> SocketAddr {
@@ -127,14 +131,19 @@ struct Server {
     state: AppState,
     admin: User,
     _data: tempfile::TempDir,
-    _modules: tempfile::TempDir,
+}
+
+/// The modules the test server plays: the event fixture (P23).
+fn fixtures_events() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures_events")
 }
 
 impl Server {
     fn new() -> Self {
-        let modules = tempfile::tempdir().unwrap();
+        let modules = fixtures_events();
         let data = tempfile::tempdir().unwrap();
-        let (loaded, errors) = load_modules(modules.path());
+        let (loaded, errors) = load_modules(&modules);
+        assert!(errors.is_empty(), "{errors:?}");
         let shared = Arc::new(SharedModules::new(loaded, errors));
         let config = ServerConfig {
             bind: "0.0.0.0:8747".parse().unwrap(),
@@ -142,7 +151,7 @@ impl Server {
             trusted_proxies: Vec::new(),
             cookie_secure: Default::default(),
             data_dir: data.path().to_path_buf(),
-            modules_dir: modules.path().to_path_buf(),
+            modules_dir: modules,
         };
         let state = AppState::server(shared, config).unwrap();
         user_theme(data.path());
@@ -152,7 +161,6 @@ impl Server {
             state,
             admin: dummy_user(),
             _data: data,
-            _modules: modules,
         };
         s.admin = s.user("ada", &[UserRole::Admin]);
         s
@@ -248,14 +256,39 @@ async fn send(
     )
 }
 
+/// The values [`concrete_with`] puts in a path's parameters.
+struct Params<'a> {
+    /// `{id}`: a user, or an event.
+    id: &'a str,
+    team: &'a str,
+    user: &'a str,
+    award: &'a str,
+}
+
 /// `path` with each parameter replaced by a real value: the test theme,
-/// `user_id` for `{id}`, a font file name and a lesson file.
-fn concrete(path: &str, user_id: &str) -> String {
+/// `id` for `{id}` (and `x` for the event-mode ones), a font file name and
+/// a lesson file.
+fn concrete(path: &str, id: &str) -> String {
+    concrete_with(
+        path,
+        &Params {
+            id,
+            team: "x",
+            user: "x",
+            award: "x",
+        },
+    )
+}
+
+fn concrete_with(path: &str, p: &Params<'_>) -> String {
     path.replace("{*name}", "main.py")
         .replace("{name}", THEME)
         .replace("{file}", "brand.woff2")
-        .replace("{id}", user_id)
+        .replace("{id}", p.id)
         .replace("{key}", "k")
+        .replace("{team}", p.team)
+        .replace("{user}", p.user)
+        .replace("{award}", p.award)
 }
 
 #[tokio::test]
@@ -295,30 +328,117 @@ async fn every_admin_route_admits_admin() {
     }
 }
 
+/// A real event on the fixture, with one table and one member: the path
+/// parameters the facilitator routes are probed with.
+struct EventFixture {
+    event: String,
+    team: String,
+    /// A learner on the event's roster, at its table.
+    member: User,
+}
+
+impl Server {
+    fn event_fixture(&self, by: &User) -> EventFixture {
+        let server = self.state.server.as_deref().unwrap();
+        let set = self.state.modules.snapshot();
+        let m = &set.modules[0];
+        let event = server
+            .events
+            .create_with_tables(
+                "Probe",
+                m,
+                EventSettings::default_for(m, false),
+                false,
+                &["Table 1".to_string()],
+                &by.id,
+            )
+            .unwrap();
+        let team = server.events.teams(&event.id).unwrap()[0].id.clone();
+        let member = self.user("mel", &[UserRole::Learner]);
+        server
+            .events
+            .add_members(&event.id, &[&member.id], Some(&team), &by.id)
+            .unwrap();
+        EventFixture {
+            event: event.id,
+            team,
+            member,
+        }
+    }
+
+    fn event_uri(&self, path: &str, f: &EventFixture) -> String {
+        concrete_with(
+            path,
+            &Params {
+                id: &f.event,
+                team: &f.team,
+                user: &f.member.id,
+                // Task 6 makes a real award to probe with.
+                award: "x",
+            },
+        )
+    }
+}
+
 #[tokio::test]
-async fn every_facilitator_route_rejects_learner() {
+async fn every_facilitator_route_rejects_non_facilitators() {
     let s = Server::new();
+    let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
+    let f = s.event_fixture(&fay);
     let learner = s.learner_cookie();
+    let member = s.cookie(&f.member);
     let admin = s.cookie(&s.admin);
-    let facilitator = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
-    let facilitator = s.cookie(&facilitator);
     for (method, path) in FACILITATOR_ROUTES {
-        let (status, _) = s.send(method, path, Some(&learner)).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "learner: {method} {path}");
-        let (status, _) = s.send(method, path, Some(&admin)).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "admin: {method} {path}");
-        let (status, _) = s.send(method, path, None).await;
+        let uri = s.event_uri(path, &f);
+        let (status, _) = s.send(method, &uri, None).await;
         assert_eq!(
             status,
             StatusCode::UNAUTHORIZED,
             "anonymous: {method} {path}"
         );
-        let (status, _) = s.send(method, path, Some(&facilitator)).await;
-        assert_eq!(
-            status,
-            StatusCode::NOT_IMPLEMENTED,
-            "facilitator: {method} {path}"
+        for (who, cookie) in [
+            ("learner", &learner),
+            ("member of the event", &member),
+            ("admin without facilitator", &admin),
+        ] {
+            let (status, _) = s.send(method, &uri, Some(cookie)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{who}: {method} {path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn every_facilitator_route_admits_facilitator() {
+    let s = Server::new();
+    let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
+    let f = s.event_fixture(&fay);
+    let facilitator = s.cookie(&fay);
+    for (method, path) in FACILITATOR_ROUTES {
+        let uri = s.event_uri(path, &f);
+        let (status, body) = s.send(method, &uri, Some(&facilitator)).await;
+        assert!(
+            ![
+                StatusCode::UNAUTHORIZED,
+                StatusCode::FORBIDDEN,
+                StatusCode::NOT_IMPLEMENTED,
+                StatusCode::NOT_FOUND,
+                StatusCode::METHOD_NOT_ALLOWED,
+            ]
+            .contains(&status),
+            "facilitator: {method} {path} gave {status} {body}"
         );
+    }
+}
+
+#[tokio::test]
+async fn facilitator_routes_not_mounted_in_local_role() {
+    let data = tempfile::tempdir().unwrap();
+    let app = local_app(data.path(), &fixtures_events());
+    for (method, path) in FACILITATOR_ROUTES {
+        let uri = concrete(path, "x");
+        let (status, body) = send(&app, LOCAL, LOCAL_ORIGIN, method, &uri, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "local: {method} {path}");
+        assert_eq!(body["error"], "no such endpoint", "local: {method} {path}");
     }
 }
 
