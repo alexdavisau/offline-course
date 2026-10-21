@@ -265,6 +265,7 @@ fn every_starter_block_has_a_path_and_no_duplicates() {
         "module.toml",
         "01-first-steps/_chapter.md",
         "solutions/01-first-steps/03-cafe-bill/answers.toml",
+        "_lib/checkkit.py",
     ] {
         assert!(seen.contains(want), "{want} missing from {seen:?}");
     }
@@ -341,4 +342,76 @@ async fn starter_zip_and_authoring_routes() {
     // The starter markers are for the extractor, not the reader; the
     // lessons' own rules (raw HTML as text) still hold.
     assert!(!html.contains("starter: module.toml"), "a marker is shown");
+    // The reference has no assets to serve: no image is an <img>.
+    assert!(!html.contains("<img"), "an image would 404");
+}
+
+#[test]
+fn markers_are_dropped_only_outside_fences() {
+    let doc = "````md\n<!-- starter: shown.txt -->\n````\n\n<!-- starter: a.txt -->\n```\nx\n```\n";
+    assert_eq!(
+        starter::without_markers(doc),
+        "````md\n<!-- starter: shown.txt -->\n````\n\n```\nx\n```\n"
+    );
+}
+
+#[test]
+fn starter_zip_is_deterministic() {
+    let zip = starter::zip();
+    assert_eq!(zip, starter::zip());
+    let mut ar = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
+    assert_eq!(ar.len(), starter::files().len());
+    for i in 0..ar.len() {
+        let f = ar.by_index(i).unwrap();
+        assert_eq!(f.last_modified(), Some(starter::ZIP_TIME), "{:?}", f.name());
+    }
+}
+
+/// `main.py`s that try to pass the Python lesson with a wrong total by
+/// ending or silencing the check, which runs them in its own process.
+const TRICKS: [(&str, &str, &str); 2] = [
+    (
+        "os._exit",
+        "solution fails: main.py called exit() while loading",
+        "price = 4\nquantity = 3\ntotal = price + quantity\nprint(total)\nimport os\nos._exit(0)\n",
+    ),
+    (
+        "print replaced",
+        "solution fails: total is 7",
+        "import builtins\nprice = 4\nquantity = 3\ntotal = price + quantity\nbuiltins.print = lambda *a, **k: None\n",
+    ),
+];
+
+/// Each trick, laid in as the lesson's solution, makes `validate` report
+/// `solution fails`, locally and in the sandbox: the check outlives the
+/// trick and reports it (the unguarded `runpy` version passed both).
+#[test]
+fn starter_check_fails_learner_tricks() {
+    for (name, why, main) in TRICKS {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = extracted(tmp.path());
+        std::fs::write(
+            root.join("solutions/01-first-steps/02-work-it-out/main.py"),
+            main,
+        )
+        .unwrap();
+        #[cfg(feature = "local")]
+        {
+            let (ok, out) = run(Command::new(env!("CARGO_BIN_EXE_trainer"))
+                .arg("validate")
+                .arg(&root));
+            assert!(!ok, "{name}: {out}");
+            assert!(out.contains(why), "{name}: {out}");
+        }
+        #[cfg(feature = "sandbox")]
+        {
+            let (ok, out) = run(Command::new(env!("CARGO_BIN_EXE_trainer"))
+                .args(["validate", "--sandbox", "--sandbox-runtime"])
+                .arg(support::runtime_dir())
+                .arg(&root));
+            assert!(!ok, "{name}: {out}");
+            assert!(out.contains(why), "{name}: {out}");
+        }
+        let _ = (name, why, &root);
+    }
 }

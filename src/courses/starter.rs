@@ -10,13 +10,26 @@ use std::collections::HashSet;
 use std::io::{Cursor, Write};
 
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::{CompressionMethod, DateTime, ZipWriter};
 
 /// The authoring reference, as built into the binary.
 pub const AUTHORING: &str = include_str!("../../docs/AUTHORING.md");
 
 /// The starter's folder in its zip, and its course id.
 pub const FOLDER: &str = "example-course";
+
+/// The one file the starter carries that AUTHORING doesn't show: the
+/// Python module's check library, which its Python lesson's check uses
+/// (AUTHORING §10: a new Python module copies it into its `_lib/`).
+pub const CHECKKIT: (&str, &[u8]) = (
+    "_lib/checkkit.py",
+    include_bytes!("../../modules/python/_lib/checkkit.py"),
+);
+
+/// Every entry's timestamp, 1980-01-01 00:00 (DOS time's first day), so
+/// the zip is the same bytes in every build and on every request, whatever
+/// zip's features.
+pub const ZIP_TIME: DateTime = DateTime::DEFAULT;
 
 const MARKER_START: &str = "<!-- starter:";
 const MARKER_END: &str = "-->";
@@ -128,17 +141,47 @@ pub fn blocks(doc: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
-/// The starter's files, paths relative to its folder.
+/// `doc` without its starter marker lines, for reading: a marker-shaped
+/// line inside a code fence is text and stays.
+pub fn without_markers(doc: &str) -> String {
+    let mut out = String::with_capacity(doc.len());
+    let mut fence: Option<(char, usize)> = None;
+    for line in doc.lines() {
+        match fence {
+            Some((c, n)) => {
+                if closes(line, c, n) {
+                    fence = None;
+                }
+            }
+            None => {
+                if let Some((_, c, n)) = opening_fence(line) {
+                    fence = Some((c, n));
+                } else if marker(line).is_some() {
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// The starter's files, paths relative to its folder: the blocks of
+/// AUTHORING §14, then [`CHECKKIT`].
 pub fn files() -> Vec<(String, Vec<u8>)> {
-    blocks(AUTHORING)
-        .expect("docs/AUTHORING.md's starter blocks are well formed (tests/course_starter.rs)")
+    let mut files = blocks(AUTHORING)
+        .expect("docs/AUTHORING.md's starter blocks are well formed (tests/course_starter.rs)");
+    files.push((CHECKKIT.0.to_string(), CHECKKIT.1.to_vec()));
+    files
 }
 
 /// The starter as a zip: each file at `example-course/<path>`, deflated.
 pub fn zip() -> Vec<u8> {
     let opts = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
-        .unix_permissions(0o644);
+        .unix_permissions(0o644)
+        .last_modified_time(ZIP_TIME);
     let mut w = ZipWriter::new(Cursor::new(Vec::new()));
     // Writing to memory fails only on a bug, never on input.
     for (path, bytes) in files() {

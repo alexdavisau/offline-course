@@ -217,7 +217,7 @@ columns = ["name", "total_cents"]   # optional: required result headers
 
 | Field | Meaning |
 | --- | --- |
-| `seed` | A file of SQL statements (`CREATE TABLE`, `INSERT`) run first into a fresh in-memory SQLite database. The path is **relative to the lesson folder** and must stay inside the module folder: `"seed.sql"` for one in the lesson folder, `"../seed.sql"` for one shared by the chapter. It's read from the module, not the working copy, and the learner can't edit it. It must name a file that exists: `validate` reports `seed ../seed.sql isn't a file in the module` at its line. |
+| `seed` | A file of SQL statements (`CREATE TABLE`, `INSERT`) run first into a fresh in-memory SQLite database. The path is **relative to the lesson folder** and must stay inside the module folder and outside `solutions/` (in any case): `"seed.sql"` for one in the lesson folder, `"../seed.sql"` for one shared by the chapter. `..` may climb to the chapter or the module folder, never above it, and an absolute path is refused. It's read from the module, not the working copy, and the learner can't edit it. It must name a file that exists: `validate` reports one that leaves the module, reaches into `solutions/` or names no file (`seed ../seed.sql isn't a file in the module`), at its line. |
 | `query` | The learner's file in the working copy, e.g. `"query.sql"` (also in `editable`). Empty or missing fails. |
 | `expected` | The rows, as a list of lists. Cells are compared as text: write a SQL `NULL` as `"NULL"`; numbers can be TOML numbers (`2` matches a stored `2.0`, `45.5` matches `45.5`). Text that is plainly a decimal (`-?digits.digits`, such as `printf('%.1f', …)` output `'20.0'`) compares as that number, so it matches `20`; text without a decimal point stays text, so `'0800'` keeps its leading zero. |
 | `ordered` | `false` (default) compares rows as a multiset, so any order passes. `true` requires this exact order: use it only when the lesson teaches `ORDER BY`. |
@@ -1626,7 +1626,7 @@ Work through this list for each module.
 
 The starter module, `example-course`, is a small complete course to copy: one chapter of three lessons, one of each common kind. Download it from the course management screens (`GET /api/manage/starter.zip` gives `example-course.zip`), or copy the files below.
 
-**The download is made from this section.** Each file below is the fenced block on the line straight after a `<!-- starter: <path> -->` comment (the comment doesn't show on GitHub or in the app), and the server zips those blocks as `example-course/<path>`. So the starter is always exactly what this reference shows, and `cargo test` (`tests/course_starter.rs`) checks that it passes `trainer validate`, `trainer validate --sandbox` and an import's dry run. A file block uses a longer fence than any fence inside it (four backticks around a `lesson.md`).
+**The download is made from this section.** Each file below is the fenced block on the line straight after a `<!-- starter: <path> -->` comment (the comment doesn't show on GitHub or in the app), and the server zips those blocks as `example-course/<path>`, with one more file: `_lib/checkkit.py`, a copy of the Python module's check library (§10), which the Python lesson's check uses. So the starter is always exactly what this reference shows, and `cargo test` (`tests/course_starter.rs`) checks that it passes `trainer validate`, `trainer validate --sandbox` and an import's dry run. A file block uses a longer fence than any fence inside it (four backticks around a `lesson.md`).
 
 | Lesson | What it shows |
 | --- | --- |
@@ -1802,55 +1802,19 @@ print(total)
 
 <!-- starter: 01-first-steps/02-work-it-out/check.py -->
 ```python
-"""The work-it-out check: total is price times quantity, worked out (not
-typed in), and printed. It runs main.py in its own process, as the
-server's sandbox has no other processes (AUTHORING §10, On the server)."""
-
-import ast
-import contextlib
-import io
-import json
 import os
-import runpy
 import sys
 
 sys.dont_write_bytecode = True
-PATH = os.path.join(os.environ["WORK_DIR"], "main.py")
+sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")
+import checkkit  # noqa: E402
 
-
-def problems():
-    try:
-        with open(PATH, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-    except FileNotFoundError:
-        return ["main.py is missing: press Reset to get it back"]
-    except SyntaxError as e:
-        return [f"main.py has a syntax error on line {e.lineno}"]
-    totals = [
-        node.value
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and any(isinstance(t, ast.Name) and t.id == "total" for t in node.targets)
-    ]
-    if not totals:
-        return ["set total in main.py"]
-    if isinstance(totals[-1], ast.Constant):
-        return ["total is typed in: let Python work it out from price and quantity"]
-    printed = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(printed):
-            names = runpy.run_path(PATH, run_name="__main__")
-    except (Exception, SystemExit) as e:
-        return [f"main.py stopped with an error: {type(e).__name__}"]
-    if names.get("total") != 12:
-        return ["total isn't the price times the quantity yet"]
-    if "12" not in printed.getvalue().split():
-        return ["print total, so that Run shows it"]
-    return []
-
-
-for message in problems():
-    print(json.dumps({"fail": message}))
+path = os.path.join(os.environ["WORK_DIR"], "main.py")
+m = checkkit.load_module(path)
+fails = checkkit.expect_computed(m, path, {"total": 12})
+if not fails and "12" not in checkkit.run_script(path).split():
+    fails = ["print total, so that Run shows it"]
+checkkit.report(fails)
 ```
 
 `solutions/01-first-steps/02-work-it-out/main.py`:
@@ -1944,9 +1908,9 @@ answers = ["15", "6", "18"]
 
 Notes:
 
-- `check.py` needs no `_lib/`. A module with many Python lessons copies `checkkit.py` into its `_lib/` instead (§10); its messages and in-process runs are already right for the sandbox.
-- The check runs `main.py` with `runpy`, in its own process, never with `subprocess`: the sandbox has no processes (§10, *On the server*). `sys.dont_write_bytecode` keeps `__pycache__` out of the working copy.
-- The starter fails (`total = 0` is typed in) and the solution passes, as `validate` requires (§9). The answer is never in a fail message.
+- `_lib/checkkit.py` isn't shown here: it is `modules/python/_lib/checkkit.py`, copied into the download as §10 says a new Python module should. Write every Python check with it, as this one does.
+- **Don't run the learner's code yourself** with `runpy`, `exec` or `import`. It runs in the check's own process (the sandbox has no other processes, §10, *On the server*), so a `main.py` that calls `os._exit(0)` or replaces `print` would end or silence the check and pass it. `load_module` and `run_script` run it isolated: `os._exit` ends only the learner's run, and `builtins`, the streams and `sys.modules` are put back before `report` writes the fail lines. `tests/course_starter.rs` checks that both tricks fail.
+- The starter fails (`total = 0`) and the solution passes, as `validate` requires (§9). `expect_computed` also fails a `total = 12` typed in by hand. The answer is never in a fail message, which is why the printed output is checked with `split()` rather than `expect_output` (whose message names the expected lines).
 - On a server with the sandbox all three lessons run; without it, the two answer lessons still do (§8.3).
 
 ### 14.2 Importing a course

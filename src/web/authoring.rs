@@ -32,16 +32,12 @@ pub(super) async fn starter_zip() -> Response {
 
 /// `GET /api/manage/authoring`: `{html, toc: [{id, title, level}]}`, the
 /// reference rendered as lessons are (raw HTML as text, only `https:`,
-/// `http:` and `mailto:` links), with heading ids. The starter markers are
-/// for the extractor, so they're left out.
+/// `http:` and `mailto:` links), with heading ids and images as alt text.
+/// The starter markers are for the extractor, so they're left out (one
+/// inside a code fence is text and stays).
 pub(super) async fn authoring() -> Json<Value> {
     static DOC: LazyLock<Value> = LazyLock::new(|| {
-        let md: String = starter::AUTHORING
-            .lines()
-            .filter(|l| starter::marker(l).is_none())
-            .flat_map(|l| [l, "\n"])
-            .collect();
-        let (html, toc) = render_with_toc(&md, starter::FOLDER);
+        let (html, toc) = render_with_toc(&starter::without_markers(starter::AUTHORING));
         json!({ "html": html, "toc": toc })
     });
     Json(DOC.clone())

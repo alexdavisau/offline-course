@@ -704,7 +704,7 @@ async fn module_detail(
 /// every module ([`refused_link_scheme`]; validation refuses them too).
 pub(crate) fn render(md: &str, module_id: &str) -> String {
     let mut out = String::new();
-    html::push_html(&mut out, render_events(md, module_id).into_iter());
+    html::push_html(&mut out, render_events(md, Some(module_id)).into_iter());
     out
 }
 
@@ -721,8 +721,10 @@ pub(crate) struct TocEntry {
 /// Ids are GitHub's (lower case; letters, digits, `-` and `_` kept,
 /// spaces as `-`, a repeat suffixed `-1`, `-2`…), so a Contents list of
 /// `#…` links works on GitHub and in the app alike. Lessons keep no ids.
-pub(crate) fn render_with_toc(md: &str, module_id: &str) -> (String, Vec<TocEntry>) {
-    let mut events = render_events(md, module_id);
+/// A reference document has no `assets/` to serve, so an image shows as
+/// its alt text, as a broken lesson image does.
+pub(crate) fn render_with_toc(md: &str) -> (String, Vec<TocEntry>) {
+    let mut events = render_events(md, None);
     let mut toc = Vec::new();
     let mut used = HashSet::new();
     for i in 0..events.len() {
@@ -765,8 +767,9 @@ pub(crate) fn render_with_toc(md: &str, module_id: &str) -> (String, Vec<TocEntr
     (out, toc)
 }
 
-/// The events [`render`] writes out.
-fn render_events<'a>(md: &'a str, module_id: &str) -> Vec<Md<'a>> {
+/// The events [`render`] writes out. With no `module_id`, every image is
+/// its alt text.
+fn render_events<'a>(md: &'a str, module_id: Option<&str>) -> Vec<Md<'a>> {
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut events = Parser::new_ext(md, opts).map(|e| match e {
         Md::Html(s) | Md::InlineHtml(s) => Md::Text(s),
@@ -798,16 +801,20 @@ fn render_events<'a>(md: &'a str, module_id: &str) -> Vec<Md<'a>> {
             continue;
         };
         let alt = alt_text(&mut events).text;
-        out_events.push(match image_ref(&dest_url) {
-            ImageRef::Asset(file) if ImageKind::from_file_name(file).is_some() => Md::Html(
-                format!(
-                    "<img src=\"/module-assets/{}/{}\" alt=\"{}\" loading=\"lazy\">",
-                    escape_html(module_id),
-                    escape_html(file),
-                    escape_html(&alt)
+        out_events.push(match (image_ref(&dest_url), module_id) {
+            (ImageRef::Asset(file), Some(module_id))
+                if ImageKind::from_file_name(file).is_some() =>
+            {
+                Md::Html(
+                    format!(
+                        "<img src=\"/module-assets/{}/{}\" alt=\"{}\" loading=\"lazy\">",
+                        escape_html(module_id),
+                        escape_html(file),
+                        escape_html(&alt)
+                    )
+                    .into(),
                 )
-                .into(),
-            ),
+            }
             _ => Md::Text(alt.into()),
         });
     }
