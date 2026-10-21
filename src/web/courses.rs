@@ -31,6 +31,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::api::join_error;
 use super::auth::server_state;
 use super::{error, ApiError, ApiJson, AppState};
 use crate::accounts::User;
@@ -589,7 +590,7 @@ async fn upload(
     // Inflating and checking a package is CPU work: off the async workers.
     let read = tokio::task::spawn_blocking(move || package::read(&body))
         .await
-        .map_err(|e| store_failed(&server, e))?;
+        .map_err(join_error)?;
     let pkg = match read {
         Ok(p) => p,
         Err(diags) => {

@@ -22,7 +22,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::api::{internal, learner};
+use super::api::{internal, join_error, learner};
 use super::auth::{ip_bucket, server_state, too_many};
 use super::client_ip::{client_ip, Peer};
 use super::{error, ApiError, ApiJson, AppState, ModuleSet};
@@ -669,7 +669,7 @@ async fn push(
     let response =
         tokio::task::spawn_blocking(move || apply_push(&state, &server, &auth, body, prefs, now))
             .await
-            .map_err(internal)??;
+            .map_err(join_error)??;
     Ok(Json(response).into_response())
 }
 
@@ -777,7 +777,7 @@ async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiRes
             .collect()
     })
     .await
-    .map_err(internal)?
+    .map_err(join_error)?
     .map_err(internal)?;
     *MODULE_LIST.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((std::sync::Arc::downgrade(&set), list.clone()));
@@ -872,6 +872,6 @@ async fn module_bundle(
         Ok(bytes)
     })
     .await
-    .map_err(internal)??;
+    .map_err(join_error)??;
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }
