@@ -563,7 +563,8 @@ class TypedCells(unittest.TestCase):
         # A nudges key "NULL" still means a NULL, in any column order.
         q = dict(COUNT, rows=[(3, 1)], columns=("a", "b"), sources=(None, None), nudges={("4", "NULL"): "keyed"})
         self.assertTrue(whole("SELECT NULL, 4;", q).endswith(": keyed"))
-        self.assertFalse(whole("SELECT 'NULL', 4;", q).endswith(": keyed"))
+        # The wrong row is still keyed when it spells its NULL as text (review fix round 1).
+        self.assertTrue(whole("SELECT 'NULL', 4;", q).endswith(": keyed"))
 
     def test_blob_is_compared_by_bytes(self):
         self.assertEqual(sqlcheck.cell(b"\x01\xff"), "x'01ff'")
@@ -602,3 +603,42 @@ class TypedCells(unittest.TestCase):
             whole("SELECT name, 'x' FROM t WHERE price IS NULL;", keyed),
             "your query shows the row (loaf, x), which isn't part of the answer: keyed",
         )
+
+
+class TypedCellsFix1(unittest.TestCase):
+    """Review fix round 1: a restricted source column, and tags text can't fake."""
+
+    NULLABLE = {"rows": [("loaf", None)], "columns": ("name", "price"),
+                "sources": ("SELECT name FROM t", "SELECT price FROM t"), "ordered": False,
+                "too_many": "x", "too_few": "y", "wrong_rows": "generic"}
+
+    def test_text_null_in_a_restricted_source_reaches_the_nudge(self):
+        self.assertIsNone(whole("SELECT name, price FROM t WHERE price IS NULL;", self.NULLABLE))
+        self.assertEqual(
+            whole("SELECT name, COALESCE(price, 'NULL') FROM t WHERE price IS NULL;", self.NULLABLE),
+            "your query shows the row (loaf, 'NULL'), which isn't part of the answer: " + sqlcheck.TEXT_NULL,
+        )
+        # Other text in that column is still the wrong column.
+        self.assertEqual(
+            whole("SELECT name, COALESCE(price, 'none') FROM t WHERE price IS NULL;", self.NULLABLE),
+            "your query should show name and price: check which columns you chose",
+        )
+
+    def test_a_null_keyed_nudge_fires_on_text_null(self):
+        q = dict(self.NULLABLE, rows=[("bun", 2.5)], sources=("SELECT name FROM t", "SELECT price FROM t"),
+                 nudges={("loaf", "NULL"): "keyed"})
+        self.assertEqual(
+            whole("SELECT name, COALESCE(price, 'NULL') FROM t WHERE id = 2;", q),
+            "your query shows the row (loaf, 'NULL'), which isn't part of the answer: keyed",
+        )
+
+    def test_text_can_never_read_as_a_tag(self):
+        self.assertEqual(sqlcheck.cell("NULL"), "'NULL'")
+        self.assertEqual(sqlcheck.cell("x'01'"), "'x''01'''")
+        self.assertEqual(sqlcheck.cell("'NULL'"), "'''NULL'''")
+        self.assertEqual(sqlcheck.cell("it's"), "it's")
+        self.assertEqual(sqlcheck.cell("x"), "x")
+        self.assertNotEqual(sqlcheck.cell("x'01'"), sqlcheck.cell(b"\x01"))
+        self.assertNotEqual(sqlcheck.cell("'NULL'"), sqlcheck.cell("NULL"))
+        self.assertTrue(whole("SELECT 'x''01''';", dict(COUNT, rows=[(b"\x01",)])))
+        self.assertIsNone(whole("SELECT 'x''01''';", dict(COUNT, rows=[("x'01'",)])))

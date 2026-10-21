@@ -58,8 +58,9 @@ Cells are compared as text, the way sql_rows does it: NULL (None) is "NULL", 16.
 and text that is plainly a decimal ("15.0", from printf) matches the number. Text digits ("20")
 match the number 20 too. The text 'NULL' is not a NULL: it is "'NULL'" and shows as ('NULL'),
 and a wrong answer holding it where the answer has a None gets TEXT_NULL in place of
-wrong_rows. A blob is "x'<hex>'", so it matches only the same bytes. In rows, write a NULL as
-None; in a nudges key, "NULL" means a NULL.
+wrong_rows. A blob is "x'<hex>'", so it matches only the same bytes (text that would read as
+a tag is quoted). In rows, write a NULL as None; in a nudges key, "NULL" means a NULL, and
+it also fires on the text 'NULL' there, as does a source column that can hold a NULL.
 Columns may come in any order and are found by their values, so an alias never fails correct
 work (unless the question asks for one with `aliases`). A header that matches one of `columns`
 must label that column: "AS units" on the order count fails, whatever order the columns are in.
@@ -99,11 +100,13 @@ DECIMAL_TEXT = re.compile(r"-?\d+\.\d+")
 def cell(v):
     """A value as the text it is compared by. Text that is plainly a decimal ("15.0", "20.50")
     counts as that number, the way sql_rows does it; other text (a postcode such as "0800")
-    stays as it is. NULL is "NULL", the text 'NULL' is "'NULL'", and a blob is "x'<hex>'"."""
+    stays as it is. NULL is "NULL", a blob is "x'<hex>'", and text that would read as either
+    (the text NULL, or text starting with ' or x') is quoted: the text 'NULL' is "'NULL'"."""
     if v is None:
         return "NULL"
-    if isinstance(v, str) and v == "NULL":
-        return "'NULL'"
+    if isinstance(v, str) and (v == "NULL" or v.startswith(("'", "x'"))):
+        # Quoted, quotes doubled: text can never look like a NULL ("NULL") or a blob ("x'..'").
+        return "'" + v.replace("'", "''") + "'"
     if isinstance(v, (bytes, bytearray, memoryview)):
         return "x'" + bytes(v).hex() + "'"
     if isinstance(v, str) and DECIMAL_TEXT.fullmatch(v):
@@ -276,7 +279,10 @@ def grade(label, q, text, seed_sql, no_query, many):
     # column order. An empty result fits trivially and falls through to the row advice.
     perms = list(itertools.permutations(range(cols)))
     sources = [None if s is None else {cell(r[0]) for r in db.execute(s)} for s in q["sources"]]
-    if not columns_fit(actual, cols, sources):
+    # The text 'NULL' stands in a column that may hold a NULL, so a COALESCE(x, 'NULL') answer
+    # reaches the row advice (and TEXT_NULL, or a nudge keyed on its NULL) instead of being
+    # told its columns are wrong.
+    if not columns_fit([as_null(r) for r in actual], cols, sources):
         return f"{label} should show {' and '.join(q['columns'])}: check which columns you chose"
     if len(actual) != len(want):
         nudge = q["too_many"] if len(actual) > len(want) else q["too_few"]
@@ -303,7 +309,7 @@ def grade(label, q, text, seed_sql, no_query, many):
     extra = [r for r in actual if tuple(sorted(r)) not in wanted]
     nudges = {nudge_key(k): v for k, v in q.get("nudges", {}).items()}
     for r in extra:
-        key = tuple(sorted(r))
+        key = tuple(sorted(as_null(r)))
         if key in nudges:
             return f"{label} shows the row {show(r)}, which isn't part of the answer: {nudges[key]}"
     text_null = any(c == "'NULL'" for r in actual for c in r) and any(c is None for r in q["rows"] for c in r)
@@ -315,6 +321,12 @@ def grade(label, q, text, seed_sql, no_query, many):
             msg += f": {q['wrong_rows']}"
         return msg
     return f"{label} doesn't show the right rows: check which columns you chose"
+
+
+def as_null(row):
+    """row with the text 'NULL' read as a NULL: for matching sources and nudge keys only, never
+    for the answer itself."""
+    return tuple("NULL" if c == "'NULL'" else c for c in row)
 
 
 def nudge_key(k):

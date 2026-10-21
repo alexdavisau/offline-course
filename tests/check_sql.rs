@@ -1019,3 +1019,53 @@ fn bad_expected_fails_at_check_time() {
         assert_eq!(o.failures, vec![BAD_EXPECTED], "{cell}");
     }
 }
+
+/// Review M6: the author's messages say what each form takes, a long bad
+/// hex string is cut short, and a text 'NULL' the answer asks for brings
+/// no nudge.
+#[test]
+fn expected_messages_and_text_null_answers() {
+    let cell = |c: &str| expected_value(&r4_cases::toml_cell(c)).unwrap_err();
+    assert_eq!(
+        cell("{text = 1}"),
+        "{text = …} takes a string, such as {text = \"NULL\"}: quote the value"
+    );
+    assert_eq!(
+        cell("{null = false}"),
+        "{null = …} takes only true: write {null = true}"
+    );
+    assert_eq!(
+        cell("{blob = 1}"),
+        "{blob = …} takes a string of hex digits, such as {blob = \"00ff\"}"
+    );
+    assert_eq!(
+        cell(&format!("{{blob = \"{}\"}}", "z".repeat(40))),
+        "{blob = \"zzzzzzzzzzzzzzzz…\"} isn't hex bytes: write an even number of hex digits, such as {blob = \"00ff\"}"
+    );
+    assert!(cell("{text = \"a\", blob = \"00\"}")
+        .starts_with("a value takes one of text, null or blob, not blob and text: "));
+    assert!(cell("{other = 1}").starts_with("a table isn't a SQL value: "));
+
+    let f = fx();
+    // The learner's 'NULL' is the one the answer asks for; the error is elsewhere.
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT 'NULL', 1",
+        r#"[[{text = "NULL"}, "NULL"]]"#,
+        false,
+    );
+    assert_eq!(
+        o.failures,
+        vec!["unexpected row ('NULL', 1)", "1 expected row is missing"]
+    );
+    // One 'NULL' more than the answer asks for does bring it.
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT 'NULL', 'NULL'",
+        r#"[[{text = "NULL"}, "NULL"]]"#,
+        false,
+    );
+    assert_eq!(o.failures.last().map(String::as_str), Some(TEXT_NULL_NUDGE));
+}

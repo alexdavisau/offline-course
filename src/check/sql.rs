@@ -87,6 +87,14 @@ fn toml_kind(v: &toml::Value) -> &'static str {
     }
 }
 
+/// An author's string, cut to 16 characters for a message.
+fn short(s: &str) -> String {
+    match s.char_indices().nth(16) {
+        Some((i, _)) => format!("{}…", &s[..i]),
+        None => s.to_string(),
+    }
+}
+
 /// Hex digits (an even number of them, either case) as bytes.
 fn hex_bytes(s: &str) -> Option<Vec<u8>> {
     let b = s.as_bytes();
@@ -122,15 +130,33 @@ pub fn expected_value(v: &toml::Value) -> Result<SqlValue, String> {
             Some((k, toml::Value::String(s))) if k == "text" => {
                 Ok(SqlValue::Scalar(render_text(s.as_bytes())))
             }
+            Some((k, _)) if k == "text" => Err(
+                "{text = …} takes a string, such as {text = \"NULL\"}: quote the value".to_string(),
+            ),
             Some((k, toml::Value::Boolean(true))) if k == "null" => Ok(SqlValue::Null),
+            Some((k, _)) if k == "null" => {
+                Err("{null = …} takes only true: write {null = true}".to_string())
+            }
             Some((k, toml::Value::String(h))) if k == "blob" => match hex_bytes(h) {
                 Some(b) => Ok(SqlValue::Blob(b)),
                 None => Err(format!(
-                    "{{blob = \"{h}\"}} isn't hex bytes: write an even number of hex digits, such as {{blob = \"00ff\"}}"
+                    "{{blob = \"{}\"}} isn't hex bytes: write an even number of hex digits, such as {{blob = \"00ff\"}}",
+                    short(h)
                 )),
             },
+            Some((k, _)) if k == "blob" => Err(
+                "{blob = …} takes a string of hex digits, such as {blob = \"00ff\"}".to_string(),
+            ),
             _ => other(),
         },
+        toml::Value::Table(t)
+            if !t.is_empty() && t.keys().all(|k| ["text", "null", "blob"].contains(&k.as_str())) =>
+        {
+            Err(format!(
+                "a value takes one of text, null or blob, not {}: {FORMS}",
+                t.keys().map(String::as_str).collect::<Vec<_>>().join(" and ")
+            ))
+        }
         _ => other(),
     }
 }
@@ -643,11 +669,13 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
     };
 
     // The text 'NULL' where the answer has a real NULL: say so once,
-    // whatever else is wrong.
-    let text_null = actual
-        .iter()
-        .flatten()
-        .any(|v| *v == SqlValue::Scalar("NULL".into()))
+    // whatever else is wrong. Text 'NULL' the answer itself asks for
+    // (`{text = "NULL"}`) doesn't count.
+    let text_nulls = |rows: &Rows| {
+        let t = SqlValue::Scalar("NULL".into());
+        rows.iter().flatten().filter(|v| **v == t).count()
+    };
+    let text_null = text_nulls(&actual) > text_nulls(&want)
         && want.iter().flatten().any(|v| *v == SqlValue::Null);
     let mut out = 'cmp: {
         // A different number of columns can't be fixed row by row: say so once.

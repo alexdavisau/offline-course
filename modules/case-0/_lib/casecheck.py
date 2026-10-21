@@ -20,7 +20,8 @@ Adapted from modules/sql/01-asking/09-cafe-report/check.py and kept in step with
 modules/sql/_lib/sqlcheck.py. Cells are compared as text, the way sql_rows does it: NULL is
 "NULL", 16.0 matches 16, and a number typed as text ("99.10") matches the number (99.1). The
 text 'NULL' is not a NULL: it is "'NULL'", so a nudge keyed "NULL" fires only on a real NULL. A
-blob is "x'<hex>'", so it matches only the same bytes.
+blob is "x'<hex>'", so it matches only the same bytes; text that would read as either tag (the
+text NULL, or text starting with ' or x') is quoted, quotes doubled.
 Columns may come in any order and are found by their values, so an alias never fails correct
 work; but a header that names one of the clue's columns must label that column
 (label_problem), so swapped aliases fail. Nudges are keyed on the wrong result and never
@@ -59,8 +60,9 @@ def report():
 def cell(v):
     if v is None:
         return "NULL"
-    if isinstance(v, str) and v == "NULL":
-        return "'NULL'"
+    if isinstance(v, str) and (v == "NULL" or v.startswith(("'", "x'"))):
+        # Quoted, quotes doubled: text can never look like a NULL ("NULL") or a blob ("x'..'").
+        return "'" + v.replace("'", "''") + "'"
     if isinstance(v, (bytes, bytearray, memoryview)):
         return "x'" + bytes(v).hex() + "'"
     if isinstance(v, str) and NUMBER.fullmatch(v):

@@ -140,6 +140,8 @@ assert not c.same_rows(rows("SELECT 'Ann', NULL"), [("Ann", "NULL")])
 assert c.same_rows(rows("SELECT 'Ann', 'NULL'"), [("Ann", "NULL")])
 assert rows("SELECT NULL, 'NULL', x'01ff', x''") == [("NULL", "'NULL'", "x'01ff'", "x''")]
 assert c.same_rows(rows("SELECT x'01'"), [(b"\x01",)])
+assert not c.same_rows(rows("SELECT 'x''01'''"), [(b"\x01",)])
+assert c.cell("x'01'") == "'x''01'''" and c.cell("'NULL'") == "'''NULL'''" and c.cell("it's") == "it's"
 assert not c.same_rows(rows("SELECT x'02'"), [(b"\x01",)])
 assert not c.same_rows(rows("SELECT '<blob>'"), [(b"\x01",)])
 for sql in ("SELECT 20", "SELECT '20'", "SELECT 20.0", "SELECT '20.0'"):

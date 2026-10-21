@@ -1103,8 +1103,8 @@ fn validate_refuses_bad_expected_cells() {
     let want = [
         "sql_rows expected row 1, column 2: true is a TOML boolean, which isn't a SQL value: write 1 or 0, or the text as \"true\"".to_string(),
         "sql_rows expected row 2, column 1: {blob = \"abc\"} isn't hex bytes: write an even number of hex digits, such as {blob = \"00ff\"}".to_string(),
-        format!("sql_rows expected row 2, column 2: a table isn't a SQL value: {forms}"),
-        format!("sql_rows expected row 3, column 1: a table isn't a SQL value: {forms}"),
+        "sql_rows expected row 2, column 2: {text = …} takes a string, such as {text = \"NULL\"}: quote the value".to_string(),
+        format!("sql_rows expected row 3, column 1: a value takes one of text, null or blob, not null and text: {forms}"),
         format!("sql_rows expected row 3, column 2: a datetime isn't a SQL value: {forms}"),
     ];
     let cells = "expected = [[1, true], [{blob = \"abc\"}, {text = 1}], [{text = \"a\", null = true}, 1979-05-27T07:32:00Z]]\n";
