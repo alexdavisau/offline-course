@@ -210,6 +210,83 @@ Plan 2d.1. A test event runs under an event's exact rules (play and gated chapte
 - **Delete.** **Delete test event** (console More menu; `DELETE /api/facilitator/events/{id}`) works on a test event in `draft` or `closed` only, and a real event is never deletable. It removes the tables, roster, final board and the tables' progress, work files and change counters in one transaction, and writes an audit line. `em_log` is append-only, so its rows and the event row stay, marked in `em_deleted_events`; the event is then 404 everywhere and never listed.
 - **Rollback caveat.** A 2d image doesn't know the flag or the deleted mark: after a rollback to it, a test event reads as a real one (members see results from the reveal) and deleted events reappear as closed events with no tables. Don't roll back while test events matter.
 
+## Course management
+
+Course management (Plan 2e) lets admins and facilitators bring courses into a running server without a new image: upload a package, or import from a GitHub repository. It exists only in the server role (`#/manage`, the **Manage** link in the header); the routes are not mounted in the local app (404).
+
+### Importing a course
+
+- **Upload** a `.zip` on **Courses** (`#/manage`), or add a **GitHub source** on **Sources** and press **Import now**. **Validate only** (`?dry_run=true`) vets the package and installs nothing.
+- **Vetting.** Every course is treated as code and checked before anyone sees it: every static check `validate` runs, and on a server with the sandbox, each code-running lesson's solution must pass and its starter must fail, inside the sandbox. Nothing from a course runs on the host. The report lists each course's problems as `file:line: reason`, with a link to the AUTHORING section. A package with several courses vets each one separately: one refused course doesn't stop the others.
+- **Version rules.** A new id installs and activates. A higher version from the same place installs: an upload activates at once (unless a live event uses the course, see *Updates*), a GitHub version waits as **Update ready**. The same version with the same content changes nothing; the same version with different content is refused ("bump the version"); a lower version is refused (roll back instead). Bundled ids, the id `upload`, and ids already imported from somewhere else are refused.
+- **Roll back and forward.** Every version is kept in `{data}/courses/<id>/<version>/`. On the course's page, **Activate** a kept version (it reads **Roll back** or **Roll forward**). Progress carries forward by lesson `revision`.
+- **Remove** unloads a course and marks it removed; its files, versions and progress stay, and its assignments are removed. Re-importing it from the same place restores the course (not its assignments).
+- **The starter module and the reference.** **Schema reference** (`#/manage/authoring`) shows [docs/AUTHORING.md](docs/AUTHORING.md) with a contents list, and **Download starter module** gives `example-course.zip`, a three-lesson course that validates and imports as it is.
+
+### Package format and caps
+
+The package layout, what is skipped and refused, the caps and the version rules are in [AUTHORING §14.2](docs/AUTHORING.md#142-importing-a-course). In short: one `.zip` of up to 25 MB holding one course or several (at the top or under `modules/`, one wrapper folder stripped); each course at most 2,000 files, 20 MB, 5 MB a file; plain ASCII file paths; no symbolic links; versions exactly `MAJOR.MINOR.PATCH`. An upload's body must arrive within two minutes (408 otherwise).
+
+### GitHub sources and tokens
+
+- **A source** is `owner/name`, with an optional branch, tag or commit and an optional folder. Adding one fetches nothing. An import resolves the ref to a commit on `api.github.com`, then follows one redirect to `codeload.github.com` for the zipball. The server contacts no other GitHub host.
+- **Private repositories** need a fine-grained token with read-only *Contents* on that one repository. Paste it into the source's token field. It is write-only: the screens and routes show only whether one is set, when and by whom. It is sent only to `api.github.com`, never to the redirect. **Clear** deletes it, and so does removing the source.
+- **One import at a time.** Uploads, GitHub imports and the daily check share one slot. A second import gets "Another import is running" (or "The daily check is running; try again in a minute").
+- **Errors** are short and fixed: "token rejected or repo not found" (a private repository without a working token looks the same as a missing one), "branch, tag or commit not found", "rate limited" (with when the limit resets), "GitHub unreachable", the size limit, a redirect to another host, and "GitHub answered unexpectedly". A source shows its last check: when, which commit, and the result.
+- **A moved or renamed repository** is reported as moved and never followed: remove the source and add it again under its new name.
+- **Removing a source** is refused while a course imported from it is still in the library: remove those courses first. Adding the same repository, ref and folder again brings the same source back, without its old token, and importing from it restores the courses removed with it. A different ref or folder is a separate source, which can't claim those course ids.
+
+### The daily check and the optional Kuma push
+
+- **The check.** 10 minutes after start, then every `--update-check-hours` (1–168, default 24), the server asks each source which commit it names now. An unchanged commit costs one request. A new one is downloaded and vetted, and each newer version, including a course new to the source, is installed as **ready**, never switched on. A removed course is left alone. **Check now** on **Updates** runs one at once, at most once a minute.
+- **Refused versions** install nothing. **Updates** lists them with their problems and no Update button ("fix it at the source") until the repository changes again. They don't count as a failed check.
+- **`/healthz`** gains `"updates": {"last_check", "ok"}` on the server role, never naming a source or a reason.
+- **The Kuma push is optional.** It is meant for a self-hosted install that runs Uptime Kuma (Alex's Pinky); a customer install that doesn't set it loses nothing: there is no push, one start-up line ("course update check: no Kuma push configured") and no per-check warning. To turn it on, create a Kuma push monitor (a heartbeat of 25 hours suits the 24-hour default) and set its push URL at the command line. There is no route for it, so no screen can aim the server's outbound requests:
+
+  ```sh
+  trainer secret set update-check-push-url --data-dir /data
+  ```
+
+  The value comes from standard input (typed with echo off, or piped), and the command prints only `secret update-check-push-url set`. It is read at each use, so no restart is needed. `trainer secret clear update-check-push-url --data-dir /data` removes it. An `https:` URL must use port 443. After each complete check the server pushes `status=up` with a summary ("2 sources, 1 update", plus "k refused"), or `status=down` when any source failed, naming the repository and the fixed reason. A failed push is one log line and changes nothing else.
+
+### Updates, Update all, and live events
+
+- **Update** applies one course's ready version; **Update all** applies every ready version you may manage, behind a confirm that lists what it skips and the draft events that will follow.
+- **Updates wait for live events.** An event records its course's version (Plan 2d), and once started, a different loaded version stops its lessons. So a course a live event is using (lobby, running, paused or revealed) is never updated: Update, Roll back and Remove are disabled on it, naming the event, and a newer upload waits as **Update ready**. Close the event, then update. Draft events follow the new version, and a closed event's final board is kept before the swap.
+- **The scheduler never applies anything.** Learners keep the version they have until someone presses Update.
+
+### Visibility
+
+- **Default: everyone.** A course's page sets **Everyone**, **Only…** or **Everyone except…**, naming people and groups. An upload can set the rule at import (the visibility editor on **Courses**); a GitHub import can't, so set it on the course's page afterwards. Bundled courses are always visible to everyone.
+- **Hidden means absent.** A hidden course is missing from the library, the progress page, direct links, its lesson routes, its images (`/module-assets`), and a paired device's course list and bundle. Every one of those answers exactly as for a course that doesn't exist. Progress from a hidden course drops off the progress page while it is hidden, and comes back when it is visible again.
+- **Who always sees a course:** admins, facilitators, and a member of a live event on it.
+
+### Groups, assignment and reminders
+
+- **Groups** (`#/manage/groups`) are standing groups managed in the app; a person can be in several. Any admin or facilitator manages every group (the course scope doesn't apply). A removed group's name can be used again. Event tables (Plan 2d) are separate.
+- **Assignment.** On a course's page, assign the course to a person or a group, with an optional due date (`YYYY-MM-DD`). The person sees it under **Assigned to you** at the top of the library, with done/total, status and due label; the course's page shows each assignee's progress, counted from their own progress only (an event table's progress doesn't count).
+- **Assignment and visibility agree.** Assigning a course to someone it is hidden from is refused (409, naming them), and so is hiding a course, or changing a group, in a way that would hide it from an assignee. Roles don't exempt anyone here: the rule is judged as a learner would see the course. A disabled account can't be assigned or added to a group. A group named by a rule or a live assignment can't be removed. Removing a course removes its assignments.
+- **Chapters missing.** If an update drops a chapter an assignment covers, the assignment shows "Chapters missing", naming them.
+- **Reminders are in the platform only.** After sign-in, a dismissible banner lists the person's overdue work and work due within three days, in their own local date. Dismissing it lasts for the browser session; signing out or in clears it. There is no email or chat reminder.
+
+### Who manages which course
+
+`--facilitator-course-scope` decides what a facilitator may change. The default, `all`, lets every facilitator manage every imported course and every source: update, roll back, remove, set visibility, assign, set or clear a token. Admins always manage everything, and nobody changes a bundled course (it can still be assigned). The optional switch `own` limits a facilitator to the courses they imported and the sources they added; any facilitator can still import a new course and read every list. Under `own`, importing through someone else's source is refused because it would use their token: add your own source for the same repository instead.
+
+### Secrets and backups
+
+- **`{data}/secrets/`** holds one file per secret (source tokens as `source-<id>`, and `update-check-push-url`): a 0700 folder and 0600 files. `serve` refuses to start if the folder or any file in it can be read by anyone but its owner, or is a symbolic link, and its message gives the `chmod` to fix it. Secrets never appear in a response, a log line, the course log or a Kuma message.
+- **`trainer backup` includes neither `{data}/secrets` nor `{data}/courses`.** It copies `progress.db` only. Copy `{data}/courses` alongside the database backup, or imported courses go missing on restore (they show as load errors; nothing else breaks). After a restore, set the source tokens and the push URL again. A host-level copy of the whole data volume does hold the secret files: keep such copies owner-only.
+
+### Known limits
+
+- **Assignments from the screens cover whole courses.** Chapter scope works through the API only (`chapters` on `POST /api/manage/assignments`); the page shows an existing chapter assignment but doesn't offer a chapter picker.
+- **`last_check` is blank after a restart** until the first check, 10 minutes later. Refused versions are kept and still listed.
+- **A person disabled after being assigned keeps a live assignment**, which stays "Not started". Disabling doesn't remove it; remove it on the course's page.
+- **Paired local apps keep courses the server removed or hid.** A course downloaded to a local app stays there, with its progress and trust, as an ordinary downloaded course; nothing marks it as gone from the server.
+- **A server rollback doesn't downgrade a local copy.** A local app is offered only versions higher than the one it has, so it keeps the newer copy until the learner deletes `{data}/modules/<id>@<version>`.
+- **Only GitHub.** No other git hosts and no webhooks: changes arrive by the daily check or Check now.
+
 ## Module layout
 
 ```
