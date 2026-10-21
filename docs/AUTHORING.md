@@ -1915,9 +1915,9 @@ Notes:
 
 ### 14.2 Importing a course
 
-A course comes to a server as a `.zip`: an upload on the course management screens, or a GitHub source's zipball. Each course in it is vetted before anyone can see it, and nothing of it runs on the server itself.
+A course comes to a server as a `.zip`: an upload on the course management screens, or a GitHub source's zipball (*GitHub sources*, below). Each course in it is vetted before anyone can see it, and nothing of it runs on the server itself.
 
-**Layout.** One wrapper folder at the top is stripped (GitHub's `<owner>-<repo>-<sha>/`, or the folder Finder zips). A course is a folder holding `module.toml`, at the top, in a folder at the top, or in a folder under `modules/` (or under a GitHub source's path). One zip may carry several courses.
+**Layout.** One wrapper folder at the top is stripped (GitHub's `<owner>-<repo>-<sha>/`, or the folder Finder zips). A course is a folder holding `module.toml`, at the top, in a folder at the top, or in a folder under `modules/`. For a GitHub source with a folder set, the same rules apply under that folder, and everything outside it is skipped. One zip may carry several courses.
 
 **Skipped, and listed in the import's report:** files outside every course folder (a repository's `README.md`, `LICENSE` and `.github/`), Finder's `__MACOSX/` and `.DS_Store`, and, inside a course folder, dotfiles and `__pycache__/` folders, except a solution's `.removed` (§9).
 
@@ -1943,8 +1943,21 @@ A course comes to a server as a `.zip`: an upload on the course management scree
 - The `id` follows §2, and can't be `upload` (reserved: the manage screens' upload address is `/api/manage/courses/upload`) or the id of a course the server ships with.
 - `version` must be `MAJOR.MINOR.PATCH` exactly (§2).
 - The same version with the same content changes nothing; the same version with different content is refused (bump the version); a version lower than one installed is refused (roll back to a kept version instead).
-- A course already imported from elsewhere (an upload, or another GitHub source) is refused: remove it there first, or pick another id.
+- A course already imported from elsewhere (an upload, or another GitHub source) is refused: remove it there first, or pick another id. An id still held by a *removed* course from elsewhere is refused too, naming where it came from: restore it from there, or pick another id.
 
-**Vetting.** The course is loaded and given every check of `validate` that runs nothing: load errors, starters, images, link schemes (§7), check and seed paths (§5.4, §5.8) and answers files. On a server with the sandbox, every lesson whose check runs code then runs it there, as `trainer validate --sandbox` does: the solution must pass and the starter must fail. A lesson that can't run on a server (§8.3) gets the static checks only and is listed as checked statically only. A dry run (`?dry_run=true` on the upload) does all of this and installs nothing.
+**Vetting.** The course is loaded and given every check of `validate` that runs nothing: load errors, starters, images, link schemes (§7), check and seed paths (§5.4, §5.8) and answers files. On a server with the sandbox, every lesson whose check runs code then runs it there, as `trainer validate --sandbox` does: the solution must pass and the starter must fail. A lesson that can't run on a server (§8.3) gets the static checks only and is listed as checked statically only. A dry run (`?dry_run=true` on the upload or on a GitHub import) does all of this and installs nothing.
+
+**GitHub sources.** A source is a GitHub repository, `owner/name`, with an optional branch, tag or commit (the default branch without one) and an optional folder to look for courses in. Adding a source fetches nothing; an import does:
+
+1. The server asks `api.github.com` which commit the branch, tag or commit names, then for that commit's zipball, and follows one redirect, only to `codeload.github.com`. It contacts no other host. The import records the commit, and the source shows its last check (when, which commit, and the result).
+2. The zipball is read as an upload is (layout, refusals and caps above), then vetted. A new course installs and activates; an update follows the same version rules as an upload.
+
+- **Private repositories** need a token: a fine-grained token with read-only *Contents* on that one repository. Paste it into the source's token field. It is write-only: no screen or route ever shows it again, only whether one is set, when and by whom. It is sent only to `api.github.com`, never to `codeload.github.com` or a redirect. Clearing it, or removing the source, deletes it.
+- **One import at a time.** A GitHub import and an upload share one slot, taken before anything is fetched or read: a second one is refused with "Another import is running" (or, while the daily check runs, says so). An upload's body must arrive within two minutes.
+- **Errors** are short and fixed: "token rejected or repo not found" (a private repository without a working token looks the same as a missing one), "branch, tag or commit not found", "rate limited" (with when GitHub's limit resets), "GitHub unreachable", a zipball over 25 MB.
+- **A moved or renamed repository** is reported as moved, and the server doesn't follow it: remove the source and add it under its new name.
+- **Removing a source** is refused while any course imported from it is still in the library: remove those courses first. Adding the same repository, branch and folder again brings the same source back, without its old token, and importing from it restores the courses removed with it. A different branch or folder is a separate source, which can't claim those course ids.
+- **Who may use a source.** Under `--facilitator-course-scope own`, only the facilitator who added a source (or an admin) can set its token, import through it or remove it, because an import uses the source's token. Add your own source for the same repository instead.
+- **Who sees an imported course.** A GitHub import takes no visibility rule: a new course from it is visible to everyone, as an upload without one is. Set who sees it on the course's page afterwards.
 
 **Where errors show.** The import's report on the course management screens lists each refused course's problems as `file:line: reason`, naming files by their place in the course, as `validate` prints them, with the lessons checked statically only and the files skipped. A refused course leaves nothing installed, and its log keeps the outcome. Run `trainer validate` (and `trainer validate --sandbox` where you have the runtime) before importing: an import refuses what they report.

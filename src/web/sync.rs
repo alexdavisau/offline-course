@@ -32,7 +32,7 @@ use crate::accounts::files::{
 };
 use crate::accounts::prefs::{set_if_newer_in, Prefs};
 use crate::accounts::{unix_seconds, User};
-use crate::courses::visibility::Viewer;
+use crate::courses::visibility::{self, Viewer};
 use crate::progress::{
     claim_link, event_owner, identity_set, insert_event, is_team_id, link_owner, Event, EventKind,
 };
@@ -303,7 +303,7 @@ fn check_push(
     prefs: Option<&PrefsPush>,
 ) -> Result<Option<Prefs>, ApiError> {
     let set = state.modules.snapshot();
-    let viewer = Viewer::load(state, Some(user));
+    let viewer = offered(state, user);
     for f in files {
         let lesson = set
             .modules
@@ -744,14 +744,9 @@ async fn pull(
 /// [`visibility`]: crate::courses::visibility
 async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiResult {
     let set = state.modules.snapshot();
-    let viewer = Viewer::load(&state, Some(&auth.user));
-    let visible = |list: Vec<Value>| -> Vec<Value> {
-        list.into_iter()
-            .filter(|m| m["id"].as_str().is_some_and(|id| viewer.sees(id)))
-            .collect()
-    };
+    let viewer = offered(&state, &auth.user);
     if let Some(list) = cached_list(&set) {
-        return Ok(Json(visible(list)).into_response());
+        return Ok(Json(offered_list(&viewer, list)).into_response());
     }
     let snapshot = set.clone();
     let list = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, BuildError> {
@@ -777,7 +772,31 @@ async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiRes
     .map_err(internal)?;
     *MODULE_LIST.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((std::sync::Arc::downgrade(&set), list.clone()));
-    Ok(Json(visible(list)).into_response())
+    Ok(Json(offered_list(&viewer, list)).into_response())
+}
+
+/// What a device paired to `user` is offered: the courses `user` can see
+/// ([`visibility`]; bundled server modules always). The one seam for the
+/// module list, the bundle and a push: a course not offered answers
+/// exactly as a missing one on each, so a course hidden from someone is
+/// neither listed, downloadable nor pushable on their devices.
+///
+/// [`visibility`]: crate::courses::visibility
+fn offered(state: &AppState, user: &User) -> Viewer {
+    Viewer::load(state, Some(user))
+}
+
+/// [`offered`] for one module: what [`module_bundle`] asks.
+fn offered_to(state: &AppState, user: &User, module_id: &str) -> bool {
+    visibility::can_see(state, Some(user), module_id)
+}
+
+/// `list` (shared by every device, cached) without what `viewer` isn't
+/// offered: one rule load per request, one check per row.
+fn offered_list(viewer: &Viewer, list: Vec<Value>) -> Vec<Value> {
+    list.into_iter()
+        .filter(|m| m["id"].as_str().is_some_and(|id| viewer.sees(id)))
+        .collect()
 }
 
 /// The last module list built, for the module set it was built from:
@@ -810,8 +829,7 @@ async fn module_bundle(
     Path((id, version)): Path<(String, String)>,
 ) -> ApiResult {
     let set = state.modules.snapshot();
-    let sees = crate::courses::visibility::can_see(&state, Some(&auth.user), &id);
-    if !sees
+    if !offered_to(&state, &auth.user, &id)
         || !set
             .modules
             .iter()

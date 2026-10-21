@@ -336,7 +336,12 @@ fn concrete(path: &str, id: &str) -> String {
         .replace("{file}", "leaf.png")
         .replace("{id}", id)
         .replace("{key}", "colour")
-        .replace("{version}", "1.0.0");
+        .replace("{version}", "1.0.0")
+        .replace("{src}", "0123456789ab")
+        .replace("{job}", "00000000-0000-0000-0000-000000000000")
+        .replace("{user}", "u-nobody")
+        .replace("{team}", "t-nobody")
+        .replace("{award}", "a-nobody");
     // A parameter left unfilled would 404 for both ids and pass vacuously.
     assert!(!uri.contains('{'), "fill every parameter of {path}");
     uri
@@ -931,7 +936,20 @@ async fn every_other_route_naming_a_course_matches_missing() {
         .chain(SYNC_ROUTES)
         .filter(|(_, p)| p.contains("{id}") && !p.starts_with("/api/lessons/"))
         .collect();
-    assert!(rows.len() >= 6, "{rows:?}");
+    // The rows that reach course logic, by name (the others answer before
+    // any course lookup on the server role, and pass trivially).
+    const BUNDLE: (Method, &str) = (Method::GET, "/api/sync/modules/{id}/{version}");
+    assert!(
+        rows.iter().any(|(m, p)| *m == BUNDLE.0 && *p == BUNDLE.1),
+        "the walk must reach the sync bundle: {rows:?}"
+    );
+    // `POST /api/sync/push` names its course in the body, not the path,
+    // so this walk can't drive it: `hidden_course_push_matches_missing`
+    // covers it. Pinned here so a renamed push row is noticed.
+    assert!(SYNC_ROUTES
+        .iter()
+        .any(|(m, p)| *m == Method::POST && *p == "/api/sync/push" && !p.contains("{id}")));
+    let mut bundle_checked = false;
     for (method, path) in rows {
         let sync = path.starts_with("/api/sync/");
         let (user, bearer) = if sync {
@@ -950,6 +968,26 @@ async fn every_other_route_naming_a_course_matches_missing() {
             !String::from_utf8_lossy(&hidden.2).contains(TITLE),
             "{method} {path}"
         );
+        if *method == BUNDLE.0 && *path == BUNDLE.1 {
+            // Not an inert answer: the bundle route's own "no module".
+            assert_eq!(hidden.0, StatusCode::NOT_FOUND);
+            assert!(
+                String::from_utf8_lossy(&hidden.2).contains("The server has no module"),
+                "{}",
+                String::from_utf8_lossy(&hidden.2)
+            );
+            bundle_checked = true;
+        }
+    }
+    assert!(bundle_checked);
+}
+
+/// `concrete` fills every parameter of every route in the inventory, so a
+/// walk over any table never meets an unfilled one.
+#[test]
+fn concrete_fills_every_inventoried_parameter() {
+    for (_, path) in ALL_ROUTES {
+        concrete(path, ID);
     }
 }
 

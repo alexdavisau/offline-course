@@ -475,14 +475,9 @@ async fn ran_check(local: &Local) {
 
 /// Visibility (Plan 2e Task 7) hides a course from the paired user: it is
 /// no longer listed for their device and its bundle is 404, while the copy
-/// already on the computer stays (a known limit).
-///
-/// Ignored until Task 7 merges: the server offers every module to every
-/// device until `offered_to` in `src/web/sync.rs` calls
-/// `visibility::can_see`. At the merge, `hide_from` uses Task 7's route
-/// and body, and the `#[ignore]` goes.
+/// already on the computer stays (a known limit). Pins both sides of the
+/// `offered` seam in `src/web/sync.rs`: the list and the bundle.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs Plan 2e Task 7 (visibility); un-ignore at its merge"]
 async fn hidden_course_stops_being_offered_and_the_local_copy_stays() {
     let server = Server::start().await;
     let sam = server.learner("sam");
@@ -522,4 +517,5 @@ async fn hide_from(server: &Server, user: &User) {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["visibility"]["mode"], "except", "{body}");
 }

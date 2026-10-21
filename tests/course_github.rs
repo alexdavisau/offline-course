@@ -1747,3 +1747,51 @@ async fn a_stalled_upload_body_gives_the_slot_back() {
     let job = env.import_done(&env.ada, &src).await;
     assert_eq!(outcome(&job), Outcome::Installed);
 }
+
+/// Merge carry: a course imported from GitHub obeys visibility as an
+/// upload does. The import takes no rule (`dry_run` only), so it starts
+/// visible to all and an admin sets its rule on the course afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn github_imported_course_obeys_visibility() {
+    let env = Env::new();
+    public_repo(&env.gh);
+    let lee = env.user("lee", &[UserRole::Learner]);
+    let src = env.add_source(&env.fay, PUBLIC).await;
+    // No rule at import time: refused at the door.
+    let (status, v) = env
+        .send(
+            &env.fay,
+            Method::POST,
+            &format!("{SOURCES}/{src}/import?visibility=all"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+    let job = env.import_done(&env.fay, &src).await;
+    assert_eq!(outcome(&job), Outcome::Installed, "{job:#?}");
+    let store = trainer::courses::swap::course_store(&env.state).unwrap();
+    let c = store.course("greet").unwrap().unwrap();
+    assert_eq!(
+        trainer::courses::visibility::Visibility::parse(&c.visibility_json),
+        Some(trainer::courses::visibility::Visibility::ALL)
+    );
+    let (status, _) = env.send(&lee, Method::GET, "/api/modules/greet").await;
+    assert_eq!(status, StatusCode::OK);
+    // Hidden from everyone but managers: absent for Lee, as unknown.
+    let (status, v) = env
+        .json(
+            &env.ada,
+            Method::PUT,
+            "/api/manage/courses/greet/visibility",
+            json!({"mode": "only", "targets": []}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let (hidden, _) = env.send(&lee, Method::GET, "/api/modules/greet").await;
+    let (unknown, _) = env.send(&lee, Method::GET, "/api/modules/nope").await;
+    assert_eq!(hidden, StatusCode::NOT_FOUND);
+    assert_eq!(hidden, unknown);
+    let (_, list) = env.send(&lee, Method::GET, "/api/modules").await;
+    assert!(!list.to_string().contains("greet"), "{list}");
+    let (status, _) = env.send(&env.fay, Method::GET, "/api/modules/greet").await;
+    assert_eq!(status, StatusCode::OK, "a facilitator still sees it");
+}
