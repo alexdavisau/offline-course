@@ -290,6 +290,7 @@ fn file_error(e: FileError) -> ApiError {
         // A push replaces conflict copies (ConflictGuard::Replace), so this
         // isn't reached; it would be the same 409 a page gets.
         FileError::UnresolvedConflict(_) => error(StatusCode::CONFLICT, e.to_string()),
+        FileError::CopyChanged(_) => error(StatusCode::CONFLICT, e.to_string()),
         FileError::Db(e) => internal(e),
     }
 }

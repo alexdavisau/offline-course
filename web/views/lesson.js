@@ -16,7 +16,7 @@ import { openTerminal } from "../terminal.js";
 import { linkAction } from "../links.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
 import { seatedText, LOBBY_LINE } from "./event_entry.js";
-import { draftSaver, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
+import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
 
 // ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
 
@@ -684,7 +684,20 @@ function workArea(kind, id, key, l, ctx) {
         kept.drop();
         waiting = null;
         note = null;
-        await load((s) => saver.endReset(s));
+        let ended = false;
+        try {
+          await load((s) => {
+            ended = true;
+            saver.endReset(s);
+          });
+        } catch (e) {
+          // The reset is done, but the file couldn't be read back: end the
+          // boundary anyway, so Reset and Use it work again (N10). The
+          // editor stays read-only until a load reads the file.
+          if (!ended) saver.endReset(null);
+          if (ctx.live()) state.textContent = "Reset · the file couldn't be loaded again: reset again, or reload the lesson";
+          throw e;
+        }
       },
       pause: () => {
         if (!loading) saver.pauseKeep();
@@ -708,9 +721,10 @@ function workArea(kind, id, key, l, ctx) {
           .flush()
           .catch(() => {})
           .finally(() => {
-          // Left: no more tries from here; a failed save is kept on the
+          // Left: no more tries from here; a failed save, or typing a
+          // Use it or Reset still running held back (N12), is kept on the
           // device and comes back on return.
-          saver.discard();
+          saver.leave();
           liveDrafts.delete(saver);
         });
       },
@@ -1013,9 +1027,10 @@ function answerBoxes(panel, none, id, key, l, ctx) {
         .flush()
         .catch(() => {})
         .finally(() => {
-          // Left: no more tries from here; a failed save is kept on the
+          // Left: no more tries from here; a failed save, or typing a
+          // Use it or Reset still running held back (N12), is kept on the
           // device and comes back on return.
-          saver.discard();
+          saver.leave();
           liveDrafts.delete(saver);
         });
     },
@@ -1031,19 +1046,22 @@ function answerBoxes(panel, none, id, key, l, ctx) {
  * "Use it" makes it the file, "Dismiss" drops it. Either reloads the lesson.
  */
 function conflictNotices(id, key, names, ctx, member = false, work = () => null, busy = () => {}) {
+  const GONE = "gone"; // a copy no longer there
+  /** A copy's identity as read: its seq (the server) and content digest (both, on disk only the digest). */
+  const identity = (f) => ({ seq: f.seq ?? null, digest: f.digest ?? null });
   const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
   const box = h("div", { class: "conflicts" });
-  const shown = new Set();
+  const shown = new Map(); // name -> the notice's `look` (re-reads the copy shown)
   const buttons = []; // every notice's Use it and Dismiss
   let choosing = false; // a Use it or Dismiss is running
   let outside = false; // the lesson is busy with a request (a Check, a Reset)
   const lock = () => {
     for (const b of buttons) b.disabled = choosing || outside;
   };
-  /** A choice's request, failing after SAVE_TIMEOUT_MS so it can't stay pending (N6). */
-  const within = (p) =>
+  /** A choice's request, failing after `ms` so it can't stay pending (N6). */
+  const within = (p, ms = SAVE_TIMEOUT_MS) =>
     new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(Object.assign(new Error(TIMED_OUT), { status: 0, timedOut: true })), SAVE_TIMEOUT_MS);
+      const t = setTimeout(() => reject(Object.assign(new Error(TIMED_OUT), { status: 0, timedOut: true })), ms);
       p.then(
         (v) => {
           clearTimeout(t);
@@ -1058,6 +1076,53 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
   const notice = (name) => {
     const copy = `${name}.conflict`;
     const msg = h("span", { class: "meta", role: "status" });
+    // The copy as it was shown: `{seq, digest}` as it was read (on disk
+    // there is no seq, and the digest of its content stands for it: N13),
+    // GONE once it isn't there. So Use it and Dismiss act on that copy
+    // only, never on a newer one put there since (N8).
+    let seen;
+    let looking = null;
+    const look = () =>
+      (looking = within(api.readFile(id, key, copy, SAVE_TIMEOUT_MS)).then(
+        (f) => {
+          seen = identity(f);
+        },
+        (e) => {
+          seen = e && e.status === 404 ? GONE : undefined;
+        },
+      ));
+    look();
+    /** The shown copy's seq; read again once if the first read failed. */
+    const shownSeq = async () => {
+      await looking;
+      if (seen === undefined) await look();
+      if (seen === undefined) throw new Error(member ? "Your teammate's version couldn't be read: try again in a moment." : "The other version couldn't be read: try again in a moment.");
+      return seen;
+    };
+    /** Whether the copy read as `f` is still the one shown, `at`. */
+    const same = (at, f) => {
+      const now = identity(f);
+      if (at.seq !== null && now.seq !== null) return at.seq === now.seq;
+      if (at.digest !== null && now.digest !== null) return at.digest === now.digest;
+      return true; // nothing to tell them apart by (an older server)
+    };
+    /** The copy is no longer the one shown: say so, and show the new one. */
+    const changed = () => {
+      look();
+      return Object.assign(new Error(`${copy} changed since it was shown: choose again`), { status: 409, copyChanged: copy });
+    };
+    /** Dismisses the copy shown as `at` ({seq, digest}); one already gone counts as done (N11). */
+    const dismissAt = async (at) => {
+      try {
+        await within(api.dismissFile(id, key, copy, SAVE_TIMEOUT_MS, at));
+      } catch (e) {
+        // Gone: a dismiss whose answer was lost landed, or another page
+        // dismissed it. Either way the copy is no longer waiting.
+        if (e && e.status === 404) return;
+        if (e && e.copyChanged) look();
+        throw e;
+      }
+    };
     // One choice at a time, and none during a Check or Reset: a second
     // boundary inside the first would lose what the first one kept (N6).
     const act = async (fn) => {
@@ -1081,6 +1146,10 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
       }
     };
     const useIt = async () => {
+      // Nothing waits any more: the reload shows what holds the name, and
+      // the page's typing is left as it is.
+      const at = await shownSeq();
+      if (at === GONE) return;
       // The chosen version stays: nothing typed before this is saved after
       // it, and what was kept on the device goes (I1), but only once it is
       // in place (N1).
@@ -1088,20 +1157,38 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
       const mine = !!(wa && wa.discard && wa.draftName === name);
       if (mine && (await wa.pauseForChoice()) === false) throw new Error("The lesson is still saving or resetting: try again in a moment.");
       let chosen = false;
+      let f;
       try {
-        const f = await within(api.readFile(id, key, copy, SAVE_TIMEOUT_MS));
+        f = await within(api.readFile(id, key, copy, SAVE_TIMEOUT_MS));
+      } catch (e) {
+        if (mine) await wa.choiceFailed();
+        // Gone since it was shown (dismissed elsewhere): nothing waits any
+        // more, so the reload shows what holds the name, typing kept.
+        if (e && e.status === 404) return;
+        throw e;
+      }
+      try {
+        // Replaced since it was shown: not this one (N8, N13).
+        if (!same(at, f)) throw changed();
+        let out;
         if (name === "answers.toml") {
           // Answer boxes go back through the answers route.
           if (!Array.isArray(f.answers)) throw new Error(member ? "Your teammate's answers can't be read." : "The other device's answers can't be read.");
           const current = await within(api.readAnswers(id, key, SAVE_TIMEOUT_MS));
-          await within(api.writeAnswers(id, key, f.answers, current.seq ?? null));
+          const bytes = new TextEncoder().encode(JSON.stringify(f.answers)).length;
+          out = await within(api.writeAnswers(id, key, f.answers, current.seq ?? null), saveTimeoutMs(bytes));
         } else {
           // Saved against the file as it stands, so it replaces it outright.
           const current = await within(api.readFile(id, key, name, SAVE_TIMEOUT_MS));
-          await within(api.writeFile(id, key, name, f.content, current.seq ?? null));
+          const bytes = new TextEncoder().encode(String(f.content)).length;
+          out = await within(api.writeFile(id, key, name, f.content, current.seq ?? null), saveTimeoutMs(bytes));
         }
         chosen = true;
-        await within(api.dismissFile(id, key, copy, SAVE_TIMEOUT_MS));
+        // Another save landed between the read and the write, so the chosen
+        // version went through the conflict rule and one of the two is the
+        // copy now: it is a new choice, offered by the reload, never
+        // dismissed unseen (N8).
+        if (!(out && out.conflict)) await dismissAt(identity(f));
       } catch (e) {
         // Not chosen: the page carries on, its typing and kept copy as they
         // were. Chosen, but the copy is still there: show the chosen version.
@@ -1115,9 +1202,14 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
       if (mine) await wa.discard();
     };
     const useBtn = h("button", { type: "button", class: "outline", onclick: () => act(useIt) }, "Use it");
-    const dismissBtn = h("button", { type: "button", class: "text-button", onclick: () => act(() => within(api.dismissFile(id, key, copy, SAVE_TIMEOUT_MS))) }, "Dismiss");
+    const dismiss = async () => {
+      const at = await shownSeq();
+      if (at !== GONE) await dismissAt(at);
+    };
+    const dismissBtn = h("button", { type: "button", class: "text-button", onclick: () => act(dismiss) }, "Dismiss");
     buttons.push(useBtn, dismissBtn);
     lock();
+    shown.set(name, () => !choosing && look());
     return h(
       "p",
       { class: "conflict-notice", role: "alert" },
@@ -1131,11 +1223,17 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
       msg,
     );
   };
-  /** Shows the notice for `name` (or its `.conflict` copy's name), once. */
+  /**
+   * Shows the notice for `name` (or its `.conflict` copy's name), once.
+   * Shown again (the page's own save made a new copy, and says so), it
+   * reads which copy it stands for again.
+   */
   const add = (name) => {
     const n = name.endsWith(".conflict") ? name.slice(0, -".conflict".length) : name;
-    if (shown.has(n)) return;
-    shown.add(n);
+    if (shown.has(n)) {
+      shown.get(n)();
+      return;
+    }
     box.append(notice(n));
   };
   for (const n of names || []) add(n);

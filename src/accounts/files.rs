@@ -107,6 +107,10 @@ pub enum FileError {
     /// `<name>.conflict` copy ([`ConflictGuard::KeepOtherDevices`]); nothing
     /// was written. Holds the file's name.
     UnresolvedConflict(String),
+    /// A dismiss of a `.conflict` copy the page saw at an older `seq`: the
+    /// copy changed since it was shown, so nothing was deleted. Holds the
+    /// copy's name.
+    CopyChanged(String),
     Db(rusqlite::Error),
 }
 
@@ -131,6 +135,7 @@ impl fmt::Display for FileError {
                 f,
                 "{n} has another device's copy waiting: use it or dismiss it first"
             ),
+            FileError::CopyChanged(n) => write!(f, "{n} changed since it was shown: choose again"),
             FileError::Db(e) => write!(f, "working files database: {e}"),
         }
     }
@@ -503,6 +508,22 @@ impl FileStore {
         revision: i64,
         name: &str,
     ) -> Result<bool, FileError> {
+        self.dismiss(user, module, key, revision, name, None)
+    }
+
+    /// [`delete`](Self::delete), but only of the version a page saw: with
+    /// `seen`, a live file stored at another `seq` (a newer save replaced
+    /// it since) is left as it is ([`FileError::CopyChanged`]). Plan 2f N8:
+    /// a Dismiss or a Use it acts only on the copy the person was shown.
+    pub fn dismiss(
+        &self,
+        user: &str,
+        module: &str,
+        key: &str,
+        revision: i64,
+        name: &str,
+        seen: Option<i64>,
+    ) -> Result<bool, FileError> {
         let place = Place {
             user,
             module,
@@ -511,6 +532,11 @@ impl FileStore {
         };
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let (Some(seen), Some(live)) = (seen, fetch(&tx, &place, name)?.filter(|f| !f.deleted)) {
+            if live.seq != seen {
+                return Err(FileError::CopyChanged(name.to_string()));
+            }
+        }
         let found = tombstone(&tx, &place, name, self.now())?;
         tx.commit()?;
         Ok(found)

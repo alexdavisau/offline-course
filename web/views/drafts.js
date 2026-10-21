@@ -102,7 +102,23 @@ export function draftSaver({
     if (retryTimer !== null) timers.clearTimeout(retryTimer);
     retryTimer = null;
   };
-  const base = () => (nextBase !== undefined ? nextBase : seq);
+  let sendingAt; // the base of the write (or its conflict's read) in flight, while it is
+  /**
+   * The base the next save goes at. While a boundary is open (a Reset, a
+   * Use it), the one it would restore: its captured forced base, else the
+   * base of a write in flight or answered during it, else `seq`. So a
+   * draft held meanwhile (a pause, Ctrl-S, typing while unresolved) is
+   * kept at that base, never a newer one (N9).
+   */
+  const base = () => {
+    if (resetting) {
+      if (resetting.nextBase !== undefined) return resetting.nextBase;
+      if (ignored) return ignored.r && !ignored.r.conflict ? (ignored.r.seq ?? ignored.at) : ignored.at;
+      if (sendingAt !== undefined) return sendingAt;
+      return seq;
+    }
+    return nextBase !== undefined ? nextBase : seq;
+  };
   const isOwn = (v) => own.some((x) => same(x, v));
   /** Calls a page callback; one that throws doesn't stop the pipeline. */
   const safely = (fn) => {
@@ -212,15 +228,18 @@ export function draftSaver({
       own.push(sent);
       if (own.length > OWN_HISTORY) own.shift();
       let r;
+      sendingAt = at;
       try {
         r = await bounded(write(sent, at), limit(sent));
       } catch (e) {
+        sendingAt = undefined;
         if (ep !== epoch) {
           ignored = { ep, g, sent, at, r: null };
           return {};
         }
         return failed(e, at);
       }
+      sendingAt = undefined;
       if (ep !== epoch) {
         ignored = { ep, g, sent, at, r };
         return {};
@@ -296,16 +315,29 @@ export function draftSaver({
    * read what holds the name now. Null to carry on, else the cycle's end.
    */
   async function resolve(ep, g, sent, at, keptAs) {
+    const answered = seq; // the conflict answer's seq, already taken
+    /**
+     * A boundary opened while the read was out: keep the conflict as a
+     * late answer, so a refused Reset or a failed Use it resolves it
+     * again, and `base()` meanwhile is the stale `at` (N14).
+     */
+    const late = () => {
+      if (resetting && !ignored) ignored = { ep, g, sent, at, r: { seq: answered, conflict: keptAs } };
+      return {};
+    };
     let stored;
+    sendingAt = at; // what a hold during the read goes at
     try {
       stored = await bounded(read());
     } catch (e) {
-      if (ep !== epoch) return {};
+      if (ep !== epoch) return late();
       // Who holds the name is unknown: send again at the stale base, so
       // the server's conflict rule decides and keeps both.
       return failed(e, at);
+    } finally {
+      sendingAt = undefined;
     }
-    if (ep !== epoch) return {};
+    if (ep !== epoch) return late();
     forward(stored.seq);
     if (same(stored.value, sent) || (gen !== g && isOwn(stored.value))) {
       // The page's version holds the name; the other is the copy.
@@ -469,6 +501,16 @@ export function draftSaver({
       nextBase = undefined;
       holding = null;
       if (flight) await flight;
+    },
+    /**
+     * The page is left. While a boundary is open (a Use it or Reset still
+     * running), typing not yet sent is kept on this device first, at the
+     * base the boundary would restore: if the choice fails, it comes back
+     * on return; if it succeeds, the choice drops it (N12). Then `discard`.
+     */
+    async leave() {
+      if (resetting && !discarded && (resetting.pending || gen !== ackGen)) hold(snapshot(), base());
+      await api.discard();
     },
     /**
      * A Check saved the draft itself, at `s`. With `conflict`, the Check's

@@ -7,13 +7,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { draftSaver, SAVE_TIMEOUT_MS, RETRY_MS, TIMED_OUT } from "../../web/views/drafts.js";
+import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, RETRY_MS, TIMED_OUT } from "../../web/views/drafts.js";
 
 const src = fs.readFileSync(new URL("../../web/views/lesson.js", import.meta.url), "utf8");
 const tick = () => new Promise((r) => setImmediate(r));
 const settle = async () => {
   for (let i = 0; i < 6; i++) await tick();
 };
+
+/** The functions under test, cut out of lesson.js. */
+const EXTRACTED = ["answerBoxes", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork", "discardOpenDrafts"];
+const SLICES = {};
+for (const name of EXTRACTED) {
+  const a = src.indexOf(`function ${name}(`);
+  if (a < 0) continue; // an older lesson.js (the fail-before runs)
+  const b = name === "conflictNotices" ? src.indexOf("\nfunction localOnlyArea", a) : src.indexOf("\n/**", a);
+  SLICES[name] = src.slice(a, b);
+}
 
 function env(over = {}) {
   const nodes = [];
@@ -115,19 +125,24 @@ function env(over = {}) {
     draftSaver: (o) => draftSaver({ timers: fakeTimers, ...o }),
     liveDrafts: new Set(),
     SAVE_TIMEOUT_MS,
+    saveTimeoutMs,
+    TextEncoder,
     TIMED_OUT,
     window: { dispatchEvent: () => reloads.push(1) },
     HashChangeEvent: class {},
     console,
+    GOAL_MSG: "goal-msg",
+    // The terminal and Neovim branch of workArea, never run here: loud if it is.
+    openTerminal: () => {
+      throw new Error("openTerminal isn't stubbed");
+    },
+    pageScheme: () => "light",
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    NEOVIM_TRUST: "Opening this lesson in Neovim runs the module's own Neovim config",
   };
   const reloads = [];
   vm.createContext(sandbox);
-  for (const name of ["answerBoxes", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork", "discardOpenDrafts"]) {
-    const a = src.indexOf(`function ${name}(`);
-    if (a < 0) continue; // an older lesson.js (the fail-before runs)
-    const b = name === "conflictNotices" ? src.indexOf("\nfunction localOnlyArea", a) : src.indexOf("\n/**", a);
-    vm.runInContext(src.slice(a, b) + `\nglobalThis.${name}=${name};`, sandbox);
-  }
+  for (const [name, code] of Object.entries(SLICES)) vm.runInContext(code + `\nglobalThis.${name}=${name};`, sandbox);
   // Fires the timers of one delay (the typing debounce by default), so a
   // save's timeout or retry only runs when a test asks for it.
   const fire = (ms = 600) => {
@@ -494,7 +509,8 @@ test("I1: Use it drops the kept typing, and a reload shows the chosen answers", 
   const b = buttons("answers.toml");
   assert.ok(b && b.useIt && b.dismiss, "the notice is on screen now (I5)");
   const calls = [];
-  E.sandbox.api.readFile = async (id, key, name) => (calls.push(["read", name]), { answers: ["theirs"], seq: 12 });
+  // The copy as the notice read it (S.file, seq 20): the one shown (N8).
+  E.sandbox.api.readFile = async (id, key, name) => (calls.push(["read", name]), { answers: ["theirs"], seq: 20 });
   E.sandbox.api.dismissFile = async (id, key, name) => calls.push(["dismiss", name]);
   E.sandbox.api.writeAnswers = (id, key, answers, seq) => {
     calls.push(["write", [...answers], seq]);
@@ -529,7 +545,7 @@ test("I1: Use it sends nothing pending or debounced from before it, even on leav
   type("AB"); // debounced
   input.onchange(); // and pending
   await settle();
-  E.sandbox.api.readFile = async () => ({ answers: ["theirs"], seq: 12 });
+  E.sandbox.api.readFile = async () => ({ answers: ["theirs"], seq: 20 }); // the copy shown (N8)
   E.sandbox.api.dismissFile = async () => {};
   const used = [];
   const write = E.sandbox.api.writeAnswers;
@@ -804,7 +820,7 @@ async function heldWithNotice(fail) {
   await settle();
   const offline = () => Promise.reject(Object.assign(new Error("Can't reach the training app. Is it still running?"), { status: 0 }));
   const api = B.E.sandbox.api;
-  api.readFile = fail === "read" ? offline : async () => ({ answers: ["theirs"], seq: 12 });
+  api.readFile = fail === "read" ? offline : async () => ({ answers: ["theirs"], seq: 20 }); // the copy shown (N8)
   api.dismissFile = fail === "dismiss" ? offline : async () => {};
   const realWrite = api.writeAnswers;
   api.writeAnswers = (id, key, answers, seq) => (fail === "write" && answers[0] === "theirs" ? offline() : realWrite(id, key, answers, seq));
@@ -992,4 +1008,356 @@ test("N7: a save that landed late after another device's shows the notice", asyn
   E.S.writes[1].resolve({ seq: 13 });
   await settle();
   assert.equal(state.textContent, "· Saved · another device's answers are kept as answers.toml.conflict", "not a silent Saved");
+});
+
+// ---- Fix round 4 (re-review 3: N8 to N12, and the nit) ----
+
+/**
+ * files.rs `write` under KeepOtherDevices, and the conditional dismiss,
+ * for answers.toml (content = JSON). Every page save is the server's own
+ * device, as in `FileStore::save`.
+ */
+function server() {
+  let seq = 10;
+  let clock = 100;
+  const rows = {};
+  const put = (name, value, base, dev) => {
+    const content = JSON.stringify(value);
+    const at = ++clock;
+    const s = rows[name];
+    if (s && s.content === content) return { seq: s.seq };
+    if (!s || base === s.seq) {
+      rows[name] = { content, seq: ++seq, dev, at };
+      return { seq: rows[name].seq };
+    }
+    const inc = { content, dev, at };
+    const incomingWins = at > s.at || (at === s.at && dev >= s.dev);
+    const [winner, loser] = incomingWins ? [inc, s] : [s, inc];
+    const w = rows[name + ".conflict"];
+    if (w && w.content !== loser.content && w.dev !== dev) throw Object.assign(new Error("waiting"), { status: 409, unresolvedConflict: name + ".conflict" });
+    rows[name] = { ...winner, seq: ++seq };
+    rows[name + ".conflict"] = { ...loser, seq: ++seq };
+    return { seq: rows[name].seq, conflict: name + ".conflict" };
+  };
+  // `seen` as api.dismissFile sends it: the seq, else (disk) the digest.
+  const dismiss = (name, seen) => {
+    const r = rows[name];
+    if (!r) throw Object.assign(new Error(`there is no ${name}`), { status: 404 });
+    const by = !seen ? null : seen.seq !== null && seen.seq !== undefined ? ["seq", seen.seq] : seen.digest ? ["digest", seen.digest] : null;
+    const differs = by && (by[0] === "seq" ? r.seq !== by[1] : r.content !== by[1]);
+    if (differs) throw Object.assign(new Error(`${name} changed since it was shown: choose again`), { status: 409, copyChanged: name });
+    delete rows[name];
+  };
+  return { rows, put, dismiss, set: (name, value, dev) => (rows[name] = { content: JSON.stringify(value), seq: ++seq, dev, at: ++clock }) };
+}
+const everywhere = (srv) => Object.values(srv.rows).map((r) => JSON.parse(r.content)[0]);
+
+/** Answer boxes over `srv`; `onReadAnswers` runs after each read of the name. */
+async function boxesOn(srv, onReadAnswers = () => {}, disk = false) {
+  const E = env();
+  const api = E.sandbox.api;
+  const calls = [];
+  api.readAnswers = async () => {
+    const r = srv.rows["answers.toml"];
+    const out = { answers: JSON.parse(r.content), seq: r.seq };
+    onReadAnswers(r);
+    return out;
+  };
+  api.writeAnswers = async (id, key, answers, base) => (calls.push(["write", answers[0], base]), srv.put("answers.toml", [...answers], base, "srv"));
+  api.readFile = async (id, key, name) => {
+    const r = srv.rows[name];
+    if (!r) throw Object.assign(new Error("not found"), { status: 404 });
+    // The model's digest is the content itself; on disk there is no seq.
+    return { answers: JSON.parse(r.content), seq: disk ? null : r.seq, digest: r.content };
+  };
+  api.dismissFile = async (id, key, name, ms, seen) => (calls.push(["dismiss", name, seen && (seen.seq ?? seen.digest)]), srv.dismiss(name, seen));
+  const w = E.sandbox.answerBoxes(E.sandbox.h("div"), { panel: null }, "m", "k", { answer_boxes: [{ label: "A" }] }, E.ctx);
+  await settle();
+  const { n, buttons } = notices(E, w);
+  n.add("answers.toml");
+  await settle();
+  const msg = () => E.nodes.filter((x) => x.class === "meta" && x.role === "status").at(-1);
+  return { E, w, n, buttons, calls, msg };
+}
+
+test("N8 (probe A): a Use it whose write meets a teammate's newer save doesn't dismiss that save", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "srv"); // seq 11
+  srv.set("answers.toml.conflict", ["V"], "srv"); // a teammate's version, waiting
+  let interloper = false;
+  const { E, buttons, calls } = await boxesOn(srv, (r) => {
+    // The teammate's page autosaves T2 just after Use it read the name.
+    if (interloper) srv.put("answers.toml", ["T2"], r.seq, "srv");
+  });
+  interloper = true;
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  interloper = false;
+  assert.ok(everywhere(srv).includes("T2"), `T2 is stored somewhere: ${JSON.stringify(everywhere(srv))}`);
+  assert.ok(everywhere(srv).includes("V"), "and the chosen version");
+  assert.deepEqual(calls.filter((c) => c[0] === "dismiss"), [], "the new copy is never dismissed unseen");
+  assert.equal(E.reloads.length, 1, "the reload offers the new choice");
+});
+
+test("N8: Dismiss of a copy replaced since it was shown is refused, keeps it, and then acts on the new one", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "srv");
+  srv.set("answers.toml.conflict", ["V"], "srv"); // shown
+  const { E, buttons, calls, msg } = await boxesOn(srv);
+  const shownSeq = srv.rows["answers.toml.conflict"].seq;
+  srv.set("answers.toml.conflict", ["W"], "srv"); // another page's conflict replaces it
+  buttons("answers.toml").dismiss.onclick();
+  await settle();
+  assert.deepEqual(calls.at(-1), ["dismiss", "answers.toml.conflict", shownSeq], "sent with the seq it was shown at");
+  assert.ok(everywhere(srv).includes("W"), "W, never seen, stays");
+  assert.equal(E.reloads.length, 0);
+  assert.equal(msg().textContent, "answers.toml.conflict changed since it was shown: choose again");
+  // The notice now stands for W: a second Dismiss is the person's choice about it.
+  buttons("answers.toml").dismiss.onclick();
+  await settle();
+  assert.equal("answers.toml.conflict" in srv.rows, false);
+  assert.equal(E.reloads.length, 1);
+});
+
+test("N8: Use it of a copy replaced since it was shown writes nothing and gives the page back", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "srv");
+  srv.set("answers.toml.conflict", ["V"], "srv");
+  const { E, w, buttons, calls, msg } = await boxesOn(srv);
+  srv.set("answers.toml.conflict", ["W"], "srv");
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.deepEqual(calls, [], "no write, no dismiss");
+  assert.equal(msg().textContent, "answers.toml.conflict changed since it was shown: choose again");
+  assert.equal(E.reloads.length, 0);
+  assert.notEqual(await w.beforeReset(), false, "the choice's boundary was released");
+});
+
+test("N8: a Use it with no conflict dismisses at the seq the copy was read at", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "srv");
+  srv.set("answers.toml.conflict", ["V"], "srv");
+  const { E, buttons, calls } = await boxesOn(srv);
+  const shownSeq = srv.rows["answers.toml.conflict"].seq;
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.deepEqual(calls.at(-1), ["dismiss", "answers.toml.conflict", shownSeq]);
+  assert.deepEqual(everywhere(srv), ["V"]);
+  assert.equal(E.reloads.length, 1);
+});
+
+test("N9 (probe B): a pause during a Use it keeps the forced base, so a reload never plain-stores over Y", async () => {
+  const { E, w, buttons } = await boxesD2(); // Y@13 holds the name, X is the copy, Z pending at forced base 10
+  assert.equal(E.S.kept.answers.base, 10, "held at the forced base");
+  let fail;
+  E.sandbox.api.readFile = () => new Promise((_, rej) => (fail = rej)); // the Use it's read is slow
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  w.pause(); // the event pauses while the Use it runs
+  assert.equal(E.S.kept.answers.base, 10, "still the forced base");
+  fail(Object.assign(new Error("423 paused"), { status: 423 }));
+  await settle();
+  // A member reloads during the pause.
+  const E2 = env();
+  E2.S.kept = structuredClone(E.S.kept);
+  E2.S.stored = { answers: ["Y"], seq: 13 };
+  E2.sandbox.answerBoxes(E2.sandbox.h("div"), { panel: null }, "m", "k", { answer_boxes: [{ label: "A" }] }, E2.ctx);
+  await settle();
+  E2.fire();
+  await settle();
+  assert.deepEqual(E2.S.writes.filter((x) => x.answers[0] === "Z" && x.seq === 13), [], "Z is never plain-stored over Y");
+  assert.deepEqual(E2.S.writes.map((x) => [x.answers[0], x.seq]), [["Z", 10]]);
+});
+
+test("N10 (probe C): an editor Reset whose re-read fails still ends, so Reset, Use it and saves work again", async () => {
+  const { E, w, state } = await editor();
+  E.typeCm("typed");
+  assert.notEqual(await w.beforeReset(), false);
+  const real = E.sandbox.api.readFile;
+  E.sandbox.api.readFile = async () => {
+    throw Object.assign(new Error("offline"), { status: 0 });
+  };
+  await assert.rejects(w.afterReset());
+  assert.match(state.textContent, /couldn't be loaded again/);
+  E.sandbox.api.readFile = real;
+  const again = await w.beforeReset();
+  assert.equal(again, true, "a second Reset opens");
+  await w.afterReset();
+  assert.equal(await w.pauseForChoice(), true, "Use it opens");
+  await w.choiceFailed();
+  const before = E.S.writes.length;
+  E.typeCm("typed after the second Reset");
+  w.beforeCheck().catch(() => {});
+  await settle();
+  assert.equal(E.S.writes.length - before, 1, "the page saves again");
+});
+
+test("N11 (probe D): a Dismiss that landed but lost its answer, then gets 404, is done", async () => {
+  const { E, w, input, type } = await boxes();
+  const { n, buttons } = notices(E, w);
+  E.ctx.showConflict = (c) => n.add(c);
+  type("mine");
+  input.onchange();
+  await settle();
+  E.S.writes[0].reject(Object.assign(new Error("waiting"), { status: 409, unresolvedConflict: "answers.toml.conflict" }));
+  await settle();
+  let copy = true;
+  E.sandbox.api.dismissFile = async () => {
+    if (!copy) throw Object.assign(new Error("not found"), { status: 404 });
+    copy = false;
+    throw Object.assign(new Error("offline"), { status: 0 }); // landed, answer lost
+  };
+  buttons("answers.toml").dismiss.onclick();
+  await settle();
+  assert.equal(E.reloads.length, 0, "the first answer was lost: unknown yet");
+  buttons("answers.toml").dismiss.onclick();
+  await settle();
+  assert.equal(E.reloads.length, 1, "404: the copy is gone, so the reload releases the held typing");
+  assert.deepEqual(E.S.kept.answers.v, ["mine"], "and the reload gets it back from the device");
+});
+
+test("N12 (probe E): leaving during a Use it that then fails keeps the typing waiting to save", async () => {
+  const { E, w, type, buttons } = await (async () => {
+    const B = await boxes();
+    const { buttons, n } = notices(B.E, B.w);
+    n.add("answers.toml");
+    await settle();
+    return { ...B, buttons };
+  })();
+  type("typed just before Use it"); // in the 600 ms debounce
+  let fail;
+  E.sandbox.api.readFile = () => new Promise((_, rej) => (fail = rej));
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  w.dispose(); // hash navigation: no beforeunload
+  await settle();
+  fail(Object.assign(new Error("offline"), { status: 0 }));
+  await settle();
+  for (const ms of [600, ...RETRY_MS]) E.fire(ms);
+  await settle();
+  assert.equal(E.S.writes.length, 0, "nothing sent from a page that was left");
+  assert.deepEqual(E.S.kept.answers, { v: ["typed just before Use it"], base: 10 }, "kept on the device, offered on return");
+});
+
+test("N12: leaving during a Use it that then succeeds keeps nothing of the old typing", async () => {
+  const B = await boxes();
+  const { buttons, n } = notices(B.E, B.w);
+  n.add("answers.toml");
+  await settle();
+  const { E, w, type } = B;
+  type("typed just before Use it");
+  let read;
+  E.sandbox.api.readFile = () => new Promise((res) => (read = res));
+  E.sandbox.api.dismissFile = async () => {};
+  E.sandbox.api.writeAnswers = async () => ({ seq: 12 });
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  w.dispose();
+  await settle();
+  read({ answers: ["theirs"], seq: 20 }); // the copy shown
+  await settle();
+  assert.equal("answers" in E.S.kept, false, "the chosen version wins");
+});
+
+test("nit: Use it's write of a large chosen version gets the size-scaled time, not the 20 s floor", async () => {
+  const B = await boxes();
+  const { E } = B;
+  const big = "x".repeat(100_000);
+  E.S.file = { content: "", answers: [big], seq: 20 };
+  const { n, buttons } = notices(E, B.w);
+  n.add("answers.toml");
+  await settle();
+  let land;
+  E.sandbox.api.writeAnswers = () => new Promise((res) => (land = res));
+  E.sandbox.api.dismissFile = async () => {};
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.ok(land, "the chosen version is being written");
+  E.fire(SAVE_TIMEOUT_MS); // 20 s pass
+  await settle();
+  const msg = E.nodes.find((x) => x.class === "meta" && x.role === "status");
+  assert.notEqual(msg.textContent, TIMED_OUT, "not cut off at the floor");
+  land({ seq: 12 });
+  await settle();
+  assert.equal(E.reloads.length, 1, "it lands and the lesson reloads");
+});
+
+// ---- Fix round 5 (re-review 4) ----
+
+test("the harness gives the cut-out code every name it reads, so no test passes on a ReferenceError", () => {
+  // Round 3's probe A passed only because `saveTimeoutMs` was missing: Use
+  // it threw before writing. Every module-level name of lesson.js (its
+  // imports and declarations) and every browser global the cut-out code
+  // names must be in the sandbox.
+  const names = new Set();
+  for (const m of src.matchAll(/^import\s*(?:\*\s*as\s+(\w+)|\{([^}]*)\})\s*from/gm)) {
+    if (m[1]) names.add(m[1]);
+    else for (const part of m[2].split(",")) names.add(part.trim().split(/\s+as\s+/).pop());
+  }
+  for (const m of src.matchAll(/^(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|(?:const|let)\s+(\w+))/gm)) names.add(m[1] || m[2]);
+  for (const g of ["TextEncoder", "window", "document", "setTimeout", "clearTimeout", "HashChangeEvent", "requestAnimationFrame", "ResizeObserver", "CodeMirror", "getComputedStyle", "localStorage", "queueMicrotask", "structuredClone", "AbortController", "location", "confirm", "console"]) names.add(g);
+  for (const n of EXTRACTED) names.delete(n);
+  names.delete("");
+  const code = Object.values(SLICES).join("\n");
+  const { sandbox } = env();
+  const missing = [...names].filter((n) => new RegExp(`(?<![.\\w$])${n}\\b(?!\\s*:)`).test(code) && !(n in sandbox));
+  assert.deepEqual(missing, [], "names the cut-out code reads but the sandbox lacks");
+});
+
+test("N13: on disk (no seq), Dismiss sends the digest shown; a copy a sync pull rewrote is refused and kept", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "mac");
+  srv.set("answers.toml.conflict", ["S1"], "srv"); // shown
+  const { E, buttons, calls, msg } = await boxesOn(srv, () => {}, true);
+  const shown = srv.rows["answers.toml.conflict"].content; // the model's digest
+  srv.set("answers.toml.conflict", ["S2"], "srv"); // a pull writes the server's newer copy
+  buttons("answers.toml").dismiss.onclick();
+  await settle();
+  assert.deepEqual(calls.at(-1), ["dismiss", "answers.toml.conflict", shown], "the digest, as there is no seq");
+  assert.ok(everywhere(srv).includes("S2"), "S2, never seen, stays");
+  assert.equal(msg().textContent, "answers.toml.conflict changed since it was shown: choose again");
+  assert.equal(E.reloads.length, 0);
+  buttons("answers.toml").dismiss.onclick(); // now about S2
+  await settle();
+  assert.equal("answers.toml.conflict" in srv.rows, false);
+  assert.equal(E.reloads.length, 1);
+});
+
+test("N13: on disk, Use it of a copy a pull rewrote since it was shown writes nothing", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "mac");
+  srv.set("answers.toml.conflict", ["S1"], "srv");
+  const { E, w, buttons, calls, msg } = await boxesOn(srv, () => {}, true);
+  srv.set("answers.toml.conflict", ["S2"], "srv");
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.deepEqual(calls, [], "no write, no dismiss");
+  assert.equal(msg().textContent, "answers.toml.conflict changed since it was shown: choose again");
+  assert.notEqual(await w.beforeReset(), false, "the boundary was given back");
+});
+
+test("N13: on disk, an unchanged copy is used and dismissed at its digest", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "mac");
+  srv.set("answers.toml.conflict", ["S1"], "srv");
+  const { E, buttons, calls } = await boxesOn(srv, () => {}, true);
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.deepEqual(calls.at(-1), ["dismiss", "answers.toml.conflict", JSON.stringify(["S1"])]);
+  assert.deepEqual(everywhere(srv), ["S1"]);
+  assert.equal(E.reloads.length, 1);
+});
+
+test("nit: Use it of a copy dismissed elsewhere since it was shown reloads, without a 'not found'", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "srv");
+  srv.set("answers.toml.conflict", ["V"], "srv");
+  const { E, w, buttons, calls, msg } = await boxesOn(srv);
+  delete srv.rows["answers.toml.conflict"]; // a teammate dismissed it
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.deepEqual(calls, [], "nothing written");
+  assert.equal(msg().textContent || "", "", "no error line");
+  assert.equal(E.reloads.length, 1, "the reload shows what holds the name");
+  assert.notEqual(await w.beforeReset(), false, "the boundary was given back first");
 });

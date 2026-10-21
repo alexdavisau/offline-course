@@ -868,3 +868,117 @@ test("N7: no copy waiting, no notice", async () => {
   await settle();
   assert.equal(R.reports.filter(([k]) => k === "kept-typing").length, 0);
 });
+
+// ---- Fix round 4 (re-review 3) ----
+
+test("N9: during a boundary, base() is the forced base it would restore, so a pause keeps that one", async () => {
+  const { s, R } = await d2FollowUpFailed(); // Y holds the name at 3; Z pending at base 1
+  assert.equal(await s.beginReset(), true); // a Use it starts
+  assert.equal(s.base(), 1, "not 3: the forced base");
+  s.pauseKeep(); // the event pauses during the choice
+  assert.equal(R.holdBases.at(-1), 1, "kept at the forced base, so a reload goes through the conflict rule");
+  await s.cancelReset();
+  assert.equal(s.base(), 1);
+});
+
+test("N9: during a boundary, a forced write still in flight lends its base to a hold", async () => {
+  const { s, R, type } = rig();
+  s.start(1);
+  type("X");
+  s.save();
+  await settle();
+  type("Z");
+  R.writes[0].resolve({ seq: 3, conflict: "answers.toml.conflict" });
+  await settle();
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await settle();
+  assert.equal(R.writes[1].baseSeq, 1, "Z in flight at the stale base");
+  const b = s.beginReset();
+  assert.equal(s.base(), 1, "the in-flight write's base, not seq 3");
+  R.writes[1].reject(Object.assign(new Error("net"), { status: 0 }));
+  await b;
+  assert.equal(s.base(), 1, "the failed write's base");
+  s.pauseKeep(); // the event pauses during the choice
+  assert.equal(R.holdBases.at(-1), 1);
+});
+
+test("N12: leaving during a boundary keeps typing that wasn't sent, at the base it would go at", async () => {
+  const { s, R, type } = rig();
+  s.start(10);
+  type("typed just before Use it"); // in the debounce
+  assert.equal(await s.beginReset(), true); // the Use it starts
+  await s.leave(); // the page is left
+  assert.deepEqual(R.holds.at(-1), "typed just before Use it");
+  assert.equal(R.holdBases.at(-1), 10);
+  await s.cancelReset(); // the Use it fails later
+  await settle();
+  assert.equal(R.writes.length, 0, "nothing sent from a page that was left");
+});
+
+test("N12: leaving with no boundary open and nothing unsaved keeps nothing", async () => {
+  const { s, R } = rig();
+  s.start(10);
+  await s.leave();
+  assert.equal(R.holds.length, 0);
+});
+
+// ---- Fix round 5 (re-review 4) ----
+
+/** X sent at 1, Z typed, the answer a conflict at 3 (Y holds the name), and its read out. */
+async function conflictReadOut() {
+  const r = rig();
+  const { s, R, type } = r;
+  s.start(1);
+  type("X");
+  s.save();
+  await settle();
+  type("Z"); // newer typing
+  R.writes[0].resolve({ seq: 3, conflict: "answers.toml.conflict" });
+  await settle();
+  assert.equal(R.reads.length, 1, "resolve's read is in flight");
+  return r;
+}
+
+test("N14 (probe F2): a boundary opened during a conflict's read keeps the forced base; a cancel never plain-stores over Y", async () => {
+  const { s, R, fire } = await conflictReadOut();
+  const b = s.beginReset();
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await b;
+  assert.equal(s.base(), 1, "the stale base while the boundary is open");
+  const c = s.cancelReset(); // the Reset or Use it failed
+  await settle();
+  R.reads.at(-1).resolve({ value: "Y", seq: 3 }); // resolved again: still Y
+  await c;
+  await settle();
+  fire();
+  await settle();
+  const after = R.writes.slice(1).map((w) => [w.value, w.baseSeq]);
+  assert.deepEqual(after.filter(([v, b]) => v === "Z" && b === 3), [], "never [Z, 3]");
+  assert.deepEqual(after, [["Z", 1]], "Z goes through the conflict rule");
+});
+
+test("N14 (probe F): a pause during that boundary keeps the stale base, so a reload is safe too", async () => {
+  const { s, R } = await conflictReadOut();
+  const b = s.beginReset();
+  s.pauseKeep(); // while the read is still out
+  assert.equal(R.holdBases.at(-1), 1);
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await b;
+  s.pauseKeep();
+  assert.equal(R.holdBases.at(-1), 1, "and after it answered");
+});
+
+test("N14: a conflict read that fails during the boundary is resolved again after a cancel", async () => {
+  const { s, R, fire } = await conflictReadOut();
+  const b = s.beginReset();
+  R.reads[0].reject(Object.assign(new Error("net"), { status: 0 }));
+  await b;
+  const c = s.cancelReset();
+  await settle();
+  R.reads.at(-1).resolve({ value: "Y", seq: 3 });
+  await c;
+  await settle();
+  fire();
+  await settle();
+  assert.deepEqual(R.writes.slice(1).map((w) => [w.value, w.baseSeq]), [["Z", 1]]);
+});

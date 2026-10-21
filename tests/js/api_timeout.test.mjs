@@ -83,3 +83,21 @@ test("N5: a large editor save gets time for its bytes", async () => {
     mock.timers.reset();
   }
 });
+
+test("N8/N13: dismissFile sends the copy's seq, else (on disk) its digest, else nothing", async () => {
+  const paths = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = async (path) => {
+    paths.push(path);
+    return { ok: true, status: 204, json: async () => null, headers: new Map() };
+  };
+  try {
+    await api.dismissFile("m", "k", "answers.toml.conflict", 0, { seq: 7, digest: "ab" });
+    await api.dismissFile("m", "k", "answers.toml.conflict", 0, { seq: null, digest: "ab" });
+    await api.dismissFile("m", "k", "answers.toml.conflict", 0, { seq: null, digest: null });
+    await api.dismissFile("m", "k", "answers.toml.conflict");
+    assert.deepEqual(paths.map((p) => p.split("answers.toml.conflict")[1]), ["?seq=7", "?digest=ab", "", ""]);
+  } finally {
+    globalThis.fetch = was;
+  }
+});
