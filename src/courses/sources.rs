@@ -73,16 +73,23 @@ fn source_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Source> {
     })
 }
 
+/// Source `id`, unless it has been removed.
 fn get_source(conn: &Connection, id: &str) -> rusqlite::Result<Option<Source>> {
-    conn.query_row(&format!("{SELECT_SOURCE} WHERE id = ?1"), [id], source_row)
-        .optional()
+    conn.query_row(
+        &format!("{SELECT_SOURCE} WHERE id = ?1 AND removed_at IS NULL"),
+        [id],
+        source_row,
+    )
+    .optional()
 }
 
 impl CourseStore {
     /// Every source, oldest first.
     pub fn sources(&self) -> anyhow::Result<Vec<Source>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(&format!("{SELECT_SOURCE} ORDER BY added_at, id"))?;
+        let mut stmt = conn.prepare(&format!(
+            "{SELECT_SOURCE} WHERE removed_at IS NULL ORDER BY added_at, id"
+        ))?;
         let rows = stmt.query_map([], source_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -105,7 +112,11 @@ impl CourseStore {
     /// Adds a source (fields checked by [`super::github::parse_source`])
     /// and logs `source_add`. The same repository, ref and folder twice is
     /// refused (409); owner and repository compare without case, as
-    /// GitHub's do.
+    /// GitHub's do. A **removed** source with the same repository, ref and
+    /// folder comes back instead, with its id (logged `restored`), so the
+    /// courses removed with it are this source's again and re-importing
+    /// restores them; E30 refuses them only to *another* source (Task 5
+    /// review M4).
     pub fn add_source(
         &self,
         owner: &str,
@@ -115,26 +126,39 @@ impl CourseStore {
         by: Option<&str>,
     ) -> Result<Source, Refusal> {
         self.write(|tx, now| {
-            let same: Option<String> = tx
+            let same: Option<(String, Option<i64>)> = tx
                 .query_row(
-                    "SELECT id FROM cm_sources WHERE lower(owner) = lower(?1) \
+                    "SELECT id, removed_at FROM cm_sources WHERE lower(owner) = lower(?1) \
                      AND lower(repo) = lower(?2) AND coalesce(ref, '') = ?3 \
-                     AND coalesce(path, '') = ?4",
+                     AND coalesce(path, '') = ?4 ORDER BY removed_at IS NOT NULL LIMIT 1",
                     params![owner, repo, git_ref.unwrap_or(""), path.unwrap_or("")],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
-            if let Some(id) = same {
-                return Err(Refusal::Conflict(format!(
-                    "{owner}/{repo} is already a source with that ref and folder ({id})"
-                )));
-            }
-            let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
-            tx.execute(
-                "INSERT INTO cm_sources (id, owner, repo, ref, path, added_by, added_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![id, owner, repo, git_ref, path, by, now],
-            )?;
+            let (id, restored) = match same {
+                Some((id, None)) => {
+                    return Err(Refusal::Conflict(format!(
+                        "{owner}/{repo} is already a source with that ref and folder ({id})"
+                    )))
+                }
+                Some((id, Some(_))) => {
+                    tx.execute(
+                        "UPDATE cm_sources SET removed_at = NULL, added_by = ?2, added_at = ?3 \
+                         WHERE id = ?1",
+                        params![id, by, now],
+                    )?;
+                    (id, true)
+                }
+                None => {
+                    let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+                    tx.execute(
+                        "INSERT INTO cm_sources (id, owner, repo, ref, path, added_by, added_at) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        params![id, owner, repo, git_ref, path, by, now],
+                    )?;
+                    (id, false)
+                }
+            };
             append(
                 tx,
                 now,
@@ -144,7 +168,12 @@ impl CourseStore {
                     course_id: None,
                     source_id: Some(&id),
                     outcome: "ok",
-                    data: json!({ "repo": format!("{owner}/{repo}"), "ref": git_ref, "path": path }),
+                    data: json!({
+                        "repo": format!("{owner}/{repo}"),
+                        "ref": git_ref,
+                        "path": path,
+                        "restored": restored,
+                    }),
                 },
             )?;
             get_source(tx, &id)?.ok_or_else(|| Refusal::Store(anyhow::anyhow!("lost source {id}")))
@@ -153,7 +182,9 @@ impl CourseStore {
 
     /// Removes source `id` and logs `source_remove`. Refused (409) while a
     /// course imported from it isn't removed: its updates come from here.
-    /// The caller clears its secret.
+    /// The row is kept, marked removed, so adding the same source again
+    /// brings it back ([`add_source`](Self::add_source)). The caller
+    /// clears its secret.
     pub fn remove_source(&self, id: &str, by: Option<&str>) -> Result<Source, Refusal> {
         self.write(|tx, now| {
             let s =
@@ -177,7 +208,10 @@ impl CourseStore {
                     }
                 )));
             }
-            tx.execute("DELETE FROM cm_sources WHERE id = ?1", [id])?;
+            tx.execute(
+                "UPDATE cm_sources SET removed_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
             append(
                 tx,
                 now,

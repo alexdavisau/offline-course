@@ -77,7 +77,8 @@ CREATE TABLE IF NOT EXISTS cm_sources (
     added_at INTEGER NOT NULL,
     last_checked_at INTEGER,
     last_commit TEXT,
-    last_result_json TEXT
+    last_result_json TEXT,
+    removed_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS cm_log_course ON cm_log (course_id, seq);
 CREATE INDEX IF NOT EXISTS cm_log_action ON cm_log (action, seq);
@@ -363,6 +364,28 @@ fn get_versions(conn: &Connection, id: &str) -> anyhow::Result<Vec<CourseVersion
     Ok(out)
 }
 
+/// Refuses (409) a change from source `id` once it has been removed: an
+/// import in flight while its source was removed must not leave a course
+/// naming a source that is gone (Task 5 review M3). Sources are never
+/// deleted, only marked removed, so a removed one is always found. An
+/// upload (`None`), and an id with no row (the store's own tests), pass.
+fn source_still_there(tx: &Transaction<'_>, id: Option<&str>) -> Result<(), Refusal> {
+    let Some(id) = id else { return Ok(()) };
+    let removed: Option<i64> = tx
+        .query_row(
+            "SELECT 1 FROM cm_sources WHERE id = ?1 AND removed_at IS NOT NULL",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match removed {
+        None => Ok(()),
+        Some(_) => Err(Refusal::Conflict(
+            "its source was removed during the import, so nothing was installed".into(),
+        )),
+    }
+}
+
 fn append(tx: &Transaction<'_>, at: i64, e: &LogEntry<'_>) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO cm_log (at, actor_user_id, action, course_id, source_id, outcome, data_json) \
@@ -575,6 +598,7 @@ impl CourseStore {
         };
         let origin_json = serde_json::to_string(origin)?;
         self.write(|tx, now| {
+            source_still_there(tx, origin.source_id())?;
             if matches!(plan, InstallPlan::New { .. }) {
                 tx.execute(
                     "INSERT INTO cm_courses (id, source_id, active_version, state, imported_by, imported_at) \
@@ -652,6 +676,9 @@ impl CourseStore {
         self.write(|tx, now| {
             let c = get_course(tx, course)?
                 .ok_or_else(|| Refusal::NotFound(format!("no imported course {course}")))?;
+            if restoring {
+                source_still_there(tx, c.source_id.as_deref())?;
+            }
             let known: Option<String> = tx
                 .query_row(
                     "SELECT state FROM cm_versions WHERE course_id = ?1 AND version = ?2",

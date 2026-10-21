@@ -136,7 +136,10 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // Resolve, zipball (api.github.com, then codeload.github.com only, the
     // token to the first alone), then a vetting job as an upload: 202
     // with `{job, commit}`. 422 token, repository, ref or size; 429 rate
-    // limited, with `reset` in Unix seconds; 502 GitHub unreachable.
+    // limited, with `reset` in Unix seconds; 502 GitHub unreachable; 409
+    // while another import holds the slot (taken before the fetch). Under
+    // `--facilitator-course-scope own` only whoever added the source (or
+    // an admin) may import through it: it uses their token (403).
     (Method::POST, "/api/manage/sources/{src}/import"),
 ];
 

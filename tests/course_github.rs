@@ -39,7 +39,9 @@ use trainer::courses::github::{
     USER_AGENT_VALUE, WRONG_HOST,
 };
 use trainer::courses::https::{Connector, TlsConnector};
+use trainer::courses::policy::FacilitatorScope;
 use trainer::courses::secrets::SecretStore;
+use trainer::courses::vet::ANOTHER_IMPORT;
 use trainer::courses::vet::{Job, JobState, Outcome};
 use trainer::courses::{CourseStore, Origin};
 use trainer::server::{ServerConfig, ServerHooks};
@@ -82,6 +84,17 @@ impl Env {
     }
 
     fn build(gh: FakeGithub, github: GithubHooks) -> Self {
+        Self::build_with(gh, github, FacilitatorScope::default())
+    }
+
+    /// A server with the fake GitHub whose facilitators manage by `scope`.
+    fn with_scope(scope: FacilitatorScope) -> Self {
+        let gh = FakeGithub::new();
+        let hooks = gh.hooks();
+        Self::build_with(gh, hooks, scope)
+    }
+
+    fn build_with(gh: FakeGithub, github: GithubHooks, scope: FacilitatorScope) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
@@ -100,7 +113,7 @@ impl Env {
             cookie_secure: Default::default(),
             data_dir: data.clone(),
             modules_dir: bundled,
-            facilitator_course_scope: Default::default(),
+            facilitator_course_scope: scope,
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = log.clone();
@@ -498,7 +511,6 @@ async fn only_github_hosts_contacted() {
         "https://codeload.github.com.evil.example/x",
         "https://codeload.github.com:8443/x",
         "https://user@codeload.github.com/x",
-        "https://api.github.com/repos/x",
         "/relative/path",
     ] {
         let env = Env::new();
@@ -737,6 +749,14 @@ async fn source_ref_and_path_validated() {
         json!({ "repo": "a/b", "path": "a\\b" }),
         json!({ "repo": "a/b", "path": "./a" }),
         json!({ "repo": "a/b", "path": "c:/x" }),
+        // `.` parts (review M1), and git's rule that no ref part starts with `.`.
+        json!({ "repo": "./x" }),
+        json!({ "repo": "x/." }),
+        json!({ "repo": "a/b", "ref": "." }),
+        json!({ "repo": "a/b", "ref": "a/./b" }),
+        json!({ "repo": "a/b", "ref": "release/." }),
+        json!({ "repo": "a/b", "ref": ".hidden" }),
+        json!({ "repo": "a/b", "ref": "a/.b" }),
     ] {
         let (status, v) = env
             .json(&env.ada, Method::POST, SOURCES, body.clone())
@@ -896,7 +916,9 @@ async fn removing_a_source_with_courses_refused_and_clears_its_token() {
     assert_eq!(status, StatusCode::OK);
     let (status, v) = env.send(&env.ada, Method::DELETE, &path).await;
     assert_eq!(status, StatusCode::OK, "{v}");
-    assert!(env.source_rows().is_empty());
+    // Gone from the list (the row stays, marked removed: review M4).
+    let (_, list) = env.send(&env.ada, Method::GET, SOURCES).await;
+    assert_eq!(list["sources"], json!([]));
     assert!(!env.data.join(format!("secrets/source-{src}")).exists());
     let (status, _) = env.send(&env.ada, Method::DELETE, &path).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -1241,4 +1263,409 @@ async fn live_private_source_imports_with_its_token() {
     for text in [env.lines().join("\n"), env.rows().join("\n")] {
         assert!(!text.contains(&token));
     }
+}
+
+// ------------------------------------------------------- fix round 1
+
+/// Waits (briefly polling) until `stall` holds `n` requests.
+async fn until_held(stall: &Stall, n: usize) {
+    for _ in 0..400 {
+        if stall.entered() >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the stub never held {n} requests");
+}
+
+/// Review I1: the import slot is taken before GitHub is asked, so a second
+/// import (or an upload) while one is fetching is refused at once, and
+/// GitHub sees one request.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_import_during_a_fetch_is_refused() {
+    let env = Env::new();
+    public_repo(&env.gh);
+    private_repo(&env.gh);
+    let a = env.add_source(&env.ada, PUBLIC).await;
+    let b = env.add_source(&env.fay, PRIVATE).await;
+    let stall = Arc::new(Stall::default());
+    env.gh.set(|o| o.stall_api = Some(stall.clone()));
+    let first = env.import(&env.ada, &a);
+    let others = async {
+        until_held(&stall, 1).await;
+        let second = env.import(&env.fay, &b).await;
+        let (upload, _, _) = env
+            .raw(
+                Some(&env.fay),
+                Method::POST,
+                "/api/manage/courses/upload",
+                Some("application/zip"),
+                zip_course("notes/", &course("notes")),
+            )
+            .await;
+        let held = stall.entered();
+        stall.release();
+        (second, upload, held)
+    };
+    let ((status, v), ((s2, v2), upload, held)) = tokio::join!(first, others);
+    assert_eq!(s2, StatusCode::CONFLICT, "{v2}");
+    assert_eq!(v2["error"], ANOTHER_IMPORT);
+    assert_eq!(upload, StatusCode::CONFLICT);
+    // Only the first import reached GitHub while it held the slot.
+    assert_eq!(held, 1);
+    assert_eq!(status, StatusCode::ACCEPTED, "{v}");
+    let done = env
+        .server()
+        .jobs
+        .wait(v["job"].as_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(outcome(&done), Outcome::Installed);
+    // Both refusals are audited; the slot is free again afterwards.
+    let rows = env.rows();
+    assert!(rows
+        .iter()
+        .any(|r| r.contains(" source_import ") && r.contains(&b) && r.contains(" refused ")));
+    env.gh.set(|o| o.stall_api = None);
+    // The slot is free: b now reaches GitHub (and is refused: no token).
+    let (s, v) = env.import(&env.fay, &b).await;
+    assert_eq!(
+        (s, v["error"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!(REJECTED))
+    );
+    // A fetch that fails gives the slot back too.
+    env.gh.set(|o| o.api = Some(Reply::new(503, "{}")));
+    let (s, _) = env.import(&env.ada, &a).await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY);
+    env.gh.set(|o| o.api = None);
+    let (s, v) = env.import(&env.ada, &a).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+}
+
+/// Review I2 and M7: under `own`, a facilitator can't touch another
+/// person's source, import through it included (it uses their token);
+/// under `all` (the default), they can.
+#[tokio::test(flavor = "multi_thread")]
+async fn source_scope_switch_both_ways() {
+    for scope in [FacilitatorScope::Own, FacilitatorScope::All] {
+        let env = Env::with_scope(scope);
+        public_repo(&env.gh);
+        let gus = env.user("gus", &[UserRole::Learner, UserRole::Facilitator]);
+        let src = env.add_source(&env.fay, PUBLIC).await;
+        env.set_secret(&env.fay, &src, TOKEN).await;
+        let secret = format!("{SOURCES}/{src}/secret");
+        let before = env.rows().len();
+        let requests: Vec<(&str, Method, String)> = vec![
+            ("secret_set", Method::PUT, secret.clone()),
+            (
+                "source_import",
+                Method::POST,
+                format!("{SOURCES}/{src}/import"),
+            ),
+            ("secret_clear", Method::DELETE, secret.clone()),
+            ("source_remove", Method::DELETE, format!("{SOURCES}/{src}")),
+        ];
+        for (action, method, path) in requests {
+            let (status, v, _) = if method == Method::PUT {
+                env.raw(
+                    Some(&gus),
+                    method,
+                    &path,
+                    Some("text/plain"),
+                    b"github_pat_gus".to_vec(),
+                )
+                .await
+            } else {
+                env.raw(Some(&gus), method, &path, None, Vec::new()).await
+            };
+            match scope {
+                FacilitatorScope::Own => {
+                    assert_eq!(status, StatusCode::FORBIDDEN, "{scope:?} {action}: {v}")
+                }
+                FacilitatorScope::All => {
+                    assert!(status.is_success(), "{scope:?} {action}: {status} {v}");
+                    if let Some(j) = v["job"].as_str() {
+                        env.server().jobs.wait(j).await;
+                    }
+                    // Remove needs the imported course gone first.
+                    if action == "secret_clear" {
+                        env.send(&gus, Method::DELETE, "/api/manage/courses/greet")
+                            .await;
+                    }
+                }
+            }
+        }
+        let rows: Vec<String> = env.rows().split_off(before);
+        if scope == FacilitatorScope::Own {
+            // One `forbidden` row each, and nothing changed.
+            for action in [
+                "secret_set",
+                "source_import",
+                "secret_clear",
+                "source_remove",
+            ] {
+                let n = rows
+                    .iter()
+                    .filter(|r| r.contains(&format!(" {action} ")) && r.contains(" forbidden "))
+                    .count();
+                assert_eq!(n, 1, "{action}: {rows:#?}");
+            }
+            assert_eq!(rows.len(), 4, "{rows:#?}");
+            let secrets = SecretStore::open(&env.data).unwrap();
+            assert_eq!(
+                secrets
+                    .get(&format!("source-{src}"))
+                    .unwrap()
+                    .unwrap()
+                    .expose(),
+                TOKEN
+            );
+            assert_eq!(env.source_rows().len(), 1);
+            assert!(env.gh.seen().is_empty(), "{:#?}", env.gh.seen());
+            // The source's owner and an admin still can.
+            let (s, _) = env.import(&env.fay, &src).await;
+            assert_eq!(s, StatusCode::ACCEPTED);
+        } else {
+            let (_, list) = env.send(&env.ada, Method::GET, SOURCES).await;
+            assert_eq!(list["sources"], json!([]));
+        }
+    }
+}
+
+/// Review M2: a renamed or transferred repository is a clear, fixed
+/// error, and the redirect to its new name is never followed.
+#[tokio::test(flavor = "multi_thread")]
+async fn moved_repository_is_a_clear_error() {
+    let env = Env::new();
+    public_repo(&env.gh);
+    let src = env.add_source(&env.ada, PUBLIC).await;
+    for status in [301, 302, 307, 308] {
+        env.gh.set(|o| {
+            o.api = Some(Reply::new(status, "").header(
+                "Location",
+                "https://api.github.com/repositories/123456/commits/HEAD",
+            ))
+        });
+        let (s, v) = env.import(&env.ada, &src).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{status}: {v}");
+        assert_eq!(v, json!({ "error": github::MOVED }), "{status}");
+    }
+    assert_eq!(
+        github::MOVED,
+        "This repository has moved on GitHub; edit the source to its new name"
+    );
+    // The zipball step's move, to the API host, is the same error.
+    env.gh.set(|o| {
+        o.api = None;
+        o.location = Some("https://api.github.com/repositories/123456/zipball/x".into());
+    });
+    let (s, v) = env.import(&env.ada, &src).await;
+    assert_eq!(
+        (s, v["error"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!(github::MOVED))
+    );
+    // Nothing followed: every request went to the old name, none to codeload.
+    let seen = env.gh.seen();
+    assert!(seen.iter().all(|r| r.stub == API_HOST), "{seen:#?}");
+    assert!(seen
+        .iter()
+        .all(|r| r.target.starts_with(&format!("/repos/{OWNER}/{PUBLIC}/"))));
+}
+
+/// Review M3: a source removed while an import from it is fetching
+/// leaves no course pointing at it.
+#[tokio::test(flavor = "multi_thread")]
+async fn source_removed_mid_import_installs_nothing() {
+    let env = Env::new();
+    public_repo(&env.gh);
+    let src = env.add_source(&env.ada, PUBLIC).await;
+    let stall = Arc::new(Stall::default());
+    env.gh.set(|o| o.stall_api = Some(stall.clone()));
+    let import = env.import(&env.ada, &src);
+    let remove = async {
+        until_held(&stall, 1).await;
+        let r = env
+            .send(&env.fay, Method::DELETE, &format!("{SOURCES}/{src}"))
+            .await;
+        stall.release();
+        r
+    };
+    let ((status, v), (removed, rv)) = tokio::join!(import, remove);
+    assert_eq!(removed, StatusCode::OK, "{rv}");
+    assert_eq!(status, StatusCode::ACCEPTED, "{v}");
+    let job = env
+        .server()
+        .jobs
+        .wait(v["job"].as_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(job.state, JobState::Done, "{job:#?}");
+    let c = &job.report.courses[0];
+    assert_eq!(c.outcome, Outcome::Refused, "{job:#?}");
+    assert!(
+        c.diagnostics
+            .iter()
+            .any(|d| d.contains("its source was removed")),
+        "{:?}",
+        c.diagnostics
+    );
+    let store = trainer::courses::swap::course_store(&env.state).unwrap();
+    assert!(store.course("greet").unwrap().is_none());
+    assert!(!env.data.join("courses/greet/1.0.0").exists());
+    assert!(env.loaded("greet").is_none());
+}
+
+/// Review M4 (E30): re-adding a removed source brings the same source
+/// back, so the courses removed with it can be imported (restored) again.
+#[tokio::test(flavor = "multi_thread")]
+async fn readding_a_removed_source_restores_its_courses() {
+    let env = Env::new();
+    public_repo(&env.gh);
+    let src = env.add_source(&env.ada, PUBLIC).await;
+    env.import_done(&env.ada, &src).await;
+    env.send(&env.ada, Method::DELETE, "/api/manage/courses/greet")
+        .await;
+    let (s, _) = env
+        .send(&env.ada, Method::DELETE, &format!("{SOURCES}/{src}"))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, list) = env.send(&env.ada, Method::GET, SOURCES).await;
+    assert_eq!(list["sources"], json!([]));
+    // Same repository, ref and folder (any case): the same source again.
+    let (s, v) = env
+        .json(
+            &env.fay,
+            Method::POST,
+            SOURCES,
+            json!({ "repo": "AlexDavisAU/TrainerSaurus" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["source"]["id"], json!(src));
+    assert_eq!(v["source"]["added_by"], json!("fay"));
+    assert_eq!(
+        v["source"]["courses"],
+        json!([{"id": "greet", "removed": true}])
+    );
+    assert!(env
+        .rows()
+        .iter()
+        .any(|r| r.contains(" source_add ") && r.contains(r#""restored":true"#)));
+    let job = env.import_done(&env.fay, &src).await;
+    assert_eq!(outcome(&job), Outcome::Installed, "{job:#?}");
+    assert_eq!(env.loaded("greet").as_deref(), Some("1.0.0"));
+    // Another ref of the same repository is still another source.
+    let (s, v) = env
+        .json(
+            &env.fay,
+            Method::POST,
+            SOURCES,
+            json!({ "repo": "alexdavisau/trainersaurus", "ref": "dev" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_ne!(v["source"]["id"], json!(src));
+}
+
+/// Review M5: the whole operation's timeout ends a drip-fed answer, and
+/// the cap holds for chunked and undeclared-length bodies too.
+#[tokio::test(flavor = "multi_thread")]
+async fn total_timeout_and_streamed_caps() {
+    let env = Env::with_hooks(|h| h.total_timeout = std::time::Duration::from_secs(1));
+    public_repo(&env.gh);
+    let src = env.add_source(&env.ada, PUBLIC).await;
+    env.gh.set(|o| {
+        o.codeload = Some(
+            Reply::new(200, vec![b'x'; 200])
+                .framed(Framing::Drip(std::time::Duration::from_millis(100))),
+        )
+    });
+    let started = std::time::Instant::now();
+    let (s, v) = env.import(&env.ada, &src).await;
+    assert_eq!(
+        (s, v["error"].clone()),
+        (StatusCode::BAD_GATEWAY, json!(UNREACHABLE))
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(8),
+        "{:?}",
+        started.elapsed()
+    );
+    // The resolve has the same bound.
+    env.gh.set(|o| {
+        o.codeload = None;
+        o.api = Some(
+            Reply::new(200, sha('a')).framed(Framing::Drip(std::time::Duration::from_millis(200))),
+        );
+    });
+    let (s, _) = env.import(&env.ada, &src).await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY);
+
+    for framing in [Framing::Chunked, Framing::UntilClose] {
+        let env = Env::with_hooks(|h| h.max_zipball = 1024);
+        public_repo(&env.gh);
+        let src = env.add_source(&env.ada, PUBLIC).await;
+        env.gh
+            .set(|o| o.codeload = Some(Reply::new(200, vec![b'x'; 8192]).framed(framing)));
+        let (s, v) = env.import(&env.ada, &src).await;
+        assert_eq!(
+            (s, v["error"].clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, json!(github::TOO_LARGE)),
+            "{framing:?}"
+        );
+        // Under the cap, the same framing reads fine (and is a bad zip).
+        env.gh
+            .set(|o| o.codeload = Some(Reply::new(200, vec![b'x'; 512]).framed(framing)));
+        let (s, v) = env.import(&env.ada, &src).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{framing:?}: {v}");
+        assert_ne!(v["error"], json!(github::TOO_LARGE), "{framing:?}");
+    }
+}
+
+/// Review M6: a secret store that can't be used is a 500 with its
+/// `cm_log` row, on every mutating source route.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn store_failures_are_audited() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new();
+    public_repo(&env.gh);
+    let src = env.add_source(&env.ada, PUBLIC).await;
+    let dir = env.data.join("secrets");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let before = env.rows().len();
+    let secret = format!("{SOURCES}/{src}/secret");
+    for (action, method, path) in [
+        (
+            "source_import",
+            Method::POST,
+            format!("{SOURCES}/{src}/import"),
+        ),
+        ("secret_set", Method::PUT, secret.clone()),
+        ("secret_clear", Method::DELETE, secret.clone()),
+        ("source_remove", Method::DELETE, format!("{SOURCES}/{src}")),
+    ] {
+        let (status, v, _) = env
+            .raw(
+                Some(&env.ada),
+                method,
+                &path,
+                Some("text/plain"),
+                b"github_pat_x".to_vec(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{action}: {v}");
+        let rows: Vec<String> = env.rows().split_off(before);
+        assert!(
+            rows.iter().any(|r| r.contains(&format!(" {action} "))
+                && r.contains(" failed ")
+                && r.contains(&src)),
+            "{action}: {rows:#?}"
+        );
+    }
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // Nothing was fetched, and the slot is free again.
+    assert!(env.gh.seen().is_empty());
+    let (s, _) = env.import(&env.ada, &src).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
 }

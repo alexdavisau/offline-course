@@ -45,6 +45,49 @@ pub struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub framing: Framing,
+}
+
+/// How a reply's body is sent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Framing {
+    /// With `Content-Length`, at once.
+    #[default]
+    Length,
+    /// `Transfer-Encoding: chunked`, no length declared.
+    Chunked,
+    /// No length at all: the body runs until the connection closes.
+    UntilClose,
+    /// A declared length, then one byte every `every`: a slow drip.
+    Drip(Duration),
+}
+
+/// Holds requests at a stub until released; counts those it holds.
+#[derive(Default)]
+pub struct Stall {
+    entered: Mutex<usize>,
+    open: Mutex<bool>,
+    cv: std::sync::Condvar,
+}
+
+impl Stall {
+    fn hold(&self) {
+        *self.entered.lock().unwrap() += 1;
+        let mut open = self.open.lock().unwrap();
+        while !*open {
+            open = self.cv.wait(open).unwrap();
+        }
+    }
+
+    /// How many requests it has held.
+    pub fn entered(&self) -> usize {
+        *self.entered.lock().unwrap()
+    }
+
+    pub fn release(&self) {
+        *self.open.lock().unwrap() = true;
+        self.cv.notify_all();
+    }
 }
 
 impl Reply {
@@ -53,7 +96,13 @@ impl Reply {
             status,
             headers: Vec::new(),
             body: body.into(),
+            framing: Framing::Length,
         }
+    }
+
+    pub fn framed(mut self, f: Framing) -> Self {
+        self.framing = f;
+        self
     }
 
     pub fn header(mut self, k: &str, v: &str) -> Self {
@@ -123,6 +172,49 @@ pub fn render(r: &Reply) -> Vec<u8> {
     out
 }
 
+/// Writes `r` with its framing.
+fn write_reply(s: &mut TcpStream, r: &Reply) {
+    let head = |len: Option<usize>, extra: &str| {
+        let mut out = format!("HTTP/1.1 {} Stub\r\nConnection: close\r\n{extra}", r.status);
+        if let Some(n) = len {
+            out.push_str(&format!("Content-Length: {n}\r\n"));
+        }
+        for (k, v) in &r.headers {
+            out.push_str(&format!("{k}: {v}\r\n"));
+        }
+        out.push_str("\r\n");
+        out.into_bytes()
+    };
+    match r.framing {
+        Framing::Length => {
+            let _ = s.write_all(&render(r));
+        }
+        Framing::Chunked => {
+            let _ = s.write_all(&head(None, "Transfer-Encoding: chunked\r\n"));
+            for c in r.body.chunks(256) {
+                let _ = s.write_all(format!("{:x}\r\n", c.len()).as_bytes());
+                let _ = s.write_all(c);
+                let _ = s.write_all(b"\r\n");
+            }
+            let _ = s.write_all(b"0\r\n\r\n");
+        }
+        Framing::UntilClose => {
+            let _ = s.write_all(&head(None, ""));
+            let _ = s.write_all(&r.body);
+        }
+        Framing::Drip(every) => {
+            let _ = s.write_all(&head(Some(r.body.len()), ""));
+            for b in &r.body {
+                if s.write_all(&[*b]).is_err() {
+                    return;
+                }
+                let _ = s.flush();
+                std::thread::sleep(every);
+            }
+        }
+    }
+}
+
 /// Serves `handler` as the stub named `stub` on a free local port.
 pub fn serve(stub: &str, handler: Handler) -> Stub {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -141,7 +233,7 @@ pub fn serve(stub: &str, handler: Handler) -> Stub {
                 };
                 log.lock().unwrap().push(req.clone());
                 let reply = handler(&req);
-                let _ = s.write_all(&render(&reply));
+                write_reply(&mut s, &reply);
                 let _ = s.flush();
                 let _ = s.shutdown(std::net::Shutdown::Both);
             });
@@ -195,6 +287,8 @@ pub struct Overrides {
     pub location: Option<String>,
     /// Every codeload request gets this.
     pub codeload: Option<Reply>,
+    /// API requests wait here until it is released.
+    pub stall_api: Option<Arc<Stall>>,
 }
 
 /// The two stubs and what they serve.
@@ -228,6 +322,10 @@ impl FakeGithub {
             serve(
                 API_HOST,
                 Arc::new(move |req: &Seen| {
+                    let stall = overrides.lock().unwrap().stall_api.clone();
+                    if let Some(st) = stall {
+                        st.hold();
+                    }
                     let o = overrides.lock().unwrap();
                     if let Some(r) = &o.api {
                         return r.clone();

@@ -115,6 +115,9 @@ pub enum SourceError {
     /// A redirect to a host other than `codeload.github.com` (or not over
     /// HTTPS on 443), refused before connecting.
     WrongHost,
+    /// GitHub redirected within its API: the repository was renamed or
+    /// transferred. Never followed to the new name (Task 5 review M2).
+    Moved,
     /// Any other answer.
     Unexpected,
 }
@@ -126,6 +129,7 @@ pub const UNREACHABLE: &str = "GitHub unreachable";
 pub const TOO_LARGE: &str = "the repository's archive is over the 25 MB package limit";
 pub const WRONG_HOST: &str = "GitHub redirected to a host the server doesn't contact";
 pub const UNEXPECTED: &str = "GitHub answered unexpectedly";
+pub const MOVED: &str = "This repository has moved on GitHub; edit the source to its new name";
 
 impl SourceError {
     pub fn message(&self) -> &'static str {
@@ -136,6 +140,7 @@ impl SourceError {
             SourceError::Unreachable => UNREACHABLE,
             SourceError::TooLarge => TOO_LARGE,
             SourceError::WrongHost => WRONG_HOST,
+            SourceError::Moved => MOVED,
             SourceError::Unexpected => UNEXPECTED,
         }
     }
@@ -143,7 +148,10 @@ impl SourceError {
     /// The HTTP status a route answers with.
     pub fn status(&self) -> u16 {
         match self {
-            SourceError::Rejected | SourceError::RefNotFound | SourceError::TooLarge => 422,
+            SourceError::Rejected
+            | SourceError::RefNotFound
+            | SourceError::TooLarge
+            | SourceError::Moved => 422,
             SourceError::RateLimited { .. } => 429,
             SourceError::Unreachable | SourceError::WrongHost | SourceError::Unexpected => 502,
         }
@@ -176,6 +184,8 @@ pub fn is_pinned(host: &str) -> bool {
 
 /// `s` as a source's owner, repository or ref may be written:
 /// `[A-Za-z0-9._/-]+`, no `..`, no `/` at either end or twice running.
+/// No part is `.` or `..` (Task 5 review M1), so nothing that normalises
+/// dot segments can make the API path name another resource.
 fn plain_name(s: &str, max: usize) -> bool {
     !s.is_empty()
         && s.len() <= max
@@ -185,6 +195,7 @@ fn plain_name(s: &str, max: usize) -> bool {
         && !s.starts_with('/')
         && !s.ends_with('/')
         && !s.contains("//")
+        && s.split('/').all(|part| part != ".")
 }
 
 /// A source as given (`{repo: "owner/name", ref?, path?}`), checked:
@@ -209,9 +220,10 @@ pub fn parse_source(
     }
     let git_ref = git_ref.filter(|r| !r.is_empty());
     if let Some(r) = git_ref {
-        if !plain_name(r, 255) {
+        // Git's own rule as well: no ref component starts with `.`.
+        if !plain_name(r, 255) || r.split('/').any(|part| part.starts_with('.')) {
             return Err(
-                "ref may use letters, digits, '.', '_', '/' and '-' only, without '..'".into(),
+                "ref may use letters, digits, '.', '_', '/' and '-' only, with no part starting with '.'".into(),
             );
         }
     }
@@ -346,6 +358,10 @@ pub async fn resolve(
             MAX_SHA_BODY,
         )
         .await?;
+        if res.status.is_redirection() {
+            // A renamed or transferred repository: never followed.
+            return Err(SourceError::Moved);
+        }
         if res.status != StatusCode::OK {
             return Err(classify(&res));
         }
@@ -365,6 +381,11 @@ pub async fn resolve(
 /// The path (and query) of a redirect to `https://codeload.github.com`
 /// (port 443 at most written out), or `None` for anywhere else.
 fn codeload_path(location: &str) -> Option<&str> {
+    pinned_path(location, CODELOAD_HOST)
+}
+
+/// The path (and query) of `https://{host}[:443]/…`, or `None`.
+fn pinned_path<'a>(location: &'a str, pinned: &str) -> Option<&'a str> {
     let rest = location
         .get(..8)
         .filter(|s| s.eq_ignore_ascii_case("https://"))
@@ -375,7 +396,7 @@ fn codeload_path(location: &str) -> Option<&str> {
         Some(h) => h,
         None => authority,
     };
-    if !host.eq_ignore_ascii_case(CODELOAD_HOST) || !path.starts_with('/') {
+    if !host.eq_ignore_ascii_case(pinned) || !path.starts_with('/') {
         return None;
     }
     Some(path)
@@ -410,6 +431,10 @@ pub async fn zipball(
                 .get(LOCATION)
                 .and_then(|v| v.to_str().ok())
                 .ok_or(SourceError::Unexpected)?;
+            // Within the API: the repository moved (never followed).
+            if pinned_path(location, API_HOST).is_some() {
+                return Err(SourceError::Moved);
+            }
             let next = codeload_path(location).ok_or(SourceError::WrongHost)?;
             // The redirect's own query token is what codeload checks; ours
             // never goes there.
@@ -476,6 +501,7 @@ mod tests {
             SourceError::Unreachable,
             SourceError::TooLarge,
             SourceError::WrongHost,
+            SourceError::Moved,
             SourceError::Unexpected,
         ] {
             let shown = format!("{e} {e:?} {}", e.to_json());

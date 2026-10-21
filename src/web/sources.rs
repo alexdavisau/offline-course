@@ -76,6 +76,32 @@ fn secrets(server: &ServerState) -> Result<SecretStore, ApiError> {
         })
 }
 
+/// A store failure (500) on a mutating source route, with its `cm_log`
+/// row (outcome `failed`) as well as the log line already written (Task 5
+/// review M6).
+fn failed(
+    server: &ServerState,
+    store: &CourseStore,
+    actor: &User,
+    action: &str,
+    id: &str,
+    target: &str,
+    e: ApiError,
+) -> ApiError {
+    audit_with_source(
+        server,
+        store,
+        actor,
+        action,
+        None,
+        Some(id),
+        target,
+        "failed",
+        json!({ "status": e.status().as_u16(), "reason": e.message() }),
+    );
+    e
+}
+
 /// `{set, set_at, set_by}` for source `id`'s token; never the value.
 fn secret_json(server: &ServerState, secrets: &SecretStore, id: &str) -> Result<Value, ApiError> {
     match secrets.meta(&secret_name(id)) {
@@ -261,7 +287,8 @@ async fn remove(
     let (server, store) = stores(&state)?;
     let s = may_change(&server, &store, &actor, "source_remove", &id)?;
     let target = s.full_name();
-    let secrets = secrets(&server)?;
+    let secrets = secrets(&server)
+        .map_err(|e| failed(&server, &store, &actor, "source_remove", &id, &target, e))?;
     // A token that can't even be checked is cleared too.
     let had_secret = !matches!(secrets.meta(&secret_name(&id)), Ok(None));
     match store.remove_source(&id, Some(&actor.id)) {
@@ -381,7 +408,8 @@ async fn set_secret(
     })?;
     let value = token(&body).map_err(refuse)?;
     drop(body);
-    let secrets = secrets(&server)?;
+    let secrets = secrets(&server)
+        .map_err(|e| failed(&server, &store, &actor, "secret_set", &id, &target, e))?;
     if let Err(e) = secrets.set(&secret_name(&id), &value, Some(&actor.id)) {
         // The error names the file, never the value.
         (server.log)(format!("courses: the secret store failed: {e:#}"));
@@ -415,7 +443,8 @@ async fn clear_secret(
     let (server, store) = stores(&state)?;
     let s = may_change(&server, &store, &actor, "secret_clear", &id)?;
     let target = s.full_name();
-    let secrets = secrets(&server)?;
+    let secrets = secrets(&server)
+        .map_err(|e| failed(&server, &store, &actor, "secret_clear", &id, &target, e))?;
     let outcome = match secrets.clear(&secret_name(&id)) {
         Ok(()) => "ok",
         Err(e) => {
@@ -513,10 +542,32 @@ async fn import(
             ))
         }
     };
-    let token = secrets(&server)?.get(&secret_name(&id)).map_err(|e| {
-        (server.log)(format!("courses: the secret store failed: {e:#}"));
-        error(StatusCode::INTERNAL_SERVER_ERROR, "The secret store failed")
+    // The import slot before anything is fetched (Task 5 review I1): one
+    // import's bytes in memory at a time, and a second person refused at
+    // once, before GitHub is asked.
+    let reservation = server.jobs.reserve().map_err(|r| {
+        refuse(
+            "refused",
+            None,
+            json!({ "dry_run": dry_run, "reason": r.to_string() }),
+            refusal(&server, &r),
+        )
     })?;
+    let token = secrets(&server)
+        .and_then(|secrets| {
+            secrets.get(&secret_name(&id)).map_err(|e| {
+                (server.log)(format!("courses: the secret store failed: {e:#}"));
+                error(StatusCode::INTERNAL_SERVER_ERROR, "The secret store failed")
+            })
+        })
+        .map_err(|e| {
+            refuse(
+                "failed",
+                None,
+                json!({ "status": e.status().as_u16(), "reason": e.message() }),
+                e,
+            )
+        })?;
     let fetched = async {
         let sha = github::resolve(&server.github, s.repo_ref(), token.as_ref()).await?;
         let zip = github::zipball(&server.github, s.repo_ref(), &sha, token.as_ref()).await?;
@@ -546,7 +597,15 @@ async fn import(
     let under = s.path.clone().unwrap_or_default();
     let read = tokio::task::spawn_blocking(move || package::read_under(&zip, &under))
         .await
-        .map_err(|e| store_failed(&server, e))?;
+        .map_err(|e| {
+            let e = store_failed(&server, e);
+            refuse(
+                "failed",
+                None,
+                json!({ "status": e.status().as_u16(), "reason": e.message() }),
+                e,
+            )
+        })?;
     let pkg = match read {
         Ok(p) => p,
         Err(diags) => {
@@ -586,7 +645,7 @@ async fn import(
         source: id.clone(),
         commit: sha.clone(),
     };
-    match vet::run(&state, pkg, origin, Some(&actor.id), dry_run) {
+    match vet::run_reserved(&state, reservation, pkg, origin, &actor.id, dry_run) {
         Ok(job) => {
             audit_with_source(
                 &server,

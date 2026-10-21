@@ -512,6 +512,13 @@ async fn upload(
             "This server can only import a course visible to everyone",
         )));
     }
+    // The import slot before the body is read (Task 5 review I1): one
+    // import's bytes in memory at a time, and a second person refused at
+    // once.
+    let reservation = server
+        .jobs
+        .reserve()
+        .map_err(|r| refuse(refusal(&server, &r)))?;
     let body = Bytes::from_request(req, &()).await.map_err(|r| {
         let status = r.status();
         refuse(if status == StatusCode::PAYLOAD_TOO_LARGE {
@@ -577,7 +584,7 @@ async fn upload(
             }
         }
     }
-    match vet::run(&state, pkg, Origin::Upload, Some(&actor.id), dry_run) {
+    match vet::run_reserved(&state, reservation, pkg, Origin::Upload, &actor.id, dry_run) {
         Ok(job) => {
             audit(
                 &server,

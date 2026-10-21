@@ -278,6 +278,47 @@ impl Jobs {
     }
 }
 
+/// A person's hold on the import slot, taken before anything of an
+/// import is read or fetched (an upload's body, a GitHub zipball), so at
+/// most one import's bytes are in memory at a time (E28) and a second
+/// person is refused at once. Handed to [`run_reserved`]; dropping it
+/// unused frees the slot.
+pub struct Reservation {
+    permit: Option<OwnedSemaphorePermit>,
+    jobs: Arc<Jobs>,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if self.permit.take().is_some() {
+            *lock(&self.jobs.holder) = None;
+        }
+    }
+}
+
+impl std::fmt::Debug for Reservation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reservation")
+    }
+}
+
+impl Jobs {
+    /// The import slot for a person, now or never: refused with
+    /// [`ANOTHER_IMPORT`] (or [`CHECK_RUNNING`]) while any job holds it.
+    pub fn reserve(self: &Arc<Self>) -> Result<Reservation, Refusal> {
+        let p = self
+            .slot
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| self.refusal())?;
+        *lock(&self.holder) = Some(Holder::Person);
+        Ok(Reservation {
+            permit: Some(p),
+            jobs: self.clone(),
+        })
+    }
+}
+
 /// Everything a job's blocking body needs.
 struct Ctx {
     id: JobId,
@@ -315,6 +356,30 @@ pub fn run(
     by: Option<&str>,
     dry_run: bool,
 ) -> Result<JobId, Refusal> {
+    start(state, None, package, origin, by, dry_run)
+}
+
+/// [`run`] for a person (`by`) who already holds the slot: `reservation`
+/// (from [`Jobs::reserve`] on this server's jobs) is the job's slot.
+pub fn run_reserved(
+    state: &AppState,
+    reservation: Reservation,
+    package: Package,
+    origin: Origin,
+    by: &str,
+    dry_run: bool,
+) -> Result<JobId, Refusal> {
+    start(state, Some(reservation), package, origin, Some(by), dry_run)
+}
+
+fn start(
+    state: &AppState,
+    reservation: Option<Reservation>,
+    package: Package,
+    origin: Origin,
+    by: Option<&str>,
+    dry_run: bool,
+) -> Result<JobId, Refusal> {
     let server = state
         .server
         .as_ref()
@@ -332,9 +397,19 @@ pub fn run(
     let handle = tokio::runtime::Handle::try_current()
         .map_err(|_| Refusal::Store(anyhow::anyhow!("vet::run needs a tokio runtime")))?;
     let jobs = server.jobs.clone();
-    // A person never waits: the slot is free or the import is refused.
-    let permit = match by {
-        Some(_) => {
+    // A person never waits: the slot is free (or already theirs) or the
+    // import is refused.
+    let permit = match (by, reservation) {
+        (_, Some(mut r)) => {
+            if !Arc::ptr_eq(&r.jobs, &jobs) {
+                return Err(Refusal::Store(anyhow::anyhow!(
+                    "an import slot from another server"
+                )));
+            }
+            // The job now owns the slot; the holder stays a person.
+            r.permit.take()
+        }
+        (Some(_), None) => {
             let p = jobs
                 .slot
                 .clone()
@@ -343,7 +418,7 @@ pub fn run(
             *lock(&jobs.holder) = Some(Holder::Person);
             Some(p)
         }
-        None => None,
+        (None, None) => None,
     };
     let id = uuid::Uuid::new_v4().to_string();
     jobs.add(Job {
