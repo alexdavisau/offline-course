@@ -3,10 +3,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "local")]
 use {
     crate::process::{allowlisted, spawn_lock},
-    std::io::Read,
-    std::process::{Command, Stdio},
+    std::io::{self, Read},
+    std::process::{Child, Command, ExitStatus, Stdio},
     std::sync::mpsc::{self, Receiver},
-    std::thread,
+    std::thread::{self, JoinHandle},
     std::time::{Duration, Instant},
 };
 
@@ -16,8 +16,10 @@ pub const OUTPUT_CAP: usize = 1024 * 1024;
 #[cfg(feature = "local")]
 const POLL: Duration = Duration::from_millis(50);
 /// How long, in total across both pipes, to wait for them to close after the
-/// child was killed on timeout. A grandchild can hold the pipe open; we then
-/// stop waiting rather than hang, and report the output as lost.
+/// child was killed on timeout. On Unix the child's whole process group is
+/// ended, so only a job that left the group (`setsid`) can still hold a pipe
+/// open; elsewhere any grandchild can. We then stop waiting rather than hang,
+/// and report the output as lost.
 #[cfg(feature = "local")]
 const READER_GRACE: Duration = Duration::from_millis(500);
 
@@ -33,9 +35,12 @@ struct Drained {
 /// discarding the rest (it must keep draining so the child never blocks).
 /// The buffer, and whether anything was discarded, is sent once the pipe closes.
 #[cfg(feature = "local")]
-fn spawn_reader<R: Read + Send + 'static>(mut pipe: R) -> Receiver<Drained> {
+fn spawn_reader<R: Read + Send + 'static>(
+    name: &str,
+    mut pipe: R,
+) -> io::Result<(Receiver<Drained>, JoinHandle<()>)> {
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
+    let handle = thread::Builder::new().name(name.into()).spawn(move || {
         let mut kept = Vec::new();
         let mut truncated = false;
         let mut failed = false;
@@ -60,24 +65,95 @@ fn spawn_reader<R: Read + Send + 'static>(mut pipe: R) -> Receiver<Drained> {
             truncated,
             failed,
         });
-    });
-    rx
+    })?;
+    Ok((rx, handle))
 }
 
 /// Waits for a reader until the shared `deadline`. Returns the text, whether
 /// it was truncated, and whether it was lost (the reader timed out or failed),
-/// so lost output is never mistaken for empty output.
+/// so lost output is never mistaken for empty output. The thread is joined
+/// only once it has sent, so the join is immediate; one still blocked (a
+/// `setsid` job holds its pipe) is left to end when that pipe closes.
 #[cfg(feature = "local")]
-fn collect(rx: Receiver<Drained>, deadline: Instant) -> (String, bool, bool) {
+fn collect(
+    (rx, handle): (Receiver<Drained>, JoinHandle<()>),
+    deadline: Instant,
+) -> (String, bool, bool) {
     let left = deadline.saturating_duration_since(Instant::now());
     match rx.recv_timeout(left) {
-        Ok(d) => (
-            String::from_utf8_lossy(&d.kept).into_owned(),
-            d.truncated,
-            d.failed,
-        ),
+        Ok(d) => {
+            let _ = handle.join();
+            (
+                String::from_utf8_lossy(&d.kept).into_owned(),
+                d.truncated,
+                d.failed,
+            )
+        }
         Err(_) => (String::new(), false, true),
     }
+}
+
+/// Whether the child has exited, without reaping it: it stays a zombie, so
+/// its pid, which is also its process group's id, can't be reused before
+/// [`end_group`] has run.
+#[cfg(all(feature = "local", unix))]
+fn exited_unreaped(pid: i32) -> io::Result<bool> {
+    loop {
+        // SAFETY: `info` is a plain C struct that waitid fills in; zeroed is
+        // a valid value for it, and si_pid stays 0 when nothing has exited.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        // SAFETY: `info` is a valid, writable siginfo_t for the call.
+        let r = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) };
+        if r == 0 {
+            // SAFETY: waitid succeeded, so si_pid is set (0 if still running).
+            return Ok(unsafe { info.si_pid() } != 0);
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
+/// Ends every process in the group `pgid` with SIGKILL. A group with nothing
+/// left in it but the unreaped leader may answer ESRCH (or EPERM on macOS);
+/// either way there is nothing more to end, so the result is ignored.
+#[cfg(all(feature = "local", unix))]
+fn end_group(pgid: i32) {
+    // SAFETY: killpg takes plain integers and has no memory effects.
+    let _ = unsafe { libc::killpg(pgid, libc::SIGKILL) };
+}
+
+/// Whether the child has exited. On Unix it is left unreaped (see
+/// [`exited_unreaped`]); elsewhere `try_wait` reaps it.
+#[cfg(feature = "local")]
+fn has_exited(child: &mut Child) -> io::Result<bool> {
+    #[cfg(unix)]
+    {
+        exited_unreaped(child.id() as i32)
+    }
+    #[cfg(not(unix))]
+    {
+        child.try_wait().map(|s| s.is_some())
+    }
+}
+
+/// Ends the child and, on Unix, its whole process group (its background
+/// jobs, and a foreground grandchild that would outlive a killed shell),
+/// then reaps it. The group is ended while the leader is still unreaped, so
+/// its id can't have been reused. Called on timeout and after a normal exit
+/// alike: a check's leftover job is ended quietly. Elsewhere only the child
+/// itself is killed, and only when it is still running.
+#[cfg(feature = "local")]
+fn end_and_reap(child: &mut Child) -> io::Result<ExitStatus> {
+    #[cfg(unix)]
+    end_group(child.id() as i32);
+    #[cfg(not(unix))]
+    if child.try_wait()?.is_none() {
+        let _ = child.kill();
+    }
+    child.wait()
 }
 
 fn fail(msg: impl Into<String>) -> CheckOutcome {
@@ -94,8 +170,9 @@ pub struct ProcessOutput {
     pub exit_code: Option<i32>,
     pub timed_out: bool,
     pub truncated: bool,
-    /// A pipe couldn't be read to the end (a reader failed, or a grandchild
-    /// held it open past the deadline). The streams may be incomplete.
+    /// A pipe couldn't be read to the end (a reader failed, or a descendant
+    /// held it open past the deadline: on Unix only one that left the
+    /// process group with `setsid`). The streams may be incomplete.
     pub output_lost: bool,
 }
 
@@ -160,6 +237,10 @@ fn spawn_and_wait(
         let (var, value) = crate::nvim::NO_LOG;
         command.env(var, value);
     }
+    // Its own process group, so the check's descendants can be ended
+    // together (`end_and_reap`).
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command
         .args(&cmd[1..])
         .current_dir(ctx.work_dir)
@@ -172,20 +253,35 @@ fn spawn_and_wait(
         .spawn()
         .map_err(|_| not_installed())?;
     drop(spawned);
-    let stdout_rx = child.stdout.take().map(spawn_reader);
-    let stderr_rx = child.stderr.take().map(spawn_reader);
+    let readers = (|| {
+        let out = child.stdout.take().map(|p| spawn_reader("check-stdout", p));
+        let err = child.stderr.take().map(|p| spawn_reader("check-stderr", p));
+        Ok::<_, io::Error>((out.transpose()?, err.transpose()?))
+    })();
+    let (stdout_rx, stderr_rx) = match readers {
+        Ok(r) => r,
+        Err(_) => {
+            let _ = end_and_reap(&mut child);
+            return Err("couldn't read the program's output".to_string());
+        }
+    };
 
     let deadline = Instant::now() + Duration::from_secs(timeout_secs);
     let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+        match has_exited(&mut child) {
+            Ok(true) => match end_and_reap(&mut child) {
+                Ok(status) => break Some(status),
+                Err(_) => return Err(not_installed()),
+            },
+            Ok(false) if Instant::now() >= deadline => {
+                let _ = end_and_reap(&mut child);
                 break None;
             }
-            Ok(None) => thread::sleep(POLL),
-            Err(_) => return Err(not_installed()),
+            Ok(false) => thread::sleep(POLL),
+            Err(_) => {
+                let _ = end_and_reap(&mut child);
+                return Err(not_installed());
+            }
         }
     };
 

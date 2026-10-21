@@ -191,15 +191,76 @@ fn process_missing_program_is_an_error() {
     );
 }
 
+/// A background job that leaves the check's process group with `setsid` and
+/// keeps stdout and stderr open for 4 s, so ending the group can't close
+/// them. The shell waits until it has left, so the group isn't ended first.
+/// Dropping the guard ends it (its command line carries `tag`).
+fn escapee(tag: &str) -> (String, Pkill) {
+    let script = format!(
+        "python3 -c 'import os,time; os.setsid(); open(\"left-{tag}\",\"w\").close(); time.sleep(4)' {tag} & \
+         while [ ! -e left-{tag} ]; do sleep 0.02; done"
+    );
+    (script, Pkill(tag.to_string()))
+}
+
+/// Kills, on drop, every process whose command line contains the pattern.
+struct Pkill(String);
+impl Drop for Pkill {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("pkill")
+            .args(["-f", &self.0])
+            .status();
+    }
+}
+
+/// How many processes have `pattern` in their command line (pgrep run
+/// directly, so no shell's command line matches).
+fn running(pattern: &str) -> usize {
+    let o = std::process::Command::new("pgrep")
+        .args(["-f", pattern])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&o.stdout).lines().count()
+}
+
 #[test]
 fn process_drain_grace_after_kill_is_shared_by_both_streams() {
-    // Killed on timeout while a background job keeps both pipes open.
+    // Killed on timeout while an escaped job keeps both pipes open.
+    let (job, _end) = escapee("r5-escapee-7131");
     let start = Instant::now();
-    let p = process("sleep 5 & exec sleep 10", 1);
+    let p = process(&format!("{job}; exec sleep 10"), 1);
     let took = start.elapsed();
     assert!(p.timed_out);
     assert!(p.output_lost, "{p:?}");
     // 1 s timeout plus one 500 ms grace in total (not one per stream).
+    assert!(took < Duration::from_millis(1900), "{took:?}");
+}
+
+#[test]
+fn timeout_ends_the_whole_group() {
+    // The background job and the foreground child are both ended, so the
+    // pipes close at once: a timeout, but no lost output.
+    let _end = Pkill("sleep 712[12]".into());
+    let start = Instant::now();
+    let p = process("sleep 7121 & exec sleep 7122", 1);
+    let took = start.elapsed();
+    assert!(p.timed_out, "{p:?}");
+    assert!(!p.output_lost, "{p:?}");
+    assert!(took < Duration::from_millis(1600), "{took:?}");
+    assert_eq!(running("sleep 7121"), 0);
+    assert_eq!(running("sleep 7122"), 0);
+}
+
+#[test]
+fn setsid_escapee_reports_lost_output_in_bounded_time() {
+    // Review Focus 4: a job that escapes the group with `setsid` holds the
+    // pipes; the check fails loudly within its timeout plus the grace.
+    let (job, _end) = escapee("r5-escapee-7132");
+    let start = Instant::now();
+    let p = process(&format!("{job}; exit 0"), 1);
+    let took = start.elapsed();
+    assert!(p.output_lost, "{p:?}");
+    assert!(!p.timed_out, "{p:?}");
     assert!(took < Duration::from_millis(1900), "{took:?}");
 }
 
@@ -217,10 +278,11 @@ fn process_waits_for_output_after_a_normal_exit() {
 
 #[test]
 fn process_reports_lost_output_when_a_grandchild_holds_the_pipe() {
-    // The child exits but a background job keeps stdout open past the
+    // The child exits but an escaped job keeps stdout open past the
     // check's timeout: the output is reported lost, never as empty.
+    let (job, _end) = escapee("r5-escapee-7133");
     let start = Instant::now();
-    let p = process("sleep 4 & exit 0", 1);
+    let p = process(&format!("{job}; exit 0"), 1);
     assert!(p.output_lost, "{p:?}");
     assert!(!p.timed_out);
     assert!(start.elapsed() < Duration::from_millis(1900));
@@ -229,7 +291,11 @@ fn process_reports_lost_output_when_a_grandchild_holds_the_pipe() {
 #[test]
 fn check_fails_when_its_output_cannot_be_read() {
     // Without the fix this passed: lost stdout looked like "no fail lines".
-    let o = run("sleep 4 & echo '{\"fail\": \"hidden\"}'; exit 0", 1);
+    let (job, _end) = escapee("r5-escapee-7134");
+    let o = run(
+        &format!("{job}; echo '{{\"fail\": \"hidden\"}}'; exit 0"),
+        1,
+    );
     assert!(!o.passed, "{o:?}");
     assert_eq!(
         o.failures,
