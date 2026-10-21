@@ -733,10 +733,10 @@ async fn pull(
 /// `[{id, version, title, summary, requires, size, glyph, accent}]`, `size`
 /// being the bundle's content in bytes. Local-only modules are listed too:
 /// the local app is where they run.
-async fn list_modules(State(state): State<AppState>, _auth: DeviceAuth) -> ApiResult {
+async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiResult {
     let set = state.modules.snapshot();
     if let Some(list) = cached_list(&set) {
-        return Ok(Json(list).into_response());
+        return Ok(Json(offered_list(&state, &auth.user, list)).into_response());
     }
     let snapshot = set.clone();
     let list = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, BuildError> {
@@ -762,7 +762,27 @@ async fn list_modules(State(state): State<AppState>, _auth: DeviceAuth) -> ApiRe
     .map_err(internal)?;
     *MODULE_LIST.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((std::sync::Arc::downgrade(&set), list.clone()));
-    Ok(Json(list).into_response())
+    Ok(Json(offered_list(&state, &auth.user, list)).into_response())
+}
+
+/// Whether a device paired to `user` is offered `module_id`: listed by
+/// [`list_modules`] and served by [`module_bundle`]. A module not offered
+/// answers exactly as a missing one. Every module is offered for now;
+/// Plan 2e Task 7 (visibility) makes this its rule, so a course hidden
+/// from someone is neither listed nor downloadable on their devices.
+fn offered_to(_state: &AppState, _user: &User, _module_id: &str) -> bool {
+    true
+}
+
+/// `list` (shared by every device) without what `user` isn't offered.
+fn offered_list(state: &AppState, user: &User, list: Vec<Value>) -> Vec<Value> {
+    list.into_iter()
+        .filter(|m| {
+            m["id"]
+                .as_str()
+                .is_some_and(|id| offered_to(state, user, id))
+        })
+        .collect()
 }
 
 /// The last module list built, for the module set it was built from:
@@ -790,14 +810,15 @@ fn cached_list(set: &std::sync::Arc<ModuleSet>) -> Option<Vec<Value>> {
 /// over the download caps (20 MB of content).
 async fn module_bundle(
     State(state): State<AppState>,
-    _auth: DeviceAuth,
+    auth: DeviceAuth,
     Path((id, version)): Path<(String, String)>,
 ) -> ApiResult {
     let set = state.modules.snapshot();
-    if !set
-        .modules
-        .iter()
-        .any(|m| m.id == id && m.version == version)
+    if !offered_to(&state, &auth.user, &id)
+        || !set
+            .modules
+            .iter()
+            .any(|m| m.id == id && m.version == version)
     {
         return Err(error(
             StatusCode::NOT_FOUND,
