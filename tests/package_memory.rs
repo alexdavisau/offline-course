@@ -58,8 +58,59 @@ fn reset_peak() -> usize {
     now
 }
 
+/// `zip` with `trailing` bytes after its end record, its comment length
+/// set to `trailing` as 16 bits (wrapping, as the re-review's crafted zip
+/// did: the crate still finds the record), so the record starts
+/// `22 + trailing` bytes from the end.
+fn with_trailing(mut zip: Vec<u8>, trailing: usize) -> Vec<u8> {
+    let at = zip.len() - 2;
+    zip[at..].copy_from_slice(&(trailing as u16).to_le_bytes());
+    zip.resize(zip.len() + trailing, 0);
+    zip
+}
+
+/// The refusal for `zip`, and the most it allocated reading it.
+fn refused_peak(what: &str, zip: &[u8]) -> usize {
+    assert!(
+        zip.len() <= package::MAX_PACKAGE_BYTES,
+        "{what}: {}",
+        zip.len()
+    );
+    let before = reset_peak();
+    let refused = package::read(zip).unwrap_err();
+    let extra = PEAK.load(Ordering::SeqCst) - before;
+    let text: Vec<String> = refused.iter().map(ToString::to_string).collect();
+    assert!(
+        text.iter()
+            .any(|t| t.contains(&format!("more than {MAX_ENTRIES} entries"))),
+        "{what}: {text:?}"
+    );
+    extra
+}
+
+// One test, so the counting allocator sees nothing else running.
 #[test]
 fn entry_cap_is_checked_before_the_central_directory_is_parsed() {
+    // The re-review's packages: an end record 65,563 to 65,572 bytes from
+    // the end is inside the crate's search window (32 + 4 + 65,536 on
+    // 64-bit) and was outside the pre-check's (22 + 4 + 65,536), so the
+    // crate parsed the whole directory (~107 MB zip64, ~21 MB zip32).
+    for comment in [65_545usize, 65_550] {
+        for (ending, n) in [(Ending::Zip64, 270_000), (Ending::Zip32, 60_000)] {
+            let label = if ending == Ending::Zip64 {
+                "zip64"
+            } else {
+                "zip32"
+            };
+            let what = format!("{label} with a {comment}-byte comment");
+            let extra = refused_peak(&what, &with_trailing(many_entries(n, ending), comment));
+            assert!(
+                extra < 256 * 1024,
+                "{what}: reading the refused package allocated {extra} bytes at its peak"
+            );
+        }
+    }
+
     // The review's package: 270,000 empty entries, about 23 MB, under the
     // 25 MB package cap. Parsed whole, it took ~100 MB before the cap fired.
     let zip = many_entries(270_000, Ending::Zip64);

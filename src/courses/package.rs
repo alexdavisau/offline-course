@@ -202,9 +202,14 @@ pub fn read_under(bytes: &[u8], path: &str) -> Result<Package, Vec<Diagnostic>> 
 const EOCD_SIG: &[u8; 4] = b"PK\x05\x06";
 const EOCD64_SIG: &[u8; 4] = b"PK\x06\x06";
 const LOCATOR64_SIG: &[u8; 4] = b"PK\x06\x07";
-/// How far from the end an end record may start: its 22 bytes and the
-/// longest comment, as far as the crate looks.
-const EOCD_WINDOW: usize = 22 + 4 + (1 << 16);
+/// How far from the end an end record may start, at least as far as the
+/// crate looks. zip 9.0.5 (`read/zip_archive.rs`) scans
+/// `size_of::<Zip32CentralDirectoryEnd>() + 4 + (1 << 16)` bytes, and that
+/// struct holds a boxed comment, so it is 32 bytes on 64-bit, not the
+/// record's 22 on disk. A window short of the crate's lets an end record it
+/// finds go uncounted here (a crafted comment length), so this one is
+/// sized for a struct of up to 64 bytes: scanning further is harmless.
+const EOCD_WINDOW: usize = 64 + 4 + (1 << 16);
 
 fn le(bytes: &[u8], at: usize, n: usize) -> Option<u64> {
     let b = bytes.get(at..at.checked_add(n)?)?;
