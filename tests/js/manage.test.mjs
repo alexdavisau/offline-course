@@ -1,0 +1,278 @@
+// Run by tests/web_links.rs (`node --test`), or directly: node --test tests/js/
+// The course management and learner screens' pure rules (Plan 2e Task 10).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseDiagnostic, groupDiagnostics, authoringSection, outcomeText, packageLine } from "../../web/views/manage_courses.js";
+import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText } from "../../web/views/manage_course.js";
+import { dueLabel, daysUntil, localToday, reminderItems, isFinished, DUE_SOON_DAYS, missingText, STATUS_LABELS } from "../../web/views/reminders.js";
+import { updateAllPlan, STANDING_LINE } from "../../web/views/manage_updates.js";
+import { tokenText, lastResultText } from "../../web/views/manage_sources.js";
+import { findSection, referenceLink } from "../../web/views/authoring.js";
+import { splitOffers } from "../../web/views/library.js";
+
+// ---------- diagnostics ----------
+
+test("a diagnostic splits into file, line and message", () => {
+  assert.deepEqual(parseDiagnostic("greet@0.1.0/01-a/01-b/lesson.md:6: expected value is empty"), { file: "greet@0.1.0/01-a/01-b/lesson.md", line: 6, message: "expected value is empty" });
+  assert.deepEqual(parseDiagnostic("greet@0.1.0/module.toml: unknown key `colour`"), { file: "greet@0.1.0/module.toml", line: null, message: "unknown key `colour`" });
+  // A message may hold colons of its own.
+  assert.deepEqual(parseDiagnostic("a/lesson.md:3: key: value is wrong"), { file: "a/lesson.md", line: 3, message: "key: value is wrong" });
+  assert.equal(parseDiagnostic("the package has no module.toml"), null);
+  // A sentence with a colon names no file.
+  assert.equal(parseDiagnostic("night-quiz@0.2.0 waits in Updates available: In use by the live event X"), null);
+});
+
+test("diagnostics are grouped by file, in the order files first appear", () => {
+  const list = [
+    "c/01/01/lesson.md:4: unknown check type",
+    "c/module.toml: version must be MAJOR.MINOR.PATCH",
+    "c/01/01/lesson.md:9: expected value is empty",
+    "the package holds no course",
+  ];
+  const g = groupDiagnostics(list);
+  assert.deepEqual(
+    g.map((x) => x.file),
+    ["", "c/01/01/lesson.md", "c/module.toml"],
+    "lines naming no file come first, then files as they first appear",
+  );
+  assert.deepEqual(
+    g[1].items.map((i) => [i.line, i.message]),
+    [
+      [4, "unknown check type"],
+      [9, "expected value is empty"],
+    ],
+  );
+  // Every diagnostic is kept, as written.
+  assert.equal(g.flatMap((x) => x.items).length, list.length);
+  assert.deepEqual(g[0].items[0].text, "the package holds no course");
+  assert.deepEqual(groupDiagnostics([]), []);
+  assert.deepEqual(groupDiagnostics(undefined), []);
+});
+
+test("each diagnostic links to the AUTHORING section that explains it, where one does", () => {
+  assert.equal(authoringSection("c@1.0.0/module.toml: unknown key"), "2");
+  assert.equal(authoringSection("c@1.0.0/01/_chapter.md: no title"), "3");
+  assert.equal(authoringSection("c@1.0.0/01/01/lesson.md:2: unknown front matter key `chek`"), "4");
+  assert.equal(authoringSection("c@1.0.0/01/01/lesson.md:5: check type `regex` is unknown"), "5");
+  assert.equal(authoringSection("c@1.0.0/01/01/lesson.md:7: [run] needs a cmd"), "6");
+  assert.equal(authoringSection("c@1.0.0/01/01/lesson.md:12: link scheme javascript: is refused"), "7");
+  assert.equal(authoringSection("c@1.0.0/01/01/lesson.md: solution fails: total is 7"), "9");
+  assert.equal(authoringSection("c@1.0.0/01/01/solutions/main.py: not valid UTF-8"), "9");
+  assert.equal(authoringSection("c@1.0.0/01/01/lesson.md:5: missing `## Check` heading"), "7");
+  assert.equal(authoringSection("c@1.0.0/_lib/checkkit.py: missing"), "10");
+  assert.equal(authoringSection("bad.zip: a symbolic link is refused"), "14.2");
+  assert.equal(authoringSection('c@1.0: version "1.0" must be MAJOR.MINOR.PATCH (no leading zeros, no pre-release)'), "2");
+  assert.equal(authoringSection("the package holds no course"), "14.2");
+  assert.equal(authoringSection("c@1.0.0/notes.txt: unexpected file"), null);
+});
+
+test("outcomes read as the brief names them, and a dry run as what would happen", () => {
+  assert.equal(outcomeText("installed", false), "Installed");
+  assert.equal(outcomeText("ready", false), "Update ready");
+  assert.equal(outcomeText("waiting_for_event", false), "Update ready");
+  assert.equal(outcomeText("noop", false), "Already installed");
+  assert.equal(outcomeText("refused", false), "Refused");
+  assert.equal(outcomeText("installed", true), "Would be: Installed");
+  assert.equal(packageLine([{ outcome: "installed" }]), null);
+  assert.equal(packageLine([{ outcome: "installed" }, { outcome: "refused" }, { outcome: "noop" }]), "This package holds 3 courses. Each stands or falls on its own: 2 went through, 1 refused.");
+});
+
+// ---------- the due-date label ----------
+
+test("due dates are counted in whole days against the viewer's own date", () => {
+  assert.equal(daysUntil("2026-10-22", "2026-10-21"), 1);
+  assert.equal(daysUntil("2026-10-21", "2026-10-21"), 0);
+  assert.equal(daysUntil("2026-10-18", "2026-10-21"), -3);
+  // Across the end of daylight saving and a month.
+  assert.equal(daysUntil("2026-04-06", "2026-04-04"), 2);
+  assert.equal(daysUntil("2026-11-01", "2026-10-31"), 1);
+  assert.equal(daysUntil("not a date", "2026-10-21"), null);
+  // The local date, not UTC's: 9 a.m. in Sydney on the 21st is still the
+  // 20th in UTC, and the label must follow the viewer.
+  const local = new Date(2026, 9, 21, 0, 30);
+  assert.equal(localToday(local), "2026-10-21");
+});
+
+test("the due label says overdue, due soon (up to three days) or just the date", () => {
+  const today = "2026-10-21";
+  assert.equal(DUE_SOON_DAYS, 3);
+  assert.deepEqual(dueLabel(null, today), { kind: null, text: "" });
+  assert.equal(dueLabel("2026-10-20", today).kind, "overdue");
+  assert.match(dueLabel("2026-10-20", today).text, /^Overdue: was due yesterday/);
+  assert.match(dueLabel("2026-10-14", today).text, /^Overdue: was due .*, 7 days ago$/);
+  assert.deepEqual(dueLabel("2026-10-21", today), { kind: "soon", text: "Due today" });
+  assert.equal(dueLabel("2026-10-22", today).kind, "soon");
+  assert.match(dueLabel("2026-10-22", today).text, /^Due tomorrow/);
+  assert.equal(dueLabel("2026-10-24", today).kind, "soon");
+  assert.match(dueLabel("2026-10-24", today).text, /^Due in 3 days/);
+  assert.equal(dueLabel("2026-10-25", today).kind, "later");
+  // Finished work is never overdue.
+  assert.equal(dueLabel("2026-10-01", today, true).kind, "later");
+});
+
+// ---------- the reminder banner's selection ----------
+
+const entry = (id, due_on, more = {}) => ({ id, course: `c-${id}`, title: `Course ${id}`, due_on, done: 0, total: 4, status: "not_started", missing_chapters: [], ...more });
+
+test("the banner holds overdue and due-soon work only, overdue first", () => {
+  const today = "2026-10-21";
+  const due = [
+    entry("later", "2026-10-30"),
+    entry("soon", "2026-10-23"),
+    entry("today", "2026-10-21"),
+    entry("late", "2026-10-19"),
+    entry("finished", "2026-10-20", { done: 4, status: "done" }),
+    entry("undated", null),
+    entry("edge", "2026-10-24"),
+    entry("past-edge", "2026-10-25"),
+  ];
+  const items = reminderItems(due, today);
+  assert.deepEqual(
+    items.map((i) => i.id),
+    ["late", "today", "soon", "edge"],
+  );
+  assert.deepEqual(
+    items.map((i) => i.kind),
+    ["overdue", "soon", "soon", "soon"],
+  );
+  // Each links to its course.
+  assert.equal(items[0].course, "c-late");
+  assert.deepEqual(reminderItems([], today), []);
+  assert.deepEqual(reminderItems(undefined, today), []);
+});
+
+test("work whose chapters went missing stays in the banner", () => {
+  const a = entry("m", "2026-10-20", { done: 2, total: 2, status: "chapters_missing", missing_chapters: ["02-loops"] });
+  assert.equal(isFinished(a), false);
+  assert.deepEqual(reminderItems([a], "2026-10-21").map((i) => i.id), ["m"]);
+  assert.equal(STATUS_LABELS.chapters_missing, "Chapters missing");
+  assert.match(missingText(["02-loops"]), /no longer in the course \(02-loops\)/);
+});
+
+// ---------- the visibility editor's state ----------
+
+test("the visibility editor starts from a stored rule, everyone by default", () => {
+  assert.deepEqual(visState(null), { mode: "all", targets: [] });
+  assert.deepEqual(visState({ mode: "all" }), { mode: "all", targets: [] });
+  assert.deepEqual(visState({ mode: "only", targets: [{ user: "u1" }, { group: "g1" }] }), { mode: "only", targets: [{ user: "u1" }, { group: "g1" }] });
+  // An unknown mode or junk targets read as everyone / nothing.
+  assert.deepEqual(visState({ mode: "maybe", targets: [{}] }), { mode: "all", targets: [] });
+});
+
+test("targets are added once, removed, and kept across a mode switch", () => {
+  let s = visState(null);
+  s = visMode(s, "only");
+  s = visAdd(s, { user: "u1" });
+  s = visAdd(s, { user: "u1" });
+  s = visAdd(s, { group: "g1" });
+  assert.deepEqual(s.targets, [{ user: "u1" }, { group: "g1" }]);
+  s = visMode(s, "except");
+  assert.deepEqual(visRule(s), { mode: "except", targets: [{ user: "u1" }, { group: "g1" }] });
+  s = visRemove(s, { user: "u1" });
+  assert.deepEqual(s.targets, [{ group: "g1" }]);
+  // A user id and a group id never match each other.
+  assert.deepEqual(visRemove(s, { user: "g1" }).targets, [{ group: "g1" }]);
+  assert.equal(visMode(s, "bogus").mode, "except");
+});
+
+test("everyone drops the targets; the upload sends a rule only when it isn't everyone", () => {
+  const s = visAdd(visMode(visState(null), "only"), { user: "u1" });
+  assert.equal(visQuery(s), JSON.stringify({ mode: "only", targets: [{ user: "u1" }] }));
+  const all = visMode(s, "all");
+  assert.deepEqual(visRule(all), { mode: "all" });
+  assert.equal(visQuery(all), null);
+  assert.equal(visChanged(all, null), false);
+  assert.equal(visChanged(s, null), true);
+  assert.equal(visChanged(s, { mode: "only", targets: [{ user: "u1" }] }), false);
+});
+
+test("the editor says what the rule means", () => {
+  const name = (t) => (t.user ? "Ann" : "the group Night shift");
+  assert.equal(visSummary(visState(null), name), "Everyone can see this course.");
+  assert.equal(visSummary(visState({ mode: "only", targets: [] }), name), "Nobody but admins and facilitators can see this course.");
+  assert.equal(visSummary(visState({ mode: "only", targets: [{ user: "u" }, { group: "g" }] }), name), "Only Ann, the group Night shift can see this course (and admins and facilitators).");
+  assert.equal(visSummary(visState({ mode: "except", targets: [{ user: "u" }] }), name), "Everyone except Ann can see this course.");
+});
+
+// ---------- versions, live events and updates ----------
+
+test("activate reads as a roll back or forward, and a live event names itself", () => {
+  assert.ok(compareVersions("0.10.0", "0.9.1") > 0);
+  assert.equal(activateLabel("0.1.0", "0.2.0"), "Roll back");
+  assert.equal(activateLabel("0.3.0", "0.2.0"), "Roll forward");
+  assert.equal(activateLabel("0.3.0", null), "Activate");
+  assert.equal(liveLine([]), null);
+  assert.equal(liveLine([{ id: "e", title: "Case night", state: "running" }]), "In use by the live event Case night");
+  assert.deepEqual(draftLines([{ id: "d", title: "Friday" }]), ["These draft events will follow it: Friday."]);
+  assert.deepEqual(draftLines([]), []);
+  assert.equal(vettingText({ skipped_files: [], vetting: { sandbox: true, lessons_run: 2, statically_only: ["tidy"] } }), "Checks ran in the sandbox for 2 lessons; 1 checked statically only.");
+  assert.equal(vettingText({ vetting: { sandbox: false, lessons_run: 0, statically_only: ["a", "b"] } }), "Checked statically only (no sandbox): 2 lessons.");
+  assert.equal(vettingText(null), null);
+});
+
+test("Update all skips a course a live event uses, naming the event, and lists the drafts that follow", () => {
+  const plan = updateAllPlan([
+    { id: "a", title: "A", live_events: [], drafts_following: [{ id: "d1", title: "Draft one" }], can_manage: true },
+    { id: "b", title: "B", live_events: [{ id: "e", title: "Case night" }], drafts_following: [], can_manage: true },
+    { id: "c", title: "C", live_events: [], drafts_following: [], can_manage: false },
+  ]);
+  assert.deepEqual(plan.apply, ["a"]);
+  assert.deepEqual(
+    plan.skipped.map((s) => s.text),
+    ["B: In use by the live event Case night", "C: another facilitator manages it"],
+  );
+  assert.deepEqual(plan.drafts, ["Draft one (A)"]);
+  assert.equal(STANDING_LINE, "Updates never apply to a course a live event is using. They wait until the event closes.");
+});
+
+// ---------- sources ----------
+
+test("a token shows only whether it is set, when and by whom", () => {
+  assert.equal(tokenText({ set: false, set_at: null, set_by: null }), "No token: fine for a public repository.");
+  const t = tokenText({ set: true, set_at: 1792540800, set_by: "ada" });
+  assert.match(t, /^Token set on .* by ada$/);
+  const r = lastResultText({ last_checked_at: 1792540800, last_result: { ok: false, error: "This repository has moved on GitHub; remove this source and add it again under its new name" } });
+  assert.match(r, /remove this source and add it again/);
+  assert.equal(lastResultText({ last_checked_at: null, last_result: null }), "Not checked yet.");
+  assert.match(lastResultText({ last_checked_at: 1, last_result: { ok: true, commit: "a".repeat(40) } }), /^Last check .*: fetched at commit aaaaaaa$/);
+  assert.match(lastResultText({ last_checked_at: 1, last_result: { ok: true, commit: "c".repeat(40), courses: [{ id: "greet", version: "1.3.0", outcome: "refused", diagnostics: [] }] } }), /refused greet 1\.3\.0 \(see Updates\)$/);
+});
+
+// ---------- the schema reference ----------
+
+test("the reference finds a section by id or number, and keeps # links in the page", () => {
+  const toc = [
+    { id: "authoring-modules", title: "Authoring modules", level: 1 },
+    { id: "2-moduletoml", title: "2. module.toml", level: 2 },
+    { id: "14-starter-module", title: "14. Starter module", level: 2 },
+    { id: "142-importing-a-course", title: "14.2 Importing a course", level: 3 },
+  ];
+  assert.equal(findSection(toc, "2").id, "2-moduletoml");
+  assert.equal(findSection(toc, "14.2").id, "142-importing-a-course");
+  assert.equal(findSection(toc, "14").id, "14-starter-module");
+  assert.equal(findSection(toc, "2-moduletoml").id, "2-moduletoml");
+  assert.equal(findSection(toc, "99"), null);
+  assert.equal(findSection(toc, null), null);
+  assert.equal(referenceLink("#2-moduletoml"), "scroll");
+  assert.equal(referenceLink("#"), "drop");
+  assert.equal(referenceLink("https://docs.python.org/3/"), "open");
+  assert.equal(referenceLink("javascript:alert(1)"), "drop");
+  assert.equal(referenceLink("/api/modules"), "drop");
+});
+
+// ---------- the local library (Task 11 carry) ----------
+
+test("a newer server version of a module here is an update to its card, not a second card", () => {
+  const list = [
+    { id: "greet", title: "Greetings", version: "0.1.0" },
+    { id: "sql", title: "SQL", version: "1.0.0" },
+    { id: "greet", title: "Greetings", version: "0.2.0", remote: true, size: 2048 },
+    { id: "sql", title: "SQL", version: "1.0.0", remote: true, size: 2048 },
+    { id: "new", title: "New one", version: "0.1.0", remote: true, size: 2048 },
+  ];
+  const { local, remote, updates } = splitOffers(list);
+  assert.deepEqual(local.map((m) => m.id), ["greet", "sql"]);
+  assert.deepEqual(remote.map((m) => m.id), ["new"], "only modules not here get their own card");
+  assert.equal(updates.get("greet").version, "0.2.0");
+  assert.equal(updates.has("sql"), false, "the same version is no update");
+});

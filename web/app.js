@@ -24,6 +24,13 @@ import { eventLeaderboardView } from "./views/event_leaderboard.js";
 import { eventEntryView, eventLinkOf, rememberEventLink, takeEventLink, forgetEventLink } from "./views/event_entry.js";
 import { eventBar, pauseOverlay, liveEvent, eventHome, pollMs, statusKey, memberChromeOn } from "./views/event_bar.js";
 import { dropKeptDrafts } from "./views/lesson.js";
+import { manageCoursesView } from "./views/manage_courses.js";
+import { manageCourseView } from "./views/manage_course.js";
+import { manageSourcesView } from "./views/manage_sources.js";
+import { manageUpdatesView } from "./views/manage_updates.js";
+import { manageGroupsView } from "./views/manage_groups.js";
+import { authoringView } from "./views/authoring.js";
+import { reminders } from "./views/reminders.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -134,6 +141,10 @@ function renderHeader() {
   // The facilitator console: server role, facilitator only.
   const eventsLink = document.querySelector('[data-nav="events"]');
   if (eventsLink) eventsLink.hidden = !isFacilitator();
+  // Course management: server role, admin or facilitator (E25: the local
+  // app's /api/me lists admin too, so the role alone isn't enough).
+  const manageLink = document.querySelector('[data-nav="manage"]');
+  if (manageLink) manageLink.hidden = !canManage();
   document.body.classList.toggle("signed-out", isServer() && !me.id);
   document.body.classList.toggle("signed-in", isServer() && !!me.id);
   headerEnd.replaceChildren(...end);
@@ -142,8 +153,12 @@ function renderHeader() {
 // ---------- a member's event (server role) ----------
 
 const bar = eventBar();
-const overlay = pauseOverlay([view, document.querySelector(".topbar"), bar.el]);
+// The assignment reminder (Plan 2e, Alex Q2): once after sign-in.
+const reminderSlot = h("div", { class: "reminder-slot" });
+const reminder = reminders(reminderSlot);
+const overlay = pauseOverlay([view, document.querySelector(".topbar"), bar.el, reminderSlot]);
 document.querySelector(".topbar").after(bar.el);
+bar.el.after(reminderSlot);
 document.body.append(overlay.el);
 let statusListeners = new Set();
 let pollTimer = null;
@@ -249,6 +264,11 @@ function isAdmin() {
   return !!me && Array.isArray(me.roles) && me.roles.includes("admin");
 }
 
+/** Whether the signed-in server user may manage courses (Plan 2e, E25). */
+function canManage() {
+  return isServer() && !!me.id && Array.isArray(me.roles) && (me.roles.includes("admin") || me.roles.includes("facilitator"));
+}
+
 /** Whether the signed-in server user may run events. */
 function isFacilitator() {
   return isServer() && !!me.id && Array.isArray(me.roles) && me.roles.includes("facilitator");
@@ -266,6 +286,7 @@ async function loadMe() {
 /** Forget who was signed in and show the sign-in page, then come back here. */
 function signedOut() {
   stopEventPoll();
+  reminder.reset();
   // Drafts kept on this device during a pause are that person's only.
   dropKeptDrafts(storage());
   me = { role: "server" };
@@ -286,6 +307,7 @@ api.setUnauthorisedHandler(() => {
 
 async function signedIn() {
   stopEventPoll();
+  reminder.reset();
   me = await api.me();
   await loadPrefs();
   applyPrefs();
@@ -299,6 +321,7 @@ async function signedIn() {
 /** An invite or reset link was used: the new session is this browser's now. */
 async function invited() {
   stopEventPoll();
+  reminder.reset();
   me = await api.me();
   await loadPrefs();
   applyPrefs();
@@ -447,7 +470,10 @@ async function route() {
     await loadSummary();
     if (!live()) return;
     renderHeader();
-    if (isServer() && me.id) await startEventPoll();
+    if (isServer() && me.id) {
+      await startEventPoll();
+      reminder.show();
+    }
     if (!live()) return;
     const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
 
@@ -502,6 +528,16 @@ async function route() {
       setNav(null);
       forgetEventLink(storage());
       show(await eventEntryView({ id: parts[1], team: parts[3] || null }, ctx));
+    } else if (parts[0] === "manage" && canManage()) {
+      setNav("manage");
+      const [, sub, id] = parts;
+      if (parts.length === 1) show(await manageCoursesView({}, ctx));
+      else if (sub === "c" && parts.length === 3) show(await manageCourseView({ id }, ctx));
+      else if (sub === "sources" && parts.length === 2) show(await manageSourcesView({}, ctx));
+      else if (sub === "updates" && parts.length === 2) show(await manageUpdatesView({}, ctx));
+      else if (sub === "groups" && parts.length === 2) show(await manageGroupsView({}, ctx));
+      else if (sub === "authoring" && parts.length === 2) show(await authoringView({ section: params.get("s") }, ctx));
+      else show(notFound());
     } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
       setNav("theme");
       show(await settingsView({ name: params.get("name") }, ctx));

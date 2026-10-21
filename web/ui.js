@@ -196,3 +196,60 @@ export function moduleStatus(done, total) {
   if (done > 0) return { key: "progress", label: "In progress" };
   return { key: "new", label: "New" };
 }
+
+let sheetSeq = 0;
+
+/**
+ * A confirm sheet (at the top on a phone, centred on a tablet), as the
+ * facilitator console's: `body` is nodes or strings, set as text. Resolves
+ * true for the confirm button, false for Cancel or Escape. Cancel has the
+ * focus, so a second tap can't confirm.
+ */
+export function confirmSheet({ title, body = [], button, danger = false }) {
+  const id = `confirm-sheet-${++sheetSeq}`;
+  const dialog = h("dialog", { class: "sheet confirm-sheet", "aria-labelledby": id });
+  return new Promise((resolve) => {
+    let answer = false;
+    const yes = h("button", { type: "button", class: `${danger ? "danger" : "primary"} confirm-yes`, onclick: () => ((answer = true), dialog.close()) }, button);
+    const no = h("button", { type: "button", class: "confirm-no", onclick: () => dialog.close() }, "Cancel");
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      resolve(answer);
+    });
+    dialog.append(h("h2", { id }, title), ...body.filter(Boolean).map((b) => (b instanceof Node ? b : h("p", {}, b))), h("div", { class: "confirm-actions" }, yes, no));
+    document.body.append(dialog);
+    dialog.showModal();
+    no.focus();
+  });
+}
+
+/** A row of section links; `items` are [key, label, href]. */
+export function subNav(label, items, current) {
+  return h(
+    "nav",
+    { class: "sub-nav", "aria-label": label },
+    ...items.map(([key, text, href]) => h("a", { href, class: key === current ? "active" : null, "aria-current": key === current ? "page" : null }, text)),
+  );
+}
+
+const dayTime = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** A Unix time in seconds as the viewer's local date and time. */
+export function when(secs) {
+  return secs == null ? "never" : dayTime.format(new Date(secs * 1000));
+}
+
+/** The course management screens' section links (Plan 2e). */
+export function manageNav(current) {
+  return subNav(
+    "Course management",
+    [
+      ["courses", "Courses", "#/manage"],
+      ["updates", "Updates", "#/manage/updates"],
+      ["sources", "Sources", "#/manage/sources"],
+      ["groups", "Groups", "#/manage/groups"],
+      ["authoring", "Authoring", "#/manage/authoring"],
+    ],
+    current,
+  );
+}
