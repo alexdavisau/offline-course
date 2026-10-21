@@ -56,6 +56,17 @@ pub fn create_schema(conn: &mut Connection, sql: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Whether `progress.db` (through `conn`) has the table `name`: a store
+/// that deletes rows another store owns (a test event's, Plan 2d.1) finds
+/// nothing to delete when that store was never opened on this file.
+pub fn has_table(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [name],
+        |r| r.get(0),
+    )
+}
+
 /// Retries `f` while SQLite reports the database busy, up to
 /// `BUSY_TIMEOUT`. Two processes opening a fresh file can both reach the
 /// switch to WAL, and SQLite answers the loser SQLITE_BUSY without

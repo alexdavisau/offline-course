@@ -173,24 +173,25 @@ runtime.
 ## Rollback
 
 Put back the previous image and its compose together: `compose.prev.yml`
-is stack 39's compose before the event-mode deploy (Plan 2d), byte for byte
-the file in `infra-stacks` at `1216025`, the Plan 2c stack with image
-`trainer-local:2026-10-20-76fce01`
-(SHA-256 `f0723b526c35c41a89ab722b93d9c90942e60a1f0e9e99ab165351d2e4fdca37`).
+is stack 39's compose before the test-mode deploy (Plan 2d.1), byte for byte
+the file in `infra-stacks` (`stacks/trainer/docker-compose.yml`), the Plan 2d
+stack with image `trainer-local:2026-10-21-85b3e62`
+(SHA-256 `5e54fe30bbc8314409ed43e9c0e966edb348becafb424347ccfb4e53c0d75f24`).
 It differs from `compose.yml` only in the image line, and
 `tests/deploy_compose.rs` holds both to that. Keep that image on Pinky until
-the event-mode deploy has settled. An older image is not a tag swap: the
+the test-mode deploy has settled. An older image is not a tag swap: the
 pre-sandbox `trainer-local:2026-10-19-77a72a2` doesn't know this compose's
-sandbox flags, and `serve` would exit at start and restart loop. Its
-compose is in `infra-stacks` at `e3aabda`.
+sandbox flags, and `serve` would exit at start and restart loop.
 
-The data needs no step. Plan 2d's schema is additive (the `em_*` tables,
-their indexes and triggers only, and extra fields in progress-event
-details), and the 2c binary ignores all of it, so the data directory works
-under either image. **But** the 2c image doesn't refuse `team:` learner ids
-in pairing, sync or links, and team ids are printed on the table cards:
-after a rollback, don't hand out cards and don't pair devices until 2d is
-back.
+The data needs no step. Plan 2d.1's schema is additive (the
+`em_deleted_events` table and its triggers, and a `test` key in an event's
+settings), and the 2d binary ignores all of it, so the data directory works
+under either image. **But** the 2d image doesn't know the `test` flag or the
+deleted mark: after a rollback a test event reads as a real one (members see
+results from the reveal) and deleted test events reappear as closed events
+with no tables. Don't roll back while test events matter. (Rolling back past
+2d to the 2c image has the further `team:` id caveat in the README's "Event
+mode".)
 
 Through Portainer's API (the token as in the Nexus Portainer note, never
 echoed; `PUT` replaces the stack's `env`, so it is read and sent back),

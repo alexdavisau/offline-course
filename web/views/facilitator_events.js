@@ -1,7 +1,8 @@
 // The facilitator's events (#/facilitator, server role, facilitator): the
 // list, and the form that creates an event (#/facilitator/new) or edits one
 // (#/facilitator/e/<id>/edit). Settings and points change only in draft or
-// lobby; the title until the close. Every name is set as text.
+// lobby; the title until the close. A test event (Plan 2d.1) carries a TEST
+// badge wherever it shows. Every name is set as text.
 
 import * as api from "../api.js";
 import { h, enc } from "../ui.js";
@@ -50,6 +51,18 @@ export function tableNames(count, names) {
 
 export const eventHref = (id) => `#/facilitator/e/${enc(id)}`;
 
+/** The TEST badge of a test event (Plan 2d.1): its members never see
+ * results. Shown on the console, the list, the cards and the member's
+ * screens. */
+export const TEST_LABEL = "TEST";
+export const TEST_TITLE = "Test event: players never see scores, ranks or the leaderboard";
+export function testBadge() {
+  return h("span", { class: "tag test-badge", title: TEST_TITLE }, TEST_LABEL);
+}
+
+/** Whether an event (a detail, a list row or a member's status event) is a test. */
+export const isTest = (ev) => !!(ev && (ev.test || (ev.settings && ev.settings.test)));
+
 export function statePill(state) {
   return h("span", { class: `tag state-pill state-${state || "unknown"}` }, STATE_LABELS[state] || "Unknown");
 }
@@ -94,7 +107,7 @@ export async function facilitatorEventsView() {
     return h(
       "li",
       { class: live ? "event-card is-live" : "event-card" },
-      h("div", { class: "event-card-head" }, h("h2", {}, h("a", { href: eventHref(ev.id) }, ev.title)), statePill(ev.state)),
+      h("div", { class: "event-card-head" }, h("h2", {}, h("a", { href: eventHref(ev.id) }, ev.title)), h("span", { class: "pill-row" }, isTest(ev) ? testBadge() : null, statePill(ev.state))),
       h("p", { class: "meta" }, titles.get(ev.module_id) || ev.module_id),
       h("p", { class: "meta" }, `${TEAM_MODE_LABELS[ev.team_mode] || ""} · ${people}`),
       live ? h("p", { class: "live-note" }, live) : null,
@@ -195,6 +208,14 @@ export async function eventFormView({ id }, ctx) {
       );
     }
 
+    const testId = fid("test");
+    const testBox = h("input", { type: "checkbox", id: testId, checked: !!s.test, disabled: !open });
+    const testField = h(
+      "label",
+      { class: "choice test-choice", for: testId },
+      testBox,
+      h("span", {}, h("strong", {}, "Test event"), h("span", { class: "meta" }, "Runs exactly as a real event, but players never see scores, ranks or the leaderboard. You can delete it in draft or once it's closed.")),
+    );
     const team = radios("team", TEAM_MODE_LABELS, s.team_mode, !open);
     const bonus = radios("bonus", BONUS_MODE_LABELS, s.bonus_mode || "first", !open);
     const duration = numberField("Duration in minutes (blank for none)", s.duration_min, { min: 1, max: 600, name: "duration", blank: true });
@@ -219,6 +240,7 @@ export async function eventFormView({ id }, ctx) {
     });
 
     settingsBox.replaceChildren(
+      h("fieldset", { class: "choices" }, h("legend", {}, "Rehearsal"), testField),
       h("fieldset", { class: "choices" }, h("legend", {}, "Seating"), ...team.labels),
       h("fieldset", { class: "choices" }, h("legend", {}, "Bonuses"), ...bonus.labels),
       h("div", { class: "field-pair" }, duration.el, hints.el),
@@ -228,6 +250,7 @@ export async function eventFormView({ id }, ctx) {
     read = () => {
       const num = (input) => Number(input.value);
       const out = {
+        test: testBox.checked,
         team_mode: team.value(),
         bonus_mode: bonus.value(),
         duration_min: duration.input.value === "" ? null : num(duration.input),

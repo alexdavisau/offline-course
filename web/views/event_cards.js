@@ -12,7 +12,7 @@
 
 import * as api from "../api.js";
 import { h } from "../ui.js";
-import { eventHref } from "./facilitator_events.js";
+import { eventHref, isTest, testBadge } from "./facilitator_events.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -90,11 +90,14 @@ export async function eventCardsView({ id }) {
   if (qrcode.stringToBytesFuncs && qrcode.stringToBytesFuncs["UTF-8"]) qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
   const { origin, fallback } = cardOrigin(event.card_origin, window.location.origin);
 
+  // A test event's cards say so, printed too (Plan 2d.1).
+  const badge = () => (isTest(event) ? testBadge() : null);
   const tableCard = (t) => {
     const url = cardUrl(origin, event.id, t.id);
     return h(
       "article",
       { class: "print-card table-print-card" },
+      badge(),
       h("p", { class: "card-event" }, event.title),
       h("h2", { class: "card-table" }, t.name),
       qrSvg(qrcode, url, `QR code for ${t.name}`),
@@ -106,6 +109,7 @@ export async function eventCardsView({ id }) {
   const eventCard = h(
     "article",
     { class: "print-card event-print-card" },
+    badge(),
     h("h2", { class: "card-table" }, event.title),
     qrSvg(qrcode, eventUrl, `QR code for ${event.title}`),
     h("p", { class: "card-line" }, "Scan to join. Sign in as yourself."),

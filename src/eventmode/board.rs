@@ -352,6 +352,14 @@ impl BoardCache {
         self.builds.load(Ordering::Relaxed)
     }
 
+    /// Drops `event_id`'s snapshot: the event was deleted (Plan 2d.1).
+    pub fn forget(&self, event_id: &str) {
+        self.slots
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(event_id);
+    }
+
     fn slot(&self, event_id: &str) -> Slot {
         self.slots
             .lock()

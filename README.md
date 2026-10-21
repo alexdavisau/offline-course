@@ -199,7 +199,16 @@ The facilitator can seat, move or remove anyone until the reveal. A move takes n
 - **Don't redeploy a changed module while an event is running** (`running` to `revealed`). An event records its module's version. Before Start it follows the course as loaded; once started, a different loaded version stops its lessons (409 "This event's course changed on the server") and the console says so.
 - **Two phones at one table editing one draft** follow the sync conflict rule: the later save keeps the name and the other becomes `<name>.conflict`. The cards say "One person types the accusation".
 
-**Rolling back to the 2c image.** The previous image is `trainer-local:2026-10-20-76fce01` (Plan 2c, 8 slots). Roll back by a `PUT` of `deploy/compose.prev.yml` to stack 39 (`deploy/README.md`, "Rollback"). The 2d schema is additive (the `em_*` tables, their indexes and triggers only), so a rollback needs no data step: the 2c binary ignores them. **But** the 2c image doesn't refuse `team:` learner ids in pairing, sync or links, and team ids are printed on the table cards. After a rollback, don't hand out cards and don't pair devices until 2d is back.
+**Rolling back to the 2c image.** The previous image is `trainer-local:2026-10-20-76fce01` (Plan 2c, 8 slots). Its compose is in `infra-stacks` at `1216025` (`deploy/compose.prev.yml` is now the 2d stack, the one-step rollback; `deploy/README.md`, "Rollback"), put with the same `PUT` to stack 39. The 2d schema is additive (the `em_*` tables, their indexes and triggers only), so a rollback needs no data step: the 2c binary ignores them. **But** the 2c image doesn't refuse `team:` learner ids in pairing, sync or links, and team ids are printed on the table cards. After a rollback, don't hand out cards and don't pair devices until 2d is back.
+
+### Test events
+
+Plan 2d.1. A test event runs under an event's exact rules (play and gated chapters, hints, bonus mode, pause, reveal, auto-close, team identity) to rehearse a module without publishing results.
+
+- **The switch.** Tick **Test event** on create; it can change only in `draft` and `lobby`. A TEST badge shows on the console, the list, the cards (printed too) and members' screens. Facilitator-role accounts may join a test event as players; a test event with one on its roster can't be switched to real (409 naming them).
+- **Hidden results.** Members, facilitators who play included, never see a score, rank or leaderboard, even after the reveal: status carries `leaderboard_visible: false`, and `/api/event/leaderboard` answers 403 "Results are hidden for a test event". Facilitators still see the board and the final board in every state. The events list keeps `test: true`, so reports and certificates must leave those events out.
+- **Delete.** **Delete test event** (console More menu; `DELETE /api/facilitator/events/{id}`) works on a test event in `draft` or `closed` only, and a real event is never deletable. It removes the tables, roster, final board and the tables' progress, work files and change counters in one transaction, and writes an audit line. `em_log` is append-only, so its rows and the event row stay, marked in `em_deleted_events`; the event is then 404 everywhere and never listed.
+- **Rollback caveat.** A 2d image doesn't know the flag or the deleted mark: after a rollback to it, a test event reads as a real one (members see results from the reveal) and deleted events reappear as closed events with no tables. Don't roll back while test events matter.
 
 ## Module layout
 

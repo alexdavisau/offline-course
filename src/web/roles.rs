@@ -52,12 +52,17 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/facilitator/events"),
     (Method::GET, "/api/facilitator/events/{id}"),
     (Method::PATCH, "/api/facilitator/events/{id}"),
+    // Deletes a test event (Plan 2d.1): only a test event, only in draft
+    // or once closed (409 with the reason otherwise). Its tables, roster,
+    // final board and its tables' progress and files go; its log stays.
+    (Method::DELETE, "/api/facilitator/events/{id}"),
     (Method::POST, "/api/facilitator/events/{id}/teams"),
     (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
     (Method::POST, "/api/facilitator/events/{id}/transition"),
     // The leaderboard (Task 5): in every state, with each table's
     // breakdown; 409 when the event's module can't score it. Members see
-    // theirs from the reveal (`/api/event/leaderboard`).
+    // theirs from the reveal (`/api/event/leaderboard`), never in a test
+    // event (Plan 2d.1).
     (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
     // The live board (Task 7), polled with `?since=<change token>`: an
     // unchanged token answers `{unchanged: true}` without scoring. In
@@ -76,7 +81,7 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     // play here, with each chapter's lessons that can't be in one.
     (Method::GET, "/api/facilitator/modules"),
     // The roster (Task 3): the learner picker (enabled learners only, no
-    // secrets), adding by id or pasted usernames, seating, moving,
+    // secrets; facilitators too for a test event, `?event=`), adding by id or pasted usernames, seating, moving,
     // unseating and removing (until the reveal).
     (Method::GET, "/api/facilitator/users"),
     (Method::POST, "/api/facilitator/events/{id}/members"),

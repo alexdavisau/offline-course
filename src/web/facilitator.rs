@@ -56,6 +56,11 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             patch(update_event),
         ),
         (
+            Method::DELETE,
+            "/api/facilitator/events/{id}",
+            axum::routing::delete(delete_event),
+        ),
+        (
             Method::POST,
             "/api/facilitator/events/{id}/teams",
             post(add_team),
@@ -258,6 +263,9 @@ async fn list_events(State(state): State<AppState>) -> ApiResult {
                 "state": s.event.state,
                 "team_mode": s.event.settings.team_mode,
                 "bonus_mode": s.event.settings.bonus_mode,
+                // A test event (Plan 2d.1), so a report or certificate
+                // can leave it out.
+                "test": s.event.settings.test,
                 "tables": s.tables,
                 "members": s.members,
                 "created_by": s.event.created_by,
@@ -561,6 +569,53 @@ async fn update_event(
     Ok(Json(detail_json(&server, &id)?).into_response())
 }
 
+/// `DELETE /api/facilitator/events/{id}`: deletes a test event, in draft
+/// or once closed (409 with the reason for a real event, or in any other
+/// state): its tables, roster and final board, and its tables' progress
+/// and working files, nothing else ([`crate::eventmode::deletion`]). Its
+/// log rows stay (append-only), and so does its row, marked deleted:
+/// nothing lists or opens it again. Returns what went, as counts.
+async fn delete_event(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path(id): Path<String>,
+) -> ApiResult {
+    let server = server_of(&state)?;
+    let d = server
+        .events
+        .delete_test_event(&id, &actor.id)
+        .map_err(event_error)?;
+    server.boards.forget(&id);
+    audit(
+        &server,
+        "delete_test_event",
+        &id,
+        &actor,
+        &format!(
+            "title {:?} from {} tables {} members {} progress_events {} work_files {} \
+             final_board {} log_rows_kept {}",
+            d.title,
+            d.state.as_str(),
+            d.tables,
+            d.members,
+            d.progress_events,
+            d.work_files,
+            d.final_board,
+            d.log_rows_kept
+        ),
+    );
+    Ok(Json(json!({
+        "deleted": id,
+        "tables": d.tables,
+        "members": d.members,
+        "progress_events": d.progress_events,
+        "work_files": d.work_files,
+        "final_board": d.final_board,
+        "log_rows_kept": d.log_rows_kept,
+    }))
+    .into_response())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewTeam {
@@ -757,10 +812,12 @@ const MAX_PICKED: usize = 50;
 /// The most names one add request may carry.
 const MAX_ADDED: usize = 200;
 
-/// `GET /api/facilitator/users?q=`: up to 50 enabled learner accounts
-/// whose username or display name contains `q` (any case), by username:
-/// `{id, username, display_name, live_event?}`. Nothing else about a user:
-/// no roles, no password or session data.
+/// `GET /api/facilitator/users?q=[&event=<id>]`: up to 50 enabled
+/// accounts that can play (learners; with `event` naming a test event,
+/// facilitators too, Plan 2d.1) whose username or display name contains
+/// `q` (any case), by username: `{id, username, display_name,
+/// live_event?}`. Nothing else about a user: no roles, no password or
+/// session data.
 async fn find_users(
     State(state): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
@@ -770,12 +827,19 @@ async fn find_users(
         .get("q")
         .map(|q| q.trim().to_lowercase())
         .unwrap_or_default();
+    let test = match q.get("event") {
+        Some(id) => server.events.get(id).map_err(event_error)?.settings.test,
+        None => false,
+    };
     let mut users: Vec<User> = server
         .accounts
         .list()
         .map_err(internal)?
         .into_iter()
-        .filter(|u| !u.disabled && u.has_role(UserRole::Learner))
+        .filter(|u| {
+            !u.disabled
+                && (u.has_role(UserRole::Learner) || (test && u.has_role(UserRole::Facilitator)))
+        })
         .filter(|u| {
             wanted.is_empty()
                 || username_key(&u.username).contains(&wanted)

@@ -67,6 +67,9 @@ struct Plan {
     fastest: bool,
     seed: u64,
     sandbox: bool,
+    /// A test event (Plan 2d.1): no member response, before or after the
+    /// reveal, carries a score, a rank or the board.
+    test: bool,
 }
 
 /// The Task 5 points (the plan's rules table), written out so the tally
@@ -566,7 +569,9 @@ impl Sim {
         matches!(self.pause, Some((p0, p1)) if self.now() >= p0 && self.now() < p1)
     }
 
-    /// A member response before the reveal must not hold the reveal.
+    /// A member response before the reveal must not hold the reveal; in
+    /// a test event no member response ever holds a score, a rank or the
+    /// board.
     fn scan(&self, what: &str, body: &Value) {
         if self.revealed_at.is_none() {
             assert!(
@@ -574,6 +579,9 @@ impl Sim {
                 "seed {}: {what} shows the reveal before it",
                 self.plan.seed
             );
+        }
+        if self.plan.test {
+            assert_no_board(what, body);
         }
     }
 
@@ -627,6 +635,7 @@ impl Sim {
                     "team_mode": if plan.self_select { "self_select" } else { "assigned" },
                     "bonus_mode": if plan.fastest { "fastest" } else { "first" },
                     "hint_unlock_after": hint_after,
+                    "test": plan.test,
                 }),
             )
             .await;
@@ -1433,18 +1442,37 @@ impl Sim {
                 t + 1
             );
         }
-        // Members see the same board after the close.
-        let who = self.tables[0].members[0];
-        let r = call(
-            self.s.app.clone(),
-            self.cookies[who].clone(),
-            Method::GET,
-            "/api/event/leaderboard".into(),
-            None,
-        )
-        .await;
-        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-        assert_eq!(r.body["rows"], board["rows"]);
+        // Members see the same board after the close; in a test event no
+        // member sees it, the status included.
+        for who in self.tables.iter().flat_map(|t| t.members.clone()) {
+            let r = call(
+                self.s.app.clone(),
+                self.cookies[who].clone(),
+                Method::GET,
+                "/api/event/leaderboard".into(),
+                None,
+            )
+            .await;
+            self.scan("/api/event/leaderboard", &r.body);
+            if self.plan.test {
+                assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+                assert_eq!(r.body["error"], "Results are hidden for a test event");
+                let st = call(
+                    self.s.app.clone(),
+                    self.cookies[who].clone(),
+                    Method::GET,
+                    "/api/event/status".into(),
+                    None,
+                )
+                .await;
+                self.scan("/api/event/status", &st.body);
+                assert_eq!(st.body["leaderboard_visible"], false, "{}", st.body);
+            } else {
+                assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+                assert_eq!(r.body["rows"], board["rows"]);
+                break;
+            }
+        }
     }
 
     /// Same-second passes of one lesson by different tables (broken by
@@ -1569,6 +1597,33 @@ async fn simulate(plan: Plan) {
     assert_eq!(fixtures_digest(), fixtures, "the case modules changed");
 }
 
+/// Fails when a member's `body` holds a board's keys (a score, a rank or
+/// rows), or says the board is visible: a test event's rule (Plan 2d.1).
+fn assert_no_board(what: &str, body: &Value) {
+    fn walk(v: &Value, what: &str, body: &Value) {
+        match v {
+            Value::Object(o) => {
+                for (k, child) in o {
+                    assert!(
+                        !["score", "rank", "rows", "breakdown", "bonus_mode", "solves"]
+                            .contains(&k.as_str()),
+                        "{what}: a test event's member sees {k:?}: {body}"
+                    );
+                    walk(child, what, body);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|c| walk(c, what, body)),
+            _ => {}
+        }
+    }
+    walk(body, what, body);
+    assert_ne!(
+        body.get("leaderboard_visible"),
+        Some(&json!(true)),
+        "{what}: {body}"
+    );
+}
+
 // ------------------------------------------------------------ fixtures
 
 /// Every file of both case modules, by path, with its bytes' hash.
@@ -1616,6 +1671,7 @@ async fn case_fixtures_untouched() {
             fastest: false,
             seed: seed_or(7),
             sandbox: false,
+            test: false,
         })
         .await;
     }
@@ -1648,6 +1704,7 @@ async fn case_0_assigned_first() {
         fastest: false,
         seed: seed_or(20_261_020),
         sandbox: false,
+        test: false,
     })
     .await;
 }
@@ -1663,6 +1720,7 @@ async fn case_0_self_select_fastest() {
         fastest: true,
         seed: seed_or(20_261_021),
         sandbox: false,
+        test: false,
     })
     .await;
 }
@@ -1678,6 +1736,7 @@ async fn case_1_assigned_fastest() {
         fastest: true,
         seed: seed_or(20_261_022),
         sandbox: false,
+        test: false,
     })
     .await;
 }
@@ -1693,6 +1752,26 @@ async fn case_1_self_select_first() {
         fastest: false,
         seed: seed_or(20_261_023),
         sandbox: false,
+        test: false,
+    })
+    .await;
+}
+
+/// A test event (Plan 2d.1), played whole: it scores exactly as a real one
+/// (the facilitator's board equals the tally), and no member response,
+/// before or after the reveal, carries a score, a rank or the board.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn case_0_test_event_hides_results() {
+    simulate(Plan {
+        case: "case-0",
+        play: "02-without-sql",
+        tables: 6,
+        learners: 20,
+        self_select: true,
+        fastest: false,
+        seed: seed_or(20_261_024),
+        sandbox: false,
+        test: true,
     })
     .await;
 }
@@ -1713,6 +1792,7 @@ fn sandbox_plan(case: &'static str, self_select: bool, fastest: bool, seed: u64)
         fastest,
         seed: seed_or(seed),
         sandbox: true,
+        test: false,
     }
 }
 

@@ -282,7 +282,10 @@ fn log_skipped(server: &ServerState, event_id: &str, skipped: usize) {
 /// The board as both routes return it.
 pub(super) fn board_json(event: &Event, board: &Leaderboard) -> Value {
     json!({
-        "event": {"id": event.id, "title": event.title, "state": event.state},
+        // `test`: a facilitator's projector badges a test event's board
+        // (members never get one, Plan 2d.1).
+        "event": {"id": event.id, "title": event.title, "state": event.state,
+                  "test": event.settings.test},
         "bonus_mode": board.bonus_mode,
         "rows": board.rows,
     })

@@ -2,7 +2,8 @@
 //! status a member's screen polls, picking a table in a `self_select`
 //! event, and the leaderboard from the reveal (Alex Q7). Server role only,
 //! behind the session; each answers about the caller's own event and
-//! nothing else.
+//! nothing else. A test event's members never see a score, a rank or the
+//! leaderboard, before or after the reveal (Plan 2d.1).
 
 use std::sync::Arc;
 
@@ -69,13 +70,17 @@ fn my_event(server: &ServerState, user: &str) -> Result<Option<(Event, Option<Te
 
 /// Whether members see the leaderboard: from the reveal on, the close
 /// included (Alex Q7, a fixed rule), but never for an event aborted
-/// before its reveal. A closed event's answer comes from its board
-/// snapshot, read once per change token.
+/// before its reveal, and never for a test event (Plan 2d.1). A closed
+/// event's answer comes from its board snapshot, read once per change
+/// token.
 fn leaderboard_visible(
     state: &AppState,
     server: &ServerState,
     event: &Event,
 ) -> Result<bool, ApiError> {
+    if event.settings.test {
+        return Ok(false);
+    }
     Ok(match event.state {
         EventState::Revealed => true,
         EventState::Closed => {
@@ -91,6 +96,10 @@ fn leaderboard_visible(
 pub const LEADERBOARD_LATER: &str = "The leaderboard opens at the reveal";
 /// What a member of an event closed before its reveal is told.
 pub const EVENT_ENDED: &str = "This event ended.";
+/// What a member of a test event is told when they ask for its board.
+pub const TEST_RESULTS_HIDDEN: &str = "Results are hidden for a test event";
+/// What a member of a closed test event is told (its results stay hidden).
+pub const TEST_EVENT_ENDED: &str = "This test event has ended.";
 
 /// `GET /api/event/status`: the caller's live event, or the one they were
 /// in that closed in the last 7 days (with its board visible), or
@@ -98,7 +107,10 @@ pub const EVENT_ENDED: &str = "This event ended.";
 /// (Tasks 5 and 5b);
 /// a closed event's come from its final board. When the board can't be
 /// scored, `score_unavailable` says why instead. An event closed before
-/// its reveal has `notice` "This event ended." and no board.
+/// its reveal has `notice` "This event ended." and no board; a closed
+/// test event has "This test event has ended." A test
+/// event's status says `test: true` and never carries the board: no
+/// `score`, `rank` or `bonus_mode`, and `leaderboard_visible` is false.
 ///
 /// Each poll of a live event marks the caller active on the facilitator's
 /// board (in memory, Task 7). From the reveal on, the board, the reveal
@@ -120,18 +132,23 @@ async fn status(State(state): State<AppState>, Extension(user): Extension<User>)
                 ),
                 _ => None,
             };
-            let visible = match (event.state, &snap) {
-                (EventState::Revealed, _) => true,
-                (EventState::Closed, Some(s)) => s.revealed,
-                _ => false,
-            };
+            let visible = !event.settings.test
+                && match (event.state, &snap) {
+                    (EventState::Revealed, _) => true,
+                    (EventState::Closed, Some(s)) => s.revealed,
+                    _ => false,
+                };
             let elapsed = match &snap {
                 Some(s) => s.elapsed(now),
                 None => server.events.elapsed(&event.id).map_err(member_error)?,
             };
             let mut body = status_json(&server, &event, team.as_ref(), visible, elapsed)?;
             if event.state == EventState::Closed && !visible {
-                body["notice"] = json!(EVENT_ENDED);
+                body["notice"] = json!(if event.settings.test {
+                    TEST_EVENT_ENDED
+                } else {
+                    EVENT_ENDED
+                });
             }
             if visible {
                 // The rule the board was scored under, so the screen can
@@ -163,13 +180,17 @@ async fn status(State(state): State<AppState>, Extension(user): Extension<User>)
 }
 
 /// `GET /api/event/leaderboard`: the board of the caller's event (as
-/// [`status`] finds it), from the reveal on; 403 before, 404 when they
-/// aren't in one. Only ever the caller's own event.
+/// [`status`] finds it), from the reveal on; 403 before, and always for a
+/// test event ([`TEST_RESULTS_HIDDEN`]); 404 when they aren't in one.
+/// Only ever the caller's own event.
 async fn leaderboard(State(state): State<AppState>, Extension(user): Extension<User>) -> ApiResult {
     let server = server_of(&state)?;
     let Some((event, _)) = my_event(&server, &user.id)? else {
         return Err(error(StatusCode::NOT_FOUND, "You aren't in an event"));
     };
+    if event.settings.test {
+        return Err(error(StatusCode::FORBIDDEN, TEST_RESULTS_HIDDEN));
+    }
     if !leaderboard_visible(&state, &server, &event)? {
         let why = if event.state == EventState::Closed {
             EVENT_ENDED
@@ -247,6 +268,7 @@ fn status_json(
             "elapsed": elapsed,
             "duration_min": event.settings.duration_min,
             "team_mode": event.settings.team_mode,
+            "test": event.settings.test,
         },
         "team": team_json,
         "tables": tables,

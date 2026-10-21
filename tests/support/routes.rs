@@ -101,6 +101,7 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/facilitator/events"),
     (Method::GET, "/api/facilitator/events/{id}"),
     (Method::PATCH, "/api/facilitator/events/{id}"),
+    (Method::DELETE, "/api/facilitator/events/{id}"),
     (Method::POST, "/api/facilitator/events/{id}/teams"),
     (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
     (Method::POST, "/api/facilitator/events/{id}/transition"),
