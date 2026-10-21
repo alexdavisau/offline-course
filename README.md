@@ -217,7 +217,7 @@ Course management (Plan 2e) lets admins and facilitators bring courses into a ru
 ### Importing a course
 
 - **Upload** a `.zip` on **Courses** (`#/manage`), or add a **GitHub source** on **Sources** and press **Import now**. **Validate only** (`?dry_run=true`) vets the package and installs nothing.
-- **Vetting.** Every course is treated as code and checked before anyone sees it: every static check `validate` runs, and on a server with the sandbox, each code-running lesson's solution must pass and its starter must fail, inside the sandbox. Nothing from a course runs on the host. The report lists each course's problems as `file:line: reason`, with a link to the AUTHORING section. A package with several courses vets each one separately: one refused course doesn't stop the others.
+- **Vetting.** Every course is treated as code and checked before anyone sees it: every static check `validate` runs, and on a server with the sandbox, each code-running lesson's solution must pass and its starter must fail, inside the sandbox. Nothing from a course runs on the host. The report lists each course's problems as `file:line: reason`, with a link to the AUTHORING section. A package with several courses vets each one separately: one refused course doesn't stop the others. The package's caps and file rules (below) are checked first, for the whole package: a package that breaks them is refused before any course is vetted.
 - **Version rules.** A new id installs and activates. A higher version from the same place installs: an upload activates at once (unless a live event uses the course, see *Updates*), a GitHub version waits as **Update ready**. The same version with the same content changes nothing; the same version with different content is refused ("bump the version"); a lower version is refused (roll back instead). Bundled ids, the id `upload`, and ids already imported from somewhere else are refused.
 - **Roll back and forward.** Every version is kept in `{data}/courses/<id>/<version>/`. On the course's page, **Activate** a kept version (it reads **Roll back** or **Roll forward**). Progress carries forward by lesson `revision`.
 - **Remove** unloads a course and marks it removed; its files, versions and progress stay, and its assignments are removed. Re-importing it from the same place restores the course (not its assignments).
@@ -225,7 +225,7 @@ Course management (Plan 2e) lets admins and facilitators bring courses into a ru
 
 ### Package format and caps
 
-The package layout, what is skipped and refused, the caps and the version rules are in [AUTHORING §14.2](docs/AUTHORING.md#142-importing-a-course). In short: one `.zip` of up to 25 MB holding one course or several (at the top or under `modules/`, one wrapper folder stripped); each course at most 2,000 files, 20 MB, 5 MB a file; plain ASCII file paths; no symbolic links; versions exactly `MAJOR.MINOR.PATCH`. An upload's body must arrive within two minutes (408 otherwise).
+The package layout, what is skipped and refused, the caps and the version rules are in [AUTHORING §14.2](docs/AUTHORING.md#142-importing-a-course). In short: one `.zip` of up to 25 MB holding one course or several (at the top or under `modules/`, one wrapper folder stripped); the courses in it together at most 2,000 files and 20 MB (a library zip or a GitHub repository counts as one package, so split a bigger library into separate uploads or sources), 5 MB a file; plain ASCII file paths; no symbolic links; versions exactly `MAJOR.MINOR.PATCH`. An upload's body must arrive within two minutes (408 otherwise).
 
 ### GitHub sources and tokens
 
@@ -238,7 +238,7 @@ The package layout, what is skipped and refused, the caps and the version rules 
 
 ### The daily check and the optional Kuma push
 
-- **The check.** 10 minutes after start, then every `--update-check-hours` (1–168, default 24), the server asks each source which commit it names now. An unchanged commit costs one request. A new one is downloaded and vetted, and each newer version, including a course new to the source, is installed as **ready**, never switched on. A removed course is left alone. **Check now** on **Updates** runs one at once, at most once a minute.
+- **The check.** 10 minutes after start, then every `--update-check-hours` (1–168, default 24), the server asks each source which commit it names now. An unchanged commit costs one request. A new one is downloaded and vetted, and each newer version, including a course new to the source, is installed as **ready**, never switched on. A removed course is left alone. **Check now** on **Updates** runs one at once, at most once a minute. A check that panics is logged (`course update check: PANICKED`) and the schedule carries on with the next interval.
 - **Refused versions** install nothing. **Updates** lists them with their problems and no Update button ("fix it at the source") until the repository changes again. They don't count as a failed check.
 - **`/healthz`** gains `"updates": {"last_check", "ok"}` on the server role, never naming a source or a reason.
 - **The Kuma push is optional.** It is meant for a self-hosted install that runs Uptime Kuma (Alex's Pinky); a customer install that doesn't set it loses nothing: there is no push, one start-up line ("course update check: no Kuma push configured") and no per-check warning. To turn it on, create a Kuma push monitor (a heartbeat of 25 hours suits the 24-hour default) and set its push URL at the command line. There is no route for it, so no screen can aim the server's outbound requests:
@@ -247,7 +247,7 @@ The package layout, what is skipped and refused, the caps and the version rules 
   trainer secret set update-check-push-url --data-dir /data
   ```
 
-  The value comes from standard input (typed with echo off, or piped), and the command prints only `secret update-check-push-url set`. It is read at each use, so no restart is needed. `trainer secret clear update-check-push-url --data-dir /data` removes it. An `https:` URL must use port 443. After each complete check the server pushes `status=up` with a summary ("2 sources, 1 update", plus "k refused"), or `status=down` when any source failed, naming the repository and the fixed reason. A failed push is one log line and changes nothing else.
+  The value comes from standard input (typed with echo off, or piped), and the command prints only `secret update-check-push-url set`. It is read at each use, so no restart is needed. `trainer secret clear update-check-push-url --data-dir /data` removes it. An `https:` URL always goes to port 443: write no port or `:443`; any other port is refused. An `http:` URL may name any port. After each complete check the server pushes `status=up` with a summary ("2 sources, 1 update", plus "k refused"), or `status=down` when any source failed, naming the repository and the fixed reason. A failed push is one log line and changes nothing else.
 
 ### Updates, Update all, and live events
 
@@ -259,7 +259,7 @@ The package layout, what is skipped and refused, the caps and the version rules 
 
 - **Default: everyone.** A course's page sets **Everyone**, **Only…** or **Everyone except…**, naming people and groups. An upload can set the rule at import (the visibility editor on **Courses**); a GitHub import can't, so set it on the course's page afterwards. Bundled courses are always visible to everyone.
 - **Hidden means absent.** A hidden course is missing from the library, the progress page, direct links, its lesson routes, its images (`/module-assets`), and a paired device's course list and bundle. Every one of those answers exactly as for a course that doesn't exist. Progress from a hidden course drops off the progress page while it is hidden, and comes back when it is visible again.
-- **Who always sees a course:** admins, facilitators, and a member of a live event on it.
+- **Who always sees a course:** admins, facilitators, and a member of a live event on it. The event exemption covers playing the course in the web app during the event only: a paired local app's course list and bundle use the course's normal rule, so a member it is hidden from can't download it to a device, even during the event.
 
 ### Groups, assignment and reminders
 
@@ -275,8 +275,9 @@ The package layout, what is skipped and refused, the caps and the version rules 
 
 ### Secrets and backups
 
-- **`{data}/secrets/`** holds one file per secret (source tokens as `source-<id>`, and `update-check-push-url`): a 0700 folder and 0600 files. `serve` refuses to start if the folder or any file in it can be read by anyone but its owner, or is a symbolic link, and its message gives the `chmod` to fix it. Secrets never appear in a response, a log line, the course log or a Kuma message.
-- **`trainer backup` includes neither `{data}/secrets` nor `{data}/courses`.** It copies `progress.db` only. Copy `{data}/courses` alongside the database backup, or imported courses go missing on restore (they show as load errors; nothing else breaks). After a restore, set the source tokens and the push URL again. A host-level copy of the whole data volume does hold the secret files: keep such copies owner-only.
+- **`{data}/secrets/`** holds one file per secret (source tokens as `source-<id>`, and `update-check-push-url`): a 0700 folder and 0600 files. `serve` refuses to start if the folder or any file in it can be read by anyone but its owner, is a symbolic link, or is owned by a user other than the one the server runs as; its message names the path and gives the `chmod` or `chown` to fix it. Secrets never appear in a response, a log line, the course log or a Kuma message.
+- **Run `trainer secret set` and `trainer secret clear` as the server's own user.** In Docker that is the container's normal user: `docker exec -i trainer /trainer secret set …`, never `docker exec -u root …`. Run as root on a fresh volume, it makes a root-owned `secrets/` folder that the server's user can't read, and `serve` refuses to start, naming the folder, until it is `chown`ed back to that user. On an existing folder the command itself refuses, for the same reason.
+- **`trainer backup` includes neither `{data}/secrets` nor `{data}/courses`.** It copies `progress.db` only. Copy `{data}/courses` alongside the database backup, or imported courses go missing on restore (they show as load errors; nothing else breaks). The other direction is safe too: if the restored `progress.db` is older than `{data}/courses` (a course was uploaded or updated after the backup), `serve` deletes nothing. At start-up, each version folder with no record in the database is moved to `{data}/courses/.orphan-<unix time>-<course>-<version>`, with one log line per folder. These folders are never loaded or run, and that version can be imported again. To bring a course back, upload it again (or move its folder back and restore a database that records it). Delete `.orphan-*` folders by hand once you no longer need them. After a restore, set the source tokens and the push URL again. A host-level copy of the whole data volume does hold the secret files: keep such copies owner-only.
 
 ### Known limits
 

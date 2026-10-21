@@ -1934,9 +1934,11 @@ A course comes to a server as a `.zip`: an upload on the course management scree
 | What | At most |
 | --- | --- |
 | The zip | 25 MB, with 8,000 entries (files and folders, skipped ones included) and names of 1,024 bytes |
-| One course | 2,000 files, 20 MB in all, 5 MB per file, paths of 255 bytes |
+| The package's course files, all courses together | 2,000 files and 20 MB in all: a library zip or a GitHub repository holding several courses counts as one package. Each file at most 5 MB, with a path of 255 bytes |
 | A deflated file | 100 times its compressed size (files up to 64 KiB are exempt) |
 | A check's module inputs | 4 MiB and 256 files (§10, *On the server*): the module's `_lib/` and `_data/`, the chapter folder's plain files and the lesson folder. A check over it fails on a server, so vetting with the sandbox refuses the course |
+
+The file and size caps are for the whole package, not each course: a package over them is refused as a whole, before any course is vetted. Split a bigger library into separate uploads, or separate GitHub sources each naming its own folder.
 
 **Versions.**
 

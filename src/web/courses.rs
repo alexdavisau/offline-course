@@ -368,7 +368,8 @@ fn version_state(s: VersionState) -> &'static str {
 /// `GET /api/manage/courses/{id}`: an imported course's versions with
 /// their vetting results, its visibility, its assignments, its live and
 /// draft events and its last [`LOG_ROWS`] `cm_log` rows; a bundled one
-/// as read-only. A log row this version can't read is a clear 500
+/// as read-only. `can_assign` is whether this person may assign it, as
+/// `POST /api/manage/assignments` judges it. A log row this version can't read is a clear 500
 /// ([`LOG_UNREADABLE`]), never a panic.
 async fn detail(
     State(state): State<AppState>,
@@ -392,6 +393,10 @@ async fn detail(
             "drafts_following": drafts,
             "log": [],
             "can_manage": false,
+            // Nobody imported it: under `own`, only admins assign it.
+            "can_assign": server
+                .course_policy
+                .can_manage(&actor, Managed::Imported { imported_by: None }),
         }))
         .into_response());
     }
@@ -458,6 +463,7 @@ async fn detail(
         "drafts_following": drafts,
         "log": log,
         "can_manage": server.course_policy.can_manage(&actor, managed(&c)),
+        "can_assign": server.course_policy.can_manage(&actor, managed(&c)),
     }))
     .into_response())
 }

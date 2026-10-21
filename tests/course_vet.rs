@@ -755,8 +755,20 @@ async fn upload_updates_activate_and_repeats_are_noops() {
     assert_eq!(env.store.active_map().unwrap()["notes"], "1.0.0");
 }
 
+/// The `.orphan-*` folders under `{data}/courses`, by name.
+fn orphans(data: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(data.join("courses"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(trainer::module::ORPHAN_PREFIX))
+        .collect();
+    out.sort();
+    out
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn orphan_version_folder_is_removed_so_a_retry_works() {
+async fn orphan_version_folder_is_moved_aside_so_a_retry_works() {
     let env = Env::new();
     // A crash between commit and record: the folder is there, its row isn't.
     let crash = |env: &Env| {
@@ -770,11 +782,26 @@ async fn orphan_version_folder_is_removed_so_a_retry_works() {
     let lines = vet::recover(&env.store, &env.data, &env.jobs()).unwrap();
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("greet 1.0.0"), "{lines:?}");
+    assert!(lines[0].contains("moved to courses/.orphan-"), "{lines:?}");
     assert!(!env.course_dir("greet").join("1.0.0").exists());
+    let kept = orphans(&env.data);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(kept[0].ends_with("-greet-1.0.0"), "{kept:?}");
+    assert!(env
+        .data
+        .join("courses")
+        .join(&kept[0])
+        .join("module.toml")
+        .is_file());
     assert_eq!(
         env.actions("greet"),
-        [("orphan_removed".to_string(), "removed".to_string())]
+        [("orphan_moved".to_string(), "moved".to_string())]
     );
+    // The same version cut short again (likely within the same second):
+    // both copies are kept, neither overwritten.
+    crash(&env);
+    vet::recover(&env.store, &env.data, &env.jobs()).unwrap();
+    assert_eq!(orphans(&env.data).len(), 2, "{:?}", orphans(&env.data));
     let job = env.import(&greet_zip(&course("greet")), false).await;
     assert_eq!(only(&job).outcome, Outcome::Installed, "{job:#?}");
 
@@ -785,12 +812,65 @@ async fn orphan_version_folder_is_removed_so_a_retry_works() {
     assert_eq!(only(&job).outcome, Outcome::Installed, "{job:#?}");
     assert!(env
         .actions("greet")
-        .contains(&("orphan_removed".into(), "removed".into())));
+        .contains(&("orphan_moved".into(), "moved".into())));
+    assert_eq!(orphans(&env.data).len(), 1);
     // A recorded version is never touched.
     assert!(vet::recover(&env.store, &env.data, &env.jobs())
         .unwrap()
         .is_empty());
     assert!(env.course_dir("greet").join("1.0.0/module.toml").is_file());
+}
+
+/// I1: a `progress.db` restored from before an upload doesn't destroy the
+/// uploaded course at the next start; it is kept under `.orphan-*` and not
+/// loaded.
+#[tokio::test(flavor = "multi_thread")]
+async fn restoring_an_older_database_keeps_newer_course_folders() {
+    let env = Env::new();
+    let backup = env._tmp.path().join("backup/progress.db");
+    trainer::progress::backup(&env.data, &backup).unwrap();
+    let job = env.import(&greet_zip(&course("greet")), false).await;
+    assert_eq!(only(&job).outcome, Outcome::Installed, "{job:#?}");
+    assert!(env.listed().await.contains(&"greet".to_string()));
+
+    // Restore: the old database beside the newer `{data}/courses`.
+    let restored = tempfile::tempdir().unwrap();
+    let data = restored.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::copy(&backup, data.join("progress.db")).unwrap();
+    std::fs::rename(env.data.join("courses"), data.join("courses")).unwrap();
+    drop(env);
+
+    // Restart, as `serve` does it.
+    let store =
+        Arc::new(CourseStore::open(&data.join("progress.db"), Arc::new(SystemClock)).unwrap());
+    let lines = vet::recover(&store, &data, &vet::Jobs::default()).unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("greet 1.0.0"), "{lines:?}");
+    let kept = orphans(&data);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let dir = data.join("courses").join(&kept[0]);
+    assert!(dir.join("module.toml").is_file(), "the folder was not kept");
+    assert!(!data.join("courses/greet/1.0.0").exists());
+    let bundled = restored.path().join("bundled");
+    std::fs::create_dir_all(&bundled).unwrap();
+    let (modules, _) = SharedModules::library(LibrarySource::Server {
+        modules_dir: bundled,
+        data_dir: data.clone(),
+        courses: store.clone(),
+    });
+    let set = modules.snapshot();
+    assert!(
+        set.modules.iter().all(|m| m.id != "greet"),
+        "an orphan was loaded"
+    );
+    assert!(set.load_errors.is_empty(), "{:?}", set.load_errors);
+    drop(set);
+    // A second start leaves the kept folder alone.
+    assert!(vet::recover(&store, &data, &vet::Jobs::default())
+        .unwrap()
+        .is_empty());
+    assert!(dir.join("module.toml").is_file());
 }
 
 #[tokio::test(flavor = "multi_thread")]

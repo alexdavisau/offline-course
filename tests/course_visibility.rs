@@ -739,13 +739,10 @@ async fn managers_always_see() {
     assert!(list.to_string().contains(ID), "{list}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn event_member_sees_event_course_when_hidden() {
-    let env = Env::new();
-    env.import("").await;
-    let mel = env.user("mel");
-    env.hide_from_all_but(&[]).await;
-    // A draft event on the hidden course, with Mel seated at its table.
+/// Seats `member` at the one table of an event on the import, as a
+/// draft (checking it is still hidden from them), then opens its lobby.
+async fn seat_in_live_event(env: &Env, member: &User) {
+    // A draft event on the hidden course, with the member seated at its table.
     let (status, body) = env
         .json(
             Method::POST,
@@ -762,12 +759,12 @@ async fn event_member_sees_event_course_when_hidden() {
             Method::POST,
             &format!("/api/facilitator/events/{event}/members"),
             Some(&env.fay),
-            Some(json!({"user_ids": [mel.id], "team": team})),
+            Some(json!({"user_ids": [member.id], "team": team})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     // A draft isn't live: still hidden.
-    assert!(!env.listed(&mel).await);
+    assert!(!env.listed(member).await);
     let (status, body) = env
         .json(
             Method::POST,
@@ -777,6 +774,15 @@ async fn event_member_sees_event_course_when_hidden() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn event_member_sees_event_course_when_hidden() {
+    let env = Env::new();
+    env.import("").await;
+    let mel = env.user("mel");
+    env.hide_from_all_but(&[]).await;
+    seat_in_live_event(&env, &mel).await;
     // Live: Mel sees it everywhere she needs it; Lee still doesn't.
     assert!(env.listed(&mel).await);
     assert!(!env.listed(&env.lee).await);
@@ -795,6 +801,51 @@ async fn event_member_sees_event_course_when_hidden() {
             None,
             None,
         )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// M4: the live-event exemption is for playing in the web app only. A
+/// member the course is hidden from isn't offered it on a paired device,
+/// and its bundle is 404 there, as for an unknown course, while web play
+/// during the event still works.
+#[tokio::test(flavor = "multi_thread")]
+async fn event_member_cannot_download_hidden_event_course() {
+    let env = Env::new();
+    env.import("").await;
+    let mel = env.user("mel");
+    let device = env.device(&mel).await;
+    env.hide_from_all_but(&[]).await;
+    seat_in_live_event(&env, &mel).await;
+    // Web play works.
+    assert!(env.listed(&mel).await);
+    let (status, body) = env.get(&format!("/api/lessons/{ID}/colour"), &mel).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The device is neither offered nor given it.
+    let list = env
+        .call(Method::GET, "/api/sync/modules", None, Some(&device), None)
+        .await;
+    assert_eq!(list.0, StatusCode::OK);
+    assert!(!leaks(&list.2), "{}", String::from_utf8_lossy(&list.2));
+    let bundle = format!("/api/sync/modules/{ID}/1.0.0");
+    let hidden = env
+        .call(Method::GET, &bundle, None, Some(&device), None)
+        .await;
+    let unknown = env
+        .call(
+            Method::GET,
+            &bundle.replace(ID, UNKNOWN),
+            None,
+            Some(&device),
+            None,
+        )
+        .await;
+    assert_eq!(hidden.0, StatusCode::NOT_FOUND);
+    assert_eq!(hidden, as_if_hidden(unknown));
+    // Once it is visible to her, the device gets it.
+    env.hide_from_all_but(&[&mel]).await;
+    let (status, _, _) = env
+        .call(Method::GET, &bundle, None, Some(&device), None)
         .await;
     assert_eq!(status, StatusCode::OK);
 }

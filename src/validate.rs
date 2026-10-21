@@ -217,7 +217,8 @@ fn lexical(p: &Path) -> PathBuf {
 /// downloads (`modules/<id>@<version>`), its imported courses
 /// (`courses/<id>/<version>`), or a staging folder under either
 /// (`modules/.staging-*`, `courses/.staging-*`), which holds unvetted code
-/// from elsewhere while an install runs or after one was cut short.
+/// from elsewhere while an install runs or after one was cut short, or a
+/// version folder start-up moved aside (`courses/.orphan-*`).
 /// Folder names compare case-insensitively, as macOS folders do.
 fn elsewhere_at(root: &Path, m: &Module) -> Option<Elsewhere> {
     let name = |p: &Path| {
@@ -227,6 +228,9 @@ fn elsewhere_at(root: &Path, m: &Module) -> Option<Elsewhere> {
     };
     let is = |p: Option<&Path>, want: &str| p.is_some_and(|p| name(p).eq_ignore_ascii_case(want));
     let parent = root.parent();
+    if name(root).starts_with(crate::module::ORPHAN_PREFIX) && is(parent, "courses") {
+        return Some(Elsewhere::Import);
+    }
     if name(root).starts_with(".staging-") {
         if is(parent, "courses") {
             return Some(Elsewhere::Import);

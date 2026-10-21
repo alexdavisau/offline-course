@@ -165,9 +165,11 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // Check now, in the background: 202; 409 while a check runs, 429
     // within a minute of the last one's start.
     (Method::POST, "/api/manage/updates/check"),
-    // `{courses: [...]}` (Update) or `{all: true}` (Update all), else 422:
-    // 200 `{applied, skipped, drafts_following}`, under one hold of the
-    // library gate. A course a live event uses is skipped, naming it.
+    // `{courses: [{course, version}, ...]}` (Update, and Update all from
+    // its sheet) or `{all: true}`, else 422: 200 `{applied, skipped,
+    // drafts_following}`, under one hold of the library gate; 409, with
+    // nothing applied, when a named version is no longer the ready one.
+    // A course a live event uses is skipped, naming it.
     (Method::POST, "/api/manage/updates/apply"),
     // Assignment (Task 8). The people picker: enabled learners as `{id,
     // username, display_name}`, nothing else (2d's roster search, E38).

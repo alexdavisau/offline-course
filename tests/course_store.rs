@@ -737,6 +737,26 @@ fn cli_refuses_imported_course_code() {
     assert!(marker.exists());
 }
 
+/// I1: a version folder start-up moved aside (`courses/.orphan-*`) is
+/// refused by the CLI like any imported course.
+#[cfg(feature = "local")]
+#[test]
+fn cli_refuses_an_orphaned_course_folder() {
+    let data = tempfile::tempdir().unwrap();
+    let marker = data.path().join("marker");
+    let orphan = data.path().join("courses/.orphan-1700000000-mk-1.0.0");
+    marker_course(&orphan, &marker);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trainer"))
+        .arg("validate")
+        .arg(&orphan)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("course imported into a server"), "{stderr}");
+    assert!(!marker.exists(), "validate ran an orphaned course's check");
+}
+
 // ----------------------------------------------------------- the log
 
 #[test]

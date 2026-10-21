@@ -6,8 +6,8 @@
 // their diagnostics (never applicable). Titles and diagnostics are text.
 
 import * as api from "../api.js";
-import { h, errorBox, confirmSheet, manageNav, when } from "../ui.js";
-import { diagnosticsList, backoffMs } from "./manage_courses.js";
+import { h, errorBox, confirmSheet, manageNav, when, flightLock } from "../ui.js";
+import { diagnosticsList, backoffMs, transient } from "./manage_courses.js";
 import { liveLine, courseHref } from "./manage_course.js";
 
 export const STANDING_LINE = "Updates never apply to a course a live event is using. They wait until the event closes.";
@@ -26,11 +26,18 @@ export function updateAllPlan(courses) {
     if (c.live_events && c.live_events.length) skipped.push({ id: c.id, text: `${name}: ${liveLine(c.live_events)}` });
     else if (!c.can_manage) skipped.push({ id: c.id, text: `${name}: another facilitator manages it` });
     else {
-      apply.push({ id: c.id, text: `${name}: ${c.active_version || "not loaded"} → ${c.ready_version}` });
+      apply.push({ id: c.id, version: c.ready_version, text: `${name}: ${c.active_version || "not loaded"} → ${c.ready_version}` });
       for (const d of c.drafts_following || []) drafts.push(`${d.title} (${name})`);
     }
   }
   return { apply, skipped, drafts };
+}
+
+/** The apply request for `items` ({id, version}: Update's course, or
+ * Update all's plan): each course with the version the screen showed, so
+ * the server refuses (409) if a newer one arrived meanwhile. */
+export function applyBody(items) {
+  return { courses: items.map((i) => ({ course: i.id, version: i.version })) };
 }
 
 /** The last check's result in words; null before the first one. */
@@ -52,22 +59,26 @@ function applyReport(r) {
   return h("ul", { class: "apply-report" }, ...out);
 }
 
-/** Asks until the background check ends; a lost connection says so and
- * keeps asking, backing off. Resolves when it ends or the page is left. */
-async function waitForCheck(ctx, say) {
+/** Asks until the background check ends, telling `say(kind, text)` how it
+ * goes (`kind` is the line's class). A lost connection or a passing
+ * server fault (`transient`) says so and keeps asking, backing off; any
+ * other answer (403, 404, 500…) stops and rejects with it, for the caller
+ * to show. Resolves when the check ends or the page is left. */
+export async function waitForCheck(ctx, say, ask = api.updates, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
   let failures = 0;
   for (;;) {
-    await new Promise((r) => setTimeout(r, failures ? backoffMs(failures) : 1000));
+    await sleep(failures ? backoffMs(failures) : 1000);
     if (!ctx.live()) return;
     try {
-      const now = await api.updates();
+      const now = await ask();
       failures = 0;
       if (!now.running) return;
-      say(h("p", { class: "meta", role: "status" }, "Checking every source…"));
+      say("meta", "Checking every source…");
     } catch (e) {
       if (e.status === 401) return;
+      if (!transient(e)) throw e;
       failures += 1;
-      say(h("p", { class: "error", role: "status" }, `Lost contact with the server (${e.message}); still trying…`));
+      say("error", `Lost contact with the server (${e.message}); still trying…`);
     }
   }
 }
@@ -95,12 +106,14 @@ export async function manageUpdatesView(_params, ctx) {
       msg.replaceChildren(errorBox(e));
     }
   };
-  const draw = (u) => page.replaceChildren(...content(u, ctx, msg, run, refresh));
+  // One Update or Update all at a time, across redraws.
+  const lock = flightLock();
+  const draw = (u) => page.replaceChildren(...content(u, ctx, msg, run, refresh, lock));
   draw(await api.updates());
   return page;
 }
 
-function content(u, ctx, msg, run, refresh) {
+function content(u, ctx, msg, run, refresh, lock) {
   const check = h(
     "button",
     {
@@ -113,7 +126,7 @@ function content(u, ctx, msg, run, refresh) {
           await api.checkUpdates();
           msg.replaceChildren(h("p", { class: "meta", role: "status" }, "Checking every source…"));
           // The check runs in the background; its result shows when it ends.
-          await waitForCheck(ctx, (node) => msg.replaceChildren(node));
+          await waitForCheck(ctx, (kind, text) => msg.replaceChildren(h("p", { class: kind, role: "status" }, text)));
           if (!ctx.live()) return;
           msg.replaceChildren();
           await refresh();
@@ -127,6 +140,9 @@ function content(u, ctx, msg, run, refresh) {
   );
 
   const plan = updateAllPlan(u.courses);
+  // Update all and every Update, disabled together while one is sent.
+  const updateButtons = [];
+  const applyButtons = () => [all, ...updateButtons];
   const all = h(
     "button",
     {
@@ -137,7 +153,9 @@ function content(u, ctx, msg, run, refresh) {
         const body = [h("p", {}, `Updates ${plan.apply.length} course${plan.apply.length === 1 ? "" : "s"}:`), h("ul", { class: "plan-apply" }, ...plan.apply.map((a) => h("li", {}, a.text)))];
         if (plan.skipped.length) body.push(h("p", {}, "Skipped:"), h("ul", {}, ...plan.skipped.map((s) => h("li", {}, s.text))));
         if (plan.drafts.length) body.push(h("p", {}, "These draft events will follow:"), h("ul", {}, ...plan.drafts.map((d) => h("li", {}, d))));
-        if (await confirmSheet({ title: "Update all?", body, button: "Update all" })) run({ all: true });
+        await lock.run(applyButtons(), async () => {
+          if (await confirmSheet({ title: "Update all?", body, button: "Update all" })) await run(applyBody(plan.apply));
+        });
       },
     },
     "Update all",
@@ -151,17 +169,19 @@ function content(u, ctx, msg, run, refresh) {
         type: "button",
         class: "primary",
         disabled: !!live || !c.can_manage,
-        onclick: async () => {
-          const ok = await confirmSheet({
-            title: `Update ${c.title || c.id} to ${c.ready_version}?`,
-            body: [`Learners move from ${c.active_version || "none"} to ${c.ready_version}. Their progress stays.`, ...(c.drafts_following.length ? [`These draft events will follow it: ${c.drafts_following.map((d) => d.title).join(", ")}.`] : [])],
-            button: `Update to ${c.ready_version}`,
-          });
-          if (ok) run({ courses: [c.id] });
-        },
+        onclick: () =>
+          lock.run(applyButtons(), async () => {
+            const ok = await confirmSheet({
+              title: `Update ${c.title || c.id} to ${c.ready_version}?`,
+              body: [`Learners move from ${c.active_version || "none"} to ${c.ready_version}. Their progress stays.`, ...(c.drafts_following.length ? [`These draft events will follow it: ${c.drafts_following.map((d) => d.title).join(", ")}.`] : [])],
+              button: `Update to ${c.ready_version}`,
+            });
+            if (ok) await run(applyBody([{ id: c.id, version: c.ready_version }]));
+          }),
       },
       "Update",
     );
+    updateButtons.push(button);
     return h(
       "li",
       { class: "manage-card update-card", "data-course": c.id },

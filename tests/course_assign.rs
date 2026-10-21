@@ -888,6 +888,22 @@ async fn own_scope_applies_to_assignments() {
             let rows = env.log_rows("assign");
             assert!(rows.iter().any(|(o, _, _)| o == "forbidden"), "{rows:#?}");
         }
+        // The course page says so, so the assign form shows only where
+        // it would work (M10).
+        for (course, who, may) in [
+            (BUNDLED, &env.ada, true),
+            (BUNDLED, &gus, !own),
+            (ID, &gus, !own),
+            (ID, &env.ada, true),
+        ] {
+            let (status, v) = env.get(&format!("/api/manage/courses/{course}"), who).await;
+            assert_eq!(status, StatusCode::OK, "{v}");
+            assert_eq!(
+                v["can_assign"], may,
+                "{scope:?} {course} {}: {v}",
+                who.username
+            );
+        }
     }
 }
 

@@ -253,3 +253,30 @@ export function manageNav(current) {
     current,
   );
 }
+
+/**
+ * One change in flight at a time, for buttons that send one (Update,
+ * Update all, Activate). `run(buttons, fn)` disables `buttons` while `fn`
+ * runs and puts each back as it was; a call while one is in flight does
+ * nothing and resolves null, so a double tap sends once.
+ */
+export function flightLock() {
+  let busy = false;
+  return {
+    get busy() {
+      return busy;
+    },
+    async run(buttons, fn) {
+      if (busy) return null;
+      busy = true;
+      const was = buttons.map((b) => b.disabled);
+      for (const b of buttons) b.disabled = true;
+      try {
+        return await fn();
+      } finally {
+        busy = false;
+        buttons.forEach((b, i) => (b.disabled = was[i]));
+      }
+    },
+  };
+}

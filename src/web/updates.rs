@@ -139,17 +139,19 @@ async fn check_now(State(state): State<AppState>, Extension(actor): Extension<Us
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ApplyBody {
-    courses: Option<Vec<String>>,
+    courses: Option<Vec<updates::Wanted>>,
     all: Option<bool>,
 }
 
-const APPLY_FORM: &str = "Send {\"courses\": [\"<id>\", …]} to update those, or {\"all\": true}";
+const APPLY_FORM: &str = "Send {\"courses\": [{\"course\": \"<id>\", \"version\": \"<version>\"}, …]} to update those to the versions shown, or {\"all\": true}";
 
-/// `POST /api/manage/updates/apply` with `{courses: [...]}` (Update) or
-/// `{all: true}` (Update all): 200 with `{applied, skipped,
-/// drafts_following}`. A course a live event uses is skipped, naming the
-/// event; so is one with no ready update, or (named) one this person may
-/// not manage.
+/// `POST /api/manage/updates/apply` with `{courses: [{course, version},
+/// ...]}` (Update, and Update all from its confirm sheet) or `{all: true}`
+/// (whatever is ready now): 200 with `{applied, skipped,
+/// drafts_following}`. 409 [`updates::UPDATE_CHANGED`], applying nothing,
+/// when a named version is no longer that course's ready one. A course a
+/// live event uses is skipped, naming the event; so is one with no ready
+/// update, or (named) one this person may not manage.
 async fn apply(
     State(state): State<AppState>,
     Extension(actor): Extension<User>,
@@ -176,12 +178,16 @@ async fn apply(
         _ => return Err(refuse(error(StatusCode::UNPROCESSABLE_ENTITY, APPLY_FORM))),
     };
     let one = match &which {
-        Which::Courses(ids) if ids.len() == 1 => Some(ids[0].clone()),
+        Which::Courses(w) if w.len() == 1 => Some(w[0].course.clone()),
         _ => None,
     };
     let target = match &which {
         Which::All => "all courses".to_string(),
-        Which::Courses(ids) => ids.join(", "),
+        Which::Courses(w) => w
+            .iter()
+            .map(|w| format!("{} {}", w.course, w.version))
+            .collect::<Vec<_>>()
+            .join(", "),
     };
     let report = match updates::apply(&state, which.clone(), &actor).await {
         Ok(r) => r,

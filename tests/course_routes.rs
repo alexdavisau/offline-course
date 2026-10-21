@@ -1137,7 +1137,7 @@ async fn every_course_mutation_logged() {
                 env.send(&env.fay, method.clone(), &uri, Some(rule)).await
             }
             "update_apply" => {
-                let body = json!({"courses": ["notes"]});
+                let body = json!({"courses": [{"course": "notes", "version": "1.1.0"}]});
                 env.send(&env.fay, method.clone(), &uri, Some(body)).await
             }
             "assign" => {

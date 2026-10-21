@@ -324,8 +324,36 @@ impl Sleeper for TokioSleeper {
 
 /// The scheduler: says once whether a push is configured, then checks
 /// [`FIRST_CHECK_AFTER`] start-up and every `every` after each check
-/// ends. Never returns.
+/// ends. Never returns: a check that panics is logged loudly
+/// ([`CHECK_PANICKED`]) and the next one runs at the next interval.
 pub async fn run_schedule(state: AppState, every: Duration, sleeper: Arc<dyn Sleeper>) {
+    run_schedule_with(state, every, sleeper, Arc::new(scheduled_check)).await
+}
+
+fn scheduled_check(state: AppState) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+    Box::pin(async move {
+        check_and_report(&state, None).await;
+    })
+}
+
+/// The start of the line logged when a scheduled check panics.
+pub const CHECK_PANICKED: &str = "course update check: PANICKED";
+
+/// One scheduled check (a test seam: [`run_schedule`] passes the real one).
+#[doc(hidden)]
+pub type ScheduledCheck =
+    Arc<dyn Fn(AppState) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// [`run_schedule`] with `check` as each check. Each runs in its own
+/// task, so a panic in it ends that check only (its holds unwind with
+/// it), never the schedule.
+#[doc(hidden)]
+pub async fn run_schedule_with(
+    state: AppState,
+    every: Duration,
+    sleeper: Arc<dyn Sleeper>,
+    check: ScheduledCheck,
+) {
     let Some(server) = state.server.clone() else {
         return;
     };
@@ -335,7 +363,16 @@ pub async fn run_schedule(state: AppState, every: Duration, sleeper: Arc<dyn Sle
     }
     sleeper.sleep(FIRST_CHECK_AFTER).await;
     loop {
-        check_and_report(&state, None).await;
+        // The panic hook has already printed the panic itself (stderr);
+        // its message isn't repeated here, as it could hold anything.
+        // Nothing aborts the check's task, so an error is a panic.
+        if tokio::spawn(check(state.clone())).await.is_err() {
+            let hours = every.as_secs() / 3600;
+            (server.log)(format!(
+                "{CHECK_PANICKED}; the scheduler carries on, and the next check runs in {hours} hour{}",
+                if hours == 1 { "" } else { "s" }
+            ));
+        }
         sleeper.sleep(every).await;
     }
 }
@@ -759,15 +796,31 @@ async fn push_to(url: &Secret, status: &str, msg: &str, tls: &dyn Connector) -> 
 
 // ---------------------------------------------------------------- Update
 
+/// One course's update as the screen showed it: the version **Update**
+/// is to apply.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wanted {
+    pub course: String,
+    pub version: String,
+}
+
 /// Which courses **Update** applies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Which {
-    /// These ids, in this order (Update).
-    Courses(Vec<String>),
+    /// These courses at these versions, in this order (Update, and Update
+    /// all from its confirm sheet). Refused whole ([`UPDATE_CHANGED`])
+    /// when any named version is no longer the course's ready one.
+    Courses(Vec<Wanted>),
     /// Every imported course with a ready update that this person may
-    /// manage (Update all).
+    /// manage, at whatever version is ready now (the API's `{all: true}`).
     All,
 }
+
+/// Why **Update** applied nothing: a course's ready version isn't the one
+/// the screen showed (a check found a newer one, or it was rolled back).
+pub const UPDATE_CHANGED: &str =
+    "An update changed since this page was loaded, so nothing was applied. Reload Updates and check the versions again";
 
 /// A course updated.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -828,7 +881,8 @@ pub async fn apply(state: &AppState, which: Which, by: &User) -> Result<ApplyRep
 }
 
 /// **Update** and **Update all**, as `by`: under one hold of the library
-/// gate, each course's ready version is activated through
+/// gate, each course's ready version (for named courses, the version
+/// named, or nothing at all: [`UPDATE_CHANGED`]) is activated through
 /// [`swap::swap_held`] (one `activate`, with its `cm_log` row, per
 /// course), then the library reloads once. A course a live event uses,
 /// or whose closed event's final board can't be kept, is skipped with the
@@ -863,10 +917,26 @@ pub fn apply_blocking(state: &AppState, which: &Which, by: &User) -> Result<Appl
         .library_gate
         .write()
         .unwrap_or_else(|e| e.into_inner());
-    let ids: Vec<String> = match which {
-        Which::Courses(ids) => {
+    // Each course, and the version it was asked for (`None`: whatever is
+    // ready).
+    let ids: Vec<(String, Option<String>)> = match which {
+        Which::Courses(wanted) => {
             let mut seen = std::collections::HashSet::new();
-            ids.iter().filter(|i| seen.insert(*i)).cloned().collect()
+            let wanted: Vec<&Wanted> = wanted.iter().filter(|w| seen.insert(&w.course)).collect();
+            // All or nothing, before any swap: a version the screen didn't
+            // show is never applied.
+            for w in &wanted {
+                if let Some(c) = store.course(&w.course).map_err(Refusal::Store)? {
+                    let ready = ready_version(store, &c).map_err(Refusal::Store)?;
+                    if ready.is_some_and(|r| r != w.version) {
+                        return Err(Refusal::Conflict(UPDATE_CHANGED.into()));
+                    }
+                }
+            }
+            wanted
+                .into_iter()
+                .map(|w| (w.course.clone(), Some(w.version.clone())))
+                .collect()
         }
         Which::All => {
             let mut ids = Vec::new();
@@ -876,7 +946,7 @@ pub fn apply_blocking(state: &AppState, which: &Which, by: &User) -> Result<Appl
                     && may(&c)
                     && ready_version(store, &c).map_err(Refusal::Store)?.is_some()
                 {
-                    ids.push(c.id);
+                    ids.push((c.id, None));
                 }
             }
             ids
@@ -884,7 +954,7 @@ pub fn apply_blocking(state: &AppState, which: &Which, by: &User) -> Result<Appl
     };
     let mut out = ApplyReport::default();
     let mut reload = false;
-    for id in ids {
+    for (id, asked) in ids {
         let skip = |out: &mut ApplyReport, reason: String| {
             out.skipped.push(Skipped {
                 id: id.clone(),
@@ -920,6 +990,8 @@ pub fn apply_blocking(state: &AppState, which: &Which, by: &User) -> Result<Appl
             skip(&mut out, no_update(&id));
             continue;
         };
+        // Checked above, under the same gate hold.
+        debug_assert!(asked.as_ref().is_none_or(|a| *a == version));
         let change = Change::Activate {
             course: id.clone(),
             version: version.clone(),

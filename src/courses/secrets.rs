@@ -84,8 +84,20 @@ fn valid_name(name: &str) -> bool {
 }
 
 /// Refuses `path` when anyone but its owner can read, write or enter it,
-/// or when it is a link.
+/// when it is a link, or when its owner isn't the user this process runs
+/// as (a `docker exec -u root trainer secret set …` leaves a root-owned
+/// folder or file the server's own user can't read).
 fn owner_only(path: &Path) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    // SAFETY: geteuid has no preconditions and can't fail.
+    let me = unsafe { libc::geteuid() };
+    #[cfg(not(unix))]
+    let me = 0;
+    owner_only_as(path, me)
+}
+
+/// [`owner_only`] for a process running as the user id `me`.
+fn owner_only_as(path: &Path, me: u32) -> anyhow::Result<()> {
     let meta =
         fs::symlink_metadata(path).with_context(|| format!("cannot check {}", path.display()))?;
     if meta.file_type().is_symlink() {
@@ -106,7 +118,24 @@ fn owner_only(path: &Path) -> anyhow::Result<()> {
                 path.display()
             );
         }
+        use std::os::unix::fs::MetadataExt;
+        let owner = meta.uid();
+        if owner != me && me == 0 {
+            bail!(
+                "{} is owned by uid {owner}, but this process runs as root; secrets must be owned by the user the server runs as, so run `trainer secret` as uid {owner} (in Docker, `docker exec` without `-u root`)",
+                path.display()
+            );
+        }
+        if owner != me {
+            bail!(
+                "{} is owned by uid {owner}, but this process runs as uid {me}; secrets must be owned by the user the server runs as. Run `trainer secret` as that user (in Docker, `docker exec` without `-u root`), or fix it with chown {me} {}",
+                path.display(),
+                path.display()
+            );
+        }
     }
+    #[cfg(not(unix))]
+    let _ = me;
     Ok(())
 }
 
@@ -293,4 +322,39 @@ pub fn cli_clear(data_dir: &Path, name: &str) -> anyhow::Result<()> {
     cli_name(name)?;
     SecretStore::open(data_dir)?.clear(name)?;
     cli_audit(data_dir, "secret_clear", name)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// M1: a secret owned by another user (here: one this process isn't)
+    /// is refused, naming the path and the user it must belong to.
+    #[test]
+    fn a_secret_owned_by_another_user_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SecretStore::open(tmp.path()).unwrap();
+        store.set("token-a", &Secret::new("v"), None).unwrap();
+        let dir = tmp.path().join("secrets");
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        owner_only_as(&dir, me).unwrap();
+        owner_only_as(&dir.join("token-a"), me).unwrap();
+        let other = me.wrapping_add(1);
+        for path in [dir.clone(), dir.join("token-a")] {
+            let e = format!("{:#}", owner_only_as(&path, other).unwrap_err());
+            assert!(e.contains(&path.display().to_string()), "{e}");
+            assert!(e.contains(&format!("runs as uid {other}")), "{e}");
+            assert!(e.contains("owned by the user the server runs as"), "{e}");
+            assert!(e.contains("without `-u root`"), "{e}");
+            assert!(e.contains(&format!("chown {other} ")), "{e}");
+        }
+        // As root, the advice is to run as the owner, not to chown to root.
+        if me != 0 {
+            let e = format!("{:#}", owner_only_as(&dir, 0).unwrap_err());
+            assert!(e.contains("runs as root"), "{e}");
+            assert!(e.contains(&format!("as uid {me}")), "{e}");
+            assert!(!e.contains("chown"), "{e}");
+        }
+    }
 }

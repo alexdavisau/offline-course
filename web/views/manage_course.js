@@ -7,7 +7,7 @@
 // diagnostics are set as text.
 
 import * as api from "../api.js";
-import { h, errorBox, confirmSheet, manageNav, when, enc } from "../ui.js";
+import { h, errorBox, confirmSheet, manageNav, when, enc, flightLock } from "../ui.js";
 import { peoplePicker, personName } from "./manage_groups.js";
 import { dueLabel, localToday, statusTag, missingText } from "./reminders.js";
 
@@ -198,18 +198,21 @@ const VERSION_STATES = { active: "Active", ready: "Ready", superseded: "Kept" };
  * Which parts of the course page show. A bundled course can't be changed
  * (no versions to activate, no visibility, no Remove: the server refuses
  * them), but it can be assigned like any other, so its assignments and
- * their progress show. Assigning one is the server's call (admins, and
- * facilitators under the `all` scope): a refusal shows its message.
+ * their progress show. Whether this person may assign it is the
+ * server's `can_assign` (under the `own` scope only admins assign a
+ * bundled course, and a facilitator only their own imports), so the form
+ * shows only where it would work.
  */
 export function coursePageParts(c) {
   const bundled = c.kind === "bundled";
   const manage = !bundled && !!c.can_manage;
+  const canAssign = typeof c.can_assign === "boolean" ? c.can_assign : manage;
   return {
     versions: !bundled,
     visibility: !bundled,
     remove: !bundled && c.state !== "removed",
     assignments: true,
-    assign: (bundled || manage) && c.state !== "removed",
+    assign: canAssign && c.state !== "removed",
     canManage: manage,
   };
 }
@@ -229,7 +232,7 @@ export async function manageCourseView({ id }, ctx) {
   if (live) page.append(h("p", { class: "banner live-hold", role: "status" }, live));
   const parts = coursePageParts(c);
   if (c.kind === "bundled") {
-    page.append(h("p", {}, "Ships with the server. A bundled course can't be changed here; a new server image updates it. It can still be assigned."));
+    page.append(h("p", {}, `Ships with the server. A bundled course can't be changed here; a new server image updates it.${parts.assign ? " It can still be assigned." : ""}`));
     const [groupList, names] = await Promise.all([api.groups().then((g) => g.groups).catch(() => []), knownPeople()]);
     page.append(h("h2", {}, "Assignments"), await assignmentsPart(c, groupList, names, parts.assign, ctx));
     return page;
@@ -238,8 +241,10 @@ export async function manageCourseView({ id }, ctx) {
   const canManage = parts.canManage;
   if (!canManage) page.append(h("p", { class: "meta" }, "Another facilitator manages this course: you can see it but not change it."));
 
-  // Versions.
+  // Versions. One Activate in flight at a time.
   const vmsg = h("div", { "aria-live": "polite" });
+  const lock = flightLock();
+  const activateButtons = [];
   const versions = h(
     "ul",
     { class: "manage-list version-list" },
@@ -252,25 +257,27 @@ export async function manageCourseView({ id }, ctx) {
             {
               type: "button",
               disabled: !!live || !canManage,
-              onclick: async () => {
-                const word = activateLabel(v.version, c.active_version);
-                const ok = await confirmSheet({
-                  title: `${word} ${c.title || c.id} to ${v.version}?`,
-                  body: [c.active_version ? `Learners move from ${c.active_version} to ${v.version}. Their progress stays.` : `Version ${v.version} is loaded for learners.`, ...draftLines(c.drafts_following)],
-                  button: `${word} to ${v.version}`,
-                });
-                if (!ok) return;
-                vmsg.replaceChildren();
-                try {
-                  await api.activateCourse(c.id, v.version);
-                  reload();
-                } catch (e) {
-                  vmsg.replaceChildren(errorBox(e));
-                }
-              },
+              onclick: () =>
+                lock.run(activateButtons, async () => {
+                  const word = activateLabel(v.version, c.active_version);
+                  const ok = await confirmSheet({
+                    title: `${word} ${c.title || c.id} to ${v.version}?`,
+                    body: [c.active_version ? `Learners move from ${c.active_version} to ${v.version}. Their progress stays.` : `Version ${v.version} is loaded for learners.`, ...draftLines(c.drafts_following)],
+                    button: `${word} to ${v.version}`,
+                  });
+                  if (!ok) return;
+                  vmsg.replaceChildren();
+                  try {
+                    await api.activateCourse(c.id, v.version);
+                    reload();
+                  } catch (e) {
+                    vmsg.replaceChildren(errorBox(e));
+                  }
+                }),
             },
             activateLabel(v.version, c.active_version),
           );
+      if (button) activateButtons.push(button);
       return h(
         "li",
         { class: `manage-card version-row${isActive ? " is-active" : ""}`, "data-version": v.version },

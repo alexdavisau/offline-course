@@ -721,6 +721,55 @@ async fn scheduler_runs_at_interval() {
         .all(|r| r.2.is_none()));
 }
 
+/// M6: a check that panics is logged loudly and the schedule carries on:
+/// the next check runs at the next interval.
+#[tokio::test(flavor = "multi_thread")]
+async fn scheduler_survives_a_panicking_check() {
+    let env = Env::new();
+    let sleeper = FakeSleeper::new();
+    let every = Duration::from_secs(6 * 3600);
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    let check: updates::ScheduledCheck = Arc::new(move |state| {
+        let n = seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move {
+            if n == 0 {
+                panic!("test: the first check panics");
+            }
+            updates::check_and_report(&state, None).await;
+        })
+    });
+    let task = tokio::spawn(updates::run_schedule_with(
+        env.state.clone(),
+        every,
+        Arc::new(sleeper.clone()),
+        check,
+    ));
+    sleeper.until_asked(1).await;
+    // The first check panics; the scheduler logs it and waits the interval.
+    sleeper.go.add_permits(1);
+    sleeper.until_asked(2).await;
+    assert_eq!(sleeper.asked()[1], every);
+    let panicked: Vec<String> = env
+        .lines()
+        .into_iter()
+        .filter(|l| l.starts_with(updates::CHECK_PANICKED))
+        .collect();
+    assert_eq!(panicked.len(), 1, "{:?}", env.lines());
+    assert!(
+        panicked[0].contains("next check runs in 6 hours"),
+        "{panicked:?}"
+    );
+    assert_eq!(checks_ended(&env), 0);
+    // The next one runs, and completes.
+    sleeper.go.add_permits(1);
+    sleeper.until_asked(3).await;
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(checks_ended(&env), 1);
+    assert!(!task.is_finished());
+    task.abort();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn no_push_url_pushes_nothing_and_fails_nothing() {
     let env = Env::new();
@@ -881,7 +930,12 @@ async fn update_one_and_update_all() {
     assert_eq!(summary.new_versions.len(), 2, "{summary:?}");
 
     // Update: one course.
-    let (status, r) = env.apply(&env.fay, json!({"courses": ["greet"]})).await;
+    let (status, r) = env
+        .apply(
+            &env.fay,
+            json!({"courses": [{"course": "greet", "version": "1.1.0"}]}),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(
         r["applied"],
@@ -927,12 +981,74 @@ async fn update_one_and_update_all() {
     // Neither body form is a request on its own.
     for bad in [
         json!({}),
-        json!({"all": true, "courses": ["greet"]}),
+        json!({"all": true, "courses": [{"course": "greet", "version": "1.1.0"}]}),
         json!({"all": false}),
+        // A course without the version the screen showed.
+        json!({"courses": ["greet"]}),
+        json!({"courses": [{"course": "greet"}]}),
     ] {
         let (status, _) = env.apply(&env.ada, bad.clone()).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
     }
+}
+
+/// M5: Update applies the version the screen showed. A check that finds a
+/// newer version between the view and the click makes the apply 409,
+/// with nothing applied; Update all's list is refused whole the same way.
+#[tokio::test(flavor = "multi_thread")]
+async fn update_applies_only_the_version_shown() {
+    let env = Env::new();
+    greet_imported(&env).await;
+    notes_imported(&env).await;
+    serve_repo(&env.gh, PUBLIC, 'c', &[("greet", &at("greet", "1.1.0"))]);
+    serve_repo(&env.gh, PRIVATE, 'd', &[("notes", &notes("1.1.0"))]);
+    env.check().await;
+    let (_, v) = env.send(&env.ada, Method::GET, UPDATES, None).await;
+    let shown: Vec<(String, String)> = v["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["id"].as_str().unwrap().to_string(),
+                c["ready_version"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert!(shown.contains(&("greet".into(), "1.1.0".into())), "{v}");
+    // A check lands between the view and the click.
+    serve_repo(&env.gh, PUBLIC, 'e', &[("greet", &at("greet", "1.2.0"))]);
+    env.check().await;
+    let rows_before = env.rows().len();
+    let one = json!({"courses": [{"course": "greet", "version": "1.1.0"}]});
+    let (status, r) = env.apply(&env.ada, one).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{r}");
+    assert_eq!(r["error"], trainer::courses::updates::UPDATE_CHANGED, "{r}");
+    assert_eq!(env.loaded("greet").as_deref(), Some("1.0.0"));
+    // Update all with the sheet's versions: refused whole, notes included.
+    let sheet: Vec<Value> = shown
+        .iter()
+        .map(|(c, v)| json!({"course": c, "version": v}))
+        .collect();
+    let (status, r) = env.apply(&env.ada, json!({ "courses": sheet })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{r}");
+    assert_eq!(env.loaded("greet").as_deref(), Some("1.0.0"));
+    assert_eq!(env.loaded("notes").as_deref(), Some("1.0.0"));
+    assert!(
+        !env.rows()[rows_before..].iter().any(|r| r.0 == "activate"),
+        "a refused apply activated something"
+    );
+    // The version now shown applies.
+    let (status, r) = env
+        .apply(
+            &env.ada,
+            json!({"courses": [{"course": "greet", "version": "1.2.0"},
+                               {"course": "notes", "version": "1.1.0"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(env.loaded("greet").as_deref(), Some("1.2.0"));
+    assert_eq!(env.loaded("notes").as_deref(), Some("1.1.0"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -973,7 +1089,12 @@ async fn update_all_skips_live_event_courses() {
     let ev = env.server().events.get(&event).unwrap();
     assert_eq!(ev.module_version, "1.0.0");
     // Update on its own is refused the same way.
-    let (_, r) = env.apply(&env.ada, json!({"courses": ["notes"]})).await;
+    let (_, r) = env
+        .apply(
+            &env.ada,
+            json!({"courses": [{"course": "notes", "version": "1.1.0"}]}),
+        )
+        .await;
     assert_eq!(r["applied"], json!([]), "{r}");
     assert!(r["skipped"][0]["reason"]
         .as_str()
@@ -982,7 +1103,12 @@ async fn update_all_skips_live_event_courses() {
     assert_eq!(env.loaded("notes").as_deref(), Some("1.0.0"));
     // Once the event closes, it goes.
     env.go(&event, "closed").await;
-    let (_, r) = env.apply(&env.ada, json!({"courses": ["notes"]})).await;
+    let (_, r) = env
+        .apply(
+            &env.ada,
+            json!({"courses": [{"course": "notes", "version": "1.1.0"}]}),
+        )
+        .await;
     assert_eq!(r["applied"][0]["to"], "1.1.0", "{r}");
     assert_eq!(env.loaded("notes").as_deref(), Some("1.1.0"));
 }
@@ -1017,7 +1143,12 @@ async fn invalid_new_version_shown_not_applied() {
     );
     assert_eq!(refused["source"], format!("{OWNER}/{PUBLIC}"));
     // It can't be applied.
-    let (status, r) = env.apply(&env.fay, json!({"courses": ["greet"]})).await;
+    let (status, r) = env
+        .apply(
+            &env.fay,
+            json!({"courses": [{"course": "greet", "version": "1.1.0"}]}),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["applied"], json!([]));
     assert_eq!(r["skipped"][0]["id"], "greet", "{r}");
@@ -1201,7 +1332,12 @@ async fn check_found_course_belongs_to_source_adder() {
     // Fred can't; fay can.
     let (_, r) = env.apply(&fred, json!({"all": true})).await;
     assert_eq!(r["applied"], json!([]), "{r}");
-    let (_, r) = env.apply(&env.fay, json!({"courses": ["greet"]})).await;
+    let (_, r) = env
+        .apply(
+            &env.fay,
+            json!({"courses": [{"course": "greet", "version": "1.0.0"}]}),
+        )
+        .await;
     assert_eq!(r["applied"][0]["to"], "1.0.0", "{r}");
     assert_eq!(env.loaded("greet").as_deref(), Some("1.0.0"));
     let rule = json!({"mode": "only", "targets": [{"user": env.fay.id}]});
@@ -1418,7 +1554,12 @@ async fn update_keeps_assignments_and_reports_missing_chapters() {
     // The check alone changes nothing a learner sees.
     let (_, v) = env.send(&lea, Method::GET, "/api/assigned", None).await;
     assert_eq!(v["assigned"][0]["status"], "not_started", "{v}");
-    let (s, r) = env.apply(&env.ada, json!({"courses": ["notes"]})).await;
+    let (s, r) = env
+        .apply(
+            &env.ada,
+            json!({"courses": [{"course": "notes", "version": "1.1.0"}]}),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{r}");
     assert_eq!(env.loaded("notes").as_deref(), Some("1.1.0"));
     let path = format!("/api/manage/assignments/{a}/progress");
@@ -1443,7 +1584,12 @@ async fn check_found_course_assignable_by_source_adder_only() {
     serve_repo(&env.gh, PUBLIC, 'a', &[("greet", &at("greet", "1.0.0"))]);
     env.add_source(&env.fay, PUBLIC).await;
     env.check().await;
-    let (_, r) = env.apply(&env.fay, json!({"courses": ["greet"]})).await;
+    let (_, r) = env
+        .apply(
+            &env.fay,
+            json!({"courses": [{"course": "greet", "version": "1.0.0"}]}),
+        )
+        .await;
     assert_eq!(r["applied"][0]["to"], "1.0.0", "{r}");
     let body = json!({"course": "greet", "targets": [{"user": lea.id}]});
     let (s, v) = assign(&env, &fred, body.clone()).await;

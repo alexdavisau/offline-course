@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { parseDiagnostic, groupDiagnostics, authoringSection, outcomeText, packageLine, backoffMs, transient } from "../../web/views/manage_courses.js";
 import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts } from "../../web/views/manage_course.js";
 import { dueLabel, daysUntil, localToday, reminderItems, isFinished, DUE_SOON_DAYS, missingText, STATUS_LABELS, reminders, DISMISSED_KEY } from "../../web/views/reminders.js";
-import { updateAllPlan, STANDING_LINE } from "../../web/views/manage_updates.js";
+import { updateAllPlan, applyBody, waitForCheck, STANDING_LINE } from "../../web/views/manage_updates.js";
+import { flightLock } from "../../web/ui.js";
 import { tokenText, lastResultText } from "../../web/views/manage_sources.js";
 import { findSection, referenceLink } from "../../web/views/authoring.js";
 import { splitOffers } from "../../web/views/library.js";
@@ -216,7 +217,9 @@ test("Update all skips a course a live event uses, naming the event, and lists t
     { id: "b", title: "B", live_events: [{ id: "e", title: "Case night" }], drafts_following: [], can_manage: true },
     { id: "c", title: "C", live_events: [], drafts_following: [], can_manage: false },
   ]);
-  assert.deepEqual(plan.apply, [{ id: "a", text: "A: 1.0.0 → 1.1.0" }], "each course it updates, from → to");
+  assert.deepEqual(plan.apply, [{ id: "a", version: "1.1.0", text: "A: 1.0.0 → 1.1.0" }], "each course it updates, from → to");
+  // Update all sends exactly the versions its sheet showed (M5).
+  assert.deepEqual(applyBody(plan.apply), { courses: [{ course: "a", version: "1.1.0" }] });
   assert.deepEqual(
     plan.skipped.map((s) => s.text),
     ["B: In use by the live event Case night", "C: another facilitator manages it"],
@@ -280,8 +283,10 @@ test("a newer server version of a module here is an update to its card, not a se
 // ---------- fix round 1 ----------
 
 test("a bundled course's page shows its assignments and the assign form, and nothing the server refuses", () => {
-  const bundled = coursePageParts({ kind: "bundled", can_manage: false });
+  const bundled = coursePageParts({ kind: "bundled", can_manage: false, can_assign: true });
   assert.deepEqual(bundled, { versions: false, visibility: false, remove: false, assignments: true, assign: true, canManage: false });
+  // Under `own`, a facilitator can't assign a bundled course: no form (M10).
+  assert.equal(coursePageParts({ kind: "bundled", can_manage: false, can_assign: false }).assign, false);
   const mine = coursePageParts({ kind: "imported", can_manage: true, state: "active" });
   assert.deepEqual(mine, { versions: true, visibility: true, remove: true, assignments: true, assign: true, canManage: true });
   // Another facilitator's course (scope `own`): seen, never changed or assigned.
@@ -340,4 +345,60 @@ test("following a job or a check backs off on a lost connection and gives up on 
   assert.equal(transient({ status: 503 }), true);
   assert.equal(transient({ status: 404 }), false, "the job is gone: say so, don't spin");
   assert.equal(transient({ status: 401 }), false);
+});
+
+// ---------- in-flight and polling (final review M10, M5) ----------
+
+test("Update applies the version the card showed", () => {
+  assert.deepEqual(applyBody([{ id: "greet", version: "1.2.0" }]), { courses: [{ course: "greet", version: "1.2.0" }] });
+});
+
+test("a double tap sends once, with the buttons disabled meanwhile", async () => {
+  const lock = flightLock();
+  const a = { disabled: false };
+  const b = { disabled: true };
+  let sent = 0;
+  let release;
+  const first = lock.run([a, b], () => new Promise((r) => ((release = r), (sent += 1))));
+  assert.equal(lock.busy, true);
+  assert.equal(a.disabled, true);
+  assert.equal(await lock.run([a, b], async () => (sent += 1)), null, "the second tap does nothing");
+  release("done");
+  assert.equal(await first, "done");
+  assert.equal(sent, 1);
+  assert.deepEqual([a.disabled, b.disabled], [false, true], "each button back as it was");
+  // A failure also lets go.
+  await assert.rejects(lock.run([a], async () => { throw new Error("x"); }));
+  assert.equal(lock.busy, false);
+  assert.equal(a.disabled, false);
+});
+
+const live = { live: () => true };
+const fail = (status) => Object.assign(new Error(`status ${status}`), { status });
+
+test("Check now polling stops on an answer that isn't transient", async () => {
+  for (const status of [403, 404, 500]) {
+    let asks = 0;
+    const ask = async () => {
+      asks += 1;
+      throw fail(status);
+    };
+    await assert.rejects(waitForCheck(live, () => {}, ask, async () => {}), (e) => e.status === status);
+    assert.equal(asks, 1, `${status} is asked once`);
+  }
+});
+
+test("Check now polling retries a lost connection with back-off", async () => {
+  const answers = [fail(0), fail(503), fail(502), { running: true }, { running: false }];
+  const waits = [];
+  const said = [];
+  const ask = async () => {
+    const a = answers.shift();
+    if (a instanceof Error) throw a;
+    return a;
+  };
+  await waitForCheck(live, (kind) => said.push(kind), ask, async (ms) => waits.push(ms));
+  assert.deepEqual(waits, [1000, 1000, 2000, 4000, 1000], "backs off, then the normal pace");
+  assert.equal(answers.length, 0);
+  assert.deepEqual(said, ["error", "error", "error", "meta"]);
 });

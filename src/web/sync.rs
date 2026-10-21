@@ -32,7 +32,7 @@ use crate::accounts::files::{
 };
 use crate::accounts::prefs::{set_if_newer_in, Prefs};
 use crate::accounts::{unix_seconds, User};
-use crate::courses::visibility::{self, Viewer};
+use crate::courses::visibility::Viewer;
 use crate::progress::{
     claim_link, event_owner, identity_set, insert_event, is_team_id, link_owner, Event, EventKind,
 };
@@ -303,7 +303,7 @@ fn check_push(
     prefs: Option<&PrefsPush>,
 ) -> Result<Option<Prefs>, ApiError> {
     let set = state.modules.snapshot();
-    let viewer = offered(state, user);
+    let viewer = Viewer::load(state, Some(user));
     for f in files {
         let lesson = set
             .modules
@@ -776,19 +776,22 @@ async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiRes
 }
 
 /// What a device paired to `user` is offered: the courses `user` can see
-/// ([`visibility`]; bundled server modules always). The one seam for the
-/// module list, the bundle and a push: a course not offered answers
-/// exactly as a missing one on each, so a course hidden from someone is
-/// neither listed, downloadable nor pushable on their devices.
+/// ([`visibility`]; bundled server modules always), **without** the
+/// live-event exemption ([`Viewer::without_event`]), which covers playing
+/// in the web app only. The one seam for the module list and the bundle: a
+/// course not offered answers exactly as a missing one on each, so a
+/// course hidden from someone is neither listed nor downloadable on their
+/// devices, even during an event on it. A push ([`check_push`]) uses the
+/// web app's visibility, exemption included.
 ///
 /// [`visibility`]: crate::courses::visibility
 fn offered(state: &AppState, user: &User) -> Viewer {
-    Viewer::load(state, Some(user))
+    Viewer::load(state, Some(user)).without_event()
 }
 
 /// [`offered`] for one module: what [`module_bundle`] asks.
 fn offered_to(state: &AppState, user: &User, module_id: &str) -> bool {
-    visibility::can_see(state, Some(user), module_id)
+    offered(state, user).sees(module_id)
 }
 
 /// `list` (shared by every device, cached) without what `viewer` isn't

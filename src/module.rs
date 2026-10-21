@@ -1101,6 +1101,12 @@ pub fn load_library(modules_dir: &Path, data_dir: Option<&Path>) -> Library {
     }
 }
 
+/// The prefix of a version folder start-up moved aside under
+/// `{data}/courses` because no `cm_versions` row names it
+/// (`.orphan-<unix>-<id>-<version>`): never loaded, swept or run, and
+/// kept until an operator deletes or restores it.
+pub const ORPHAN_PREFIX: &str = ".orphan-";
+
 /// Where the server keeps imported courses (Plan 2e): `{data}/courses`,
 /// one `<id>/<version>` folder per installed version.
 pub fn courses_dir(data_dir: &Path) -> PathBuf {
@@ -1110,9 +1116,9 @@ pub fn courses_dir(data_dir: &Path) -> PathBuf {
 /// The server's imported courses: exactly the version `active` names for
 /// each id, from `{courses_dir}/<id>/<version>`. Every other folder on
 /// disk (a ready update, an older version, a version folder whose row was
-/// never written) is ignored, a link is never followed, and `.staging-*`
-/// folders older than [`STALE_STAGING`] are swept, as [`load_downloads`]
-/// does.
+/// never written, an [`ORPHAN_PREFIX`] folder) is ignored, a link is never
+/// followed, and `.staging-*` folders older than [`STALE_STAGING`] are
+/// swept, as [`load_downloads`] does.
 pub fn load_installed(courses_dir: &Path, active: &HashMap<String, String>) -> Library {
     let mut lib = Library {
         modules: Vec::new(),

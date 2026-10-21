@@ -196,6 +196,15 @@ impl Viewer {
         })
     }
 
+    /// This viewer without the live-event exemption: what a paired
+    /// device's course list and bundle use. The exemption covers playing
+    /// the course in the web app during the event only; a device would
+    /// keep a hidden course's copy after the event ends.
+    pub fn without_event(mut self) -> Self {
+        self.event_module = None;
+        self
+    }
+
     /// Whether this viewer sees course `id`.
     pub fn sees(&self, id: &str) -> bool {
         if self.everything || self.bundled(id) || self.event_module.as_deref() == Some(id) {

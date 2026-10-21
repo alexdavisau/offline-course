@@ -21,11 +21,12 @@
 //! person's import never makes the daily check fail (E8). Jobs are kept in
 //! memory with the last [`KEPT_JOBS`] reports. Each writes `job_started`
 //! and `job_ended` rows to `cm_log`; at start-up, [`recover`] gives every
-//! `job_started` without an end a `job_interrupted` row, and removes any
+//! `job_started` without an end a `job_interrupted` row, and moves any
 //! version folder without a `cm_versions` row (a crash between commit and
-//! record), so that version can be imported again (E37). A crashed job's
-//! `.staging-*` folder is swept by the library load once it is
-//! [`crate::module::STALE_STAGING`] old; a live job's never is
+//! record, or a `progress.db` restored from before that install) aside to
+//! `.orphan-*`, never deleting it, so that version can be imported again
+//! (E37). A crashed job's `.staging-*` folder is swept by the library load
+//! once it is [`crate::module::STALE_STAGING`] old; a live job's never is
 //! (`bundle::is_held`), however long it runs.
 //!
 //! A job has a deadline ([`DEADLINE`], [`Jobs::set_deadline`]), counted
@@ -587,7 +588,7 @@ fn start(
         ctx.until = Instant::now() + ctx.limit;
         let (id, store, log) = (ctx.id.clone(), ctx.store.clone(), ctx.log.clone());
         let by = ctx.by.clone();
-        // The body holds the slot too, as the proof `remove_orphans` takes.
+        // The body holds the slot too, as the proof `quarantine_orphans` takes.
         let permit = Arc::new(permit);
         let slot = permit.clone();
         let body = move || work(ctx, &slot, package.bundles);
@@ -652,9 +653,9 @@ fn work(ctx: Ctx, slot: &OwnedSemaphorePermit, bundles: Vec<Bundle>) -> JobState
         names.join(", "),
         if ctx.dry_run { " (dry run)" } else { "" }
     ));
-    // A crash between an earlier commit and its record left a folder that
-    // would refuse this version again.
-    for line in remove_orphans(&ctx.store, &ctx.data_dir, &ctx.jobs, slot) {
+    // A crash between an earlier commit and its record (or a restored
+    // database) left a folder that would refuse this version again.
+    for line in quarantine_orphans(&ctx.store, &ctx.data_dir, &ctx.jobs, slot) {
         (ctx.log)(line);
     }
     let bundled = crate::module::bundled_ids(&ctx.modules_dir);
@@ -996,14 +997,18 @@ fn in_course(d: Diagnostic, staging: &Path, name: &str) -> Diagnostic {
     }
 }
 
-/// Removes every version folder under `{data}/courses` that has no
-/// `cm_versions` row (a crash between `layout::commit` and
-/// `record_install`), logging each in `cm_log`, and returns a log line for
-/// each. Only folders an install could have made are touched: an id folder
-/// and a version folder, real (never a link), named as an id and a
+/// Moves every version folder under `{data}/courses` that has no
+/// `cm_versions` row aside to `{data}/courses/.orphan-<unix>-<id>-<version>`,
+/// logging each in `cm_log`, and returns a log line for each. Such a folder
+/// is either a crash between `layout::commit` and `record_install` or a
+/// version installed after the backup a restored `progress.db` came from;
+/// the two can't be told apart, so nothing is deleted. An `.orphan-*`
+/// folder is never loaded, swept or run, and moving it frees the version
+/// for a retry. Only folders an install could have made are touched: an id
+/// folder and a version folder, real (never a link), named as an id and a
 /// `MAJOR.MINOR.PATCH` version. Only for a holder of `jobs`' import slot
 /// (`slot`, checked), so no install is between its two steps.
-fn remove_orphans(
+fn quarantine_orphans(
     store: &CourseStore,
     data_dir: &Path,
     jobs: &Jobs,
@@ -1022,8 +1027,12 @@ fn remove_orphans(
             .filter(|(_, p)| real_dir(p))
             .collect()
     };
+    let root = crate::module::courses_dir(data_dir);
+    let unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let mut lines = Vec::new();
-    for (id, id_dir) in names(&crate::module::courses_dir(data_dir)) {
+    for (id, id_dir) in names(&root) {
         if !crate::module::is_identifier(&id) {
             continue;
         }
@@ -1039,26 +1048,39 @@ fn remove_orphans(
                     continue;
                 }
             }
-            let outcome = match std::fs::remove_dir_all(&dir) {
-                Ok(()) => "removed",
-                Err(_) => "not_removed",
+            let base = format!("{}{unix}-{id}-{version}", crate::module::ORPHAN_PREFIX);
+            let to = (1..)
+                .map(|n| {
+                    if n == 1 {
+                        base.clone()
+                    } else {
+                        format!("{base}-{n}")
+                    }
+                })
+                .find(|n| std::fs::symlink_metadata(root.join(n)).is_err())
+                .unwrap_or(base);
+            // The same folder as `dir`, so the rename never copies.
+            let outcome = match std::fs::rename(&dir, root.join(&to)) {
+                Ok(()) => "moved",
+                Err(_) => "not_moved",
             };
             let _ = store.append_log(&LogEntry {
                 actor: None,
-                action: "orphan_removed",
+                action: "orphan_moved",
                 course_id: Some(&id),
                 source_id: None,
                 outcome,
-                data: json!({ "version": version }),
+                data: json!({ "version": version, "to": to }),
             });
-            lines.push(format!(
-                "courses: {id} {version} was on disk without its record (an install cut short): {}",
-                if outcome == "removed" {
-                    "removed, so it can be imported again"
-                } else {
-                    "couldn't be removed"
-                }
-            ));
+            lines.push(if outcome == "moved" {
+                format!(
+                    "courses: {id} {version} was on disk without its record (an install cut short, or a database restored from before it): moved to courses/{to}, not loaded; it can be imported again"
+                )
+            } else {
+                format!(
+                    "courses: {id} {version} was on disk without its record, and couldn't be moved to courses/{to}"
+                )
+            });
         }
     }
     lines
@@ -1066,7 +1088,7 @@ fn remove_orphans(
 
 /// Start-up recovery (E37), before anything loads: each job that logged
 /// `job_started` and no end gets a `job_interrupted` row, and orphan
-/// version folders are removed ([`remove_orphans`]) while holding `jobs`'
+/// version folders are moved aside ([`quarantine_orphans`]) while holding `jobs`'
 /// import slot (refused while a job holds it). Returns a line for each
 /// thing done.
 pub fn recover(store: &CourseStore, data_dir: &Path, jobs: &Jobs) -> anyhow::Result<Vec<String>> {
@@ -1091,6 +1113,6 @@ pub fn recover(store: &CourseStore, data_dir: &Path, jobs: &Jobs) -> anyhow::Res
             "courses: import job {job} was cut short by a restart; marked interrupted"
         ));
     }
-    lines.extend(remove_orphans(store, data_dir, jobs, &slot));
+    lines.extend(quarantine_orphans(store, data_dir, jobs, &slot));
     Ok(lines)
 }
