@@ -276,18 +276,27 @@ impl CheckSpec {
     pub fn problems(&self) -> Vec<String> {
         match self {
             CheckSpec::SqlRows {
-                expected,
-                columns: Some(cols),
-                ..
+                expected, columns, ..
             } => {
                 let mut out = Vec::new();
-                if let Some(w) = expected.first().map(Vec::len) {
+                if let (Some(cols), Some(w)) = (columns, expected.first().map(Vec::len)) {
                     if cols.len() != w {
                         out.push(format!(
                             "sql_rows `columns` lists {} but each expected row has {}",
                             cols.len(),
                             w
                         ));
+                    }
+                }
+                for (r, row) in expected.iter().enumerate() {
+                    for (c, v) in row.iter().enumerate() {
+                        if let Err(why) = sql::expected_value(v) {
+                            out.push(format!(
+                                "sql_rows expected row {}, column {}: {why}",
+                                r + 1,
+                                c + 1
+                            ));
+                        }
                     }
                 }
                 out

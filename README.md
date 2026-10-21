@@ -325,6 +325,7 @@ The package layout, what is skipped and refused, the caps and the version rules 
 - **Paired local apps keep courses the server removed or hid.** A course downloaded to a local app stays there, with its progress and trust, as an ordinary downloaded course; nothing marks it as gone from the server.
 - **A server rollback doesn't downgrade a local copy.** A local app is offered only versions higher than the one it has, so it keeps the newer copy until the learner deletes `{data}/modules/<id>@<version>`.
 - **Only GitHub.** No other git hosts and no webhooks: changes arrive by the daily check or Check now.
+- **A server grades with the course version it has.** sql, case-0 and case-1 are `0.1.1` since R4 (a text `'NULL'` no longer passes for a missing value); a server still on `0.1.0` grades the old way until they are re-imported.
 
 ## Module layout
 

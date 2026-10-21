@@ -1091,3 +1091,62 @@ fn validate_rejects_bad_python_and_run_specs() {
         );
     }
 }
+
+/// R4 (decision D3): every `sql_rows` expected cell must be a value the
+/// check can compare, with or without `columns`, also inside criteria;
+/// each refusal names the cell (1-based) at the check's line.
+#[test]
+fn validate_refuses_bad_expected_cells() {
+    let check = "[check]\ntype = \"file_equals\"\nfile = \"notes.txt\"\nexpected = \"done\\n\"\n";
+    let forms =
+        r#"write a number, a string, "NULL", {text = "…"}, {null = true} or {blob = "hex"}"#;
+    let want = [
+        "sql_rows expected row 1, column 2: true is a TOML boolean, which isn't a SQL value: write 1 or 0, or the text as \"true\"".to_string(),
+        "sql_rows expected row 2, column 1: {blob = \"abc\"} isn't hex bytes: write an even number of hex digits, such as {blob = \"00ff\"}".to_string(),
+        "sql_rows expected row 2, column 2: {text = …} takes a string, such as {text = \"NULL\"}: quote the value".to_string(),
+        format!("sql_rows expected row 3, column 1: a value takes one of text, null or blob, not null and text: {forms}"),
+        format!("sql_rows expected row 3, column 2: a datetime isn't a SQL value: {forms}"),
+    ];
+    let cells = "expected = [[1, true], [{blob = \"abc\"}, {text = 1}], [{text = \"a\", null = true}, 1979-05-27T07:32:00Z]]\n";
+    let top = format!(
+        "[check]\ntype = \"sql_rows\"\nseed = \"../../seed.sql\"\nquery = \"notes.txt\"\n{cells}"
+    );
+    let nested = format!(
+        "[check]\ntype = \"criteria\"\n\n[[check.items]]\nname = \"a\"\n[check.items.check]\ntype = \"sql_rows\"\nseed = \"../../seed.sql\"\nquery = \"notes.txt\"\ncolumns = [\"a\", \"b\"]\n{cells}"
+    );
+    for (new_check, line) in [(top, 6), (nested, 6)] {
+        let t = fixture_copy();
+        fs::write(t.path().join("seed.sql"), "CREATE TABLE t(a);\n").unwrap();
+        let p = t.path().join("01-basics/02-file/lesson.md");
+        edit(&p, check, &new_check);
+        let r = validate_module(t.path());
+        let got: Vec<_> = r
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.starts_with("sql_rows expected"))
+            .collect();
+        assert_eq!(
+            got.iter().map(|d| d.message.clone()).collect::<Vec<_>>(),
+            want,
+            "{new_check}"
+        );
+        assert!(got.iter().all(|d| d.line == Some(line)), "{got:?}");
+    }
+    // The good forms are accepted.
+    let t = fixture_copy();
+    fs::write(t.path().join("seed.sql"), "CREATE TABLE t(a);\n").unwrap();
+    let p = t.path().join("01-basics/02-file/lesson.md");
+    edit(
+        &p,
+        check,
+        "[check]\ntype = \"sql_rows\"\nseed = \"../../seed.sql\"\nquery = \"notes.txt\"\nexpected = [[\"NULL\", {text = \"NULL\"}, {null = true}, {blob = \"00FF\"}, {blob = \"\"}, 2, 2.5, \"x\"]]\n",
+    );
+    let r = validate_module(t.path());
+    assert!(
+        !r.diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("sql_rows expected")),
+        "{:?}",
+        r.diagnostics
+    );
+}
