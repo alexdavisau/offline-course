@@ -92,6 +92,8 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
     .into_iter()
     // GitHub sources (Task 5).
     .chain(super::sources::handlers())
+    // Assignments (Task 8).
+    .chain(super::assigned::handlers())
     .collect()
 }
 
@@ -432,6 +434,9 @@ async fn detail(
         })
         .collect();
     let visibility = serde_json::from_str::<Value>(&c.visibility_json).unwrap_or(Value::Null);
+    let (people, groups) = store
+        .assignment_counts(&id)
+        .map_err(|e| store_failed(&server, e))?;
     Ok(Json(json!({
         "id": c.id,
         "title": loaded.map(|m| &m.title),
@@ -443,8 +448,8 @@ async fn detail(
         "imported_by": username(&server, c.imported_by.as_deref()),
         "imported_at": c.imported_at,
         "visibility": visibility,
-        // Assignments arrive with Task 8; none can exist yet.
-        "assignments": {"people": 0, "groups": 0},
+        // Who its live assignments reach (Task 8).
+        "assignments": {"people": people, "groups": groups},
         "versions": versions,
         "live_events": live,
         "drafts_following": drafts,

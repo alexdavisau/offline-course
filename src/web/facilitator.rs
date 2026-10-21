@@ -839,24 +839,8 @@ async fn find_users(
         Some(id) => server.events.get(id).map_err(event_error)?.settings.test,
         None => false,
     };
-    let mut users: Vec<User> = server
-        .accounts
-        .list()
-        .map_err(internal)?
-        .into_iter()
-        .filter(|u| {
-            !u.disabled
-                && (u.has_role(UserRole::Learner) || (test && u.has_role(UserRole::Facilitator)))
-        })
-        .filter(|u| {
-            wanted.is_empty()
-                || username_key(&u.username).contains(&wanted)
-                || u.display_name.to_lowercase().contains(&wanted)
-        })
-        .collect();
-    users.sort_by_key(|u| username_key(&u.username));
     let mut out = Vec::new();
-    for u in users.into_iter().take(MAX_PICKED) {
+    for u in pickable(&server, &wanted, test)? {
         let mut row = json!({
             "id": u.id,
             "username": u.username,
@@ -870,6 +854,36 @@ async fn find_users(
         out.push(row);
     }
     Ok(Json(out).into_response())
+}
+
+/// The people picker's search, shared with the course managers' picker
+/// (`GET /api/manage/people`, Plan 2e E38): up to [`MAX_PICKED`] enabled
+/// learners (and facilitators too with `facilitators`) whose username or
+/// display name contains `wanted` (already lower-cased), by username.
+pub(super) fn pickable(
+    server: &ServerState,
+    wanted: &str,
+    facilitators: bool,
+) -> Result<Vec<User>, ApiError> {
+    let mut users: Vec<User> = server
+        .accounts
+        .list()
+        .map_err(internal)?
+        .into_iter()
+        .filter(|u| {
+            !u.disabled
+                && (u.has_role(UserRole::Learner)
+                    || (facilitators && u.has_role(UserRole::Facilitator)))
+        })
+        .filter(|u| {
+            wanted.is_empty()
+                || username_key(&u.username).contains(wanted)
+                || u.display_name.to_lowercase().contains(wanted)
+        })
+        .collect();
+    users.sort_by_key(|u| username_key(&u.username));
+    users.truncate(MAX_PICKED);
+    Ok(users)
 }
 
 #[derive(Deserialize)]

@@ -24,6 +24,7 @@ use crate::module::parse_version;
 use crate::sync::bundle::Bundle;
 use crate::theme::base64;
 
+pub mod assign;
 pub mod github;
 pub mod https;
 pub mod layout;
@@ -427,6 +428,7 @@ impl CourseStore {
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> anyhow::Result<Self> {
         let mut conn = crate::db::open(path)?;
         crate::db::create_schema(&mut conn, SCHEMA)?;
+        crate::db::create_schema(&mut conn, assign::SCHEMA)?;
         Ok(CourseStore {
             conn: Mutex::new(conn),
             clock,

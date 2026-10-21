@@ -218,16 +218,15 @@ pub fn upload_rule_conflict(id: &str) -> String {
     )
 }
 
-/// The people (user ids) who hold a live assignment of `course` that
-/// `to` would hide it from. Assignments arrive with Task 8, which reads
-/// `cm_assignments` here, in the same transaction as the change; none can
-/// exist before it.
+/// The people (usernames) who hold a live assignment of `course` that
+/// `to` would hide it from, read in the same transaction as the change
+/// (E10). Admins and facilitators always see it, so never count.
 fn orphaned_assignees(
-    _tx: &Transaction<'_>,
-    _course: &str,
-    _to: &Visibility,
+    tx: &Transaction<'_>,
+    course: &str,
+    to: &Visibility,
 ) -> rusqlite::Result<Vec<String>> {
-    Ok(Vec::new())
+    super::assign::hidden_assignees(tx, course, Some(to))
 }
 
 impl CourseStore {
@@ -250,7 +249,7 @@ impl CourseStore {
             if !orphaned.is_empty() {
                 return Err(Refusal::Conflict(format!(
                     "That would hide {course} from {}, who {} an assignment of it: remove {} first",
-                    orphaned.join(", "),
+                    super::assign::listed(&orphaned),
                     if orphaned.len() == 1 { "has" } else { "have" },
                     if orphaned.len() == 1 { "it" } else { "them" },
                 )));

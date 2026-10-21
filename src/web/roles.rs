@@ -156,6 +156,27 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // event's members always see it. Hidden means absent: every learner
     // route answers as for an unknown id.
     (Method::PUT, "/api/manage/courses/{id}/visibility"),
+    // Assignment (Task 8). The people picker: enabled learners as `{id,
+    // username, display_name}`, nothing else (2d's roster search, E38).
+    (Method::GET, "/api/manage/people"),
+    // Live assignments, `?course=` for one course.
+    (Method::GET, "/api/manage/assignments"),
+    // `{course, chapters?, targets: [{user}], due_on?}`: one per target,
+    // 201. 404 for a course that isn't loaded, 403 when this person may not
+    // manage it (a bundled course has no owner: admins, and facilitators
+    // under `all`), 422 for an unknown person or chapter or a date that
+    // isn't real, 409 for a second live one to the same target and when
+    // the course is hidden from anyone it reaches (E10), naming them.
+    (Method::POST, "/api/manage/assignments"),
+    // `{due_on?, chapters?}` (`null` clears); 404 unknown or removed, 403
+    // and 422 as above.
+    (Method::PATCH, "/api/manage/assignments/{a}"),
+    // Sets `removed_at`; the row stays. 404 unknown or removed, 403 above.
+    (Method::DELETE, "/api/manage/assignments/{a}"),
+    // Per person reached: done, total, last activity, status, from their
+    // own identity set (a table's `team:` id never counts). 409 while the
+    // course isn't loaded.
+    (Method::GET, "/api/manage/assignments/{a}/progress"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.

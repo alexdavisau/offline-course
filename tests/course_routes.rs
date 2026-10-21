@@ -1026,6 +1026,9 @@ fn audited_action(method: &Method, path: &str) -> &'static str {
         ("DELETE", "/api/manage/sources/{src}/secret") => "secret_clear",
         ("POST", "/api/manage/sources/{src}/import") => "source_import",
         ("PUT", "/api/manage/courses/{id}/visibility") => "visibility",
+        ("POST", "/api/manage/assignments") => "assign",
+        ("PATCH", "/api/manage/assignments/{a}") => "assign_change",
+        ("DELETE", "/api/manage/assignments/{a}") => "unassign",
         _ => panic!("say how {method} {path} is audited"),
     }
 }
@@ -1068,9 +1071,33 @@ async fn every_course_mutation_logged() {
         } else {
             String::new()
         };
+        // An assignment route acts on a live assignment of `notes` (Task 8),
+        // and assigns it to someone without one.
+        let (assignment, unassigned) = if path.starts_with("/api/manage/assignments") {
+            let lee = env.user("lee", &[UserRole::Learner]);
+            let kim = env.user("kim", &[UserRole::Learner]);
+            let a = env
+                .store
+                .assign(
+                    "notes",
+                    None,
+                    &[trainer::courses::targets::Target::User(lee.id)],
+                    None,
+                    Some(&env.ada.id),
+                )
+                .unwrap()
+                .remove(0)
+                .id;
+            (a, kim.id)
+        } else {
+            (String::new(), String::new())
+        };
         let rows_before = env.rows().len();
         let lines_before = env.lines().len();
-        let uri = path.replace("{id}", "notes").replace("{src}", &src);
+        let uri = path
+            .replace("{id}", "notes")
+            .replace("{src}", &src)
+            .replace("{a}", &assignment);
         let (status, body) = match action {
             "upload" => env.upload(&env.fay, notes_zip("1.2.0"), "").await,
             "activate" => env.activate(&env.fay, "notes", "1.0.0").await,
@@ -1091,6 +1118,14 @@ async fn every_course_mutation_logged() {
             "visibility" => {
                 let rule = json!({"mode": "only", "targets": []});
                 env.send(&env.fay, method.clone(), &uri, Some(rule)).await
+            }
+            "assign" => {
+                let body = json!({"course": "notes", "targets": [{"user": unassigned}]});
+                env.send(&env.fay, Method::POST, &uri, Some(body)).await
+            }
+            "assign_change" => {
+                let body = json!({"due_on": "2026-12-01"});
+                env.send(&env.fay, Method::PATCH, &uri, Some(body)).await
             }
             _ => env.send(&env.fay, method.clone(), &uri, None).await,
         };

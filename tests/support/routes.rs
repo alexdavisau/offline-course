@@ -68,6 +68,8 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/event/status"),
     (Method::POST, "/api/event/team"),
     (Method::GET, "/api/event/leaderboard"),
+    // "Assigned to you" (Plan 2e Task 8, server role, session).
+    (Method::GET, "/api/assigned"),
     (Method::POST, "/api/sync/pair"),
     (Method::POST, "/api/sync/push"),
     (Method::GET, "/api/sync/pull"),
@@ -106,6 +108,13 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::DELETE, "/api/manage/sources/{src}/secret"),
     (Method::POST, "/api/manage/sources/{src}/import"),
     (Method::PUT, "/api/manage/courses/{id}/visibility"),
+    // Assignment (Task 8).
+    (Method::GET, "/api/manage/people"),
+    (Method::GET, "/api/manage/assignments"),
+    (Method::POST, "/api/manage/assignments"),
+    (Method::PATCH, "/api/manage/assignments/{a}"),
+    (Method::DELETE, "/api/manage/assignments/{a}"),
+    (Method::GET, "/api/manage/assignments/{a}/progress"),
     // Facilitator (server role only).
     (Method::GET, "/api/facilitator/events"),
     (Method::POST, "/api/facilitator/events"),

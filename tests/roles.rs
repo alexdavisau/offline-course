@@ -211,6 +211,8 @@ struct Params<'a> {
     job: &'a str,
     /// `{src}`: a GitHub source.
     src: &'a str,
+    /// `{a}`: an assignment (Plan 2e Task 8).
+    a: &'a str,
 }
 
 /// `path` with each parameter replaced by a value: the test theme, `id`
@@ -228,6 +230,7 @@ fn concrete(path: &str, id: &str) -> String {
             award: "x",
             job: "x",
             src: "x",
+            a: "x",
         },
     )
 }
@@ -243,6 +246,7 @@ fn concrete_with(path: &str, p: &Params<'_>) -> String {
         .replace("{award}", p.award)
         .replace("{job}", p.job)
         .replace("{src}", p.src)
+        .replace("{a}", p.a)
 }
 
 #[tokio::test]
@@ -355,6 +359,7 @@ impl Server {
                 award: &f.award.to_string(),
                 job: "x",
                 src: "x",
+                a: "x",
             },
         )
     }
@@ -742,6 +747,10 @@ struct CourseFixture {
     job: String,
     /// A GitHub source `by` added, whose (fake) repository holds `greet`.
     source: String,
+    /// A live assignment of the course (Task 8), and a learner with none,
+    /// for the probe that assigns it.
+    assignment: String,
+    unassigned: String,
 }
 
 impl Server {
@@ -784,10 +793,25 @@ impl Server {
             .add_source("alexdavisau", "trainersaurus", None, None, Some(&by.id))
             .unwrap()
             .id;
+        let assignee = self.user("assignee", &[UserRole::Learner]);
+        let unassigned = self.user("unassigned", &[UserRole::Learner]).id;
+        let assignment = store
+            .assign(
+                "notes",
+                None,
+                &[trainer::courses::targets::Target::User(assignee.id)],
+                None,
+                Some(&by.id),
+            )
+            .unwrap()
+            .remove(0)
+            .id;
         CourseFixture {
             course: "notes".into(),
             job,
             source,
+            assignment,
+            unassigned,
         }
     }
 
@@ -809,6 +833,7 @@ impl Server {
                 award: "x",
                 job: &f.job,
                 src: &f.source,
+                a: &f.assignment,
             },
         );
         let mut req = Request::builder()
@@ -832,6 +857,12 @@ impl Server {
         } else if *method == Method::PUT && path.ends_with("/secret") {
             req = req.header("content-type", "text/plain");
             Body::from("github_pat_rolesprobe")
+        } else if *method == Method::POST && path == "/api/manage/assignments" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"course": f.course, "targets": [{"user": f.unassigned}]}).to_string())
+        } else if *method == Method::PATCH && path == "/api/manage/assignments/{a}" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"due_on": "2026-12-01"}).to_string())
         } else if path.ends_with("/visibility") {
             req = req.header("content-type", "application/json");
             Body::from(json!({"mode": "all"}).to_string())
