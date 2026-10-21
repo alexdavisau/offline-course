@@ -291,19 +291,24 @@ fn file_error(e: FileError) -> ApiError {
 /// file size cap (413), or a file or the preferences carry a time outside
 /// the clock window (400 "device clock looks wrong"). Returns the parsed
 /// preferences. The lesson size cap needs the stored files, so it is
-/// checked while applying, inside the push's transaction.
+/// checked while applying, inside the push's transaction. A course `user`
+/// can't see ([`visibility`]) is an unknown one, with the same answer.
+///
+/// [`visibility`]: crate::courses::visibility
 fn check_push(
     state: &AppState,
+    user: &User,
     now: i64,
     files: &[FilePush],
     prefs: Option<&PrefsPush>,
 ) -> Result<Option<Prefs>, ApiError> {
     let set = state.modules.snapshot();
+    let viewer = Viewer::load(state, Some(user));
     for f in files {
         let lesson = set
             .modules
             .iter()
-            .find(|m| m.id == f.module_id)
+            .find(|m| m.id == f.module_id && viewer.sees(&m.id))
             .and_then(|m| m.lesson(&f.lesson_key))
             .filter(|l| (0..=i64::from(l.revision)).contains(&f.revision))
             .ok_or_else(|| {
@@ -650,7 +655,7 @@ async fn push(
         ));
     }
     let now = unix_seconds(server.clock.now());
-    let prefs = check_push(&state, now, &body.files, body.prefs.as_ref())?;
+    let prefs = check_push(&state, &auth.user, now, &body.files, body.prefs.as_ref())?;
     // Up to 16 MB in one transaction: off the async threads.
     let response =
         tokio::task::spawn_blocking(move || apply_push(&state, &server, &auth, body, prefs, now))

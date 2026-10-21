@@ -104,6 +104,10 @@ type Answer = (StatusCode, Vec<(String, String)>, Vec<u8>);
 
 impl Env {
     fn new() -> Self {
+        Self::with_scope(Default::default())
+    }
+
+    fn with_scope(scope: trainer::courses::policy::FacilitatorScope) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
@@ -122,7 +126,7 @@ impl Env {
             cookie_secure: Default::default(),
             data_dir: data.clone(),
             modules_dir: bundled,
-            facilitator_course_scope: Default::default(),
+            facilitator_course_scope: scope,
         };
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let hooks = ServerHooks {
@@ -325,12 +329,16 @@ impl Env {
 
 /// `path` with its parameters filled in for course `id`.
 fn concrete(path: &str, id: &str) -> String {
-    path.replace("{*name}", "answer.txt")
+    let uri = path
+        .replace("{*name}", "answer.txt")
         .replace("{name}", "x")
         .replace("{file}", "leaf.png")
         .replace("{id}", id)
         .replace("{key}", "colour")
-        .replace("{version}", "1.0.0")
+        .replace("{version}", "1.0.0");
+    // A parameter left unfilled would 404 for both ids and pass vacuously.
+    assert!(!uri.contains('{'), "fill every parameter of {path}");
+    uri
 }
 
 /// `answer` for `UNKNOWN`, written as if for `ID`: what a hidden course's
@@ -856,4 +864,209 @@ fn urlencode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// The files a device would push for `id`'s lesson `colour`, keeping
+/// `name` at `revision`.
+fn push_body(id: &str, name: &str, revision: i64) -> Value {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    json!({"files": [{"module_id": id, "lesson_key": "colour", "revision": revision,
+                      "name": name, "content": "blue", "edited_at": now}]})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hidden_course_push_matches_missing() {
+    let env = Env::new();
+    env.import("").await;
+    env.hide_from_all_but(&[&env.kim]).await;
+    let (lee, kim) = (env.device(&env.lee).await, env.device(&env.kim).await);
+    let push = |token: &str, body: Value| {
+        let (env, token) = (&env, token.to_string());
+        async move {
+            let body = Some(("application/json", body.to_string().into_bytes()));
+            env.call(Method::POST, "/api/sync/push", None, Some(&token), body)
+                .await
+        }
+    };
+    // Whatever a probe names (a file the lesson keeps or not, any
+    // revision), a hidden course answers as an unknown one.
+    for (name, revision) in [("answer.txt", 0), ("answers.toml", 0), ("answer.txt", 9)] {
+        let hidden = push(&lee, push_body(ID, name, revision)).await;
+        let unknown = push(&lee, push_body(UNKNOWN, name, revision)).await;
+        assert_eq!(
+            hidden.0,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{name} {revision}"
+        );
+        assert_eq!(hidden, as_if_hidden(unknown), "{name} {revision}");
+    }
+    // Nothing was stored for Lee; Kim, who sees it, can push the same file.
+    let server = env.server();
+    assert!(server.files.since(&env.lee.id, 0, 100).unwrap().is_empty());
+    let (status, _, bytes) = push(&kim, push_body(ID, "answer.txt", 0)).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert_eq!(server.files.since(&env.kim.id, 0, 100).unwrap().len(), 1);
+}
+
+/// Every other route that names a course in its path (the local app's,
+/// the pty preflight, the sync bundle): a hidden course answers as an
+/// unknown one, for a session and for a paired device.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_other_route_naming_a_course_matches_missing() {
+    let env = Env::new();
+    env.import("").await;
+    env.hide_from_all_but(&[]).await;
+    let token = env.device(&env.lee).await;
+    let rows: Vec<&(Method, &str)> = LEARNER_MUTATIONS
+        .iter()
+        .chain(SYNC_ROUTES)
+        .filter(|(_, p)| p.contains("{id}") && !p.starts_with("/api/lessons/"))
+        .collect();
+    assert!(rows.len() >= 6, "{rows:?}");
+    for (method, path) in rows {
+        let sync = path.starts_with("/api/sync/");
+        let (user, bearer) = if sync {
+            (None, Some(token.as_str()))
+        } else {
+            (Some(&env.lee), None)
+        };
+        let hidden = env
+            .call(method.clone(), &concrete(path, ID), user, bearer, None)
+            .await;
+        let unknown = env
+            .call(method.clone(), &concrete(path, UNKNOWN), user, bearer, None)
+            .await;
+        assert_eq!(hidden, as_if_hidden(unknown), "{method} {path}");
+        assert!(
+            !String::from_utf8_lossy(&hidden.2).contains(TITLE),
+            "{method} {path}"
+        );
+    }
+}
+
+/// Minor 2: a new course's rule is in its row from the transaction that
+/// records it, before anything could activate it.
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_rule_recorded_with_the_course_row() {
+    use trainer::courses::{InstallPlan, Origin};
+    let env = Env::new();
+    let rule = Visibility {
+        mode: Mode::Only(vec![trainer::courses::targets::Target::User(
+            env.kim.id.clone(),
+        )]),
+    };
+    env.store
+        .record_install_with_visibility(
+            "fern",
+            "1.0.0",
+            &InstallPlan::New { digest: "d".into() },
+            &Origin::Upload,
+            &json!({}),
+            Some(&env.fay.id),
+            Some(&rule),
+        )
+        .unwrap();
+    let c = env.store.course("fern").unwrap().unwrap();
+    assert_eq!(c.active_version, None);
+    assert_eq!(Visibility::parse(&c.visibility_json), Some(rule.clone()));
+    let rows = env.log_rows("visibility");
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(rows[0].1["to"], json!(rule));
+    // Without a rule, the default.
+    env.store
+        .record_install(
+            "moss",
+            "1.0.0",
+            &InstallPlan::New { digest: "d".into() },
+            &Origin::Upload,
+            &json!({}),
+            None,
+        )
+        .unwrap();
+    let c = env.store.course("moss").unwrap().unwrap();
+    assert_eq!(Visibility::parse(&c.visibility_json), Some(Visibility::ALL));
+    assert_eq!(env.log_rows("visibility").len(), 1);
+}
+
+/// Minor 3: the job itself refuses an upload rule for an imported course
+/// with another rule, even past the route's check.
+#[tokio::test(flavor = "multi_thread")]
+async fn job_refuses_upload_rule_for_an_imported_course() {
+    use trainer::courses::{package, vet, Origin};
+    let env = Env::new();
+    env.import("").await;
+    let pkg = package::read(&zip_course(&format!("{ID}/"), &larch("1.1.0"))).unwrap();
+    let rule = Visibility {
+        mode: Mode::Only(vec![]),
+    };
+    let job = vet::run_with_visibility(
+        &env.state,
+        pkg,
+        Origin::Upload,
+        Some(&env.fay.id),
+        false,
+        Some(rule),
+    )
+    .unwrap();
+    let job = env.server().jobs.wait(&job).await.unwrap();
+    let c = &job.report.courses[0];
+    assert_eq!(
+        serde_json::to_value(c.outcome).unwrap(),
+        "refused",
+        "{c:#?}"
+    );
+    assert!(
+        c.diagnostics.iter().any(|d| d.contains("course's page")),
+        "{c:#?}"
+    );
+    assert!(!env.store.has_version(ID, "1.1.0").unwrap());
+    assert_eq!(
+        env.store.visibility(ID).unwrap(),
+        Some(Some(Visibility::ALL))
+    );
+    assert!(env.listed(&env.lee).await);
+}
+
+/// Minor 6: under `--facilitator-course-scope own`, another facilitator's
+/// course is 403 on the visibility route, and nothing changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn own_scope_facilitator_cannot_change_anothers_visibility() {
+    let env = Env::with_scope(trainer::courses::policy::FacilitatorScope::Own);
+    // Fay imports it; Gus is another facilitator.
+    env.import("").await;
+    let gus = env
+        .server()
+        .accounts
+        .create_user(
+            "gus",
+            "gus",
+            None,
+            &[UserRole::Learner, UserRole::Facilitator],
+        )
+        .unwrap();
+    let (status, body) = env.set(&gus, json!({"mode": "only", "targets": []})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(
+        env.store.visibility(ID).unwrap(),
+        Some(Some(Visibility::ALL))
+    );
+    assert!(env.listed(&env.lee).await);
+    let rows = env.log_rows("visibility");
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(rows[0].0, "forbidden");
+    // Fay and admins still can.
+    let (status, _) = env
+        .set(&env.fay, json!({"mode": "only", "targets": []}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = env.set(&env.ada, json!({"mode": "all"})).await;
+    assert_eq!(status, StatusCode::OK);
 }

@@ -575,10 +575,7 @@ async fn upload(
                     );
                     return Err(error(
                         StatusCode::CONFLICT,
-                        format!(
-                            "{} is already imported with another visibility: an upload sets it only for a new course, so change it on the course's page",
-                            b.id
-                        ),
+                        crate::courses::visibility::upload_rule_conflict(&b.id),
                     ));
                 }
             }

@@ -43,7 +43,7 @@ use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
 use super::package::{Bundle, Package};
 use super::swap::{self, Change};
-use super::visibility::Visibility;
+use super::visibility::{self, Visibility};
 use super::{layout, CourseState, CourseStore, InstallPlan, LogEntry, Origin, Refusal};
 use crate::diag::Diagnostic;
 use crate::server::LogSink;
@@ -582,6 +582,23 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             ))
         }
     };
+    // An upload's rule is for a new course: one for an imported course
+    // with another rule is refused, never ignored.
+    if let Some(rule) = &ctx.visibility {
+        let existing = ctx.store.course(&b.id).map_err(|e| e.to_string());
+        let differs = match existing {
+            Ok(Some(c)) => Visibility::parse(&c.visibility_json).as_ref() != Some(rule),
+            Ok(None) => false,
+            Err(e) => {
+                let why = format!("{name}: the course store failed: {e}");
+                return Ok((done(report, Outcome::Refused, vec![why]), false));
+            }
+        };
+        if differs {
+            let why = format!("{name}: {}", visibility::upload_rule_conflict(&b.id));
+            return Ok((done(report, Outcome::Refused, vec![why]), false));
+        }
+    }
     // A removed course comes back when its source imports it again.
     let removed = ctx.store.course(&b.id).ok().flatten().is_some_and(|c| {
         c.state == CourseState::Removed && c.source_id.as_deref() == ctx.origin.source_id()
@@ -646,13 +663,15 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         Err(d) => return Ok((done(report, Outcome::Refused, text(d)), false)),
     };
     let vetting = json!({ "vetting": vetting, "skipped_files": report.skipped_files });
-    if let Err(r) = ctx.store.record_install(
+    // A new course's rule goes in with its row, before anything loads it.
+    if let Err(r) = ctx.store.record_install_with_visibility(
         &report.id,
         &report.version,
         &plan,
         &ctx.origin,
         &vetting,
         by,
+        ctx.visibility.as_ref(),
     ) {
         // Never a folder without its row.
         let _ = std::fs::remove_dir_all(&dir);
@@ -660,17 +679,6 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             done(report, Outcome::Refused, vec![format!("{name}: {r}")]),
             false,
         ));
-    }
-    // A new course's rule is set before it is activated (loaded).
-    if let (InstallPlan::New { .. }, Some(rule)) = (&plan, &ctx.visibility) {
-        if *rule != Visibility::ALL {
-            if let Err(r) = ctx.store.set_visibility(&report.id, rule, by) {
-                let why = format!(
-                    "{name} is installed but wasn't activated: its visibility couldn't be set: {r}"
-                );
-                return Ok((done(report, Outcome::Ready, vec![why]), false));
-            }
-        }
     }
     if would == Outcome::Ready {
         // An upload is the explicit act: its update activates now, unless

@@ -210,6 +210,14 @@ pub fn can_see(state: &AppState, user: Option<&User>, module_id: &str) -> bool {
     Viewer::load(state, user).sees(module_id)
 }
 
+/// Why an upload's rule can't apply to `id`, already imported with
+/// another rule: an upload sets the rule only for a new course.
+pub fn upload_rule_conflict(id: &str) -> String {
+    format!(
+        "{id} is already imported with another visibility: an upload sets it only for a new course, so change it on the course's page"
+    )
+}
+
 /// The people (user ids) who hold a live assignment of `course` that
 /// `to` would hide it from. Assignments arrive with Task 8, which reads
 /// `cm_assignments` here, in the same transaction as the change; none can
