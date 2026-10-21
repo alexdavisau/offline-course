@@ -66,7 +66,7 @@ impl Server {
         let store =
             Arc::new(CourseStore::open(&data.join("progress.db"), Arc::new(SystemClock)).unwrap());
         let (modules, _) = SharedModules::library(LibrarySource::Server {
-            modules_dir: bundled.clone(),
+            modules_dir: Some(bundled.clone()),
             data_dir: data.clone(),
             courses: store,
         });
@@ -78,7 +78,7 @@ impl Server {
             trusted_proxies: vec![],
             cookie_secure: CookieSecure::Auto,
             data_dir: data,
-            modules_dir: bundled,
+            modules_dir: Some(bundled),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };

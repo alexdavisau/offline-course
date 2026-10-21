@@ -65,7 +65,7 @@ glyph = "py"
 
 | Key | Required | Value |
 | --- | --- | --- |
-| `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). An imported course can't use `upload`, which is reserved, or the id of a course the server ships with (§14.2). |
+| `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). An imported course can't use `upload`, which is reserved, nor, on a server started with `--modules` (for development; the deployed server has none), the id of a course in that folder (§14.2). |
 | `version` | yes | A string, `MAJOR.MINOR.PATCH` exactly (`"0.1.0"`): three whole numbers with no leading zeros, and no pre-release or build suffix (`"1.0.0-beta"`). Recorded with each progress event. An import refuses any other form, and each new import of a course needs a higher version (§14.2). |
 | `title` | yes | Shown on the library card and module page. |
 | `kind` | yes | A string. Use `"tech"` for technical modules. |
@@ -1640,7 +1640,7 @@ To start a course from it:
 2. In `module.toml`, change `id` (the same as the folder), `title`, `summary` and `glyph`, and keep `version = "1.0.0"` until it is first imported.
 3. Replace the lessons with yours, keeping each kind's shape, and rename or add chapters (§1, §3). Every lesson keeps a folder under `solutions/` (§9).
 4. Run `trainer validate <folder>` until it prints `ok: <id> — N lessons`, and work through §13.
-5. Zip the folder and import it (§14.2), with a dry run first.
+5. Pack the folder with `trainer pack <folder> --out <id>.zip` (§14.2) and import it, with a dry run first.
 
 ### 14.1 The files
 
@@ -1915,7 +1915,15 @@ Notes:
 
 ### 14.2 Importing a course
 
-A course comes to a server as a `.zip`: an upload on the course management screens, or a GitHub source's zipball (*GitHub sources*, below). Each course in it is vetted before anyone can see it, and nothing of it runs on the server itself.
+A course comes to a server as a `.zip`: an upload on the course management screens, or a GitHub source's zipball (*GitHub sources*, below). Each course in it is vetted before anyone can see it, and nothing of it runs on the server itself. **A new server has no courses** (its Courses screen says "No courses yet"): every course on it, the repository's own `modules/` included, arrives this way.
+
+**Making a package: `trainer pack`.** `trainer pack <module-dir>... --out <file.zip>` writes one or more module folders as one package in exactly the layout below, each course in a folder named by its id:
+
+```sh
+trainer pack modules/* --out library.zip
+```
+
+Each folder must pass `trainer validate` first, or nothing is written and the problems are printed. Dotfiles (`.DS_Store` and the like; a solution's `.removed` list is kept) and `__pycache__/` folders are left out, as an import would skip them; a symbolic link, or the same id twice, refuses the package. The zip is deterministic (the same files give the same bytes), and `pack` reads it back with the server's own package reader before writing it, so the caps below are checked too. It prints what it packed: `packed 8 courses (case-0 0.1.0, …) into library.zip: 906 files, … bytes`. Packing all of the repository's `modules/` gives one package within the caps, and `tests/no_bundled.rs` checks that it vets and installs every one of them.
 
 **Layout.** One wrapper folder at the top is stripped (GitHub's `<owner>-<repo>-<sha>/`, or the folder Finder zips). A course is a folder holding `module.toml`, at the top, in a folder at the top, or in a folder under `modules/`. For a GitHub source with a folder set, the same rules apply under that folder, and everything outside it is skipped. One zip may carry several courses.
 
@@ -1942,7 +1950,7 @@ The file and size caps are for the whole package, not each course: a package ove
 
 **Versions.**
 
-- The `id` follows §2, and can't be `upload` (reserved: the manage screens' upload address is `/api/manage/courses/upload`) or the id of a course the server ships with.
+- The `id` follows §2, and can't be `upload` (reserved: the manage screens' upload address is `/api/manage/courses/upload`). On a server started with `--modules` (a developer's or a test's; the deployed server has none, so this never applies there), the ids of the courses in that folder are reserved too.
 - `version` must be `MAJOR.MINOR.PATCH` exactly (§2).
 - The same version with the same content changes nothing; the same version with different content is refused (bump the version); a version lower than one installed is refused (roll back to a kept version instead).
 - A course already imported from elsewhere (an upload, or another GitHub source) is refused: remove it there first, or pick another id. An id still held by a *removed* course from elsewhere is refused too, naming where it came from: restore it from there, or pick another id.
@@ -1963,4 +1971,4 @@ The file and size caps are for the whole package, not each course: a package ove
 - **Who may use a source.** Under `--facilitator-course-scope own`, only the facilitator who added a source (or an admin) can set its token, import through it or remove it, because an import uses the source's token. Add your own source for the same repository instead.
 - **Who sees an imported course.** A GitHub import takes no visibility rule: a new course from it is visible to everyone, as an upload without one is. Set who sees it on the course's page afterwards.
 
-**Where errors show.** The import's report on the course management screens lists each refused course's problems as `file:line: reason`, naming files by their place in the course, as `validate` prints them, with the lessons checked statically only and the files skipped. A refused course leaves nothing installed, and its log keeps the outcome. Run `trainer validate` (and `trainer validate --sandbox` where you have the runtime) before importing: an import refuses what they report.
+**Where errors show.** The import's report on the course management screens lists each refused course's problems as `file:line: reason`, naming files by their place in the course, as `validate` prints them, with the lessons checked statically only and the files skipped. A refused course leaves nothing installed, and its log keeps the outcome. Run `trainer validate` (and `trainer validate --sandbox` where you have the runtime) before importing: an import refuses what they report. On a server, the import's report is the check: a dry run vets every course in the server's own sandbox, so use **Validate only** to check a package there before installing it.

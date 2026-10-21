@@ -168,19 +168,19 @@ pub fn swap_held(
     if matches!(change, Change::Remove { .. }) && row.state == CourseState::Removed {
         return Err(Refusal::Conflict(format!("{course} is already removed")));
     }
-    // An image that now bundles this id shadows the import: the bundled
+    // A `--modules` folder that now has this id shadows the import: that
     // course is what's loaded, and its events and boards aren't this
     // course's. Only a removal is left to such a course, and it changes
     // nothing that is loaded, so steps 1 and 2 don't apply.
     let shadowed = match state.modules.source() {
         Some(crate::web::LibrarySource::Server { modules_dir, .. }) => {
-            crate::module::bundled_ids(modules_dir).contains(course)
+            crate::module::bundled_ids(modules_dir.as_deref()).contains(course)
         }
         _ => false,
     };
     if shadowed && !matches!(change, Change::Remove { .. }) {
-        return Err(Refusal::Conflict(format!(
-            "{course} ships with the server, so only a new server image changes it"
+        return Err(Refusal::Conflict(crate::module::modules_flag_refusal(
+            course,
         )));
     }
 

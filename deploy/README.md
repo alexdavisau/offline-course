@@ -2,10 +2,21 @@
 
 The image runs `trainer serve` (the server role, built with
 `--no-default-features --features sandbox`) as uid 1000 on port 8747, with
-its data in `/data`, the repo's `modules/` read-only in `/app/modules`, and
-the Python sandbox runtime read-only in `/app/python`. Learners' Python and
-SQL run only inside the sandbox; there is no PTY, no Run command and no
-command check in the image.
+its data in `/data` and the Python sandbox runtime read-only in
+`/app/python`. Learners' Python and SQL run only inside the sandbox; there
+is no PTY, no Run command and no command check in the image.
+
+**The image ships with no courses** (Plan 2e.1). A clean install starts
+with an empty library; courses are added after install, by upload or from
+a GitHub source on the course management screens, and are kept in
+`/data/courses`. Nothing here passes `--modules` (`tests/deploy_compose.rs`
+holds the Dockerfile and the stack to that). To put the repo's modules on a
+server, pack them at the deployed commit and upload the package (README,
+"Packing courses" and "Moving a server off bundled courses"):
+
+```sh
+cargo run -q -- pack modules/* --out target/library.zip
+```
 
 ## Build
 
@@ -157,20 +168,41 @@ records (`python.wasm` by its SHA-256, `lib/` by its manifest digest), a
 missing or wrongly sized slot tmpfs, and a slot count that doesn't match the
 mounts, each with the reason on standard error.
 
-To check every bundled lesson in the image's own sandbox, from the repo
-root at the deployed commit (the image has no shell, so the module list is
-expanded on the Mac from the same `modules/`):
+### Checking courses after a deploy
 
-```sh
-ssh alex@192.168.1.22 "docker exec trainer /trainer validate --sandbox --sandbox-runtime /app/python $(cd modules && printf '/app/modules/%s ' */)"
-```
-
-Like `serve`, `validate --sandbox` first checks the runtime against the
-hashes the build records (`python.wasm`'s SHA-256 and `lib/`'s digest; a
-symbolic link in `lib/` is refused), so a passing run also vouches for the
-runtime.
+The image holds no courses, so there is nothing to `validate` in it. A
+course is checked in the server's own sandbox when it is imported: upload
+the package with **Validate only** (`?dry_run=true`) and read the import's
+report on **Courses**. Each course says *Would be: Installed* only if every
+lesson that runs code on a server passed on its solution and failed on its
+starter inside the sandbox; the terminal and Neovim lessons are listed as
+checked statically only, and any problem is listed as `file:line: reason`.
+Then upload it again without **Validate only** to install it. The runtime
+itself is vouched for at start-up (`serve` refuses one whose hashes don't
+match the build) and by the 5-minute self-test behind `/healthz`, neither
+of which needs a course.
 
 ## Rollback
+
+**Rolling back from the no-courses image (Plan 2e.1) to a 2e image** (one
+that still bundles `modules/` at `/app/modules`, such as
+`trainer-local:2026-10-21-d28f91d`): the old image's bundled ids win over
+the imports of the same ids, so the bundled courses load and the imported
+copies don't (a load problem names each); progress, files and events are
+the same either way, as they are keyed by course id. No data step.
+**But a bundled course is visible to everyone:** the old image ignores the
+visibility rule an import of the same id carries, so a course imported as
+**Only…** a group is shown to every learner from the moment the old image
+starts until you roll forward. (Rolling back to the 2d image in
+`compose.prev.yml` is the same: it has no rules at all.) Don't roll back
+while hidden courses matter. If you must, hide them by other means: a
+bundled course takes no rule, so disable the accounts of the learners who
+mustn't see them (**Admin users**) until you roll forward.
+
+**Before swapping to the no-courses image**, open each closed event's
+leaderboard once on the old server, so its final board is frozen in the
+database and doesn't depend on the course being imported again (README,
+"Moving a server off bundled courses", step 0).
 
 Put back the previous image and its compose together: `compose.prev.yml`
 is stack 39's compose before the test-mode deploy (Plan 2d.1), byte for byte

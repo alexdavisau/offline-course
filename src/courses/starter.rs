@@ -178,16 +178,27 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
 
 /// The starter as a zip: each file at `example-course/<path>`, deflated.
 pub fn zip() -> Vec<u8> {
+    write_zip(
+        files()
+            .into_iter()
+            .map(|(path, bytes)| (format!("{FOLDER}/{path}"), bytes)),
+    )
+}
+
+/// A deterministic zip of `entries` (package path, bytes), in the order
+/// given: each deflated, mode 0644, dated [`ZIP_TIME`], so the same files
+/// are the same bytes in every build. The starter and `trainer pack`
+/// ([`super::pack`]) both write their packages with it.
+pub fn write_zip(entries: impl IntoIterator<Item = (String, Vec<u8>)>) -> Vec<u8> {
     let opts = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .unix_permissions(0o644)
         .last_modified_time(ZIP_TIME);
     let mut w = ZipWriter::new(Cursor::new(Vec::new()));
     // Writing to memory fails only on a bug, never on input.
-    for (path, bytes) in files() {
-        w.start_file(format!("{FOLDER}/{path}"), opts)
-            .expect("a starter entry starts");
-        w.write_all(&bytes).expect("a starter entry writes");
+    for (path, bytes) in entries {
+        w.start_file(path, opts).expect("a zip entry starts");
+        w.write_all(&bytes).expect("a zip entry writes");
     }
-    w.finish().expect("the starter zip finishes").into_inner()
+    w.finish().expect("the zip finishes").into_inner()
 }

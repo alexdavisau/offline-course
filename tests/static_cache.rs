@@ -33,7 +33,7 @@ fn apps(data: &tempfile::TempDir) -> Vec<(Router, &'static str)> {
         trusted_proxies: vec![],
         cookie_secure: CookieSecure::Auto,
         data_dir: server_dir.clone(),
-        modules_dir: server_dir,
+        modules_dir: Some(server_dir),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     };

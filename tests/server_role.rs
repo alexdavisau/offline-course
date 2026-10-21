@@ -217,7 +217,7 @@ fn config(data: &Path, modules: &Path, origins: &[&str]) -> ServerConfig {
         trusted_proxies: vec![],
         cookie_secure: CookieSecure::Auto,
         data_dir: data.to_path_buf(),
-        modules_dir: modules.to_path_buf(),
+        modules_dir: Some(modules.to_path_buf()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     }
@@ -666,7 +666,8 @@ fn server_config_reads_public_origins_and_trusted_proxies() {
     assert_eq!(c.cookie_secure, CookieSecure::Always);
     assert_eq!(c.bind, "0.0.0.0:8747".parse().unwrap());
     assert_eq!(c.data_dir, data.path());
-    assert_eq!(c.modules_dir, Path::new("/app/modules"));
+    // No --modules: the deployed server starts with no courses (Plan 2e.1).
+    assert_eq!(c.modules_dir, None);
 
     // A flag given at all replaces that list; the other list stays.
     let args = ServeArgs {
@@ -680,7 +681,7 @@ fn server_config_reads_public_origins_and_trusted_proxies() {
     assert_eq!(c.public_origins[0].host_header(), "10.0.0.5:8747");
     assert_eq!(c.trusted_proxies.len(), 2);
     assert_eq!(c.bind.port(), 9000);
-    assert_eq!(c.modules_dir, Path::new("/m"));
+    assert_eq!(c.modules_dir.as_deref(), Some(Path::new("/m")));
     let args = ServeArgs {
         trusted_proxies: vec!["10.0.0.1".into()],
         ..ServeArgs::default()

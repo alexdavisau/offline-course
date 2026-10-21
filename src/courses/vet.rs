@@ -369,7 +369,7 @@ struct Ctx {
     jobs: Arc<Jobs>,
     store: Arc<CourseStore>,
     modules: Arc<SharedModules>,
-    modules_dir: PathBuf,
+    modules_dir: Option<PathBuf>,
     data_dir: PathBuf,
     #[cfg(feature = "sandbox")]
     sandbox: Option<Arc<crate::sandbox::Sandbox>>,
@@ -658,7 +658,7 @@ fn work(ctx: Ctx, slot: &OwnedSemaphorePermit, bundles: Vec<Bundle>) -> JobState
     for line in quarantine_orphans(&ctx.store, &ctx.data_dir, &ctx.jobs, slot) {
         (ctx.log)(line);
     }
-    let bundled = crate::module::bundled_ids(&ctx.modules_dir);
+    let bundled = crate::module::bundled_ids(ctx.modules_dir.as_deref());
     let mut state = JobState::Done;
     let mut reload = false;
     for b in bundles {
@@ -782,6 +782,16 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         if differs {
             let why = format!("{name}: {}", visibility::upload_rule_conflict(&b.id));
             return Ok((done(report, Outcome::Refused, vec![why]), false));
+        }
+        // A new course's rule may not orphan an assignment of its id (E10):
+        // since Plan 2e.1 an id a server bundled can have them.
+        if matches!(plan, InstallPlan::New { .. }) && *rule != Visibility::ALL {
+            if let Err(r) = ctx.store.check_import_rule(&b.id, rule) {
+                return Ok((
+                    done(report, Outcome::Refused, vec![format!("{name}: {r}")]),
+                    false,
+                ));
+            }
         }
     }
     // A removed course comes back when its source imports it again.

@@ -2,8 +2,8 @@
 // The course management and learner screens' pure rules (Plan 2e Task 10).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDiagnostic, groupDiagnostics, authoringSection, outcomeText, packageLine, backoffMs, transient } from "../../web/views/manage_courses.js";
-import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts } from "../../web/views/manage_course.js";
+import { parseDiagnostic, groupDiagnostics, authoringSection, outcomeText, packageLine, backoffMs, transient, sourceText, EMPTY_LIBRARY } from "../../web/views/manage_courses.js";
+import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts, bundledText } from "../../web/views/manage_course.js";
 import { dueLabel, daysUntil, localToday, reminderItems, isFinished, DUE_SOON_DAYS, missingText, STATUS_LABELS, reminders, DISMISSED_KEY } from "../../web/views/reminders.js";
 import { updateAllPlan, applyBody, waitForCheck, STANDING_LINE } from "../../web/views/manage_updates.js";
 import { flightLock } from "../../web/ui.js";
@@ -401,4 +401,24 @@ test("Check now polling retries a lost connection with back-off", async () => {
   assert.deepEqual(waits, [1000, 1000, 2000, 4000, 1000], "backs off, then the normal pace");
   assert.equal(answers.length, 0);
   assert.deepEqual(said, ["error", "error", "error", "meta"]);
+});
+
+// ---------- Plan 2e.1: the server ships with no courses ----------
+
+test("an empty Courses screen says so and offers both ways in", () => {
+  assert.equal(EMPTY_LIBRARY.title, "No courses yet");
+  assert.equal(EMPTY_LIBRARY.importLabel, "Import course");
+  assert.equal(EMPTY_LIBRARY.sourceLabel, "Add a source");
+  assert.equal(EMPTY_LIBRARY.sourceHref, "#/manage/sources");
+});
+
+test("a --modules course is labelled neutrally, never as shipping with the server", () => {
+  assert.equal(sourceText({ kind: "bundled" }, []), "Loaded from --modules");
+  assert.equal(sourceText({ kind: "imported", source: { kind: "source", id: "s1" } }, [{ id: "s1", repo: "o/r" }]), "From GitHub o/r");
+  assert.equal(sourceText({ kind: "imported", source: { kind: "upload" }, imported_by: "ada" }, []), "Uploaded by ada");
+  for (const assign of [true, false]) {
+    const text = bundledText({ assign });
+    assert.match(text, /--modules folder/);
+    assert.doesNotMatch(text, /ships with the server/i);
+  }
 });

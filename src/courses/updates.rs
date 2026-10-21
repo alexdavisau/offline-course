@@ -904,7 +904,7 @@ pub fn apply_blocking(state: &AppState, which: &Which, by: &User) -> Result<Appl
             "this server's library can't take imported courses".into(),
         ));
     };
-    let bundled = crate::module::bundled_ids(modules_dir);
+    let bundled = crate::module::bundled_ids(modules_dir.as_deref());
     let may = |c: &Course| {
         server.course_policy.can_manage(
             by,
@@ -962,10 +962,7 @@ pub fn apply_blocking(state: &AppState, which: &Which, by: &User) -> Result<Appl
             })
         };
         if bundled.contains(&id) {
-            skip(
-                &mut out,
-                format!("{id} ships with the server, so only a new server image changes it"),
-            );
+            skip(&mut out, crate::module::modules_flag_refusal(&id));
             continue;
         }
         let Some(c) = store.course(&id).map_err(Refusal::Store)? else {

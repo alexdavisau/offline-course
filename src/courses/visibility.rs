@@ -16,7 +16,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -100,7 +99,8 @@ pub struct Viewer {
     /// The module set and where its bundled and imported folders are, to
     /// tell a bundled module from an import.
     set: Arc<ModuleSet>,
-    bundled_dir: PathBuf,
+    /// `None` without a `--modules` folder: then nothing is bundled.
+    bundled_dir: Option<PathBuf>,
     courses_dir: PathBuf,
     /// The module of the live event `user` is a member of.
     event_module: Option<String>,
@@ -121,7 +121,7 @@ impl Viewer {
             rules: HashMap::new(),
             unreadable: false,
             set,
-            bundled_dir: PathBuf::new(),
+            bundled_dir: None,
             courses_dir: PathBuf::new(),
             event_module: None,
         };
@@ -138,7 +138,7 @@ impl Viewer {
             viewer.everything = true;
             return viewer;
         };
-        viewer.bundled_dir = modules_dir.clone();
+        viewer.bundled_dir.clone_from(modules_dir);
         viewer.courses_dir = crate::module::courses_dir(data_dir);
         match courses.courses() {
             Ok(rows) => {
@@ -186,13 +186,15 @@ impl Viewer {
         viewer
     }
 
-    /// Whether the loaded module `id` ships with the server: its folder is
-    /// in the bundled folder, not under `{data}/courses`.
+    /// Whether the loaded module `id` is from the server's `--modules`
+    /// folder: its folder is in that one, not under `{data}/courses`.
+    /// Never, on a server without one.
     fn bundled(&self, id: &str) -> bool {
+        let Some(dir) = &self.bundled_dir else {
+            return false;
+        };
         self.set.modules.iter().any(|m| {
-            m.id == id
-                && m.root.starts_with(&self.bundled_dir)
-                && !m.root.starts_with(&self.courses_dir)
+            m.id == id && m.root.starts_with(dir) && !m.root.starts_with(&self.courses_dir)
         })
     }
 
@@ -253,15 +255,36 @@ pub fn upload_rule_conflict(id: &str) -> String {
 /// The people (usernames) who hold a live assignment of `course` that
 /// `to` would hide it from, read in the same transaction as the change
 /// (E10). Admins and facilitators always see it, so never count.
-fn orphaned_assignees(
-    tx: &Transaction<'_>,
+/// E10 for a rule `to` on `course`: refused (409, naming them) when it
+/// would hide the course from someone with a live assignment of it.
+/// [`CourseStore::set_visibility`] and a new import's rule both use it:
+/// since Plan 2e.1 a new import can take an id that has assignments from
+/// when a server bundled it.
+pub(super) fn refuse_hiding_assignees(
+    conn: &rusqlite::Connection,
     course: &str,
     to: &Visibility,
-) -> rusqlite::Result<Vec<String>> {
-    super::assign::hidden_assignees(tx, course, Some(to))
+) -> Result<(), Refusal> {
+    let orphaned = super::assign::hidden_assignees(conn, course, Some(to))?;
+    if orphaned.is_empty() {
+        return Ok(());
+    }
+    Err(Refusal::Conflict(format!(
+        "That would hide {course} from {}, who {} an assignment of it: remove {} first",
+        super::assign::listed(&orphaned),
+        if orphaned.len() == 1 { "has" } else { "have" },
+        if orphaned.len() == 1 { "it" } else { "them" },
+    )))
 }
 
 impl CourseStore {
+    /// [`refuse_hiding_assignees`] for an import's rule, before it stages
+    /// anything (the dry run reports it too); the install checks it again
+    /// in its own transaction.
+    pub fn check_import_rule(&self, course: &str, to: &Visibility) -> Result<(), Refusal> {
+        refuse_hiding_assignees(&self.conn(), course, to)
+    }
+
     /// Sets imported course `course`'s rule to `to`, appending a
     /// `visibility` row to `cm_log` in the same IMMEDIATE transaction
     /// (outcome `ok`, or `unchanged` for the rule it already has).
@@ -278,15 +301,7 @@ impl CourseStore {
             let c = get_course(tx, course)?
                 .ok_or_else(|| Refusal::NotFound(format!("No course {course}")))?;
             super::groups::require_live(tx, to.targets())?;
-            let orphaned = orphaned_assignees(tx, course, to)?;
-            if !orphaned.is_empty() {
-                return Err(Refusal::Conflict(format!(
-                    "That would hide {course} from {}, who {} an assignment of it: remove {} first",
-                    super::assign::listed(&orphaned),
-                    if orphaned.len() == 1 { "has" } else { "have" },
-                    if orphaned.len() == 1 { "it" } else { "them" },
-                )));
-            }
+            refuse_hiding_assignees(tx, course, to)?;
             let changed = Visibility::parse(&c.visibility_json).as_ref() != Some(to);
             if changed {
                 tx.execute(

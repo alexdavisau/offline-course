@@ -72,7 +72,7 @@ impl Env {
             CourseStore::open(&data.path().join("progress.db"), Arc::new(SystemClock)).unwrap(),
         );
         let (modules, _) = SharedModules::library(LibrarySource::Server {
-            modules_dir: bundled.path().to_path_buf(),
+            modules_dir: Some(bundled.path().to_path_buf()),
             data_dir: data.path().to_path_buf(),
             courses: store.clone(),
         });
@@ -89,7 +89,7 @@ impl Env {
     }
 
     fn bundled_ids(&self) -> HashSet<String> {
-        trainer::module::bundled_ids(self.bundled.path())
+        trainer::module::bundled_ids(Some(self.bundled.path()))
     }
 
     fn plan(
@@ -425,7 +425,7 @@ fn bundled_id_import_refused() {
     let files = course("crs", "2.0.0", "Import");
     let e = env.plan("crs", "2.0.0", &files, &upload()).unwrap_err();
     assert_eq!(e.status(), 409);
-    assert!(e.to_string().contains("ships with the server"), "{e}");
+    assert!(e.to_string().contains("--modules folder"), "{e}");
 
     // The same rule through a wire bundle.
     let src = tempfile::tempdir().unwrap();
@@ -435,7 +435,7 @@ fn bundled_id_import_refused() {
         .store
         .plan_install(&b, &source("s1"), &env.bundled_ids())
         .unwrap_err();
-    assert!(e.to_string().contains("ships with the server"), "{e}");
+    assert!(e.to_string().contains("--modules folder"), "{e}");
 }
 
 #[test]
@@ -1232,14 +1232,14 @@ fn broken_bundled_folder_still_reserves_its_id() {
             set.load_errors
         );
     }
-    let ids = trainer::module::bundled_ids(env.bundled.path());
+    let ids = trainer::module::bundled_ids(Some(env.bundled.path()));
     for id in ["crs", "dup", "bare"] {
         assert!(ids.contains(id), "{id}: {ids:?}");
     }
     let e = env
         .plan("bare", "1.0.0", &course("bare", "1.0.0", "X"), &upload())
         .unwrap_err();
-    assert!(e.to_string().contains("ships with the server"), "{e}");
+    assert!(e.to_string().contains("--modules folder"), "{e}");
 }
 
 /// M6: activate refuses a removed course and a version whose folder is gone.
@@ -1324,4 +1324,66 @@ fn small_store_and_secret_rules() {
         )
         .unwrap();
     assert!(env.store.log("crs", 50).is_err());
+}
+
+/// Plan 2e.1 review I1: a new course's rule is held to E10 inside the
+/// install's own transaction, so an id with assignments from when a
+/// server bundled it can't be installed hidden from its assignee, even
+/// if the vetting's early check raced an assignment.
+#[test]
+fn a_new_courses_rule_cannot_hide_it_from_an_assignee() {
+    use trainer::courses::targets::Target;
+    use trainer::courses::visibility::{Mode, Visibility};
+    let env = Env::new();
+    // Assigned while there was no row (as for a bundled course).
+    env.store
+        .assign(
+            "greet",
+            None,
+            &[Target::User("u-mel".into())],
+            None,
+            Some("u-admin"),
+        )
+        .unwrap();
+    let files = course("greet", "1.0.0", "Greet");
+    let plan = env.plan("greet", "1.0.0", &files, &Origin::Upload).unwrap();
+    assert!(matches!(plan, InstallPlan::New { .. }), "{plan:?}");
+    let only_ada = Visibility {
+        mode: Mode::Only(vec![Target::User("u-ada".into())]),
+    };
+    let e = env
+        .store
+        .record_install_with_visibility(
+            "greet",
+            "1.0.0",
+            &plan,
+            &Origin::Upload,
+            &serde_json::json!({}),
+            Some("u-admin"),
+            Some(&only_ada),
+        )
+        .unwrap_err();
+    assert!(matches!(e, Refusal::Conflict(_)), "{e:?}");
+    assert!(e.to_string().contains("That would hide greet from"), "{e}");
+    assert!(
+        env.store.course("greet").unwrap().is_none(),
+        "nothing recorded"
+    );
+    assert!(env.store.check_import_rule("greet", &only_ada).is_err());
+    // A rule that reaches the assignee is fine.
+    let with_mel = Visibility {
+        mode: Mode::Only(vec![Target::User("u-mel".into())]),
+    };
+    env.store.check_import_rule("greet", &with_mel).unwrap();
+    env.store
+        .record_install_with_visibility(
+            "greet",
+            "1.0.0",
+            &plan,
+            &Origin::Upload,
+            &serde_json::json!({}),
+            Some("u-admin"),
+            Some(&with_mel),
+        )
+        .unwrap();
 }

@@ -103,7 +103,7 @@ impl Env {
         let store =
             Arc::new(CourseStore::open(&data.join("progress.db"), Arc::new(SystemClock)).unwrap());
         let (modules, _) = SharedModules::library(LibrarySource::Server {
-            modules_dir: bundled.clone(),
+            modules_dir: Some(bundled.clone()),
             data_dir: data.clone(),
             courses: store.clone(),
         });
@@ -113,7 +113,7 @@ impl Env {
             trusted_proxies: Vec::new(),
             cookie_secure: Default::default(),
             data_dir: data.clone(),
-            modules_dir: bundled,
+            modules_dir: Some(bundled),
             facilitator_course_scope: scope,
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
@@ -527,10 +527,10 @@ async fn bundled_courses_read_only() {
     for user in [&env.ada, &env.fay] {
         let (status, body) = env.activate(user, "events", "0.1.0").await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert!(error_of(&body).contains("ships with the server"), "{body}");
+        assert!(error_of(&body).contains("--modules folder"), "{body}");
         let (status, body) = env.remove(user, "events").await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert!(error_of(&body).contains("ships with the server"), "{body}");
+        assert!(error_of(&body).contains("--modules folder"), "{body}");
     }
     // Listed and shown as read-only; still loaded.
     let (_, list) = env.send(&env.ada, Method::GET, COURSES, None).await;
@@ -1466,7 +1466,7 @@ async fn a_course_shadowed_by_a_bundled_id_can_be_removed() {
 
     let (status, body) = env.activate(&env.ada, "notes", "1.0.0").await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert!(error_of(&body).contains("ships with the server"), "{body}");
+    assert!(error_of(&body).contains("--modules folder"), "{body}");
 
     let before = env.rows().len();
     let (status, body) = env.remove(&env.ada, "notes").await;

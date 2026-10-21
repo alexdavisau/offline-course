@@ -30,9 +30,6 @@ use crate::eventmode::EventStore;
 pub const DEFAULT_BIND: &str = "0.0.0.0:8747";
 /// The data directory inside the container.
 pub const DEFAULT_DATA_DIR: &str = "/data";
-/// The bundled modules inside the container.
-pub const DEFAULT_MODULES_DIR: &str = "/app/modules";
-
 /// `trainer serve` flags. A list flag given at all replaces that list from
 /// `config.toml`; one never given leaves the file's list in place.
 #[derive(clap::Args, Debug, Clone, Default)]
@@ -43,7 +40,9 @@ pub struct ServeArgs {
     /// Where progress, accounts and `config.toml` live [default: /data]
     #[arg(long)]
     pub data_dir: Option<String>,
-    /// The modules directory [default: /app/modules]
+    /// A folder of modules to load read-only, for development and tests.
+    /// The deployed server has none: it starts with no courses, and they
+    /// are imported (an upload or a GitHub source)
     #[arg(long)]
     pub modules: Option<PathBuf>,
     /// A URL learners reach the server by, e.g. https://trainer.example.org (repeatable)
@@ -471,7 +470,10 @@ pub struct ServerConfig {
     pub trusted_proxies: Vec<IpNet>,
     pub cookie_secure: CookieSecure,
     pub data_dir: PathBuf,
-    pub modules_dir: PathBuf,
+    /// `--modules`: a folder of read-only modules, for development and
+    /// tests. `None` on the deployed server (Plan 2e.1), which starts with
+    /// no courses.
+    pub modules_dir: Option<PathBuf>,
     /// Which courses a facilitator manages (Plan 2e, Alex Q1: `all`).
     pub facilitator_course_scope: crate::courses::policy::FacilitatorScope,
     /// Hours between course update checks (`--update-check-hours`, 1–168).
@@ -546,9 +548,7 @@ impl ServerConfig {
             trusted_proxies,
             cookie_secure: file.cookie_secure.unwrap_or_default(),
             data_dir: data_dir.to_path_buf(),
-            modules_dir: overrides
-                .modules
-                .unwrap_or_else(|| PathBuf::from(DEFAULT_MODULES_DIR)),
+            modules_dir: overrides.modules,
             facilitator_course_scope: overrides.facilitator_course_scope.unwrap_or_default(),
             update_check_hours: overrides
                 .update_check_hours
@@ -1034,7 +1034,8 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
     {
         println!("{line}");
     }
-    // The bundled modules, then each imported course's active version;
+    // The `--modules` folder if one is given, then each imported course's
+    // active version;
     // every reload after this one runs off the async workers.
     let (modules, _) = SharedModules::library(crate::web::LibrarySource::Server {
         modules_dir: config.modules_dir.clone(),
@@ -1045,12 +1046,19 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
     for d in &set.load_errors {
         println!("{d}");
     }
-    println!(
-        "loaded {} modules from {} ({} problems)",
-        set.modules.len(),
-        config.modules_dir.display(),
-        set.load_errors.len()
-    );
+    match &config.modules_dir {
+        Some(dir) => println!(
+            "loaded {} modules from --modules {} and the imported courses ({} problems)",
+            set.modules.len(),
+            dir.display(),
+            set.load_errors.len()
+        ),
+        None => println!(
+            "loaded {} imported courses ({} problems)",
+            set.modules.len(),
+            set.load_errors.len()
+        ),
+    }
     drop(set);
     let modules = Arc::new(modules);
     let rt = tokio::runtime::Runtime::new()?;

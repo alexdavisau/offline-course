@@ -115,10 +115,13 @@ pub(super) fn stores(state: &AppState) -> Result<(Arc<ServerState>, Arc<CourseSt
     Ok((server, store))
 }
 
-/// The ids the image's modules folder claims (read-only courses).
+/// The ids the server's `--modules` folder claims (read-only courses);
+/// none on a server started without one, as deployed (Plan 2e.1).
 fn bundled_ids(state: &AppState) -> HashSet<String> {
     match state.modules.source() {
-        Some(LibrarySource::Server { modules_dir, .. }) => crate::module::bundled_ids(modules_dir),
+        Some(LibrarySource::Server { modules_dir, .. }) => {
+            crate::module::bundled_ids(modules_dir.as_deref())
+        }
         _ => HashSet::new(),
     }
 }
@@ -126,7 +129,7 @@ fn bundled_ids(state: &AppState) -> HashSet<String> {
 fn bundled_refusal(id: &str) -> ApiError {
     error(
         StatusCode::CONFLICT,
-        format!("{id} ships with the server, so only a new server image changes it"),
+        crate::module::modules_flag_refusal(id),
     )
 }
 

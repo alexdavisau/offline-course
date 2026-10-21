@@ -35,9 +35,10 @@ RUN cargo build --release --locked --no-default-features --features sandbox \
 
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=build /src/target/release/trainer /trainer
-# Root-owned, so the server (uid 1000) can read the modules and the runtime
-# but not change them.
-COPY modules /app/modules
+# The server ships with no courses (Plan 2e.1): they are imported after
+# install, by upload or from a GitHub source, into /data/courses.
+# `trainer pack` makes a package of module folders. The runtime is
+# root-owned, so the server (uid 1000) can read it but not change it.
 COPY --from=build /runtime/python /app/python
 # The runtime's licences: CPython (PSF-2.0), SQLite (public domain) and
 # wasi-libc, which python.wasm links statically.
@@ -52,4 +53,4 @@ HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/trainer","healthcheck
 # The sandbox's scratch is one size-capped tmpfs per slot at /sandbox/0 …
 # /sandbox/<N-1> (deploy/compose.yml, written by deploy/render-compose.sh).
 # Without them the server refuses to start, saying what to mount.
-ENTRYPOINT ["/trainer","serve","--data-dir","/data","--modules","/app/modules","--bind","0.0.0.0:8747","--sandbox-runtime","/app/python","--sandbox-scratch","/sandbox"]
+ENTRYPOINT ["/trainer","serve","--data-dir","/data","--bind","0.0.0.0:8747","--sandbox-runtime","/app/python","--sandbox-scratch","/sandbox"]

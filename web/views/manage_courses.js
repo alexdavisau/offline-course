@@ -191,8 +191,10 @@ export function refusalView(e) {
 
 // ---------- the list ----------
 
-function sourceText(c, sources) {
-  if (c.kind === "bundled") return "Ships with the server";
+/** Where a course came from. A deployed server ships with no courses; a
+ * `kind: "bundled"` course is from a developer's `--modules` folder. */
+export function sourceText(c, sources) {
+  if (c.kind === "bundled") return "Loaded from --modules";
   if (c.source && c.source.kind === "source") {
     const s = sources.find((x) => x.id === c.source.id);
     return s ? `From GitHub ${s.repo}` : "From a GitHub source";
@@ -222,6 +224,15 @@ function courseCard(c, sources) {
     live ? h("p", { class: "live-note" }, live) : null,
   );
 }
+
+/** What the Courses screen says with no courses (a new server ships with none). */
+export const EMPTY_LIBRARY = {
+  title: "No courses yet",
+  text: "This server has no courses. Import a course package (.zip), or add a GitHub source and import from it.",
+  importLabel: "Import course",
+  sourceLabel: "Add a source",
+  sourceHref: "#/manage/sources",
+};
 
 export async function manageCoursesView(_params, ctx) {
   const [{ courses }, srcs, groupList, names] = await Promise.all([
@@ -272,7 +283,21 @@ export async function manageCoursesView(_params, ctx) {
   );
 
   const listArea = h("ul", { class: "manage-list" });
-  const drawList = (list) => listArea.replaceChildren(...(list.length ? list.map((c) => courseCard(c, srcs)) : [h("li", { class: "meta" }, "No courses yet.")]));
+  // A new server has no courses: say so, and offer both ways to add one.
+  const empty = () =>
+    h(
+      "li",
+      { class: "manage-card empty-library" },
+      h("h3", {}, EMPTY_LIBRARY.title),
+      h("p", { class: "meta" }, EMPTY_LIBRARY.text),
+      h(
+        "div",
+        { class: "card-actions" },
+        h("button", { type: "button", class: "primary", onclick: () => { form.scrollIntoView({ block: "start" }); file.focus(); } }, EMPTY_LIBRARY.importLabel),
+        h("a", { class: "button", href: EMPTY_LIBRARY.sourceHref }, EMPTY_LIBRARY.sourceLabel),
+      ),
+    );
+  const drawList = (list) => listArea.replaceChildren(...(list.length ? list.map((c) => courseCard(c, srcs)) : [empty()]));
   async function refreshList() {
     try {
       const fresh = await api.manageCourses();

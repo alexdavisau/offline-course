@@ -2,7 +2,7 @@
 
 A browser-first training framework. Self-contained modules slot in, and one Rust binary (`trainer`) serves them. Lessons are checked automatically: answers, files, SQL, commands, and multi-step criteria. Each lesson gets an embedded editor, terminal or Neovim. Phase 1 is the local app. The server role, sync and login come later.
 
-Bundled modules: `python` (15 lessons) and `vim` (12 lessons). Screens: the library, a module page, the lesson (instructions beside an editor, terminal or Neovim; tabs on a phone), **My progress**, and **Theme** (the configurator). See [Themes](#themes).
+The local app serves the repo's `modules/` (eight modules: `case-0`, `case-1`, `foundations`, `neovim-config`, `python`, `shell`, `sql`, `vim`); the server ships with none ([Server role](#server-role)). Screens: the library, a module page, the lesson (instructions beside an editor, terminal or Neovim; tabs on a phone), **My progress**, and **Theme** (the configurator). See [Themes](#themes).
 
 Every lesson follows the lesson standard in design §3.7 ("Lesson standard"): a `## Concept` section that assumes no knowledge beyond earlier lessons, a worked `## Example`, a `## Try it` task, an optional `## Hint`, and a `## Check` that says in plain words what is checked. The loader rejects a lesson that is missing a required heading. Ideas that aren't specific to the tool get their own short concept lesson first, checked by predicting a result.
 
@@ -12,7 +12,7 @@ Learners never see the `## Check` section; it is for authors and reviewers. `## 
 
 ## Quickstart
 
-Needs Rust (stable). The bundled modules need `python3` and `nvim` on `PATH`.
+Needs Rust (stable). The local app's modules in `modules/` need `python3` and `nvim` on `PATH`.
 
 ```sh
 cargo run -- local --open
@@ -122,6 +122,8 @@ At `#/settings/theme`:
 
 `trainer serve` runs the shared server: accounts, invites and learner pages, and the device sync API (`/api/sync/*`).
 
+**A new server has no courses.** The image ships with none (Plan 2e.1): courses are added after install, by upload or from a GitHub source ([Course management](#course-management)), and `trainer pack` makes a package of module folders, such as the repo's `modules/`. `serve` starts cleanly with an empty library. `--modules <dir>` still loads a folder of modules read-only, for development and tests; nothing in `deploy/` passes it. The local app (`trainer local`) is unchanged and serves `./modules` as before.
+
 **Learner code runs in a sandbox.** Python and SQL (the `python` and `sql_rows` checks, `sqlcheck` goals and **Run**) execute inside a wasmtime WebAssembly sandbox in the server process: CPython 3.15 and SQLite 3.54 built for WASI, no network, no host files. Only the read-only runtime and stdlib are visible, plus the lesson's inputs in memory and a private scratch tmpfs. Shells, Vim and Neovim lessons are never run on the server.
 
 | Flag | Environment variable | Default | Meaning |
@@ -212,13 +214,49 @@ Plan 2d.1. A test event runs under an event's exact rules (play and gated chapte
 
 ## Course management
 
-Course management (Plan 2e) lets admins and facilitators bring courses into a running server without a new image: upload a package, or import from a GitHub repository. It exists only in the server role (`#/manage`, the **Manage** link in the header); the routes are not mounted in the local app (404).
+Course management (Plan 2e) lets admins and facilitators bring courses into a running server without a new image: upload a package, or import from a GitHub repository. It is the only way courses reach a deployed server, which ships with none (Plan 2e.1): on a new server **Courses** says "No courses yet", with **Import course** and **Add a source**. It exists only in the server role (`#/manage`, the **Manage** link in the header); the routes are not mounted in the local app (404).
+
+### Packing courses: `trainer pack`
+
+`trainer pack <module-dir>... --out <file.zip>` writes module folders as one package for **Import course**:
+
+```sh
+trainer pack modules/* --out library.zip
+```
+
+Each folder must pass `trainer validate` (nothing is written otherwise); dotfiles and `__pycache__/` are left out, a symbolic link or a repeated id refuses the package, and the zip is read back with the server's own package reader before it is written, so it is one an import takes. The same files give the same bytes. All eight repo modules fit in one package. Details: [AUTHORING §14.2](docs/AUTHORING.md#142-importing-a-course).
+
+### Moving a server off bundled courses
+
+Before Plan 2e.1 the image bundled the repo's eight modules (`case-0`, `case-1`, `foundations`, `neovim-config`, `python`, `shell`, `sql`, `vim`). Progress, working files, assignments and events are keyed by course id, never by where a course came from, so there is no data step:
+
+0. **Before the swap, on the old server:** open the leaderboard of every closed event once (**Events**, each closed event's board), so every final board is frozen and no longer depends on the import; and list the assignments (`GET /api/manage/assignments`) of the ids you mean to import under a visibility rule (step 2). Back up `/data`.
+1. Deploy the new image. Until step 2 those ids are simply missing: the library and **Courses** don't list them, their lessons answer 404, a draft event on one can't open (as after a rollback), and a closed event's kept final board still shows (a board never shown since its close can't be worked out until step 2). Nothing fails to start.
+2. Pack the same modules at the deployed commit, so the versions match, and upload each package with **Validate only** first. Each course installs as a new import. One package with no rule, visible to everyone:
+
+   ```sh
+   trainer pack modules/* --out library.zip
+   ```
+
+   **Several packages with different rules.** An upload's visibility rule (the editor on **Courses**, or `?visibility=` on the upload) applies to every course in that package, so split the courses by who should see them. For example a public library and a package for one group:
+
+   ```sh
+   trainer pack modules/python modules/sql modules/shell modules/vim modules/neovim-config --out library.zip
+   trainer pack modules/case-0 modules/case-1 modules/foundations --out cases.zip
+   ```
+
+   Create the group first (**Groups**: a rule names a group by id, and an unknown group is refused), upload `library.zip` with no rule, then `cases.zip` with **Only…** that group. Check the rule on each course's page.
+
+   **Assignments hold a rule back.** Assignments are kept by course id, so one made while a course was bundled still stands. An import whose rule would hide the course from someone with an assignment of it is refused, naming them, on **Validate only** as well (the same rule as changing a course's visibility). Remove those assignments first, or widen the rule to include those people.
+3. Everything reconnects: each learner's progress and working files, assignments, and event boards. `tests/no_bundled.rs` plays exactly this.
+
+Import the same versions the image bundled: an event records its course's version, and a started or closed event scores only that version.
 
 ### Importing a course
 
 - **Upload** a `.zip` on **Courses** (`#/manage`), or add a **GitHub source** on **Sources** and press **Import now**. **Validate only** (`?dry_run=true`) vets the package and installs nothing.
 - **Vetting.** Every course is treated as code and checked before anyone sees it: every static check `validate` runs, and on a server with the sandbox, each code-running lesson's solution must pass and its starter must fail, inside the sandbox. Nothing from a course runs on the host. The report lists each course's problems as `file:line: reason`, with a link to the AUTHORING section. A package with several courses vets each one separately: one refused course doesn't stop the others. The package's caps and file rules (below) are checked first, for the whole package: a package that breaks them is refused before any course is vetted.
-- **Version rules.** A new id installs and activates. A higher version from the same place installs: an upload activates at once (unless a live event uses the course, see *Updates*), a GitHub version waits as **Update ready**. The same version with the same content changes nothing; the same version with different content is refused ("bump the version"); a lower version is refused (roll back instead). Bundled ids, the id `upload`, and ids already imported from somewhere else are refused.
+- **Version rules.** A new id installs and activates. A higher version from the same place installs: an upload activates at once (unless a live event uses the course, see *Updates*), a GitHub version waits as **Update ready**. The same version with the same content changes nothing; the same version with different content is refused ("bump the version"); a lower version is refused (roll back instead). The id `upload` and ids already imported from somewhere else are refused; on a server started with `--modules` (development only), so are the ids in that folder (the Plan 2e "bundled ids are reserved" rule, which no longer applies to a deployed server).
 - **Roll back and forward.** Every version is kept in `{data}/courses/<id>/<version>/`. On the course's page, **Activate** a kept version (it reads **Roll back** or **Roll forward**). Progress carries forward by lesson `revision`.
 - **Remove** unloads a course and marks it removed; its files, versions and progress stay, and its assignments are removed. Re-importing it from the same place restores the course (not its assignments).
 - **The starter module and the reference.** **Schema reference** (`#/manage/authoring`) shows [docs/AUTHORING.md](docs/AUTHORING.md) with a contents list, and **Download starter module** gives `example-course.zip`, a three-lesson course that validates and imports as it is.
@@ -257,7 +295,7 @@ The package layout, what is skipped and refused, the caps and the version rules 
 
 ### Visibility
 
-- **Default: everyone.** A course's page sets **Everyone**, **Only…** or **Everyone except…**, naming people and groups. An upload can set the rule at import (the visibility editor on **Courses**); a GitHub import can't, so set it on the course's page afterwards. Bundled courses are always visible to everyone.
+- **Default: everyone.** A course's page sets **Everyone**, **Only…** or **Everyone except…**, naming people and groups. An upload can set the rule at import (the visibility editor on **Courses**); a GitHub import can't, so set it on the course's page afterwards. Courses from a `--modules` folder (development only) are always visible to everyone.
 - **Hidden means absent.** A hidden course is missing from the library, the progress page, direct links, its lesson routes, its images (`/module-assets`), and a paired device's course list and bundle. Every one of those answers exactly as for a course that doesn't exist. Progress from a hidden course drops off the progress page while it is hidden, and comes back when it is visible again.
 - **Who always sees a course:** admins, facilitators, and a member of a live event on it. The event exemption covers playing the course in the web app during the event only: a paired local app's course list and bundle use the course's normal rule, so a member it is hidden from can't download it to a device, even during the event.
 
@@ -271,7 +309,7 @@ The package layout, what is skipped and refused, the caps and the version rules 
 
 ### Who manages which course
 
-`--facilitator-course-scope` decides what a facilitator may change. The default, `all`, lets every facilitator manage every imported course and every source: update, roll back, remove, set visibility, assign, set or clear a token. Admins always manage everything, and nobody changes a bundled course (it can still be assigned). The optional switch `own` limits a facilitator to the courses they imported and the sources they added; any facilitator can still import a new course and read every list. Under `own`, importing through someone else's source is refused because it would use their token: add your own source for the same repository instead.
+`--facilitator-course-scope` decides what a facilitator may change. The default, `all`, lets every facilitator manage every imported course and every source: update, roll back, remove, set visibility, assign, set or clear a token. Admins always manage everything, and nobody changes a course from a `--modules` folder (development only; it can still be assigned). The optional switch `own` limits a facilitator to the courses they imported and the sources they added; any facilitator can still import a new course and read every list. Under `own`, importing through someone else's source is refused because it would use their token: add your own source for the same repository instead.
 
 ### Secrets and backups
 
