@@ -112,6 +112,7 @@ impl Env {
             data_dir: data,
             modules_dir: bundled,
             facilitator_course_scope: Default::default(),
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let hooks = ServerHooks {
             clock: Arc::new(SystemClock),

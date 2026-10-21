@@ -34,6 +34,7 @@ pub mod sources;
 pub mod starter;
 pub mod swap;
 pub mod targets;
+pub mod updates;
 pub mod vet;
 pub mod visibility;
 

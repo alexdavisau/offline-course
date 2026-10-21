@@ -91,6 +91,7 @@ impl Server {
             data_dir: data.path().to_path_buf(),
             modules_dir: modules,
             facilitator_course_scope: scope,
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let gh = github_stub::FakeGithub::new();
         let hooks = ServerHooks {
@@ -832,6 +833,9 @@ impl Server {
         } else if *method == Method::PUT && path.ends_with("/secret") {
             req = req.header("content-type", "text/plain");
             Body::from("github_pat_rolesprobe")
+        } else if path.ends_with("/updates/apply") {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"all": true}).to_string())
         } else if path.ends_with("/visibility") {
             req = req.header("content-type", "application/json");
             Body::from(json!({"mode": "all"}).to_string())

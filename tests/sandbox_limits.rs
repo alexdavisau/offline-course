@@ -201,6 +201,7 @@ impl Server {
             data_dir: data.path().to_path_buf(),
             modules_dir: modules.path().to_path_buf(),
             facilitator_course_scope: Default::default(),
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let mut state = AppState::server_with(shared_modules, config, hooks).unwrap();
         state.sandbox = Some(shared().sandbox.clone());

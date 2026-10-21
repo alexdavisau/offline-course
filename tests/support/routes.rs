@@ -106,6 +106,10 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::DELETE, "/api/manage/sources/{src}/secret"),
     (Method::POST, "/api/manage/sources/{src}/import"),
     (Method::PUT, "/api/manage/courses/{id}/visibility"),
+    // The update check (Task 6).
+    (Method::GET, "/api/manage/updates"),
+    (Method::POST, "/api/manage/updates/check"),
+    (Method::POST, "/api/manage/updates/apply"),
     // Facilitator (server role only).
     (Method::GET, "/api/facilitator/events"),
     (Method::POST, "/api/facilitator/events"),

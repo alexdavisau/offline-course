@@ -66,6 +66,7 @@ impl Server {
             data_dir: data.path().to_path_buf(),
             modules_dir: modules.path().to_path_buf(),
             facilitator_course_scope: Default::default(),
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let clock = Arc::new(ManualClock::new(
             SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),

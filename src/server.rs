@@ -90,7 +90,15 @@ pub struct ServeArgs {
     /// ones they imported) [default: all]
     #[arg(long, value_enum, value_name = "SCOPE")]
     pub facilitator_course_scope: Option<crate::courses::policy::FacilitatorScope>,
+    /// Hours between the daily course update checks, 1 to 168; the first
+    /// runs ten minutes after start-up [default: 24]
+    #[arg(long, value_name = "HOURS", value_parser = clap::value_parser!(u64).range(1..=168))]
+    pub update_check_hours: Option<u64>,
 }
+
+/// Hours between course update checks unless `--update-check-hours`
+/// says otherwise.
+pub const DEFAULT_UPDATE_CHECK_HOURS: u64 = 24;
 
 /// The sandbox's capacity, one setting each: a flag, else this variable.
 pub const ENV_SLOTS: &str = "TRAINER_SANDBOX_SLOTS";
@@ -399,6 +407,9 @@ pub struct ServerState {
     pub library_gate: Arc<std::sync::RwLock<()>>,
     /// Who may manage which course (`--facilitator-course-scope`).
     pub course_policy: crate::courses::policy::CoursePolicy,
+    /// The course update checks: the last result and the one-at-a-time
+    /// hold (Plan 2e Task 6).
+    pub updates: Arc<crate::courses::updates::Updates>,
     /// How course sources reach GitHub ([`ServerHooks::github`]).
     pub github: crate::courses::github::GithubHooks,
     pub clock: Arc<dyn Clock>,
@@ -445,6 +456,7 @@ impl ServerState {
             jobs: Default::default(),
             library_gate: Default::default(),
             course_policy,
+            updates: Default::default(),
             github: hooks.github,
             clock: hooks.clock,
             log: hooks.log,
@@ -462,6 +474,8 @@ pub struct ServerConfig {
     pub modules_dir: PathBuf,
     /// Which courses a facilitator manages (Plan 2e, Alex Q1: `all`).
     pub facilitator_course_scope: crate::courses::policy::FacilitatorScope,
+    /// Hours between course update checks (`--update-check-hours`, 1–168).
+    pub update_check_hours: u64,
 }
 
 /// When session cookies carry `Secure`. `Auto` decides per request: yes
@@ -536,6 +550,9 @@ impl ServerConfig {
                 .modules
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_MODULES_DIR)),
             facilitator_course_scope: overrides.facilitator_course_scope.unwrap_or_default(),
+            update_check_hours: overrides
+                .update_check_hours
+                .unwrap_or(DEFAULT_UPDATE_CHECK_HOURS),
         })
     }
 }
@@ -824,7 +841,7 @@ fn collect_password(
 
 /// Reads one line from the terminal on stdin with echo turned off.
 #[cfg(unix)]
-fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
+pub fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
     use std::io::{BufRead, Write};
 
     /// The settings to put back, for the Ctrl-C handler. Written once
@@ -893,7 +910,7 @@ fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
 }
 
 #[cfg(not(unix))]
-fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
+pub fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
     bail!("pass --password-stdin on this platform")
 }
 
@@ -1033,6 +1050,7 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
         config.bind = listener.local_addr()?;
         let origins: Vec<String> = config.public_origins.iter().map(|o| o.origin()).collect();
         let bound = config.bind;
+        let update_check_hours = config.update_check_hours;
         // The stores first: a refused migration must not follow a
         // "listening" line.
         #[allow(unused_mut)]
@@ -1055,6 +1073,10 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
                 watch_sandbox(sb.clone(), every);
             }
         }
+        // The daily course update check (Plan 2e Task 6), with the
+        // sandbox in place for its vetting.
+        let every = std::time::Duration::from_secs(update_check_hours * 3600);
+        crate::courses::updates::spawn(state.clone(), every);
         println!("Training server is listening on {bound}");
         if !origins.is_empty() {
             println!("Public origins: {}", origins.join(", "));

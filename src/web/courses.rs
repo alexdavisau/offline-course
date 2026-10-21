@@ -92,6 +92,8 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
     .into_iter()
     // GitHub sources (Task 5).
     .chain(super::sources::handlers())
+    // The update check, Update and Update all (Task 6).
+    .chain(super::updates::handlers())
     .collect()
 }
 

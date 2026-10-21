@@ -11,7 +11,9 @@
 //! only, activation and a reload (no event can use an id never loaded). An
 //! update stays `ready`. A course that fails anywhere has its staging
 //! folder dropped, so nothing of it stays on disk. Vetting never calls
-//! `validate_module`, whose host runner runs code natively.
+//! `validate_module`, whose host runner runs code natively. The
+//! scheduler's job ([`run_scheduled`], the daily check) activates and
+//! restores nothing: what it installs stays `ready` for **Update**.
 //!
 //! One job runs at a time, off the async workers. A person's second import
 //! is refused ([`ANOTHER_IMPORT`], or [`CHECK_RUNNING`] while the
@@ -76,7 +78,9 @@ pub enum Outcome {
     /// Installed and active: a new id, an upload's update (through
     /// [`super::swap`]), or a removed course restored by its re-import.
     Installed,
-    /// An update, installed and waiting to be activated.
+    /// An update, installed and waiting to be activated; from the daily
+    /// check, also a course its source never had (the check activates
+    /// nothing).
     Ready,
     /// That version is already installed with the same content.
     Noop,
@@ -335,6 +339,25 @@ impl Jobs {
             jobs: self.clone(),
         })
     }
+
+    /// The import slot for the scheduler's daily check: it **waits** for
+    /// the slot, never refused (E8), and holds it before anything is
+    /// fetched, as a person's import does. While it holds the slot a
+    /// person's import is refused with [`CHECK_RUNNING`]. Handed to
+    /// [`run_scheduled`].
+    pub async fn reserve_waiting(self: &Arc<Self>) -> Reservation {
+        let p = self
+            .slot
+            .clone()
+            .acquire_owned()
+            .await
+            .expect("the import slot is never closed");
+        *lock(&self.holder) = Some(Holder::Scheduler);
+        Reservation {
+            permit: Some(p),
+            jobs: self.clone(),
+        }
+    }
 }
 
 /// Everything a job's blocking body needs.
@@ -362,6 +385,9 @@ struct Ctx {
     /// The rule a new course gets (an upload's `visibility`); `None`
     /// leaves the default, visible to all.
     visibility: Option<Visibility>,
+    /// The scheduler's job (`by` is `None`): it installs what it finds as
+    /// `ready` and never activates or restores anything; **Update** does.
+    never_activate: bool,
 }
 
 /// Starts a job that vets and installs `package`'s courses from `origin`,
@@ -416,6 +442,19 @@ pub fn run_reserved(
         dry_run,
         visibility,
     )
+}
+
+/// The scheduler's job (the daily check, Plan 2e Task 6) on the slot it
+/// waited for ([`Jobs::reserve_waiting`]). Nothing it finds is activated:
+/// a new version, or a course the source never had, is installed as
+/// `ready`, and a removed course stays removed.
+pub fn run_scheduled(
+    state: &AppState,
+    reservation: Reservation,
+    package: Package,
+    origin: Origin,
+) -> Result<JobId, Refusal> {
+    start(state, Some(reservation), package, origin, None, false, None)
 }
 
 fn start(
@@ -503,6 +542,7 @@ fn start(
         origin,
         dry_run,
         visibility,
+        never_activate: by.is_none(),
     };
     handle.spawn(async move {
         let permit = match permit {
@@ -704,9 +744,11 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         }
     }
     // A removed course comes back when its source imports it again.
-    let removed = ctx.store.course(&b.id).ok().flatten().is_some_and(|c| {
-        c.state == CourseState::Removed && c.source_id.as_deref() == ctx.origin.source_id()
-    });
+    // The scheduler never restores one (its new version waits as `ready`).
+    let removed = !ctx.never_activate
+        && ctx.store.course(&b.id).ok().flatten().is_some_and(|c| {
+            c.state == CourseState::Removed && c.source_id.as_deref() == ctx.origin.source_id()
+        });
     if plan == InstallPlan::NoOp {
         if !removed {
             return Ok((done(report, Outcome::Noop, vec![]), false));
@@ -802,6 +844,11 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         };
         let (outcome, why) = through_swap(ctx, &change, &name);
         return Ok((done(report, outcome, why), false));
+    }
+    if ctx.never_activate {
+        // The daily check found a course its source never had: it waits
+        // for Update like any other version it finds.
+        return Ok((done(report, Outcome::Ready, vec![]), false));
     }
     match ctx.store.activate(&report.id, &report.version, by) {
         Ok(()) => Ok((done(report, Outcome::Installed, vec![]), true)),

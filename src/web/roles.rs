@@ -156,6 +156,18 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // event's members always see it. Hidden means absent: every learner
     // route answers as for an unknown id.
     (Method::PUT, "/api/manage/courses/{id}/visibility"),
+    // The update check (Task 6): each course's ready version with its
+    // vetting, the live events that hold it back, the versions refused
+    // with their diagnostics, the last check's result and a notice that an
+    // update never changes a course a live event uses.
+    (Method::GET, "/api/manage/updates"),
+    // Check now, in the background: 202; 409 while a check runs, 429
+    // within a minute of the last one's start.
+    (Method::POST, "/api/manage/updates/check"),
+    // `{courses: [...]}` (Update) or `{all: true}` (Update all), else 422:
+    // 200 `{applied, skipped, drafts_following}`, under one hold of the
+    // library gate. A course a live event uses is skipped, naming it.
+    (Method::POST, "/api/manage/updates/apply"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.

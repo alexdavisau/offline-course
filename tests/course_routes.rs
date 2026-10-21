@@ -115,6 +115,7 @@ impl Env {
             data_dir: data.clone(),
             modules_dir: bundled,
             facilitator_course_scope: scope,
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = log.clone();
@@ -1026,6 +1027,8 @@ fn audited_action(method: &Method, path: &str) -> &'static str {
         ("DELETE", "/api/manage/sources/{src}/secret") => "secret_clear",
         ("POST", "/api/manage/sources/{src}/import") => "source_import",
         ("PUT", "/api/manage/courses/{id}/visibility") => "visibility",
+        ("POST", "/api/manage/updates/check") => "update_check",
+        ("POST", "/api/manage/updates/apply") => "update_apply",
         _ => panic!("say how {method} {path} is audited"),
     }
 }
@@ -1092,6 +1095,10 @@ async fn every_course_mutation_logged() {
                 let rule = json!({"mode": "only", "targets": []});
                 env.send(&env.fay, method.clone(), &uri, Some(rule)).await
             }
+            "update_apply" => {
+                let body = json!({"courses": ["notes"]});
+                env.send(&env.fay, method.clone(), &uri, Some(body)).await
+            }
             _ => env.send(&env.fay, method.clone(), &uri, None).await,
         };
         assert!(status.is_success(), "{method} {path}: {status} {body}");
@@ -1118,6 +1125,9 @@ async fn every_course_mutation_logged() {
             }
             let expected = (action == "source_import").then_some("greet");
             assert_eq!(course.as_deref(), expected, "{method} {path}");
+        } else if action == "update_check" {
+            // About every source, not a course.
+            assert_eq!(course.as_deref(), None, "{method} {path}");
         } else {
             assert_eq!(course.as_deref(), Some("notes"), "{method} {path}");
         }
@@ -1133,6 +1143,8 @@ async fn every_course_mutation_logged() {
         assert_eq!(mine.len(), 1, "{method} {path}: {lines:#?}");
         let target = if about_source {
             "alexdavisau/"
+        } else if action == "update_check" {
+            "updates"
         } else {
             "notes"
         };

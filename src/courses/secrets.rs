@@ -245,3 +245,52 @@ impl SecretStore {
         }
     }
 }
+
+/// What `trainer secret set` and `clear` may name: the Kuma push URL only
+/// (E11). A source's token is set on its page.
+fn cli_name(name: &str) -> anyhow::Result<()> {
+    if name != super::updates::PUSH_SECRET {
+        bail!(
+            "trainer secret takes {}; a source's token is set on its page",
+            super::updates::PUSH_SECRET
+        );
+    }
+    Ok(())
+}
+
+/// The `cm_log` row of a secret set or cleared at the command line.
+fn cli_audit(data_dir: &Path, action: &str, name: &str) -> anyhow::Result<()> {
+    let store = super::CourseStore::open(&data_dir.join("progress.db"), Arc::new(SystemClock))?;
+    store
+        .append_log(&super::LogEntry {
+            actor: None,
+            action,
+            course_id: None,
+            source_id: None,
+            outcome: "ok",
+            data: serde_json::json!({ "name": name, "with": "command line" }),
+        })
+        .map_err(|e| {
+            anyhow::anyhow!("the secret is changed, but its log row wasn't written: {e}")
+        })?;
+    Ok(())
+}
+
+/// `trainer secret set <name> --data-dir D`: stores `value` (read from
+/// standard input, never echoed) as `name`, the only way to set the push
+/// URL (E11), checked first, and logs it in `cm_log`. No error repeats
+/// the value.
+pub fn cli_set(data_dir: &Path, name: &str, value: &str) -> anyhow::Result<()> {
+    cli_name(name)?;
+    super::updates::check_push_url(value).map_err(|why| anyhow::anyhow!("not stored: {why}"))?;
+    SecretStore::open(data_dir)?.set(name, &Secret::new(value), None)?;
+    cli_audit(data_dir, "secret_set", name)
+}
+
+/// `trainer secret clear <name> --data-dir D`: removes it (not set is
+/// fine) and logs it in `cm_log`.
+pub fn cli_clear(data_dir: &Path, name: &str) -> anyhow::Result<()> {
+    cli_name(name)?;
+    SecretStore::open(data_dir)?.clear(name)?;
+    cli_audit(data_dir, "secret_clear", name)
+}

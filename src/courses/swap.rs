@@ -125,14 +125,41 @@ pub fn swap_blocking(
         .server
         .as_deref()
         .ok_or_else(|| Refusal::Conflict("course changes are on the server only".into()))?;
+    course_store(state).ok_or_else(|| {
+        Refusal::Conflict("this server's library can't take imported courses".into())
+    })?;
+    let gate = server
+        .library_gate
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    let report = swap_held(state, &gate, change, by)?;
+    // 4. Reload, still under the gate (gate, then the reload's own lock).
+    if report.from != report.to {
+        state.modules.reload();
+    }
+    Ok(report)
+}
+
+/// Steps 1 to 3 of a swap for a caller already holding the library gate
+/// to write (`_gate` is that hold), which then reloads the library
+/// itself once: **Update all** applies several courses under one hold and
+/// one reload ([`super::updates::apply`]). Until that reload the library
+/// still serves what it did, so the caller must reload before letting go
+/// of the gate whenever a report's `from` and `to` differ.
+pub fn swap_held(
+    state: &AppState,
+    _gate: &std::sync::RwLockWriteGuard<'_, ()>,
+    change: &Change,
+    by: Option<&str>,
+) -> Result<SwapReport, Refusal> {
+    let server = state
+        .server
+        .as_deref()
+        .ok_or_else(|| Refusal::Conflict("course changes are on the server only".into()))?;
     let store = course_store(state).ok_or_else(|| {
         Refusal::Conflict("this server's library can't take imported courses".into())
     })?;
     let course = change.course();
-    let _gate = server
-        .library_gate
-        .write()
-        .unwrap_or_else(|e| e.into_inner());
 
     let row = store
         .course(course)
@@ -228,10 +255,6 @@ pub fn swap_blocking(
             None
         }
     };
-    // 4. Reload, still under the gate (gate, then the reload's own lock).
-    if from != to {
-        state.modules.reload();
-    }
     // Named for the person; the change stands whether or not they read.
     let drafts_following = match server
         .events

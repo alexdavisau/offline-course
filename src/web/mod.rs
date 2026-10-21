@@ -41,6 +41,7 @@ mod sync;
 pub mod sync_client;
 mod theme;
 mod trust;
+mod updates;
 mod users;
 
 /// One load of the modules directory: what loaded and what did not.

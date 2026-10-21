@@ -267,6 +267,7 @@ async fn downloaded_command_check_needs_trust() {
         data_dir: server_data.path().to_path_buf(),
         modules_dir: served.clone(),
         facilitator_course_scope: Default::default(),
+        update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     };
     let server = AppState::server(Arc::new(SharedModules::new(loaded, errors)), config).unwrap();
     let accounts = server.server.as_ref().unwrap();
@@ -468,6 +469,7 @@ async fn trust_route_needs_origin_and_is_local_only() {
         data_dir: data.path().to_path_buf(),
         modules_dir: SYNC.into(),
         facilitator_course_scope: Default::default(),
+        update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     };
     let server = AppState::server(Arc::new(SharedModules::new(vec![], vec![])), config).unwrap();
     let req = Request::builder()

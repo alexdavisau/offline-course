@@ -91,6 +91,7 @@ impl Server {
             data_dir: data.path().to_path_buf(),
             modules_dir: data.path().join("modules"),
             facilitator_course_scope: Default::default(),
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let clock = Arc::new(ManualClock::new(SystemTime::now()));
         let log = Arc::new(Mutex::new(Vec::new()));
