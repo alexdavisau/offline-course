@@ -206,3 +206,38 @@ fn bad_capacity_numbers_are_refused() {
         assert!(out.stdout.is_empty(), "{k}={v}");
     }
 }
+
+/// Plan 2e.1: the deployable server ships with no courses. The image
+/// copies no `modules/`, its entrypoint passes no `--modules`, and nothing
+/// in `deploy/` passes one either: courses are imported after install.
+#[test]
+fn the_image_ships_with_no_courses() {
+    let dockerfile = std::fs::read_to_string(Path::new(ROOT).join("Dockerfile")).unwrap();
+    let code: Vec<&str> = dockerfile
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect();
+    assert!(
+        !code.iter().any(|l| l.contains("/app/modules")),
+        "the image holds no modules folder"
+    );
+    assert!(
+        !code.iter().any(|l| l.trim_start().starts_with("COPY")
+            && l.split_whitespace().nth(1) == Some("modules")),
+        "the image copies no modules/"
+    );
+    let entry = code
+        .iter()
+        .find(|l| l.starts_with("ENTRYPOINT"))
+        .expect("the Dockerfile has an ENTRYPOINT");
+    assert!(entry.contains("\"serve\""), "{entry}");
+    assert!(!entry.contains("--modules"), "{entry}");
+    for f in ["compose.yml", "compose.prev.yml", "render-compose.sh"] {
+        let text = std::fs::read_to_string(Path::new(ROOT).join("deploy").join(f)).unwrap();
+        assert!(!text.contains("--modules"), "deploy/{f} passes --modules");
+        assert!(
+            !text.contains("/app/modules"),
+            "deploy/{f} names /app/modules"
+        );
+    }
+}
