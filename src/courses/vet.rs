@@ -783,6 +783,16 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             let why = format!("{name}: {}", visibility::upload_rule_conflict(&b.id));
             return Ok((done(report, Outcome::Refused, vec![why]), false));
         }
+        // A new course's rule may not orphan an assignment of its id (E10):
+        // since Plan 2e.1 an id a server bundled can have them.
+        if matches!(plan, InstallPlan::New { .. }) && *rule != Visibility::ALL {
+            if let Err(r) = ctx.store.check_import_rule(&b.id, rule) {
+                return Ok((
+                    done(report, Outcome::Refused, vec![format!("{name}: {r}")]),
+                    false,
+                ));
+            }
+        }
     }
     // A removed course comes back when its source imports it again.
     // The scheduler never gets here with one (above).

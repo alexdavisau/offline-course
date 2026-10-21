@@ -648,6 +648,11 @@ impl CourseStore {
         let rule_json = serde_json::to_string(rule.unwrap_or(&visibility::Visibility::ALL))?;
         self.write(|tx, now| {
             source_still_there(tx, origin.source_id())?;
+            if let (InstallPlan::New { .. }, Some(rule)) = (plan, rule) {
+                // E10: the id may have assignments from when a server
+                // bundled it (Plan 2e.1).
+                visibility::refuse_hiding_assignees(tx, id, rule)?;
+            }
             if matches!(plan, InstallPlan::New { .. }) {
                 tx.execute(
                     "INSERT INTO cm_courses (id, source_id, active_version, state, visibility_json, \

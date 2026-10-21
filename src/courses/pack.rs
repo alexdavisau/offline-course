@@ -146,12 +146,27 @@ pub fn pack(dirs: &[PathBuf]) -> Result<Packed, String> {
 
 /// [`pack`], written to `out` (through a temporary file beside it, so a
 /// failed write leaves no half package). The line to print.
+/// An `--out` inside one of the module folders is refused: the next pack
+/// of that folder would carry the package itself.
 pub fn pack_to(dirs: &[PathBuf], out: &Path) -> Result<String, String> {
-    let p = pack(dirs)?;
     let dir = match out.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
         _ => PathBuf::from("."),
     };
+    let out_dir =
+        fs::canonicalize(&dir).map_err(|e| format!("cannot write in {}: {e}", dir.display()))?;
+    for d in dirs {
+        if let Ok(real) = fs::canonicalize(d) {
+            if out_dir.starts_with(&real) {
+                return Err(format!(
+                    "--out {} is inside the module folder {}: write the package outside it",
+                    out.display(),
+                    d.display()
+                ));
+            }
+        }
+    }
+    let p = pack(dirs)?;
     let mut tmp = tempfile::NamedTempFile::new_in(&dir)
         .map_err(|e| format!("cannot write in {}: {e}", dir.display()))?;
     use std::io::Write;

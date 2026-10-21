@@ -175,6 +175,14 @@ fn pack_leaves_out_junk_and_refuses_what_import_would() {
     assert!(err.contains("doesn't validate"), "{err}");
     assert!(!bad_out.exists());
 
+    // An --out inside a module folder: refused, nothing written.
+    for inside in [course.join("greet.zip"), course.join("_lib/greet.zip")] {
+        let e =
+            trainer::courses::pack::pack_to(std::slice::from_ref(&course), &inside).unwrap_err();
+        assert!(e.contains("inside the module folder"), "{e}");
+        assert!(!inside.exists());
+    }
+
     // The same id twice.
     let e = pack::pack(&[course.clone(), course.clone()]).unwrap_err();
     assert!(e.contains("given twice"), "{e}");
@@ -707,4 +715,70 @@ fn serve_starts_with_no_courses() {
     );
     assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
     assert!(resp.contains("\"ok\":true"), "{resp}");
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Review I1: an assignment made while an id was bundled holds a new
+/// import's rule to E10. An upload whose rule would hide the course from
+/// its assignee is refused, naming them, on a dry run and for real; the
+/// same course with no rule installs, and the assignment carries on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_imports_rule_cannot_orphan_a_bundled_era_assignment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let clock = Arc::new(ManualClock::new(SystemTime::now()));
+    {
+        let env = Env::start(&data, Some(repo("modules")), clock.clone());
+        let ada = env.user("ada", &[UserRole::Admin]);
+        let mel = env.user("mel", &[UserRole::Learner]);
+        let (status, body) = env
+            .send(
+                &ada,
+                Method::POST,
+                "/api/manage/assignments",
+                Some(json!({ "course": "case-1", "targets": [{ "user": mel.id }] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let env = Env::start(&data, None, clock);
+    let (ada, mel) = (env.existing("ada"), env.existing("mel"));
+    let zip = pack::pack(&[repo("modules/case-1")]).unwrap().zip;
+    let rule = json!({"mode": "only", "targets": [{"user": ada.id}]});
+    let query = format!("?visibility={}", urlencode(&rule.to_string()));
+    for dry in [true, false] {
+        let q = if dry {
+            format!("{query}&dry_run=true")
+        } else {
+            query.clone()
+        };
+        let job = env.upload(&ada, zip.clone(), &q).await;
+        assert_eq!(job.state, JobState::Done, "{job:#?}");
+        let c = &job.report.courses[0];
+        assert_eq!(c.outcome, Outcome::Refused, "dry {dry}: {job:#?}");
+        let why = c.diagnostics.join("\n");
+        assert!(
+            why.contains("That would hide case-1 from") && why.contains("mel"),
+            "{why}"
+        );
+    }
+    assert!(env.loaded().is_empty());
+    let store = CourseStore::open(&data.join("progress.db"), Arc::new(SystemClock)).unwrap();
+    assert!(
+        store.course("case-1").unwrap().is_none(),
+        "nothing recorded"
+    );
+    // With no rule it installs, and Mel's assignment is there.
+    let job = env.upload(&ada, zip, "").await;
+    assert_eq!(all_installed(&job), ["case-1"]);
+    let (_, assigned) = env.get(&mel, "/api/assigned").await;
+    assert_eq!(assigned["assigned"][0]["course"], "case-1", "{assigned}");
 }
