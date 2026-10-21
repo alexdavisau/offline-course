@@ -1452,7 +1452,7 @@ async fn moved_repository_is_a_clear_error() {
     }
     assert_eq!(
         github::MOVED,
-        "This repository has moved on GitHub; edit the source to its new name"
+        "This repository has moved on GitHub; remove this source and add it again under its new name"
     );
     // The zipball step's move, to the API host, is the same error.
     env.gh.set(|o| {

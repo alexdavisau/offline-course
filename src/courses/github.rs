@@ -129,7 +129,8 @@ pub const UNREACHABLE: &str = "GitHub unreachable";
 pub const TOO_LARGE: &str = "the repository's archive is over the 25 MB package limit";
 pub const WRONG_HOST: &str = "GitHub redirected to a host the server doesn't contact";
 pub const UNEXPECTED: &str = "GitHub answered unexpectedly";
-pub const MOVED: &str = "This repository has moved on GitHub; edit the source to its new name";
+pub const MOVED: &str =
+    "This repository has moved on GitHub; remove this source and add it again under its new name";
 
 impl SourceError {
     pub fn message(&self) -> &'static str {
