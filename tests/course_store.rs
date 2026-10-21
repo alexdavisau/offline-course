@@ -72,7 +72,7 @@ impl Env {
             CourseStore::open(&data.path().join("progress.db"), Arc::new(SystemClock)).unwrap(),
         );
         let (modules, _) = SharedModules::library(LibrarySource::Server {
-            modules_dir: bundled.path().to_path_buf(),
+            modules_dir: Some(bundled.path().to_path_buf()),
             data_dir: data.path().to_path_buf(),
             courses: store.clone(),
         });
@@ -89,7 +89,7 @@ impl Env {
     }
 
     fn bundled_ids(&self) -> HashSet<String> {
-        trainer::module::bundled_ids(self.bundled.path())
+        trainer::module::bundled_ids(Some(self.bundled.path()))
     }
 
     fn plan(
@@ -425,7 +425,7 @@ fn bundled_id_import_refused() {
     let files = course("crs", "2.0.0", "Import");
     let e = env.plan("crs", "2.0.0", &files, &upload()).unwrap_err();
     assert_eq!(e.status(), 409);
-    assert!(e.to_string().contains("ships with the server"), "{e}");
+    assert!(e.to_string().contains("--modules folder"), "{e}");
 
     // The same rule through a wire bundle.
     let src = tempfile::tempdir().unwrap();
@@ -435,7 +435,7 @@ fn bundled_id_import_refused() {
         .store
         .plan_install(&b, &source("s1"), &env.bundled_ids())
         .unwrap_err();
-    assert!(e.to_string().contains("ships with the server"), "{e}");
+    assert!(e.to_string().contains("--modules folder"), "{e}");
 }
 
 #[test]
@@ -1232,14 +1232,14 @@ fn broken_bundled_folder_still_reserves_its_id() {
             set.load_errors
         );
     }
-    let ids = trainer::module::bundled_ids(env.bundled.path());
+    let ids = trainer::module::bundled_ids(Some(env.bundled.path()));
     for id in ["crs", "dup", "bare"] {
         assert!(ids.contains(id), "{id}: {ids:?}");
     }
     let e = env
         .plan("bare", "1.0.0", &course("bare", "1.0.0", "X"), &upload())
         .unwrap_err();
-    assert!(e.to_string().contains("ships with the server"), "{e}");
+    assert!(e.to_string().contains("--modules folder"), "{e}");
 }
 
 /// M6: activate refuses a removed course and a version whose folder is gone.

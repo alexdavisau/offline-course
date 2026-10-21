@@ -265,7 +265,7 @@ async fn downloaded_command_check_needs_trust() {
         trusted_proxies: vec![],
         cookie_secure: CookieSecure::Auto,
         data_dir: server_data.path().to_path_buf(),
-        modules_dir: served.clone(),
+        modules_dir: Some(served.clone()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     };
@@ -467,7 +467,7 @@ async fn trust_route_needs_origin_and_is_local_only() {
         trusted_proxies: vec![],
         cookie_secure: CookieSecure::Auto,
         data_dir: data.path().to_path_buf(),
-        modules_dir: SYNC.into(),
+        modules_dir: Some(SYNC.into()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     };

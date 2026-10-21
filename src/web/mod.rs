@@ -62,11 +62,12 @@ pub enum LibrarySource {
         modules_dir: PathBuf,
         data_dir: Option<PathBuf>,
     },
-    /// The server (Plan 2e): the bundled modules folder, then each imported
+    /// The server (Plan 2e): the `--modules` folder when one is given
+    /// (none on the deployed server, Plan 2e.1), then each imported
     /// course's active version from `{data}/courses`, as `courses` records
     /// it ([`crate::module::load_server_library`]).
     Server {
-        modules_dir: PathBuf,
+        modules_dir: Option<PathBuf>,
         data_dir: PathBuf,
         courses: Arc<crate::courses::CourseStore>,
     },
@@ -87,13 +88,15 @@ impl LibrarySource {
             } => {
                 let courses_dir = crate::module::courses_dir(data_dir);
                 match courses.active_map() {
-                    Ok(active) => {
-                        crate::module::load_server_library(modules_dir, &courses_dir, &active)
-                    }
-                    // The bundled modules still load; the imports are reported.
+                    Ok(active) => crate::module::load_server_library(
+                        modules_dir.as_deref(),
+                        &courses_dir,
+                        &active,
+                    ),
+                    // The `--modules` folder still loads; the imports are reported.
                     Err(e) => {
                         let mut lib = crate::module::load_server_library(
-                            modules_dir,
+                            modules_dir.as_deref(),
                             &courses_dir,
                             &Default::default(),
                         );

@@ -83,6 +83,17 @@ enum Command {
         #[arg(long, value_name = "DIR", requires = "sandbox")]
         sandbox_runtime: Option<PathBuf>,
     },
+    /// Write module folders as one course package (.zip) for a server's
+    /// Import course: each must pass `validate`; dotfiles and __pycache__
+    /// are left out
+    Pack {
+        /// The module folders
+        #[arg(required = true)]
+        modules: Vec<PathBuf>,
+        /// The package to write, e.g. library.zip
+        #[arg(long, value_name = "FILE")]
+        out: PathBuf,
+    },
     /// Run one lesson's check on a folder, as the app's Check does, and
     /// print the outcome as JSON: exits 0 on a pass, 1 on a fail and 2 on a
     /// usage or load error. Copies no starters and touches no data folder
@@ -264,6 +275,13 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Command::Pack { modules, out } => match trainer::courses::pack::pack_to(&modules, &out) {
+            Ok(line) => println!("{line}"),
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        },
         Command::Check {
             module,
             key,

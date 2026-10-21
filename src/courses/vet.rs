@@ -369,7 +369,7 @@ struct Ctx {
     jobs: Arc<Jobs>,
     store: Arc<CourseStore>,
     modules: Arc<SharedModules>,
-    modules_dir: PathBuf,
+    modules_dir: Option<PathBuf>,
     data_dir: PathBuf,
     #[cfg(feature = "sandbox")]
     sandbox: Option<Arc<crate::sandbox::Sandbox>>,
@@ -658,7 +658,7 @@ fn work(ctx: Ctx, slot: &OwnedSemaphorePermit, bundles: Vec<Bundle>) -> JobState
     for line in quarantine_orphans(&ctx.store, &ctx.data_dir, &ctx.jobs, slot) {
         (ctx.log)(line);
     }
-    let bundled = crate::module::bundled_ids(&ctx.modules_dir);
+    let bundled = crate::module::bundled_ids(ctx.modules_dir.as_deref());
     let mut state = JobState::Done;
     let mut reload = false;
     for b in bundles {

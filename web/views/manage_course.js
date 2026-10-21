@@ -195,7 +195,8 @@ const VERSION_STATES = { active: "Active", ready: "Ready", superseded: "Kept" };
 // ---------- the page ----------
 
 /**
- * Which parts of the course page show. A bundled course can't be changed
+ * Which parts of the course page show. A course from the server's
+ * `--modules` folder (`kind: "bundled"`, development only) can't be changed
  * (no versions to activate, no visibility, no Remove: the server refuses
  * them), but it can be assigned like any other, so its assignments and
  * their progress show. Whether this person may assign it is the
@@ -217,6 +218,12 @@ export function coursePageParts(c) {
   };
 }
 
+/** The note on a course from the server's `--modules` folder (a
+ * development server's; a deployed one has none). */
+export function bundledText(parts) {
+  return `Loaded from the server's --modules folder, so it can't be changed here.${parts.assign ? " It can still be assigned." : ""}`;
+}
+
 export async function manageCourseView({ id }, ctx) {
   const c = await api.manageCourse(id);
   const page = h("section", { class: "page manage-page manage-course" });
@@ -232,7 +239,7 @@ export async function manageCourseView({ id }, ctx) {
   if (live) page.append(h("p", { class: "banner live-hold", role: "status" }, live));
   const parts = coursePageParts(c);
   if (c.kind === "bundled") {
-    page.append(h("p", {}, `Ships with the server. A bundled course can't be changed here; a new server image updates it.${parts.assign ? " It can still be assigned." : ""}`));
+    page.append(h("p", {}, bundledText(parts)));
     const [groupList, names] = await Promise.all([api.groups().then((g) => g.groups).catch(() => []), knownPeople()]);
     page.append(h("h2", {}, "Assignments"), await assignmentsPart(c, groupList, names, parts.assign, ctx));
     return page;

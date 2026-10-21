@@ -1192,8 +1192,8 @@ pub fn load_installed(courses_dir: &Path, active: &HashMap<String, String>) -> L
 
 /// Every id a folder in `modules_dir` claims, whether or not it loads:
 /// the `id` in its `module.toml` when that much parses, else the folder's
-/// name. Duplicates are included. These ids are reserved for bundled
-/// modules: an import may not take one.
+/// name. Duplicates are included. These ids are reserved for the server's
+/// `--modules` folder: an import may not take one.
 fn bundled_claims(modules_dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(dirs) = sorted_subdirs(modules_dir) else {
         return Vec::new();
@@ -1210,30 +1210,46 @@ fn bundled_claims(modules_dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-/// The ids bundled with the server ([`bundled_claims`]), for the version
-/// rules: taken from the folders, not from what loaded.
-pub fn bundled_ids(modules_dir: &Path) -> HashSet<String> {
-    bundled_claims(modules_dir)
+/// The ids the server's `--modules` folder claims ([`bundled_claims`]),
+/// for the version rules: taken from the folders, not from what loaded.
+/// None without the flag: the deployed server has no such folder (Plan
+/// 2e.1), so nothing is reserved.
+pub fn bundled_ids(modules_dir: Option<&Path>) -> HashSet<String> {
+    modules_dir
+        .map(bundled_claims)
+        .unwrap_or_default()
         .into_iter()
         .map(|(id, _)| id)
         .collect()
 }
 
-/// The server's library (Plan 2e): the bundled `modules_dir` first, then
-/// the active imports ([`load_installed`]). An import whose id a bundled
-/// folder claims, including a duplicated bundled id that loads for
-/// neither, isn't loaded, and the clash is reported once, naming the
-/// import: bundled ids are reserved, so the folder that ships with the
-/// server wins.
+/// Why a course from the server's `--modules` folder can't be changed by
+/// a course route (409).
+pub fn modules_flag_refusal(id: &str) -> String {
+    format!("{id} is loaded from the server's --modules folder, so it can't be changed here")
+}
+
+/// The server's library (Plan 2e): the `--modules` folder first, when one
+/// is given (a developer's or a test's; the deployed server has none,
+/// Plan 2e.1), then the active imports ([`load_installed`]). An import
+/// whose id a `--modules` folder claims, including a duplicated id that
+/// loads for neither, isn't loaded, and the clash is reported once,
+/// naming the import: those ids are reserved, so the `--modules` folder
+/// wins.
 pub fn load_server_library(
-    modules_dir: &Path,
+    modules_dir: Option<&Path>,
     courses_dir: &Path,
     active: &HashMap<String, String>,
 ) -> Library {
-    let (mut modules, mut errors, mut claimed) = load_folder(modules_dir);
-    // A bundled folder that fails to load still reserves its id.
-    for (id, folder) in bundled_claims(modules_dir) {
-        claimed.entry(id).or_insert(folder);
+    let (mut modules, mut errors, mut claimed) = match modules_dir {
+        Some(dir) => load_folder(dir),
+        None => (Vec::new(), Vec::new(), HashMap::new()),
+    };
+    // A `--modules` folder that fails to load still reserves its id.
+    if let Some(dir) = modules_dir {
+        for (id, folder) in bundled_claims(dir) {
+            claimed.entry(id).or_insert(folder);
+        }
     }
     let imports = load_installed(courses_dir, active);
     errors.extend(imports.errors);
@@ -1243,7 +1259,7 @@ pub fn load_server_library(
                 &m.root.join("module.toml"),
                 None,
                 format!(
-                    "imported course `{}` {} isn't loaded: {} ships with the server and bundled ids are reserved",
+                    "imported course `{}` {} isn't loaded: {} has that id in the server's --modules folder, and those ids are reserved",
                     m.id,
                     m.version,
                     folder.display()

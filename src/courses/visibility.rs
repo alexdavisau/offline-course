@@ -100,7 +100,8 @@ pub struct Viewer {
     /// The module set and where its bundled and imported folders are, to
     /// tell a bundled module from an import.
     set: Arc<ModuleSet>,
-    bundled_dir: PathBuf,
+    /// `None` without a `--modules` folder: then nothing is bundled.
+    bundled_dir: Option<PathBuf>,
     courses_dir: PathBuf,
     /// The module of the live event `user` is a member of.
     event_module: Option<String>,
@@ -121,7 +122,7 @@ impl Viewer {
             rules: HashMap::new(),
             unreadable: false,
             set,
-            bundled_dir: PathBuf::new(),
+            bundled_dir: None,
             courses_dir: PathBuf::new(),
             event_module: None,
         };
@@ -138,7 +139,7 @@ impl Viewer {
             viewer.everything = true;
             return viewer;
         };
-        viewer.bundled_dir = modules_dir.clone();
+        viewer.bundled_dir.clone_from(modules_dir);
         viewer.courses_dir = crate::module::courses_dir(data_dir);
         match courses.courses() {
             Ok(rows) => {
@@ -186,13 +187,15 @@ impl Viewer {
         viewer
     }
 
-    /// Whether the loaded module `id` ships with the server: its folder is
-    /// in the bundled folder, not under `{data}/courses`.
+    /// Whether the loaded module `id` is from the server's `--modules`
+    /// folder: its folder is in that one, not under `{data}/courses`.
+    /// Never, on a server without one.
     fn bundled(&self, id: &str) -> bool {
+        let Some(dir) = &self.bundled_dir else {
+            return false;
+        };
         self.set.modules.iter().any(|m| {
-            m.id == id
-                && m.root.starts_with(&self.bundled_dir)
-                && !m.root.starts_with(&self.courses_dir)
+            m.id == id && m.root.starts_with(dir) && !m.root.starts_with(&self.courses_dir)
         })
     }
 

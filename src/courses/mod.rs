@@ -29,6 +29,7 @@ pub mod github;
 pub mod groups;
 pub mod https;
 pub mod layout;
+pub mod pack;
 pub mod package;
 pub mod policy;
 pub mod secrets;
@@ -487,7 +488,7 @@ impl CourseStore {
     }
 
     /// What installing `b` from `origin` would do, by the version rules:
-    /// a bundled id is refused (bundled ids are reserved); an id held by
+    /// an id in the server's `--modules` folder is refused (those ids are reserved); an id held by
     /// another source, removed or not, is refused; the same version is a
     /// no-op with the same digest and refused with another; a version
     /// lower than the highest installed one is refused (roll back
@@ -530,7 +531,7 @@ impl CourseStore {
     ) -> Result<InstallPlan, Refusal> {
         if bundled_ids.contains(id) {
             return Err(Refusal::Conflict(format!(
-                "{id} ships with the server: bundled course ids are reserved, so an import can't replace it"
+                "{id} is in the server's --modules folder: those ids are reserved, so an import can't replace it"
             )));
         }
         if !crate::module::is_identifier(id) {

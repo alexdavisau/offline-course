@@ -1777,7 +1777,7 @@ mod tests {
             trusted_proxies: vec![],
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
-            modules_dir: data.path().to_path_buf(),
+            modules_dir: Some(data.path().to_path_buf()),
             facilitator_course_scope: Default::default(),
             update_check_hours: crate::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
