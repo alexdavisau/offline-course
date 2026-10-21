@@ -3,7 +3,7 @@
 // promise-controlled `write`/`read`, so every interleaving is chosen here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { draftSaver, SAVE_DELAY_MS, SAVE_TIMEOUT_MS, RETRY_MS, TIMED_OUT } from "../../web/views/drafts.js";
+import { draftSaver, SAVE_DELAY_MS, SAVE_TIMEOUT_MS, RETRY_MS, TIMED_OUT, saveTimeoutMs, SLOW_BYTES_PER_S, MAX_SAVE_TIMEOUT_MS } from "../../web/views/drafts.js";
 
 const tick = () => new Promise((r) => setImmediate(r));
 const settle = async () => {
@@ -378,6 +378,10 @@ test("a failed save keeps the newest snapshot pending and the seq unchanged", as
   assert.equal(s.busy(), true, "the draft is still pending");
   const f = s.flush(); // the next flush
   await settle();
+  // It failed with no answer, so first it asks who holds the name: not it.
+  assert.equal(R.reads.length, 1);
+  R.reads[0].resolve({ value: "", seq: 10 });
+  await settle();
   assert.equal(R.writes.length, 2, "flush sends it");
   assert.equal(R.writes[1].value, "AB", "the newest snapshot");
   assert.equal(R.writes[1].baseSeq, 10);
@@ -471,13 +475,18 @@ test("M1: a failed save is kept on the device and tried again with a growing pau
   assert.equal(R.writes.length, 1);
   fire(RETRY_MS[0]);
   await settle();
+  R.reads[0].resolve({ value: "", seq: 10 }); // the name isn't the page's
+  await settle();
   assert.equal(R.writes.length, 2, "tried again");
   R.writes[1].reject(Object.assign(new Error("offline"), { status: 0 }));
   await settle();
   fire(RETRY_MS[0]);
   await settle();
+  assert.equal(R.reads.length, 1);
   assert.equal(R.writes.length, 2, "the second pause is longer");
   fire(RETRY_MS[1]);
+  await settle();
+  R.reads[1].resolve({ value: "", seq: 10 });
   await settle();
   assert.equal(R.writes.length, 3);
   R.writes[2].resolve({ seq: 11 });
@@ -645,4 +654,144 @@ test("dirty is true until the server has the edits", async () => {
   R.writes[0].resolve({ seq: 2 });
   await settle();
   assert.equal(s.dirty(), false);
+});
+
+// ---- Fix round 2 ----
+
+/** The reviewer's probe 2: theirs (Y) holds the name at 3, the page's X is the copy, Z pending at the stale base 1. */
+async function d2FollowUpFailed() {
+  const r = rig();
+  const { s, R, type } = r;
+  s.start(1);
+  type("X");
+  s.save();
+  await settle();
+  type("Z"); // typed during the flight
+  R.writes[0].resolve({ seq: 3, conflict: "answers.toml.conflict" });
+  await settle();
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await settle();
+  assert.equal(R.writes[1].baseSeq, 1, "the deliberate stale base");
+  R.writes[1].reject(Object.assign(new Error("net"), { status: 0 }));
+  await settle();
+  return r;
+}
+
+test("N2: after a failed forced save, a Check goes at the stale base, never a plain overwrite", async () => {
+  const { s, R } = await d2FollowUpFailed();
+  assert.equal(s.seq(), 3);
+  assert.equal(s.base(), 1, "what a Check must send (baseSeq)");
+  // The boxes' beforeCheck: it asks who holds the name (Y, not its own),
+  // tries again at 1, fails again, and the Check goes on.
+  const f = s.flush();
+  await settle();
+  R.reads[1].resolve({ value: "Y", seq: 3 });
+  await settle();
+  assert.equal(R.writes[2].baseSeq, 1);
+  R.writes[2].reject(Object.assign(new Error("net"), { status: 0 }));
+  await assert.rejects(f);
+  assert.equal(s.base(), 1, "the Check still goes at the stale base");
+});
+
+test("N2/N3: a Check's save uses up the forced base, and the next save goes at the Check's seq", async () => {
+  const { s, R, type } = await d2FollowUpFailed();
+  // The Check sent Z at 1: the server kept Y as the copy and Z holds the name at 4.
+  s.adopt(4, "answers.toml.conflict", "Z");
+  await settle();
+  R.reads.at(-1).resolve({ value: "Z", seq: 4 });
+  await settle();
+  assert.equal(s.base(), 4);
+  const before = R.writes.length - 1; // the pending save went out after the Check's conflict
+  type("Z2");
+  s.save();
+  let next = 5;
+  for (let i = 0; i < 4; i++) {
+    await settle();
+    for (const w of R.writes) if (!w.done) (w.done = true), w.resolve({ seq: next++ });
+  }
+  await settle();
+  const after = R.writes.slice(before);
+  assert.ok(after.length >= 1);
+  for (const w of after) assert.ok(w.baseSeq >= 4, `not 1: no conflict with itself (${w.baseSeq})`);
+  assert.equal(R.writes.at(-1).value, "Z2");
+});
+
+test("N3 (probe 1): after a failed save and a Check, the next typing goes at the Check's seq", async () => {
+  const { s, R, type } = rig();
+  s.start(1);
+  type("A");
+  s.save();
+  await settle();
+  R.writes[0].reject(Object.assign(new Error("net"), { status: 0 }));
+  await settle();
+  s.adopt(2, null, "A"); // the Check saved the boxes at 1 -> 2
+  assert.equal(s.base(), 2);
+  type("AB");
+  s.save();
+  await settle();
+  assert.equal(R.reads.length, 0, "the Check's answer already told it where the name is");
+  assert.equal(R.writes.at(-1).baseSeq, 2);
+});
+
+for (const [cause, fail] of [
+  ["a timeout", (R, fire) => fire(saveTimeoutMs(JSON.stringify("A").length))],
+  ["a network failure", (R) => R.writes[0].reject(Object.assign(new Error("net"), { status: 0 }))],
+]) {
+  test(`N3: a save that landed despite ${cause} goes on from its seq, without a conflict with itself`, async () => {
+    const { s, R, type, fire } = rig();
+    s.start(10);
+    type("A");
+    s.save();
+    await settle();
+    fail(R, fire); // but the server stored "A" at 11
+    await settle();
+    type("AB");
+    s.save();
+    await settle();
+    assert.equal(R.reads.length, 1, "it asks who holds the name first");
+    R.reads[0].resolve({ value: "A", seq: 11 });
+    await settle();
+    assert.equal(R.writes.length, 2);
+    assert.equal(R.writes[1].value, "AB");
+    assert.equal(R.writes[1].baseSeq, 11, "on top of its own save");
+    R.writes[1].resolve({ seq: 12 });
+    await settle();
+    assert.deepEqual(R.reports.at(-1), ["saved", undefined], "no false 'another device' line");
+  });
+}
+
+test("N3: when the name isn't the page's own, the retry keeps its base", async () => {
+  const { s, R, type } = rig();
+  s.start(10);
+  type("A");
+  s.save();
+  await settle();
+  R.writes[0].reject(Object.assign(new Error("net"), { status: 0 }));
+  await settle();
+  s.save();
+  await settle();
+  R.reads[0].resolve({ value: "theirs", seq: 15 });
+  await settle();
+  assert.equal(R.writes[1].baseSeq, 10, "the conflict rule decides");
+});
+
+test("N5: the save timeout grows with the size, between a floor and a cap", () => {
+  assert.equal(saveTimeoutMs(0), SAVE_TIMEOUT_MS);
+  assert.equal(saveTimeoutMs(SLOW_BYTES_PER_S - 1), SAVE_TIMEOUT_MS);
+  assert.equal(saveTimeoutMs(256 * 1024), SAVE_TIMEOUT_MS + 64_000, "256 KB at 4 KB/s");
+  assert.equal(saveTimeoutMs(10 * 1024 * 1024), MAX_SAVE_TIMEOUT_MS);
+});
+
+test("N5: a large save isn't cut off at the floor", async () => {
+  const { s, R, fire } = rig();
+  s.start(10);
+  R.screen = "x".repeat(200 * 1024);
+  s.save();
+  await settle();
+  fire(SAVE_TIMEOUT_MS);
+  await settle();
+  assert.equal(R.reports.length, 0, "still going at 20 s");
+  fire(saveTimeoutMs(JSON.stringify(R.screen).length));
+  await settle();
+  assert.equal(R.reports.at(-1)[1].timedOut, true, "but not for ever");
 });

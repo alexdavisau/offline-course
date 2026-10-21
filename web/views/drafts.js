@@ -19,8 +19,23 @@
 /** How long typing rests before the boxes save it. */
 export const SAVE_DELAY_MS = 600;
 
-/** How long a save or a conflict read may take before it counts as failed. */
+/** How long a small save or a conflict read may take before it counts as failed. */
 export const SAVE_TIMEOUT_MS = 20_000;
+
+/** A slow link's upload rate, for a large save's extra time (bytes a second). */
+export const SLOW_BYTES_PER_S = 4_096;
+
+/** The longest any save may take, however large. */
+export const MAX_SAVE_TIMEOUT_MS = 120_000;
+
+/**
+ * How long a save of `bytes` may take: SAVE_TIMEOUT_MS, plus whole seconds
+ * for the bytes at SLOW_BYTES_PER_S, at most MAX_SAVE_TIMEOUT_MS. So a
+ * 256 KB file on a slow uplink can still finish (Plan 2f N5).
+ */
+export function saveTimeoutMs(bytes = 0) {
+  return Math.min(MAX_SAVE_TIMEOUT_MS, SAVE_TIMEOUT_MS + Math.floor(bytes / SLOW_BYTES_PER_S) * 1000);
+}
 
 /** The pauses before a failed save is tried again; the last one repeats. */
 export const RETRY_MS = [2_000, 5_000, 10_000, 30_000];
@@ -54,7 +69,7 @@ export function draftSaver({
   hold = () => {},
   timers = globalThis,
   delayMs = SAVE_DELAY_MS,
-  timeoutMs = SAVE_TIMEOUT_MS,
+  timeoutMs = saveTimeoutMs, // a number, or bytes -> ms
   retryMs = RETRY_MS,
 }) {
   let seq = null; // the stored seq this draft was read or saved at
@@ -68,6 +83,7 @@ export function draftSaver({
   let timer = null; // the typing debounce
   let retryTimer = null; // a failed save's next try
   let failures = 0; // failed tries in a row
+  let recheck = false; // a save failed without an answer: it may have landed
   let holding = null; // null, "paused" (423) or "unresolved" (409)
   let resetting = null; // between beginReset and endReset: what to restore if it fails
   let ignored = null; // a write answered after a reset started
@@ -97,10 +113,22 @@ export function draftSaver({
     }
   };
 
-  /** `p`, or a failure after `timeoutMs` (its later answer is dropped). */
-  const bounded = (p) =>
+  /** How long a request carrying `value` may take. */
+  const limit = (value) => {
+    if (typeof timeoutMs === "number") return timeoutMs;
+    let bytes = 0;
+    try {
+      bytes = new TextEncoder().encode(JSON.stringify(value ?? "")).length;
+    } catch {
+      // Not serialisable: the floor.
+    }
+    return timeoutMs(bytes);
+  };
+
+  /** `p`, or a failure after `ms` (its later answer is dropped). */
+  const bounded = (p, ms = limit("")) =>
     new Promise((resolve, reject) => {
-      const t = timers.setTimeout(() => reject(Object.assign(new Error(TIMED_OUT), { status: 0, timedOut: true })), timeoutMs);
+      const t = timers.setTimeout(() => reject(Object.assign(new Error(TIMED_OUT), { status: 0, timedOut: true })), ms);
       Promise.resolve(p).then(
         (v) => {
           timers.clearTimeout(t);
@@ -149,6 +177,23 @@ export function draftSaver({
       cancelTimer();
       cancelRetry();
       const ep = epoch;
+      // The last save failed with no answer (no connection, a timeout), so
+      // it may have landed: if the name holds one of the page's own
+      // snapshots, go on from its seq, not as a conflict with itself (N3).
+      if (recheck) {
+        recheck = false;
+        try {
+          const st = await bounded(read());
+          if (ep !== epoch) return {};
+          if (isOwn(st.value)) {
+            forward(st.seq);
+            nextBase = st.seq ?? null;
+          }
+        } catch (e) {
+          if (ep !== epoch) return {};
+          return failed(e, base());
+        }
+      }
       const g = gen;
       const sent = snapshot();
       const at = base();
@@ -157,7 +202,7 @@ export function draftSaver({
       if (own.length > OWN_HISTORY) own.shift();
       let r;
       try {
-        r = await bounded(write(sent, at));
+        r = await bounded(write(sent, at), limit(sent));
       } catch (e) {
         if (ep !== epoch) {
           ignored = { ep, g, sent, at, r: null };
@@ -222,6 +267,7 @@ export function draftSaver({
     report("error", e);
     const status = e && e.status;
     if (!(status === undefined || status === 0 || status === 429 || status >= 500)) return { error: e };
+    if (status === undefined || status === 0) recheck = true;
     const wait = retryMs[Math.min(failures, retryMs.length - 1)];
     failures++;
     cancelRetry();
@@ -355,6 +401,7 @@ export function draftSaver({
       nextBase = undefined;
       ackGen = gen;
       failures = 0;
+      recheck = false;
       own.length = 0;
       if (holding === "unresolved") holding = null; // Reset dropped the copies
       kick();
@@ -405,9 +452,13 @@ export function draftSaver({
      * `sent` value went through the conflict rule: resolved as a save's is.
      */
     adopt(s, conflict = null, sent = undefined) {
-      const at = seq;
+      // The Check was sent at base() (N2): its save stands for the pending
+      // one, so a forced or retry base is used up.
+      const at = base();
       const g = gen;
       const ep = epoch;
+      nextBase = undefined;
+      recheck = false;
       forward(s);
       if (!conflict || discarded) return;
       const value = sent === undefined ? snapshot() : sent;
@@ -426,7 +477,7 @@ export function draftSaver({
     },
     seq: () => seq,
     gen: () => gen,
-    /** The base the next save goes at (kept with a held draft). */
+    /** The base the next save goes at (kept with a held draft, and sent by a Check). */
     base,
     /** A save is in flight, pending, failed or waiting on the debounce. */
     busy: () => !discarded && (flight !== null || pending || timer !== null || retryTimer !== null),

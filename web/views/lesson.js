@@ -104,6 +104,15 @@ export function unsavedWork() {
 }
 
 /**
+ * Signing out: the open answer boxes and editors stop for good, so nothing
+ * typed is written back, or kept, for the person leaving (N4).
+ */
+export function discardOpenDrafts() {
+  for (const s of liveDrafts) s.discard();
+  liveDrafts.clear();
+}
+
+/**
  * A kept draft as `{v, base}`: the value, and the stored seq it was based
  * on, so a later visit can tell whether the server moved on (Plan 2f I4).
  * A draft kept before then is a bare value, with no base (null). Null when
@@ -501,10 +510,19 @@ function workArea(kind, id, key, l, ctx) {
     const kept = ctx.keep("editor");
     let keptOk = true; // the device could keep the last one
     let note = null; // where the other version went, while the newest typing saves
-    const keep = (content, base) => (keptOk = kept.set({ v: content, base }));
+    let keptLine = null; // the last line that says whether it was kept
     const say = (kind, detail) => {
+      if (["held", "unresolved", "error"].includes(kind)) keptLine = { kind, detail };
+      else keptLine = null;
       const text = draftText(kind, detail, { member: ctx.member, noun: "version", kept: keptOk, note });
       if (text !== null && ctx.live()) state.textContent = text;
+    };
+    // Each keystroke while held keeps again: a keep that now fails (a full
+    // device) changes the line that said it was kept (M4).
+    const keep = (content, base) => {
+      const was = keptOk;
+      keptOk = kept.set({ v: content, base });
+      if (was !== keptOk && keptLine) say(keptLine.kind, keptLine.detail);
     };
     // One save at a time, the newest edit pending behind it (drafts.js).
     const saver = draftSaver({
@@ -645,6 +663,10 @@ function workArea(kind, id, key, l, ctx) {
         kept.drop();
         liveDrafts.delete(saver);
       },
+      // While Use it writes the chosen version, nothing is sent; if it fails,
+      // the editor carries on as it was (N1).
+      pauseForChoice: () => saver.beginReset(),
+      choiceFailed: () => saver.cancelReset(),
       // Reset is a clean start: nothing edited before it is sent after it.
       beforeReset: () => saver.beginReset(),
       resetFailed: () => saver.cancelReset(),
@@ -800,9 +822,21 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   const localDraft = () => keptDraft(kept.get(), Array.isArray);
   let keptOk = true; // the device could keep the last one
   let note = null; // where the other version went, while the newest typing saves
-  const keep = (answers, base) => (keptOk = kept.set({ v: answers, base }));
   const show = (text) => {
     if (ctx.live()) state.textContent = text;
+  };
+  let keptLine = null; // the last line that says whether it was kept
+  const say = (kind, detail) => {
+    keptLine = ["held", "unresolved", "error"].includes(kind) ? { kind, detail } : null;
+    const text = draftText(kind, detail, { member: ctx.member, noun: "answers", kept: keptOk, note });
+    if (text !== null) show(`· ${text}`);
+  };
+  // Each keystroke while held keeps again: a keep that now fails (a full
+  // device) changes the line that said it was kept (M4).
+  const keep = (answers, base) => {
+    const was = keptOk;
+    keptOk = kept.set({ v: answers, base });
+    if (was !== keptOk && keptLine) say(keptLine.kind, keptLine.detail);
   };
   // One save at a time, the newest typing pending behind it (drafts.js).
   const saver = draftSaver({
@@ -817,8 +851,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     report: (kind, detail) => {
       if (kind === "saved" || kind === "kept-other" || kind === "shown-other") kept.drop();
       if (kind === "kept-typing") note = detail;
-      const text = draftText(kind, detail, { member: ctx.member, noun: "answers", kept: keptOk, note });
-      if (text !== null) show(`· ${text}`);
+      say(kind, detail);
       if (kind === "saved") note = null;
       // A new or waiting copy: offer Use it / Dismiss now (I5).
       if (["kept-other", "shown-other", "kept-typing", "unresolved"].includes(kind)) ctx.showConflict(detail);
@@ -877,7 +910,9 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   return {
     ...none,
     answer: values,
-    baseSeq: () => saver.seq(),
+    // The base the pending save would go at: a deliberate stale base (a
+    // conflict's follow-up) goes with the Check, never a plain overwrite (N2).
+    baseSeq: () => saver.base(),
     // Phones: the Work tab became visible.
     shown: focusFirstEmpty,
     // Check saves the boxes itself: first let the save in flight land, so
@@ -893,6 +928,10 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       kept.drop();
       liveDrafts.delete(saver);
     },
+    // While Use it writes the chosen version, nothing is sent; if it fails,
+    // the page carries on as it was (N1).
+    pauseForChoice: () => saver.beginReset(),
+    choiceFailed: () => saver.cancelReset(),
     // Checking: what is checked is what is on screen (M-4).
     setBusy: (on) => {
       for (const x of inputs) x.readOnly = on;
@@ -987,23 +1026,38 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null)
       }
     };
     const useIt = async () => {
-      // The chosen version stays: nothing typed before this is saved
-      // after it, and what was kept on the device goes (I1).
+      // The chosen version stays: nothing typed before this is saved after
+      // it, and what was kept on the device goes (I1), but only once it is
+      // in place (N1).
       const wa = work();
-      if (wa && wa.discard && wa.draftName === name) await wa.discard();
-      const f = await api.readFile(id, key, copy);
-      if (name === "answers.toml") {
-        // Answer boxes go back through the answers route.
-        if (!Array.isArray(f.answers)) throw new Error(member ? "Your teammate's answers can't be read." : "The other device's answers can't be read.");
-        const current = await api.readAnswers(id, key);
-        await api.writeAnswers(id, key, f.answers, current.seq ?? null);
+      const mine = !!(wa && wa.discard && wa.draftName === name);
+      if (mine) await wa.pauseForChoice();
+      let chosen = false;
+      try {
+        const f = await api.readFile(id, key, copy);
+        if (name === "answers.toml") {
+          // Answer boxes go back through the answers route.
+          if (!Array.isArray(f.answers)) throw new Error(member ? "Your teammate's answers can't be read." : "The other device's answers can't be read.");
+          const current = await api.readAnswers(id, key);
+          await api.writeAnswers(id, key, f.answers, current.seq ?? null);
+        } else {
+          // Saved against the file as it stands, so it replaces it outright.
+          const current = await api.readFile(id, key, name);
+          await api.writeFile(id, key, name, f.content, current.seq ?? null);
+        }
+        chosen = true;
         await api.dismissFile(id, key, copy);
-        return;
+      } catch (e) {
+        // Not chosen: the page carries on, its typing and kept copy as they
+        // were. Chosen, but the copy is still there: show the chosen version.
+        if (mine && !chosen) await wa.choiceFailed();
+        if (chosen) {
+          if (mine) await wa.discard();
+          reload();
+        }
+        throw e;
       }
-      // Saved against the file as it stands, so it replaces it outright.
-      const current = await api.readFile(id, key, name);
-      await api.writeFile(id, key, name, f.content, current.seq ?? null);
-      await api.dismissFile(id, key, copy);
+      if (mine) await wa.discard();
     };
     return h(
       "p",

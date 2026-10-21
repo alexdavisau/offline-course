@@ -1,6 +1,6 @@
 // Fetch wrappers for the local JSON API. Every error body is {"error": "..."}.
 
-import { SAVE_TIMEOUT_MS, TIMED_OUT } from "./views/drafts.js";
+import { saveTimeoutMs, TIMED_OUT } from "./views/drafts.js";
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -19,7 +19,8 @@ export function setUnauthorisedHandler(fn) {
 /**
  * One API call. With `timeoutMs`, a request still unanswered after it is
  * aborted and fails with status 0 and `timedOut` (a draft save on a dead
- * connection must not hold up Check or Reset).
+ * connection must not hold up Check or Reset). Draft saves get
+ * `saveTimeoutMs` of their size, so a large one on a slow link can finish.
  */
 async function request(method, path, body, raw, rawType = "application/octet-stream", timeoutMs = 0) {
   const init = { method, headers: {} };
@@ -78,6 +79,8 @@ async function send(method, path, body, raw, rawType, init) {
 }
 
 const seg = encodeURIComponent;
+/** A string's size as sent. */
+const utf8Bytes = (text) => new TextEncoder().encode(String(text)).length;
 const lessonPath = (id, key) => `/api/lessons/${seg(id)}/${seg(key)}`;
 
 export const theme = () => request("GET", "/api/theme");
@@ -151,7 +154,7 @@ export const readFile = (id, key, name) =>
 // fell behind another device keeps both versions. A save answers
 // {ok, seq, conflict}: `conflict` names where the other version was kept.
 export const writeFile = (id, key, name, content, baseSeq = null) =>
-  request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq }, undefined, undefined, SAVE_TIMEOUT_MS);
+  request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(content)));
 
 // Dismisses another device's `<name>.conflict` copy.
 export const dismissFile = (id, key, name) =>
@@ -164,7 +167,7 @@ export const check = (id, key, answer, baseSeq = null) =>
   request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq });
 // A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
 export const readAnswers = (id, key) => request("GET", `${lessonPath(id, key)}/answers`);
-export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq }, undefined, undefined, SAVE_TIMEOUT_MS);
+export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(JSON.stringify(answers))));
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.

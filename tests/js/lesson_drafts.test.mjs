@@ -120,7 +120,7 @@ function env(over = {}) {
   };
   const reloads = [];
   vm.createContext(sandbox);
-  for (const name of ["answerBoxes", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork"]) {
+  for (const name of ["answerBoxes", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork", "discardOpenDrafts"]) {
     const a = src.indexOf(`function ${name}(`);
     if (a < 0) continue; // an older lesson.js (the fail-before runs)
     const b = name === "conflictNotices" ? src.indexOf("\nfunction localOnlyArea", a) : src.indexOf("\n/**", a);
@@ -786,4 +786,102 @@ test("leaving the lesson stops a failed save's retries; the kept copy stays", as
   assert.equal(E.S.writes.length, 2, "no tries from a page that was left");
   assert.deepEqual(E.S.kept.answers, { v: ["A"], base: 10 }, "offered on return");
   assert.equal(E.sandbox.unsavedWork(), false, "the left page no longer counts");
+});
+
+// ---- Fix round 2 ----
+
+/** Boxes held by a 409, with the notice; `fail(name)` makes that API call fail during Use it. */
+async function heldWithNotice(fail) {
+  const B = await boxes();
+  const { n, buttons } = notices(B.E, B.w);
+  B.E.ctx.showConflict = (c) => n.add(c);
+  B.type("mine");
+  B.input.onchange();
+  await settle();
+  B.E.S.writes[0].reject(Object.assign(new Error("waiting"), { status: 409, unresolvedConflict: "answers.toml.conflict" }));
+  await settle();
+  const offline = () => Promise.reject(Object.assign(new Error("Can't reach the training app. Is it still running?"), { status: 0 }));
+  const api = B.E.sandbox.api;
+  api.readFile = fail === "read" ? offline : async () => ({ answers: ["theirs"], seq: 12 });
+  api.dismissFile = fail === "dismiss" ? offline : async () => {};
+  const realWrite = api.writeAnswers;
+  api.writeAnswers = (id, key, answers, seq) => (fail === "write" && answers[0] === "theirs" ? offline() : realWrite(id, key, answers, seq));
+  return { ...B, buttons };
+}
+
+for (const step of ["read", "write"]) {
+  test(`N1: a Use it whose ${step} fails keeps the typing, the kept copy and a live saver`, async () => {
+    const { E, w, input, type, buttons } = await heldWithNotice(step);
+    const msg = () => E.nodes.find((x) => x.class === "meta" && x.role === "status");
+    buttons("answers.toml").useIt.onclick();
+    await settle();
+    assert.equal(E.reloads.length, 0, "nothing changed: no reload");
+    assert.match(msg().textContent, /Can't reach the training app/);
+    assert.deepEqual(E.S.kept.answers.v, ["mine"], "the kept copy stays");
+    assert.equal(input.value, "mine");
+    type("mine, more"); // still held by the waiting copy: kept, not lost
+    await settle();
+    assert.deepEqual(E.S.kept.answers.v, ["mine, more"]);
+    assert.equal(w.unsaved(), true, "closing the tab still asks");
+    assert.equal(E.sandbox.unsavedWork(), true);
+  });
+}
+
+test("N1: a Use it whose dismiss fails after the write shows the chosen version", async () => {
+  const { E, buttons } = await heldWithNotice("dismiss");
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  E.S.writes.find((x) => x.answers[0] === "theirs").resolve({ seq: 14 }); // the chosen version is written
+  await settle();
+  assert.equal(E.reloads.length, 1, "the chosen version is in place: reload to show it");
+  assert.equal("answers" in E.S.kept, false, "the old typing won't be saved over it");
+});
+
+test("N2: the boxes' Check sends the pending stale base after a failed forced save", async () => {
+  // The boxes loaded at 10. X is saved; Y from another device takes the
+  // name at 13 meanwhile, and Z is typed while X is in flight.
+  const { E, w, input, type } = await boxes();
+  type("X");
+  input.onchange();
+  await settle();
+  type("Z");
+  E.S.stored = { answers: ["Y"], seq: 13 };
+  E.S.writes[0].resolve({ seq: 13, conflict: "answers.toml.conflict" });
+  await settle();
+  assert.equal(E.S.writes[1].seq, 10, "the forced follow-up goes at the stale base");
+  E.S.writes[1].reject(Object.assign(new Error("net"), { status: 0 }));
+  await settle();
+  const p = w.beforeCheck();
+  await settle(); // it reads Y first (not the page's own), so it tries again at 10
+  assert.equal(E.S.writes[2].seq, 10);
+  E.S.writes[2].reject(Object.assign(new Error("net"), { status: 0 }));
+  await p;
+  assert.equal(w.baseSeq(), 10, "the Check goes at 10, not 13: Y can't be overwritten");
+});
+
+test("N4: signing out stops the open drafts, so nothing is sent or kept for the person leaving", async () => {
+  const { E, w, type } = await boxes();
+  type("unsaved");
+  E.sandbox.discardOpenDrafts();
+  w.dispose();
+  E.fire();
+  await settle();
+  assert.equal(E.S.writes.length, 0, "nothing written back");
+  assert.equal("answers" in E.S.kept, false, "nothing kept");
+  const ed = await editor();
+  ed.E.typeCm("unsaved edit");
+  ed.E.sandbox.discardOpenDrafts();
+  ed.w.dispose(); // the editor saves dirty edits on leaving, but not now
+  await settle();
+  assert.equal(ed.E.S.writes.length, 0);
+});
+
+test("M4: a later keep that the device refuses changes the 'kept' line", async () => {
+  const { E, input, state, type } = await heldWithNotice("none");
+  assert.doesNotMatch(state.textContent, /couldn't be kept/);
+  E.S.full = true;
+  type("mine, more");
+  await settle();
+  assert.match(state.textContent, /your typing couldn't be kept on this device, so keep this page open$/);
+  assert.ok(input);
 });

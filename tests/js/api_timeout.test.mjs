@@ -58,3 +58,28 @@ test("other calls have no timeout", async () => {
     globalThis.fetch = was;
   }
 });
+
+test("N5: a large editor save gets time for its bytes", async () => {
+  const { saveTimeoutMs } = await import("../../web/views/drafts.js");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const calls = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = hangingFetch(calls);
+  try {
+    const content = "x".repeat(200 * 1024);
+    const p = api.writeFile("m", "k", "main.py", content, 3);
+    let settled = false;
+    p.catch(() => {}).finally(() => (settled = true));
+    await new Promise((r) => setImmediate(r));
+    mock.timers.tick(SAVE_TIMEOUT_MS);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(settled, false, "not cut off at the 20 s floor");
+    const limit = saveTimeoutMs(new TextEncoder().encode(content).length);
+    assert.ok(limit > SAVE_TIMEOUT_MS);
+    mock.timers.tick(limit - SAVE_TIMEOUT_MS);
+    await assert.rejects(p, (e) => e.timedOut === true);
+  } finally {
+    globalThis.fetch = was;
+    mock.timers.reset();
+  }
+});

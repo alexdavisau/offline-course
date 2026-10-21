@@ -23,7 +23,7 @@ import { eventCardsView } from "./views/event_cards.js";
 import { eventLeaderboardView } from "./views/event_leaderboard.js";
 import { eventEntryView, eventLinkOf, rememberEventLink, takeEventLink, forgetEventLink } from "./views/event_entry.js";
 import { eventBar, pauseOverlay, liveEvent, eventHome, pollMs, statusKey, memberChromeOn } from "./views/event_bar.js";
-import { dropKeptDrafts, hasKeptDrafts, unsavedWork } from "./views/lesson.js";
+import { discardOpenDrafts, dropKeptDrafts, hasKeptDrafts, unsavedWork } from "./views/lesson.js";
 import { manageCoursesView } from "./views/manage_courses.js";
 import { manageCourseView } from "./views/manage_course.js";
 import { manageSourcesView } from "./views/manage_sources.js";
@@ -294,8 +294,12 @@ let signInNotice = null;
 function signedOut(expired = false) {
   stopEventPoll();
   reminder.reset();
-  // Drafts kept on this device are that person's only: signing out drops them.
-  if (!expired) dropKeptDrafts(storage());
+  // Drafts kept on this device are that person's only: signing out drops
+  // them, after stopping the open ones so nothing is written back.
+  if (!expired) {
+    discardOpenDrafts();
+    dropKeptDrafts(storage());
+  }
   else if (me && me.id) signInNotice = hasKeptDrafts(storage(), me.id) || unsavedWork() ? "Your session ended. What you typed is kept on this device and comes back when you sign in again." : "Your session ended. Sign in again to carry on.";
   me = { role: "server" };
   learner = undefined;
@@ -355,6 +359,8 @@ function storage() {
 async function signOut() {
   // Typing not on the server yet would be lost from this device: ask first (M3).
   if ((unsavedWork() || hasKeptDrafts(storage(), me && me.id)) && !confirm("Some of your typing isn't saved to the server yet, and signing out removes it from this device.\n\nPress OK to sign out anyway, or Cancel to stay.")) return;
+  // Nothing typed is sent, or kept, once the person chose to leave (N4).
+  discardOpenDrafts();
   try {
     await api.logout();
   } catch {
