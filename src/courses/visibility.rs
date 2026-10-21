@@ -12,7 +12,7 @@
 //! live event always sees that event's course, so a rule can never break
 //! a running event.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::targets::{includes, Target};
+use super::targets::{includes, Person, Target};
 use super::{append, get_course, CourseStore, LogEntry, Refusal};
 use crate::accounts::{User, UserRole};
 use crate::web::{AppState, LibrarySource, ModuleSet};
@@ -61,10 +61,11 @@ impl Visibility {
         serde_json::from_str(json).ok()
     }
 
-    /// Whether the rule lets `user` (a user id; `None` without a session)
-    /// see the course. Anything but `All` needs a session.
-    pub fn admits(&self, user: Option<&str>) -> bool {
-        let reached = |targets: &[Target], u: &str| targets.iter().any(|t| includes(t, u));
+    /// Whether the rule lets `user` (a person and their groups; `None`
+    /// without a session) see the course. Anything but `All` needs a
+    /// session.
+    pub fn admits(&self, user: Option<&Person<'_>>) -> bool {
+        let reached = |targets: &[Target], u: &Person<'_>| targets.iter().any(|t| includes(t, u));
         match (&self.mode, user) {
             (Mode::All, _) => true,
             (_, None) => false,
@@ -89,6 +90,8 @@ pub struct Viewer {
     /// facilitator.
     everything: bool,
     user: Option<String>,
+    /// The live groups `user` is in, read when a rule could name one.
+    groups: HashSet<String>,
     /// The imported courses whose rule isn't `All`, by id; `None` for a
     /// rule this version can't read.
     rules: HashMap<String, Option<Visibility>>,
@@ -114,6 +117,7 @@ impl Viewer {
         let mut viewer = Viewer {
             everything: server.is_none() || manager,
             user: user.map(|u| u.id.clone()),
+            groups: HashSet::new(),
             rules: HashMap::new(),
             unreadable: false,
             set,
@@ -158,6 +162,17 @@ impl Viewer {
                 viewer.unreadable = true;
             }
         }
+        if let (Some(u), false) = (&viewer.user, viewer.rules.is_empty()) {
+            match courses.groups_of(u) {
+                Ok(g) => viewer.groups = g,
+                Err(e) => {
+                    (server.log)(format!(
+                        "courses: a person's groups couldn't be read, so imported courses are hidden: {e:#}"
+                    ));
+                    viewer.unreadable = true;
+                }
+            }
+        }
         if let Some(u) = &viewer.user {
             if viewer.unreadable || !viewer.rules.is_empty() {
                 match server.events.live_event_ref(u) {
@@ -192,7 +207,15 @@ impl Viewer {
         match self.rules.get(id) {
             None => true,
             Some(None) => false,
-            Some(Some(rule)) => rule.admits(self.user.as_deref()),
+            Some(Some(rule)) => rule.admits(
+                self.user
+                    .as_deref()
+                    .map(|id| Person {
+                        id,
+                        groups: &self.groups,
+                    })
+                    .as_ref(),
+            ),
         }
     }
 
@@ -245,6 +268,7 @@ impl CourseStore {
         self.write(|tx, now| {
             let c = get_course(tx, course)?
                 .ok_or_else(|| Refusal::NotFound(format!("No course {course}")))?;
+            super::groups::require_live(tx, to.targets())?;
             let orphaned = orphaned_assignees(tx, course, to)?;
             if !orphaned.is_empty() {
                 return Err(Refusal::Conflict(format!(
@@ -317,11 +341,22 @@ mod tests {
             r#"{"mode":"hidden"}"#,
             r#"{"mode":"only"}"#,
             r#"{"mode":"all","colour":"red"}"#,
-            r#"{"mode":"except","targets":[{"group":"g"}]}"#,
+            r#"{"mode":"except","targets":[{"team":"g"}]}"#,
             r#"{"mode":"except","targets":[{"user":"u","x":1}]}"#,
         ] {
             assert_eq!(Visibility::parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn group_rules_parse() {
+        let text = r#"{"mode":"except","targets":[{"group":"g"}]}"#;
+        assert_eq!(
+            Visibility::parse(text),
+            Some(Visibility {
+                mode: Mode::Except(vec![Target::Group("g".into())]),
+            })
+        );
     }
 
     #[test]
@@ -335,9 +370,28 @@ mod tests {
         let nobody = Visibility {
             mode: Mode::Only(vec![]),
         };
-        assert!(Visibility::ALL.admits(None) && Visibility::ALL.admits(Some("a")));
-        assert!(only.admits(Some("a")) && !only.admits(Some("b")) && !only.admits(None));
-        assert!(!except.admits(Some("a")) && except.admits(Some("b")) && !except.admits(None));
-        assert!(!nobody.admits(Some("a")));
+        let none = HashSet::new();
+        let in_g: HashSet<String> = ["g".to_string()].into();
+        let a = Person {
+            id: "a",
+            groups: &none,
+        };
+        let b = Person {
+            id: "b",
+            groups: &none,
+        };
+        let c = Person {
+            id: "c",
+            groups: &in_g,
+        };
+        assert!(Visibility::ALL.admits(None) && Visibility::ALL.admits(Some(&a)));
+        assert!(only.admits(Some(&a)) && !only.admits(Some(&b)) && !only.admits(None));
+        assert!(!except.admits(Some(&a)) && except.admits(Some(&b)) && !except.admits(None));
+        assert!(!nobody.admits(Some(&a)));
+        let group = |mode: fn(Vec<Target>) -> Mode| Visibility {
+            mode: mode(vec![Target::Group("g".into())]),
+        };
+        assert!(group(Mode::Only).admits(Some(&c)) && !group(Mode::Only).admits(Some(&a)));
+        assert!(!group(Mode::Except).admits(Some(&c)) && group(Mode::Except).admits(Some(&a)));
     }
 }

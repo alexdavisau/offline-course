@@ -879,3 +879,368 @@ async fn own_scope_applies_to_assignments() {
         }
     }
 }
+
+// ------------------------------------------------- standing groups (Alex Q3)
+
+impl Env {
+    /// Creates a group called `name` holding `people`, as Fay; its id.
+    async fn group(&self, name: &str, people: &[&User]) -> String {
+        let (status, v) = self
+            .json(
+                Method::POST,
+                "/api/manage/groups",
+                &self.fay,
+                Some(json!({"name": name})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        let id = v["id"].as_str().unwrap().to_string();
+        if !people.is_empty() {
+            let add: Vec<&str> = people.iter().map(|u| u.id.as_str()).collect();
+            let (status, v) = self.patch_group(&id, json!({"add": add})).await;
+            assert_eq!(status, StatusCode::OK, "{v}");
+        }
+        id
+    }
+
+    async fn patch_group(&self, id: &str, body: Value) -> (StatusCode, Value) {
+        self.json(
+            Method::PATCH,
+            &format!("/api/manage/groups/{id}"),
+            &self.fay,
+            Some(body),
+        )
+        .await
+    }
+
+    async fn set_rule(&self, rule: Value) -> (StatusCode, Value) {
+        self.json(
+            Method::PUT,
+            &format!("/api/manage/courses/{ID}/visibility"),
+            &self.fay,
+            Some(rule),
+        )
+        .await
+    }
+
+    /// Whether `user`'s library lists the course.
+    async fn listed(&self, user: &User) -> bool {
+        let (status, list) = self.get("/api/modules", user).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        list.as_array().unwrap().iter().any(|m| m["id"] == ID)
+    }
+
+    async fn groups(&self) -> Vec<Value> {
+        let (status, v) = self.get("/api/manage/groups", &self.fay).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        v["groups"].as_array().unwrap().clone()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn group_assignment_reaches_every_member() {
+    let env = Env::new();
+    env.import().await;
+    let ned = env.user("ned", &[UserRole::Learner]);
+    let g = env.group("Blue team", &[&env.lee, &env.kim]).await;
+    let (status, v) = env
+        .assign(
+            &env.fay,
+            json!({"course": ID, "targets": [{"group": g}], "due_on": "2026-11-05"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    let a = v["assignments"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(v["assignments"][0]["target"]["group"]["name"], "Blue team");
+    for u in [&env.lee, &env.kim] {
+        let mine = env.assigned(u).await;
+        assert_eq!(mine["assigned"][0]["course"], ID, "{}: {mine}", u.username);
+    }
+    assert_eq!(env.assigned(&ned).await["assigned"], json!([]));
+    let p = env.progress(&a).await;
+    assert_eq!(p.len(), 2, "{p:?}");
+    let (_, detail) = env
+        .get(&format!("/api/manage/courses/{ID}"), &env.fay)
+        .await;
+    assert_eq!(detail["assignments"], json!({"people": 2, "groups": 1}));
+
+    // Members joining and leaving change who it reaches.
+    let (status, v) = env
+        .patch_group(&g, json!({"add": [ned.id], "remove": [env.kim.id]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(env.assigned(&ned).await["assigned"][0]["course"], ID);
+    assert_eq!(env.assigned(&env.kim).await["assigned"], json!([]));
+    let p = env.progress(&a).await;
+    let names: Vec<&str> = p
+        .iter()
+        .map(|r| r["user"]["username"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["lee", "ned"]);
+
+    // The same group twice is refused; so is an unknown one.
+    let (status, v) = env
+        .assign(&env.fay, json!({"course": ID, "targets": [{"group": g}]}))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("Blue team"), "{v}");
+    let (status, _) = env
+        .assign(
+            &env.fay,
+            json!({"course": ID, "targets": [{"group": "nope"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Someone reached both directly and through the group sees each.
+    env.assign_ok(&[&env.lee], json!({"chapters": ["01-start"]}))
+        .await;
+    assert_eq!(
+        env.assigned(&env.lee).await["assigned"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn group_visibility_rules() {
+    let env = Env::new();
+    env.import().await;
+    let ned = env.user("ned", &[UserRole::Learner]);
+    let g = env.group("Readers", &[&env.lee]).await;
+    let (status, v) = env
+        .set_rule(json!({"mode": "only", "targets": [{"group": g}, {"user": ned.id}]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(env.listed(&env.lee).await && env.listed(&ned).await);
+    assert!(!env.listed(&env.kim).await);
+    let (status, _) = env.patch_group(&g, json!({"add": [env.kim.id]})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(env.listed(&env.kim).await);
+
+    let (status, v) = env
+        .set_rule(json!({"mode": "except", "targets": [{"group": g}]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(!env.listed(&env.lee).await && !env.listed(&env.kim).await);
+    assert!(env.listed(&ned).await);
+    // A manager in the group still sees it.
+    let (status, _) = env.patch_group(&g, json!({"add": [env.fay.id]})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(env.listed(&env.fay).await);
+
+    // An unknown group can't be named.
+    let (status, v) = env
+        .set_rule(json!({"mode": "only", "targets": [{"group": "nope"}]}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let (_, detail) = env
+        .get(&format!("/api/manage/courses/{ID}"), &env.fay)
+        .await;
+    assert_eq!(
+        detail["visibility"],
+        json!({"mode": "except", "targets": [{"group": g}]})
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn group_member_change_cannot_orphan_an_assignment() {
+    let env = Env::new();
+    env.import().await;
+    let ned = env.user("ned", &[UserRole::Learner]);
+    let readers = env.group("Readers", &[&env.lee, &env.kim]).await;
+    let (status, _) = env
+        .set_rule(json!({"mode": "only", "targets": [{"group": readers}]}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    env.assign_ok(&[&env.kim], json!({})).await;
+
+    // Taking Kim out of the only group that lets her see it is refused,
+    // naming her and the course, and she stays in.
+    let (status, v) = env
+        .patch_group(&readers, json!({"remove": [env.kim.id]}))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    let msg = v["error"].as_str().unwrap();
+    assert!(msg.contains("kim") && msg.contains(ID), "{msg}");
+    let members = |groups: &[Value]| -> Vec<String> {
+        let g = groups.iter().find(|g| g["id"] == readers.as_str()).unwrap();
+        g["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["username"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(members(&env.groups().await), ["kim", "lee"]);
+    // Lee has no assignment, so he can go.
+    let (status, v) = env
+        .patch_group(&readers, json!({"remove": [env.lee.id]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+
+    // Adding someone to an assigned group they can't see through is
+    // refused too.
+    let crew = env.group("Crew", &[&env.kim]).await;
+    let (status, v) = env
+        .assign(
+            &env.fay,
+            json!({"course": ID, "targets": [{"group": crew}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    let (status, v) = env.patch_group(&crew, json!({"add": [ned.id]})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    let msg = v["error"].as_str().unwrap();
+    assert!(msg.contains("ned") && msg.contains(ID), "{msg}");
+    assert!(!msg.contains("kim"), "{msg}");
+    assert_eq!(env.assigned(&ned).await["assigned"], json!([]));
+
+    // And joining a group a rule excludes.
+    let (status, _) = env
+        .set_rule(json!({"mode": "except", "targets": [{"group": readers}]}))
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "Kim is a Reader with assignments"
+    );
+    let (status, v) = env.set_rule(json!({"mode": "all"})).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let blocked = env.group("Blocked", &[]).await;
+    let (status, _) = env
+        .set_rule(json!({"mode": "except", "targets": [{"group": blocked}]}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, v) = env
+        .patch_group(&blocked, json!({"add": [env.kim.id]}))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("kim"), "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_group_named_by_a_rule_is_refused() {
+    let env = Env::new();
+    env.import().await;
+    let readers = env.group("Readers", &[&env.lee]).await;
+    let crew = env.group("Crew", &[&env.kim]).await;
+    let (status, _) = env
+        .set_rule(json!({"mode": "except", "targets": [{"group": readers}]}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, v) = env
+        .assign(
+            &env.fay,
+            json!({"course": ID, "targets": [{"group": crew}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    let a = v["assignments"][0]["id"].as_str().unwrap().to_string();
+
+    for (g, why) in [(&readers, "visibility"), (&crew, "assignment")] {
+        let (status, v) = env
+            .json(
+                Method::DELETE,
+                &format!("/api/manage/groups/{g}"),
+                &env.fay,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{why}: {v}");
+        assert!(v["error"].as_str().unwrap().contains(ID), "{why}: {v}");
+    }
+    assert_eq!(env.groups().await.len(), 2);
+
+    // Once nothing names them they go, and stop counting.
+    let (status, _) = env.set_rule(json!({"mode": "all"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = env
+        .json(
+            Method::DELETE,
+            &format!("/api/manage/assignments/{a}"),
+            &env.fay,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    for g in [&readers, &crew] {
+        let path = format!("/api/manage/groups/{g}");
+        let (status, v) = env.json(Method::DELETE, &path, &env.fay, None).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        let (status, _) = env.json(Method::DELETE, &path, &env.fay, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = env.patch_group(g, json!({"name": "Again"})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(env.groups().await, Vec::<Value>::new());
+    // A removed group can't be named again.
+    let (status, _) = env
+        .set_rule(json!({"mode": "only", "targets": [{"group": readers}]}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = env
+        .assign(
+            &env.fay,
+            json!({"course": ID, "targets": [{"group": crew}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn group_changes_logged() {
+    let env = Env::new();
+    let g = env.group("Readers", &[]).await;
+    // Names are unique, whatever the case; a blank one is refused.
+    for (name, want) in [
+        ("readers", StatusCode::CONFLICT),
+        ("  ", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let (status, v) = env
+            .json(
+                Method::POST,
+                "/api/manage/groups",
+                &env.fay,
+                Some(json!({"name": name})),
+            )
+            .await;
+        assert_eq!(status, want, "{name:?}: {v}");
+    }
+    let (status, v) = env
+        .patch_group(&g, json!({"name": "Readers 2", "add": [env.lee.id]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["name"], "Readers 2");
+    assert_eq!(v["members"][0]["username"], "lee");
+    let (status, _) = env.patch_group(&g, json!({"add": ["nobody"]})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = env
+        .json(
+            Method::DELETE,
+            &format!("/api/manage/groups/{g}"),
+            &env.ada,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // Learners can't touch groups.
+    let (status, _) = env.get("/api/manage/groups", &env.lee).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let outcomes = |action: &str| -> Vec<String> {
+        env.log_rows(action)
+            .into_iter()
+            .map(|(o, _, _)| o)
+            .collect()
+    };
+    assert_eq!(outcomes("group_create"), ["ok", "refused", "refused"]);
+    assert_eq!(outcomes("group_change"), ["ok", "refused"]);
+    assert_eq!(outcomes("group_remove"), ["ok"]);
+    let change = &env.log_rows("group_change")[0].2;
+    assert_eq!(change["group"], g.as_str());
+    assert_eq!(change["from"], "Readers");
+    assert_eq!(change["to"], "Readers 2");
+    assert_eq!(change["added"], json!([env.lee.id]));
+}

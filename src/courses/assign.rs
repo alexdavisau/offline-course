@@ -10,7 +10,8 @@
 //!
 //! **One invariant** (E10): no live assignment reaches a person who can't
 //! see its course. Every change that could break it (creating an
-//! assignment, changing a course's visibility) checks it inside the same
+//! assignment, changing a course's visibility, adding or removing a
+//! group's members, removing a group: [`super::groups`]) checks it inside the same
 //! IMMEDIATE transaction as the change, and is refused (409) naming the
 //! people and the course. Admins and facilitators always see every
 //! course, so assigning one of them never breaks it. A live event's
@@ -23,7 +24,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::json;
 
-use super::targets::Target;
+use super::targets::{groups_of, reached, Person, Target};
 use super::visibility::{Viewer, Visibility};
 use super::{append, get_course, CourseState, CourseStore, LogEntry, Refusal};
 use crate::accounts::User;
@@ -104,6 +105,7 @@ pub fn valid_due_on(s: &str) -> bool {
 fn target_columns(t: &Target) -> (&'static str, &str) {
     match t {
         Target::User(id) => ("user", id),
+        Target::Group(id) => ("group", id),
     }
 }
 
@@ -111,6 +113,7 @@ fn target_columns(t: &Target) -> (&'static str, &str) {
 fn target_from(kind: &str, id: String) -> Option<Target> {
     match kind {
         "user" => Some(Target::User(id)),
+        "group" => Some(Target::Group(id)),
         _ => None,
     }
 }
@@ -172,13 +175,6 @@ fn live_assignment(conn: &Connection, id: &str) -> rusqlite::Result<Option<Assig
         .flatten())
 }
 
-/// The people (user ids) `t` reaches now.
-fn reached(_conn: &Connection, t: &Target) -> rusqlite::Result<Vec<String>> {
-    match t {
-        Target::User(id) => Ok(vec![id.clone()]),
-    }
-}
-
 /// Whether `user` is an admin or a facilitator, who always see every
 /// course. `false` on a file the account store never opened.
 fn is_manager(conn: &Connection, user: &str) -> rusqlite::Result<bool> {
@@ -230,12 +226,35 @@ pub(super) fn hidden_assignees(
     }
     let mut out = BTreeSet::new();
     for p in people {
-        let sees = rule.is_some_and(|r| r.admits(Some(&p)));
+        let groups = groups_of(conn, &p)?;
+        let who = Person {
+            id: &p,
+            groups: &groups,
+        };
+        let sees = rule.is_some_and(|r| r.admits(Some(&who)));
         if !sees && !is_manager(conn, &p)? {
             out.insert(username(conn, &p)?);
         }
     }
     Ok(out.into_iter().collect())
+}
+
+/// Every course a live assignment names whose assignees include someone
+/// who can't see it, as `conn` has the rules, groups and assignments now:
+/// `(course, usernames)`, by course. Empty when E10 holds.
+pub(super) fn broken(conn: &Connection) -> rusqlite::Result<Vec<(String, Vec<String>)>> {
+    let courses: Vec<String> = conn
+        .prepare("SELECT DISTINCT course_id FROM cm_assignments WHERE removed_at IS NULL ORDER BY course_id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut out = Vec::new();
+    for course in courses {
+        let hidden = hidden_assignees(conn, &course, current_rule(conn, &course)?.as_ref())?;
+        if !hidden.is_empty() {
+            out.push((course, hidden));
+        }
+    }
+    Ok(out)
 }
 
 /// "lee", "lee and ned", "kim, lee and ned".
@@ -272,6 +291,7 @@ impl CourseStore {
             {
                 return Err(Refusal::NotFound(format!("No course {course}")));
             }
+            super::groups::require_live(tx, targets)?;
             let mut already = Vec::new();
             for t in targets {
                 let (kind, id) = target_columns(t);
@@ -286,6 +306,7 @@ impl CourseStore {
                 if found.is_some() {
                     already.push(match t {
                         Target::User(u) => username(tx, u)?,
+                        Target::Group(g) => super::groups::name_of(tx, g)?,
                     });
                 }
             }
@@ -440,12 +461,16 @@ impl CourseStore {
         })
     }
 
-    /// The live assignments that reach `user`.
+    /// The live assignments that reach `user`: to them, or to a live group
+    /// they are in.
     pub fn assignments_reaching(&self, user: &str) -> anyhow::Result<Vec<Assignment>> {
         let conn = self.conn();
         Ok(query_assignments(
             &conn,
-            "AND target_kind = 'user' AND target_id = ?1",
+            "AND ((target_kind = 'user' AND target_id = ?1) OR (target_kind = 'group' \
+             AND target_id IN (SELECT m.group_id FROM cm_group_members m \
+             JOIN cm_groups g ON g.id = m.group_id \
+             WHERE m.user_id = ?1 AND g.removed_at IS NULL)))",
             [user],
         )?)
     }

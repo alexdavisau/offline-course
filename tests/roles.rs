@@ -213,6 +213,8 @@ struct Params<'a> {
     src: &'a str,
     /// `{a}`: an assignment (Plan 2e Task 8).
     a: &'a str,
+    /// `{g}`: a standing group (Task 8 Step 6).
+    g: &'a str,
 }
 
 /// `path` with each parameter replaced by a value: the test theme, `id`
@@ -231,6 +233,7 @@ fn concrete(path: &str, id: &str) -> String {
             job: "x",
             src: "x",
             a: "x",
+            g: "x",
         },
     )
 }
@@ -247,6 +250,7 @@ fn concrete_with(path: &str, p: &Params<'_>) -> String {
         .replace("{job}", p.job)
         .replace("{src}", p.src)
         .replace("{a}", p.a)
+        .replace("{g}", p.g)
 }
 
 #[tokio::test]
@@ -360,6 +364,7 @@ impl Server {
                 job: "x",
                 src: "x",
                 a: "x",
+                g: "x",
             },
         )
     }
@@ -751,6 +756,8 @@ struct CourseFixture {
     /// for the probe that assigns it.
     assignment: String,
     unassigned: String,
+    /// A group nothing names, so the probe may remove it.
+    group: String,
 }
 
 impl Server {
@@ -806,12 +813,14 @@ impl Server {
             .unwrap()
             .remove(0)
             .id;
+        let group = store.create_group("Probe group", Some(&by.id)).unwrap().id;
         CourseFixture {
             course: "notes".into(),
             job,
             source,
             assignment,
             unassigned,
+            group,
         }
     }
 
@@ -834,6 +843,7 @@ impl Server {
                 job: &f.job,
                 src: &f.source,
                 a: &f.assignment,
+                g: &f.group,
             },
         );
         let mut req = Request::builder()
@@ -860,6 +870,12 @@ impl Server {
         } else if *method == Method::POST && path == "/api/manage/assignments" {
             req = req.header("content-type", "application/json");
             Body::from(json!({"course": f.course, "targets": [{"user": f.unassigned}]}).to_string())
+        } else if *method == Method::POST && path == "/api/manage/groups" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"name": "New group"}).to_string())
+        } else if *method == Method::PATCH && path == "/api/manage/groups/{g}" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"name": "Probe renamed"}).to_string())
         } else if *method == Method::PATCH && path == "/api/manage/assignments/{a}" {
             req = req.header("content-type", "application/json");
             Body::from(json!({"due_on": "2026-12-01"}).to_string())

@@ -37,7 +37,6 @@ use crate::accounts::User;
 use crate::courses::package::{self, MAX_PACKAGE_BYTES};
 use crate::courses::policy::Managed;
 use crate::courses::swap::{self, Change};
-use crate::courses::targets::Target;
 use crate::courses::visibility::Visibility;
 use crate::courses::{
     vet, Course, CourseState, CourseStore, LogEntry, Origin, Refusal, VersionState,
@@ -94,6 +93,8 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
     .chain(super::sources::handlers())
     // Assignments (Task 8).
     .chain(super::assigned::handlers())
+    // Standing groups (Task 8 Step 6).
+    .chain(super::groups::handlers())
     .collect()
 }
 
@@ -536,7 +537,7 @@ async fn upload(
         ),
     };
     if let Some(rule) = &visibility {
-        known_targets(&server, rule).map_err(refuse)?;
+        known_targets(&server, &store, rule).map_err(refuse)?;
     }
     // The import slot before the body is read (Task 5 review I1): one
     // import's bytes in memory at a time, and a second person refused at
@@ -840,22 +841,17 @@ async fn remove(
 }
 
 /// How a visibility rule is written, for a refusal.
-const VISIBILITY_FORM: &str = "visibility is all, or a rule: {\"mode\": \"only\" or \"except\", \"targets\": [{\"user\": \"<user id>\"}]}";
+const VISIBILITY_FORM: &str = "visibility is all, or a rule: {\"mode\": \"only\" or \"except\", \"targets\": [{\"user\": \"<user id>\"} or {\"group\": \"<group id>\"}]}";
 
-/// 422 unless every person `rule` names has an account.
-fn known_targets(server: &ServerState, rule: &Visibility) -> Result<(), ApiError> {
+/// 422 unless every person `rule` names has an account and every group
+/// it names exists (Task 8 Step 6).
+fn known_targets(
+    server: &ServerState,
+    store: &CourseStore,
+    rule: &Visibility,
+) -> Result<(), ApiError> {
     for t in rule.targets() {
-        let Target::User(id) = t;
-        match server.accounts.get(id) {
-            Ok(Some(_)) => {}
-            Ok(None) => {
-                return Err(error(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    format!("There is no user {id}"),
-                ))
-            }
-            Err(e) => return Err(store_failed(server, e)),
-        }
+        super::assigned::known(server, store, t)?;
     }
     Ok(())
 }
@@ -878,7 +874,7 @@ async fn set_visibility(
         body.map_err(|e| door(&server, &store, &actor, "visibility", Some(&id), e))?;
     let data = json!({ "to": rule });
     may_change(&state, &server, &store, &actor, "visibility", &id, &data)?;
-    known_targets(&server, &rule)
+    known_targets(&server, &store, &rule)
         .map_err(|e| door(&server, &store, &actor, "visibility", Some(&id), e))?;
     match store.set_visibility(&id, &rule, Some(&actor.id)) {
         Ok(changed) => {

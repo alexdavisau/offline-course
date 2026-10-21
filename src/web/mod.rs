@@ -31,6 +31,7 @@ pub mod client_ip;
 mod courses;
 mod event;
 mod facilitator;
+mod groups;
 mod health;
 pub(crate) mod leaderboard;
 mod prefs;

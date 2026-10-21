@@ -92,18 +92,22 @@ fn person_json(server: &ServerState, id: &str) -> Value {
     }
 }
 
-fn target_json(server: &ServerState, t: &Target) -> Value {
+fn target_json(server: &ServerState, store: &CourseStore, t: &Target) -> Value {
     match t {
         Target::User(id) => json!({"user": person_json(server, id)}),
+        Target::Group(id) => {
+            let name = store.group(id).ok().flatten().map(|g| g.name);
+            json!({"group": {"id": id, "name": name}})
+        }
     }
 }
 
-fn assignment_json(server: &ServerState, a: &Assignment) -> Value {
+fn assignment_json(server: &ServerState, store: &CourseStore, a: &Assignment) -> Value {
     json!({
         "id": a.id,
         "course": a.course,
         "chapters": a.chapters,
-        "target": target_json(server, &a.target),
+        "target": target_json(server, store, &a.target),
         "due_on": a.due_on,
         "assigned_by": super::courses::username(server, a.assigned_by.as_deref()),
         "assigned_at": a.assigned_at,
@@ -120,7 +124,10 @@ async fn list(
     let rows = store
         .assignments(q.get("course").map(String::as_str))
         .map_err(|e| store_failed(&server, e))?;
-    let out: Vec<Value> = rows.iter().map(|a| assignment_json(&server, a)).collect();
+    let out: Vec<Value> = rows
+        .iter()
+        .map(|a| assignment_json(&server, &store, a))
+        .collect();
     Ok(Json(json!({ "assignments": out })).into_response())
 }
 
@@ -229,7 +236,7 @@ struct NewAssignment {
 }
 
 /// `POST /api/manage/assignments` with `{course, chapters?, targets:
-/// [{user}], due_on?}`: one assignment per target, 201 with them. 404 for
+/// [{user} or {group}], due_on?}`: one assignment per target, 201 with them. 404 for
 /// a course that isn't loaded; 403 for one this person may not manage;
 /// 422 for no targets, an unknown person or chapter, or a date that isn't
 /// real; 409 when a target already has one, or when the course is hidden
@@ -269,7 +276,7 @@ async fn create(
         }
         let mut targets: Vec<Target> = Vec::new();
         for t in &body.targets {
-            known(&server, t)?;
+            known(&server, &store, t)?;
             if !targets.contains(t) {
                 targets.push(t.clone());
             }
@@ -286,7 +293,10 @@ async fn create(
     ) {
         Ok(made) => {
             audit_line(&server, &actor, "assign", course, "ok");
-            let out: Vec<Value> = made.iter().map(|a| assignment_json(&server, a)).collect();
+            let out: Vec<Value> = made
+                .iter()
+                .map(|a| assignment_json(&server, &store, a))
+                .collect();
             Ok((StatusCode::CREATED, Json(json!({ "assignments": out }))).into_response())
         }
         Err(r) => {
@@ -296,14 +306,22 @@ async fn create(
     }
 }
 
-/// 422 unless `t` names an account.
-fn known(server: &ServerState, t: &Target) -> Result<(), ApiError> {
+/// 422 unless `t` names an account, or a group that isn't removed.
+pub(super) fn known(server: &ServerState, store: &CourseStore, t: &Target) -> Result<(), ApiError> {
     match t {
         Target::User(id) => match server.accounts.get(id) {
             Ok(Some(_)) => Ok(()),
             Ok(None) => Err(error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("There is no user {id}"),
+            )),
+            Err(e) => Err(store_failed(server, e)),
+        },
+        Target::Group(id) => match store.group(id) {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("There is no group {id}"),
             )),
             Err(e) => Err(store_failed(server, e)),
         },
@@ -409,7 +427,7 @@ async fn change(
     match store.change_assignment(&id, &change, Some(&actor.id)) {
         Ok(now) => {
             audit_line(&server, &actor, "assign_change", &a.course, "ok");
-            Ok(Json(assignment_json(&server, &now)).into_response())
+            Ok(Json(assignment_json(&server, &store, &now)).into_response())
         }
         Err(r) => Err(refuse(Some(&a.course), refusal(&server, &r))),
     }
@@ -446,7 +464,8 @@ async fn remove(
     }
 }
 
-/// `GET /api/manage/assignments/{a}/progress`: each person it reaches,
+/// `GET /api/manage/assignments/{a}/progress`: each person it reaches, by
+/// username,
 /// with `{user, done, total, last_activity_at, status}` counted from
 /// their own identity set. 404 unknown or removed; 409 while its course
 /// isn't loaded.
@@ -467,7 +486,7 @@ async fn progress(State(state): State<AppState>, Path(id): Path<String>) -> ApiR
                 ),
             )
         })?;
-    let out: Vec<Value> = people
+    let mut out: Vec<Value> = people
         .into_iter()
         .map(|p| {
             json!({
@@ -479,7 +498,16 @@ async fn progress(State(state): State<AppState>, Path(id): Path<String>) -> ApiR
             })
         })
         .collect();
-    Ok(Json(json!({"assignment": assignment_json(&server, &a), "people": out})).into_response())
+    // By username, so the list reads the same on every request.
+    out.sort_by(|x, y| {
+        x["user"]["username"]
+            .as_str()
+            .cmp(&y["user"]["username"].as_str())
+    });
+    Ok(
+        Json(json!({"assignment": assignment_json(&server, &store, &a), "people": out}))
+            .into_response(),
+    )
 }
 
 /// `GET /api/assigned`: "Assigned to you", each `{id, course, title,

@@ -1029,6 +1029,9 @@ fn audited_action(method: &Method, path: &str) -> &'static str {
         ("POST", "/api/manage/assignments") => "assign",
         ("PATCH", "/api/manage/assignments/{a}") => "assign_change",
         ("DELETE", "/api/manage/assignments/{a}") => "unassign",
+        ("POST", "/api/manage/groups") => "group_create",
+        ("PATCH", "/api/manage/groups/{g}") => "group_change",
+        ("DELETE", "/api/manage/groups/{g}") => "group_remove",
         _ => panic!("say how {method} {path} is audited"),
     }
 }
@@ -1092,9 +1095,20 @@ async fn every_course_mutation_logged() {
         } else {
             (String::new(), String::new())
         };
+        // A group route acts on a group nothing names (Task 8 Step 6).
+        let about_group = path.starts_with("/api/manage/groups");
+        let group = if about_group {
+            env.store
+                .create_group("Readers", Some(&env.ada.id))
+                .unwrap()
+                .id
+        } else {
+            String::new()
+        };
         let rows_before = env.rows().len();
         let lines_before = env.lines().len();
         let uri = path
+            .replace("{g}", &group)
             .replace("{id}", "notes")
             .replace("{src}", &src)
             .replace("{a}", &assignment);
@@ -1122,6 +1136,10 @@ async fn every_course_mutation_logged() {
             "assign" => {
                 let body = json!({"course": "notes", "targets": [{"user": unassigned}]});
                 env.send(&env.fay, Method::POST, &uri, Some(body)).await
+            }
+            "group_create" | "group_change" => {
+                let body = json!({"name": "Writers"});
+                env.send(&env.fay, method.clone(), &uri, Some(body)).await
             }
             "assign_change" => {
                 let body = json!({"due_on": "2026-12-01"});
@@ -1153,6 +1171,10 @@ async fn every_course_mutation_logged() {
             }
             let expected = (action == "source_import").then_some("greet");
             assert_eq!(course.as_deref(), expected, "{method} {path}");
+        } else if about_group {
+            // About a group, not a course: its id in the data.
+            assert_eq!(course.as_deref(), None, "{method} {path}");
+            assert!(data["group"].is_string(), "{method} {path}: {data}");
         } else {
             assert_eq!(course.as_deref(), Some("notes"), "{method} {path}");
         }
@@ -1168,6 +1190,10 @@ async fn every_course_mutation_logged() {
         assert_eq!(mine.len(), 1, "{method} {path}: {lines:#?}");
         let target = if about_source {
             "alexdavisau/"
+        } else if about_group && action == "group_remove" {
+            "Readers"
+        } else if about_group {
+            "Writers"
         } else {
             "notes"
         };

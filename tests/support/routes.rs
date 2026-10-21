@@ -115,6 +115,11 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::PATCH, "/api/manage/assignments/{a}"),
     (Method::DELETE, "/api/manage/assignments/{a}"),
     (Method::GET, "/api/manage/assignments/{a}/progress"),
+    // Standing groups (Task 8 Step 6).
+    (Method::GET, "/api/manage/groups"),
+    (Method::POST, "/api/manage/groups"),
+    (Method::PATCH, "/api/manage/groups/{g}"),
+    (Method::DELETE, "/api/manage/groups/{g}"),
     // Facilitator (server role only).
     (Method::GET, "/api/facilitator/events"),
     (Method::POST, "/api/facilitator/events"),

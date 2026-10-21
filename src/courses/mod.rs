@@ -26,6 +26,7 @@ use crate::theme::base64;
 
 pub mod assign;
 pub mod github;
+pub mod groups;
 pub mod https;
 pub mod layout;
 pub mod package;
@@ -429,6 +430,7 @@ impl CourseStore {
         let mut conn = crate::db::open(path)?;
         crate::db::create_schema(&mut conn, SCHEMA)?;
         crate::db::create_schema(&mut conn, assign::SCHEMA)?;
+        crate::db::create_schema(&mut conn, groups::SCHEMA)?;
         Ok(CourseStore {
             conn: Mutex::new(conn),
             clock,
