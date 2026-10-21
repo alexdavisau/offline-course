@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use super::{
     get_event, get_team, record, Event, EventError, EventResult, EventState, EventStore, LogKind,
-    Record, Team, TeamMode,
+    Record, Team, TeamMode, NOT_DELETED,
 };
 use crate::accounts::{AccountStore, User, UserRole};
 
@@ -353,7 +353,7 @@ impl EventStore {
         let conn = self.conn();
         let mut stmt = conn.prepare(&format!(
             "SELECT id, title, state FROM em_events
-             WHERE module_id = ?1 AND state IN {LIVE_STATES}
+             WHERE module_id = ?1 AND state IN {LIVE_STATES} AND {NOT_DELETED}
              ORDER BY created_at, id"
         ))?;
         let rows = stmt.query_map([module_id], |r| {
@@ -380,12 +380,15 @@ impl EventStore {
     ) -> EventResult<Vec<ModuleEvent>> {
         self.close_idle_if_due()?;
         let conn = self.conn();
-        let mut stmt = conn.prepare(
+        // A deleted test event (Plan 2d.1) is closed with its board gone:
+        // listed, a swap would try to keep a board for an event nothing
+        // opens, and refuse the change.
+        let mut stmt = conn.prepare(&format!(
             "SELECT e.id, e.title, e.state, e.module_version,
                     EXISTS (SELECT 1 FROM em_final_boards b WHERE b.event_id = e.id)
-             FROM em_events e WHERE e.module_id = ?1
-             ORDER BY e.created_at, e.id",
-        )?;
+             FROM em_events e WHERE e.module_id = ?1 AND e.{NOT_DELETED}
+             ORDER BY e.created_at, e.id"
+        ))?;
         let rows = stmt.query_map([module_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,

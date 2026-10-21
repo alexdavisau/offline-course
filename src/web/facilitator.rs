@@ -581,10 +581,18 @@ async fn delete_event(
     Path(id): Path<String>,
 ) -> ApiResult {
     let server = server_of(&state)?;
+    // The library gate (Plan 2e, E1), read across the delete: a course
+    // change lists the course's closed events and then keeps their boards,
+    // so it sees this one either whole or gone, never vanishing between.
+    let gate = server
+        .library_gate
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let d = server
         .events
         .delete_test_event(&id, &actor.id)
         .map_err(event_error)?;
+    drop(gate);
     server.boards.forget(&id);
     audit(
         &server,

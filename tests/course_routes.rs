@@ -290,12 +290,28 @@ impl Env {
     /// A draft event on `notes` called `title`, with one table and `members`
     /// seated at it; its id and table.
     async fn event(&self, title: &str, members: &[&User]) -> (String, String) {
+        self.event_with(title, members, json!({})).await
+    }
+
+    /// A test event (Plan 2d.1) on `notes`, as [`Self::event`].
+    async fn test_event(&self, title: &str, members: &[&User]) -> (String, String) {
+        self.event_with(title, members, json!({ "test": true }))
+            .await
+    }
+
+    async fn event_with(
+        &self,
+        title: &str,
+        members: &[&User],
+        settings: Value,
+    ) -> (String, String) {
         let (status, body) = self
             .send(
                 &self.fay,
                 Method::POST,
                 "/api/facilitator/events",
-                Some(json!({"title": title, "module_id": "notes", "tables": 1})),
+                Some(json!({"title": title, "module_id": "notes", "tables": 1,
+                            "settings": settings})),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -624,6 +640,140 @@ async fn activate_and_remove_refused_while_event_live() {
         let (status, body) = env.remove(&env.ada, "notes").await;
         assert_eq!(status, StatusCode::OK, "{state}: {body}");
         assert_eq!(env.loaded("notes"), None);
+    }
+}
+
+/// Plan 2d.1 x 2e: a test event is a live event like any other, so a
+/// course change waits for it, as it waits for a real one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_test_event_holds_a_course_change_too() {
+    for state in ["lobby", "running", "paused", "revealed"] {
+        let env = Env::new();
+        let mel = env.user("mel", &[UserRole::Learner]);
+        env.import_one(&env.ada, "1.0.0").await;
+        env.import_one(&env.ada, "1.1.0").await;
+        let (event, _) = env.test_event("Rehearsal", &[&mel]).await;
+        assert!(env.event_row(&event).settings.test);
+        env.reach(&event, state).await;
+
+        let (status, body) = env.activate(&env.ada, "notes", "1.0.0").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{state}: {body}");
+        assert_eq!(
+            error_of(&body),
+            "In use by the live event Rehearsal; try again after it closes",
+            "{state}"
+        );
+        let (status, body) = env.remove(&env.ada, "notes").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{state}: {body}");
+        let (outcome, diags) = env.import_one(&env.ada, "1.2.0").await;
+        assert_eq!(outcome, Outcome::WaitingForEvent, "{state}: {diags:?}");
+        assert!(diags[0].contains("Rehearsal"), "{diags:?}");
+        assert_eq!(env.loaded("notes").as_deref(), Some("1.1.0"), "{state}");
+
+        let (status, body) = env.go(&event, "closed").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = env.activate(&env.ada, "notes", "1.2.0").await;
+        assert_eq!(status, StatusCode::OK, "{state}: {body}");
+    }
+}
+
+/// Plan 2d.1 x 2e: a deleted test event is gone for a course change too.
+/// Its final board went with it, so a swap that still listed it would try
+/// to keep a board for an event nothing can open, and refuse every change
+/// to the course from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_test_event_never_holds_a_course_change() {
+    let env = Env::new();
+    let mel = env.user("mel", &[UserRole::Learner]);
+    env.import_one(&env.ada, "1.0.0").await;
+    // Closed after play (its board kept at the close, then deleted with
+    // it), and deleted in draft (closed by the delete).
+    let (played, _) = env.test_event("Played rehearsal", &[&mel]).await;
+    env.reach(&played, "running").await;
+    let (status, body) = env.go(&played, "closed").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (draft, _) = env.test_event("Draft rehearsal", &[]).await;
+    for id in [&played, &draft] {
+        let (status, body) = env
+            .send(
+                &env.fay,
+                Method::DELETE,
+                &format!("/api/facilitator/events/{id}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (_, list) = env.send(&env.fay, Method::GET, COURSES, None).await;
+    let row = list["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "notes")
+        .unwrap()
+        .clone();
+    assert_eq!(row["drafts_following"], json!([]), "{row}");
+    assert_eq!(row["live_events"], json!([]), "{row}");
+
+    let (outcome, diags) = env.import_one(&env.ada, "1.1.0").await;
+    assert_eq!(outcome, Outcome::Installed, "{diags:?}");
+    let (status, body) = env.activate(&env.ada, "notes", "1.0.0").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["boards_kept"], json!([]), "{body}");
+    assert_eq!(body["drafts_following"], json!([]), "{body}");
+    let (status, body) = env.remove(&env.ada, "notes").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Plan 2d.1 x 2e: deleting a test event that closed by itself (no board
+/// kept) while a course change keeps that board. The delete reads the
+/// library gate, so the change sees the event either whole or gone, and
+/// both always succeed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_test_event_delete_cannot_race_a_course_change() {
+    let env = Arc::new(Env::new());
+    let mel = env.user("mel", &[UserRole::Learner]);
+    env.import_one(&env.ada, "1.0.0").await;
+    env.import_one(&env.ada, "1.1.0").await;
+    for round in 0..42 {
+        let (event, _) = env.test_event(&format!("Rehearsal {round}"), &[&mel]).await;
+        env.reach(&event, "running").await;
+        env.clock.advance(Duration::from_secs(2 * 86_400));
+        assert!(env.server().events.final_board(&event).unwrap().is_none());
+        let target = if env.loaded("notes").as_deref() == Some("1.1.0") {
+            "1.0.0"
+        } else {
+            "1.1.0"
+        };
+        let offset = (round % 21) as i64 - 10;
+        let (swap_delay, delete_delay) = if offset < 0 {
+            (STEP * (-offset) as u32, Duration::ZERO)
+        } else {
+            (Duration::ZERO, STEP * offset as u32)
+        };
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let (e1, b1) = (env.clone(), barrier.clone());
+        let swap = tokio::spawn(async move {
+            b1.wait();
+            spin(swap_delay);
+            e1.activate(&e1.ada, "notes", target).await
+        });
+        let (e2, b2, ev) = (env.clone(), barrier.clone(), event.clone());
+        let delete = tokio::spawn(async move {
+            b2.wait();
+            spin(delete_delay);
+            e2.send(
+                &e2.fay,
+                Method::DELETE,
+                &format!("/api/facilitator/events/{ev}"),
+                None,
+            )
+            .await
+        });
+        let (swap, delete) = (swap.await.unwrap(), delete.await.unwrap());
+        assert_eq!(delete.0, StatusCode::OK, "round {round}: {}", delete.1);
+        assert_eq!(swap.0, StatusCode::OK, "round {round}: {}", swap.1);
+        assert_eq!(env.loaded("notes").as_deref(), Some(target));
     }
 }
 
