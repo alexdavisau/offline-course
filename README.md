@@ -145,6 +145,71 @@ At `#/settings/theme`:
 
 **Known limit (2a):** sync is plain `http://` only, so the Mac pairs with the LAN address (`http://192.168.1.22:8747`) and syncs on the LAN. Off the LAN it shows as offline and catches up later. An `https://` address is refused ("HTTPS sync arrives with TLS on the server"): sync through `https://trainer.herpaderpa.cc` needs a TLS client crate, which is a new approval.
 
+## Event mode
+
+Event mode (Plan 2d) runs a case module as a timed, scored team game in a room, with a facilitator walking around on a phone or tablet. It exists only in the server role: the event and facilitator routes are not mounted in the local app (404).
+
+**The facilitator role.** An admin gives an account the `facilitator` role in **Admin users**. A facilitator sees **Events** (`#/facilitator`): the event list, each event's console, its table cards and its leaderboard. Facilitators never message teams through the system: there are no pushed hints, nudges or free text.
+
+**Creating an event.** **New event** picks a case module and a number of tables (1–30, named "Table 1…n" and renamable). The settings default from the module:
+- **Play chapters**, played for points: the module's first chapter whose lessons all run on this server. On Pinky (sandbox on) that is `01-the-case`; without a sandbox it is `02-without-sql`. The play scope also includes the lessons those chapters `builds_on`, so a no-SQL event still opens on the case brief.
+- **Gated chapters**: the module's last chapter (the debrief), locked until the reveal.
+- **The accusation**: the play chapter's `project = true` lesson.
+
+Event creation refuses a chapter with a lesson that can't run here, and names it.
+
+**Team modes.** People keep their own accounts; each table plays as one shared learner identity (`team:<team id>`), so a table shares its drafts, passes and hint unlocks, and every step records who did it. A member's own practice in the module is untouched and comes back when the event closes. The mode is set per event, changeable in `draft` and `lobby`:
+- **Assigned** (the default): the facilitator seats each person.
+- **Self-select**: people pick their table when they open the event, and can switch until it starts running.
+
+The facilitator can seat, move or remove anyone until the reveal. A move takes no progress with it: progress belongs to the table.
+
+**Adding people.** Add existing accounts to the roster by search or by pasting usernames, one per line. Unknown names, and people already in another live event (a person can be in at most one), are listed and the rest are added. There are no event invite links or join codes; new people get an account through **Admin users → invite**, as before.
+
+**QR table cards.** **Cards** (`#/facilitator/e/<id>/cards`) prints one card per table, with a QR code for `<origin>/#/event/<id>/t/<team id>`, plus the event's join link `<origin>/#/event/<id>`. The QR codes are drawn in the browser (the vendored `qrcode-generator`, `web/vendor/VERSIONS.txt`). The origin is the server's first `https` public origin, so cards printed on the LAN still open through the tunnel. The links are plain URLs, not secrets: the server checks membership on every request, and a team id on a card grants nothing on its own.
+
+**Lifecycle.** `draft → lobby → running ⇄ paused → revealed → closed`. **Abort** closes an event before the reveal; nothing reopens.
+- `lobby`: members see a waiting card.
+- `paused`: viewing only; every lesson action answers 423 "Paused by the facilitator".
+- `revealed`: the gated chapters open, play stops, and members see the leaderboard.
+- `closed`: the final board is kept, and members are back on their own progress.
+
+**Auto-close.** A forgotten event closes itself, counted from its last change (any transition: open, Start, Pause, Resume or Reveal). A live event that isn't paused closes 24 hours after its last change; a paused one waits 7 days, so an event paused overnight is still there to resume in the morning. Before the reveal that is an abort, after it an ordinary close. The events list shows each live event's "Live since" time and when it will close by itself.
+
+**Hints.** A lesson's `## Hint` unlocks for a table after the table has made N wrong answers on that lesson (`hint_unlock_after`, per event, default 2, range 0–10). Blank answers don't count. Hints are free. The hint is never in the lesson JSON: `POST …/hint` answers 423 until it unlocks. An `answer` box's `hint` text, which ends a wrong answer's message in practice, is held back until then too.
+
+**Scoring.** Scores are derived every time from the progress events the server itself recorded under each table's identity, plus the facilitator's log. Nothing is stored as a total. Wrong answers cost nothing. The defaults, all settings:
+
+| What | Points |
+| - | - |
+| Each clue | 100, plus 50 / 30 / 20 bonuses for the first, second and third tables |
+| The accusation | 300, plus 300 / 200 / 100 bonuses |
+| Each optional (stretch) goal | 50 |
+| The debrief, after the reveal | 150 |
+
+**Bonus mode** decides who gets the bonuses: `first` (the default) by the order the tables solved it; `fastest` by each table's split, the time since that table's previous solve (or the start). The accusation shows a count only ("4 of 6 right"), Show answer is off for members, and members see the leaderboard only from the reveal. The facilitator always sees it.
+
+**Prizes.** The facilitator can give a table a prize: points (up to 1,000 either way) and a label (up to 60 characters), for example for the best explanation. A prize can be cancelled. Awards are leaderboard lines, not messages, and members see them from the reveal.
+
+**The live board.** The console polls every 3 seconds and members' screens every 5, by polling rather than WebSocket. Polling stops while the tab is hidden. An unchanged board costs one small request.
+
+**Known limits.**
+- **A module's files and solutions aren't secret** (P16). Case modules ship with the local app and in the sync bundle any paired device can download (`solutions/` included), `/module-assets/*` is public, and practice mode has Show answer. Event scoring is fair against tampering with the server, not against a player who opens the module's files. The room is the mitigation: the facilitator sees every table.
+- **Events refuse lessons that run learner Python** (P4). A play-scope or gated lesson with an editable `.py` file can't be in an event, at creation or at request time, because most Python checks load the learner's code into the check's own interpreter, where it could fake a pass. This is permanent (Alex, 2026-10-20). Case lessons are answers and SQL, so cases are unaffected.
+- **Don't redeploy a changed module while an event is running** (`running` to `revealed`). An event records its module's version. Before Start it follows the course as loaded; once started, a different loaded version stops its lessons (409 "This event's course changed on the server") and the console says so.
+- **Two phones at one table editing one draft** follow the sync conflict rule: the later save keeps the name and the other becomes `<name>.conflict`. The cards say "One person types the accusation".
+
+**Rolling back to the 2c image.** The previous image is `trainer-local:2026-10-20-76fce01` (Plan 2c, 8 slots). Its compose is in `infra-stacks` at `1216025` (`deploy/compose.prev.yml` is now the 2d stack, the one-step rollback; `deploy/README.md`, "Rollback"), put with the same `PUT` to stack 39. The 2d schema is additive (the `em_*` tables, their indexes and triggers only), so a rollback needs no data step: the 2c binary ignores them. **But** the 2c image doesn't refuse `team:` learner ids in pairing, sync or links, and team ids are printed on the table cards. After a rollback, don't hand out cards and don't pair devices until 2d is back.
+
+### Test events
+
+Plan 2d.1. A test event runs under an event's exact rules (play and gated chapters, hints, bonus mode, pause, reveal, auto-close, team identity) to rehearse a module without publishing results.
+
+- **The switch.** Tick **Test event** on create; it can change only in `draft` and `lobby`. A TEST badge shows on the console, the list, the cards (printed too) and members' screens. Facilitator-role accounts may join a test event as players; a test event with one on its roster can't be switched to real (409 naming them).
+- **Hidden results.** Members, facilitators who play included, never see a score, rank or leaderboard, even after the reveal: status carries `leaderboard_visible: false`, and `/api/event/leaderboard` answers 403 "Results are hidden for a test event". Facilitators still see the board and the final board in every state. The events list keeps `test: true`, so reports and certificates must leave those events out.
+- **Delete.** **Delete test event** (console More menu; `DELETE /api/facilitator/events/{id}`) works on a test event in `draft` or `closed` only, and a real event is never deletable. It removes the tables, roster, final board and the tables' progress, work files and change counters in one transaction, and writes an audit line. `em_log` is append-only, so its rows and the event row stay, marked in `em_deleted_events`; the event is then 404 everywhere and never listed.
+- **Rollback caveat.** A 2d image doesn't know the flag or the deleted mark: after a rollback to it, a test event reads as a real one (members see results from the reveal) and deleted events reappear as closed events with no tables. Don't roll back while test events matter.
+
 ## Module layout
 
 ```

@@ -23,7 +23,7 @@ use super::{error, resolve_learner, ApiError, ApiJson, AppState};
 use crate::accounts::invite::InviteError;
 use crate::accounts::session::SESSION_TTL_SECS;
 use crate::accounts::{User, MAX_USERNAME_CHARS};
-use crate::server::{CookieSecure, Scheme, ServerConfig, ServerState, VERIFY_WAIT};
+use crate::server::{CookieSecure, PublicOrigin, Scheme, ServerConfig, ServerState, VERIFY_WAIT};
 
 pub const SESSION_COOKIE: &str = "trainer_session";
 /// The same words whether the user exists or not.
@@ -278,7 +278,8 @@ async fn logout(State(state): State<AppState>, peer: Peer, headers: HeaderMap) -
 
 type ApiResult = Result<Response, ApiError>;
 
-/// Who this is. Server: the signed-in user, or 401. Local: the one
+/// Who this is. Server: the signed-in user (with `event` while they are a
+/// member of a live event), or 401. Local: the one
 /// learner, who may do everything (`display_name` is `null` before the
 /// first run).
 async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
@@ -286,14 +287,22 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
         let user = current_user(&state, &headers)
             .map_err(internal)?
             .ok_or_else(sign_in_first)?;
-        return Ok(Json(json!({
+        let mut body = json!({
             "role": "server",
             "id": user.id,
             "username": user.username,
             "display_name": user.display_name,
             "roles": user.roles,
-        }))
-        .into_response());
+        });
+        // A member of a live event: `{id, title, team?}` (Plan 2d).
+        if let Some(event) = server_state(&state)
+            .map(|server| super::event::me_event(server, &user.id))
+            .transpose()?
+            .flatten()
+        {
+            body["event"] = event;
+        }
+        return Ok(Json(body).into_response());
     }
     let learner = resolve_learner(&state, &headers).map_err(internal)?;
     Ok(Json(json!({
@@ -417,9 +426,26 @@ pub fn invite_url(cfg: &ServerConfig, origin: Option<&str>, secret: &str) -> Str
     let origins = &cfg.public_origins;
     let base = origin
         .and_then(|o| origins.iter().find(|p| p.origin() == o))
-        .or_else(|| origins.iter().find(|p| p.scheme == Scheme::Https))
-        .or_else(|| origins.first())
+        .or_else(|| preferred_origin(origins))
         .map(|p| p.origin())
         .unwrap_or_default();
     format!("{base}/#/invite/{secret}")
+}
+
+/// The first https public origin, else the first.
+fn preferred_origin(origins: &[PublicOrigin]) -> Option<&PublicOrigin> {
+    origins
+        .iter()
+        .find(|p| p.scheme == Scheme::Https)
+        .or_else(|| origins.first())
+}
+
+/// The origin an event's printed cards carry (P14): [`preferred_origin`],
+/// not the browser's own, so cards printed from the LAN still open over
+/// the tunnel. Empty when no public origin is set; the cards page then
+/// uses its own origin and says so.
+pub fn card_origin(cfg: &ServerConfig) -> String {
+    preferred_origin(&cfg.public_origins)
+        .map(|p| p.origin())
+        .unwrap_or_default()
 }

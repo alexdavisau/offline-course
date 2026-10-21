@@ -1,10 +1,17 @@
 # The trainer server on Pinky. No secrets here: the admin account is made
 # with `--create-admin` inside the container, and everything else is flags.
+#
+# Written by deploy/render-compose.sh for TRAINER_SANDBOX_SLOTS=8
+# (TRAINER_SANDBOX_SLOT_MEMORY_MB=256, TRAINER_SANDBOX_SLOT_SCRATCH_MB=24).
+# Generated: don't edit this file. Change render-compose.sh or its inputs
+# and run it again (deploy/README.md, "Sizing the sandbox").
 services:
   trainer:
     # Built on Pinky from a commit (`trainer-local:<date>-<short commit>`);
-    # see deploy/README.md. Keep the previous tag for rollback.
-    image: trainer-local:2026-10-19-77a72a2
+    # see deploy/README.md. Rolling back is not a tag swap: an older image
+    # may not know this file's flags. Put back the previous image and its
+    # compose together (deploy/compose.prev.yml; deploy/README.md, "Rollback").
+    image: trainer-local:2026-10-21-85b3e62
     container_name: trainer
     restart: unless-stopped
     # Docker's bundled init (tini) is PID 1 and forwards SIGTERM, so a stop
@@ -15,12 +22,26 @@ services:
     ports:
       - "8747:8747"
     user: "1000:1000"
+    # The floor TRAINER_SANDBOX_MEM_LIMIT=3g; the formula gives 2752 MiB (8 slots × (256 + 24 + 16) + 384).
+    mem_limit: 3g
+    cpus: "6"
     environment:
       - TZ=Australia/Sydney
     volumes:
       - /mnt/docker-data/data/trainer:/data
-    # Appended to the image's `serve` entrypoint. `--trusted-proxy` is added
-    # here (not in env) once the tunnel's peer is measured.
+    # The sandbox's scratch: its own size-capped tmpfs per slot, so the
+    # kernel caps each run's files (the server checks them at start-up).
+    tmpfs:
+      - /sandbox/0:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/1:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/2:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/3:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/4:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/5:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/6:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/7:size=24m,mode=0700,uid=1000,gid=1000
+    # Appended to the image's `serve` entrypoint (which already passes
+    # `--sandbox-runtime /app/python --sandbox-scratch /sandbox`).
     command:
       - --public-origin
       - http://192.168.1.22:8747
@@ -32,3 +53,9 @@ services:
       # bridge gateway; see trainer.md for the caveat).
       - --trusted-proxy
       - 192.168.80.1/32
+      - --sandbox-slots
+      - "8"
+      - --sandbox-slot-memory-mb
+      - "256"
+      - --sandbox-slot-scratch-mb
+      - "24"

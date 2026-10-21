@@ -36,6 +36,7 @@ fn io_failure(msg: String) -> CheckOutcome {
         passed: false,
         failures: vec![msg],
         criteria: None,
+        unhinted: None,
     }
 }
 

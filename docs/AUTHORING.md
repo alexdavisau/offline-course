@@ -1083,6 +1083,15 @@ Each case module (`kind = "case"`) carries the case check engine, `_lib/casechec
 
 The engine is the **same file in every case module**: `tests/lib_copies.rs` fails if the copies differ, so change them all at once (decision 14: one copy per module, kept identical by a test). Everything that differs per case lives next to it in `_lib/clues.py`: `SEED` (the seed's name in `_data/`), `CLUES` (a table per clue, or a function), `LABELS` (each label's accepted pattern and nudges) and `GOALS` (goals that run a query). The engine's docstring and `rows_clue` list the keys. `tests/casecheck_helper.rs` runs each case's variants and wrong turns.
 
+### Cases in event mode
+
+A case module can be played as a scored team event on the server (README, "Event mode") without any change to the module. The event reads what is already there:
+- **The accusation** is the play chapter's `project = true` lesson. Keep one per chapter that can be played.
+- **The hint** is the lesson's `## Hint` section. In an event it unlocks for a table only after N wrong answers on that lesson (the facilitator's setting, default 2), and an `answer` check's `hint` text is held back until then. Write hints that help without giving the answer away.
+- **The debrief** is, by default, the module's last chapter, locked until the facilitator triggers the reveal.
+- **Keep reveal text in the lesson body, not in `assets/`.** `/module-assets/*` is public, so an image or file there can be fetched by URL before the reveal. A lesson's body is served only through the lesson routes, which the event gate locks.
+- **No editable `.py` files** in a lesson meant for events. Events refuse any lesson that runs the learner's Python inside its check. Answers and SQL (`answer`, `answers`, `sql_rows`, and `casecheck.py` on a `query.sql`) are fine.
+
 ## 11. The lesson standard
 
 The rules every lesson follows (design §3.7). The loader enforces the headings and `validate` enforces projects; the rest is for you and the reviewer.

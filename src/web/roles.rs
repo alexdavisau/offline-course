@@ -15,7 +15,7 @@ use axum::Router;
 
 use super::api::internal;
 use super::auth::{current_user, run_as, sign_in_first};
-use super::{api, error, method_not_allowed, theme, users, ApiError, AppState};
+use super::{api, error, facilitator, method_not_allowed, theme, users, ApiError, AppState};
 use crate::accounts::UserRole;
 
 /// Routes that need the `admin` role in the server role.
@@ -39,12 +39,58 @@ pub const ADMIN_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/admin/modules"),
 ];
 
-/// Facilitator controls (stubs, 501, design §3.10): the `facilitator` role.
+/// Facilitator controls (design §3.10, Plan 2d): the `facilitator` role,
+/// server role only (not mounted in the local app). Events are shared by
+/// every facilitator.
 pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
-    (Method::GET, "/api/facilitator/board"),
-    (Method::POST, "/api/facilitator/hint"),
-    (Method::POST, "/api/facilitator/pause"),
-    (Method::POST, "/api/facilitator/reveal"),
+    // Events, their settings and tables, and the lifecycle (Task 2).
+    // Settings and points change only in draft or lobby (409 after).
+    // Before the start the event follows the course as loaded now; opening
+    // the lobby or Start is 409 when its settings no longer fit it, or the
+    // module isn't loaded (final review I1). A live event closes itself a
+    // day after it was last opened, started or resumed (M2).
+    (Method::GET, "/api/facilitator/events"),
+    (Method::POST, "/api/facilitator/events"),
+    (Method::GET, "/api/facilitator/events/{id}"),
+    (Method::PATCH, "/api/facilitator/events/{id}"),
+    // Deletes a test event (Plan 2d.1): only a test event, only in draft
+    // or once closed (409 with the reason otherwise). Its tables, roster,
+    // final board and its tables' progress and files go; its log stays.
+    (Method::DELETE, "/api/facilitator/events/{id}"),
+    (Method::POST, "/api/facilitator/events/{id}/teams"),
+    (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
+    (Method::POST, "/api/facilitator/events/{id}/transition"),
+    // The leaderboard (Task 5): in every state, with each table's
+    // breakdown; 409 when the event's module can't score it. Members see
+    // theirs from the reveal (`/api/event/leaderboard`), never in a test
+    // event (Plan 2d.1).
+    (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
+    // The live board (Task 7), polled with `?since=<change token>`: an
+    // unchanged token answers `{unchanged: true}` without scoring. In
+    // every state; 409 when the event's module can't draw it.
+    (Method::GET, "/api/facilitator/events/{id}/board"),
+    // Prizes (Task 6): a scoring adjustment shown only in the leaderboard
+    // breakdown. Running, paused or revealed only (409 otherwise); a void
+    // cancels an award of this event, once (404 unknown, 409 not an award,
+    // voided or closed).
+    (Method::POST, "/api/facilitator/events/{id}/awards"),
+    (
+        Method::POST,
+        "/api/facilitator/events/{id}/awards/{award}/void",
+    ),
+    // The create form's module list (Task 8): the modules an event can
+    // play here, with each chapter's lessons that can't be in one.
+    (Method::GET, "/api/facilitator/modules"),
+    // The roster (Task 3): the learner picker (enabled learners only, no
+    // secrets; facilitators too for a test event, `?event=`), adding by id or pasted usernames, seating, moving,
+    // unseating and removing (until the reveal).
+    (Method::GET, "/api/facilitator/users"),
+    (Method::POST, "/api/facilitator/events/{id}/members"),
+    (Method::PATCH, "/api/facilitator/events/{id}/members/{user}"),
+    (
+        Method::DELETE,
+        "/api/facilitator/events/{id}/members/{user}",
+    ),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.
@@ -53,7 +99,16 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // that doesn't run there (`check::runs_on_server`), whatever its
     // module's `requires`: answer lessons always run there; Python and SQL
     // editor lessons only on a server with a sandbox; terminal, Neovim,
-    // `command` and `[run] cmd` lessons never.
+    // `command` and `[run] cmd` lessons never. For a member of a live
+    // event, on its module, the event gate answers first (Plan 2d): 403
+    // outside the event's lessons, 423 until they are seated, 409 when
+    // the event can't be read; a seated member acts as their table. Then
+    // (Task 4) 409 for a lesson with an editable `.py` (P4), 403 for Show
+    // answer, 423 in the lobby, while paused, on a gated lesson before the
+    // reveal and on play lessons after it, and 423 for a hint the table's
+    // wrong answers haven't opened yet. While the event is live, every
+    // acting route is 409 when the loaded module isn't the version the
+    // event plays (Task 5 fix round 1).
     (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
     (Method::POST, "/api/lessons/{id}/{key}/check"),
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),
@@ -93,6 +148,9 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // Device pairing, account side (Task 8, server role, session).
     (Method::POST, "/api/account/pairing-keys"),
     (Method::POST, "/api/account/devices/{id}/revoke"),
+    // A member picks their table (Plan 2d, server role, session): in a
+    // `self_select` event, until it starts running; 409 otherwise.
+    (Method::POST, "/api/event/team"),
 ];
 
 /// Server-role `/api/sync/*`: device token in `Authorization`, never a cookie.
@@ -143,12 +201,7 @@ fn admin_handlers() -> Handlers {
 /// The only place facilitator routes are mounted; must match
 /// [`FACILITATOR_ROUTES`].
 fn facilitator_handlers() -> Handlers {
-    vec![
-        (Method::GET, "/api/facilitator/board", get(not_built)),
-        (Method::POST, "/api/facilitator/hint", post(not_built)),
-        (Method::POST, "/api/facilitator/pause", post(not_built)),
-        (Method::POST, "/api/facilitator/reveal", post(not_built)),
-    ]
+    facilitator::handlers()
 }
 
 /// The admin routes behind `require_role(Admin)`. Same-path public `GET`s
@@ -157,7 +210,8 @@ pub fn admin_router(state: &AppState) -> Router<AppState> {
     gated(admin_handlers(), state, UserRole::Admin)
 }
 
-/// The facilitator routes behind `require_role(Facilitator)`.
+/// The facilitator routes behind `require_role(Facilitator)`. Merged only
+/// in the server role.
 pub fn facilitator_router(state: &AppState) -> Router<AppState> {
     gated(facilitator_handlers(), state, UserRole::Facilitator)
 }

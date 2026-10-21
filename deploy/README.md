@@ -172,27 +172,33 @@ runtime.
 
 ## Rollback
 
-Rolling back is not a tag swap. The compose names flags (`--sandbox-slots`,
-`--sandbox-slot-memory-mb`, `--sandbox-slot-scratch-mb`) that the
-pre-sandbox image `trainer-local:2026-10-19-77a72a2` doesn't know: put that
-tag into this compose and `serve` exits at start and the container restart
-loops. Put back the previous image and its compose together:
-`compose.prev.yml` is stack 39's compose before the sandbox deploy, byte for
-byte the file in `infra-stacks` at `e3aabda`
-(SHA-256 `52a747a30a01fb7e8a8281140d42ea1226dff3821ad006d3c056b448198293d6`;
-its own "Keep the previous tag" comment predates this section). Keep that
-image on Pinky until the sandbox deploy has settled.
+Put back the previous image and its compose together: `compose.prev.yml`
+is stack 39's compose before the test-mode deploy (Plan 2d.1), byte for byte
+the file in `infra-stacks` (`stacks/trainer/docker-compose.yml`), the Plan 2d
+stack with image `trainer-local:2026-10-21-85b3e62`
+(SHA-256 `5e54fe30bbc8314409ed43e9c0e966edb348becafb424347ccfb4e53c0d75f24`).
+It differs from `compose.yml` only in the image line, and
+`tests/deploy_compose.rs` holds both to that. Keep that image on Pinky until
+the test-mode deploy has settled. An older image is not a tag swap: the
+pre-sandbox `trainer-local:2026-10-19-77a72a2` doesn't know this compose's
+sandbox flags, and `serve` would exit at start and restart loop.
 
-The data needs nothing: there is no schema change, the server's work files
-and progress events have the same shape, and the lesson keys and revisions
-are unchanged, so the data directory works under either image.
+The data needs no step. Plan 2d.1's schema is additive (the
+`em_deleted_events` table and its triggers, and a `test` key in an event's
+settings), and the 2d binary ignores all of it, so the data directory works
+under either image. **But** the 2d image doesn't know the `test` flag or the
+deleted mark: after a rollback a test event reads as a real one (members see
+results from the reveal) and deleted test events reappear as closed events
+with no tables. Don't roll back while test events matter. (Rolling back past
+2d to the 2c image has the further `team:` id caveat in the README's "Event
+mode".)
 
 Through Portainer's API (the token as in the Nexus Portainer note, never
 echoed; `PUT` replaces the stack's `env`, so it is read and sent back),
 from the repo root, one line each:
 
-Before the sandbox deploy, check that the live stack is the one saved here
-(the same SHA-256 as above):
+Before a deploy, check that the live stack is the one saved here (the same
+SHA-256 as above):
 
 ```sh
 curl -sk -H "X-API-Key: $T" https://192.168.1.22:9443/api/stacks/39/file | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["StackFileContent"])' | shasum -a 256

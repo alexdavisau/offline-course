@@ -140,6 +140,23 @@ struct Place<'a> {
     revision: i64,
 }
 
+/// Deletes every working file (tombstones and conflict copies included)
+/// and the change counter of `team_id`, a table's `team:` id, on `conn`
+/// (inside the caller's transaction): only a test event's delete does this
+/// (Plan 2d.1). No device ever syncs a table's files (P2), so no tombstone
+/// is left. Any other id is refused. Returns how many files went.
+pub fn delete_team_files(conn: &Connection, team_id: &str) -> anyhow::Result<usize> {
+    if !crate::progress::is_team_id(team_id) {
+        anyhow::bail!("only a table's working files can be deleted");
+    }
+    if !crate::db::has_table(conn, "work_files")? {
+        return Ok(0);
+    }
+    let n = conn.execute("DELETE FROM work_files WHERE user_id = ?1", [team_id])?;
+    conn.execute("DELETE FROM user_seq WHERE user_id = ?1", [team_id])?;
+    Ok(n)
+}
+
 pub struct FileStore {
     conn: Mutex<Connection>,
     clock: Arc<dyn Clock>,

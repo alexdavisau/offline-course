@@ -16,6 +16,14 @@ import { accountView } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
+import { facilitatorEventsView, eventFormView } from "./views/facilitator_events.js";
+import { facilitatorRosterView } from "./views/facilitator_roster.js";
+import { facilitatorConsoleView } from "./views/facilitator_console.js";
+import { eventCardsView } from "./views/event_cards.js";
+import { eventLeaderboardView } from "./views/event_leaderboard.js";
+import { eventEntryView, eventLinkOf, rememberEventLink, takeEventLink, forgetEventLink } from "./views/event_entry.js";
+import { eventBar, pauseOverlay, liveEvent, eventHome, pollMs, statusKey, memberChromeOn } from "./views/event_bar.js";
+import { dropKeptDrafts } from "./views/lesson.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -30,6 +38,11 @@ let learner; // undefined = not yet asked; null = first run
 let summary = null; // /api/progress for the header chips and the continue banner
 let seq = 0; // bumps on every navigation so slow views never render stale
 let leaveHooks = [];
+// A member's event (server role): the last /api/event/status reply, and the
+// message of a 409 (an event this server version can't read).
+let eventStatus = null;
+let eventProblem = null;
+let eventStart = true; // the first page after loading or signing in: a member starts in their event
 
 const DEFAULT_THEME = { name: "arcade", display_name: "Arcade", game: true, mode: "dark", logo_url: null };
 
@@ -118,9 +131,111 @@ function renderHeader() {
   // The configurator is admin only (always the case in the local app).
   const themeLink = document.querySelector('[data-nav="theme"]');
   if (themeLink) themeLink.hidden = !isAdmin();
+  // The facilitator console: server role, facilitator only.
+  const eventsLink = document.querySelector('[data-nav="events"]');
+  if (eventsLink) eventsLink.hidden = !isFacilitator();
   document.body.classList.toggle("signed-out", isServer() && !me.id);
   document.body.classList.toggle("signed-in", isServer() && !!me.id);
   headerEnd.replaceChildren(...end);
+}
+
+// ---------- a member's event (server role) ----------
+
+const bar = eventBar();
+const overlay = pauseOverlay([view, document.querySelector(".topbar"), bar.el]);
+document.querySelector(".topbar").after(bar.el);
+document.body.append(overlay.el);
+let statusListeners = new Set();
+let pollTimer = null;
+let pollToken = 0;
+let pollFailures = 0;
+let eventKey = statusKey(null);
+let firstPoll = null; // resolves once the first poll after sign-in is in
+
+const onEventPage = () => parseHash().parts[0] === "event";
+
+/** Shows a fresh status (or a 409's message) and tells the open screen. */
+function eventStatusIn(status, err) {
+  const before = eventStatus;
+  if (status) eventStatus = status;
+  eventProblem = err && err.status === 409 ? err.message : null;
+  if (err && err.status === 409) eventStatus = null;
+  const key = err ? `error:${err.status}:${err.message}` : statusKey(status);
+  const changed = key !== eventKey;
+  eventKey = key;
+  showMemberChrome();
+  for (const fn of statusListeners) fn(eventStatus, err && err.status === 409 ? err : null, changed);
+  // The event closed: a member goes back to their own library, unless they
+  // are on its pages (the final leaderboard, the landing) or running it
+  // from the facilitator's pages.
+  if (liveEvent(before) && !liveEvent(eventStatus) && !err && !onEventPage() && memberChromeOn(location.hash)) location.hash = "#/";
+}
+
+/** The event bar and pause overlay, for the page shown now: never on the
+ * facilitator's pages, so a facilitator seated at a table can always run
+ * the event (Resume, Close, Sign out). */
+function showMemberChrome() {
+  const on = memberChromeOn(location.hash);
+  bar.update(on ? eventStatus : null, on ? eventProblem : null);
+  const ev = liveEvent(eventStatus);
+  overlay.update(on ? eventStatus : null, ev && isFacilitator() ? `#/facilitator/e/${encodeURIComponent(ev.id)}` : null);
+}
+
+async function pollEvent() {
+  clearTimeout(pollTimer);
+  pollTimer = null;
+  if (!isServer() || !me.id || document.hidden) return;
+  const mine = ++pollToken;
+  let err = null;
+  try {
+    const s = await api.eventStatus();
+    if (mine !== pollToken) return;
+    pollFailures = 0;
+    eventStatusIn(s, null);
+  } catch (e) {
+    if (mine !== pollToken) return;
+    if (e.status === 401) return; // signed out: the sign-in page takes over
+    if (e.status === 409) {
+      pollFailures = 0;
+      eventStatusIn(null, e);
+    } else {
+      err = e;
+      pollFailures += 1; // keep what is shown; try again a little later
+    }
+  }
+  // Fast in a live event, on an event page, or while the event can't be read.
+  const fast = onEventPage() || !!eventProblem;
+  if (mine === pollToken && !document.hidden) pollTimer = setTimeout(pollEvent, pollMs(eventStatus, fast, err ? pollFailures : 0));
+}
+
+/** Starts polling (after sign-in); resolves once the first reply is in. */
+function startEventPoll() {
+  if (!firstPoll) firstPoll = pollEvent();
+  return firstPoll;
+}
+
+function stopEventPoll() {
+  clearTimeout(pollTimer);
+  pollTimer = null;
+  pollToken += 1;
+  firstPoll = null;
+  pollFailures = 0;
+  eventStatus = null;
+  eventProblem = null;
+  eventKey = statusKey(null);
+  bar.update(null, null);
+  overlay.update(null);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && firstPoll) pollEvent();
+});
+
+/** A screen's subscription to each status poll, `fn(status, err, changed)`;
+ * dropped when the screen is left. */
+function onEventStatus(fn) {
+  statusListeners.add(fn);
+  onLeave(() => statusListeners.delete(fn));
 }
 
 // ---------- signing in (server role) ----------
@@ -134,6 +249,11 @@ function isAdmin() {
   return !!me && Array.isArray(me.roles) && me.roles.includes("admin");
 }
 
+/** Whether the signed-in server user may run events. */
+function isFacilitator() {
+  return isServer() && !!me.id && Array.isArray(me.roles) && me.roles.includes("facilitator");
+}
+
 async function loadMe() {
   try {
     return await api.me();
@@ -145,6 +265,9 @@ async function loadMe() {
 
 /** Forget who was signed in and show the sign-in page, then come back here. */
 function signedOut() {
+  stopEventPoll();
+  // Drafts kept on this device during a pause are that person's only.
+  dropKeptDrafts(storage());
   me = { role: "server" };
   learner = undefined;
   summary = null;
@@ -162,10 +285,12 @@ api.setUnauthorisedHandler(() => {
 });
 
 async function signedIn() {
+  stopEventPoll();
   me = await api.me();
   await loadPrefs();
   applyPrefs();
   learner = undefined;
+  eventStart = true;
   const to = afterLogin || "#/";
   afterLogin = null;
   location.hash = to;
@@ -173,15 +298,27 @@ async function signedIn() {
 
 /** An invite or reset link was used: the new session is this browser's now. */
 async function invited() {
+  stopEventPoll();
   me = await api.me();
   await loadPrefs();
   applyPrefs();
   learner = undefined;
   summary = null;
   afterLogin = null;
+  eventStart = true;
   // Replace the link's history entry, so its secret leaves the address bar
-  // and Back can't return to a used link.
-  location.replace("#/");
+  // and Back can't return to a used link. An event link opened before the
+  // invite (a table card's QR code) is where they were going (P31).
+  location.replace(takeEventLink(storage()) || "#/");
+}
+
+/** localStorage, or a stand-in that keeps nothing where it can't be used. */
+function storage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  }
 }
 
 async function signOut() {
@@ -248,6 +385,8 @@ let shownHash = null;
 
 async function route() {
   for (const fn of leaveHooks.splice(0)) fn();
+  // Leaving or entering the facilitator's pages shows or hides the bar and overlay.
+  showMemberChrome();
   const token = ++seq;
   const live = () => token === seq;
   const show = (...nodes) => {
@@ -276,6 +415,8 @@ async function route() {
     const onLogin = first[0] === "login";
     if (isServer() && !me.id) {
       if (!onLogin) {
+        // An event link: kept for an invite redeemed next (P31).
+        if (eventLinkOf(location.hash)) rememberEventLink(storage(), location.hash);
         afterLogin = location.hash || "#/";
         location.hash = "#/login";
         return;
@@ -306,9 +447,19 @@ async function route() {
     await loadSummary();
     if (!live()) return;
     renderHeader();
-    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me };
+    if (isServer() && me.id) await startEventPoll();
+    if (!live()) return;
+    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
 
     const { parts, params } = parseHash();
+    // A member of a live event starts in it: the landing until the case
+    // starts, then its module.
+    const starting = eventStart;
+    eventStart = false;
+    if (starting && parts.length === 0 && liveEvent(eventStatus)) {
+      location.replace(eventHome(eventStatus));
+      return;
+    }
     if (parts.length === 0) {
       setNav("library");
       show(await libraryView({}, ctx));
@@ -333,12 +484,30 @@ async function route() {
     } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && isServer() && isAdmin()) {
       setNav(null);
       show(await adminUsersView({}, ctx));
+    } else if (parts[0] === "facilitator" && isFacilitator()) {
+      setNav("events");
+      const [, e, id, sub] = parts;
+      if (parts.length === 1) show(await facilitatorEventsView({}, ctx));
+      else if (e === "new" && parts.length === 2) show(await eventFormView({}, ctx));
+      else if (e === "e" && parts.length === 3) show(await facilitatorConsoleView({ id }, ctx));
+      else if (e === "e" && parts.length === 4 && sub === "people") show(await facilitatorRosterView({ id }, ctx));
+      else if (e === "e" && parts.length === 4 && sub === "cards") show(await eventCardsView({ id }, ctx));
+      else if (e === "e" && parts.length === 4 && sub === "edit") show(await eventFormView({ id }, ctx));
+      else show(notFound());
+    } else if (parts[0] === "event" && parts[1] === "leaderboard" && parts.length === 3 && isServer()) {
+      setNav(null);
+      show(await eventLeaderboardView({ id: parts[2] }, ctx));
+    } else if (parts[0] === "event" && isServer() && (parts.length === 2 || (parts.length === 4 && parts[2] === "t"))) {
+      // The event landing, from an event link or a table card's QR code.
+      setNav(null);
+      forgetEventLink(storage());
+      show(await eventEntryView({ id: parts[1], team: parts[3] || null }, ctx));
     } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
       setNav("theme");
       show(await settingsView({ name: params.get("name") }, ctx));
     } else {
       setNav(null);
-      show(h("section", { class: "page" }, h("h1", {}, "Page not found"), h("p", {}, h("a", { href: "#/" }, "Back to the library"))));
+      show(notFound());
     }
   } catch (e) {
     if (e.status === 401) {
@@ -351,6 +520,10 @@ async function route() {
     }
     show(h("section", { class: "page" }, errorBox(e)));
   }
+}
+
+function notFound() {
+  return h("section", { class: "page" }, h("h1", {}, "Page not found"), h("p", {}, h("a", { href: "#/" }, "Back to the library")));
 }
 
 // ---------- first run ----------

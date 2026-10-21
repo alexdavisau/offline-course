@@ -26,7 +26,10 @@ use crate::workspace::Workspace;
 pub mod api;
 pub mod auth;
 pub mod client_ip;
+mod event;
+mod facilitator;
 mod health;
+mod leaderboard;
 mod prefs;
 #[cfg(feature = "local")]
 mod pty;
@@ -267,9 +270,9 @@ pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<
 /// In the server role the learner router sits behind one session layer:
 /// every `/api/*` route needs a session except sign-in, sign-out, `/api/me`
 /// and reading themes. Admin and facilitator routes are mounted only from
-/// the tables in [`roles`], each behind its role. Static assets,
-/// `/theme.css`, `/theme-assets/*`, `/module-assets/*` and `/healthz` stay
-/// public. `/api/sync/*` (server only) answers to a device's
+/// the tables in [`roles`], each behind its role; facilitator routes and a
+/// member's `/api/event/*` routes only in the server role. Static assets, `/theme.css`, `/theme-assets/*`,
+/// `/module-assets/*` and `/healthz` stay public. `/api/sync/*` (server only) answers to a device's
 /// `Authorization` header instead of a session.
 pub fn app(state: AppState) -> Router {
     #[cfg(feature = "local")]
@@ -282,6 +285,8 @@ pub fn app(state: AppState) -> Router {
     // Device pairing and sync exist only on the server (the local app's
     // own sync controls are `/api/sync-client/*`).
     let mut devices = Router::new();
+    // Facilitator routes exist only on the server (404 in the local app).
+    let mut facilitator = Router::new();
     if !state.is_server() {
         learner = learner
             .merge(sync_client::routes())
@@ -291,8 +296,11 @@ pub fn app(state: AppState) -> Router {
     }
     if state.is_server() {
         devices = sync::routes();
+        facilitator = roles::facilitator_router(&state);
         learner = learner
             .merge(sync::account_routes())
+            // A member's event status and table choice (Plan 2d).
+            .merge(event::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_session,
@@ -304,7 +312,7 @@ pub fn app(state: AppState) -> Router {
     }
     learner
         .merge(roles::admin_router(&state))
-        .merge(roles::facilitator_router(&state))
+        .merge(facilitator)
         .merge(api::public_routes())
         .merge(theme::public_routes())
         .merge(auth::routes(state.is_server()))

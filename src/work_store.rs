@@ -76,18 +76,63 @@ impl From<FileError> for WorkError {
     }
 }
 
+/// What a Check brought to save, from a page that read it at `base_seq`.
+#[derive(Debug, Clone)]
+pub struct Draft {
+    pub base_seq: Option<i64>,
+    pub content: DraftContent,
+}
+
+#[derive(Debug, Clone)]
+pub enum DraftContent {
+    Answer(String),
+    Answers(Vec<String>),
+}
+
 /// What a check reads: the folder it runs in and the learner's answers.
 pub struct CheckInputs {
     pub dir: PathBuf,
     pub answer: Option<String>,
     /// `None` lets an `answers` check read the working copy's file (local).
     pub answers: Option<Vec<String>>,
-    /// What saving the request's draft did; `None` when nothing was sent.
-    pub saved: Option<Saved>,
+    /// The draft the request brought, saved by [`WorkStore::save_draft`]:
+    /// in practice before the check runs, in an event once the check may
+    /// be recorded for the table. `None` when nothing was sent.
+    pub draft: Option<Draft>,
     /// On the server, for a lesson whose check runs code: the learner's
     /// files, as the sandbox's `/work` gets them. `None` in the local app,
     /// whose checks read `dir`, and for answer lessons.
     pub work_files: Option<Vec<(String, Vec<u8>)>>,
+}
+
+impl CheckInputs {
+    /// Whether the check had nothing to check (P20): every answer box
+    /// empty, or every editable file still its starter. Blank attempts
+    /// never count as an event's wrong answers. A local `answers` check
+    /// reads its own file, so it reports `false`.
+    pub fn is_blank(&self, l: &Lesson) -> bool {
+        if is_answers(l) {
+            return self
+                .answers
+                .as_ref()
+                .is_some_and(|a| a.iter().all(|x| x.trim().is_empty()));
+        }
+        if l.work_area == WorkArea::Answer {
+            return self.answer.as_deref().is_none_or(|a| a.trim().is_empty());
+        }
+        l.editable.iter().all(|name| {
+            let mine = match &self.work_files {
+                Some(files) => files
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, b)| b.clone()),
+                None => safe_join(&self.dir, name)
+                    .ok()
+                    .and_then(|p| std::fs::read(p).ok()),
+            };
+            starter_bytes(l, name).ok().flatten() == mine
+        })
+    }
 }
 
 /// What a save did, for the page: the `seq` the name now holds (`None`
@@ -449,9 +494,11 @@ impl WorkStore {
         Ok(out)
     }
 
-    /// Saves what a Check brought (so a reload shows what was checked),
-    /// from a page that read the draft at `base_seq`, and returns what the
-    /// check reads. Without a body the saved draft is checked. On the
+    /// What the check reads, with what the Check brought as its `draft`
+    /// (saved by [`WorkStore::save_draft`]: in practice before the check
+    /// runs, so a busy or failed run keeps it; in an event only once the
+    /// check may be recorded, so a refused one changes nothing). Without a body the saved draft is
+    /// checked. On the
     /// server the lesson folder stands in as the work dir, and nothing is
     /// read from it: answer checks read the answers, and a check that runs
     /// code gets the learner's files as `work_files`, for the sandbox.
@@ -475,15 +522,15 @@ impl WorkStore {
                 dir,
                 answer: None,
                 answers: Some(Vec::new()),
-                saved: None,
+                draft: None,
                 work_files: Some(self.work_files(learner, m, l)?),
             });
         }
         if is_answers(l) {
-            let saved = match &answers {
-                Some(a) => Some(self.write_answers(learner, m, l, a, base_seq)?),
-                None => None,
-            };
+            let draft = answers.clone().map(|a| Draft {
+                base_seq,
+                content: DraftContent::Answers(a),
+            });
             let answers = match (self, answers) {
                 (_, Some(a)) => Some(a),
                 // The local check reads `answers.toml` itself.
@@ -498,14 +545,17 @@ impl WorkStore {
                 dir,
                 answer: None,
                 answers,
-                saved,
+                draft,
                 work_files: None,
             });
         }
-        let (answer, saved) = match answer {
+        let (answer, draft) = match answer {
             Some(a) => {
-                let saved = self.save_answer(learner, m, l, &a, base_seq)?;
-                (Some(a), Some(saved))
+                let draft = Draft {
+                    base_seq,
+                    content: DraftContent::Answer(a.clone()),
+                };
+                (Some(a), Some(draft))
             }
             None => (self.saved_answer(learner, m, l)?, None),
         };
@@ -516,9 +566,23 @@ impl WorkStore {
             dir,
             answer,
             answers,
-            saved,
+            draft,
             work_files: None,
         })
+    }
+
+    /// Saves a Check's draft (so a reload shows what was checked).
+    pub fn save_draft(
+        &self,
+        learner: &str,
+        m: &Module,
+        l: &Lesson,
+        draft: &Draft,
+    ) -> Result<Saved, WorkError> {
+        match &draft.content {
+            DraftContent::Answers(a) => self.write_answers(learner, m, l, a, draft.base_seq),
+            DraftContent::Answer(a) => self.save_answer(learner, m, l, a, draft.base_seq),
+        }
     }
 
     fn save_answer(

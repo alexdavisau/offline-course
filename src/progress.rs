@@ -168,9 +168,10 @@ impl ProgressStore {
         Ok(new)
     }
 
-    /// Reads the learner's history (their whole identity set), lets
-    /// `decide` look at it, then appends `e`, all under one lock so
-    /// overlapping requests cannot both see "first".
+    /// Reads the learner's history (their whole identity set, per row: a
+    /// row this version can't read is left out), lets `decide` look at it,
+    /// then appends `e`, all under one lock so overlapping requests cannot
+    /// both see "first".
     pub fn append_after<R>(
         &self,
         e: &Event,
@@ -178,10 +179,27 @@ impl ProgressStore {
     ) -> anyhow::Result<R> {
         let conn = self.conn();
         let ids = identity_set(&conn, &e.learner_id)?;
-        let history = read_events(&conn, &ids)?;
+        let history = read_events_tolerant(&conn, &ids)?.0;
         let r = decide(&history);
         insert_event(&conn, e)?;
         Ok(r)
+    }
+
+    /// Appends `e` unless `already` says the history of `e.learner_id`
+    /// (that exact id, no identity set, read per row) holds it, under one
+    /// lock, so overlapping requests record it once. `true` when it was
+    /// appended.
+    pub fn append_unless(
+        &self,
+        e: &Event,
+        already: impl FnOnce(&[Event]) -> bool,
+    ) -> anyhow::Result<bool> {
+        let conn = self.conn();
+        let history = read_events_tolerant(&conn, std::slice::from_ref(&e.learner_id))?.0;
+        if already(&history) {
+            return Ok(false);
+        }
+        insert_event(&conn, e)
     }
 
     /// Every event of the learner's identity set (design §3.4): the
@@ -201,7 +219,8 @@ impl ProgressStore {
     /// `learner_id` and every id joined to it by `learner_linked` events
     /// (each joins `detail.local_id` and `detail.server_id`), followed
     /// transitively. Both roles treat the set as one learner (§3.4). The
-    /// learner comes first; the rest are sorted.
+    /// learner comes first; the rest are sorted. A table's `team:` id is
+    /// never reached through a link (P2).
     pub fn identity_set(&self, learner_id: &str) -> anyhow::Result<Vec<String>> {
         identity_set(&self.conn(), learner_id)
     }
@@ -268,6 +287,51 @@ impl ProgressStore {
         Ok(page)
     }
 
+    /// Every event of exactly `ids` (no identity set), with its `seq`, in
+    /// `seq` order, and how many rows were left out: a kind this binary
+    /// doesn't know, or a row that doesn't read (detail that isn't JSON).
+    /// One such row never stops the rest (the event scorer reads with
+    /// this; sync keeps [`ProgressStore::events_after`]'s strictness).
+    pub fn readable_events(&self, ids: &[String]) -> anyhow::Result<(Vec<(i64, Event)>, usize)> {
+        let conn = self.conn();
+        let sql = format!(
+            "SELECT {EVENT_COLUMNS}, seq FROM events
+             WHERE learner_id IN ({}) ORDER BY seq",
+            placeholders(ids.len())
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let args = ids.iter().map(|s| rusqlite::types::Value::from(s.clone()));
+        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
+            let seq = r.get::<_, i64>(9).ok();
+            Ok(event_row(r).ok().flatten().zip(seq))
+        })?;
+        let mut out = Vec::new();
+        let mut skipped = 0;
+        for row in rows {
+            match row? {
+                Some((event, seq)) => out.push((seq, event)),
+                None => skipped += 1,
+            }
+        }
+        Ok((out, skipped))
+    }
+
+    /// The highest `seq` of any event of exactly `ids` (no identity set),
+    /// read or not: half of an event board's change token. `None` when
+    /// there is none.
+    pub fn max_seq(&self, ids: &[String]) -> anyhow::Result<Option<i64>> {
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.conn();
+        let sql = format!(
+            "SELECT MAX(seq) FROM events WHERE learner_id IN ({})",
+            placeholders(ids.len())
+        );
+        let args = ids.iter().map(|s| rusqlite::types::Value::from(s.clone()));
+        Ok(conn.query_row(&sql, rusqlite::params_from_iter(args), |r| r.get(0))?)
+    }
+
     /// How many events of `ids` recorded by `device_id` have `seq > after`:
     /// this device's events still to sync. Pulled events are left out.
     pub fn count_after(
@@ -311,6 +375,7 @@ impl ProgressStore {
 
     /// Links `local_id` to `user_id` unless it is already another user's:
     /// `true` when it is now (or was already) `user_id`'s (server role).
+    /// Always `false` for a table's `team:` id, which is never linked (P2).
     pub fn claim_link(&self, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
         claim_link(&self.conn(), local_id, user_id)
     }
@@ -327,8 +392,36 @@ pub fn link_owner(conn: &Connection, local_id: &str) -> anyhow::Result<Option<St
         .optional()?)
 }
 
+/// The prefix of an event table's learner id, `team:<team id>` (Plan 2d).
+/// Only the server writes under one; no device may pair, push or link one.
+pub const TEAM_ID_PREFIX: &str = "team:";
+
+/// Whether `id` is an event table's learner id (P2).
+pub fn is_team_id(id: &str) -> bool {
+    id.starts_with(TEAM_ID_PREFIX)
+}
+
+/// Deletes every progress event recorded under `team_id`, a table's
+/// `team:` id, read by that exact id (P3), on `conn` (inside the caller's
+/// transaction): only a test event's delete does this (Plan 2d.1). Any
+/// other id is refused, so no person's progress can go this way. Returns
+/// how many rows went.
+pub fn delete_team_events(conn: &Connection, team_id: &str) -> anyhow::Result<usize> {
+    if !is_team_id(team_id) {
+        anyhow::bail!("only a table's progress can be deleted");
+    }
+    if !crate::db::has_table(conn, "events")? {
+        return Ok(0);
+    }
+    Ok(conn.execute("DELETE FROM events WHERE learner_id = ?1", [team_id])?)
+}
+
 /// [`ProgressStore::claim_link`] on `conn` (inside a [`ProgressStore::write`]).
+/// A table's `team:` id is never linked to anyone (P2).
 pub fn claim_link(conn: &Connection, local_id: &str, user_id: &str) -> anyhow::Result<bool> {
+    if is_team_id(local_id) || is_team_id(user_id) {
+        return Ok(false);
+    }
     conn.execute(
         "INSERT OR IGNORE INTO learner_links (local_id, user_id) VALUES (?1, ?2)",
         params![local_id, user_id],
@@ -421,8 +514,10 @@ pub fn identity_set(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<S
             let others = stmt.query_map([&id], |r| r.get::<_, rusqlite::types::Value>(0))?;
             for other in others {
                 // Only a string id links; a number or a missing side doesn't.
+                // A table's `team:` id never joins a set (P2): sync refuses
+                // such links, and this keeps one written any other way out.
                 if let rusqlite::types::Value::Text(other) = other? {
-                    if seen.insert(other.clone()) {
+                    if !is_team_id(&other) && seen.insert(other.clone()) {
                         todo.push(other);
                     }
                 }
@@ -460,6 +555,27 @@ pub fn insert_event(conn: &Connection, e: &Event) -> anyhow::Result<bool> {
         ],
     )?;
     Ok(n == 1)
+}
+
+/// [`read_events`], per row: a row that doesn't read is left out and
+/// counted, never fatal.
+fn read_events_tolerant(conn: &Connection, ids: &[String]) -> anyhow::Result<(Vec<Event>, usize)> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {EVENT_COLUMNS} FROM events WHERE learner_id IN ({}) ORDER BY at, seq",
+        placeholders(ids.len())
+    ))?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids), |r| {
+        Ok(event_row(r).ok().flatten())
+    })?;
+    let mut out = Vec::new();
+    let mut skipped = 0;
+    for row in rows {
+        match row? {
+            Some(e) => out.push(e),
+            None => skipped += 1,
+        }
+    }
+    Ok((out, skipped))
 }
 
 fn read_events(conn: &Connection, ids: &[String]) -> anyhow::Result<Vec<Event>> {
