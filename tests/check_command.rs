@@ -195,6 +195,7 @@ fn process_missing_program_is_an_error() {
 /// keeps stdout and stderr open for 4 s, so ending the group can't close
 /// them. The shell waits until it has left, so the group isn't ended first.
 /// Dropping the guard ends it (its command line carries `tag`).
+#[cfg(unix)]
 fn escapee(tag: &str) -> (String, Pkill) {
     let script = format!(
         "python3 -c 'import os,time; os.setsid(); open(\"left-{tag}\",\"w\").close(); time.sleep(4)' {tag} & \
@@ -204,7 +205,9 @@ fn escapee(tag: &str) -> (String, Pkill) {
 }
 
 /// Kills, on drop, every process whose command line contains the pattern.
+#[cfg(unix)]
 struct Pkill(String);
+#[cfg(unix)]
 impl Drop for Pkill {
     fn drop(&mut self) {
         let _ = std::process::Command::new("pkill")
@@ -215,6 +218,7 @@ impl Drop for Pkill {
 
 /// How many processes have `pattern` in their command line (pgrep run
 /// directly, so no shell's command line matches).
+#[cfg(unix)]
 fn running(pattern: &str) -> usize {
     let o = std::process::Command::new("pgrep")
         .args(["-f", pattern])
@@ -224,6 +228,7 @@ fn running(pattern: &str) -> usize {
 }
 
 #[test]
+#[cfg(unix)]
 fn process_drain_grace_after_kill_is_shared_by_both_streams() {
     // Killed on timeout while an escaped job keeps both pipes open.
     let (job, _end) = escapee("r5-escapee-7131");
@@ -237,6 +242,7 @@ fn process_drain_grace_after_kill_is_shared_by_both_streams() {
 }
 
 #[test]
+#[cfg(unix)]
 fn timeout_ends_the_whole_group() {
     // The background job and the foreground child are both ended, so the
     // pipes close at once: a timeout, but no lost output.
@@ -252,6 +258,7 @@ fn timeout_ends_the_whole_group() {
 }
 
 #[test]
+#[cfg(unix)]
 fn setsid_escapee_reports_lost_output_in_bounded_time() {
     // Review Focus 4: a job that escapes the group with `setsid` holds the
     // pipes; the check fails loudly within its timeout plus the grace.
@@ -277,6 +284,7 @@ fn process_waits_for_output_after_a_normal_exit() {
 }
 
 #[test]
+#[cfg(unix)]
 fn process_reports_lost_output_when_a_grandchild_holds_the_pipe() {
     // The child exits but an escaped job keeps stdout open past the
     // check's timeout: the output is reported lost, never as empty.
@@ -289,6 +297,7 @@ fn process_reports_lost_output_when_a_grandchild_holds_the_pipe() {
 }
 
 #[test]
+#[cfg(unix)]
 fn check_fails_when_its_output_cannot_be_read() {
     // Without the fix this passed: lost stdout looked like "no fail lines".
     let (job, _end) = escapee("r5-escapee-7134");

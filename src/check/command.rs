@@ -218,6 +218,8 @@ fn spawn_and_wait(
         return Err("there is no command to run".to_string());
     };
     let not_installed = || format!("couldn't run {program} — is it installed?");
+    // Once it has started, a failure to wait for it isn't a missing program.
+    let lost_track = || format!("couldn't wait for {program} to finish");
     let spawned = spawn_lock();
     let mut command = Command::new(program);
     command
@@ -271,7 +273,7 @@ fn spawn_and_wait(
         match has_exited(&mut child) {
             Ok(true) => match end_and_reap(&mut child) {
                 Ok(status) => break Some(status),
-                Err(_) => return Err(not_installed()),
+                Err(_) => return Err(lost_track()),
             },
             Ok(false) if Instant::now() >= deadline => {
                 let _ = end_and_reap(&mut child);
@@ -280,7 +282,7 @@ fn spawn_and_wait(
             Ok(false) => thread::sleep(POLL),
             Err(_) => {
                 let _ = end_and_reap(&mut child);
-                return Err(not_installed());
+                return Err(lost_track());
             }
         }
     };

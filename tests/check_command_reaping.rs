@@ -91,6 +91,12 @@ fn descendants_threads_and_fds_are_released() {
             assert_eq!(o.passed, expected.is_empty(), "{script}");
         }
         let took = start.elapsed();
+        // SIGKILL is delivered asynchronously: give the kernel up to 1 s to
+        // remove the processes before counting what survived.
+        let settle = Instant::now() + Duration::from_secs(1);
+        while tags.iter().any(|t| survivors(t) > 0) && Instant::now() < settle {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let left: Vec<(&str, usize)> = tags.iter().map(|t| (*t, survivors(t))).collect();
         let (t, f) = (threads(), fds());
         println!("R5 {script:?} x20 in {took:?}: survivors={left:?} threads={t} fds={f}");
