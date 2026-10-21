@@ -43,6 +43,7 @@ use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
 use super::package::{Bundle, Package};
 use super::swap::{self, Change};
+use super::visibility::{self, Visibility};
 use super::{layout, CourseState, CourseStore, InstallPlan, LogEntry, Origin, Refusal};
 use crate::diag::Diagnostic;
 use crate::server::LogSink;
@@ -358,6 +359,9 @@ struct Ctx {
     by: Option<String>,
     origin: Origin,
     dry_run: bool,
+    /// The rule a new course gets (an upload's `visibility`); `None`
+    /// leaves the default, visible to all.
+    visibility: Option<Visibility>,
 }
 
 /// Starts a job that vets and installs `package`'s courses from `origin`,
@@ -373,11 +377,27 @@ pub fn run(
     by: Option<&str>,
     dry_run: bool,
 ) -> Result<JobId, Refusal> {
-    start(state, None, package, origin, by, dry_run)
+    start(state, None, package, origin, by, dry_run, None)
 }
 
-/// [`run`] for a person (`by`) who already holds the slot: `reservation`
-/// (from [`Jobs::reserve`] on this server's jobs) is the job's slot.
+/// [`run`], giving each course the package installs as new the rule
+/// `visibility` before it is activated, so it is never visible to anyone
+/// else, even for a moment. Courses it updates keep theirs.
+pub fn run_with_visibility(
+    state: &AppState,
+    package: Package,
+    origin: Origin,
+    by: Option<&str>,
+    dry_run: bool,
+    visibility: Option<Visibility>,
+) -> Result<JobId, Refusal> {
+    start(state, None, package, origin, by, dry_run, visibility)
+}
+
+/// [`run_with_visibility`] for a person (`by`) who already holds the slot:
+/// `reservation` (from [`Jobs::reserve`] on this server's jobs) is the
+/// job's slot. `visibility` is the rule a new course gets (`None`: the
+/// default, visible to all).
 pub fn run_reserved(
     state: &AppState,
     reservation: Reservation,
@@ -385,8 +405,17 @@ pub fn run_reserved(
     origin: Origin,
     by: &str,
     dry_run: bool,
+    visibility: Option<Visibility>,
 ) -> Result<JobId, Refusal> {
-    start(state, Some(reservation), package, origin, Some(by), dry_run)
+    start(
+        state,
+        Some(reservation),
+        package,
+        origin,
+        Some(by),
+        dry_run,
+        visibility,
+    )
 }
 
 fn start(
@@ -396,6 +425,7 @@ fn start(
     origin: Origin,
     by: Option<&str>,
     dry_run: bool,
+    visibility: Option<Visibility>,
 ) -> Result<JobId, Refusal> {
     let server = state
         .server
@@ -472,6 +502,7 @@ fn start(
         by: by.map(str::to_string),
         origin,
         dry_run,
+        visibility,
     };
     handle.spawn(async move {
         let permit = match permit {
@@ -655,6 +686,23 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             ))
         }
     };
+    // An upload's rule is for a new course: one for an imported course
+    // with another rule is refused, never ignored.
+    if let Some(rule) = &ctx.visibility {
+        let existing = ctx.store.course(&b.id).map_err(|e| e.to_string());
+        let differs = match existing {
+            Ok(Some(c)) => Visibility::parse(&c.visibility_json).as_ref() != Some(rule),
+            Ok(None) => false,
+            Err(e) => {
+                let why = format!("{name}: the course store failed: {e}");
+                return Ok((done(report, Outcome::Refused, vec![why]), false));
+            }
+        };
+        if differs {
+            let why = format!("{name}: {}", visibility::upload_rule_conflict(&b.id));
+            return Ok((done(report, Outcome::Refused, vec![why]), false));
+        }
+    }
     // A removed course comes back when its source imports it again.
     let removed = ctx.store.course(&b.id).ok().flatten().is_some_and(|c| {
         c.state == CourseState::Removed && c.source_id.as_deref() == ctx.origin.source_id()
@@ -719,13 +767,15 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         Err(d) => return Ok((done(report, Outcome::Refused, text(d)), false)),
     };
     let vetting = json!({ "vetting": vetting, "skipped_files": report.skipped_files });
-    if let Err(r) = ctx.store.record_install(
+    // A new course's rule goes in with its row, before anything loads it.
+    if let Err(r) = ctx.store.record_install_with_visibility(
         &report.id,
         &report.version,
         &plan,
         &ctx.origin,
         &vetting,
         by,
+        ctx.visibility.as_ref(),
     ) {
         // Never a folder without its row.
         let _ = std::fs::remove_dir_all(&dir);

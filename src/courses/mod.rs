@@ -33,7 +33,9 @@ pub mod secrets;
 pub mod sources;
 pub mod starter;
 pub mod swap;
+pub mod targets;
 pub mod vet;
+pub mod visibility;
 
 /// The `cm_*` tables. Additive only: new tables, indexes and triggers,
 /// never a change to a table another store owns.
@@ -594,17 +596,37 @@ impl CourseStore {
         vetting: &serde_json::Value,
         by: Option<&str>,
     ) -> Result<(), Refusal> {
+        self.record_install_with_visibility(id, version, plan, origin, vetting, by, None)
+    }
+
+    /// [`record_install`](Self::record_install), giving a new course the
+    /// rule `visibility` in the same transaction as its row (and its
+    /// `visibility` log row), so it can never be activated visible to all
+    /// by mistake. `None`, or a plan that isn't `New`, leaves the default.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_install_with_visibility(
+        &self,
+        id: &str,
+        version: &str,
+        plan: &InstallPlan,
+        origin: &Origin,
+        vetting: &serde_json::Value,
+        by: Option<&str>,
+        visibility: Option<&visibility::Visibility>,
+    ) -> Result<(), Refusal> {
         let Some(digest) = plan.digest() else {
             return Ok(());
         };
         let origin_json = serde_json::to_string(origin)?;
+        let rule = visibility.filter(|v| **v != visibility::Visibility::ALL);
+        let rule_json = serde_json::to_string(rule.unwrap_or(&visibility::Visibility::ALL))?;
         self.write(|tx, now| {
             source_still_there(tx, origin.source_id())?;
             if matches!(plan, InstallPlan::New { .. }) {
                 tx.execute(
-                    "INSERT INTO cm_courses (id, source_id, active_version, state, imported_by, imported_at) \
-                     VALUES (?1, ?2, NULL, 'active', ?3, ?4)",
-                    params![id, origin.source_id(), by, now],
+                    "INSERT INTO cm_courses (id, source_id, active_version, state, visibility_json, \
+                     imported_by, imported_at) VALUES (?1, ?2, NULL, 'active', ?3, ?4, ?5)",
+                    params![id, origin.source_id(), rule_json, by, now],
                 )
                 .map_err(|e| match e {
                     rusqlite::Error::SqliteFailure(f, _)
@@ -641,6 +663,20 @@ impl CourseStore {
                     data: serde_json::json!({ "version": version, "digest": digest }),
                 },
             )?;
+            if let (InstallPlan::New { .. }, Some(rule)) = (plan, rule) {
+                append(
+                    tx,
+                    now,
+                    &LogEntry {
+                        actor: by,
+                        action: "visibility",
+                        course_id: Some(id),
+                        source_id: origin.source_id(),
+                        outcome: "ok",
+                        data: serde_json::json!({ "from": null, "to": rule }),
+                    },
+                )?;
+            }
             Ok(())
         })
     }

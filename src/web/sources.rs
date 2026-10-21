@@ -656,7 +656,7 @@ async fn import(
         source: id.clone(),
         commit: sha.clone(),
     };
-    match vet::run_reserved(&state, reservation, pkg, origin, &actor.id, dry_run) {
+    match vet::run_reserved(&state, reservation, pkg, origin, &actor.id, dry_run, None) {
         Ok(job) => {
             audit_with_source(
                 &server,

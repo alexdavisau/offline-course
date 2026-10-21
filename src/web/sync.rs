@@ -32,6 +32,7 @@ use crate::accounts::files::{
 };
 use crate::accounts::prefs::{set_if_newer_in, Prefs};
 use crate::accounts::{unix_seconds, User};
+use crate::courses::visibility::Viewer;
 use crate::progress::{
     claim_link, event_owner, identity_set, insert_event, is_team_id, link_owner, Event, EventKind,
 };
@@ -290,19 +291,24 @@ fn file_error(e: FileError) -> ApiError {
 /// file size cap (413), or a file or the preferences carry a time outside
 /// the clock window (400 "device clock looks wrong"). Returns the parsed
 /// preferences. The lesson size cap needs the stored files, so it is
-/// checked while applying, inside the push's transaction.
+/// checked while applying, inside the push's transaction. A course `user`
+/// can't see ([`visibility`]) is an unknown one, with the same answer.
+///
+/// [`visibility`]: crate::courses::visibility
 fn check_push(
     state: &AppState,
+    user: &User,
     now: i64,
     files: &[FilePush],
     prefs: Option<&PrefsPush>,
 ) -> Result<Option<Prefs>, ApiError> {
     let set = state.modules.snapshot();
+    let viewer = Viewer::load(state, Some(user));
     for f in files {
         let lesson = set
             .modules
             .iter()
-            .find(|m| m.id == f.module_id)
+            .find(|m| m.id == f.module_id && viewer.sees(&m.id))
             .and_then(|m| m.lesson(&f.lesson_key))
             .filter(|l| (0..=i64::from(l.revision)).contains(&f.revision))
             .ok_or_else(|| {
@@ -649,7 +655,7 @@ async fn push(
         ));
     }
     let now = unix_seconds(server.clock.now());
-    let prefs = check_push(&state, now, &body.files, body.prefs.as_ref())?;
+    let prefs = check_push(&state, &auth.user, now, &body.files, body.prefs.as_ref())?;
     // Up to 16 MB in one transaction: off the async threads.
     let response =
         tokio::task::spawn_blocking(move || apply_push(&state, &server, &auth, body, prefs, now))
@@ -732,11 +738,20 @@ async fn pull(
 /// The server's modules, for a device to download:
 /// `[{id, version, title, summary, requires, size, glyph, accent}]`, `size`
 /// being the bundle's content in bytes. Local-only modules are listed too:
-/// the local app is where they run.
-async fn list_modules(State(state): State<AppState>, _auth: DeviceAuth) -> ApiResult {
+/// the local app is where they run. Only the courses the device's user
+/// can see ([`visibility`]), filtered after the shared cache.
+///
+/// [`visibility`]: crate::courses::visibility
+async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiResult {
     let set = state.modules.snapshot();
+    let viewer = Viewer::load(&state, Some(&auth.user));
+    let visible = |list: Vec<Value>| -> Vec<Value> {
+        list.into_iter()
+            .filter(|m| m["id"].as_str().is_some_and(|id| viewer.sees(id)))
+            .collect()
+    };
     if let Some(list) = cached_list(&set) {
-        return Ok(Json(list).into_response());
+        return Ok(Json(visible(list)).into_response());
     }
     let snapshot = set.clone();
     let list = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, BuildError> {
@@ -762,7 +777,7 @@ async fn list_modules(State(state): State<AppState>, _auth: DeviceAuth) -> ApiRe
     .map_err(internal)?;
     *MODULE_LIST.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((std::sync::Arc::downgrade(&set), list.clone()));
-    Ok(Json(list).into_response())
+    Ok(Json(visible(list)).into_response())
 }
 
 /// The last module list built, for the module set it was built from:
@@ -787,17 +802,20 @@ fn cached_list(set: &std::sync::Arc<ModuleSet>) -> Option<Vec<Value>> {
 
 /// One loaded module as a bundle, `{id, version, files: [{path,
 /// data_b64}]}`: 404 unless that exact version is loaded here, 413 for one
-/// over the download caps (20 MB of content).
+/// over the download caps (20 MB of content). A course the device's
+/// user can't see is 404, as an unknown one.
 async fn module_bundle(
     State(state): State<AppState>,
-    _auth: DeviceAuth,
+    auth: DeviceAuth,
     Path((id, version)): Path<(String, String)>,
 ) -> ApiResult {
     let set = state.modules.snapshot();
-    if !set
-        .modules
-        .iter()
-        .any(|m| m.id == id && m.version == version)
+    let sees = crate::courses::visibility::can_see(&state, Some(&auth.user), &id);
+    if !sees
+        || !set
+            .modules
+            .iter()
+            .any(|m| m.id == id && m.version == version)
     {
         return Err(error(
             StatusCode::NOT_FOUND,

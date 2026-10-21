@@ -110,6 +110,8 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // `vet::BODY_DEADLINE`, 120 s, to arrive). An update of an
     // existing course needs the right to manage it (403) and activates at
     // once unless a live event uses the course (`waiting_for_event`).
+    // `?visibility=<rule>` (Task 7) is a new course's rule, set before it
+    // loads; 409 for an imported course whose rule differs.
     (Method::POST, "/api/manage/courses/upload"),
     // A vetting job: state, "checked N of M lessons", report.
     (Method::GET, "/api/manage/jobs/{job}"),
@@ -147,6 +149,13 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // `--facilitator-course-scope own` only whoever added the source (or
     // an admin) may import through it: it uses their token (403).
     (Method::POST, "/api/manage/sources/{src}/import"),
+    // Who sees an imported course (Task 7): `{mode: all | only | except,
+    // targets}`. 409 for a bundled course (always visible to all) and when
+    // the rule would hide it from someone with an assignment of it; 422
+    // for a person with no account. Admins, facilitators and a live
+    // event's members always see it. Hidden means absent: every learner
+    // route answers as for an unknown id.
+    (Method::PUT, "/api/manage/courses/{id}/visibility"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.

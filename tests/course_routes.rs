@@ -1025,6 +1025,7 @@ fn audited_action(method: &Method, path: &str) -> &'static str {
         ("PUT", "/api/manage/sources/{src}/secret") => "secret_set",
         ("DELETE", "/api/manage/sources/{src}/secret") => "secret_clear",
         ("POST", "/api/manage/sources/{src}/import") => "source_import",
+        ("PUT", "/api/manage/courses/{id}/visibility") => "visibility",
         _ => panic!("say how {method} {path} is audited"),
     }
 }
@@ -1086,6 +1087,10 @@ async fn every_course_mutation_logged() {
                     b"github_pat_audited".to_vec(),
                 )
                 .await
+            }
+            "visibility" => {
+                let rule = json!({"mode": "only", "targets": []});
+                env.send(&env.fay, method.clone(), &uri, Some(rule)).await
             }
             _ => env.send(&env.fay, method.clone(), &uri, None).await,
         };

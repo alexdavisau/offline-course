@@ -832,6 +832,9 @@ impl Server {
         } else if *method == Method::PUT && path.ends_with("/secret") {
             req = req.header("content-type", "text/plain");
             Body::from("github_pat_rolesprobe")
+        } else if path.ends_with("/visibility") {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"mode": "all"}).to_string())
         } else {
             Body::empty()
         };
