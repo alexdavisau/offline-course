@@ -62,6 +62,8 @@ fn server() -> App {
         cookie_secure: Default::default(),
         data_dir: data.path().to_path_buf(),
         modules_dir: MODULES.into(),
+        facilitator_course_scope: Default::default(),
+        update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     };
     let state = AppState::server(modules(), config).unwrap();
     let srv = state.server.as_deref().unwrap();

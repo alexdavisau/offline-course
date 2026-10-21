@@ -14,10 +14,10 @@ export function setUnauthorisedHandler(fn) {
   onUnauthorised = fn;
 }
 
-async function request(method, path, body, raw) {
+async function request(method, path, body, raw, rawType = "application/octet-stream") {
   const init = { method, headers: {} };
   if (raw !== undefined) {
-    init.headers["content-type"] = "application/octet-stream";
+    init.headers["content-type"] = rawType;
     init.body = raw;
   } else if (body !== undefined) {
     init.headers["content-type"] = "application/json";
@@ -198,3 +198,65 @@ export const memberLeaderboard = () => request("GET", "/api/event/leaderboard");
 export const eventStatus = () => request("GET", "/api/event/status");
 // Picks (or switches) table in a self-select event's lobby; answers the status.
 export const chooseTeam = (team) => request("POST", "/api/event/team", { team });
+
+// Course management (server role, admin or facilitator; Plan 2e).
+const coursePath = (id) => `/api/manage/courses/${seg(id)}`;
+// {courses: [{id, title, kind: "bundled"|"imported", active_version, state,
+// source: {kind: "bundled"|"upload"|"source", id?}, imported_by, ready_update,
+// live_events: [{id, title, state}], drafts_following: [{id, title}], can_manage}]}.
+export const manageCourses = () => request("GET", "/api/manage/courses");
+// `query` is the upload's query string (dry_run, visibility); answers 202 {job}
+// or 422 with `diagnostics` when the package can't be read at all.
+export const uploadCourse = (file, query) => request("POST", `/api/manage/courses/upload${query ? `?${query}` : ""}`, undefined, file, "application/zip");
+// A vetting job: {id, state: "waiting"|"running"|"done"|"interrupted", reason?,
+// dry_run, lessons_checked, lessons_total, progress, report: {courses, skipped_files}}.
+export const importJob = (job) => request("GET", `/api/manage/jobs/${seg(job)}`);
+export const manageCourse = (id) => request("GET", coursePath(id));
+// Loads a kept version: {course, from, to, drafts_following, boards_kept}.
+export const activateCourse = (id, version) => request("POST", `${coursePath(id)}/activate`, { version });
+export const removeCourse = (id) => request("DELETE", coursePath(id));
+// {mode: "all"} or {mode: "only"|"except", targets: [{user}|{group}]}.
+export const setVisibility = (id, rule) => request("PUT", `${coursePath(id)}/visibility`, rule);
+export const starterZipUrl = "/api/manage/starter.zip";
+// The authoring reference: {html, toc: [{id, title, level}]}.
+export const authoring = () => request("GET", "/api/manage/authoring");
+
+// GitHub sources. Tokens are write-only: a source carries only
+// `secret: {set, set_at, set_by}`.
+const sourcePath = (id) => `/api/manage/sources/${seg(id)}`;
+export const sources = () => request("GET", "/api/manage/sources");
+export const addSource = (body) => request("POST", "/api/manage/sources", body);
+export const removeSource = (id) => request("DELETE", sourcePath(id));
+// The token goes as the raw body and never comes back.
+export const setSourceToken = (id, token) => request("PUT", `${sourcePath(id)}/secret`, undefined, token, "text/plain");
+export const clearSourceToken = (id) => request("DELETE", `${sourcePath(id)}/secret`);
+// Fetches from GitHub, then vets: 202 {job, commit}.
+export const importSource = (id, dryRun) => request("POST", `${sourcePath(id)}/import${dryRun ? "?dry_run=true" : ""}`);
+
+// Updates: {notice, running, last_check, courses: [{id, title, active_version,
+// ready_version, vetting, live_events, drafts_following, can_manage}], refused:
+// [{source, course, version, diagnostics}]}.
+export const updates = () => request("GET", "/api/manage/updates");
+export const checkUpdates = () => request("POST", "/api/manage/updates/check");
+// `which` is {courses: [id]} or {all: true}: {applied, skipped: [{id, reason}], drafts_following}.
+export const applyUpdates = (which) => request("POST", "/api/manage/updates/apply", which);
+
+// People and groups for assignments and visibility.
+export const managePeople = (q) => request("GET", `/api/manage/people?q=${seg(q)}`);
+export const groups = () => request("GET", "/api/manage/groups");
+export const createGroup = (name) => request("POST", "/api/manage/groups", { name });
+// {name?, add?: [user id], remove?: [user id]}: answers the group.
+export const changeGroup = (id, change) => request("PATCH", `/api/manage/groups/${seg(id)}`, change);
+export const removeGroup = (id) => request("DELETE", `/api/manage/groups/${seg(id)}`);
+
+// Assignments.
+export const assignments = (course) => request("GET", `/api/manage/assignments${course ? `?course=${seg(course)}` : ""}`);
+// {course, targets: [{user}|{group}], due_on?, chapters?}: 201 {assignments}.
+export const createAssignment = (body) => request("POST", "/api/manage/assignments", body);
+export const changeAssignment = (id, change) => request("PATCH", `/api/manage/assignments/${seg(id)}`, change);
+export const removeAssignment = (id) => request("DELETE", `/api/manage/assignments/${seg(id)}`);
+// {assignment, people: [{user, done, total, last_activity_at, status, missing_chapters}]}.
+export const assignmentProgress = (id) => request("GET", `/api/manage/assignments/${seg(id)}/progress`);
+// A learner's own (server role): {assigned: [...], due: [...]}, each
+// {id, course, title, chapters, due_on, assigned_by, done, total, status, missing_chapters}.
+export const assigned = () => request("GET", "/api/assigned");

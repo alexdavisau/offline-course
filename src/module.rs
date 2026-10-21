@@ -150,8 +150,29 @@ impl RunSpec {
         if self.sql.is_none() && self.echo {
             return Some(("echo", "`[run] echo` is only for `sql`".to_string()));
         }
+        // The file run is in the working copy, as `editable` entries are.
+        for (key, file) in [("python", &self.python), ("sql", &self.sql)] {
+            if let Some(f) = file.as_deref().filter(|f| !plain_relative(f)) {
+                return Some((
+                    key,
+                    format!("`[run] {key}` \"{f}\" must be a plain path inside the lesson folder"),
+                ));
+            }
+        }
         None
     }
+}
+
+/// A non-empty relative path with no `..`: inside the folder it is
+/// relative to.
+fn plain_relative(p: &str) -> bool {
+    let p = Path::new(p);
+    !p.as_os_str().is_empty()
+        && !p.is_absolute()
+        && !p.has_root()
+        && !p
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
 fn five() -> u64 {
@@ -193,6 +214,27 @@ impl Module {
         format!("{}/{}", self.id, l.key)
     }
 }
+
+/// The keys `module.toml` accepts (AUTHORING §2), as [`RawModule`] names
+/// them. `module_key_constants_match_serde` ties the two together, and
+/// `tests/course_starter.rs` ties §2's table to this list.
+pub const MODULE_TOML_KEYS: [&str; 8] = [
+    "id", "version", "title", "kind", "summary", "requires", "glyph", "accent",
+];
+
+/// The top-level keys of a lesson's front matter (AUTHORING §4), the
+/// `[check]` and `[run]` tables included, as [`RawLesson`] names them.
+pub const LESSON_FRONT_MATTER_KEYS: [&str; 9] = [
+    "key",
+    "revision",
+    "work_area",
+    "editable",
+    "check",
+    "run",
+    "project",
+    "builds_on",
+    "nvim_config",
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -895,8 +937,14 @@ struct Download {
 pub const STALE_STAGING: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Removes `path` if it is a real folder (never a link) last changed more
-/// than [`STALE_STAGING`] ago. Best effort: a failure leaves it for next time.
-fn sweep_stale_staging(path: &Path) {
+/// than [`STALE_STAGING`] ago and no live install holds it
+/// ([`crate::sync::bundle::is_held`]): a long vetting job's folder is
+/// never swept from under it. Best effort: a failure leaves it for next
+/// time.
+pub(crate) fn sweep_stale_staging(path: &Path) {
+    if crate::sync::bundle::is_held(path) {
+        return;
+    }
     let Ok(meta) = fs::symlink_metadata(path) else {
         return;
     };
@@ -1053,6 +1101,164 @@ pub fn load_library(modules_dir: &Path, data_dir: Option<&Path>) -> Library {
     }
 }
 
+/// The prefix of a version folder start-up moved aside under
+/// `{data}/courses` because no `cm_versions` row names it
+/// (`.orphan-<unix>-<id>-<version>`): never loaded, swept or run, and
+/// kept until an operator deletes or restores it.
+pub const ORPHAN_PREFIX: &str = ".orphan-";
+
+/// Where the server keeps imported courses (Plan 2e): `{data}/courses`,
+/// one `<id>/<version>` folder per installed version.
+pub fn courses_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("courses")
+}
+
+/// The server's imported courses: exactly the version `active` names for
+/// each id, from `{courses_dir}/<id>/<version>`. Every other folder on
+/// disk (a ready update, an older version, a version folder whose row was
+/// never written, an [`ORPHAN_PREFIX`] folder) is ignored, a link is never
+/// followed, and `.staging-*` folders older than [`STALE_STAGING`] are
+/// swept, as [`load_downloads`] does.
+pub fn load_installed(courses_dir: &Path, active: &HashMap<String, String>) -> Library {
+    let mut lib = Library {
+        modules: Vec::new(),
+        errors: Vec::new(),
+        notes: Vec::new(),
+    };
+    // `{data}/courses` itself may not be a link: nothing behind one loads.
+    match fs::symlink_metadata(courses_dir) {
+        Ok(m) if !m.is_dir() => {
+            lib.errors.push(diag(
+                courses_dir,
+                None,
+                "is a symbolic link or not a folder, so no imported course is loaded",
+            ));
+            return lib;
+        }
+        _ => {}
+    }
+    match fs::read_dir(courses_dir) {
+        Ok(entries) => {
+            for e in entries.flatten() {
+                let name = e.file_name();
+                if name.to_string_lossy().starts_with(".staging-") {
+                    sweep_stale_staging(&e.path());
+                }
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => lib
+            .errors
+            .push(diag(courses_dir, None, format!("cannot read courses: {e}"))),
+    }
+    let mut ids: Vec<&String> = active.keys().collect();
+    ids.sort();
+    for id in ids {
+        let version = &active[id];
+        let path = courses_dir.join(id).join(version);
+        if !is_identifier(id) || parse_version(version).is_none() {
+            lib.errors.push(diag(
+                &path,
+                None,
+                format!("{id} {version} isn't a valid course id and version, so it isn't loaded"),
+            ));
+            continue;
+        }
+        // Neither the id folder nor the version folder may be a link.
+        let real = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+        if !real(&courses_dir.join(id)) || !real(&path) {
+            lib.errors.push(diag(
+                &path,
+                None,
+                format!("course {id} {version} is active but its folder is missing or not a real folder"),
+            ));
+            continue;
+        }
+        match load_module(&path) {
+            Ok(m) if &m.id == id && &m.version == version => lib.modules.push(m),
+            Ok(m) => lib.errors.push(diag(
+                &path.join("module.toml"),
+                None,
+                format!(
+                    "the folder says {id} {version} but module.toml says {}@{}",
+                    m.id, m.version
+                ),
+            )),
+            Err(mut e) => lib.errors.append(&mut e),
+        }
+    }
+    lib
+}
+
+/// Every id a folder in `modules_dir` claims, whether or not it loads:
+/// the `id` in its `module.toml` when that much parses, else the folder's
+/// name. Duplicates are included. These ids are reserved for bundled
+/// modules: an import may not take one.
+fn bundled_claims(modules_dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(dirs) = sorted_subdirs(modules_dir) else {
+        return Vec::new();
+    };
+    dirs.into_iter()
+        .map(|(name, path)| {
+            let id = fs::read_to_string(path.join("module.toml"))
+                .ok()
+                .and_then(|t| t.parse::<toml::Table>().ok())
+                .and_then(|t| t.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                .unwrap_or(name);
+            (id, path)
+        })
+        .collect()
+}
+
+/// The ids bundled with the server ([`bundled_claims`]), for the version
+/// rules: taken from the folders, not from what loaded.
+pub fn bundled_ids(modules_dir: &Path) -> HashSet<String> {
+    bundled_claims(modules_dir)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The server's library (Plan 2e): the bundled `modules_dir` first, then
+/// the active imports ([`load_installed`]). An import whose id a bundled
+/// folder claims, including a duplicated bundled id that loads for
+/// neither, isn't loaded, and the clash is reported once, naming the
+/// import: bundled ids are reserved, so the folder that ships with the
+/// server wins.
+pub fn load_server_library(
+    modules_dir: &Path,
+    courses_dir: &Path,
+    active: &HashMap<String, String>,
+) -> Library {
+    let (mut modules, mut errors, mut claimed) = load_folder(modules_dir);
+    // A bundled folder that fails to load still reserves its id.
+    for (id, folder) in bundled_claims(modules_dir) {
+        claimed.entry(id).or_insert(folder);
+    }
+    let imports = load_installed(courses_dir, active);
+    errors.extend(imports.errors);
+    for m in imports.modules {
+        match claimed.get(&m.id) {
+            Some(folder) => errors.push(diag(
+                &m.root.join("module.toml"),
+                None,
+                format!(
+                    "imported course `{}` {} isn't loaded: {} ships with the server and bundled ids are reserved",
+                    m.id,
+                    m.version,
+                    folder.display()
+                ),
+            )),
+            None => modules.push(m),
+        }
+    }
+    Library {
+        modules,
+        errors,
+        notes: imports.notes,
+    }
+}
+
 /// What the learner sees of a lesson body (design §3.7): the body without its
 /// `## Check` and `## Hint` sections, and the hint's text on its own. A
 /// section runs from its heading to the next `#` or `##` heading.
@@ -1078,6 +1284,39 @@ pub fn learner_sections(body: &str) -> (String, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::learner_sections;
+
+    /// The fields serde lists for an unknown key in `T`.
+    fn serde_fields<T: serde::de::DeserializeOwned>(toml_text: &str) -> Vec<String> {
+        let Err(e) = toml::from_str::<T>(toml_text) else {
+            panic!("an unknown key was accepted");
+        };
+        let msg = e.message().to_string();
+        let (_, rest) = msg
+            .split_once("expected one of")
+            .unwrap_or_else(|| panic!("no field list in {msg:?}"));
+        rest.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn module_key_constants_match_serde() {
+        let module = serde_fields::<super::RawModule>("zz_unknown = 1\n");
+        assert_eq!(module, super::MODULE_TOML_KEYS);
+        let lesson = serde_fields::<super::RawLesson>("zz_unknown = 1\n");
+        assert_eq!(lesson, super::LESSON_FRONT_MATTER_KEYS);
+        // The keys a table header swallows are the top-level ones, not
+        // the tables themselves.
+        for k in super::LESSON_KEYS {
+            assert!(super::LESSON_FRONT_MATTER_KEYS.contains(&k), "{k}");
+        }
+        assert_eq!(
+            super::LESSON_KEYS.len() + 2,
+            super::LESSON_FRONT_MATTER_KEYS.len()
+        );
+    }
 
     #[test]
     fn hides_check_and_lifts_hint() {

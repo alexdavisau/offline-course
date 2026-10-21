@@ -23,6 +23,8 @@ fn state(data: &Path) -> AppState {
         cookie_secure: CookieSecure::Auto,
         data_dir: data.to_path_buf(),
         modules_dir: data.to_path_buf(),
+        facilitator_course_scope: Default::default(),
+        update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     };
     AppState::server(Arc::new(SharedModules::new(vec![], vec![])), config).unwrap()
 }

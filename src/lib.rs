@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod check;
+pub mod courses;
 pub mod db;
 pub mod diag;
 pub mod eventmode;

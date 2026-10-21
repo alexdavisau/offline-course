@@ -381,6 +381,12 @@ async fn create_event(
 ) -> ApiResult {
     let server = server_of(&state)?;
     let names = table_names(body.tables, body.names)?;
+    // The library gate (Plan 2e, E1), read across the snapshot and the
+    // write, so a course change can't land between them.
+    let gate = server
+        .library_gate
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let set = state.modules.snapshot();
     let m = set
         .modules
@@ -398,6 +404,7 @@ async fn create_event(
         .events
         .create_with_tables(&body.title, m, settings, sandbox_on, &names, &actor.id)
         .map_err(event_error)?;
+    drop(gate);
     audit(
         &server,
         "create",
@@ -574,10 +581,18 @@ async fn delete_event(
     Path(id): Path<String>,
 ) -> ApiResult {
     let server = server_of(&state)?;
+    // The library gate (Plan 2e, E1), read across the delete: a course
+    // change lists the course's closed events and then keeps their boards,
+    // so it sees this one either whole or gone, never vanishing between.
+    let gate = server
+        .library_gate
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let d = server
         .events
         .delete_test_event(&id, &actor.id)
         .map_err(event_error)?;
+    drop(gate);
     server.boards.forget(&id);
     audit(
         &server,
@@ -688,6 +703,15 @@ async fn transition(
     let to = EventState::parse(&body.to).ok_or_else(|| {
         bad_request("The state to move to is one of lobby, running, paused, revealed or closed")
     })?;
+    // Opening the lobby and Start bring the event to the course as loaded
+    // now: the library gate (Plan 2e, E1) is read across the snapshot and
+    // the write, so a course change can't land between them.
+    let gate = matches!(to, EventState::Lobby | EventState::Running).then(|| {
+        server
+            .library_gate
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+    });
     let before = server.events.get(&id).map_err(event_error)?;
     let set = state.modules.snapshot();
     let loaded = set.modules.iter().find(|m| m.id == before.module_id);
@@ -695,6 +719,7 @@ async fn transition(
         .events
         .transition(&id, to, loaded, has_sandbox(&state), &actor.id)
         .map_err(event_error)?;
+    drop(gate);
     let mut detail = format!("from {} to {}", before.state.as_str(), to.as_str());
     if event.module_version != before.module_version {
         detail = format!("{detail} {}", course_moved(&before, &event));
@@ -814,24 +839,8 @@ async fn find_users(
         Some(id) => server.events.get(id).map_err(event_error)?.settings.test,
         None => false,
     };
-    let mut users: Vec<User> = server
-        .accounts
-        .list()
-        .map_err(internal)?
-        .into_iter()
-        .filter(|u| {
-            !u.disabled
-                && (u.has_role(UserRole::Learner) || (test && u.has_role(UserRole::Facilitator)))
-        })
-        .filter(|u| {
-            wanted.is_empty()
-                || username_key(&u.username).contains(&wanted)
-                || u.display_name.to_lowercase().contains(&wanted)
-        })
-        .collect();
-    users.sort_by_key(|u| username_key(&u.username));
     let mut out = Vec::new();
-    for u in users.into_iter().take(MAX_PICKED) {
+    for u in pickable(&server, &wanted, test)? {
         let mut row = json!({
             "id": u.id,
             "username": u.username,
@@ -845,6 +854,36 @@ async fn find_users(
         out.push(row);
     }
     Ok(Json(out).into_response())
+}
+
+/// The people picker's search, shared with the course managers' picker
+/// (`GET /api/manage/people`, Plan 2e E38): up to [`MAX_PICKED`] enabled
+/// learners (and facilitators too with `facilitators`) whose username or
+/// display name contains `wanted` (already lower-cased), by username.
+pub(super) fn pickable(
+    server: &ServerState,
+    wanted: &str,
+    facilitators: bool,
+) -> Result<Vec<User>, ApiError> {
+    let mut users: Vec<User> = server
+        .accounts
+        .list()
+        .map_err(internal)?
+        .into_iter()
+        .filter(|u| {
+            !u.disabled
+                && (u.has_role(UserRole::Learner)
+                    || (facilitators && u.has_role(UserRole::Facilitator)))
+        })
+        .filter(|u| {
+            wanted.is_empty()
+                || username_key(&u.username).contains(wanted)
+                || u.display_name.to_lowercase().contains(wanted)
+        })
+        .collect();
+    users.sort_by_key(|u| username_key(&u.username));
+    users.truncate(MAX_PICKED);
+    Ok(users)
 }
 
 #[derive(Deserialize)]

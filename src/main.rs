@@ -60,6 +60,13 @@ enum Command {
         #[arg(long)]
         to: PathBuf,
     },
+    /// Set or clear the server's Kuma push URL (`update-check-push-url`),
+    /// the value read from standard input and never echoed; the server
+    /// reads it at each check, so no restart is needed
+    Secret {
+        #[command(subcommand)]
+        action: SecretAction,
+    },
     /// Validate one or more module paths
     Validate {
         #[arg(required = true)]
@@ -91,6 +98,62 @@ enum Command {
         #[arg(long)]
         answer: Option<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum SecretAction {
+    /// Store NAME from standard input (a terminal doesn't show it)
+    Set {
+        name: String,
+        #[arg(long)]
+        data_dir: String,
+    },
+    /// Remove NAME
+    Clear {
+        name: String,
+        #[arg(long)]
+        data_dir: String,
+    },
+}
+
+/// A secret's value from standard input: typed with echo off at a
+/// terminal, else everything piped in (at most 8 KiB), less one trailing
+/// newline.
+fn read_secret_value() -> anyhow::Result<String> {
+    use std::io::{IsTerminal, Read};
+    if std::io::stdin().is_terminal() {
+        return trainer::server::prompt_hidden_value("Value (not shown): ", "value");
+    }
+    let mut buf = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(8 * 1024 + 1)
+        .read_to_end(&mut buf)
+        .context("cannot read the value from standard input")?;
+    if buf.len() > 8 * 1024 {
+        anyhow::bail!("the value on standard input is over 8 KiB");
+    }
+    let mut value = String::from_utf8(buf).context("the value isn't UTF-8 text")?;
+    if value.ends_with("\r\n") {
+        value.truncate(value.len() - 2);
+    } else if value.ends_with('\n') {
+        value.pop();
+    }
+    Ok(value)
+}
+
+fn run_secret(action: SecretAction) -> anyhow::Result<String> {
+    match action {
+        SecretAction::Set { name, data_dir } => {
+            let value = read_secret_value()?;
+            trainer::courses::secrets::cli_set(&expand_home(&data_dir), &name, &value)?;
+            Ok(format!("secret {name} set"))
+        }
+        SecretAction::Clear { name, data_dir } => {
+            trainer::courses::secrets::cli_clear(&expand_home(&data_dir), &name)?;
+            Ok(format!("secret {name} cleared"))
+        }
+    }
 }
 
 fn main() {
@@ -130,6 +193,13 @@ fn main() {
             Ok(()) => println!("healthy"),
             Err(e) => {
                 eprintln!("unhealthy: {e:#}");
+                std::process::exit(1);
+            }
+        },
+        Command::Secret { action } => match run_secret(action) {
+            Ok(line) => println!("{line}"),
+            Err(e) => {
+                eprintln!("error: {e:#}");
                 std::process::exit(1);
             }
         },
@@ -294,7 +364,7 @@ fn run_local(
     use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
     // The modules folder, plus the modules downloaded from a server.
-    let (modules, notes) = SharedModules::library(LibrarySource {
+    let (modules, notes) = SharedModules::library(LibrarySource::Local {
         modules_dir: modules_dir.to_path_buf(),
         data_dir: Some(data_dir.to_path_buf()),
     });

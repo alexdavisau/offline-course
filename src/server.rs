@@ -86,7 +86,19 @@ pub struct ServeArgs {
     /// use it
     #[arg(long, requires = "sandbox_runtime")]
     pub sandbox_dev_scratch: bool,
+    /// Which imported courses a facilitator manages: `all`, or `own` (the
+    /// ones they imported) [default: all]
+    #[arg(long, value_enum, value_name = "SCOPE")]
+    pub facilitator_course_scope: Option<crate::courses::policy::FacilitatorScope>,
+    /// Hours between the daily course update checks, 1 to 168; the first
+    /// runs ten minutes after start-up [default: 24]
+    #[arg(long, value_name = "HOURS", value_parser = clap::value_parser!(u64).range(1..=168))]
+    pub update_check_hours: Option<u64>,
 }
+
+/// Hours between course update checks unless `--update-check-hours`
+/// says otherwise.
+pub const DEFAULT_UPDATE_CHECK_HOURS: u64 = 24;
 
 /// The sandbox's capacity, one setting each: a flag, else this variable.
 pub const ENV_SLOTS: &str = "TRAINER_SANDBOX_SLOTS";
@@ -264,11 +276,17 @@ impl RunLog {
     }
 }
 
-/// The time and log the server role uses; tests replace both.
+/// The time, log and GitHub access the server role uses; tests replace
+/// them.
 #[derive(Clone)]
 pub struct ServerHooks {
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
+    /// How course sources reach GitHub (E12): in production the real
+    /// hosts over TLS with `webpki-roots`; in tests a connector that dials
+    /// a local stub for each GitHub host name, keeping the name for SNI,
+    /// `Host` and the pinning rule.
+    pub github: crate::courses::github::GithubHooks,
 }
 
 impl Default for ServerHooks {
@@ -282,6 +300,7 @@ impl Default for ServerHooks {
                 use std::io::Write;
                 let _ = writeln!(std::io::stderr(), "{line}");
             }),
+            github: Default::default(),
         }
     }
 }
@@ -376,6 +395,23 @@ pub struct ServerState {
     pub verify_gate: Arc<VerifyGate>,
     /// The sandbox's run log, which rate-limits refusal lines.
     pub run_log: RunLog,
+    /// Course import jobs: the one-at-a-time slot and the last reports
+    /// (Plan 2e).
+    pub jobs: Arc<crate::courses::vet::Jobs>,
+    /// The library gate (Plan 2e, E1): a course change
+    /// ([`crate::courses::swap`]) holds it to write across its live-event
+    /// check, its commit and the reload; creating an event, opening its
+    /// lobby and Start hold it to read across their module snapshot and
+    /// their write, so an event never opens on a version a change is
+    /// replacing. Never held across an `.await`.
+    pub library_gate: Arc<std::sync::RwLock<()>>,
+    /// Who may manage which course (`--facilitator-course-scope`).
+    pub course_policy: crate::courses::policy::CoursePolicy,
+    /// The course update checks: the last result and the one-at-a-time
+    /// hold (Plan 2e Task 6).
+    pub updates: Arc<crate::courses::updates::Updates>,
+    /// How course sources reach GitHub ([`ServerHooks::github`]).
+    pub github: crate::courses::github::GithubHooks,
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
 }
@@ -401,6 +437,8 @@ impl ServerState {
             EventStore::open(&db, accounts.clone(), hooks.clock.clone())?
                 .with_audit(hooks.log.clone()),
         );
+        let course_policy =
+            crate::courses::policy::CoursePolicy::new(config.facilitator_course_scope);
         Ok(Arc::new(ServerState {
             config,
             accounts,
@@ -415,6 +453,11 @@ impl ServerState {
             limiter: RateLimiter::new(),
             verify_gate: Arc::new(VerifyGate::new(MAX_CONCURRENT_VERIFIES)),
             run_log: RunLog::default(),
+            jobs: Default::default(),
+            library_gate: Default::default(),
+            course_policy,
+            updates: Default::default(),
+            github: hooks.github,
             clock: hooks.clock,
             log: hooks.log,
         }))
@@ -429,6 +472,10 @@ pub struct ServerConfig {
     pub cookie_secure: CookieSecure,
     pub data_dir: PathBuf,
     pub modules_dir: PathBuf,
+    /// Which courses a facilitator manages (Plan 2e, Alex Q1: `all`).
+    pub facilitator_course_scope: crate::courses::policy::FacilitatorScope,
+    /// Hours between course update checks (`--update-check-hours`, 1–168).
+    pub update_check_hours: u64,
 }
 
 /// When session cookies carry `Secure`. `Auto` decides per request: yes
@@ -502,6 +549,10 @@ impl ServerConfig {
             modules_dir: overrides
                 .modules
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_MODULES_DIR)),
+            facilitator_course_scope: overrides.facilitator_course_scope.unwrap_or_default(),
+            update_check_hours: overrides
+                .update_check_hours
+                .unwrap_or(DEFAULT_UPDATE_CHECK_HOURS),
         })
     }
 }
@@ -788,9 +839,22 @@ fn collect_password(
     bail!("{last}")
 }
 
-/// Reads one line from the terminal on stdin with echo turned off.
+/// Reads one password from the terminal on stdin with echo turned off.
 #[cfg(unix)]
 fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
+    prompt_hidden_value(prompt, "password")
+}
+
+#[cfg(not(unix))]
+fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
+    bail!("pass --password-stdin on this platform")
+}
+
+/// Reads one line from the terminal on stdin with echo turned off; an
+/// empty one is refused as "no `what` entered" (`trainer secret set`
+/// asks for a value, not a password).
+#[cfg(unix)]
+pub fn prompt_hidden_value(prompt: &str, what: &str) -> anyhow::Result<String> {
     use std::io::{BufRead, Write};
 
     /// The settings to put back, for the Ctrl-C handler. Written once
@@ -853,14 +917,14 @@ fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
     drop(restore);
     let pw = line.trim_end_matches(['\n', '\r']).to_string();
     if pw.is_empty() {
-        bail!("no password entered");
+        bail!("no {what} entered");
     }
     Ok(pw)
 }
 
 #[cfg(not(unix))]
-fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
-    bail!("pass --password-stdin on this platform")
+pub fn prompt_hidden_value(_prompt: &str, _what: &str) -> anyhow::Result<String> {
+    bail!("this platform can't read a hidden value; pipe it on standard input")
 }
 
 /// The sandbox `serve` asked for, built and self-tested; `None` without
@@ -949,17 +1013,46 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
             config.bind.port()
         );
     }
-    let (loaded, load_errors) = crate::module::load_modules(&config.modules_dir);
-    for d in &load_errors {
+    // Owner-only secrets or no start (§3.12); this also creates the folder.
+    crate::courses::secrets::SecretStore::open(&config.data_dir)
+        .context("refusing to start: the secrets folder can't be used")?;
+    crate::courses::layout::check_no_links(&config.data_dir)
+        .context("refusing to start: an imported course folder is a link")?;
+    let courses = Arc::new(
+        crate::courses::CourseStore::open(
+            &config.data_dir.join("progress.db"),
+            Arc::new(SystemClock),
+        )
+        .with_context(|| format!("cannot open courses in {}", config.data_dir.display()))?,
+    );
+    // Jobs a restart cut short, and version folders left without their
+    // record, before anything loads (E37).
+    // No server runs yet, so no job can: this slot is the only one.
+    let jobs = crate::courses::vet::Jobs::default();
+    for line in crate::courses::vet::recover(&courses, &config.data_dir, &jobs)
+        .context("refusing to start: the course store can't be checked")?
+    {
+        println!("{line}");
+    }
+    // The bundled modules, then each imported course's active version;
+    // every reload after this one runs off the async workers.
+    let (modules, _) = SharedModules::library(crate::web::LibrarySource::Server {
+        modules_dir: config.modules_dir.clone(),
+        data_dir: config.data_dir.clone(),
+        courses,
+    });
+    let set = modules.snapshot();
+    for d in &set.load_errors {
         println!("{d}");
     }
     println!(
         "loaded {} modules from {} ({} problems)",
-        loaded.len(),
+        set.modules.len(),
         config.modules_dir.display(),
-        load_errors.len()
+        set.load_errors.len()
     );
-    let modules = Arc::new(SharedModules::new(loaded, load_errors));
+    drop(set);
+    let modules = Arc::new(modules);
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(config.bind)
@@ -970,6 +1063,7 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
         config.bind = listener.local_addr()?;
         let origins: Vec<String> = config.public_origins.iter().map(|o| o.origin()).collect();
         let bound = config.bind;
+        let update_check_hours = config.update_check_hours;
         // The stores first: a refused migration must not follow a
         // "listening" line.
         #[allow(unused_mut)]
@@ -992,6 +1086,10 @@ pub fn run(config: ServerConfig, sandbox: Option<SandboxFlags>) -> anyhow::Resul
                 watch_sandbox(sb.clone(), every);
             }
         }
+        // The daily course update check (Plan 2e Task 6), with the
+        // sandbox in place for its vetting.
+        let every = std::time::Duration::from_secs(update_check_hours * 3600);
+        crate::courses::updates::spawn(state.clone(), every);
         println!("Training server is listening on {bound}");
         if !origins.is_empty() {
             println!("Public origins: {}", origins.join(", "));
@@ -1016,6 +1114,35 @@ mod tests {
         let mut argv = vec!["serve"];
         argv.extend_from_slice(args);
         <P as clap::Parser>::try_parse_from(argv).unwrap().serve
+    }
+
+    /// `--facilitator-course-scope`: `all` unless given (Alex Q1), and
+    /// both values parse into the server's course policy.
+    #[test]
+    fn facilitator_course_scope_flag() {
+        use crate::courses::policy::FacilitatorScope;
+        let data = tempfile::tempdir().unwrap();
+        for (args, want) in [
+            (&[][..], FacilitatorScope::All),
+            (
+                &["--facilitator-course-scope", "all"][..],
+                FacilitatorScope::All,
+            ),
+            (
+                &["--facilitator-course-scope", "own"][..],
+                FacilitatorScope::Own,
+            ),
+        ] {
+            let c = ServerConfig::load(data.path(), serve_args(args)).unwrap();
+            assert_eq!(c.facilitator_course_scope, want, "{args:?}");
+        }
+        #[derive(clap::Parser, Debug)]
+        struct P {
+            #[command(flatten)]
+            serve: ServeArgs,
+        }
+        let bad = ["serve", "--facilitator-course-scope", "some"];
+        assert!(<P as clap::Parser>::try_parse_from(bad).is_err());
     }
 
     /// Capacity is one setting each: the flag, else its variable, else the

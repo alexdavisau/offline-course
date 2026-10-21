@@ -78,6 +78,31 @@ pub(super) fn freeze_at_close(state: &AppState, server: &ServerState, event: &Ev
     }
 }
 
+/// Keeps the final board of `event`, a closed event, as 2d's leaderboard
+/// read does ([`poll`]), for a course change that is about to make it
+/// unscorable (Plan 2e `swap`, E2). `Ok` once a final board is kept (now
+/// or earlier); `Err` with the reason when it can't be scored or kept.
+pub(crate) fn keep_final_board(
+    state: &AppState,
+    server: &ServerState,
+    event: &Event,
+) -> Result<(), String> {
+    if event.state != EventState::Closed {
+        return Err("the event isn't closed".into());
+    }
+    let poll = poll(state, server, event, None).map_err(|_| "the board couldn't be read")?;
+    if let Err(why) = &poll.snapshot().leaderboard {
+        return Err((*why).to_string());
+    }
+    match server.events.final_board(&event.id) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err("the final board wasn't kept".into()),
+        // A row is there: the results are kept, in a form a newer version wrote.
+        Err(EventError::Unreadable(_)) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Keeps `board` as `event`'s final board; whether it is kept now (by this
 /// call or an earlier one).
 fn keep(server: &ServerState, event: &Event, board: &Leaderboard) -> bool {

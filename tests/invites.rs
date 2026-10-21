@@ -41,6 +41,8 @@ fn config(data: &Path, modules: &Path, origins: &[&str]) -> ServerConfig {
         cookie_secure: Default::default(),
         data_dir: data.to_path_buf(),
         modules_dir: modules.to_path_buf(),
+        facilitator_course_scope: Default::default(),
+        update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
     }
 }
 
@@ -72,6 +74,7 @@ impl Server {
         let hooks = ServerHooks {
             clock: clock.clone(),
             log: Arc::new(|_| {}),
+            ..ServerHooks::default()
         };
         let cfg = config(data.path(), modules.path(), &[LAN_ORIGIN, TUNNEL_ORIGIN]);
         let state = AppState::server_with(shared, cfg, hooks).unwrap();

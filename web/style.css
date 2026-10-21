@@ -1966,3 +1966,131 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 @media (max-width: 800px) {
   .work .status, .work .goals, .work .pass-moment { scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
+
+/* ---------- course management (Plan 2e Task 10) ----------
+   Phone first: one column of cards; a tablet gets two where they fit, and
+   the authoring reference a side column for its contents. */
+.manage-link .manage-icon { display: none; }
+@media (max-width: 430px) {
+  .manage-link .manage-icon { display: block; }
+  .manage-text { display: none; }
+  .topbar:has(.manage-link:not([hidden])) { padding-left: 8px; padding-right: 8px; }
+  .topbar:has(.manage-link:not([hidden])) nav a { padding: 0 4px; }
+  /* A manager's extra links win the room: their streak and XP chip goes
+     (the progress page still has both). */
+  .topbar:has(.manage-link:not([hidden])) .compact-chip { display: none !important; }
+}
+.sub-nav { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; }
+.sub-nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--muted); text-decoration: none; }
+.sub-nav a:hover { color: var(--text); }
+.sub-nav a.active { color: var(--text); background: var(--raised); border-color: var(--muted); }
+.manage-page { min-width: 0; width: 100%; }
+.manage-page > * { min-width: 0; max-width: 100%; }
+.manage-page h2 { font-size: 20px; }
+.manage-page .crumbs a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.manage-page .page-head { flex-wrap: wrap; align-items: center; }
+.manage-page .page-head h1 { overflow-wrap: anywhere; min-width: 0; }
+.manage-list, .version-list, .log-list, .progress-list, .assigned-list, .reminder-list { list-style: none; margin: 0; padding: 0; }
+.manage-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.manage-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
+.manage-card > * { margin: 0; }
+.manage-card h2, .manage-card h3 { overflow-wrap: anywhere; min-width: 0; }
+.manage-card h2 a, .manage-card h3 a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); }
+.manage-card.is-removed { border-style: dashed; }
+.manage-card .event-card-head { flex-wrap: wrap; }
+.manage-card .meta { overflow-wrap: anywhere; }
+.manage-card .meta a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.manage-page .field-pair { grid-template-columns: minmax(0, 1fr); }
+.manage-page select { min-height: 44px; }
+.manage-page .inline-row select { flex: 1; min-width: 0; }
+.version-row.is-active { border-color: var(--pass); border-width: 2px; padding: 15px; }
+.version-active { background: var(--pass-tint); border-color: var(--pass); }
+.version-ready, .tag-update { background: var(--accent-tint); border-color: var(--accent); }
+.version-superseded { background: var(--surface); border-color: var(--line); }
+.live-note, .live-hold { font-weight: 600; }
+.banner.live-hold, .banner.standing-line { background: var(--xp-tint); border-color: var(--xp); }
+.visibility-editor { gap: 8px; }
+.vis-targets { display: flex; flex-direction: column; gap: 10px; }
+.vis-summary { margin: 4px 0; }
+.import-result, .job-report { display: flex; flex-direction: column; gap: 12px; }
+.job-report > * { margin: 0; }
+.job-progress { font-weight: 600; }
+.outcome-installed { background: var(--pass-tint); border-color: var(--pass); }
+.outcome-ready, .outcome-waiting_for_event { background: var(--accent-tint); border-color: var(--accent); }
+.outcome-noop { background: var(--surface); border-color: var(--line); }
+.outcome-refused { background: var(--fail-tint); border-color: var(--fail); }
+.course-result.outcome-installed, .course-result.outcome-ready, .course-result.outcome-waiting_for_event, .course-result.outcome-noop, .course-result.outcome-refused { background: var(--surface); }
+.course-result.outcome-refused { border-color: var(--fail); }
+.diagnostics { display: flex; flex-direction: column; gap: 10px; }
+.diag-file h4 { margin: 0 0 4px; font-size: 14px; overflow-wrap: anywhere; }
+.diag-file ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 4px; }
+.diag-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.diag-help { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; margin-left: 8px; font-size: 13px; }
+.skipped summary, .authoring-toc summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.skipped ul { margin: 0; padding-left: 1.1rem; overflow-wrap: anywhere; font-size: 13px; }
+.log-list { display: flex; flex-direction: column; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.progress-list { display: flex; flex-direction: column; gap: 6px; }
+.progress-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.progress-row .member-name { flex: 1 1 10rem; }
+.progress-row .missing-note { flex-basis: 100%; }
+.progress-count { font-variant-numeric: tabular-nums; }
+.tag-assign-done { background: var(--pass-tint); border-color: var(--pass); }
+.tag-assign-in_progress { background: var(--xp-tint); border-color: var(--xp); }
+.tag-assign-not_started { background: var(--surface); border-color: var(--line); }
+/* An update dropped chapters the assignment covers: it stands apart. */
+.tag-assign-chapters_missing { background: var(--fail-tint); border-color: var(--fail); border-style: dashed; }
+.progress-row.status-chapters_missing, .assigned-card:has(.tag-assign-chapters_missing) { border-color: var(--fail); border-style: dashed; }
+.missing-note { font-size: 13px; }
+.due-label { font-size: 14px; font-weight: 600; }
+.due-label.due-overdue { color: var(--fail); }
+.due-label.due-soon { padding: 2px 8px; border-radius: 999px; background: var(--xp-tint); border: 1px solid var(--xp); }
+.manage-card .due-label.due-soon, .reminder-list .due-label.due-soon, .assigned-card .due-label.due-soon { align-self: flex-start; }
+.token-field .inline-row input { font-family: var(--font-mono); }
+.update-offer { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+/* "Assigned to you" at the top of the library. */
+.assigned { display: flex; flex-direction: column; gap: 12px; }
+.assigned > h2 { margin: 0; font-size: 20px; }
+.assigned-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 12px; }
+.assigned-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.assigned-card > * { margin: 0; }
+.assigned-card .bar { flex: none; }
+.assigned-card.due-overdue { border-color: var(--fail); border-width: 2px; padding: 13px 15px; }
+.assigned-card h3 { font-size: 17px; overflow-wrap: anywhere; min-width: 0; }
+.assigned-card h3 a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); }
+
+/* The reminder banner after sign-in (Alex Q2). */
+.reminder-slot:empty { display: none; }
+.reminder-slot { width: 100%; max-width: 1160px; margin: 12px auto 0; padding: 0 28px; box-sizing: border-box; }
+.reminder-banner { background: var(--xp-tint); border-color: var(--xp); display: flex; flex-direction: column; gap: 6px; }
+.reminder-banner.has-overdue { background: var(--fail-tint); border-color: var(--fail); }
+.reminder-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.reminder-close { width: 44px; padding: 0; flex: none; }
+.reminder-banner .reminder-list { margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.reminder-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.reminder-list a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; overflow-wrap: anywhere; }
+.reminder-banner .due-label.due-overdue { color: var(--text); }
+@media (max-width: 800px) { .reminder-slot { padding: 0 16px; } }
+
+/* The schema reference: contents folded away on a phone, beside the text on a tablet. */
+.authoring-layout { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.authoring-toc { border: 1px solid var(--line); border-radius: var(--r-md); padding: 0 12px; background: var(--surface); }
+.authoring-toc ol { list-style: none; margin: 0 0 8px; padding: 0; font-size: 14px; }
+.authoring-toc a { display: flex; align-items: center; min-height: 44px; color: var(--text); overflow-wrap: anywhere; }
+.authoring-toc .toc-3 a { padding-left: 14px; color: var(--muted); }
+.authoring-body { min-width: 0; overflow-wrap: anywhere; }
+.authoring-body pre { overflow-x: auto; }
+.authoring-body table { display: block; overflow-x: auto; max-width: 100%; }
+.authoring-body a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (min-width: 700px) {
+  .manage-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+  .manage-list.version-list { grid-template-columns: minmax(0, 1fr); }
+  .manage-page .field-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .authoring-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
+  .authoring-toc { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow: auto; }
+  .authoring-toc summary { pointer-events: none; }
+}
+.field-title { font-weight: 600; font-size: 14px; margin: 0; }
+.token-form { display: flex; flex-direction: column; gap: 6px; }
+.token-form > label { font-weight: 600; font-size: 14px; }

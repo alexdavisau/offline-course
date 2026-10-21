@@ -17,22 +17,35 @@ use super::AppState;
 /// "sandbox: self-test failed" or "sandbox: self-test stale": the route is
 /// public, so the self-test's own error (paths, its output) goes to the
 /// server log, where the self-test watcher writes it, never here.
+///
+/// On the server role the 200 body also carries `"updates": {"last_check":
+/// <unix seconds or null>, "ok": <bool or null>}` (Plan 2e Task 6),
+/// informational only: a failed course check (GitHub down) leaves
+/// `/healthz` at 200. It names no source, URL or reason, and the 503 body
+/// never carries it, so a keyword monitor for `"ok":true` can't match an
+/// unhealthy answer.
 pub(super) async fn healthz(State(state): State<AppState>) -> Response {
     let probe = tokio::task::spawn_blocking(move || {
         probe(&state)?;
         let sandbox = sandbox_status(&state)?;
-        Ok((state.role.as_str(), sandbox))
+        let updates = state.server.as_ref().map(|s| s.updates.health());
+        Ok((state.role.as_str(), sandbox, updates))
     })
     .await
     .unwrap_or_else(|e| Err(format!("health probe failed: {e}")));
     match probe {
-        Ok((role, sandbox)) => Json(json!({
-            "ok": true,
-            "version": env!("CARGO_PKG_VERSION"),
-            "role": role,
-            "sandbox": sandbox,
-        }))
-        .into_response(),
+        Ok((role, sandbox, updates)) => {
+            let mut body = json!({
+                "ok": true,
+                "version": env!("CARGO_PKG_VERSION"),
+                "role": role,
+                "sandbox": sandbox,
+            });
+            if let Some(u) = updates {
+                body["updates"] = u;
+            }
+            Json(body).into_response()
+        }
         Err(reason) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "ok": false, "reason": reason })),

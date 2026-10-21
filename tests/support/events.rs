@@ -90,6 +90,8 @@ impl Server {
             cookie_secure: Default::default(),
             data_dir: data.path().to_path_buf(),
             modules_dir: data.path().join("modules"),
+            facilitator_course_scope: Default::default(),
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let clock = Arc::new(ManualClock::new(SystemTime::now()));
         let log = Arc::new(Mutex::new(Vec::new()));
@@ -97,6 +99,7 @@ impl Server {
         let hooks = ServerHooks {
             clock: clock.clone(),
             log: Arc::new(move |line| sink.lock().unwrap().push(line)),
+            ..ServerHooks::default()
         };
         let shared = Arc::new(SharedModules::new(modules, Vec::new()));
         let mut state = AppState::server_with(shared, config, hooks).unwrap();

@@ -10,11 +10,11 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use pulldown_cmark::{html, Event as Md, Options, Parser, Tag};
+use pulldown_cmark::{html, Event as Md, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::auth::server_state;
+use super::auth::{current_user, server_state};
 use super::prefs::{game_off, hide_game};
 use super::trust::{refuse_untrusted, Action};
 use super::{
@@ -28,6 +28,7 @@ use crate::check::files::safe_join;
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
+use crate::courses::visibility::{self, Viewer};
 use crate::eventmode::gate::{self as event_gate, Gate, ModuleView, TableGate};
 use crate::eventmode::hints::{self, HintStatus};
 use crate::eventmode::EventError;
@@ -36,7 +37,9 @@ use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, Im
 use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{Event, EventKind, Learner};
-use crate::validate::{removed_list, run_against_solution, run_in_with, with_context_exec};
+use crate::validate::{
+    refused_link_scheme, removed_list, run_against_solution, run_in_with, with_context_exec,
+};
 use crate::work_store::{Saved, WorkError};
 
 type ApiResult = Result<Response, ApiError>;
@@ -84,11 +87,22 @@ pub(super) fn no_asset() -> Response {
 
 /// A lesson image from the module's `assets/` (design §3.10): only a PNG,
 /// WebP or JPEG of at most 1 MB whose bytes match its name, inside the
-/// folder, served with the type its bytes prove.
+/// folder, served with the type its bytes prove. Public for a course
+/// visible to all; for any other, the request's own session must be able
+/// to see it ([`visibility`]), or it answers as a missing asset.
 async fn module_asset(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((id, file)): Path<(String, String)>,
 ) -> Response {
+    if !Viewer::load(&state, None).sees(&id) {
+        // No session layer here: the cookie is read only for such a course.
+        // A session that can't be read is no session (fail closed).
+        let user = current_user(&state, &headers).ok().flatten();
+        if !visibility::can_see(&state, user.as_ref(), &id) {
+            return no_asset();
+        }
+    }
     let set = state.modules.snapshot();
     let Some(m) = set.modules.iter().find(|m| m.id == id) else {
         return no_asset();
@@ -443,6 +457,13 @@ fn module_view(state: &AppState, who: &Learner, m: &Module) -> Result<ModuleView
     }
 }
 
+/// What this request's user may see ([`visibility`]): the signed-in user
+/// in the server role; everything in the local app.
+fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
+    let user = current_user(state, headers).map_err(internal)?;
+    Ok(Viewer::load(state, user.as_ref()))
+}
+
 /// The lessons of `m` that `learner` has done.
 fn done_set(state: &AppState, learner: &str, m: &Module) -> Result<HashSet<String>, ApiError> {
     state.store.done_lessons(learner, m).map_err(internal)
@@ -457,12 +478,20 @@ pub(super) struct Target {
 }
 
 impl Target {
-    pub(super) fn find(state: &AppState, id: &str, key: &str) -> Result<Self, ApiError> {
+    /// The lesson `key` of module `id`. A course this request's user can't
+    /// see ([`visibility`]) answers exactly as an unknown id.
+    pub(super) fn find(
+        state: &AppState,
+        headers: &HeaderMap,
+        id: &str,
+        key: &str,
+    ) -> Result<Self, ApiError> {
         let set = state.modules.snapshot();
+        let viewer = viewer(state, headers)?;
         let mi = set
             .modules
             .iter()
-            .position(|m| m.id == id)
+            .position(|m| m.id == id && viewer.sees(&m.id))
             .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("no module {id:?}")))?;
         let m = &set.modules[mi];
         for (ci, c) in m.chapters.iter().enumerate() {
@@ -524,14 +553,16 @@ async fn create_learner(
     Ok(res)
 }
 
-/// The library. For a member of a live event, the event's module counts
-/// its scope and their table's progress; a live event that doesn't read
-/// shows none of anyone's progress on its module.
+/// The library: the courses this person can see ([`visibility`]). For a
+/// member of a live event, the event's module counts its scope and their
+/// table's progress; a live event that doesn't read shows none of
+/// anyone's progress on its module.
 async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     let set = state.modules.snapshot();
     let who = resolve_learner(&state, &headers).map_err(internal)?;
+    let viewer = viewer(&state, &headers)?;
     let mut out = Vec::new();
-    for m in set.modules.iter() {
+    for m in set.modules.iter().filter(|m| viewer.sees(&m.id)) {
         let (total, done) = match &who {
             None => (m.lessons().count(), HashSet::new()),
             Some(who) => match module_view(&state, who, m) {
@@ -622,10 +653,12 @@ async fn module_detail(
     Path(id): Path<String>,
 ) -> ApiResult {
     let set = state.modules.snapshot();
+    // A course this person can't see answers as an unknown id.
+    let viewer = viewer(&state, &headers)?;
     let m = set
         .modules
         .iter()
-        .find(|m| m.id == id)
+        .find(|m| m.id == id && viewer.sees(&m.id))
         .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("no module {id:?}")))?;
     let who = resolve_learner(&state, &headers).map_err(internal)?;
     let view = match &who {
@@ -697,36 +730,126 @@ async fn module_detail(
 /// Lesson markdown to HTML. Modules are not fully trusted: raw HTML is shown
 /// as text, never run same-origin. An image becomes an `<img>` only when it
 /// points into the module's `assets/` (served by `/module-assets/`); any other
-/// image shows its alt text as plain text.
-fn render(md: &str, module_id: &str) -> String {
+/// image shows its alt text as plain text. A link whose scheme isn't
+/// `https:`, `http:`, `mailto:` or none (relative) shows only its text, in
+/// every module ([`refused_link_scheme`]; validation refuses them too).
+pub(crate) fn render(md: &str, module_id: &str) -> String {
+    let mut out = String::new();
+    html::push_html(&mut out, render_events(md, Some(module_id)).into_iter());
+    out
+}
+
+/// One heading of a document rendered by [`render_with_toc`].
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct TocEntry {
+    pub id: String,
+    pub title: String,
+    pub level: u8,
+}
+
+/// [`render`], with an `id` on every heading and the headings listed in
+/// order, for a reference document's table of contents (Plan 2e, E27).
+/// Ids are GitHub's (lower case; letters, digits, `-` and `_` kept,
+/// spaces as `-`, a repeat suffixed `-1`, `-2`…), so a Contents list of
+/// `#…` links works on GitHub and in the app alike. Lessons keep no ids.
+/// A reference document has no `assets/` to serve, so an image shows as
+/// its alt text, as a broken lesson image does.
+pub(crate) fn render_with_toc(md: &str) -> (String, Vec<TocEntry>) {
+    let mut events = render_events(md, None);
+    let mut toc = Vec::new();
+    let mut used = HashSet::new();
+    for i in 0..events.len() {
+        let Md::Start(Tag::Heading { level, .. }) = &events[i] else {
+            continue;
+        };
+        let level = *level as u8;
+        let mut title = String::new();
+        for e in &events[i + 1..] {
+            match e {
+                Md::End(TagEnd::Heading(_)) => break,
+                Md::Text(t) | Md::Code(t) => title.push_str(t),
+                _ => {}
+            }
+        }
+        let base: String = title
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+            .map(|c| if c == ' ' { '-' } else { c })
+            .collect();
+        let base = if base.is_empty() {
+            "section".to_string()
+        } else {
+            base
+        };
+        let mut id = base.clone();
+        let mut n = 0;
+        while !used.insert(id.clone()) {
+            n += 1;
+            id = format!("{base}-{n}");
+        }
+        if let Md::Start(Tag::Heading { id: slot, .. }) = &mut events[i] {
+            *slot = Some(id.clone().into());
+        }
+        toc.push(TocEntry { id, title, level });
+    }
+    let mut out = String::new();
+    html::push_html(&mut out, events.into_iter());
+    (out, toc)
+}
+
+/// The events [`render`] writes out. With no `module_id`, every image is
+/// its alt text.
+fn render_events<'a>(md: &'a str, module_id: Option<&str>) -> Vec<Md<'a>> {
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut events = Parser::new_ext(md, opts).map(|e| match e {
         Md::Html(s) | Md::InlineHtml(s) => Md::Text(s),
         e => e,
     });
     let mut out_events = Vec::new();
+    // For each open link, whether it was dropped (its end goes too).
+    let mut links: Vec<bool> = Vec::new();
     while let Some(e) = events.next() {
+        let e = match e {
+            Md::Start(Tag::Link { ref dest_url, .. }) => {
+                let refused = refused_link_scheme(dest_url).is_some();
+                links.push(refused);
+                if refused {
+                    continue;
+                }
+                e
+            }
+            Md::End(TagEnd::Link) => {
+                if links.pop().unwrap_or(false) {
+                    continue;
+                }
+                e
+            }
+            e => e,
+        };
         let Md::Start(Tag::Image { dest_url, .. }) = e else {
             out_events.push(e);
             continue;
         };
         let alt = alt_text(&mut events).text;
-        out_events.push(match image_ref(&dest_url) {
-            ImageRef::Asset(file) if ImageKind::from_file_name(file).is_some() => Md::Html(
-                format!(
-                    "<img src=\"/module-assets/{}/{}\" alt=\"{}\" loading=\"lazy\">",
-                    escape_html(module_id),
-                    escape_html(file),
-                    escape_html(&alt)
+        out_events.push(match (image_ref(&dest_url), module_id) {
+            (ImageRef::Asset(file), Some(module_id))
+                if ImageKind::from_file_name(file).is_some() =>
+            {
+                Md::Html(
+                    format!(
+                        "<img src=\"/module-assets/{}/{}\" alt=\"{}\" loading=\"lazy\">",
+                        escape_html(module_id),
+                        escape_html(file),
+                        escape_html(&alt)
+                    )
+                    .into(),
                 )
-                .into(),
-            ),
+            }
             _ => Md::Text(alt.into()),
         });
     }
-    let mut out = String::new();
-    html::push_html(&mut out, out_events.into_iter());
-    out
+    out_events
 }
 
 async fn lesson(
@@ -734,7 +857,7 @@ async fn lesson(
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     let who = resolve_learner(&state, &headers).map_err(internal)?;
     let g = match &who {
@@ -854,7 +977,7 @@ async fn read_file(
     Path((id, key, name)): Path<(String, String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::View)?;
     refuse_unless_runs_here(&state, &t)?;
     let (content, seq) = state
@@ -886,7 +1009,7 @@ async fn write_file(
     ApiJson(body): ApiJson<FileBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::SaveFile)?;
     refuse_unless_runs_here(&state, &t)?;
     let saved = state
@@ -910,7 +1033,7 @@ async fn dismiss_file(
     Path((id, key, name)): Path<(String, String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::SaveFile)?;
     refuse_unless_runs_here(&state, &t)?;
     state
@@ -1014,7 +1137,7 @@ async fn check(
     OptionalJson(body): OptionalJson<CheckBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Check)?;
     refuse_unless_runs_here(&state, &t)?;
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Check)?;
@@ -1195,12 +1318,13 @@ struct AnswersBody {
 /// comes first, then a lesson that can't be done in this role is a 409.
 fn answers_lesson(
     state: &AppState,
+    headers: &HeaderMap,
     who: &Learner,
     id: &str,
     key: &str,
     a: event_gate::Action,
 ) -> Result<(Target, Gate), ApiError> {
-    let t = Target::find(state, id, key)?;
+    let t = Target::find(state, headers, id, key)?;
     let g = gate(state, who, &t, a)?;
     refuse_unless_runs_here(state, &t)?;
     if answer_items(t.lesson()).is_none() {
@@ -1220,7 +1344,7 @@ async fn read_answers(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let (t, g) = answers_lesson(&state, &who, &id, &key, event_gate::Action::View)?;
+    let (t, g) = answers_lesson(&state, &headers, &who, &id, &key, event_gate::Action::View)?;
     // A file that can't be read is reported, so the page can say so before
     // its next save replaces it.
     let (saved, seq) = state
@@ -1245,7 +1369,14 @@ async fn write_answers(
     ApiJson(body): ApiJson<AnswersBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let (t, g) = answers_lesson(&state, &who, &id, &key, event_gate::Action::SaveDraft)?;
+    let (t, g) = answers_lesson(
+        &state,
+        &headers,
+        &who,
+        &id,
+        &key,
+        event_gate::Action::SaveDraft,
+    )?;
     let (m, l) = (t.module(), t.lesson());
     checked_answers(l, &body.answers)?;
     let saved = state
@@ -1265,7 +1396,7 @@ async fn hint(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Hint)?;
     refuse_unless_runs_here(&state, &t)?;
     let detail = json!({"revision": t.lesson().revision});
@@ -1319,7 +1450,21 @@ async fn progress(
     };
     let events = state.store.events_for(&who.id).map_err(internal)?;
     let set = state.modules.snapshot();
-    let summary = game::summarise(&events, &set.modules, tz, now());
+    // Only the courses this person can see count ([`visibility`]).
+    let viewer = viewer(&state, &headers)?;
+    let visible: Vec<Module>;
+    let modules = if viewer.sees_everything() {
+        &set.modules[..]
+    } else {
+        visible = set
+            .modules
+            .iter()
+            .filter(|m| viewer.sees(&m.id))
+            .cloned()
+            .collect();
+        &visible[..]
+    };
+    let summary = game::summarise(&events, modules, tz, now());
     let mut body = serde_json::to_value(&summary).map_err(internal)?;
     let game = !game_off(&state, &who)?;
     if !game {
@@ -1338,7 +1483,7 @@ async fn run(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Run)?;
     if state.is_server() {
         // Learner code runs on the server only in its sandbox, and only a
@@ -1545,7 +1690,7 @@ async fn solution(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Solution)?;
     refuse_unless_runs_here(&state, &t)?;
     let files = solution_files(t.module(), t.lesson()).map_err(io_error)?;
@@ -1574,7 +1719,7 @@ async fn reset(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Reset)?;
     refuse_unless_runs_here(&state, &t)?;
     state
@@ -1587,9 +1732,10 @@ async fn reset(
 /// Preview mode (design §3.7): runs the lesson's check against its shipped solution.
 async fn preview_check(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     // Preview runs the lesson's check, whatever it is: never on the server.
     if state.is_server() {
         return Err(local_only());
@@ -1632,6 +1778,8 @@ mod tests {
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
             modules_dir: data.path().to_path_buf(),
+            facilitator_course_scope: Default::default(),
+            update_check_hours: crate::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let server = AppState::server(shared(), config).unwrap();
         for l in m.lessons() {
@@ -1682,6 +1830,85 @@ mod tests {
             }
         }
         assert!(seen > 20, "only {seen} lessons compared");
+    }
+
+    /// A few bundled lessons' rendered HTML (body and hint), as SHA-256,
+    /// recorded with the renderer from before the link-scheme rule: the rule
+    /// must not change them.
+    #[test]
+    fn bundled_lessons_render_as_before_the_link_rule() {
+        use sha2::{Digest, Sha256};
+        let snapshots = [
+            (
+                "modules/python",
+                "hello",
+                "87d73026585d140f336137c2f06e89bf3ef9bd3b4e04800266ad8481ac24dcf7",
+            ),
+            (
+                "modules/sql",
+                "select-columns",
+                "0bf76a2375eb33224fb9d6d99736c49cfaa306d3516a2479dcb9ef95abd6fe49",
+            ),
+            (
+                "modules/case-0",
+                "upstream",
+                "df0aa164be62adc60161bdf92d97d47ef6cb9d05e1a38d8be91a67a5ffee69c7",
+            ),
+            (
+                "modules/shell",
+                "what-is-a-folder",
+                "ed68ac49375f6df95dc35183785532750fc0fc676f55a603fcaeb4eb836dcecf",
+            ),
+            (
+                "modules/foundations",
+                "grain",
+                "0db7bd73cbabfb191d4fb48b27c11d0a8b82cf9d44d83d7e816b1a5523aed3bd",
+            ),
+        ];
+        for (dir, key, want) in snapshots {
+            let m = crate::module::load_module(std::path::Path::new(dir)).unwrap();
+            let l = m.lesson(key).unwrap_or_else(|| panic!("{dir} {key}"));
+            let (shown, hint) = crate::module::learner_sections(&l.body_md);
+            let mut h = Sha256::new();
+            h.update(render(&shown, &m.id));
+            h.update(
+                hint.as_deref()
+                    .map(|h| render(h, &m.id))
+                    .unwrap_or_default(),
+            );
+            let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(hex, want, "{dir} {key}");
+        }
+    }
+
+    #[test]
+    fn unsafe_link_schemes_render_as_text() {
+        for md in [
+            "[go](javascript:alert(1))",
+            "[go](JavaScript:alert(1))",
+            "[go](<java\tscript:alert(1)>)",
+            "[go](&#106;avascript:alert(1))",
+            "[go](<  javascript:alert(1)>)",
+            "[go](data:text/html,x)",
+            "[go](vbscript:msgbox)",
+            "[go](file:///etc/passwd)",
+            "[go][ref]\n\n[ref]: javascript:alert(1)",
+            "[go](javascript:alert(1) \"title\")",
+        ] {
+            assert_eq!(render(md, "m"), "<p>go</p>\n", "{md:?}");
+        }
+        // An autolink keeps its text, the URL itself, as text.
+        let html = render("<javascript:alert(1)>", "m");
+        assert!(!html.contains("href"), "{html}");
+        // Markup inside the link text stays; so do the links around it.
+        assert_eq!(
+            render("a [*b*](javascript:x) [c](https://e.com/) [d](#x) [e](x/y.md)", "m"),
+            "<p>a <em>b</em> <a href=\"https://e.com/\">c</a> <a href=\"#x\">d</a> <a href=\"x/y.md\">e</a></p>\n"
+        );
+        assert_eq!(
+            render("[m](mailto:a@e.com) [h](http://e.com) [p](//e.com/x)", "m"),
+            "<p><a href=\"mailto:a@e.com\">m</a> <a href=\"http://e.com\">h</a> <a href=\"//e.com/x\">p</a></p>\n"
+        );
     }
 
     #[test]

@@ -3,6 +3,13 @@
 //! Sessions are created straight in the store: no password is needed, and
 //! no assertion message prints a session id or a cookie.
 
+#[path = "support/github.rs"]
+mod github_stub;
+#[path = "support/routes.rs"]
+mod routes;
+#[path = "support/zips.rs"]
+mod zips;
+
 use std::collections::{BTreeSet, HashSet};
 use std::net::SocketAddr;
 use std::path::Path;
@@ -13,16 +20,21 @@ use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
+use routes::ALL_ROUTES;
 use serde_json::{json, Value};
 use tower::ServiceExt;
-use trainer::accounts::{User, UserRole};
+use trainer::accounts::{SystemClock, User, UserRole};
+use trainer::courses::policy::FacilitatorScope;
+use trainer::courses::{package, vet, CourseStore, Origin};
 use trainer::eventmode::{EventSettings, EventState};
 use trainer::module::load_modules;
-use trainer::server::ServerConfig;
+use trainer::server::{ServerConfig, ServerHooks};
 use trainer::theme::ThemeStore;
 use trainer::web::auth::SESSION_COOKIE;
-use trainer::web::roles::{ADMIN_ROUTES, FACILITATOR_ROUTES, LEARNER_MUTATIONS, SYNC_ROUTES};
-use trainer::web::{app, AppState, SharedModules};
+use trainer::web::roles::{
+    ADMIN_ROUTES, COURSE_ROUTES, FACILITATOR_ROUTES, LEARNER_MUTATIONS, SYNC_ROUTES,
+};
+use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
 const LAN: &str = "192.168.1.22:8747";
 const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
@@ -31,117 +43,6 @@ const LOCAL: &str = "127.0.0.1:4800";
 const LOCAL_ORIGIN: &str = "http://127.0.0.1:4800";
 /// A user theme that exists in every test app.
 const THEME: &str = "brand";
-
-/// Every route either role registers, by method. Hand-maintained: the
-/// inventory test fails when a source file registers a path missing here,
-/// when the real routers answer a method missing here, or when a row here
-/// is answered by neither role.
-const ALL_ROUTES: &[(Method, &str)] = &[
-    // Public in both roles.
-    (Method::GET, "/healthz"),
-    (Method::GET, "/theme.css"),
-    (Method::GET, "/api/theme"),
-    (Method::GET, "/theme-assets/{name}/logo"),
-    (Method::GET, "/theme-assets/{name}/fonts/{file}"),
-    (Method::GET, "/api/themes"),
-    (Method::GET, "/api/themes/{name}"),
-    (Method::GET, "/module-assets/{id}/{file}"),
-    (Method::GET, "/api/me"),
-    // Sign-in (server role).
-    (Method::POST, "/api/login"),
-    (Method::POST, "/api/logout"),
-    // Invite and reset links (server role, public).
-    (Method::POST, "/api/invite/lookup"),
-    (Method::POST, "/api/invite/redeem"),
-    // Learner routes.
-    (Method::GET, "/api/learner"),
-    (Method::POST, "/api/learner"),
-    (Method::GET, "/api/modules"),
-    (Method::GET, "/api/modules/{id}"),
-    (Method::GET, "/api/lessons/{id}/{key}"),
-    (Method::GET, "/api/lessons/{id}/{key}/files/{*name}"),
-    (Method::PUT, "/api/lessons/{id}/{key}/files/{*name}"),
-    (Method::DELETE, "/api/lessons/{id}/{key}/files/{*name}"),
-    (Method::POST, "/api/lessons/{id}/{key}/check"),
-    (Method::GET, "/api/lessons/{id}/{key}/answers"),
-    (Method::PUT, "/api/lessons/{id}/{key}/answers"),
-    (Method::POST, "/api/lessons/{id}/{key}/hint"),
-    (Method::GET, "/api/progress"),
-    (Method::GET, "/api/prefs"),
-    (Method::PUT, "/api/prefs"),
-    (Method::POST, "/api/lessons/{id}/{key}/reset"),
-    (Method::POST, "/api/lessons/{id}/{key}/run"),
-    (Method::POST, "/api/lessons/{id}/{key}/solution"),
-    (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
-    (Method::GET, "/api/pty/{id}/{key}"),
-    // The pane's trust preflight: in both roles, like the socket.
-    (Method::POST, "/api/pty/{id}/{key}/ready"),
-    // Local profiles and sync controls (local role).
-    (Method::GET, "/api/profiles"),
-    (Method::POST, "/api/profiles/{id}/use"),
-    (Method::GET, "/api/sync-client/status"),
-    (Method::POST, "/api/sync-client/now"),
-    (Method::POST, "/api/sync-client/pair"),
-    (Method::POST, "/api/sync-client/unpair"),
-    (Method::POST, "/api/sync-client/download/{id}/{version}"),
-    (Method::POST, "/api/modules/{id}/{version}/trust"),
-    // Device pairing (server role): the account side behind the session,
-    // the device side behind `Authorization`.
-    (Method::POST, "/api/account/pairing-keys"),
-    (Method::GET, "/api/account/devices"),
-    (Method::POST, "/api/account/devices/{id}/revoke"),
-    // A member's event status, table choice and leaderboard (server role,
-    // session).
-    (Method::GET, "/api/event/status"),
-    (Method::POST, "/api/event/team"),
-    (Method::GET, "/api/event/leaderboard"),
-    (Method::POST, "/api/sync/pair"),
-    (Method::POST, "/api/sync/push"),
-    (Method::GET, "/api/sync/pull"),
-    (Method::POST, "/api/sync/unpair"),
-    (Method::GET, "/api/sync/modules"),
-    (Method::GET, "/api/sync/modules/{id}/{version}"),
-    // Admin.
-    (Method::PUT, "/api/themes/{name}"),
-    (Method::POST, "/api/themes/active"),
-    (Method::POST, "/api/themes/import"),
-    (Method::PUT, "/api/themes/{name}/logo"),
-    (Method::PUT, "/api/themes/{name}/fonts/{file}"),
-    (Method::POST, "/api/themes/{name}/duplicate"),
-    (Method::POST, "/api/themes/{name}/preview"),
-    (Method::GET, "/api/themes/{name}/export"),
-    (Method::GET, "/api/load-errors"),
-    (Method::GET, "/api/admin/users"),
-    (Method::POST, "/api/admin/users"),
-    (Method::POST, "/api/admin/users/{id}/invite"),
-    (Method::POST, "/api/admin/users/{id}/reset"),
-    (Method::PATCH, "/api/admin/users/{id}"),
-    (Method::POST, "/api/admin/modules"),
-    // Facilitator (server role only).
-    (Method::GET, "/api/facilitator/events"),
-    (Method::POST, "/api/facilitator/events"),
-    (Method::GET, "/api/facilitator/events/{id}"),
-    (Method::PATCH, "/api/facilitator/events/{id}"),
-    (Method::DELETE, "/api/facilitator/events/{id}"),
-    (Method::POST, "/api/facilitator/events/{id}/teams"),
-    (Method::PATCH, "/api/facilitator/events/{id}/teams/{team}"),
-    (Method::POST, "/api/facilitator/events/{id}/transition"),
-    (Method::GET, "/api/facilitator/events/{id}/leaderboard"),
-    (Method::GET, "/api/facilitator/events/{id}/board"),
-    (Method::POST, "/api/facilitator/events/{id}/awards"),
-    (
-        Method::POST,
-        "/api/facilitator/events/{id}/awards/{award}/void",
-    ),
-    (Method::GET, "/api/facilitator/modules"),
-    (Method::GET, "/api/facilitator/users"),
-    (Method::POST, "/api/facilitator/events/{id}/members"),
-    (Method::PATCH, "/api/facilitator/events/{id}/members/{user}"),
-    (
-        Method::DELETE,
-        "/api/facilitator/events/{id}/members/{user}",
-    ),
-];
 
 fn peer() -> SocketAddr {
     "192.168.1.50:50000".parse().unwrap()
@@ -152,6 +53,8 @@ struct Server {
     state: AppState,
     admin: User,
     _data: tempfile::TempDir,
+    /// GitHub, for the source routes (Plan 2e Task 5): a local fake.
+    gh: github_stub::FakeGithub,
 }
 
 /// The modules the test server plays: the event fixture (P23).
@@ -161,11 +64,25 @@ fn fixtures_events() -> std::path::PathBuf {
 
 impl Server {
     fn new() -> Self {
+        Self::with_scope(FacilitatorScope::default())
+    }
+
+    /// The server, its library taking imports (Plan 2e), with facilitators
+    /// managing courses by `scope`.
+    fn with_scope(scope: FacilitatorScope) -> Self {
         let modules = fixtures_events();
         let data = tempfile::tempdir().unwrap();
-        let (loaded, errors) = load_modules(&modules);
-        assert!(errors.is_empty(), "{errors:?}");
-        let shared = Arc::new(SharedModules::new(loaded, errors));
+        let courses = Arc::new(
+            CourseStore::open(&data.path().join("progress.db"), Arc::new(SystemClock)).unwrap(),
+        );
+        let (shared, _) = SharedModules::library(LibrarySource::Server {
+            modules_dir: modules.clone(),
+            data_dir: data.path().to_path_buf(),
+            courses,
+        });
+        let errors = shared.snapshot().load_errors.len();
+        assert_eq!(errors, 0, "{:?}", shared.snapshot().load_errors);
+        let shared = Arc::new(shared);
         let config = ServerConfig {
             bind: "0.0.0.0:8747".parse().unwrap(),
             public_origins: vec![LAN_ORIGIN.parse().unwrap()],
@@ -173,8 +90,15 @@ impl Server {
             cookie_secure: Default::default(),
             data_dir: data.path().to_path_buf(),
             modules_dir: modules,
+            facilitator_course_scope: scope,
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
-        let state = AppState::server(shared, config).unwrap();
+        let gh = github_stub::FakeGithub::new();
+        let hooks = ServerHooks {
+            github: gh.hooks(),
+            ..ServerHooks::default()
+        };
+        let state = AppState::server_with(shared, config, hooks).unwrap();
         user_theme(data.path());
         let app = app(state.clone()).layer(MockConnectInfo(peer()));
         let mut s = Server {
@@ -182,6 +106,7 @@ impl Server {
             state,
             admin: dummy_user(),
             _data: data,
+            gh,
         };
         s.admin = s.user("ada", &[UserRole::Admin]);
         s
@@ -284,6 +209,13 @@ struct Params<'a> {
     team: &'a str,
     user: &'a str,
     award: &'a str,
+    job: &'a str,
+    /// `{src}`: a GitHub source.
+    src: &'a str,
+    /// `{a}`: an assignment (Plan 2e Task 8).
+    a: &'a str,
+    /// `{g}`: a standing group (Task 8 Step 6).
+    g: &'a str,
 }
 
 /// `path` with each parameter replaced by a value: the test theme, `id`
@@ -299,6 +231,10 @@ fn concrete(path: &str, id: &str) -> String {
             team: "x",
             user: "x",
             award: "x",
+            job: "x",
+            src: "x",
+            a: "x",
+            g: "x",
         },
     )
 }
@@ -312,6 +248,10 @@ fn concrete_with(path: &str, p: &Params<'_>) -> String {
         .replace("{team}", p.team)
         .replace("{user}", p.user)
         .replace("{award}", p.award)
+        .replace("{job}", p.job)
+        .replace("{src}", p.src)
+        .replace("{a}", p.a)
+        .replace("{g}", p.g)
 }
 
 #[tokio::test]
@@ -422,6 +362,10 @@ impl Server {
                 team: &f.team,
                 user: &f.member.id,
                 award: &f.award.to_string(),
+                job: "x",
+                src: "x",
+                a: "x",
+                g: "x",
             },
         )
     }
@@ -763,6 +707,7 @@ async fn no_unlisted_mutating_route() {
     let tables = [
         ADMIN_ROUTES,
         FACILITATOR_ROUTES,
+        COURSE_ROUTES,
         LEARNER_MUTATIONS,
         SYNC_ROUTES,
     ];
@@ -796,5 +741,239 @@ async fn no_unlisted_mutating_route() {
             classified.contains(row),
             "unclassified mutating route: {row:?}"
         );
+    }
+}
+
+// ------------------------------------------------- course routes (Plan 2e)
+
+/// An imported course and a finished job on it: the path parameters the
+/// course routes are probed with.
+struct CourseFixture {
+    course: String,
+    job: String,
+    /// A GitHub source `by` added, whose (fake) repository holds `greet`.
+    source: String,
+    /// A live assignment of the course (Task 8), and a learner with none,
+    /// for the probe that assigns it.
+    assignment: String,
+    unassigned: String,
+    /// A group nothing names, so the probe may remove it.
+    group: String,
+}
+
+impl Server {
+    /// Imports the neutral `notes` course as `by`'s upload and waits for
+    /// its job.
+    async fn course_fixture(&self, by: &User) -> CourseFixture {
+        let zip = zips::zip_course("notes/", &zips::course("notes"));
+        let p = package::read(&zip).unwrap();
+        let job = vet::run(&self.state, p, Origin::Upload, Some(&by.id), false).unwrap();
+        let done = self
+            .state
+            .server
+            .as_ref()
+            .unwrap()
+            .jobs
+            .wait(&job)
+            .await
+            .unwrap();
+        assert_eq!(
+            done.report.courses[0].outcome,
+            vet::Outcome::Installed,
+            "{done:#?}"
+        );
+        let sha = github_stub::sha('a');
+        self.gh.add(github_stub::FakeRepo {
+            owner: "alexdavisau".into(),
+            repo: "trainersaurus".into(),
+            token: None,
+            sha: sha.clone(),
+            zip: github_stub::zipball(
+                "alexdavisau",
+                "trainersaurus",
+                &sha,
+                &[("greet", &zips::course("greet"))],
+                &[],
+            ),
+        });
+        let store = trainer::courses::swap::course_store(&self.state).unwrap();
+        let source = store
+            .add_source("alexdavisau", "trainersaurus", None, None, Some(&by.id))
+            .unwrap()
+            .id;
+        let assignee = self.user("assignee", &[UserRole::Learner]);
+        let unassigned = self.user("unassigned", &[UserRole::Learner]).id;
+        let assignment = store
+            .assign(
+                "notes",
+                None,
+                &[trainer::courses::targets::Target::User(assignee.id)],
+                None,
+                Some(&by.id),
+            )
+            .unwrap()
+            .remove(0)
+            .id;
+        let group = store.create_group("Probe group", Some(&by.id)).unwrap().id;
+        CourseFixture {
+            course: "notes".into(),
+            job,
+            source,
+            assignment,
+            unassigned,
+            group,
+        }
+    }
+
+    /// A course route's request with real parameters and, where it takes
+    /// one, a real body: an upload of `notes` 1.1.0, an activate of 1.0.0.
+    async fn course_probe(
+        &self,
+        method: &Method,
+        path: &str,
+        f: &CourseFixture,
+        cookie: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let uri = concrete_with(
+            path,
+            &Params {
+                id: &f.course,
+                team: "x",
+                user: "x",
+                award: "x",
+                job: &f.job,
+                src: &f.source,
+                a: &f.assignment,
+                g: &f.group,
+            },
+        );
+        let mut req = Request::builder()
+            .method(method.clone())
+            .uri(&uri)
+            .header("host", LAN)
+            .header("origin", LAN_ORIGIN);
+        if let Some(c) = cookie {
+            req = req.header("cookie", c);
+        }
+        let body = if path.ends_with("/upload") {
+            req = req.header("content-type", "application/zip");
+            let files = zips::versioned(zips::course("notes"), "1.1.0");
+            Body::from(zips::zip_course("notes/", &files))
+        } else if path.ends_with("/activate") {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"version": "1.0.0"}).to_string())
+        } else if *method == Method::POST && path == "/api/manage/sources" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"repo": "alexdavisau/trainersaurus-private"}).to_string())
+        } else if *method == Method::PUT && path.ends_with("/secret") {
+            req = req.header("content-type", "text/plain");
+            Body::from("github_pat_rolesprobe")
+        } else if path.ends_with("/updates/apply") {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"all": true}).to_string())
+        } else if *method == Method::POST && path == "/api/manage/assignments" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"course": f.course, "targets": [{"user": f.unassigned}]}).to_string())
+        } else if *method == Method::POST && path == "/api/manage/groups" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"name": "New group"}).to_string())
+        } else if *method == Method::PATCH && path == "/api/manage/groups/{g}" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"name": "Probe renamed"}).to_string())
+        } else if *method == Method::PATCH && path == "/api/manage/assignments/{a}" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"due_on": "2026-12-01"}).to_string())
+        } else if path.ends_with("/visibility") {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"mode": "all"}).to_string())
+        } else {
+            Body::empty()
+        };
+        let res = self
+            .app
+            .clone()
+            .oneshot(req.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+#[tokio::test]
+async fn every_course_route_rejects_learner_member_and_anonymous() {
+    let s = Server::new();
+    let course = s.course_fixture(&s.admin).await;
+    let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
+    let event = s.event_fixture(&fay);
+    let learner = s.learner_cookie();
+    let member = s.cookie(&event.member);
+    for (method, path) in COURSE_ROUTES {
+        let (status, _) = s.course_probe(method, path, &course, None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "anonymous: {method} {path}"
+        );
+        for (who, cookie) in [("learner", &learner), ("member of an event", &member)] {
+            let (status, _) = s.course_probe(method, path, &course, Some(cookie)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{who}: {method} {path}");
+        }
+    }
+    // Nothing changed: the course is still 1.0.0 and active.
+    let store = trainer::courses::swap::course_store(&s.state).unwrap();
+    assert_eq!(store.active_map().unwrap()["notes"], "1.0.0");
+    assert_eq!(store.versions("notes").unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn every_course_route_admits_admin_and_facilitator() {
+    for scope in [FacilitatorScope::All, FacilitatorScope::Own] {
+        for who in ["admin", "facilitator"] {
+            for (method, path) in COURSE_ROUTES {
+                // A fresh server for each probe, so a removal or an
+                // upload never changes what the next one sees.
+                let s = Server::with_scope(scope);
+                let user = match who {
+                    "admin" => s.admin.clone(),
+                    _ => s.user("fay", &[UserRole::Learner, UserRole::Facilitator]),
+                };
+                // Their own course, so the `own` scope admits them too.
+                let course = s.course_fixture(&user).await;
+                let cookie = s.cookie(&user);
+                let (status, body) = s.course_probe(method, path, &course, Some(&cookie)).await;
+                assert!(
+                    ![
+                        StatusCode::UNAUTHORIZED,
+                        StatusCode::FORBIDDEN,
+                        StatusCode::NOT_IMPLEMENTED,
+                        StatusCode::NOT_FOUND,
+                        StatusCode::METHOD_NOT_ALLOWED,
+                    ]
+                    .contains(&status),
+                    "{scope:?} {who}: {method} {path} gave {status} {body}"
+                );
+                assert!(
+                    status.is_success(),
+                    "{scope:?} {who}: {method} {path} gave {status} {body}"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn course_routes_not_mounted_in_local_role() {
+    let data = tempfile::tempdir().unwrap();
+    let app = local_app(data.path(), &fixtures_events());
+    for (method, path) in COURSE_ROUTES {
+        let uri = concrete(path, "x");
+        let (status, body) = send(&app, LOCAL, LOCAL_ORIGIN, method, &uri, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "local: {method} {path}");
+        assert_eq!(body["error"], "no such endpoint", "local: {method} {path}");
     }
 }

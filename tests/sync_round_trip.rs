@@ -92,6 +92,8 @@ impl Server {
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
             modules_dir: MODULES.into(),
+            facilitator_course_scope: Default::default(),
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let state = AppState::server(modules(), config).unwrap();
         let task = Some(serve(state.clone(), listener));
@@ -180,7 +182,7 @@ impl Local {
         let data = tempfile::tempdir().unwrap();
         let dev = data.path().join("dev-modules");
         std::fs::create_dir_all(&dev).unwrap();
-        let (modules, _) = SharedModules::library(LibrarySource {
+        let (modules, _) = SharedModules::library(LibrarySource::Local {
             modules_dir: dev,
             data_dir: Some(data.path().to_path_buf()),
         });

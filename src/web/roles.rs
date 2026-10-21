@@ -1,21 +1,22 @@
 //! Role gating (design §3.9–3.11) and the route inventory.
 //!
-//! Every mutating route is classified in exactly one table here. Admin and
-//! facilitator routes are mounted only from [`admin_handlers`] and
-//! [`facilitator_handlers`], whose `(Method, path)` pairs must equal
-//! [`ADMIN_ROUTES`] and [`FACILITATOR_ROUTES`]; `tests/roles.rs` fails when
-//! a route is registered without a row.
+//! Every mutating route is classified in exactly one table here. Admin,
+//! facilitator and course routes are mounted only from [`admin_handlers`],
+//! [`facilitator_handlers`] and [`course_handlers`], whose `(Method, path)`
+//! pairs must equal [`ADMIN_ROUTES`], [`FACILITATOR_ROUTES`] and
+//! [`COURSE_ROUTES`]; `tests/roles.rs` fails when a route is registered
+//! without a row.
 
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, MethodRouter};
+use axum::routing::{get, MethodRouter};
 use axum::Router;
 
 use super::api::internal;
 use super::auth::{current_user, run_as, sign_in_first};
-use super::{api, error, facilitator, method_not_allowed, theme, users, ApiError, AppState};
+use super::{api, courses, error, facilitator, method_not_allowed, theme, users, AppState};
 use crate::accounts::UserRole;
 
 /// Routes that need the `admin` role in the server role.
@@ -35,8 +36,6 @@ pub const ADMIN_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/admin/users/{id}/invite"),
     (Method::POST, "/api/admin/users/{id}/reset"),
     (Method::PATCH, "/api/admin/users/{id}"),
-    // Phase 4 module install: gated before it exists.
-    (Method::POST, "/api/admin/modules"),
 ];
 
 /// Facilitator controls (design §3.10, Plan 2d): the `facilitator` role,
@@ -91,6 +90,128 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
         Method::DELETE,
         "/api/facilitator/events/{id}/members/{user}",
     ),
+];
+
+/// Course management (Plan 2e): admins and facilitators (roles are
+/// separate: an admin doesn't hold `facilitator`), server role only (not
+/// mounted in the local app). Importing a new course and reading need only
+/// the role; changing an existing one asks `CoursePolicy::can_manage`
+/// (`--facilitator-course-scope`: `all`, the default, or `own`, 403 for a
+/// course someone else imported). A bundled course is read-only for
+/// everyone: activate and remove are 409. Every change goes through the
+/// library gate (`courses::swap`) and is audited in `cm_log`.
+pub const COURSE_ROUTES: &[(Method, &str)] = &[
+    // Bundled and imported courses, with their live and draft events.
+    (Method::GET, "/api/manage/courses"),
+    // A raw `application/zip` body (415 otherwise), 25 MB at most (413);
+    // `?dry_run=true` vets and installs nothing. 202 with a job id; 409
+    // while another import or the daily check runs (the slot is taken
+    // before the body is read; 408 when the body takes longer than
+    // `vet::BODY_DEADLINE`, 120 s, to arrive). An update of an
+    // existing course needs the right to manage it (403) and activates at
+    // once unless a live event uses the course (`waiting_for_event`).
+    // `?visibility=<rule>` (Task 7) is a new course's rule, set before it
+    // loads; 409 for an imported course whose rule differs.
+    (Method::POST, "/api/manage/courses/upload"),
+    // A vetting job: state, "checked N of M lessons", report.
+    (Method::GET, "/api/manage/jobs/{job}"),
+    // The starter module, `example-course/…`, as a zip; and the authoring
+    // reference as `{html, toc}`. Both from the AUTHORING.md built in.
+    (Method::GET, "/api/manage/starter.zip"),
+    (Method::GET, "/api/manage/authoring"),
+    // Versions with vetting results, visibility, assignments, last 50
+    // `cm_log` rows (500 when a row can't be read).
+    (Method::GET, "/api/manage/courses/{id}"),
+    // `{version}`: update or roll back. 409 while a live event uses the
+    // course (naming it) or when a closed event's final board can't be
+    // kept first; 200 names the draft events that follow.
+    (Method::POST, "/api/manage/courses/{id}/activate"),
+    // Unloads and marks removed (versions, files and progress stay); 409
+    // while a live event uses it.
+    (Method::DELETE, "/api/manage/courses/{id}"),
+    // GitHub sources (Task 5): each with its last check, its courses and
+    // `secret: {set, set_at, set_by}`, never the token.
+    (Method::GET, "/api/manage/sources"),
+    // `{repo: "owner/name", ref?, path?}`: 201; 422 for a field that isn't
+    // plain, 409 for the same repository, ref and folder twice.
+    (Method::POST, "/api/manage/sources"),
+    // Removes it and clears its token; 409 while a course from it isn't
+    // removed.
+    (Method::DELETE, "/api/manage/sources/{src}"),
+    // The token as a raw text body, 1–255 bytes: write-only.
+    (Method::PUT, "/api/manage/sources/{src}/secret"),
+    (Method::DELETE, "/api/manage/sources/{src}/secret"),
+    // Resolve, zipball (api.github.com, then codeload.github.com only, the
+    // token to the first alone), then a vetting job as an upload: 202
+    // with `{job, commit}`. 422 token, repository, ref or size; 429 rate
+    // limited, with `reset` in Unix seconds; 502 GitHub unreachable; 409
+    // while another import holds the slot (taken before the fetch). Under
+    // `--facilitator-course-scope own` only whoever added the source (or
+    // an admin) may import through it: it uses their token (403).
+    (Method::POST, "/api/manage/sources/{src}/import"),
+    // Who sees an imported course (Task 7): `{mode: all | only | except,
+    // targets: [{user} or {group}]}` (groups from Task 8 Step 6; 422 for a
+    // removed one). 409 for a bundled course (always visible to all) and when
+    // the rule would hide it from someone with an assignment of it; 422
+    // for a person with no account. Admins, facilitators and a live
+    // event's members always see it. Hidden means absent: every learner
+    // route answers as for an unknown id.
+    (Method::PUT, "/api/manage/courses/{id}/visibility"),
+    // The update check (Task 6): each course's ready version with its
+    // vetting, the live events that hold it back, the versions refused
+    // with their diagnostics, the last check's result and a notice that an
+    // update never changes a course a live event uses.
+    (Method::GET, "/api/manage/updates"),
+    // Check now, in the background: 202; 409 while a check runs, 429
+    // within a minute of the last one's start.
+    (Method::POST, "/api/manage/updates/check"),
+    // `{courses: [{course, version}, ...]}` (Update, and Update all from
+    // its sheet) or `{all: true}`, else 422: 200 `{applied, skipped,
+    // drafts_following}`, under one hold of the library gate; 409, with
+    // nothing applied, when a named version is no longer the ready one.
+    // A course a live event uses is skipped, naming it.
+    (Method::POST, "/api/manage/updates/apply"),
+    // Assignment (Task 8). The people picker: enabled learners as `{id,
+    // username, display_name}`, nothing else (2d's roster search, E38).
+    (Method::GET, "/api/manage/people"),
+    // Live assignments, `?course=` for one course.
+    (Method::GET, "/api/manage/assignments"),
+    // `{course, chapters?, targets: [{user: id} or {group: id}], due_on?}`:
+    // one per target, 201. 404 for a course that isn't loaded, 403 when
+    // this person may not manage it (a bundled course has no owner:
+    // admins, and facilitators under `all`), 422 for an unknown or
+    // disabled person, an unknown or removed group, an unknown chapter or
+    // a date that isn't real, 409 for a second live one to the same target
+    // and when the course is hidden from anyone it reaches (E10, judged by
+    // the rule alone: roles don't count), naming them. Removing the course
+    // removes its live assignments.
+    (Method::POST, "/api/manage/assignments"),
+    // `{due_on?, chapters?}` (`null` clears); 404 unknown or removed, 403
+    // and 422 as above.
+    (Method::PATCH, "/api/manage/assignments/{a}"),
+    // Sets `removed_at`; the row stays. 404 unknown or removed, 403 above.
+    (Method::DELETE, "/api/manage/assignments/{a}"),
+    // Per person reached: done, total, last activity, status
+    // (`chapters_missing` when a scoped chapter is gone from the active
+    // version), from their own identity set (a table's `team:` id never
+    // counts). 409 while the course isn't loaded.
+    (Method::GET, "/api/manage/assignments/{a}/progress"),
+    // Standing groups (Task 8 Step 6, Alex Q3): any admin or facilitator
+    // manages every group (the course scope doesn't apply). Live groups
+    // with their members.
+    (Method::GET, "/api/manage/groups"),
+    // `{name}`: 201; 422 blank or over 80 characters, 409 a name a live
+    // group has in any case (a removed group's name is free again).
+    (Method::POST, "/api/manage/groups"),
+    // `{name?, add?: [user id], remove?: [user id]}`; 404 unknown or
+    // removed, 422 for a person with no account or a disabled one, 409 for
+    // a name taken and when a member change would leave someone assigned a
+    // course they can't see (E10, weighing only the courses the group
+    // touches), naming them and the course.
+    (Method::PATCH, "/api/manage/groups/{g}"),
+    // Sets `removed_at`; 409 while a visibility rule or a live assignment
+    // names it, naming the courses.
+    (Method::DELETE, "/api/manage/groups/{g}"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.
@@ -174,11 +295,31 @@ pub async fn require_role(
     req: Request,
     next: Next,
 ) -> Response {
+    check_roles(|u| u.has_role(role), state, req, next).await
+}
+
+/// [`require_role`] for any one of `roles`: 401 without a live session,
+/// 403 without any of them; otherwise the request runs as the user.
+pub async fn require_any_role(
+    roles: &'static [UserRole],
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    check_roles(|u| roles.iter().any(|r| u.has_role(*r)), state, req, next).await
+}
+
+async fn check_roles(
+    allowed: impl Fn(&crate::accounts::User) -> bool,
+    state: AppState,
+    req: Request,
+    next: Next,
+) -> Response {
     if !state.is_server() {
         return next.run(req).await;
     }
     match current_user(&state, req.headers()) {
-        Ok(Some(user)) if user.has_role(role) => run_as(user, req, next).await,
+        Ok(Some(user)) if allowed(&user) => run_as(user, req, next).await,
         Ok(Some(_)) => {
             error(StatusCode::FORBIDDEN, "You don't have access to this").into_response()
         }
@@ -194,7 +335,6 @@ fn admin_handlers() -> Handlers {
     let mut handlers = theme::admin_handlers();
     handlers.push((Method::GET, "/api/load-errors", get(api::load_errors)));
     handlers.extend(users::admin_handlers());
-    handlers.push((Method::POST, "/api/admin/modules", post(not_built)));
     handlers
 }
 
@@ -204,19 +344,33 @@ fn facilitator_handlers() -> Handlers {
     facilitator::handlers()
 }
 
+/// The only place course routes are mounted; must match [`COURSE_ROUTES`].
+fn course_handlers() -> Handlers {
+    courses::handlers()
+}
+
+/// Who the course routes admit.
+const COURSE_ROLES: &[UserRole] = &[UserRole::Admin, UserRole::Facilitator];
+
 /// The admin routes behind `require_role(Admin)`. Same-path public `GET`s
 /// stay in the public router; this layer wraps only the admin methods.
 pub fn admin_router(state: &AppState) -> Router<AppState> {
-    gated(admin_handlers(), state, UserRole::Admin)
+    gated(admin_handlers(), state, &[UserRole::Admin])
 }
 
 /// The facilitator routes behind `require_role(Facilitator)`. Merged only
 /// in the server role.
 pub fn facilitator_router(state: &AppState) -> Router<AppState> {
-    gated(facilitator_handlers(), state, UserRole::Facilitator)
+    gated(facilitator_handlers(), state, &[UserRole::Facilitator])
 }
 
-fn gated(handlers: Handlers, state: &AppState, role: UserRole) -> Router<AppState> {
+/// The course routes behind `require_any_role(&[Admin, Facilitator])`.
+/// Merged only in the server role.
+pub fn course_router(state: &AppState) -> Router<AppState> {
+    gated(course_handlers(), state, COURSE_ROLES)
+}
+
+fn gated(handlers: Handlers, state: &AppState, roles: &'static [UserRole]) -> Router<AppState> {
     let mut router = Router::new();
     for (_, path, handler) in handlers {
         router = router.route(path, handler);
@@ -224,16 +378,13 @@ fn gated(handlers: Handlers, state: &AppState, role: UserRole) -> Router<AppStat
     router
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
-            move |s: State<AppState>, req: Request, next: Next| require_role(role, s, req, next),
+            move |s: State<AppState>, req: Request, next: Next| {
+                require_any_role(roles, s, req, next)
+            },
         ))
         // `route_layer` also wraps each path's "method not allowed"
         // answer; replacing it keeps a wrong method a 405 for anyone.
         .method_not_allowed_fallback(method_not_allowed)
-}
-
-/// A reserved route whose feature is not built yet.
-async fn not_built() -> ApiError {
-    error(StatusCode::NOT_IMPLEMENTED, "Not built yet")
 }
 
 #[cfg(test)]
@@ -257,6 +408,7 @@ mod tests {
     fn admin_router_matches_table() {
         assert_eq!(pairs(admin_handlers()), table(ADMIN_ROUTES));
         assert_eq!(pairs(facilitator_handlers()), table(FACILITATOR_ROUTES));
+        assert_eq!(pairs(course_handlers()), table(COURSE_ROUTES));
     }
 
     #[test]
@@ -264,6 +416,7 @@ mod tests {
         let tables = [
             ADMIN_ROUTES,
             FACILITATOR_ROUTES,
+            COURSE_ROUTES,
             LEARNER_MUTATIONS,
             SYNC_ROUTES,
         ];

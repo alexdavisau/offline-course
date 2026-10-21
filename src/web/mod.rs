@@ -24,20 +24,26 @@ use crate::work_store::WorkStore;
 use crate::workspace::Workspace;
 
 pub mod api;
+mod assigned;
 pub mod auth;
+mod authoring;
 pub mod client_ip;
+mod courses;
 mod event;
 mod facilitator;
+mod groups;
 mod health;
-mod leaderboard;
+pub(crate) mod leaderboard;
 mod prefs;
 #[cfg(feature = "local")]
 mod pty;
 pub mod roles;
+mod sources;
 mod sync;
 pub mod sync_client;
 mod theme;
 mod trust;
+mod updates;
 mod users;
 
 /// One load of the modules directory: what loaded and what did not.
@@ -46,17 +52,63 @@ pub struct ModuleSet {
     pub load_errors: Vec<Diagnostic>,
 }
 
-/// Where a reload reads from: the modules folder and, in the local app,
-/// the downloads in `{data}/modules` ([`crate::module::load_library`]).
+/// Where a reload reads from.
 #[derive(Clone, Debug)]
-pub struct LibrarySource {
-    pub modules_dir: PathBuf,
-    pub data_dir: Option<PathBuf>,
+pub enum LibrarySource {
+    /// The local app: the modules folder and the downloads in
+    /// `{data}/modules` when `data_dir` is given
+    /// ([`crate::module::load_library`]).
+    Local {
+        modules_dir: PathBuf,
+        data_dir: Option<PathBuf>,
+    },
+    /// The server (Plan 2e): the bundled modules folder, then each imported
+    /// course's active version from `{data}/courses`, as `courses` records
+    /// it ([`crate::module::load_server_library`]).
+    Server {
+        modules_dir: PathBuf,
+        data_dir: PathBuf,
+        courses: Arc<crate::courses::CourseStore>,
+    },
 }
 
 impl LibrarySource {
+    /// Blocking: file and database reads.
     pub fn load(&self) -> crate::module::Library {
-        crate::module::load_library(&self.modules_dir, self.data_dir.as_deref())
+        match self {
+            LibrarySource::Local {
+                modules_dir,
+                data_dir,
+            } => crate::module::load_library(modules_dir, data_dir.as_deref()),
+            LibrarySource::Server {
+                modules_dir,
+                data_dir,
+                courses,
+            } => {
+                let courses_dir = crate::module::courses_dir(data_dir);
+                match courses.active_map() {
+                    Ok(active) => {
+                        crate::module::load_server_library(modules_dir, &courses_dir, &active)
+                    }
+                    // The bundled modules still load; the imports are reported.
+                    Err(e) => {
+                        let mut lib = crate::module::load_server_library(
+                            modules_dir,
+                            &courses_dir,
+                            &Default::default(),
+                        );
+                        lib.errors.push(Diagnostic {
+                            file: courses_dir,
+                            line: None,
+                            message: format!(
+                                "cannot read the imported courses, so none loaded: {e}"
+                            ),
+                        });
+                        lib
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -65,6 +117,10 @@ impl LibrarySource {
 pub struct SharedModules {
     set: RwLock<Arc<ModuleSet>>,
     source: Option<LibrarySource>,
+    /// Held across a reload's load and swap, so reloads run one at a time
+    /// and the last to finish read the newest state: two interleaved
+    /// reloads can't leave the older load swapped in.
+    reloading: std::sync::Mutex<()>,
 }
 
 impl SharedModules {
@@ -75,6 +131,7 @@ impl SharedModules {
                 load_errors,
             })),
             source: None,
+            reloading: std::sync::Mutex::new(()),
         }
     }
 
@@ -92,13 +149,32 @@ impl SharedModules {
         self.source.as_ref()
     }
 
-    /// Loads the source again and swaps it in (a no-op without one).
-    /// Blocking: file reads.
+    /// Loads the source again and swaps it in (a no-op without one), one
+    /// reload at a time, each reading the source as it is when it starts.
+    /// Blocking: file reads. From async code use
+    /// [`reload_off_workers`](Self::reload_off_workers).
     pub fn reload(&self) {
+        self.reload_pausing_before_swap(|| {});
+    }
+
+    /// [`reload`](Self::reload), calling `pause` between the load and the
+    /// swap. Tests only: it holds a reload open to show that a second one
+    /// waits for it.
+    #[doc(hidden)]
+    pub fn reload_pausing_before_swap(&self, pause: impl FnOnce()) {
         if let Some(src) = &self.source {
+            let _one_at_a_time = self.reloading.lock().unwrap_or_else(|e| e.into_inner());
             let lib = src.load();
+            pause();
             self.swap(lib.modules, lib.errors);
         }
+    }
+
+    /// [`reload`](Self::reload) inside `spawn_blocking`, so a reload's file
+    /// reads never hold an async worker.
+    pub async fn reload_off_workers(self: &Arc<Self>) -> Result<(), tokio::task::JoinError> {
+        let me = self.clone();
+        tokio::task::spawn_blocking(move || me.reload()).await
     }
 
     /// A cheap clone of the current set.
@@ -285,8 +361,10 @@ pub fn app(state: AppState) -> Router {
     // Device pairing and sync exist only on the server (the local app's
     // own sync controls are `/api/sync-client/*`).
     let mut devices = Router::new();
-    // Facilitator routes exist only on the server (404 in the local app).
+    // Facilitator and course routes exist only on the server (404 in the
+    // local app).
     let mut facilitator = Router::new();
+    let mut courses = Router::new();
     if !state.is_server() {
         learner = learner
             .merge(sync_client::routes())
@@ -297,10 +375,13 @@ pub fn app(state: AppState) -> Router {
     if state.is_server() {
         devices = sync::routes();
         facilitator = roles::facilitator_router(&state);
+        courses = roles::course_router(&state);
         learner = learner
             .merge(sync::account_routes())
             // A member's event status and table choice (Plan 2d).
             .merge(event::routes())
+            // "Assigned to you" (Plan 2e Task 8).
+            .merge(assigned::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_session,
@@ -313,6 +394,7 @@ pub fn app(state: AppState) -> Router {
     learner
         .merge(roles::admin_router(&state))
         .merge(facilitator)
+        .merge(courses)
         .merge(api::public_routes())
         .merge(theme::public_routes())
         .merge(auth::routes(state.is_server()))
@@ -416,6 +498,16 @@ impl ApiError {
     pub(crate) fn with(mut self, key: &'static str, value: serde_json::Value) -> Self {
         self.extra = Some((key, value));
         self
+    }
+
+    /// Its status (for an audit row).
+    pub(crate) fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    /// The message the person sees (for an audit row).
+    pub(crate) fn message(&self) -> &str {
+        &self.message
     }
 
     /// The same error with a `Retry-After` of `secs` (a refused sandbox

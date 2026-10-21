@@ -1017,6 +1017,16 @@ fn validate_rejects_bad_python_and_run_specs() {
             "script ../../solutions/01-basics/02-file/check.py is in the module's solutions folder",
         ),
         (
+            "[check]\ntype = \"python\"\nscript = \"../../Solutions/01-basics/02-file/check.py\"\n",
+            8,
+            "script ../../Solutions/01-basics/02-file/check.py is in the module's solutions folder",
+        ),
+        (
+            "[check]\ntype = \"python\"\nscript = \"../../SOLUTIONS/x.py\"\n",
+            8,
+            "script ../../SOLUTIONS/x.py is in the module's solutions folder",
+        ),
+        (
             "[check]\ntype = \"python\"\nscript = \"\"\n",
             6,
             "a python check needs a `script`: the check file, relative to the lesson folder",
