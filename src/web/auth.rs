@@ -17,7 +17,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::api::internal;
+use super::api::{internal, join_error};
 use super::client_ip::{client_ip, is_trusted, Peer};
 use super::{error, resolve_learner, ApiError, ApiJson, AppState};
 use crate::accounts::invite::InviteError;
@@ -191,7 +191,7 @@ async fn login(
         }
         Err(e) => {
             refund();
-            return Err(internal(e));
+            return Err(join_error(e));
         }
     };
 
@@ -404,7 +404,7 @@ async fn invite_redeem(
         redeemer.invites.redeem(&body.secret, &body.password)
     })
     .await
-    .map_err(internal)?
+    .map_err(join_error)?
     .map_err(invite_error)?;
     let secure = cookie_secure(&server.config, &headers, peer.0);
     Ok((

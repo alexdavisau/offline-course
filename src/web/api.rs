@@ -1,6 +1,6 @@
 //! JSON endpoints under `/api`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,7 +36,7 @@ use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
 use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
 use crate::process::LOCAL_ONLY;
-use crate::progress::{Event, EventKind, Learner};
+use crate::progress::{done_keys, Event, EventKind, Learner};
 use crate::validate::{
     refused_link_scheme, removed_list, run_against_solution, run_in_with, with_context_exec,
 };
@@ -430,9 +430,14 @@ fn lesson_gate(
 /// Every progress event of a table, read by its exact learner id, never
 /// through an identity set (P3).
 fn table_events(state: &AppState, team: &TableGate) -> Result<Vec<Event>, ApiError> {
-    // Read per row: one row this version can't read never blocks a hint
-    // or a check (the scorer reads the same way).
-    let ids = [team.team.learner_id.clone()];
+    team_events(state, &team.team.learner_id)
+}
+
+/// [`table_events`] by the table's `team:` learner id.
+fn team_events(state: &AppState, team: &str) -> Result<Vec<Event>, ApiError> {
+    // Read per row: one row this version can't read never blocks a hint,
+    // a check or a page (the scorer reads the same way).
+    let ids = [team.to_string()];
     let (events, _) = state.store.readable_events(&ids).map_err(internal)?;
     Ok(events.into_iter().map(|(_, e)| e).collect())
 }
@@ -473,6 +478,59 @@ fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
 fn done_set(state: &AppState, learner: &str, m: &Module) -> Result<HashSet<String>, ApiError> {
     state.store.done_lessons(learner, m).map_err(internal)
 }
+
+/// The histories one request has read, by acting learner id: each is
+/// read once however many modules ask for it (R6). Per request only,
+/// never shared between requests or users.
+#[derive(Default)]
+struct Histories {
+    by_id: HashMap<String, Vec<Event>>,
+}
+
+impl Histories {
+    /// `id`'s history ([`ProgressStore::events_for`], its identity set),
+    /// read on first use.
+    ///
+    /// [`ProgressStore::events_for`]: crate::progress::ProgressStore::events_for
+    fn of(&mut self, state: &AppState, id: &str) -> Result<&[Event], ApiError> {
+        if !self.by_id.contains_key(id) {
+            let events = state.store.events_for(id).map_err(internal)?;
+            self.by_id.insert(id.to_string(), events);
+        }
+        Ok(&self.by_id[id])
+    }
+
+    /// A table's history ([`team_events`]: its exact `team:` id, per
+    /// row), read on first use. A `team:` id is never a person's, so the
+    /// two kinds of key can't meet.
+    fn of_table(&mut self, state: &AppState, team: &str) -> Result<&[Event], ApiError> {
+        if !self.by_id.contains_key(team) {
+            let events = team_events(state, team)?;
+            self.by_id.insert(team.to_string(), events);
+        }
+        Ok(&self.by_id[team])
+    }
+}
+
+/// Runs `f`, a handler's database work, on the blocking pool, so a long
+/// history read never holds an async worker.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(f).await.map_err(join_error)?
+}
+
+/// The answer when a blocking task panicked or was cancelled: a fixed
+/// 500. The panic text is logged here, never sent to the client.
+pub(super) fn join_error(e: tokio::task::JoinError) -> ApiError {
+    use std::io::Write;
+    // Never panics, as the server's log sink.
+    let _ = writeln!(std::io::stderr(), "trainer: a request's task failed: {e}");
+    error(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL_FAILURE)
+}
+
+/// [`join_error`]'s message.
+pub(super) const INTERNAL_FAILURE: &str = "Something went wrong on the server";
 
 /// A lesson located by index so it can move into blocking tasks without cloning.
 pub(super) struct Target {
@@ -563,18 +621,33 @@ async fn create_learner(
 /// table's progress; a live event that doesn't read shows none of
 /// anyone's progress on its module.
 async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
+    let (st, h) = (state.clone(), headers.clone());
+    let mut out = blocking(move || library(&st, &h)).await?;
+    out.extend(remote_modules(&state, &headers).await?);
+    Ok(Json(out).into_response())
+}
+
+/// [`list_modules`]'s own courses, off the async workers: each acting
+/// identity's history is read once ([`Histories`]).
+fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError> {
     let set = state.modules.snapshot();
-    let who = resolve_learner(&state, &headers).map_err(internal)?;
-    let viewer = viewer(&state, &headers)?;
+    let who = resolve_learner(state, headers).map_err(internal)?;
+    let viewer = viewer(state, headers)?;
+    let mut histories = Histories::default();
     let mut out = Vec::new();
     for m in set.modules.iter().filter(|m| viewer.sees(&m.id)) {
         let (total, done) = match &who {
             None => (m.lessons().count(), HashSet::new()),
-            Some(who) => match module_view(&state, who, m) {
-                Ok(ModuleView::Own) => (m.lessons().count(), done_set(&state, &who.id, m)?),
+            Some(who) => match module_view(state, who, m) {
+                Ok(ModuleView::Own) => (
+                    m.lessons().count(),
+                    done_keys(histories.of(state, &who.id)?, m),
+                ),
                 Ok(ModuleView::Event(v)) => {
+                    // The table, by its exact id and per row, as its
+                    // lesson page reads it (P3).
                     let done = match v.learner_id() {
-                        Some(team) => done_set(&state, team, m)?,
+                        Some(team) => done_keys(histories.of_table(state, team)?, m),
                         None => HashSet::new(),
                     };
                     let in_scope = |k: &String| v.in_scope(k);
@@ -595,13 +668,12 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "accent": m.accent,
             "total": total,
             "done": done.len(),
-            "runs_here": module_runs_here(&state, m),
-            "local_lessons": local_lessons(&state, m),
+            "runs_here": module_runs_here(state, m),
+            "local_lessons": local_lessons(state, m),
             "version": m.version,
         }));
     }
-    out.extend(remote_modules(&state, &headers).await?);
-    Ok(Json(out).into_response())
+    Ok(out)
 }
 
 /// The local app's offer of the paired server's modules not on this
@@ -677,7 +749,8 @@ async fn module_detail(
         (ModuleView::Own, Some(who)) => (done_set(&state, &who.id, m)?, None),
         (ModuleView::Own, None) => (HashSet::new(), None),
         (ModuleView::Event(v), _) => match v.learner_id() {
-            Some(team) => (done_set(&state, team, m)?, Some(v)),
+            // By its exact id and per row, as the lesson page (P3).
+            Some(team) => (done_keys(&team_events(&state, team)?, m), Some(v)),
             None => (HashSet::new(), Some(v)),
         },
     };
@@ -862,6 +935,12 @@ async fn lesson(
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
+    blocking(move || lesson_body(state, headers, id, key)).await
+}
+
+/// [`lesson`], off the async workers: one history read, the acting
+/// learner's.
+fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> ApiResult {
     let t = Target::find(&state, &headers, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     let who = resolve_learner(&state, &headers).map_err(internal)?;
@@ -884,17 +963,14 @@ async fn lesson(
     };
     // Progress and work are the acting learner's: a member's table.
     let acting = g.as_ref().map(Gate::learner_id);
-    // A table's events are read once, by its exact id (P3).
-    let (done, events) = match (&g, acting) {
-        (Some(Gate::Event(team)), Some(id)) => {
-            (done_set(&state, id, m)?, table_events(&state, team)?)
-        }
-        (_, Some(id)) => (
-            done_set(&state, id, m)?,
-            state.store.events_for(id).map_err(internal)?,
-        ),
-        (_, None) => (HashSet::new(), vec![]),
+    // One read: a table's events by its exact id (P3), otherwise the
+    // learner's identity set.
+    let events = match (&g, acting) {
+        (Some(Gate::Event(team)), Some(_)) => table_events(&state, team)?,
+        (_, Some(id)) => state.store.events_for(id).map_err(internal)?,
+        (_, None) => vec![],
     };
+    let done = done_keys(&events, m);
     // A member is shown only the event's lessons (P32).
     let view = g.as_ref().and_then(Gate::view);
     let shown_here = |k: &str| view.is_none_or(|v| v.in_scope(k));
@@ -1213,7 +1289,7 @@ async fn check(
         (t, outcome, refusal)
     })
     .await
-    .map_err(internal)?;
+    .map_err(join_error)?;
     // A refused check ran nothing: it is not an attempt.
     if let Some(r) = refusal {
         return Err(r);
@@ -1437,8 +1513,13 @@ async fn hint(
 async fn progress(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(q): Query<std::collections::HashMap<String, String>>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
+    // The read and the summary, off the async workers.
+    blocking(move || progress_body(state, headers, q)).await
+}
+
+fn progress_body(state: AppState, headers: HeaderMap, q: HashMap<String, String>) -> ApiResult {
     let who = learner(&state, &headers)?;
     let tz = match q.get("tz") {
         None => 0,
@@ -1533,7 +1614,7 @@ async fn run(
         Ok::<_, ApiError>(out)
     })
     .await
-    .map_err(internal)??;
+    .map_err(join_error)??;
     Ok(Json(out).into_response())
 }
 
@@ -1561,7 +1642,7 @@ async fn server_run(state: AppState, who: Learner, g: Gate, t: Target) -> ApiRes
         Ok::<_, ApiError>((out, exec.refusal()))
     })
     .await
-    .map_err(internal)??;
+    .map_err(join_error)??;
     // A refusal is a 429 or 503, never a 500 or a Run that failed.
     if let Some(r) = refusal {
         return Err(r);
@@ -1748,7 +1829,7 @@ async fn preview_check(
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Preview)?;
     let res = tokio::task::spawn_blocking(move || run_against_solution(t.module(), t.lesson()))
         .await
-        .map_err(internal)?;
+        .map_err(join_error)?;
     match res {
         Ok(outcome) => Ok(Json(outcome).into_response()),
         Err(msg) => Err(error(StatusCode::NOT_FOUND, msg)),
@@ -1758,6 +1839,19 @@ async fn preview_check(
 #[cfg(test)]
 mod tests {
     use super::render;
+
+    /// A blocking task that panics answers a fixed 500: the panic text
+    /// stays in the server's log, never in the body (R6 review, M4).
+    #[tokio::test]
+    async fn a_panicked_blocking_task_answers_a_fixed_500() {
+        use super::{blocking, ApiError, INTERNAL_FAILURE};
+        let e = blocking(|| -> Result<(), ApiError> { panic!("secret panic text") })
+            .await
+            .unwrap_err();
+        assert_eq!(e.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(e.message, INTERNAL_FAILURE);
+        assert!(e.extra.is_none());
+    }
 
     /// The server role never holds an executor that may start a host
     /// program, whatever the build holds: not for a check with the
