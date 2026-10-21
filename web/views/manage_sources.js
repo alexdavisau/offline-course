@@ -33,14 +33,18 @@ let fieldSeq = 0;
 
 function tokenPart(s, ctx, redraw) {
   const msg = h("div", { "aria-live": "polite" });
-  const id = `token-${s.id}-${++fieldSeq}`;
-  const input = h("input", { id, type: "password", autocomplete: "off", spellcheck: "false", maxlength: 255, placeholder: "github_pat_…" });
+  const id = `source-token-${s.id}-${++fieldSeq}`;
+  // Masked, but never a login password: `new-password` and a non-password
+  // name keep browsers and password managers from offering to save it.
+  const input = h("input", { id, name: id, type: "password", autocomplete: "new-password", "data-1p-ignore": "true", "data-lpignore": "true", "data-form-type": "other", spellcheck: "false", autocapitalize: "off", maxlength: 255, placeholder: "github_pat_…" });
   const status = h("p", { class: "meta token-status" }, tokenText(s.secret));
+  const replacing = () => s.secret.set;
+  const cancel = h("button", { type: "button", onclick: () => close() }, "Cancel");
   const form = h(
     "form",
     {
-      class: "inline-row",
-      hidden: s.secret.set,
+      class: "token-form",
+      hidden: s.secret.set || !s.can_manage,
       onsubmit: async (ev) => {
         ev.preventDefault();
         const token = input.value.trim();
@@ -56,10 +60,11 @@ function tokenPart(s, ctx, redraw) {
         }
       },
     },
-    input,
-    h("button", { type: "submit" }, "Save token"),
+    h("label", { for: id }, replacing() ? "New token" : "Token"),
+    h("div", { class: "inline-row" }, input, h("button", { type: "submit" }, "Save token")),
+    replacing() ? h("div", { class: "card-actions" }, cancel) : null,
   );
-  const replace = h("button", { type: "button", hidden: !s.secret.set || !s.can_manage, onclick: () => ((form.hidden = false), (replace.hidden = true), input.focus()) }, "Replace");
+  const replace = h("button", { type: "button", hidden: !s.secret.set || !s.can_manage, onclick: () => open() }, "Replace");
   const clear = h(
     "button",
     {
@@ -79,8 +84,28 @@ function tokenPart(s, ctx, redraw) {
     },
     "Clear",
   );
-  if (!s.can_manage) form.hidden = true;
-  return h("div", { class: "field token-field" }, h("label", { for: id }, "Token (fine-grained, read-only Contents on this repository)"), status, form, h("div", { class: "card-actions" }, replace, clear), msg);
+  const actions = h("div", { class: "card-actions" }, replace, clear);
+  function open() {
+    form.hidden = false;
+    actions.hidden = true;
+    input.focus();
+  }
+  function close() {
+    input.value = "";
+    form.hidden = true;
+    actions.hidden = false;
+    msg.replaceChildren();
+    replace.focus();
+  }
+  return h(
+    "div",
+    { class: "field token-field" },
+    h("p", { class: "field-title" }, "Token (fine-grained, read-only Contents on this repository)"),
+    status,
+    form,
+    actions,
+    msg,
+  );
 }
 
 function sourceCard(s, ctx, redraw) {

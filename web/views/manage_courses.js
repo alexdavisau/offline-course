@@ -143,12 +143,42 @@ export function jobView(job) {
   return box;
 }
 
-/** Follows job `id` into `area` until it ends; resolves with the last job. */
+/** How long to wait before asking again after `failures` failed asks in
+ * a row: 1 s, doubling, at most 15 s. */
+export function backoffMs(failures) {
+  return Math.min(15000, 1000 * 2 ** Math.max(0, failures - 1));
+}
+
+/** Whether an error is a lost connection or a passing server fault (worth
+ * asking again), not an answer. */
+export const transient = (e) => e.status === 0 || e.status === 502 || e.status === 503 || e.status === 504;
+
+/**
+ * Follows job `id` into `area` until it ends; resolves with the last job.
+ * A lost connection keeps the last view, says so and keeps asking with a
+ * back-off: the job carries on in the server meanwhile.
+ */
 export async function followJob(id, area, ctx, every = 700) {
+  let failures = 0;
+  let shown = null;
+  const lost = h("p", { class: "error job-lost", role: "status" });
   for (;;) {
-    const job = await api.importJob(id);
+    let job;
+    try {
+      job = await api.importJob(id);
+    } catch (e) {
+      if (!transient(e)) throw e;
+      failures += 1;
+      if (!ctx.live()) return null;
+      lost.textContent = `Lost contact with the server (${e.message}). The import carries on there; still trying…`;
+      area.replaceChildren(...[shown, lost].filter(Boolean));
+      await new Promise((r) => setTimeout(r, backoffMs(failures)));
+      continue;
+    }
+    failures = 0;
     if (!ctx.live()) return job;
-    area.replaceChildren(jobView(job));
+    shown = jobView(job);
+    area.replaceChildren(shown);
     if (job.state === "done" || job.state === "interrupted") return job;
     await new Promise((r) => setTimeout(r, every));
   }
@@ -224,7 +254,7 @@ export async function manageCoursesView(_params, ctx) {
         try {
           const { job } = await api.uploadCourse(f, q.toString());
           const done = await followJob(job, result, ctx);
-          if (!ctx.live()) return;
+          if (!ctx.live() || !done) return;
           if (!done.dry_run) refreshList();
         } catch (e) {
           if (ctx.live()) result.replaceChildren(refusalView(e));

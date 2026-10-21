@@ -2091,3 +2091,6 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
   .authoring-toc { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow: auto; }
   .authoring-toc summary { pointer-events: none; }
 }
+.field-title { font-weight: 600; font-size: 14px; margin: 0; }
+.token-form { display: flex; flex-direction: column; gap: 6px; }
+.token-form > label { font-weight: 600; font-size: 14px; }

@@ -2,9 +2,9 @@
 // The course management and learner screens' pure rules (Plan 2e Task 10).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDiagnostic, groupDiagnostics, authoringSection, outcomeText, packageLine } from "../../web/views/manage_courses.js";
-import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText } from "../../web/views/manage_course.js";
-import { dueLabel, daysUntil, localToday, reminderItems, isFinished, DUE_SOON_DAYS, missingText, STATUS_LABELS } from "../../web/views/reminders.js";
+import { parseDiagnostic, groupDiagnostics, authoringSection, outcomeText, packageLine, backoffMs, transient } from "../../web/views/manage_courses.js";
+import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts } from "../../web/views/manage_course.js";
+import { dueLabel, daysUntil, localToday, reminderItems, isFinished, DUE_SOON_DAYS, missingText, STATUS_LABELS, reminders, DISMISSED_KEY } from "../../web/views/reminders.js";
 import { updateAllPlan, STANDING_LINE } from "../../web/views/manage_updates.js";
 import { tokenText, lastResultText } from "../../web/views/manage_sources.js";
 import { findSection, referenceLink } from "../../web/views/authoring.js";
@@ -212,11 +212,11 @@ test("activate reads as a roll back or forward, and a live event names itself", 
 
 test("Update all skips a course a live event uses, naming the event, and lists the drafts that follow", () => {
   const plan = updateAllPlan([
-    { id: "a", title: "A", live_events: [], drafts_following: [{ id: "d1", title: "Draft one" }], can_manage: true },
+    { id: "a", title: "A", active_version: "1.0.0", ready_version: "1.1.0", live_events: [], drafts_following: [{ id: "d1", title: "Draft one" }], can_manage: true },
     { id: "b", title: "B", live_events: [{ id: "e", title: "Case night" }], drafts_following: [], can_manage: true },
     { id: "c", title: "C", live_events: [], drafts_following: [], can_manage: false },
   ]);
-  assert.deepEqual(plan.apply, ["a"]);
+  assert.deepEqual(plan.apply, [{ id: "a", text: "A: 1.0.0 → 1.1.0" }], "each course it updates, from → to");
   assert.deepEqual(
     plan.skipped.map((s) => s.text),
     ["B: In use by the live event Case night", "C: another facilitator manages it"],
@@ -275,4 +275,69 @@ test("a newer server version of a module here is an update to its card, not a se
   assert.deepEqual(remote.map((m) => m.id), ["new"], "only modules not here get their own card");
   assert.equal(updates.get("greet").version, "0.2.0");
   assert.equal(updates.has("sql"), false, "the same version is no update");
+});
+
+// ---------- fix round 1 ----------
+
+test("a bundled course's page shows its assignments and the assign form, and nothing the server refuses", () => {
+  const bundled = coursePageParts({ kind: "bundled", can_manage: false });
+  assert.deepEqual(bundled, { versions: false, visibility: false, remove: false, assignments: true, assign: true, canManage: false });
+  const mine = coursePageParts({ kind: "imported", can_manage: true, state: "active" });
+  assert.deepEqual(mine, { versions: true, visibility: true, remove: true, assignments: true, assign: true, canManage: true });
+  // Another facilitator's course (scope `own`): seen, never changed or assigned.
+  const theirs = coursePageParts({ kind: "imported", can_manage: false, state: "active" });
+  assert.equal(theirs.assign, false);
+  assert.equal(theirs.canManage, false);
+  // A removed course can't be assigned (the server 404s an unloaded course).
+  const removed = coursePageParts({ kind: "imported", can_manage: true, state: "removed" });
+  assert.equal(removed.assign, false);
+  assert.equal(removed.remove, false);
+});
+
+function fakeSlot() {
+  const calls = [];
+  return { calls, replaceChildren: (...nodes) => calls.push(nodes) };
+}
+function fakeStore() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
+}
+const dueSoon = { due: [{ id: "a1", course: "greet", title: "Greetings", due_on: "2026-10-22", done: 0, total: 3, status: "not_started", missing_chapters: [] }] };
+
+test("a reminder fetch that outlives a sign-out paints nothing", async () => {
+  const slot = fakeSlot();
+  let release;
+  const r = reminders(slot, { load: () => new Promise((res) => (release = res)), store: fakeStore(), today: () => "2026-10-21", banner: (items) => ({ items }) });
+  const shown = r.show();
+  r.reset(); // signed out while /api/assigned was on its way
+  release(dueSoon);
+  await shown;
+  assert.ok(slot.calls.every((nodes) => nodes.length === 0), "only clears, never Leo's banner");
+});
+
+test("the banner fills once, stays away when dismissed, and comes back for the next sign-in", async () => {
+  const slot = fakeSlot();
+  const store = fakeStore();
+  let dismiss;
+  let loads = 0;
+  const r = reminders(slot, { load: async () => (loads++, dueSoon), store, today: () => "2026-10-21", banner: (items, onDismiss) => ((dismiss = onDismiss), { items }) });
+  await r.show();
+  assert.deepEqual(slot.calls.at(-1)[0].items.map((i) => i.id), ["a1"]);
+  await r.show();
+  assert.equal(loads, 1, "once per sign-in");
+  dismiss();
+  assert.equal(store.getItem(DISMISSED_KEY), "1");
+  assert.equal(slot.calls.at(-1).length, 0);
+  r.reset();
+  assert.equal(store.getItem(DISMISSED_KEY), null, "a new sign-in sees its own");
+  await r.show();
+  assert.equal(slot.calls.at(-1)[0].items.length, 1);
+});
+
+test("following a job or a check backs off on a lost connection and gives up on an answer", () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 9].map(backoffMs), [1000, 2000, 4000, 8000, 15000, 15000, 15000]);
+  assert.equal(transient({ status: 0 }), true);
+  assert.equal(transient({ status: 503 }), true);
+  assert.equal(transient({ status: 404 }), false, "the job is gone: say so, don't spin");
+  assert.equal(transient({ status: 401 }), false);
 });

@@ -138,40 +138,58 @@ export function reminderBanner(items, onDismiss) {
 
 /**
  * The banner's slot above the page: fills once after sign-in (or a reload
- * while signed in) and empties for the session when dismissed. `show()`
- * fills it; `reset()` (signing in or out) empties it and forgets the
- * dismissal, so the next person to sign in here sees theirs.
+ * while signed in) and empties when dismissed. `show()` fills it;
+ * `reset()` (signing in or out) empties it and forgets the dismissal, so
+ * the next person to sign in here sees theirs. A fetch still in flight
+ * when `reset()` runs is dropped (its generation is stale), so it can't
+ * paint the previous person's work over the sign-in page or the next
+ * person's library.
+ *
+ * Dismissal lives in sessionStorage, which is per tab: a new tab shows
+ * the banner again. Making it last across tabs would need storage that
+ * outlives the browser session (localStorage), which "for the rest of
+ * the browser session" rules out.
+ *
+ * `opts` replaces the fetch, the storage, the date and the banner (tests).
  */
-export function reminders(slotEl) {
+export function reminders(slotEl, opts = {}) {
+  const load = opts.load || api.assigned;
+  const store = () => opts.store || sessionStore();
+  const today = opts.today || localToday;
+  const banner = opts.banner || reminderBanner;
   let loaded = false;
+  let generation = 0;
   const clear = () => slotEl.replaceChildren();
   return {
     async show() {
-      if (loaded || dismissed()) return;
+      if (loaded || dismissed(store())) return;
       loaded = true;
+      const mine = generation;
       let data;
       try {
-        data = await api.assigned();
+        data = await load();
       } catch {
-        loaded = false; // try again on the next page
+        if (mine === generation) loaded = false; // try again on the next page
         return;
       }
-      if (dismissed()) return;
-      const banner = reminderBanner(reminderItems(data.due, localToday()), () => {
+      // Signed out (or someone else signed in) while it was asked for.
+      if (mine !== generation || dismissed(store())) return;
+      const el = banner(reminderItems(data.due, today()), () => {
         try {
-          sessionStore().setItem(DISMISSED_KEY, "1");
+          store().setItem(DISMISSED_KEY, "1");
         } catch {
           // Kept away for this page at least.
         }
         clear();
       });
-      slotEl.replaceChildren(...(banner ? [banner] : []));
+      slotEl.replaceChildren(...(el ? [el] : []));
     },
     reset() {
+      generation += 1;
       loaded = false;
       clear();
       try {
-        sessionStore().removeItem(DISMISSED_KEY);
+        store().removeItem(DISMISSED_KEY);
       } catch {
         // Nothing kept to forget.
       }

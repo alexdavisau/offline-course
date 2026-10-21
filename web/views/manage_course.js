@@ -194,6 +194,26 @@ const VERSION_STATES = { active: "Active", ready: "Ready", superseded: "Kept" };
 
 // ---------- the page ----------
 
+/**
+ * Which parts of the course page show. A bundled course can't be changed
+ * (no versions to activate, no visibility, no Remove: the server refuses
+ * them), but it can be assigned like any other, so its assignments and
+ * their progress show. Assigning one is the server's call (admins, and
+ * facilitators under the `all` scope): a refusal shows its message.
+ */
+export function coursePageParts(c) {
+  const bundled = c.kind === "bundled";
+  const manage = !bundled && !!c.can_manage;
+  return {
+    versions: !bundled,
+    visibility: !bundled,
+    remove: !bundled && c.state !== "removed",
+    assignments: true,
+    assign: (bundled || manage) && c.state !== "removed",
+    canManage: manage,
+  };
+}
+
 export async function manageCourseView({ id }, ctx) {
   const c = await api.manageCourse(id);
   const page = h("section", { class: "page manage-page manage-course" });
@@ -207,12 +227,15 @@ export async function manageCourseView({ id }, ctx) {
   );
   page.append(manageNav("courses"), crumbs, head, h("p", { class: "meta" }, `Course id ${c.id}`));
   if (live) page.append(h("p", { class: "banner live-hold", role: "status" }, live));
+  const parts = coursePageParts(c);
   if (c.kind === "bundled") {
-    page.append(h("p", {}, "Ships with the server. A bundled course can't be changed here; a new server image updates it."));
+    page.append(h("p", {}, "Ships with the server. A bundled course can't be changed here; a new server image updates it. It can still be assigned."));
+    const [groupList, names] = await Promise.all([api.groups().then((g) => g.groups).catch(() => []), knownPeople()]);
+    page.append(h("h2", {}, "Assignments"), await assignmentsPart(c, groupList, names, parts.assign, ctx));
     return page;
   }
   const reload = () => ctx.live() && window.dispatchEvent(new HashChangeEvent("hashchange"));
-  const canManage = !!c.can_manage;
+  const canManage = parts.canManage;
   if (!canManage) page.append(h("p", { class: "meta" }, "Another facilitator manages this course: you can see it but not change it."));
 
   // Versions.
@@ -281,7 +304,7 @@ export async function manageCourseView({ id }, ctx) {
   page.append(h("h2", {}, "Visibility"), h("div", { class: "manage-card" }, editor.el, h("div", { class: "card-actions" }, save), visMsg));
 
   // Assignments.
-  page.append(h("h2", {}, "Assignments"), await assignmentsPart(c, groupList, names, canManage, ctx));
+  page.append(h("h2", {}, "Assignments"), await assignmentsPart(c, groupList, names, parts.assign, ctx));
 
   // The log.
   page.append(
@@ -293,7 +316,7 @@ export async function manageCourseView({ id }, ctx) {
 
   // Remove.
   const rmsg = h("div", { "aria-live": "polite" });
-  if (c.state !== "removed") {
+  if (parts.remove) {
     const remove = h(
       "button",
       {
@@ -330,7 +353,7 @@ function targetName(t) {
   return "Someone";
 }
 
-async function assignmentsPart(c, groupList, names, canManage, ctx) {
+async function assignmentsPart(c, groupList, names, canAssign, ctx) {
   const box = h("div", { class: "assignments" });
   const list = (await api.assignments(c.id)).assignments;
   const today = localToday();
@@ -373,7 +396,7 @@ async function assignmentsPart(c, groupList, names, canManage, ctx) {
             )
           : h("p", { class: "meta" }, "It reaches nobody yet.")
         : null,
-      canManage
+      canAssign
         ? h(
             "div",
             { class: "card-actions" },
@@ -399,7 +422,7 @@ async function assignmentsPart(c, groupList, names, canManage, ctx) {
     );
   });
   box.append(items.length ? h("ul", { class: "manage-list" }, ...items) : h("p", { class: "meta" }, "Nobody is assigned this course."), msg);
-  if (canManage && c.state !== "removed") box.append(newAssignment(c, groupList, names, ctx));
+  if (canAssign) box.append(newAssignment(c, groupList, names, ctx));
   return box;
 }
 
