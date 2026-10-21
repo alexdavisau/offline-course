@@ -25,6 +25,7 @@ use crate::workspace::Workspace;
 
 pub mod api;
 pub mod auth;
+mod authoring;
 pub mod client_ip;
 mod courses;
 mod event;

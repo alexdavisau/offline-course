@@ -111,6 +111,10 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/manage/courses/upload"),
     // A vetting job: state, "checked N of M lessons", report.
     (Method::GET, "/api/manage/jobs/{job}"),
+    // The starter module, `example-course/…`, as a zip; and the authoring
+    // reference as `{html, toc}`. Both from the AUTHORING.md built in.
+    (Method::GET, "/api/manage/starter.zip"),
+    (Method::GET, "/api/manage/authoring"),
     // Versions with vetting results, visibility, assignments, last 50
     // `cm_log` rows (500 when a row can't be read).
     (Method::GET, "/api/manage/courses/{id}"),

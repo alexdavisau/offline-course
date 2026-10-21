@@ -702,7 +702,71 @@ async fn module_detail(
 /// image shows its alt text as plain text. A link whose scheme isn't
 /// `https:`, `http:`, `mailto:` or none (relative) shows only its text, in
 /// every module ([`refused_link_scheme`]; validation refuses them too).
-fn render(md: &str, module_id: &str) -> String {
+pub(crate) fn render(md: &str, module_id: &str) -> String {
+    let mut out = String::new();
+    html::push_html(&mut out, render_events(md, module_id).into_iter());
+    out
+}
+
+/// One heading of a document rendered by [`render_with_toc`].
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct TocEntry {
+    pub id: String,
+    pub title: String,
+    pub level: u8,
+}
+
+/// [`render`], with an `id` on every heading and the headings listed in
+/// order, for a reference document's table of contents (Plan 2e, E27).
+/// Ids are GitHub's (lower case; letters, digits, `-` and `_` kept,
+/// spaces as `-`, a repeat suffixed `-1`, `-2`…), so a Contents list of
+/// `#…` links works on GitHub and in the app alike. Lessons keep no ids.
+pub(crate) fn render_with_toc(md: &str, module_id: &str) -> (String, Vec<TocEntry>) {
+    let mut events = render_events(md, module_id);
+    let mut toc = Vec::new();
+    let mut used = HashSet::new();
+    for i in 0..events.len() {
+        let Md::Start(Tag::Heading { level, .. }) = &events[i] else {
+            continue;
+        };
+        let level = *level as u8;
+        let mut title = String::new();
+        for e in &events[i + 1..] {
+            match e {
+                Md::End(TagEnd::Heading(_)) => break,
+                Md::Text(t) | Md::Code(t) => title.push_str(t),
+                _ => {}
+            }
+        }
+        let base: String = title
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+            .map(|c| if c == ' ' { '-' } else { c })
+            .collect();
+        let base = if base.is_empty() {
+            "section".to_string()
+        } else {
+            base
+        };
+        let mut id = base.clone();
+        let mut n = 0;
+        while !used.insert(id.clone()) {
+            n += 1;
+            id = format!("{base}-{n}");
+        }
+        if let Md::Start(Tag::Heading { id: slot, .. }) = &mut events[i] {
+            *slot = Some(id.clone().into());
+        }
+        toc.push(TocEntry { id, title, level });
+    }
+    let mut out = String::new();
+    html::push_html(&mut out, events.into_iter());
+    (out, toc)
+}
+
+/// The events [`render`] writes out.
+fn render_events<'a>(md: &'a str, module_id: &str) -> Vec<Md<'a>> {
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut events = Parser::new_ext(md, opts).map(|e| match e {
         Md::Html(s) | Md::InlineHtml(s) => Md::Text(s),
@@ -747,9 +811,7 @@ fn render(md: &str, module_id: &str) -> String {
             _ => Md::Text(alt.into()),
         });
     }
-    let mut out = String::new();
-    html::push_html(&mut out, out_events.into_iter());
-    out
+    out_events
 }
 
 async fn lesson(

@@ -28,6 +28,7 @@ pub mod layout;
 pub mod package;
 pub mod policy;
 pub mod secrets;
+pub mod starter;
 pub mod swap;
 pub mod vet;
 

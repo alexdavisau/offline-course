@@ -215,6 +215,27 @@ impl Module {
     }
 }
 
+/// The keys `module.toml` accepts (AUTHORING §2), as [`RawModule`] names
+/// them. `module_key_constants_match_serde` ties the two together, and
+/// `tests/course_starter.rs` ties §2's table to this list.
+pub const MODULE_TOML_KEYS: [&str; 8] = [
+    "id", "version", "title", "kind", "summary", "requires", "glyph", "accent",
+];
+
+/// The top-level keys of a lesson's front matter (AUTHORING §4), the
+/// `[check]` and `[run]` tables included, as [`RawLesson`] names them.
+pub const LESSON_FRONT_MATTER_KEYS: [&str; 9] = [
+    "key",
+    "revision",
+    "work_area",
+    "editable",
+    "check",
+    "run",
+    "project",
+    "builds_on",
+    "nvim_config",
+];
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawModule {
@@ -1257,6 +1278,39 @@ pub fn learner_sections(body: &str) -> (String, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::learner_sections;
+
+    /// The fields serde lists for an unknown key in `T`.
+    fn serde_fields<T: serde::de::DeserializeOwned>(toml_text: &str) -> Vec<String> {
+        let Err(e) = toml::from_str::<T>(toml_text) else {
+            panic!("an unknown key was accepted");
+        };
+        let msg = e.message().to_string();
+        let (_, rest) = msg
+            .split_once("expected one of")
+            .unwrap_or_else(|| panic!("no field list in {msg:?}"));
+        rest.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn module_key_constants_match_serde() {
+        let module = serde_fields::<super::RawModule>("zz_unknown = 1\n");
+        assert_eq!(module, super::MODULE_TOML_KEYS);
+        let lesson = serde_fields::<super::RawLesson>("zz_unknown = 1\n");
+        assert_eq!(lesson, super::LESSON_FRONT_MATTER_KEYS);
+        // The keys a table header swallows are the top-level ones, not
+        // the tables themselves.
+        for k in super::LESSON_KEYS {
+            assert!(super::LESSON_FRONT_MATTER_KEYS.contains(&k), "{k}");
+        }
+        assert_eq!(
+            super::LESSON_KEYS.len() + 2,
+            super::LESSON_FRONT_MATTER_KEYS.len()
+        );
+    }
 
     #[test]
     fn hides_check_and_lifts_hint() {

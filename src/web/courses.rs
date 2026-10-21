@@ -64,6 +64,16 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             post(upload).layer(DefaultBodyLimit::max(MAX_PACKAGE_BYTES)),
         ),
         (Method::GET, "/api/manage/jobs/{job}", get(job)),
+        (
+            Method::GET,
+            "/api/manage/starter.zip",
+            get(super::authoring::starter_zip),
+        ),
+        (
+            Method::GET,
+            "/api/manage/authoring",
+            get(super::authoring::authoring),
+        ),
         (Method::GET, "/api/manage/courses/{id}", get(detail)),
         (
             Method::POST,
