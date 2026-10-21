@@ -8,13 +8,16 @@
 //! and the reveal's wording come from the module files at test time, so no
 //! case text is written here.
 
+#[cfg(feature = "sandbox")]
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 use trainer::check::CheckSpec;
-use trainer::module::{learner_sections, load_module, Lesson, Module};
+#[cfg(feature = "sandbox")]
+use trainer::module::load_module;
+use trainer::module::{learner_sections, Lesson, Module};
 use trainer::progress::{Event, EventKind};
 use trainer::web::roles::LEARNER_MUTATIONS;
 
@@ -23,6 +26,7 @@ const GATED: &str = "The facilitator opens this at the end";
 const PAUSED: &str = "Paused by the facilitator";
 const CASE_CLOSED: &str = "The case is closed";
 const SOLUTION_OFF: &str = "Show answer is off during events";
+#[cfg(feature = "sandbox")]
 const EVENT_PYTHON_REASON: &str =
     "runs your Python inside its check, which events can't score fairly yet";
 

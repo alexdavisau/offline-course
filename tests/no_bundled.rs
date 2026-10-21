@@ -22,8 +22,12 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::accounts::{ManualClock, SystemClock, User, UserRole};
-use trainer::courses::vet::{self, Job, JobState, Outcome};
-use trainer::courses::{pack, package, CourseStore, Origin};
+#[cfg(feature = "sandbox")]
+use trainer::courses::vet;
+use trainer::courses::vet::{Job, JobState, Outcome};
+#[cfg(feature = "sandbox")]
+use trainer::courses::Origin;
+use trainer::courses::{pack, package, CourseStore};
 use trainer::server::{ServerConfig, ServerHooks};
 use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};

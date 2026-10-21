@@ -208,9 +208,11 @@ fn line_of(text: &str, start: &str) -> usize {
 }
 
 const HELLO: &str = "01-basics/01-hello";
+#[cfg(feature = "sandbox")]
 const SOL: &str = "solutions/01-basics/01-hello/main.py";
 
 /// The greet course with its first lesson's solution broken.
+#[cfg(feature = "sandbox")]
 fn broken_solution() -> Files {
     with(course("greet"), SOL, "name = \"Sam\"\ngreeting = \"Hi\"\n")
 }
