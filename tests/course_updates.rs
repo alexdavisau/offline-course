@@ -1385,3 +1385,95 @@ async fn https_push_through_the_tls_connector() {
         "{lines:#?}"
     );
 }
+
+// ------------------------------------- with Task 8's assignments (merge)
+
+/// `notes` at `version` with 02-more renamed to 02-extra.
+fn notes_renamed(version: &str) -> Files {
+    notes(version)
+        .into_iter()
+        .map(|(p, b)| (p.replace("02-more/", "02-extra/"), b))
+        .collect()
+}
+
+async fn assign(env: &Env, by: &User, body: Value) -> (StatusCode, Value) {
+    env.send(by, Method::POST, "/api/manage/assignments", Some(body))
+        .await
+}
+
+/// An Update keeps the course's assignments, and a chapter the new
+/// version renamed shows as `chapters_missing`.
+#[tokio::test(flavor = "multi_thread")]
+async fn update_keeps_assignments_and_reports_missing_chapters() {
+    let env = Env::new();
+    notes_imported(&env).await;
+    let lea = env.user("lea", &[UserRole::Learner]);
+    let body = json!({"course": "notes", "chapters": ["02-more"], "targets": [{"user": lea.id}]});
+    let (s, v) = assign(&env, &env.ada, body).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let a = v["assignments"][0]["id"].as_str().unwrap().to_string();
+    serve_repo(&env.gh, PRIVATE, 'd', &[("notes", &notes_renamed("1.1.0"))]);
+    let summary = env.check().await;
+    assert_eq!(summary.new_versions, ["notes@1.1.0"], "{summary:?}");
+    // The check alone changes nothing a learner sees.
+    let (_, v) = env.send(&lea, Method::GET, "/api/assigned", None).await;
+    assert_eq!(v["assigned"][0]["status"], "not_started", "{v}");
+    let (s, r) = env.apply(&env.ada, json!({"courses": ["notes"]})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(env.loaded("notes").as_deref(), Some("1.1.0"));
+    let path = format!("/api/manage/assignments/{a}/progress");
+    let (s, p) = env.send(&env.ada, Method::GET, &path, None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let row = &p["people"][0];
+    assert_eq!(row["status"], "chapters_missing", "{p}");
+    assert_eq!(row["missing_chapters"], json!(["02-more"]), "{p}");
+    let (_, v) = env.send(&lea, Method::GET, "/api/assigned", None).await;
+    assert_eq!(v["assigned"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["assigned"][0]["id"], a.as_str(), "{v}");
+    assert_eq!(v["assigned"][0]["status"], "chapters_missing", "{v}");
+}
+
+/// A course the check found belongs to the source's adder for
+/// assignment too, under `--facilitator-course-scope own`.
+#[tokio::test(flavor = "multi_thread")]
+async fn check_found_course_assignable_by_source_adder_only() {
+    let env = Env::with_scope(FacilitatorScope::Own);
+    let fred = env.user("fred", &[UserRole::Learner, UserRole::Facilitator]);
+    let lea = env.user("lea", &[UserRole::Learner]);
+    serve_repo(&env.gh, PUBLIC, 'a', &[("greet", &at("greet", "1.0.0"))]);
+    env.add_source(&env.fay, PUBLIC).await;
+    env.check().await;
+    let (_, r) = env.apply(&env.fay, json!({"courses": ["greet"]})).await;
+    assert_eq!(r["applied"][0]["to"], "1.0.0", "{r}");
+    let body = json!({"course": "greet", "targets": [{"user": lea.id}]});
+    let (s, v) = assign(&env, &fred, body.clone()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = assign(&env, &env.fay, body).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+/// Removing a course ends its assignments, and the daily check never
+/// brings the course (or them) back.
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_course_assignments_stay_ended_through_the_check() {
+    let env = Env::new();
+    greet_imported(&env).await;
+    let lea = env.user("lea", &[UserRole::Learner]);
+    let body = json!({"course": "greet", "targets": [{"user": lea.id}]});
+    let (s, v) = assign(&env, &env.ada, body).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, v) = env
+        .send(&env.ada, Method::DELETE, "/api/manage/courses/greet", None)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(env.store().assignments(Some("greet")).unwrap().is_empty());
+    serve_repo(&env.gh, PUBLIC, 'c', &[("greet", &at("greet", "1.1.0"))]);
+    env.check().await;
+    let (_, r) = env.apply(&env.ada, json!({"all": true})).await;
+    assert_eq!(r["applied"], json!([]), "{r}");
+    let c = env.store().course("greet").unwrap().unwrap();
+    assert_eq!(c.state, trainer::courses::CourseState::Removed);
+    assert!(env.store().assignments(Some("greet")).unwrap().is_empty());
+    let (_, v) = env.send(&lea, Method::GET, "/api/assigned", None).await;
+    assert_eq!(v["assigned"], json!([]), "{v}");
+}
