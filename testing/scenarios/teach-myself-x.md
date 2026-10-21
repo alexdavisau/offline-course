@@ -1,5 +1,3 @@
-> **Draft** for Alex's approval: briefs and debrief questions.
-
 # Teach myself X
 
 ## Purpose

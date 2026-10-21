@@ -1,5 +1,3 @@
-> **Draft** for Alex's approval: briefs and debrief questions.
-
 # Roll out a new tool
 
 ## Purpose

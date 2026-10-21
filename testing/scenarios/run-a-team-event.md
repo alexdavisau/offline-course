@@ -1,5 +1,3 @@
-> **Draft** for Alex's approval: briefs and debrief questions.
-
 # Run a team event
 
 ## Purpose
