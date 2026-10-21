@@ -802,6 +802,9 @@ impl CourseStore {
                 "UPDATE cm_courses SET state = 'removed' WHERE id = ?1",
                 [course],
             )?;
+            // Its live assignments go with it (Task 8 review I2), so a
+            // re-import never brings them back.
+            let unassigned = assign::remove_for_course(tx, course, now)?;
             append(
                 tx,
                 now,
@@ -811,7 +814,10 @@ impl CourseStore {
                     course_id: Some(course),
                     source_id: c.source_id.as_deref(),
                     outcome: "ok",
-                    data: serde_json::json!({ "version": c.active_version }),
+                    data: serde_json::json!({
+                        "version": c.active_version,
+                        "assignments_removed": unassigned,
+                    }),
                 },
             )?;
             Ok(())

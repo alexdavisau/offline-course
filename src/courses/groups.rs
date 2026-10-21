@@ -24,7 +24,7 @@ use super::{append, CourseStore, LogEntry, Refusal};
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS cm_groups (
     id TEXT PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL COLLATE NOCASE,
     created_by TEXT,
     created_at INTEGER NOT NULL,
     removed_at INTEGER
@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS cm_group_members (
     PRIMARY KEY (group_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS cm_group_members_user ON cm_group_members (user_id);
+-- A live group's name is unique in any case; a removed group frees it.
+CREATE UNIQUE INDEX IF NOT EXISTS cm_groups_live_name ON cm_groups (name)
+    WHERE removed_at IS NULL;
 "#;
 
 /// The longest group name, in characters.
@@ -121,15 +124,13 @@ pub(super) fn name_of(conn: &Connection, id: &str) -> rusqlite::Result<String> {
     Ok(live(conn, id)?.map_or_else(|| id.to_string(), |(name, _, _)| name))
 }
 
-/// A name already taken (`UNIQUE COLLATE NOCASE`, removed groups too).
+/// A name a live group already has (`cm_groups_live_name`, any case).
 fn taken(e: rusqlite::Error, name: &str) -> Refusal {
     match e {
         rusqlite::Error::SqliteFailure(f, _)
             if f.code == rusqlite::ErrorCode::ConstraintViolation =>
         {
-            Refusal::Conflict(format!(
-                "There is already a group called {name} (a removed group keeps its name)"
-            ))
+            Refusal::Conflict(format!("There is already a group called {name}"))
         }
         e => e.into(),
     }
@@ -158,10 +159,13 @@ fn courses_naming(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> 
     Ok(out.into_iter().collect())
 }
 
-/// Refuses (409) the change just made in `tx` when it breaks E10,
-/// naming the people and the courses.
-fn still_reachable(tx: &Connection) -> Result<(), Refusal> {
-    let broken = super::assign::broken(tx)?;
+/// Refuses (409) the change just made in `tx` to group `id` when it
+/// breaks E10, naming the people and the courses. Only the courses the
+/// group touches are weighed (those whose rule names it, or with a live
+/// assignment to it): a member change can't alter any other, so an
+/// unrelated course can never block a group edit.
+fn still_reachable(tx: &Connection, id: &str) -> Result<(), Refusal> {
+    let broken = super::assign::broken(tx, &courses_naming(tx, id)?)?;
     if broken.is_empty() {
         return Ok(());
     }
@@ -278,7 +282,7 @@ impl CourseStore {
                 }
             }
             changed |= !added.is_empty() || !removed.is_empty();
-            still_reachable(tx)?;
+            still_reachable(tx, id)?;
             let after = group(tx, id)?.ok_or_else(|| Refusal::NotFound("No such group".into()))?;
             append(
                 tx,
@@ -321,7 +325,7 @@ impl CourseStore {
                 "UPDATE cm_groups SET removed_at = ?2 WHERE id = ?1",
                 params![id, now],
             )?;
-            still_reachable(tx)?;
+            still_reachable(tx, id)?;
             append(
                 tx,
                 now,

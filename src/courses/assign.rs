@@ -13,10 +13,12 @@
 //! assignment, changing a course's visibility, adding or removing a
 //! group's members, removing a group: [`super::groups`]) checks it inside the same
 //! IMMEDIATE transaction as the change, and is refused (409) naming the
-//! people and the course. Admins and facilitators always see every
-//! course, so assigning one of them never breaks it. A live event's
-//! members see its course only while the event runs, so that doesn't
-//! count here.
+//! people and the course. Reach is judged as a learner would see the
+//! course: the rule alone. Admins and facilitators see every course
+//! whatever the rule, but that doesn't count here, so a change of roles
+//! (`AccountStore::set_roles`) can never break the invariant and needs no
+//! check of its own (review I1). Neither does a live event's membership,
+//! which lasts only while the event runs.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -175,20 +177,6 @@ fn live_assignment(conn: &Connection, id: &str) -> rusqlite::Result<Option<Assig
         .flatten())
 }
 
-/// Whether `user` is an admin or a facilitator, who always see every
-/// course. `false` on a file the account store never opened.
-fn is_manager(conn: &Connection, user: &str) -> rusqlite::Result<bool> {
-    if !crate::db::has_table(conn, "user_roles")? {
-        return Ok(false);
-    }
-    conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM user_roles \
-         WHERE user_id = ?1 AND role IN ('admin', 'facilitator'))",
-        [user],
-        |r| r.get(0),
-    )
-}
-
 /// A person's username for a refusal; their id when the account is gone.
 fn username(conn: &Connection, user: &str) -> rusqlite::Result<String> {
     if !crate::db::has_table(conn, "users")? {
@@ -212,9 +200,9 @@ fn current_rule(conn: &Connection, course: &str) -> rusqlite::Result<Option<Visi
 }
 
 /// The people (usernames, sorted) a live assignment of `course` reaches
-/// whom `rule` hides it from, as `conn` has the assignments now. `None`
-/// is a rule this version can't read, which hides the course from all but
-/// managers.
+/// whom `rule` hides it from, as `conn` has the assignments now, judged
+/// as a learner would see it (roles don't count). `None` is a rule this
+/// version can't read, which hides the course from everyone.
 pub(super) fn hidden_assignees(
     conn: &Connection,
     course: &str,
@@ -232,29 +220,47 @@ pub(super) fn hidden_assignees(
             groups: &groups,
         };
         let sees = rule.is_some_and(|r| r.admits(Some(&who)));
-        if !sees && !is_manager(conn, &p)? {
+        if !sees {
             out.insert(username(conn, &p)?);
         }
     }
     Ok(out.into_iter().collect())
 }
 
-/// Every course a live assignment names whose assignees include someone
-/// who can't see it, as `conn` has the rules, groups and assignments now:
-/// `(course, usernames)`, by course. Empty when E10 holds.
-pub(super) fn broken(conn: &Connection) -> rusqlite::Result<Vec<(String, Vec<String>)>> {
-    let courses: Vec<String> = conn
-        .prepare("SELECT DISTINCT course_id FROM cm_assignments WHERE removed_at IS NULL ORDER BY course_id")?
-        .query_map([], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+/// Each of `courses` whose live assignees include someone who can't see
+/// it, as `conn` has the rules, groups and assignments now: `(course,
+/// usernames)`, in the order given. Empty when E10 holds for them.
+pub(super) fn broken(
+    conn: &Connection,
+    courses: &[String],
+) -> rusqlite::Result<Vec<(String, Vec<String>)>> {
     let mut out = Vec::new();
-    for course in courses {
+    for course in courses.iter().cloned() {
         let hidden = hidden_assignees(conn, &course, current_rule(conn, &course)?.as_ref())?;
         if !hidden.is_empty() {
             out.push((course, hidden));
         }
     }
     Ok(out)
+}
+
+/// Removes (sets `removed_at` on) every live assignment of `course`, in
+/// the caller's transaction: removing a course removes its assignments,
+/// logged in the `remove` row. Returns their ids.
+pub(super) fn remove_for_course(
+    tx: &Connection,
+    course: &str,
+    now: i64,
+) -> rusqlite::Result<Vec<String>> {
+    let ids: Vec<String> = query_assignments(tx, "AND course_id = ?1", [course])?
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    tx.execute(
+        "UPDATE cm_assignments SET removed_at = ?2 WHERE course_id = ?1 AND removed_at IS NULL",
+        params![course, now],
+    )?;
+    Ok(ids)
 }
 
 /// "lee", "lee and ned", "kim, lee and ned".
@@ -503,6 +509,10 @@ pub enum Status {
     NotStarted,
     InProgress,
     Done,
+    /// A chapter it covers is gone from the course's active version (an
+    /// update renamed or dropped it): the count covers only the chapters
+    /// left, so a manager should change the assignment (review M3).
+    ChaptersMissing,
 }
 
 /// One assignee's progress.
@@ -515,6 +525,19 @@ pub struct PersonProgress {
     /// Unix seconds of their last event on a lesson in scope.
     pub last_activity_at: Option<i64>,
     pub status: Status,
+    /// The chapters it covers that the active version no longer has.
+    pub missing_chapters: Vec<String>,
+}
+
+/// The chapters in `chapters` that `m` doesn't have (none for the whole
+/// course).
+fn missing_chapters(m: &Module, chapters: Option<&[String]>) -> Vec<String> {
+    chapters
+        .unwrap_or_default()
+        .iter()
+        .filter(|d| !m.chapters.iter().any(|c| &c.dir == *d))
+        .cloned()
+        .collect()
 }
 
 /// The lessons of `m` in `chapters` (all of them for `None`): how many
@@ -539,8 +562,10 @@ fn count(m: &Module, chapters: Option<&[String]>, events: &[Event]) -> (usize, u
     (passed, lessons.len(), last)
 }
 
-fn status(done: usize, total: usize, last: Option<i64>) -> Status {
-    if total > 0 && done == total {
+fn status(done: usize, total: usize, last: Option<i64>, missing: &[String]) -> Status {
+    if !missing.is_empty() {
+        Status::ChaptersMissing
+    } else if total > 0 && done == total {
         Status::Done
     } else if done > 0 || last.is_some() {
         Status::InProgress
@@ -564,12 +589,14 @@ pub fn progress(state: &AppState, a: &Assignment) -> anyhow::Result<Option<Vec<P
     for user in store.reached_by(a)? {
         let events = state.store.events_for(&user)?;
         let (done, total, last) = count(m, a.chapters.as_deref(), &events);
+        let missing = missing_chapters(m, a.chapters.as_deref());
         out.push(PersonProgress {
             user,
             done,
             total,
             last_activity_at: last,
-            status: status(done, total, last),
+            status: status(done, total, last, &missing),
+            missing_chapters: missing,
         });
     }
     Ok(Some(out))
@@ -588,6 +615,9 @@ pub struct Assigned {
     pub assigned_by: Option<String>,
     pub done: usize,
     pub total: usize,
+    pub status: Status,
+    /// The chapters it covers that the active version no longer has.
+    pub missing_chapters: Vec<String>,
 }
 
 /// "Assigned to you" for `user`: each live assignment reaching them whose
@@ -613,7 +643,8 @@ pub fn assigned_to(state: &AppState, user: &User) -> anyhow::Result<Vec<Assigned
         if !viewer.sees(&m.id) {
             continue;
         }
-        let (done, total, _) = count(m, a.chapters.as_deref(), &events);
+        let (done, total, last) = count(m, a.chapters.as_deref(), &events);
+        let missing = missing_chapters(m, a.chapters.as_deref());
         let assigned_by = a
             .assigned_by
             .as_deref()
@@ -630,6 +661,8 @@ pub fn assigned_to(state: &AppState, user: &User) -> anyhow::Result<Vec<Assigned
             assigned_by,
             done,
             total,
+            status: status(done, total, last, &missing),
+            missing_chapters: missing,
         });
     }
     out.sort_by(|x, y| {
@@ -643,9 +676,10 @@ pub fn assigned_to(state: &AppState, user: &User) -> anyhow::Result<Vec<Assigned
     Ok(out)
 }
 
-/// Whether an entry is due: it has a date and isn't finished.
+/// Whether an entry is due: it has a date and isn't finished. One whose
+/// chapters went missing stays due, so it never drops off silently.
 pub fn is_due(a: &Assigned) -> bool {
-    a.due_on.is_some() && a.done < a.total
+    a.due_on.is_some() && (a.done < a.total || a.status == Status::ChaptersMissing)
 }
 
 /// The seam for reminders (Alex Q2: in-platform first): `user`'s dated,
@@ -704,10 +738,15 @@ mod tests {
 
     #[test]
     fn statuses() {
-        assert_eq!(status(0, 2, None), Status::NotStarted);
-        assert_eq!(status(0, 2, Some(1)), Status::InProgress);
-        assert_eq!(status(1, 2, Some(1)), Status::InProgress);
-        assert_eq!(status(2, 2, Some(1)), Status::Done);
-        assert_eq!(status(0, 0, None), Status::NotStarted);
+        let none: &[String] = &[];
+        assert_eq!(status(0, 2, None, none), Status::NotStarted);
+        assert_eq!(status(0, 2, Some(1), none), Status::InProgress);
+        assert_eq!(status(1, 2, Some(1), none), Status::InProgress);
+        assert_eq!(status(2, 2, Some(1), none), Status::Done);
+        assert_eq!(status(0, 0, None, none), Status::NotStarted);
+        assert_eq!(
+            status(0, 0, None, &["02-more".into()]),
+            Status::ChaptersMissing
+        );
     }
 }

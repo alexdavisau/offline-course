@@ -627,11 +627,21 @@ async fn assigning_hidden_course_refused_naming_people() {
     // Nothing was assigned, Kim included.
     assert_eq!(env.assigned(&env.kim).await["assigned"], json!([]));
 
-    // A manager always sees the course, so assigning one is fine.
+    // Reach is judged as a learner would see it (review I1): a facilitator
+    // the rule hides it from is refused too, though managers see every
+    // course, so a later change of roles can't break the rule.
     let (status, v) = env
         .assign(
             &env.ada,
             json!({"course": ID, "targets": [{"user": env.fay.id}, {"user": env.kim.id}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("fay"), "{v}");
+    let (status, v) = env
+        .assign(
+            &env.ada,
+            json!({"course": ID, "targets": [{"user": env.kim.id}]}),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{v}");
@@ -1243,4 +1253,243 @@ async fn group_changes_logged() {
     assert_eq!(change["from"], "Readers");
     assert_eq!(change["to"], "Readers 2");
     assert_eq!(change["added"], json!([env.lee.id]));
+}
+
+// ------------------------------------------------------------ fix round 1
+
+/// Review I1: with roles left out of the rule, demoting a manager leaves
+/// nothing broken; and a group edit weighs only the courses the group
+/// touches, so a course broken some other way can't block it.
+#[tokio::test(flavor = "multi_thread")]
+async fn roles_never_break_the_rule_and_group_edits_stay_local() {
+    let env = Env::new();
+    env.import().await;
+    let staffer = env.user("staffer", &[UserRole::Learner, UserRole::Facilitator]);
+    let (status, _) = env.hide_from_all_but(&[&env.kim]).await;
+    assert_eq!(status, StatusCode::OK);
+    // The probe the review ran: refused at the assignment now.
+    let (status, v) = env
+        .assign(
+            &env.ada,
+            json!({"course": ID, "targets": [{"user": staffer.id}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    // Allowed to see it, then demoted: still fine, and still assigned.
+    let (status, _) = env.hide_from_all_but(&[&env.kim, &staffer]).await;
+    assert_eq!(status, StatusCode::OK);
+    env.assign_ok(&[&staffer], json!({})).await;
+    env.server()
+        .accounts
+        .set_roles(&staffer.id, &[UserRole::Learner])
+        .unwrap();
+    assert_eq!(env.assigned(&staffer).await["assigned"][0]["course"], ID);
+    let (status, v) = env.hide_from_all_but(&[&env.kim]).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("staffer"), "{v}");
+
+    // Break larch behind the store's back (a rule hiding it from Kim, who
+    // is assigned it): an unrelated group's edits still go through.
+    env.assign_ok(&[&env.kim], json!({})).await;
+    let conn = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+    conn.execute(
+        "UPDATE cm_courses SET visibility_json = ?2 WHERE id = ?1",
+        rusqlite::params![ID, json!({"mode": "only", "targets": []}).to_string()],
+    )
+    .unwrap();
+    let other = env.group("Other", &[&env.lee]).await;
+    let (status, v) = env
+        .patch_group(&other, json!({"remove": [env.lee.id]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let (status, v) = env
+        .json(
+            Method::DELETE,
+            &format!("/api/manage/groups/{other}"),
+            &env.fay,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+}
+
+/// Review I2: removing a course removes its live assignments, in the same
+/// transaction; a re-import doesn't revive them, and a group named only
+/// by them can go.
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_course_removes_its_assignments() {
+    let env = Env::new();
+    env.import().await;
+    let g = env.group("Crew", &[&env.kim]).await;
+    let (status, v) = env
+        .assign(
+            &env.fay,
+            json!({"course": ID, "targets": [{"group": g}], "due_on": "2026-01-01"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    env.assign_ok(&[&env.lee], json!({})).await;
+    let (status, v) = env
+        .json(
+            Method::DELETE,
+            &format!("/api/manage/courses/{ID}"),
+            &env.fay,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let (_, list) = env.get("/api/manage/assignments", &env.fay).await;
+    assert_eq!(list["assignments"], json!([]), "{list}");
+    let rows = env.log_rows("remove");
+    assert_eq!(
+        rows.last().unwrap().2["assignments_removed"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let (status, v) = env
+        .json(
+            Method::DELETE,
+            &format!("/api/manage/groups/{g}"),
+            &env.fay,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    // Restored by a re-import: nothing comes back.
+    env.import().await;
+    for u in [&env.lee, &env.kim] {
+        assert_eq!(
+            env.assigned(u).await["assigned"],
+            json!([]),
+            "{}",
+            u.username
+        );
+    }
+    let (_, detail) = env
+        .get(&format!("/api/manage/courses/{ID}"), &env.fay)
+        .await;
+    assert_eq!(detail["assignments"], json!({"people": 0, "groups": 0}));
+}
+
+/// Review M1: a disabled account can't be assigned a course or join a
+/// group (422).
+#[tokio::test(flavor = "multi_thread")]
+async fn disabled_accounts_refused() {
+    let env = Env::new();
+    env.import().await;
+    let gone = env.user("gone", &[UserRole::Learner]);
+    env.server().accounts.set_disabled(&gone.id, true).unwrap();
+    let (status, v) = env
+        .assign(
+            &env.fay,
+            json!({"course": ID, "targets": [{"user": gone.id}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("gone"), "{v}");
+    let g = env.group("Crew", &[]).await;
+    let (status, v) = env.patch_group(&g, json!({"add": [gone.id]})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    // Event tables' ids are no accounts at all.
+    let (status, _) = env
+        .assign(
+            &env.fay,
+            json!({"course": ID, "targets": [{"user": "team:x"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// Review M3: when an update drops a chapter an assignment covers, it
+/// says so (`chapters_missing`) instead of counting 0 of 0, and stays due.
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_chapters_are_reported() {
+    let env = Env::new();
+    env.import().await;
+    let a = env
+        .assign_ok(
+            &[&env.lee],
+            json!({"chapters": ["02-more"], "due_on": "2026-11-01"}),
+        )
+        .await;
+    // 1.1.0 renames 02-more to 02-extra.
+    let renamed: Files = larch("1.1.0")
+        .into_iter()
+        .map(|(p, b)| (p.replace("02-more/", "02-extra/"), b))
+        .collect();
+    let body = Some(("application/zip", zip_course(&format!("{ID}/"), &renamed)));
+    let (status, bytes) = env
+        .call(
+            Method::POST,
+            "/api/manage/courses/upload",
+            Some(&env.fay),
+            body,
+        )
+        .await;
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(status, StatusCode::ACCEPTED, "{v}");
+    let job: Job = env
+        .server()
+        .jobs
+        .wait(v["job"].as_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(job.state, JobState::Done, "{job:#?}");
+    let set = env.state.modules.snapshot();
+    let m = set.modules.iter().find(|m| m.id == ID).unwrap();
+    assert_eq!(m.version, "1.1.0");
+
+    let p = env.progress(&a[0]).await;
+    assert_eq!(p[0]["status"], "chapters_missing", "{p:?}");
+    assert_eq!(p[0]["missing_chapters"], json!(["02-more"]));
+    let mine = env.assigned(&env.lee).await;
+    assert_eq!(mine["assigned"][0]["status"], "chapters_missing", "{mine}");
+    assert_eq!(mine["due"].as_array().unwrap().len(), 1, "{mine}");
+    // Re-scoping to a chapter that exists clears it.
+    let path = format!("/api/manage/assignments/{}", a[0]);
+    let (status, _) = env
+        .json(
+            Method::PATCH,
+            &path,
+            &env.fay,
+            Some(json!({"chapters": ["02-extra"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(env.progress(&a[0]).await[0]["status"], "not_started");
+}
+
+/// Controller ruling: a removed group's name is free again.
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_group_name_reusable() {
+    let env = Env::new();
+    let first = env.group("Readers", &[]).await;
+    let other = env.group("Writers", &[]).await;
+    let (status, _) = env
+        .json(
+            Method::DELETE,
+            &format!("/api/manage/groups/{first}"),
+            &env.fay,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let again = env.group("readers", &[]).await;
+    assert_ne!(again, first);
+    // A live group's name is still taken; a removed one's can be renamed onto.
+    let (status, _) = env.patch_group(&other, json!({"name": "READERS"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = env
+        .json(
+            Method::DELETE,
+            &format!("/api/manage/groups/{again}"),
+            &env.fay,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, v) = env.patch_group(&other, json!({"name": "Readers"})).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
 }

@@ -277,6 +277,7 @@ async fn create(
         let mut targets: Vec<Target> = Vec::new();
         for t in &body.targets {
             known(&server, &store, t)?;
+            enabled(&server, t)?;
             if !targets.contains(t) {
                 targets.push(t.clone());
             }
@@ -325,6 +326,21 @@ pub(super) fn known(server: &ServerState, store: &CourseStore, t: &Target) -> Re
             )),
             Err(e) => Err(store_failed(server, e)),
         },
+    }
+}
+
+/// 422 for a disabled account as an assignment's target: it can't sign
+/// in, so it would show as "not started" for ever (review M1). A group's
+/// members are checked as they join it.
+fn enabled(server: &ServerState, t: &Target) -> Result<(), ApiError> {
+    let Target::User(id) = t else { return Ok(()) };
+    match server.accounts.get(id) {
+        Ok(Some(u)) if u.disabled => Err(error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("{} is disabled, so can't be assigned a course", u.username),
+        )),
+        Ok(_) => Ok(()),
+        Err(e) => Err(store_failed(server, e)),
     }
 }
 
@@ -495,6 +511,7 @@ async fn progress(State(state): State<AppState>, Path(id): Path<String>) -> ApiR
                 "total": p.total,
                 "last_activity_at": p.last_activity_at,
                 "status": p.status,
+                "missing_chapters": p.missing_chapters,
             })
         })
         .collect();

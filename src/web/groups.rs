@@ -93,8 +93,8 @@ struct NewGroup {
 }
 
 /// `POST /api/manage/groups` with `{name}`: an empty group, 201. 422 for
-/// a blank name or one over 80 characters, 409 for a name taken in any
-/// case (a removed group keeps its name).
+/// a blank name or one over 80 characters, 409 for a name a live group
+/// has in any case (a removed group's name is free again).
 async fn create(
     State(state): State<AppState>,
     Extension(actor): Extension<User>,
@@ -133,8 +133,8 @@ struct Patch {
 }
 
 /// `PATCH /api/manage/groups/{g}` with `{name?, add?: [user id], remove?:
-/// [user id]}`. 404 unknown or removed; 422 for a person with no account
-/// or a bad name; 409 for a name taken, and when a member change would
+/// [user id]}`. 404 unknown or removed; 422 for a person with no account,
+/// a disabled one added, or a bad name; 409 for a name taken, and when a member change would
 /// leave someone assigned a course they can't see (E10), naming them and
 /// the course. Nothing changes unless all of it does.
 async fn change(
@@ -148,7 +148,13 @@ async fn change(
     let ApiJson(body) = body.map_err(refuse)?;
     for user in &body.add {
         match server.accounts.get(user) {
-            Ok(Some(_)) => {}
+            Ok(Some(u)) if !u.disabled => {}
+            Ok(Some(u)) => {
+                return Err(refuse(error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    format!("{} is disabled, so can't join a group", u.username),
+                )))
+            }
             Ok(None) => {
                 return Err(refuse(error(
                     StatusCode::UNPROCESSABLE_ENTITY,
