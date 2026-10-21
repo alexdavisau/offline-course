@@ -34,6 +34,9 @@ pub enum WorkError {
     /// A page save would replace another device's waiting copy of the
     /// file (named here); use it or dismiss it first.
     UnresolvedConflict(String),
+    /// A dismiss of a `.conflict` copy (named here) that changed since the
+    /// page was shown it: nothing was deleted.
+    CopyChanged(String),
     Io(io::Error),
     Db(FileError),
 }
@@ -49,6 +52,7 @@ impl fmt::Display for WorkError {
                 f,
                 "{n} has another device's copy waiting: use it or dismiss it first"
             ),
+            WorkError::CopyChanged(n) => write!(f, "{n} changed since it was shown: choose again"),
             WorkError::Io(e) => write!(f, "{e}"),
             WorkError::Db(e) => write!(f, "{e}"),
         }
@@ -79,6 +83,7 @@ impl From<FileError> for WorkError {
             FileError::BadClock => WorkError::BadClock,
             FileError::ConflictName(n) => WorkError::NotEditable(n),
             FileError::UnresolvedConflict(n) => WorkError::UnresolvedConflict(n),
+            FileError::CopyChanged(n) => WorkError::CopyChanged(n),
             e => WorkError::Db(e),
         }
     }
@@ -422,13 +427,17 @@ impl WorkStore {
     }
 
     /// Dismisses a `.conflict` copy; any other name is refused. On the
-    /// server it leaves a tombstone, so other devices drop theirs.
+    /// server it leaves a tombstone, so other devices drop theirs. With
+    /// `seen` (the `seq` the page read the copy at), a copy that changed
+    /// since is kept ([`WorkError::CopyChanged`]); on disk there is no
+    /// `seq`, and `seen` is ignored.
     pub fn dismiss(
         &self,
         learner: &str,
         m: &Module,
         l: &Lesson,
         name: &str,
+        seen: Option<i64>,
     ) -> Result<(), WorkError> {
         if !is_conflict(name) {
             return Err(WorkError::NotEditable(name.to_string()));
@@ -450,7 +459,7 @@ impl WorkStore {
             }
             WorkStore::Db(files) => {
                 file_route_name(l, name)?;
-                if files.delete(learner, &m.id, &l.key, revision(l), name)? {
+                if files.dismiss(learner, &m.id, &l.key, revision(l), name, seen)? {
                     Ok(())
                 } else {
                     Err(WorkError::NotFound(name.to_string()))

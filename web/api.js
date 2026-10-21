@@ -71,6 +71,8 @@ async function send(method, path, body, raw, rawType, init) {
     err.needsTrust = (data && data.needs_trust) || null;
     // A page save that would replace another device's waiting copy: its name.
     err.unresolvedConflict = (data && data.unresolved_conflict) || null;
+    // A dismiss of a `.conflict` copy replaced since it was shown: its name.
+    err.copyChanged = (data && data.copy_changed) || null;
     // 429 and 503 say when to try again, in seconds.
     err.retryAfter = Number(res.headers.get("retry-after")) || 0;
     throw err;
@@ -157,9 +159,10 @@ export const readFile = (id, key, name, timeoutMs = 0) =>
 export const writeFile = (id, key, name, content, baseSeq = null) =>
   request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(content)));
 
-// Dismisses another device's `<name>.conflict` copy.
-export const dismissFile = (id, key, name, timeoutMs = 0) =>
-  request("DELETE", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, undefined, undefined, undefined, timeoutMs);
+// Dismisses another device's `<name>.conflict` copy. With `seq` (the one
+// the copy was read at), a copy replaced since is kept: 409 `copyChanged`.
+export const dismissFile = (id, key, name, timeoutMs = 0, seq = null) =>
+  request("DELETE", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}${seq === null || seq === undefined ? "" : `?seq=${seg(String(seq))}`}`, undefined, undefined, undefined, timeoutMs);
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
 // An array is a multi-answer lesson's boxes, in order, sent as `answers`.

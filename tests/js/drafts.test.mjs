@@ -868,3 +868,56 @@ test("N7: no copy waiting, no notice", async () => {
   await settle();
   assert.equal(R.reports.filter(([k]) => k === "kept-typing").length, 0);
 });
+
+// ---- Fix round 4 (re-review 3) ----
+
+test("N9: during a boundary, base() is the forced base it would restore, so a pause keeps that one", async () => {
+  const { s, R } = await d2FollowUpFailed(); // Y holds the name at 3; Z pending at base 1
+  assert.equal(await s.beginReset(), true); // a Use it starts
+  assert.equal(s.base(), 1, "not 3: the forced base");
+  s.pauseKeep(); // the event pauses during the choice
+  assert.equal(R.holdBases.at(-1), 1, "kept at the forced base, so a reload goes through the conflict rule");
+  await s.cancelReset();
+  assert.equal(s.base(), 1);
+});
+
+test("N9: during a boundary, a forced write still in flight lends its base to a hold", async () => {
+  const { s, R, type } = rig();
+  s.start(1);
+  type("X");
+  s.save();
+  await settle();
+  type("Z");
+  R.writes[0].resolve({ seq: 3, conflict: "answers.toml.conflict" });
+  await settle();
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await settle();
+  assert.equal(R.writes[1].baseSeq, 1, "Z in flight at the stale base");
+  const b = s.beginReset();
+  assert.equal(s.base(), 1, "the in-flight write's base, not seq 3");
+  R.writes[1].reject(Object.assign(new Error("net"), { status: 0 }));
+  await b;
+  assert.equal(s.base(), 1, "the failed write's base");
+  s.pauseKeep(); // the event pauses during the choice
+  assert.equal(R.holdBases.at(-1), 1);
+});
+
+test("N12: leaving during a boundary keeps typing that wasn't sent, at the base it would go at", async () => {
+  const { s, R, type } = rig();
+  s.start(10);
+  type("typed just before Use it"); // in the debounce
+  assert.equal(await s.beginReset(), true); // the Use it starts
+  await s.leave(); // the page is left
+  assert.deepEqual(R.holds.at(-1), "typed just before Use it");
+  assert.equal(R.holdBases.at(-1), 10);
+  await s.cancelReset(); // the Use it fails later
+  await settle();
+  assert.equal(R.writes.length, 0, "nothing sent from a page that was left");
+});
+
+test("N12: leaving with no boundary open and nothing unsaved keeps nothing", async () => {
+  const { s, R } = rig();
+  s.start(10);
+  await s.leave();
+  assert.equal(R.holds.length, 0);
+});

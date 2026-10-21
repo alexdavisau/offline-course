@@ -149,6 +149,11 @@ fn work_error(e: WorkError) -> ApiError {
             let copy = crate::accounts::files::conflict_name(name);
             error(StatusCode::CONFLICT, e.to_string()).with("unresolved_conflict", json!(copy))
         }
+        // A Dismiss or Use it of a copy that changed since it was shown.
+        WorkError::CopyChanged(ref copy) => {
+            let copy = copy.clone();
+            error(StatusCode::CONFLICT, e.to_string()).with("copy_changed", json!(copy))
+        }
         WorkError::Io(e) => io_error(e),
         WorkError::Db(e) => internal(e),
     }
@@ -1031,11 +1036,20 @@ async fn write_file(
     Ok(Json(saved_json(&saved)).into_response())
 }
 
+#[derive(Deserialize)]
+struct DismissQuery {
+    /// The `seq` the page read the copy at: a copy stored at another one
+    /// (replaced since it was shown) is kept, with 409 (Plan 2f N8).
+    #[serde(default)]
+    seq: Option<i64>,
+}
+
 /// Dismisses another device's `.conflict` copy; only such a name.
 async fn dismiss_file(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, key, name)): Path<(String, String, String)>,
+    Query(q): Query<DismissQuery>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &headers, &id, &key)?;
@@ -1043,7 +1057,7 @@ async fn dismiss_file(
     refuse_unless_runs_here(&state, &t)?;
     state
         .work
-        .dismiss(g.learner_id(), t.module(), t.lesson(), &name)
+        .dismiss(g.learner_id(), t.module(), t.lesson(), &name, q.seq)
         .map_err(work_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
