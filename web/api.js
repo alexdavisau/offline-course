@@ -131,7 +131,8 @@ export const createLearner = (name) => request("POST", "/api/learner", { name })
 export const profiles = () => request("GET", "/api/profiles");
 export const useProfile = (id) => request("POST", `/api/profiles/${seg(id)}/use`);
 // The local app's sync with a server: {state: "unpaired"|"online"|"offline"
-// |"error", server_url, user, last_ok_at, queued, error}.
+// |"error"|"repair", server_url, user, last_ok_at, queued, error}. "repair":
+// a plain http:// pairing that sync no longer uses; it can only unpair.
 export const syncStatus = () => request("GET", "/api/sync-client/status");
 export const syncNow = () => request("POST", "/api/sync-client/now");
 export const pairWithServer = (server_url, key) => request("POST", "/api/sync-client/pair", { server_url, key });

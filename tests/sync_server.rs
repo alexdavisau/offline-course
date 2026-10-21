@@ -291,7 +291,8 @@ async fn pairing_key_single_use_and_expires() {
         .filter(|c| *c != '-')
         .all(|c| "0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(c)));
     assert_eq!(v["expires_at"], s.now() + 600);
-    assert_eq!(v["pair_url"], ORIGIN);
+    // Sync is HTTPS only: a LAN http:// origin is never offered (R1).
+    assert!(v["pair_url"].is_null(), "{v}");
 
     // Typed in lower case without the dash, it still works, once.
     let typed = key.replace('-', "").to_lowercase();

@@ -2,8 +2,10 @@
 // profile's server can't be reached, the library says so above the
 // modules on this computer, with how many changes are waiting to go up.
 // It polls the sync status while the library is shown, so the banner
-// appears, counts and clears without a reload. Unpaired, or in the
-// server role, it shows nothing and asks nothing.
+// appears, counts and clears without a reload. A pairing sync no longer
+// uses (plain http://, state "repair") shows "Pair again" instead, with a
+// link to the Sync page. Unpaired, or in the server role, it shows nothing
+// and asks nothing.
 
 import * as api from "../api.js";
 import { h } from "../ui.js";
@@ -22,6 +24,11 @@ export const RETRY_MS = 30000;
  */
 export function pollRequest(offline, lastTry, now) {
   return offline && now - lastTry >= RETRY_MS ? "now" : "status";
+}
+
+/** Which banner a sync status shows: "offline", "repair" or null. */
+export function bannerKind(state) {
+  return state === "offline" || state === "repair" ? state : null;
 }
 
 function changes(n) {
@@ -67,18 +74,21 @@ export async function offlineBanner(ctx, onState) {
     },
     "Try now",
   );
-  const banner = h(
-    "div",
-    { class: "banner offline", role: "status" },
-    h("span", { class: "offline-body" }, h("strong", {}, "Offline: "), text, msg),
-    retry,
-  );
+  const offlineBody = h("span", { class: "offline-body" }, h("strong", {}, "Offline: "), text, msg);
+  const repairText = h("span", { class: "offline-text" });
+  const repairBody = h("span", { class: "offline-body" }, h("strong", {}, "Pair again: "), repairText, " ", h("a", { href: "#/sync" }, "Open Sync"));
+  const banner = h("div", { class: "banner offline", role: "status" }, offlineBody, repairBody, retry);
 
   let offline = null;
   function show(next) {
-    const now = next.state === "offline";
+    const kind = bannerKind(next.state);
+    const now = kind === "offline";
     text.textContent = `showing the modules on this computer. ${changes(next.queued)}`;
-    banner.hidden = !now;
+    repairText.textContent = next.error || "this pairing can't sync. Unpair, then pair again with the server's https:// address.";
+    offlineBody.hidden = kind !== "offline";
+    retry.hidden = kind !== "offline";
+    repairBody.hidden = kind !== "repair";
+    banner.hidden = kind === null;
     if (offline !== null && now !== offline) onState(now);
     offline = now;
   }

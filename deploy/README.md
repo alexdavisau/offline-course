@@ -96,6 +96,16 @@ stored in the stack):
 docker exec -it trainer /trainer serve --data-dir /data --create-admin alex
 ```
 
+**Device sync** (the local app pairing with the server) is HTTPS only, so
+it goes through the tunnel origin, `https://trainer.herpaderpa.cc`. The
+account page offers the first `https://` public origin as the pairing
+address, so keep that origin in `--public-origin`. A LAN `http://` origin
+still serves browsers but is never offered for pairing, and the local app
+refuses it. A computer paired over `http://` before 2f shows "Pair again":
+unpair it and pair it again with a new key. Pairing the same install with
+the same account revokes its old device on the server; with a different
+account, revoke the old device on the old account's page.
+
 ## Sizing the sandbox
 
 Capacity is one number: the sandbox slots, the runs that can go at once.

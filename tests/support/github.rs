@@ -250,7 +250,7 @@ pub struct StubConnector {
 }
 
 impl Connector for StubConnector {
-    fn connect(&self, host: &str) -> Connecting {
+    fn connect(&self, host: &str, _port: u16) -> Connecting {
         self.asked.lock().unwrap().push(host.to_string());
         let addr = self.map.get(host).copied();
         Box::pin(async move {
