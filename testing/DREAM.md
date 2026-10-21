@@ -1,5 +1,3 @@
-> **Draft.** Alex finalises this wording before it is used in any reveal.
-
 # The dream
 
 A free platform you can easily deploy anywhere, to help people learn anything and to help organisations bring people on board with business programmes and show the value.
