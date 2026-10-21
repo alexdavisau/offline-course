@@ -2,7 +2,7 @@
 
 A browser-first training framework. Self-contained modules slot in, and one Rust binary (`trainer`) serves them. Lessons are checked automatically: answers, files, SQL, commands, and multi-step criteria. Each lesson gets an embedded editor, terminal or Neovim. Phase 1 is the local app. The server role, sync and login come later.
 
-Bundled modules: `python` (15 lessons) and `vim` (12 lessons). Screens: the library, a module page, the lesson (instructions beside an editor, terminal or Neovim; tabs on a phone), **My progress**, and **Theme** (the configurator). See [Themes](#themes).
+The local app serves the repo's `modules/` (eight modules: `case-0`, `case-1`, `foundations`, `neovim-config`, `python`, `shell`, `sql`, `vim`); the server ships with none ([Server role](#server-role)). Screens: the library, a module page, the lesson (instructions beside an editor, terminal or Neovim; tabs on a phone), **My progress**, and **Theme** (the configurator). See [Themes](#themes).
 
 Every lesson follows the lesson standard in design §3.7 ("Lesson standard"): a `## Concept` section that assumes no knowledge beyond earlier lessons, a worked `## Example`, a `## Try it` task, an optional `## Hint`, and a `## Check` that says in plain words what is checked. The loader rejects a lesson that is missing a required heading. Ideas that aren't specific to the tool get their own short concept lesson first, checked by predicting a result.
 
@@ -12,7 +12,7 @@ Learners never see the `## Check` section; it is for authors and reviewers. `## 
 
 ## Quickstart
 
-Needs Rust (stable). The bundled modules need `python3` and `nvim` on `PATH`.
+Needs Rust (stable). The local app's modules in `modules/` need `python3` and `nvim` on `PATH`.
 
 ```sh
 cargo run -- local --open
@@ -230,8 +230,24 @@ Each folder must pass `trainer validate` (nothing is written otherwise); dotfile
 
 Before Plan 2e.1 the image bundled the repo's eight modules (`case-0`, `case-1`, `foundations`, `neovim-config`, `python`, `shell`, `sql`, `vim`). Progress, working files, assignments and events are keyed by course id, never by where a course came from, so there is no data step:
 
+0. **Before the swap, on the old server:** open the leaderboard of every closed event once (**Events**, each closed event's board), so every final board is frozen and no longer depends on the import; and list the assignments (`GET /api/manage/assignments`) of the ids you mean to import under a visibility rule (step 2). Back up `/data`.
 1. Deploy the new image. Until step 2 those ids are simply missing: the library and **Courses** don't list them, their lessons answer 404, a draft event on one can't open (as after a rollback), and a closed event's kept final board still shows (a board never shown since its close can't be worked out until step 2). Nothing fails to start.
-2. Pack the same modules (`trainer pack modules/* --out library.zip`, at the deployed commit, so the versions match) and upload the package, with **Validate only** first. Each installs as a new import.
+2. Pack the same modules at the deployed commit, so the versions match, and upload each package with **Validate only** first. Each course installs as a new import. One package with no rule, visible to everyone:
+
+   ```sh
+   trainer pack modules/* --out library.zip
+   ```
+
+   **Several packages with different rules.** An upload's visibility rule (the editor on **Courses**, or `?visibility=` on the upload) applies to every course in that package, so split the courses by who should see them. For example a public library and a package for one group:
+
+   ```sh
+   trainer pack modules/python modules/sql modules/shell modules/vim modules/neovim-config --out library.zip
+   trainer pack modules/case-0 modules/case-1 modules/foundations --out cases.zip
+   ```
+
+   Create the group first (**Groups**: a rule names a group by id, and an unknown group is refused), upload `library.zip` with no rule, then `cases.zip` with **Only…** that group. Check the rule on each course's page.
+
+   **Assignments hold a rule back.** Assignments are kept by course id, so one made while a course was bundled still stands. An import whose rule would hide the course from someone with an assignment of it is refused, naming them, on **Validate only** as well (the same rule as changing a course's visibility). Remove those assignments first, or widen the rule to include those people.
 3. Everything reconnects: each learner's progress and working files, assignments, and event boards. `tests/no_bundled.rs` plays exactly this.
 
 Import the same versions the image bundled: an event records its course's version, and a started or closed event scores only that version.

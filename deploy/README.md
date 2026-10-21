@@ -190,6 +190,19 @@ that still bundles `modules/` at `/app/modules`, such as
 the imports of the same ids, so the bundled courses load and the imported
 copies don't (a load problem names each); progress, files and events are
 the same either way, as they are keyed by course id. No data step.
+**But a bundled course is visible to everyone:** the old image ignores the
+visibility rule an import of the same id carries, so a course imported as
+**Only…** a group is shown to every learner from the moment the old image
+starts until you roll forward. (Rolling back to the 2d image in
+`compose.prev.yml` is the same: it has no rules at all.) Don't roll back
+while hidden courses matter. If you must, hide them by other means: a
+bundled course takes no rule, so disable the accounts of the learners who
+mustn't see them (**Admin users**) until you roll forward.
+
+**Before swapping to the no-courses image**, open each closed event's
+leaderboard once on the old server, so its final board is frozen in the
+database and doesn't depend on the course being imported again (README,
+"Moving a server off bundled courses", step 0).
 
 Put back the previous image and its compose together: `compose.prev.yml`
 is stack 39's compose before the test-mode deploy (Plan 2d.1), byte for byte
