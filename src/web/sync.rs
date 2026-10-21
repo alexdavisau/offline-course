@@ -744,6 +744,29 @@ async fn pull(
 
 // ---------- module download ----------
 
+/// The 500 body when a module's files can't be read for a bundle.
+const BUNDLE_READ_FAILED: &str = "The server couldn't read the module's files";
+
+/// A bundle that couldn't be built. A refusal (a cap, a path that can't
+/// travel) keeps its own message; a read error answers a fixed 500 and is
+/// logged here, since its text can name the server's paths.
+fn build_failed(log: Option<&crate::server::LogSink>, e: BuildError) -> ApiError {
+    match e {
+        BuildError::Refused(m) => internal(m),
+        BuildError::Io(e) => {
+            let line = format!("sync: a module bundle couldn't be read: {e}");
+            match log {
+                Some(log) => log(line),
+                None => {
+                    use std::io::Write;
+                    let _ = writeln!(std::io::stderr(), "trainer: {line}");
+                }
+            }
+            internal(BUNDLE_READ_FAILED)
+        }
+    }
+}
+
 /// The server's modules, for a device to download:
 /// `[{id, version, title, summary, requires, size, glyph, accent}]`, `size`
 /// being the bundle's content in bytes. Local-only modules are listed too:
@@ -758,6 +781,7 @@ async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiRes
         return Ok(Json(offered_list(&viewer, list)).into_response());
     }
     let snapshot = set.clone();
+    let log = state.server.as_ref().map(|s| s.log.clone());
     let list = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, BuildError> {
         snapshot
             .modules
@@ -778,7 +802,7 @@ async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiRes
     })
     .await
     .map_err(join_error)?
-    .map_err(internal)?;
+    .map_err(|e| build_failed(log.as_ref(), e))?;
     *MODULE_LIST.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((std::sync::Arc::downgrade(&set), list.clone()));
     Ok(Json(offered_list(&viewer, list)).into_response())
@@ -852,6 +876,7 @@ async fn module_bundle(
             format!("The server has no module {id} {version}"),
         ));
     }
+    let log = state.server.as_ref().map(|s| s.log.clone());
     let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
         let m = set
             .modules
@@ -860,7 +885,7 @@ async fn module_bundle(
             .ok_or_else(|| internal("the module vanished"))?;
         let b = bundle::build(m).map_err(|e| match e {
             BuildError::Refused(m) => error(StatusCode::PAYLOAD_TOO_LARGE, m),
-            BuildError::Io(e) => internal(e),
+            e @ BuildError::Io(_) => build_failed(log.as_ref(), e),
         })?;
         let bytes = serde_json::to_vec(&b).map_err(internal)?;
         if bytes.len() > MAX_WIRE_BYTES {

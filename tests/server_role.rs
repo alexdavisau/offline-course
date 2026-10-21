@@ -782,7 +782,10 @@ async fn healthz_ok_and_fails_when_data_dir_unwritable() {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{v}");
     assert_eq!(v["ok"], false);
-    assert!(v["reason"].is_string(), "{v}");
+    // A fixed reason: the route is public, so the io error and the
+    // probe file's path go to the server log only.
+    assert_eq!(v["reason"], "data directory not writable", "{v}");
+    assert!(!v.to_string().contains(".healthz-"), "{v}");
 }
 
 #[tokio::test]
