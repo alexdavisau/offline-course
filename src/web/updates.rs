@@ -21,7 +21,6 @@ use serde_json::{json, Value};
 use super::courses::{audit, audit_line, managed, refusal, store_failed, stores, ApiResult};
 use super::{error, ApiError, ApiJson, AppState};
 use crate::accounts::{unix_seconds, User};
-use crate::courses::sources::Source;
 use crate::courses::updates::{self, NotNow, Which, CHECK_TOO_SOON, LIVE_EVENT_NOTICE};
 use crate::courses::vet::CHECK_RUNNING;
 use crate::courses::{CourseState, VersionState};
@@ -33,42 +32,6 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
         (Method::POST, "/api/manage/updates/check", post(check_now)),
         (Method::POST, "/api/manage/updates/apply", post(apply)),
     ]
-}
-
-/// The versions a source's last check refused, from its recorded result.
-fn refused_of(s: &Source) -> Vec<Value> {
-    let Some(result) = s
-        .last_result_json
-        .as_deref()
-        .and_then(|r| serde_json::from_str::<Value>(r).ok())
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    if let Some(problems) = result.get("problems").filter(|p| p.is_array()) {
-        out.push(json!({
-            "source": s.full_name(),
-            "course": null,
-            "version": null,
-            "diagnostics": problems,
-        }));
-    }
-    for c in result
-        .get("courses")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        if c["outcome"] == "refused" {
-            out.push(json!({
-                "source": s.full_name(),
-                "course": c["id"],
-                "version": c["version"],
-                "diagnostics": c["diagnostics"],
-            }));
-        }
-    }
-    out
 }
 
 /// `GET /api/manage/updates`: each imported course with a ready update
@@ -128,7 +91,8 @@ async fn list(State(state): State<AppState>, Extension(actor): Extension<User>) 
         .sources()
         .map_err(|e| store_failed(&server, e))?
         .iter()
-        .flat_map(refused_of)
+        .flat_map(updates::refused_of)
+        .map(|r| json!(r))
         .collect();
     let last = server.updates.last().map(|s| s.to_json());
     Ok(Json(json!({
@@ -142,29 +106,17 @@ async fn list(State(state): State<AppState>, Extension(actor): Extension<User>) 
 }
 
 /// `POST /api/manage/updates/check`: starts a check now, in the
-/// background (202); its result shows here when it ends. 409 while one
-/// runs, 429 within a minute of the last one's start.
+/// background (202, audited `update_check`); its result shows here when
+/// it ends. 409 while one runs, 429 within a minute of the last one's
+/// start; neither is audited, as neither changes anything.
 async fn check_now(State(state): State<AppState>, Extension(actor): Extension<User>) -> ApiResult {
     let (server, store) = stores(&state)?;
     let now = unix_seconds(server.clock.now());
-    let refuse = |e: ApiError| {
-        audit(
-            &server,
-            &store,
-            &actor,
-            "update_check",
-            None,
-            "updates",
-            "refused",
-            json!({ "status": e.status().as_u16(), "reason": e.message() }),
-        );
-        e
-    };
-    let hold = server.updates.try_begin(now).map_err(|n| {
-        refuse(match n {
-            NotNow::Running => error(StatusCode::CONFLICT, CHECK_RUNNING),
-            NotNow::TooSoon => error(StatusCode::TOO_MANY_REQUESTS, CHECK_TOO_SOON),
-        })
+    // A refusal changes nothing, so it leaves no row or line: a held-down
+    // button can't grow the log (Task 6 review M6).
+    let hold = server.updates.try_begin(now).map_err(|n| match n {
+        NotNow::Running => error(StatusCode::CONFLICT, CHECK_RUNNING),
+        NotNow::TooSoon => error(StatusCode::TOO_MANY_REQUESTS, CHECK_TOO_SOON),
     })?;
     audit(
         &server,

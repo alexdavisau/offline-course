@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::accounts::{ManualClock, SystemClock, User, UserRole};
 use trainer::courses::github::{SourceError, REJECTED};
+use trainer::courses::policy::FacilitatorScope;
 use trainer::courses::secrets::{Secret, SecretStore};
 use trainer::courses::updates::{
     self, Failure, Sleeper, FIRST_CHECK_AFTER, NO_PUSH_LINE, PUSH_SECRET,
@@ -71,6 +72,10 @@ struct Env {
 
 impl Env {
     fn new() -> Self {
+        Self::with_scope(FacilitatorScope::default())
+    }
+
+    fn with_scope(scope: FacilitatorScope) -> Self {
         let gh = FakeGithub::new();
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
@@ -90,7 +95,7 @@ impl Env {
             cookie_secure: Default::default(),
             data_dir: data.clone(),
             modules_dir: bundled,
-            facilitator_course_scope: Default::default(),
+            facilitator_course_scope: scope,
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let log = Arc::new(Mutex::new(Vec::new()));
@@ -816,6 +821,14 @@ async fn check_now_runs_once_a_minute() {
         .send(&env.fay, Method::POST, &format!("{UPDATES}/check"), None)
         .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    // A refusal changes nothing, so it isn't logged.
+    let checks = |env: &Env| env.rows().iter().filter(|r| r.0 == "update_check").count();
+    assert_eq!(checks(&env), 1);
+    for _ in 0..5 {
+        env.send(&env.fay, Method::POST, &format!("{UPDATES}/check"), None)
+            .await;
+    }
+    assert_eq!(checks(&env), 1);
     env.clock.advance(Duration::from_secs(61));
     let (status, v) = env
         .send(&env.ada, Method::POST, &format!("{UPDATES}/check"), None)
@@ -1009,8 +1022,11 @@ async fn invalid_new_version_shown_not_applied() {
     assert_eq!(r["applied"], json!([]));
     assert_eq!(r["skipped"][0]["id"], "greet", "{r}");
     assert_eq!(env.loaded("greet").as_deref(), Some("1.0.0"));
-    // An unchanged repository keeps showing it.
-    env.check().await;
+    // An unchanged repository keeps showing it, here and to Kuma.
+    let again = env.check().await;
+    assert_eq!(again.unchanged, 1);
+    assert_eq!(again.refused.len(), 1, "{again:?}");
+    assert_eq!(again.kuma_message(), "1 source, 0 updates, 1 refused");
     let (_, v) = env.send(&env.fay, Method::GET, UPDATES, None).await;
     assert_eq!(v["refused"][0]["version"], "1.1.0", "{v}");
 }
@@ -1159,4 +1175,213 @@ fn secret_set_cli_reads_stdin_and_never_echoes() {
     assert!(out.status.success(), "{out:?}");
     assert!(!file.exists());
     assert_eq!(rows("secret_clear").len(), 1);
+}
+
+// ------------------------------------------------------- fix round 1
+
+/// I1: under `--facilitator-course-scope own`, a course the check finds
+/// first belongs to whoever added its source, who can update, hide and
+/// remove it; another facilitator can't.
+#[tokio::test(flavor = "multi_thread")]
+async fn check_found_course_belongs_to_source_adder() {
+    let env = Env::with_scope(FacilitatorScope::Own);
+    let fred = env.user("fred", &[UserRole::Learner, UserRole::Facilitator]);
+    serve_repo(&env.gh, PUBLIC, 'a', &[("greet", &at("greet", "1.0.0"))]);
+    env.add_source(&env.fay, PUBLIC).await;
+    let summary = env.check().await;
+    assert_eq!(summary.new_versions, ["greet@1.0.0"]);
+    let c = env.store().course("greet").unwrap().unwrap();
+    assert_eq!(c.imported_by.as_deref(), Some(env.fay.id.as_str()));
+    // The install itself is still the scheduler's.
+    assert!(env.rows().iter().any(|r| r.0 == "install" && r.2.is_none()));
+    let (_, v) = env.send(&env.fay, Method::GET, UPDATES, None).await;
+    assert_eq!(v["courses"][0]["can_manage"], true, "{v}");
+    let (_, v) = env.send(&fred, Method::GET, UPDATES, None).await;
+    assert_eq!(v["courses"][0]["can_manage"], false, "{v}");
+    // Fred can't; fay can.
+    let (_, r) = env.apply(&fred, json!({"all": true})).await;
+    assert_eq!(r["applied"], json!([]), "{r}");
+    let (_, r) = env.apply(&env.fay, json!({"courses": ["greet"]})).await;
+    assert_eq!(r["applied"][0]["to"], "1.0.0", "{r}");
+    assert_eq!(env.loaded("greet").as_deref(), Some("1.0.0"));
+    let rule = json!({"mode": "only", "targets": [{"user": env.fay.id}]});
+    let vis = "/api/manage/courses/greet/visibility";
+    let (s, v) = env.send(&fred, Method::PUT, vis, Some(rule.clone())).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = env.send(&env.fay, Method::PUT, vis, Some(rule)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, _) = env
+        .send(&fred, Method::DELETE, "/api/manage/courses/greet", None)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, v) = env
+        .send(&env.fay, Method::DELETE, "/api/manage/courses/greet", None)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+/// M1: applying a version retires the lower ready ones, so a roll back
+/// isn't undone by Update all.
+#[tokio::test(flavor = "multi_thread")]
+async fn update_retires_lower_ready_versions() {
+    let env = Env::new();
+    greet_imported(&env).await;
+    serve_repo(&env.gh, PUBLIC, 'c', &[("greet", &at("greet", "1.1.0"))]);
+    env.check().await;
+    serve_repo(&env.gh, PUBLIC, 'd', &[("greet", &at("greet", "1.2.0"))]);
+    env.check().await;
+    let (_, r) = env.apply(&env.ada, json!({"all": true})).await;
+    assert_eq!(r["applied"][0]["to"], "1.2.0", "{r}");
+    let state = |v: &str| {
+        let c = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+        c.query_row(
+            "SELECT state FROM cm_versions WHERE course_id = 'greet' AND version = ?1",
+            [v],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(state("1.1.0"), "superseded");
+    // Roll back to 1.0.0: nothing is offered, and Update all changes nothing.
+    let (s, v) = env
+        .send(
+            &env.ada,
+            Method::POST,
+            "/api/manage/courses/greet/activate",
+            Some(json!({"version": "1.0.0"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, v) = env.send(&env.ada, Method::GET, UPDATES, None).await;
+    assert_eq!(v["courses"], json!([]), "{v}");
+    let (_, r) = env.apply(&env.ada, json!({"all": true})).await;
+    assert_eq!(r["applied"], json!([]), "{r}");
+    assert_eq!(env.loaded("greet").as_deref(), Some("1.0.0"));
+}
+
+/// M4: a removed course isn't downloaded into a version, vetted or
+/// installed by the check.
+#[tokio::test(flavor = "multi_thread")]
+async fn check_leaves_removed_courses_alone() {
+    let env = Env::new();
+    greet_imported(&env).await;
+    let (s, v) = env
+        .send(&env.ada, Method::DELETE, "/api/manage/courses/greet", None)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    serve_repo(&env.gh, PUBLIC, 'c', &[("greet", &at("greet", "1.1.0"))]);
+    let summary = env.check().await;
+    assert!(
+        summary.failed.is_empty() && summary.new_versions.is_empty(),
+        "{summary:?}"
+    );
+    assert!(!env.store().has_version("greet", "1.1.0").unwrap());
+    assert!(!env.data.join("courses/greet/1.1.0").exists());
+    let c = env.store().course("greet").unwrap().unwrap();
+    assert_eq!(c.state, trainer::courses::CourseState::Removed);
+}
+
+const CA_PEM: &[u8] = include_bytes!("fixtures_courses/tls/test-only-ca.pem");
+const LEAF_PEM: &[u8] = include_bytes!("fixtures_courses/tls/test-only-leaf.pem");
+const LEAF_KEY_PEM: &[u8] = include_bytes!("fixtures_courses/tls/test-only-leaf-key.pem");
+
+/// A Kuma over TLS with the test-only certificate (its names are GitHub's,
+/// so the push goes to `https://api.github.com/…`, dialled at the stub).
+async fn tls_kuma() -> (SocketAddr, Arc<Mutex<Vec<Seen>>>) {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(LEAF_PEM)
+        .map(Result::unwrap)
+        .collect();
+    let key = PrivateKeyDer::from_pem_slice(LEAF_KEY_PEM).unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(certs, key)
+    .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let (acceptor, log) = (acceptor.clone(), log.clone());
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                if let Some(s) = parse_head("kuma", &head) {
+                    log.lock().unwrap().push(s);
+                }
+                let reply = Reply::new(200, r#"{"ok":true}"#);
+                let _ = tls.write_all(&render(&reply)).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    (addr, seen)
+}
+
+/// M5: an `https:` push goes through the injectable TLS connector, which
+/// checks the certificate.
+#[tokio::test(flavor = "multi_thread")]
+async fn https_push_through_the_tls_connector() {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::CertificateDer;
+    use trainer::courses::https::TlsConnector;
+    let env = Env::new();
+    let (addr, seen) = tls_kuma().await;
+    let ca: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(CA_PEM)
+        .map(Result::unwrap)
+        .collect();
+    let host = "api.github.com";
+    env.server().updates.set_tls_connector(Arc::new(
+        TlsConnector::with_roots(ca).unwrap().resolving(host, addr),
+    ));
+    env.set_push(&format!(
+        "https://{host}/api/push/{PUSH_TOKEN}?status=up&msg=OK"
+    ));
+    let summary = env.check().await;
+    assert!(summary.ok());
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:#?}");
+    let (path, status, msg) = push_parts(&got[0]);
+    assert_eq!(path, format!("/api/push/{PUSH_TOKEN}"));
+    assert_eq!(
+        (status.as_str(), msg.as_str()),
+        ("up", "0 sources, 0 updates")
+    );
+    assert_eq!(got[0].header("host"), Some(host));
+    // A connector that doesn't trust the test CA: no push, one line.
+    env.server()
+        .updates
+        .set_tls_connector(Arc::new(TlsConnector::webpki().resolving(host, addr)));
+    let before = env.lines().len();
+    env.check().await;
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    let lines = env.lines().split_off(before);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.contains("Kuma push failed"))
+            .count(),
+        1,
+        "{lines:#?}"
+    );
 }

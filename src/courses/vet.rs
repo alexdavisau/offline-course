@@ -385,9 +385,14 @@ struct Ctx {
     /// The rule a new course gets (an upload's `visibility`); `None`
     /// leaves the default, visible to all.
     visibility: Option<Visibility>,
-    /// The scheduler's job (`by` is `None`): it installs what it finds as
-    /// `ready` and never activates or restores anything; **Update** does.
+    /// The scheduler's job ([`run_scheduled`]): it installs what it finds
+    /// as `ready` and never activates or restores anything; **Update**
+    /// does. Set only by `run_scheduled`, never inferred from `by`.
     never_activate: bool,
+    /// Who a course new to the store is recorded as imported by when no
+    /// person imports it: the daily check's source's adder, so they can
+    /// manage it under `--facilitator-course-scope own`.
+    owner: Option<String>,
 }
 
 /// Starts a job that vets and installs `package`'s courses from `origin`,
@@ -403,7 +408,7 @@ pub fn run(
     by: Option<&str>,
     dry_run: bool,
 ) -> Result<JobId, Refusal> {
-    start(state, None, package, origin, by, dry_run, None)
+    start(state, None, package, origin, by, dry_run, None, None)
 }
 
 /// [`run`], giving each course the package installs as new the rule
@@ -417,7 +422,7 @@ pub fn run_with_visibility(
     dry_run: bool,
     visibility: Option<Visibility>,
 ) -> Result<JobId, Refusal> {
-    start(state, None, package, origin, by, dry_run, visibility)
+    start(state, None, package, origin, by, dry_run, visibility, None)
 }
 
 /// [`run_with_visibility`] for a person (`by`) who already holds the slot:
@@ -441,22 +446,42 @@ pub fn run_reserved(
         Some(by),
         dry_run,
         visibility,
+        None,
     )
 }
 
 /// The scheduler's job (the daily check, Plan 2e Task 6) on the slot it
 /// waited for ([`Jobs::reserve_waiting`]). Nothing it finds is activated:
 /// a new version, or a course the source never had, is installed as
-/// `ready`, and a removed course stays removed.
+/// `ready`, and a removed course stays removed (and isn't vetted). A
+/// course new to the store is recorded as imported by `owner`, the
+/// source's adder (Task 6 review I1).
 pub fn run_scheduled(
     state: &AppState,
     reservation: Reservation,
     package: Package,
     origin: Origin,
+    owner: Option<String>,
 ) -> Result<JobId, Refusal> {
-    start(state, Some(reservation), package, origin, None, false, None)
+    let scheduled = Scheduled { owner };
+    start(
+        state,
+        Some(reservation),
+        package,
+        origin,
+        None,
+        false,
+        None,
+        Some(scheduled),
+    )
 }
 
+/// What marks a job as the scheduler's, and who its new courses belong to.
+struct Scheduled {
+    owner: Option<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn start(
     state: &AppState,
     reservation: Option<Reservation>,
@@ -465,6 +490,7 @@ fn start(
     by: Option<&str>,
     dry_run: bool,
     visibility: Option<Visibility>,
+    scheduled: Option<Scheduled>,
 ) -> Result<JobId, Refusal> {
     let server = state
         .server
@@ -542,7 +568,8 @@ fn start(
         origin,
         dry_run,
         visibility,
-        never_activate: by.is_none(),
+        never_activate: scheduled.is_some(),
+        owner: scheduled.and_then(|s| s.owner),
     };
     handle.spawn(async move {
         let permit = match permit {
@@ -714,6 +741,19 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
     };
     let text = |d: Vec<Diagnostic>| d.iter().map(ToString::to_string).collect::<Vec<_>>();
 
+    // The daily check leaves a removed course alone: no staging, no
+    // vetting, no version nobody would see (Task 6 review M4).
+    if ctx.never_activate
+        && ctx
+            .store
+            .course(&b.id)
+            .ok()
+            .flatten()
+            .is_some_and(|c| c.state == CourseState::Removed)
+    {
+        let why = format!("{name}: removed, so the daily check leaves it alone");
+        return Ok((done(report, Outcome::Noop, vec![why]), false));
+    }
     let plan = match ctx
         .store
         .plan_install_files(&b.id, &b.version, &b.files, &ctx.origin, bundled)
@@ -744,11 +784,10 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         }
     }
     // A removed course comes back when its source imports it again.
-    // The scheduler never restores one (its new version waits as `ready`).
-    let removed = !ctx.never_activate
-        && ctx.store.course(&b.id).ok().flatten().is_some_and(|c| {
-            c.state == CourseState::Removed && c.source_id.as_deref() == ctx.origin.source_id()
-        });
+    // The scheduler never gets here with one (above).
+    let removed = ctx.store.course(&b.id).ok().flatten().is_some_and(|c| {
+        c.state == CourseState::Removed && c.source_id.as_deref() == ctx.origin.source_id()
+    });
     if plan == InstallPlan::NoOp {
         if !removed {
             return Ok((done(report, Outcome::Noop, vec![]), false));
@@ -810,7 +849,7 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
     };
     let vetting = json!({ "vetting": vetting, "skipped_files": report.skipped_files });
     // A new course's rule goes in with its row, before anything loads it.
-    if let Err(r) = ctx.store.record_install_with_visibility(
+    if let Err(r) = ctx.store.record_install_owned(
         &report.id,
         &report.version,
         &plan,
@@ -818,6 +857,7 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
         &vetting,
         by,
         ctx.visibility.as_ref(),
+        ctx.owner.as_deref().or(by),
     ) {
         // Never a folder without its row.
         let _ = std::fs::remove_dir_all(&dir);

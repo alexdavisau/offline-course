@@ -615,6 +615,26 @@ impl CourseStore {
         by: Option<&str>,
         visibility: Option<&visibility::Visibility>,
     ) -> Result<(), Refusal> {
+        self.record_install_owned(id, version, plan, origin, vetting, by, visibility, by)
+    }
+
+    /// [`record_install_with_visibility`](Self::record_install_with_visibility),
+    /// recording a new course as imported by `imported_by` while the
+    /// `install` row's actor stays `by`: the daily check (actor `None`)
+    /// records the source's adder, so they can manage what it found under
+    /// `--facilitator-course-scope own` (Task 6 review I1).
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_install_owned(
+        &self,
+        id: &str,
+        version: &str,
+        plan: &InstallPlan,
+        origin: &Origin,
+        vetting: &serde_json::Value,
+        by: Option<&str>,
+        visibility: Option<&visibility::Visibility>,
+        imported_by: Option<&str>,
+    ) -> Result<(), Refusal> {
         let Some(digest) = plan.digest() else {
             return Ok(());
         };
@@ -627,7 +647,7 @@ impl CourseStore {
                 tx.execute(
                     "INSERT INTO cm_courses (id, source_id, active_version, state, visibility_json, \
                      imported_by, imported_at) VALUES (?1, ?2, NULL, 'active', ?3, ?4, ?5)",
-                    params![id, origin.source_id(), rule_json, by, now],
+                    params![id, origin.source_id(), rule_json, imported_by, now],
                 )
                 .map_err(|e| match e {
                     rusqlite::Error::SqliteFailure(f, _)
@@ -765,6 +785,22 @@ impl CourseStore {
                     "UPDATE cm_courses SET active_version = ?2, state = 'active' WHERE id = ?1",
                     params![course, version],
                 )?;
+                // A lower version still `ready` is retired with it, so a
+                // later roll back isn't undone by Update all offering it
+                // (Task 6 review M1).
+                if let Some(now_at) = parse_version(version) {
+                    for v in get_versions(tx, course).map_err(Refusal::Store)? {
+                        if v.state == VersionState::Ready
+                            && parse_version(&v.version).is_some_and(|p| p < now_at)
+                        {
+                            tx.execute(
+                                "UPDATE cm_versions SET state = 'superseded' \
+                                 WHERE course_id = ?1 AND version = ?2",
+                                params![course, v.version],
+                            )?;
+                        }
+                    }
+                }
                 "ok"
             };
             append(

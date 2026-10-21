@@ -43,7 +43,7 @@ use serde_json::{json, Value};
 use tokio::sync::OwnedMutexGuard;
 
 use super::github::{self, SourceError};
-use super::https::{self, TlsConnector};
+use super::https::{self, Connector, TlsConnector};
 use super::package;
 use super::policy::Managed;
 use super::secrets::{Secret, SecretStore};
@@ -217,12 +217,26 @@ pub enum NotNow {
 }
 
 /// The checks' state, in memory (`ServerState.updates`): the last result,
-/// when the last one started, and the one-at-a-time hold.
-#[derive(Default)]
+/// when the last one started, the one-at-a-time hold, and how an `https:`
+/// push reaches its host.
 pub struct Updates {
     last: Mutex<Option<CheckSummary>>,
     started_at: Mutex<Option<i64>>,
     running: Arc<tokio::sync::Mutex<()>>,
+    /// TCP then TLS for an `https:` push: [`TlsConnector::webpki`] in
+    /// production; tests swap in one trusting a test-only CA (E12).
+    tls: Mutex<Arc<dyn Connector>>,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Updates {
+            last: Mutex::default(),
+            started_at: Mutex::default(),
+            running: Arc::default(),
+            tls: Mutex::new(Arc::new(TlsConnector::webpki())),
+        }
+    }
 }
 
 impl std::fmt::Debug for Updates {
@@ -274,6 +288,15 @@ impl Updates {
         }
         *started = Some(now);
         Ok(CheckHold { _hold: hold })
+    }
+
+    /// How an `https:` push connects from now on (tests).
+    pub fn set_tls_connector(&self, c: Arc<dyn Connector>) {
+        *lock(&self.tls) = c;
+    }
+
+    fn tls(&self) -> Arc<dyn Connector> {
+        lock(&self.tls).clone()
     }
 
     /// The hold for the scheduler: it waits for a running check to end.
@@ -371,7 +394,8 @@ pub async fn run_held(state: AppState, by: Option<String>, hold: CheckHold) -> C
         }
     }
     let push = push_secret(&server);
-    report(&summary, push.as_ref(), &server.log).await;
+    let tls = server.updates.tls();
+    report_with(&summary, push.as_ref(), &server.log, tls.as_ref()).await;
     drop(hold);
     summary
 }
@@ -408,6 +432,46 @@ fn last_result(s: &Source) -> Value {
         .and_then(|r| serde_json::from_str::<Value>(r).ok())
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}))
+}
+
+/// The versions source `s`'s last recorded check refused (still listed
+/// on the Updates screen until the source changes again).
+pub fn refused_of(s: &Source) -> Vec<Refused> {
+    let result = last_result(s);
+    let mut out = Vec::new();
+    if let Some(problems) = result.get("problems").and_then(Value::as_array) {
+        out.push(Refused {
+            source: s.full_name(),
+            course: None,
+            version: None,
+            diagnostics: strings(problems),
+        });
+    }
+    for c in result
+        .get("courses")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if c["outcome"] == "refused" {
+            out.push(Refused {
+                source: s.full_name(),
+                course: c["id"].as_str().map(str::to_string),
+                version: c["version"].as_str().map(str::to_string),
+                diagnostics: c["diagnostics"]
+                    .as_array()
+                    .map(|d| strings(d))
+                    .unwrap_or_default(),
+            });
+        }
+    }
+    out
+}
+
+fn strings(v: &[Value]) -> Vec<String> {
+    v.iter()
+        .filter_map(|d| d.as_str().map(str::to_string))
+        .collect()
 }
 
 /// One source's part of a check, into `summary`; each outcome is recorded
@@ -453,7 +517,9 @@ async fn check_source(
     };
     if s.last_commit.as_deref() == Some(sha.as_str()) {
         summary.unchanged += 1;
-        // What the last check found (a refused version) stays listed.
+        // What the last check found (a refused version) stays listed, on
+        // the Updates screen and in Kuma's message (Task 6 review M2).
+        summary.refused.extend(refused_of(s));
         let mut result = last_result(s);
         result["ok"] = json!(true);
         result["commit"] = json!(sha);
@@ -499,7 +565,7 @@ async fn check_source(
         source: s.id.clone(),
         commit: sha.clone(),
     };
-    let job = match vet::run_scheduled(state, reservation, pkg, origin) {
+    let job = match vet::run_scheduled(state, reservation, pkg, origin, s.added_by.clone()) {
         Ok(j) => j,
         Err(r) => {
             if let Refusal::Store(e) = &r {
@@ -550,10 +616,20 @@ async fn check_source(
 /// took it. Not set: nothing, silently. A failed push is one log line
 /// without the URL, and never changes the check's result.
 pub async fn report(summary: &CheckSummary, push: Option<&Secret>, log: &LogSink) -> bool {
+    report_with(summary, push, log, &TlsConnector::webpki()).await
+}
+
+/// [`report`], an `https:` push connecting through `tls`.
+pub async fn report_with(
+    summary: &CheckSummary,
+    push: Option<&Secret>,
+    log: &LogSink,
+    tls: &dyn Connector,
+) -> bool {
     let Some(url) = push else {
         return false;
     };
-    match push_to(url, summary.kuma_status(), &summary.kuma_message()).await {
+    match push_to(url, summary.kuma_status(), &summary.kuma_message(), tls).await {
         Ok(()) => true,
         Err(why) => {
             log(format!("course update check: the Kuma push failed: {why}"));
@@ -624,7 +700,7 @@ pub fn encode(s: &str) -> String {
 /// One push: plain HTTP through the existing client (Kuma on Josie is
 /// `http://…:3001`), HTTPS through the C3 client on port 443, each within
 /// [`PUSH_TIMEOUT`]. Kuma answers `{"ok": true}`; anything else fails.
-async fn push_to(url: &Secret, status: &str, msg: &str) -> Result<(), String> {
+async fn push_to(url: &Secret, status: &str, msg: &str, tls: &dyn Connector) -> Result<(), String> {
     let target = push_target(url.expose()).map_err(str::to_string)?;
     let path = format!(
         "{}?status={}&msg={}&ping=",
@@ -654,15 +730,7 @@ async fn push_to(url: &Secret, status: &str, msg: &str) -> Result<(), String> {
                 ),
                 (ACCEPT, HeaderValue::from_static("application/json")),
             ];
-            let connector = TlsConnector::webpki();
-            let work = https::get(
-                &connector,
-                &host,
-                &path,
-                headers,
-                MAX_PUSH_ANSWER,
-                PUSH_TIMEOUT,
-            );
+            let work = https::get(tls, &host, &path, headers, MAX_PUSH_ANSWER, PUSH_TIMEOUT);
             let res = tokio::time::timeout(PUSH_TIMEOUT, work)
                 .await
                 .map_err(|_| "no answer".to_string())?

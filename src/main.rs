@@ -122,7 +122,7 @@ enum SecretAction {
 fn read_secret_value() -> anyhow::Result<String> {
     use std::io::{IsTerminal, Read};
     if std::io::stdin().is_terminal() {
-        return trainer::server::prompt_hidden("Value (not shown): ");
+        return trainer::server::prompt_hidden_value("Value (not shown): ", "value");
     }
     let mut buf = Vec::new();
     std::io::stdin()

@@ -839,9 +839,22 @@ fn collect_password(
     bail!("{last}")
 }
 
-/// Reads one line from the terminal on stdin with echo turned off.
+/// Reads one password from the terminal on stdin with echo turned off.
 #[cfg(unix)]
-pub fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
+fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
+    prompt_hidden_value(prompt, "password")
+}
+
+#[cfg(not(unix))]
+fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
+    bail!("pass --password-stdin on this platform")
+}
+
+/// Reads one line from the terminal on stdin with echo turned off; an
+/// empty one is refused as "no `what` entered" (`trainer secret set`
+/// asks for a value, not a password).
+#[cfg(unix)]
+pub fn prompt_hidden_value(prompt: &str, what: &str) -> anyhow::Result<String> {
     use std::io::{BufRead, Write};
 
     /// The settings to put back, for the Ctrl-C handler. Written once
@@ -904,14 +917,14 @@ pub fn prompt_hidden(prompt: &str) -> anyhow::Result<String> {
     drop(restore);
     let pw = line.trim_end_matches(['\n', '\r']).to_string();
     if pw.is_empty() {
-        bail!("no password entered");
+        bail!("no {what} entered");
     }
     Ok(pw)
 }
 
 #[cfg(not(unix))]
-pub fn prompt_hidden(_prompt: &str) -> anyhow::Result<String> {
-    bail!("pass --password-stdin on this platform")
+pub fn prompt_hidden_value(_prompt: &str, _what: &str) -> anyhow::Result<String> {
+    bail!("this platform can't read a hidden value; pipe it on standard input")
 }
 
 /// The sandbox `serve` asked for, built and self-tested; `None` without
