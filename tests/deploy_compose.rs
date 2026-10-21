@@ -84,20 +84,20 @@ fn image(text: &str) -> &str {
         .expect("the compose names an image")
 }
 
-/// The rollback stack is the one this compose replaces: the Plan 2d
+/// The rollback stack is the one this compose replaces: the Plan 2d.1
 /// stack, byte for byte, which differs from this one only in its image
 /// (P15), so it goes back as it was (deploy/README.md, "Rollback").
 #[test]
 fn the_previous_compose_is_a_whole_rollback() {
     let prev = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.prev.yml")).unwrap();
     let now = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.yml")).unwrap();
-    assert_eq!(image(&prev), "trainer-local:2026-10-21-85b3e62");
+    assert_eq!(image(&prev), "trainer-local:2026-10-21-74b5aae");
     assert_ne!(image(&prev), image(&now));
-    // The 2d stack was this script's output for its image.
+    // The 2d.1 stack was this script's output for its image.
     assert_eq!(
-        rendered(&[("TRAINER_IMAGE", "trainer-local:2026-10-21-85b3e62")]),
+        rendered(&[("TRAINER_IMAGE", "trainer-local:2026-10-21-74b5aae")]),
         prev,
-        "compose.prev.yml is not the 2d stack"
+        "compose.prev.yml is not the 2d.1 stack"
     );
     let differ: Vec<(&str, &str)> = prev
         .lines()
