@@ -1,6 +1,6 @@
 //! JSON endpoints under `/api`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,7 +36,7 @@ use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
 use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
 use crate::process::LOCAL_ONLY;
-use crate::progress::{Event, EventKind, Learner};
+use crate::progress::{done_keys, Event, EventKind, Learner};
 use crate::validate::{
     refused_link_scheme, removed_list, run_against_solution, run_in_with, with_context_exec,
 };
@@ -474,6 +474,36 @@ fn done_set(state: &AppState, learner: &str, m: &Module) -> Result<HashSet<Strin
     state.store.done_lessons(learner, m).map_err(internal)
 }
 
+/// The histories one request has read, by acting learner id: each is
+/// read once however many modules ask for it (R6). Per request only,
+/// never shared between requests or users.
+#[derive(Default)]
+struct Histories {
+    by_id: HashMap<String, Vec<Event>>,
+}
+
+impl Histories {
+    /// `id`'s history ([`ProgressStore::events_for`], its identity set),
+    /// read on first use.
+    ///
+    /// [`ProgressStore::events_for`]: crate::progress::ProgressStore::events_for
+    fn of(&mut self, state: &AppState, id: &str) -> Result<&[Event], ApiError> {
+        if !self.by_id.contains_key(id) {
+            let events = state.store.events_for(id).map_err(internal)?;
+            self.by_id.insert(id.to_string(), events);
+        }
+        Ok(&self.by_id[id])
+    }
+}
+
+/// Runs `f`, a handler's database work, on the blocking pool, so a long
+/// history read never holds an async worker.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(f).await.map_err(internal)?
+}
+
 /// A lesson located by index so it can move into blocking tasks without cloning.
 pub(super) struct Target {
     set: Arc<ModuleSet>,
@@ -563,18 +593,32 @@ async fn create_learner(
 /// table's progress; a live event that doesn't read shows none of
 /// anyone's progress on its module.
 async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
+    let (st, h) = (state.clone(), headers.clone());
+    let mut out = blocking(move || library(&st, &h)).await?;
+    out.extend(remote_modules(&state, &headers).await?);
+    Ok(Json(out).into_response())
+}
+
+/// [`list_modules`]'s own courses, off the async workers: each acting
+/// identity's history is read once ([`Histories`]).
+fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError> {
     let set = state.modules.snapshot();
-    let who = resolve_learner(&state, &headers).map_err(internal)?;
-    let viewer = viewer(&state, &headers)?;
+    let who = resolve_learner(state, headers).map_err(internal)?;
+    let viewer = viewer(state, headers)?;
+    let mut histories = Histories::default();
     let mut out = Vec::new();
     for m in set.modules.iter().filter(|m| viewer.sees(&m.id)) {
         let (total, done) = match &who {
             None => (m.lessons().count(), HashSet::new()),
-            Some(who) => match module_view(&state, who, m) {
-                Ok(ModuleView::Own) => (m.lessons().count(), done_set(&state, &who.id, m)?),
+            Some(who) => match module_view(state, who, m) {
+                Ok(ModuleView::Own) => (
+                    m.lessons().count(),
+                    done_keys(histories.of(state, &who.id)?, m),
+                ),
                 Ok(ModuleView::Event(v)) => {
+                    // The table, by its exact id: teams are never linked.
                     let done = match v.learner_id() {
-                        Some(team) => done_set(&state, team, m)?,
+                        Some(team) => done_keys(histories.of(state, team)?, m),
                         None => HashSet::new(),
                     };
                     let in_scope = |k: &String| v.in_scope(k);
@@ -595,13 +639,12 @@ async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiR
             "accent": m.accent,
             "total": total,
             "done": done.len(),
-            "runs_here": module_runs_here(&state, m),
-            "local_lessons": local_lessons(&state, m),
+            "runs_here": module_runs_here(state, m),
+            "local_lessons": local_lessons(state, m),
             "version": m.version,
         }));
     }
-    out.extend(remote_modules(&state, &headers).await?);
-    Ok(Json(out).into_response())
+    Ok(out)
 }
 
 /// The local app's offer of the paired server's modules not on this
@@ -862,6 +905,12 @@ async fn lesson(
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
+    blocking(move || lesson_body(state, headers, id, key)).await
+}
+
+/// [`lesson`], off the async workers: one history read, the acting
+/// learner's.
+fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> ApiResult {
     let t = Target::find(&state, &headers, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     let who = resolve_learner(&state, &headers).map_err(internal)?;
@@ -884,17 +933,14 @@ async fn lesson(
     };
     // Progress and work are the acting learner's: a member's table.
     let acting = g.as_ref().map(Gate::learner_id);
-    // A table's events are read once, by its exact id (P3).
-    let (done, events) = match (&g, acting) {
-        (Some(Gate::Event(team)), Some(id)) => {
-            (done_set(&state, id, m)?, table_events(&state, team)?)
-        }
-        (_, Some(id)) => (
-            done_set(&state, id, m)?,
-            state.store.events_for(id).map_err(internal)?,
-        ),
-        (_, None) => (HashSet::new(), vec![]),
+    // One read: a table's events by its exact id (P3), otherwise the
+    // learner's identity set.
+    let events = match (&g, acting) {
+        (Some(Gate::Event(team)), Some(_)) => table_events(&state, team)?,
+        (_, Some(id)) => state.store.events_for(id).map_err(internal)?,
+        (_, None) => vec![],
     };
+    let done = done_keys(&events, m);
     // A member is shown only the event's lessons (P32).
     let view = g.as_ref().and_then(Gate::view);
     let shown_here = |k: &str| view.is_none_or(|v| v.in_scope(k));
@@ -1437,8 +1483,13 @@ async fn hint(
 async fn progress(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(q): Query<std::collections::HashMap<String, String>>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
+    // The read and the summary, off the async workers.
+    blocking(move || progress_body(state, headers, q)).await
+}
+
+fn progress_body(state: AppState, headers: HeaderMap, q: HashMap<String, String>) -> ApiResult {
     let who = learner(&state, &headers)?;
     let tz = match q.get("tz") {
         None => 0,
