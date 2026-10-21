@@ -35,6 +35,7 @@ mod prefs;
 #[cfg(feature = "local")]
 mod pty;
 pub mod roles;
+mod sources;
 mod sync;
 pub mod sync_client;
 mod theme;

@@ -45,7 +45,7 @@ use crate::module::parse_version;
 use crate::server::ServerState;
 use crate::web::LibrarySource;
 
-type ApiResult = Result<Response, ApiError>;
+pub(super) type ApiResult = Result<Response, ApiError>;
 
 /// Why a course page can't show its log: a row this binary can't read
 /// (Task 2 re-review N2).
@@ -72,11 +72,15 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
         ),
         (Method::DELETE, "/api/manage/courses/{id}", delete(remove)),
     ]
+    .into_iter()
+    // GitHub sources (Task 5).
+    .chain(super::sources::handlers())
+    .collect()
 }
 
 /// The server state and the library's course store; these routes are
 /// never mounted in the local app.
-fn stores(state: &AppState) -> Result<(Arc<ServerState>, Arc<CourseStore>), ApiError> {
+pub(super) fn stores(state: &AppState) -> Result<(Arc<ServerState>, Arc<CourseStore>), ApiError> {
     let server = server_state(state)
         .cloned()
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "no such endpoint"))?;
@@ -105,7 +109,7 @@ fn bundled_refusal(id: &str) -> ApiError {
 }
 
 /// A store refusal as a response; a store failure is logged, never shown.
-fn refusal(server: &ServerState, r: &Refusal) -> ApiError {
+pub(super) fn refusal(server: &ServerState, r: &Refusal) -> ApiError {
     if let Refusal::Store(e) = r {
         (server.log)(format!("courses: the course store failed: {e:#}"));
     }
@@ -113,14 +117,20 @@ fn refusal(server: &ServerState, r: &Refusal) -> ApiError {
     error(status, r.to_string())
 }
 
-fn store_failed(server: &ServerState, e: impl std::fmt::Display) -> ApiError {
+pub(super) fn store_failed(server: &ServerState, e: impl std::fmt::Display) -> ApiError {
     (server.log)(format!("courses: the course store failed: {e}"));
     error(StatusCode::INTERNAL_SERVER_ERROR, "The course store failed")
 }
 
 /// One audit line (§3.12): the action, its target (quoted, so a name
 /// can't add a line), the actor's username and the outcome.
-fn audit_line(server: &ServerState, actor: &User, action: &str, target: &str, outcome: &str) {
+pub(super) fn audit_line(
+    server: &ServerState,
+    actor: &User,
+    action: &str,
+    target: &str,
+    outcome: &str,
+) {
     (server.log)(format!(
         "courses: action {action} target {target:?} actor {} outcome {outcome}",
         actor.username
@@ -130,7 +140,7 @@ fn audit_line(server: &ServerState, actor: &User, action: &str, target: &str, ou
 /// [`audit_line`] and its `cm_log` row, for an outcome no store
 /// transaction recorded. A row that can't be written is logged too.
 #[allow(clippy::too_many_arguments)]
-fn audit(
+pub(super) fn audit(
     server: &ServerState,
     store: &CourseStore,
     actor: &User,
@@ -140,11 +150,29 @@ fn audit(
     outcome: &str,
     data: Value,
 ) {
+    audit_with_source(
+        server, store, actor, action, course, None, target, outcome, data,
+    )
+}
+
+/// [`audit`] for a row about a GitHub source as well (Task 5).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn audit_with_source(
+    server: &ServerState,
+    store: &CourseStore,
+    actor: &User,
+    action: &str,
+    course: Option<&str>,
+    source: Option<&str>,
+    target: &str,
+    outcome: &str,
+    data: Value,
+) {
     if let Err(e) = store.append_log(&LogEntry {
         actor: Some(&actor.id),
         action,
         course_id: course,
-        source_id: None,
+        source_id: source,
         outcome,
         data,
     }) {
@@ -181,13 +209,13 @@ fn door(
 }
 
 /// What the policy weighs for an imported course.
-fn managed(c: &Course) -> Managed<'_> {
+pub(super) fn managed(c: &Course) -> Managed<'_> {
     Managed::Imported {
         imported_by: c.imported_by.as_deref(),
     }
 }
 
-fn forbidden(id: &str) -> ApiError {
+pub(super) fn forbidden(id: &str) -> ApiError {
     error(
         StatusCode::FORBIDDEN,
         format!("You can manage only the courses you imported, and {id} isn't one of them"),
@@ -195,7 +223,7 @@ fn forbidden(id: &str) -> ApiError {
 }
 
 /// A username for a user id, or the id when the account is gone.
-fn username(server: &ServerState, id: Option<&str>) -> Value {
+pub(super) fn username(server: &ServerState, id: Option<&str>) -> Value {
     match id {
         None => Value::Null,
         Some(id) => match server.accounts.get(id) {

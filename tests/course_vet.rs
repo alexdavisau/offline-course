@@ -96,6 +96,7 @@ impl Env {
                 }
                 sink.lock().unwrap().push(line)
             }),
+            ..ServerHooks::default()
         };
         let mut state = AppState::server_with(modules, config, hooks).unwrap();
         setup(&mut state);

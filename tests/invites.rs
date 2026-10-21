@@ -73,6 +73,7 @@ impl Server {
         let hooks = ServerHooks {
             clock: clock.clone(),
             log: Arc::new(|_| {}),
+            ..ServerHooks::default()
         };
         let cfg = config(data.path(), modules.path(), &[LAN_ORIGIN, TUNNEL_ORIGIN]);
         let state = AppState::server_with(shared, cfg, hooks).unwrap();

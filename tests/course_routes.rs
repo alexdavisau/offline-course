@@ -6,6 +6,8 @@
 //! id `events`); imports are the neutral `notes` course, given a second
 //! chapter so an event can play it.
 
+#[path = "support/github.rs"]
+mod github_stub;
 #[path = "support/zips.rs"]
 mod zips;
 
@@ -71,6 +73,8 @@ struct Env {
     ada: User,
     /// A facilitator.
     fay: User,
+    /// GitHub, for the source routes (Task 5): a local fake.
+    gh: github_stub::FakeGithub,
 }
 
 impl Env {
@@ -115,9 +119,11 @@ impl Env {
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = log.clone();
         let clock = Arc::new(ManualClock::new(SystemTime::now()));
+        let gh = github_stub::FakeGithub::new();
         let hooks = ServerHooks {
             clock: clock.clone(),
             log: Arc::new(move |line| sink.lock().unwrap().push(line)),
+            github: gh.hooks(),
         };
         let state = AppState::server_with(Arc::new(modules), config, hooks).unwrap();
         let peer: std::net::SocketAddr = "192.168.1.50:50000".parse().unwrap();
@@ -132,6 +138,7 @@ impl Env {
             clock,
             ada: dummy(),
             fay: dummy(),
+            gh,
         };
         env.ada = env.user("ada", &[UserRole::Admin]);
         env.fay = env.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
@@ -363,6 +370,22 @@ impl Env {
 
     fn lines(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
+    }
+
+    /// The `source_id` of each `cm_log` row logged as `action`, after the
+    /// first `skip` rows.
+    fn source_ids(&self, skip: usize, action: &str) -> Vec<Option<String>> {
+        let conn = rusqlite::Connection::open(self.data.join("progress.db")).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT action, source_id FROM cm_log ORDER BY seq")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .skip(skip)
+            .filter(|(a, _)| a == action)
+            .map(|(_, s)| s)
+            .collect()
     }
 
     /// The `cm_log` rows, oldest first.
@@ -997,6 +1020,11 @@ fn audited_action(method: &Method, path: &str) -> &'static str {
         ("POST", "/api/manage/courses/upload") => "upload",
         ("POST", "/api/manage/courses/{id}/activate") => "activate",
         ("DELETE", "/api/manage/courses/{id}") => "remove",
+        ("POST", "/api/manage/sources") => "source_add",
+        ("DELETE", "/api/manage/sources/{src}") => "source_remove",
+        ("PUT", "/api/manage/sources/{src}/secret") => "secret_set",
+        ("DELETE", "/api/manage/sources/{src}/secret") => "secret_clear",
+        ("POST", "/api/manage/sources/{src}/import") => "source_import",
         _ => panic!("say how {method} {path} is audited"),
     }
 }
@@ -1008,12 +1036,57 @@ async fn every_course_mutation_logged() {
         let env = Env::new();
         env.import_one(&env.ada, "1.0.0").await;
         env.import_one(&env.ada, "1.1.0").await;
+        // A source route acts on a source ada added, whose (fake)
+        // repository holds `greet`.
+        let about_source = path.starts_with("/api/manage/sources");
+        let src = if about_source {
+            let sha = github_stub::sha('a');
+            env.gh.add(github_stub::FakeRepo {
+                owner: "alexdavisau".into(),
+                repo: "trainersaurus".into(),
+                token: None,
+                sha: sha.clone(),
+                zip: github_stub::zipball(
+                    "alexdavisau",
+                    "trainersaurus",
+                    &sha,
+                    &[("greet", &course("greet"))],
+                    &[],
+                ),
+            });
+            env.store
+                .add_source(
+                    "alexdavisau",
+                    "trainersaurus",
+                    None,
+                    None,
+                    Some(&env.ada.id),
+                )
+                .unwrap()
+                .id
+        } else {
+            String::new()
+        };
         let rows_before = env.rows().len();
         let lines_before = env.lines().len();
-        let uri = path.replace("{id}", "notes");
+        let uri = path.replace("{id}", "notes").replace("{src}", &src);
         let (status, body) = match action {
             "upload" => env.upload(&env.fay, notes_zip("1.2.0"), "").await,
             "activate" => env.activate(&env.fay, "notes", "1.0.0").await,
+            "source_add" => {
+                let repo = json!({"repo": "alexdavisau/trainersaurus-private"});
+                env.send(&env.fay, Method::POST, &uri, Some(repo)).await
+            }
+            "secret_set" => {
+                env.raw(
+                    Some(&env.fay),
+                    Method::PUT,
+                    &uri,
+                    Some("text/plain"),
+                    b"github_pat_audited".to_vec(),
+                )
+                .await
+            }
             _ => env.send(&env.fay, method.clone(), &uri, None).await,
         };
         assert!(status.is_success(), "{method} {path}: {status} {body}");
@@ -1029,7 +1102,20 @@ async fn every_course_mutation_logged() {
             Some(env.fay.id.as_str()),
             "{method} {path}"
         );
-        assert_eq!(course.as_deref(), Some("notes"), "{method} {path}");
+        if about_source {
+            // About the source: its id (a new one for an add), and the
+            // course only when an import names exactly one.
+            let ids = env.source_ids(rows_before, action);
+            assert_eq!(ids.len(), 1, "{method} {path}: {ids:?}");
+            match action {
+                "source_add" => assert!(ids[0].as_ref().is_some_and(|i| i != &src)),
+                _ => assert_eq!(ids[0].as_deref(), Some(src.as_str()), "{method} {path}"),
+            }
+            let expected = (action == "source_import").then_some("greet");
+            assert_eq!(course.as_deref(), expected, "{method} {path}");
+        } else {
+            assert_eq!(course.as_deref(), Some("notes"), "{method} {path}");
+        }
         assert!(["ok", "started"].contains(&outcome.as_str()), "{outcome}");
         if action == "upload" {
             assert_eq!(data["courses"], json!(["notes@1.2.0"]));
@@ -1040,8 +1126,13 @@ async fn every_course_mutation_logged() {
             .filter(|l| l.starts_with(&format!("courses: action {action} ")))
             .collect();
         assert_eq!(mine.len(), 1, "{method} {path}: {lines:#?}");
+        let target = if about_source {
+            "alexdavisau/"
+        } else {
+            "notes"
+        };
         assert!(
-            mine[0].contains("notes") && mine[0].contains("actor fay"),
+            mine[0].contains(target) && mine[0].contains("actor fay"),
             "{}",
             mine[0]
         );

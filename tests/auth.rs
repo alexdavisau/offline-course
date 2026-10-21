@@ -75,6 +75,7 @@ impl Server {
         let hooks = ServerHooks {
             clock: clock.clone(),
             log: Arc::new(move |line| sink.lock().unwrap().push(line)),
+            ..ServerHooks::default()
         };
         let state = AppState::server_with(shared, config, hooks).unwrap();
         // Requests come from a LAN phone unless they say otherwise.

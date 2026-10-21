@@ -121,6 +121,23 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // Unloads and marks removed (versions, files and progress stay); 409
     // while a live event uses it.
     (Method::DELETE, "/api/manage/courses/{id}"),
+    // GitHub sources (Task 5): each with its last check, its courses and
+    // `secret: {set, set_at, set_by}`, never the token.
+    (Method::GET, "/api/manage/sources"),
+    // `{repo: "owner/name", ref?, path?}`: 201; 422 for a field that isn't
+    // plain, 409 for the same repository, ref and folder twice.
+    (Method::POST, "/api/manage/sources"),
+    // Removes it and clears its token; 409 while a course from it isn't
+    // removed.
+    (Method::DELETE, "/api/manage/sources/{src}"),
+    // The token as a raw text body, 1–255 bytes: write-only.
+    (Method::PUT, "/api/manage/sources/{src}/secret"),
+    (Method::DELETE, "/api/manage/sources/{src}/secret"),
+    // Resolve, zipball (api.github.com, then codeload.github.com only, the
+    // token to the first alone), then a vetting job as an upload: 202
+    // with `{job, commit}`. 422 token, repository, ref or size; 429 rate
+    // limited, with `reset` in Unix seconds; 502 GitHub unreachable.
+    (Method::POST, "/api/manage/sources/{src}/import"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.

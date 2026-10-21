@@ -3,6 +3,8 @@
 //! Sessions are created straight in the store: no password is needed, and
 //! no assertion message prints a session id or a cookie.
 
+#[path = "support/github.rs"]
+mod github_stub;
 #[path = "support/routes.rs"]
 mod routes;
 #[path = "support/zips.rs"]
@@ -26,7 +28,7 @@ use trainer::courses::policy::FacilitatorScope;
 use trainer::courses::{package, vet, CourseStore, Origin};
 use trainer::eventmode::{EventSettings, EventState};
 use trainer::module::load_modules;
-use trainer::server::ServerConfig;
+use trainer::server::{ServerConfig, ServerHooks};
 use trainer::theme::ThemeStore;
 use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::roles::{
@@ -51,6 +53,8 @@ struct Server {
     state: AppState,
     admin: User,
     _data: tempfile::TempDir,
+    /// GitHub, for the source routes (Plan 2e Task 5): a local fake.
+    gh: github_stub::FakeGithub,
 }
 
 /// The modules the test server plays: the event fixture (P23).
@@ -88,7 +92,12 @@ impl Server {
             modules_dir: modules,
             facilitator_course_scope: scope,
         };
-        let state = AppState::server(shared, config).unwrap();
+        let gh = github_stub::FakeGithub::new();
+        let hooks = ServerHooks {
+            github: gh.hooks(),
+            ..ServerHooks::default()
+        };
+        let state = AppState::server_with(shared, config, hooks).unwrap();
         user_theme(data.path());
         let app = app(state.clone()).layer(MockConnectInfo(peer()));
         let mut s = Server {
@@ -96,6 +105,7 @@ impl Server {
             state,
             admin: dummy_user(),
             _data: data,
+            gh,
         };
         s.admin = s.user("ada", &[UserRole::Admin]);
         s
@@ -199,6 +209,8 @@ struct Params<'a> {
     user: &'a str,
     award: &'a str,
     job: &'a str,
+    /// `{src}`: a GitHub source.
+    src: &'a str,
 }
 
 /// `path` with each parameter replaced by a value: the test theme, `id`
@@ -215,6 +227,7 @@ fn concrete(path: &str, id: &str) -> String {
             user: "x",
             award: "x",
             job: "x",
+            src: "x",
         },
     )
 }
@@ -229,6 +242,7 @@ fn concrete_with(path: &str, p: &Params<'_>) -> String {
         .replace("{user}", p.user)
         .replace("{award}", p.award)
         .replace("{job}", p.job)
+        .replace("{src}", p.src)
 }
 
 #[tokio::test]
@@ -340,6 +354,7 @@ impl Server {
                 user: &f.member.id,
                 award: &f.award.to_string(),
                 job: "x",
+                src: "x",
             },
         )
     }
@@ -725,6 +740,8 @@ async fn no_unlisted_mutating_route() {
 struct CourseFixture {
     course: String,
     job: String,
+    /// A GitHub source `by` added, whose (fake) repository holds `greet`.
+    source: String,
 }
 
 impl Server {
@@ -748,9 +765,29 @@ impl Server {
             vet::Outcome::Installed,
             "{done:#?}"
         );
+        let sha = github_stub::sha('a');
+        self.gh.add(github_stub::FakeRepo {
+            owner: "alexdavisau".into(),
+            repo: "trainersaurus".into(),
+            token: None,
+            sha: sha.clone(),
+            zip: github_stub::zipball(
+                "alexdavisau",
+                "trainersaurus",
+                &sha,
+                &[("greet", &zips::course("greet"))],
+                &[],
+            ),
+        });
+        let store = trainer::courses::swap::course_store(&self.state).unwrap();
+        let source = store
+            .add_source("alexdavisau", "trainersaurus", None, None, Some(&by.id))
+            .unwrap()
+            .id;
         CourseFixture {
             course: "notes".into(),
             job,
+            source,
         }
     }
 
@@ -771,6 +808,7 @@ impl Server {
                 user: "x",
                 award: "x",
                 job: &f.job,
+                src: &f.source,
             },
         );
         let mut req = Request::builder()
@@ -788,6 +826,12 @@ impl Server {
         } else if path.ends_with("/activate") {
             req = req.header("content-type", "application/json");
             Body::from(json!({"version": "1.0.0"}).to_string())
+        } else if *method == Method::POST && path == "/api/manage/sources" {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"repo": "alexdavisau/trainersaurus-private"}).to_string())
+        } else if *method == Method::PUT && path.ends_with("/secret") {
+            req = req.header("content-type", "text/plain");
+            Body::from("github_pat_rolesprobe")
         } else {
             Body::empty()
         };

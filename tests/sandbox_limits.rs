@@ -191,6 +191,7 @@ impl Server {
                 let log = log.clone();
                 Arc::new(move |line| log.lock().unwrap().push(line))
             },
+            ..ServerHooks::default()
         };
         let config = ServerConfig {
             bind: "0.0.0.0:8747".parse().unwrap(),

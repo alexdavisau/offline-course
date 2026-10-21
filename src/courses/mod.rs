@@ -24,10 +24,13 @@ use crate::module::parse_version;
 use crate::sync::bundle::Bundle;
 use crate::theme::base64;
 
+pub mod github;
+pub mod https;
 pub mod layout;
 pub mod package;
 pub mod policy;
 pub mod secrets;
+pub mod sources;
 pub mod swap;
 pub mod vet;
 
@@ -63,6 +66,18 @@ CREATE TABLE IF NOT EXISTS cm_log (
     source_id TEXT,
     outcome TEXT NOT NULL,
     data_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cm_sources (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    ref TEXT,
+    path TEXT,
+    added_by TEXT,
+    added_at INTEGER NOT NULL,
+    last_checked_at INTEGER,
+    last_commit TEXT,
+    last_result_json TEXT
 );
 CREATE INDEX IF NOT EXISTS cm_log_course ON cm_log (course_id, seq);
 CREATE INDEX IF NOT EXISTS cm_log_action ON cm_log (action, seq);

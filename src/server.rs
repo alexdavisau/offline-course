@@ -268,11 +268,17 @@ impl RunLog {
     }
 }
 
-/// The time and log the server role uses; tests replace both.
+/// The time, log and GitHub access the server role uses; tests replace
+/// them.
 #[derive(Clone)]
 pub struct ServerHooks {
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
+    /// How course sources reach GitHub (E12): in production the real
+    /// hosts over TLS with `webpki-roots`; in tests a connector that dials
+    /// a local stub for each GitHub host name, keeping the name for SNI,
+    /// `Host` and the pinning rule.
+    pub github: crate::courses::github::GithubHooks,
 }
 
 impl Default for ServerHooks {
@@ -286,6 +292,7 @@ impl Default for ServerHooks {
                 use std::io::Write;
                 let _ = writeln!(std::io::stderr(), "{line}");
             }),
+            github: Default::default(),
         }
     }
 }
@@ -392,6 +399,8 @@ pub struct ServerState {
     pub library_gate: Arc<std::sync::RwLock<()>>,
     /// Who may manage which course (`--facilitator-course-scope`).
     pub course_policy: crate::courses::policy::CoursePolicy,
+    /// How course sources reach GitHub ([`ServerHooks::github`]).
+    pub github: crate::courses::github::GithubHooks,
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
 }
@@ -436,6 +445,7 @@ impl ServerState {
             jobs: Default::default(),
             library_gate: Default::default(),
             course_policy,
+            github: hooks.github,
             clock: hooks.clock,
             log: hooks.log,
         }))

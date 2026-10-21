@@ -51,6 +51,13 @@ zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate
 # `deflate-flate2` turns flate2 on with no backend, and a dependent can't
 # set `flate2/rust_backend` through zip (Task 1).
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
+# C3 (Alex 2026-10-20): the TLS client for GitHub sources (Task 5), on the
+# existing hyper `http1` client: rustls with ring only (no aws-lc-rs, no
+# logging), tokio-rustls with its defaults off (they would bring both
+# back), and webpki-roots as the trust store. Exactly Task 1's spike set.
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26.6", default-features = false }
+webpki-roots = "1.0.10"
 
 [target.'cfg(unix)'.dependencies]
 # A3: promoted from Cargo.lock. The no-echo password prompt (termios).

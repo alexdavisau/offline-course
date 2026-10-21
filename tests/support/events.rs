@@ -98,6 +98,7 @@ impl Server {
         let hooks = ServerHooks {
             clock: clock.clone(),
             log: Arc::new(move |line| sink.lock().unwrap().push(line)),
+            ..ServerHooks::default()
         };
         let shared = Arc::new(SharedModules::new(modules, Vec::new()));
         let mut state = AppState::server_with(shared, config, hooks).unwrap();
