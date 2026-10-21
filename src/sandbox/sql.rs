@@ -11,10 +11,11 @@
 //! deadline (the backstop) stops it first, the lines it printed are kept.
 //!
 //! The decoding here is where the two engines are made to agree:
-//! - a `sql_rows` cell is rendered as `render_sqlite` renders rusqlite's
-//!   value, from the exact value the runner sent (an integer's digits, a
-//!   real's bit pattern, a text's bytes), so the rows the comparer sees are
-//!   byte for byte what the local app would have produced;
+//! - a `sql_rows` cell becomes the [`SqlValue`] that `value_of_sqlite`
+//!   makes of rusqlite's value, from the exact value the runner sent (an
+//!   integer's digits, a real's bit pattern, a text's or a blob's bytes), so
+//!   the rows the comparer sees are exactly what the local app would have
+//!   produced;
 //! - a Run's real is formatted by the local app's own SQLite
 //!   (`sqlrun::real_text`), so Run shows it as the local app does;
 //! - errors are worded by the same functions the native code uses.
@@ -30,10 +31,10 @@ use serde_json::{Map, Value};
 
 use super::{Job, Mount, SandboxExec, JOB, OUTPUT_CAP, RUNNER};
 use crate::check::command::ProcessOutput;
-use crate::check::exec::{SqlFailure, SqlResult};
+use crate::check::exec::{SqlFailure, SqlResult, SqlValue};
 use crate::check::sql::{
-    first_line, render_real, render_text, wrong_parameters, BLOB, MULTIPLE_STATEMENTS, NULL,
-    SQL_DEADLINE, TOO_MANY_ROWS,
+    first_line, render_real, render_text, wrong_parameters, MULTIPLE_STATEMENTS, SQL_DEADLINE,
+    TOO_MANY_ROWS,
 };
 use crate::check::sqlrun::{
     dot_command, real_text, seed_failed, seed_too_long, too_long, Cell, Item, ResultSet, RunError,
@@ -107,7 +108,8 @@ enum Wire {
     Int(i64),
     Real(f64),
     Text(Vec<u8>),
-    Blob,
+    /// Rows mode only: a blob's bytes (`{"x": base64}`).
+    Blob(Vec<u8>),
 }
 
 /// One item of the reply: an echoed chunk or a statement's result.
@@ -250,7 +252,7 @@ fn parse_cell(v: &Value) -> Option<Wire> {
             .ok()
             .map(|b| Wire::Real(f64::from_bits(b))),
         "t" => base64_decode(val.as_str()?).map(Wire::Text),
-        "b" => val.as_bool()?.then_some(Wire::Blob),
+        "x" => base64_decode(val.as_str()?).map(Wire::Blob),
         _ => None,
     }
 }
@@ -323,11 +325,11 @@ pub(super) fn rows(exec: &SandboxExec, seed: &str, query: &str) -> Result<SqlRes
         return Err(bad(unreadable()));
     };
     let render = |w: Wire| match w {
-        Wire::Null => NULL.to_string(),
-        Wire::Int(i) => i.to_string(),
-        Wire::Real(r) => render_real(r),
-        Wire::Text(t) => render_text(&t),
-        Wire::Blob => BLOB.to_string(),
+        Wire::Null => SqlValue::Null,
+        Wire::Int(i) => SqlValue::Scalar(i.to_string()),
+        Wire::Real(r) => SqlValue::Scalar(render_real(r)),
+        Wire::Text(t) => SqlValue::Scalar(render_text(&t)),
+        Wire::Blob(b) => SqlValue::Blob(b),
     };
     Ok(SqlResult {
         columns,
@@ -379,7 +381,7 @@ pub(super) fn run(
                             Wire::Real(v) => Cell::Number(real_text(v)?),
                             Wire::Text(t) => Cell::Text(String::from_utf8_lossy(&t).into_owned()),
                             // Run is sent a blob's bytes, as text.
-                            Wire::Blob => return Err(unreadable()),
+                            Wire::Blob(_) => return Err(unreadable()),
                         });
                     }
                     cells.push(r);
@@ -478,6 +480,10 @@ mod tests {
             r#"{"columns":["a"],"rows":[[{"i":"x"}]]}"#.to_string() + "\n{\"ok\":true}\n",
             r#"{"columns":["a"],"rows":[[]]}"#.to_string() + "\n{\"ok\":true}\n",
             r#"{"columns":["a"],"rows":[[{"b":false}]]}"#.to_string() + "\n{\"ok\":true}\n",
+            // The old blob marker (D5): a runner that sends no bytes is refused.
+            r#"{"columns":["a"],"rows":[[{"b":true}]]}"#.to_string() + "\n{\"ok\":true}\n",
+            r#"{"columns":["a"],"rows":[[{"x":"Zg="}]]}"#.to_string() + "\n{\"ok\":true}\n",
+            r#"{"columns":["a"],"rows":[[{"x":true}]]}"#.to_string() + "\n{\"ok\":true}\n",
             "{\"ok\":true,\"extra\":1}\n".to_string(),
             "{\"ok\":false}\n".to_string(),
         ];

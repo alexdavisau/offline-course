@@ -118,3 +118,63 @@ fn aggregate_nudge_needs_a_where() {
         assert!(!got[0].contains("HAVING"), "{sql}: {got:?}");
     }
 }
+
+/// R4: in both case modules' engines, the text 'NULL' is not a missing
+/// value and a blob is its bytes, while a NULL, numbers and text digits
+/// compare as before; a nudge keyed "NULL" (case-1's corrected count) still
+/// fires only on a real NULL.
+#[test]
+fn case_text_null_does_not_match_missing() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let probe = r#"
+import sqlite3, sys
+sys.path.insert(0, sys.argv[1])
+import casecheck as c
+db = sqlite3.connect(":memory:")
+def rows(sql):
+    return [tuple(c.cell(v) for v in r) for r in db.execute(sql).fetchall()]
+want = [("Ann", None)]
+assert c.same_rows(rows("SELECT 'Ann', NULL"), want)
+assert not c.same_rows(rows("SELECT 'Ann', 'NULL'"), want)
+assert not c.same_rows(rows("SELECT 'Ann', NULL"), [("Ann", "NULL")])
+assert c.same_rows(rows("SELECT 'Ann', 'NULL'"), [("Ann", "NULL")])
+assert rows("SELECT NULL, 'NULL', x'01ff', x''") == [("NULL", "'NULL'", "x'01ff'", "x''")]
+assert c.same_rows(rows("SELECT x'01'"), [(b"\x01",)])
+assert not c.same_rows(rows("SELECT x'02'"), [(b"\x01",)])
+assert not c.same_rows(rows("SELECT '<blob>'"), [(b"\x01",)])
+for sql in ("SELECT 20", "SELECT '20'", "SELECT 20.0", "SELECT '20.0'"):
+    assert c.same_rows(rows(sql), [(20,)]), sql
+print("ok")
+"#;
+    for module in ["case-0", "case-1"] {
+        let lib = root.join("modules").join(module).join("_lib");
+        let out = Command::new("python3")
+            .args(["-I", "-B", "-c", probe])
+            .arg(&lib)
+            .output()
+            .expect("python3 should run");
+        assert!(
+            out.status.success() && out.stdout == b"ok\n",
+            "{module}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    // case-1's corrected count: a real NULL gets the keyed nudge, the text
+    // 'NULL' the general one.
+    let accuse = |count: &str| {
+        let text =
+            format!("-- Corrected count\nSELECT {count} FROM depot_daily LIMIT 1;\n-- Stretch\n");
+        fails("case-1", "accuse", "count", "accusation.sql", &text)
+    };
+    let null = accuse("NULL");
+    assert!(
+        null.len() == 1 && null[0].contains("the warehouse has nothing after Monday"),
+        "{null:?}"
+    );
+    let text = accuse("'NULL'");
+    assert!(
+        text.len() == 1 && text[0].starts_with("your count is 'NULL', which isn't"),
+        "{text:?}"
+    );
+}

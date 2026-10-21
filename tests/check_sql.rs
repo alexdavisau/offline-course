@@ -806,3 +806,216 @@ fn native_sql_limits() {
     );
     assert!(!f.work.join("x.db").exists());
 }
+
+// ---------------------------------------------------------------------------
+// R4: typed comparison. NULL and blobs are told apart from text; numbers and
+// text keep their documented tolerances.
+
+#[path = "support/r4_cases.rs"]
+mod r4_cases;
+
+use trainer::check::exec::SqlValue;
+use trainer::check::sql::{expected_value, show_value, BAD_EXPECTED, TEXT_NULL_NUDGE};
+
+/// The real-run repro (`verify-r4r5/zz_r4_null.rs`): the bundled
+/// `02-is-null` lesson's queries, through `validate`'s own path.
+const IS_NULL_SOLUTION: &str =
+    "SELECT name, suburb\nFROM customers\nWHERE suburb <> 'Newtown' OR suburb IS NULL;\n";
+const IS_NULL_COALESCE: &str =
+    "SELECT name, COALESCE(suburb,'NULL') FROM customers WHERE suburb <> 'Newtown' OR suburb IS NULL;";
+const IS_NULL_IFNULL: &str =
+    "SELECT name, IFNULL(suburb, 'NULL') FROM customers WHERE IFNULL(suburb, '') <> 'Newtown';";
+
+fn is_null_check(query: &str) -> trainer::check::CheckOutcome {
+    let m = trainer::module::load_module(Path::new("modules/sql")).unwrap();
+    let l = m.lessons().find(|l| l.lesson_dir == "02-is-null").unwrap();
+    let d = TempDir::new().unwrap();
+    fs::write(d.path().join("query.sql"), query).unwrap();
+    trainer::validate::run_in_with(
+        &m,
+        l,
+        d.path(),
+        None,
+        Some(&[]),
+        &trainer::check::exec::NativeExec,
+    )
+}
+
+#[test]
+fn text_null_no_longer_matches_null() {
+    let o = is_null_check(IS_NULL_SOLUTION);
+    assert!(o.passed, "{:?}", o.failures);
+    for q in [IS_NULL_COALESCE, IS_NULL_IFNULL] {
+        let o = is_null_check(q);
+        assert!(!o.passed, "{q}");
+        assert_eq!(
+            o.failures.iter().filter(|f| *f == TEXT_NULL_NUDGE).count(),
+            1,
+            "{q}: {:?}",
+            o.failures
+        );
+        assert_eq!(o.failures.last().map(String::as_str), Some(TEXT_NULL_NUDGE));
+        assert!(
+            o.failures
+                .iter()
+                .any(|f| f == "unexpected row (Grace Kim, 'NULL')"),
+            "{:?}",
+            o.failures
+        );
+    }
+    // A wrong answer with no text 'NULL' gets no nudge.
+    let o = is_null_check("SELECT name, suburb FROM customers WHERE suburb <> 'Newtown';");
+    assert_eq!(o.failures, vec!["query returned 14 rows, expected 16"]);
+}
+
+#[test]
+fn blobs_compare_by_bytes() {
+    let f = fx();
+    let pass = |sql: &str, expected: &str| run(&f, SEED_REL, sql, expected, false).passed;
+    assert!(pass("SELECT x'01'", r#"[[{blob = "01"}]]"#));
+    assert!(!pass("SELECT x'01'", r#"[[{blob = "02"}]]"#));
+    assert!(!pass("SELECT x'01'", r#"[["<blob>"]]"#));
+    assert!(!pass("SELECT '<blob>'", r#"[[{blob = "01"}]]"#));
+    // Two different blobs are two rows, not one row twice.
+    assert!(pass(
+        "SELECT x'01' UNION ALL SELECT x'02'",
+        r#"[[{blob = "02"}], [{blob = "01"}]]"#
+    ));
+    assert!(!pass(
+        "SELECT x'01' UNION ALL SELECT x'01'",
+        r#"[[{blob = "02"}], [{blob = "01"}]]"#
+    ));
+}
+
+#[test]
+fn expected_forms() {
+    let f = fx();
+    let pass = |sql: &str, expected: &str| run(&f, SEED_REL, sql, expected, false).passed;
+    assert!(pass("SELECT 'NULL'", r#"[[{text = "NULL"}]]"#));
+    assert!(!pass("SELECT NULL", r#"[[{text = "NULL"}]]"#));
+    assert!(pass("SELECT NULL", "[[{null = true}]]"));
+    assert!(!pass("SELECT 'NULL'", "[[{null = true}]]"));
+    assert!(pass("SELECT NULL", r#"[["NULL"]]"#));
+    assert!(!pass("SELECT 'NULL'", r#"[["NULL"]]"#));
+    assert_eq!(
+        expected_value(&r4_cases::toml_cell("\"NULL\"")),
+        Ok(SqlValue::Null)
+    );
+    assert_eq!(
+        expected_value(&r4_cases::toml_cell("{text = \"NULL\"}")),
+        Ok(SqlValue::Scalar("NULL".into()))
+    );
+    assert_eq!(
+        expected_value(&r4_cases::toml_cell("{blob = \"00fF\"}")),
+        Ok(SqlValue::Blob(vec![0, 255]))
+    );
+}
+
+/// Review Focus 5, natively. The same table runs in the sandbox
+/// (`tests/sandbox_sql.rs`, `typed_cells_match_native`).
+#[test]
+fn number_and_text_tolerances_unchanged() {
+    let f = fx();
+    let mut wrong = Vec::new();
+    for (sql, cell, want) in r4_cases::TOLERANCES {
+        let o = run(&f, SEED_REL, sql, &format!("[[{cell}]]"), false);
+        if o.passed != *want {
+            wrong.push(format!(
+                "{sql} vs {cell}: passed={} {:?}",
+                o.passed, o.failures
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    // `-0.0` = `0` once SQLite has stored it: a REAL column keeps an
+    // integral real as an integer, so the sign of zero is gone.
+    fs::write(
+        f.module.join("_shared/zero.sql"),
+        "CREATE TABLE z(r REAL); INSERT INTO z VALUES (-0.0);",
+    )
+    .unwrap();
+    let o = run(
+        &f,
+        "../../_shared/zero.sql",
+        "SELECT r FROM z",
+        "[[0]]",
+        false,
+    );
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+#[test]
+fn failure_text_shows_types() {
+    let f = fx();
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT 'Ann', 'NULL'",
+        r#"[["Ann", "Bob"]]"#,
+        false,
+    );
+    assert_eq!(
+        o.failures,
+        vec!["unexpected row (Ann, 'NULL')", "1 expected row is missing"],
+        "no NULL in the answer, so no nudge"
+    );
+    let o = run(&f, SEED_REL, "SELECT x'0102'", "[[1]]", false);
+    assert_eq!(
+        o.failures,
+        vec!["unexpected row (x'0102')", "1 expected row is missing"]
+    );
+    let o = run(&f, SEED_REL, "SELECT 'Ann', NULL", "[[1, 2]]", true);
+    assert_eq!(
+        o.failures,
+        vec!["row 1 is (Ann, NULL), which isn't the row that belongs there — check the ORDER BY and the values"]
+    );
+    assert_eq!(show_value(&SqlValue::Null), "NULL");
+    assert_eq!(show_value(&SqlValue::Scalar("NULL".into())), "'NULL'");
+    assert_eq!(show_value(&SqlValue::Scalar("<blob>".into())), "<blob>");
+    assert_eq!(show_value(&SqlValue::Blob(Vec::new())), "x''");
+    assert_eq!(
+        show_value(&SqlValue::Blob((0..20).collect())),
+        "x'000102030405060708090a0b0c0d0e0f…'"
+    );
+}
+
+/// The nudge comes once, with whatever else is wrong, and only when the
+/// answer has a real NULL.
+#[test]
+fn text_null_nudge_rides_on_any_failure() {
+    let f = fx();
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT name, COALESCE(price, 'NULL') FROM t",
+        r#"[["bun", 2.5], ["loaf", "NULL"]]"#,
+        false,
+    );
+    assert_eq!(
+        o.failures,
+        vec!["query returned 3 rows, expected 2", TEXT_NULL_NUDGE]
+    );
+    let o = run(
+        &f,
+        SEED_REL,
+        "SELECT name, COALESCE(price, 'NULL') FROM t ORDER BY id",
+        r#"[["bun", 2.5], ["loaf", "NULL"], ["pie", 4]]"#,
+        true,
+    );
+    assert_eq!(
+        o.failures,
+        vec![
+            "row 2 is (loaf, 'NULL'), which isn't the row that belongs there — check the ORDER BY and the values",
+            TEXT_NULL_NUDGE
+        ]
+    );
+}
+
+#[test]
+fn bad_expected_fails_at_check_time() {
+    let f = fx();
+    for cell in ["true", r#"{blob = "abc"}"#, "{text = 1}", "1979-05-27"] {
+        let o = run(&f, SEED_REL, "SELECT 1", &format!("[[{cell}]]"), false);
+        assert_eq!(o.failures, vec![BAD_EXPECTED], "{cell}");
+    }
+}

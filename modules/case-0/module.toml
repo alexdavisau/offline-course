@@ -1,5 +1,5 @@
 id = "case-0"
-version = "0.1.0"
+version = "0.1.1"
 title = "Case 0: The board pack that counted twice"
 kind = "case"
 summary = "A data mystery: the board pack says 63 active customers, billing says 40. Follow the lineage and find out why."

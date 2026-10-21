@@ -1,5 +1,5 @@
 id = "sql"
-version = "0.1.0"
+version = "0.1.1"
 title = "SQL"
 kind = "tech"
 summary = "Ask a database questions with SQL, using a small café's orders, menu, customers and addresses."

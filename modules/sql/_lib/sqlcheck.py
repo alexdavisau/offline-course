@@ -54,8 +54,12 @@ place of "Question N". With `labels`, the query returns rows of (label, number) 
 q1:<label> (that label's row, once, with its number) and q1:shape (two columns, each label once,
 nothing else). Neither prints the figure.
 
-Cells are compared as text, the way sql_rows does it: NULL is "NULL", 16.0 matches 16, and
-text that is plainly a decimal ("15.0", from printf) matches the number.
+Cells are compared as text, the way sql_rows does it: NULL (None) is "NULL", 16.0 matches 16,
+and text that is plainly a decimal ("15.0", from printf) matches the number. Text digits ("20")
+match the number 20 too. The text 'NULL' is not a NULL: it is "'NULL'" and shows as ('NULL'),
+and a wrong answer holding it where the answer has a None gets TEXT_NULL in place of
+wrong_rows. A blob is "x'<hex>'", so it matches only the same bytes. In rows, write a NULL as
+None; in a nudges key, "NULL" means a NULL.
 Columns may come in any order and are found by their values, so an alias never fails correct
 work (unless the question asks for one with `aliases`). A header that matches one of `columns`
 must label that column: "AS units" on the order count fails, whatever order the columns are in.
@@ -84,6 +88,10 @@ FROM_DATA = "count from the data, don't type the numbers in"
 FROM_DATA_ROWS = "query the data, don't type the rows in"
 
 
+# The nudge for the text 'NULL' where the answer has a real NULL: the same sentence as
+# sql_rows' TEXT_NULL_NUDGE (src/check/sql.rs).
+TEXT_NULL = "that's the text 'NULL', not a missing value: leave a missing value as NULL (no COALESCE or IFNULL to 'NULL')"
+
 # Text that is plainly a decimal number, such as printf('%.1f', ...) output.
 DECIMAL_TEXT = re.compile(r"-?\d+\.\d+")
 
@@ -91,9 +99,13 @@ DECIMAL_TEXT = re.compile(r"-?\d+\.\d+")
 def cell(v):
     """A value as the text it is compared by. Text that is plainly a decimal ("15.0", "20.50")
     counts as that number, the way sql_rows does it; other text (a postcode such as "0800")
-    stays as it is."""
+    stays as it is. NULL is "NULL", the text 'NULL' is "'NULL'", and a blob is "x'<hex>'"."""
     if v is None:
         return "NULL"
+    if isinstance(v, str) and v == "NULL":
+        return "'NULL'"
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return "x'" + bytes(v).hex() + "'"
     if isinstance(v, str) and DECIMAL_TEXT.fullmatch(v):
         v = float(v)
     if isinstance(v, float) and v.is_integer():
@@ -294,9 +306,12 @@ def grade(label, q, text, seed_sql, no_query, many):
         key = tuple(sorted(r))
         if key in nudges:
             return f"{label} shows the row {show(r)}, which isn't part of the answer: {nudges[key]}"
+    text_null = any(c == "'NULL'" for r in actual for c in r) and any(c is None for r in q["rows"] for c in r)
     for r in extra:
         msg = f"{label} shows the row {show(r)}, which isn't part of the answer"
-        if "wrong_rows" in q:
+        if text_null:
+            msg += f": {TEXT_NULL}"
+        elif "wrong_rows" in q:
             msg += f": {q['wrong_rows']}"
         return msg
     return f"{label} doesn't show the right rows: check which columns you chose"
@@ -304,9 +319,9 @@ def grade(label, q, text, seed_sql, no_query, many):
 
 def nudge_key(k):
     """A nudges key as the sorted text cells it matches, so it fires in any column order. A key
-    is a tuple of cells or one bare cell (text or a number)."""
+    is a tuple of cells or one bare cell (text or a number). "NULL" (or None) in a key is a NULL."""
     cells = k if isinstance(k, tuple) else (k,)
-    return tuple(sorted(norm(cell(c)) for c in cells))
+    return tuple(sorted("NULL" if c == "NULL" else norm(cell(c)) for c in cells))
 
 
 def thinned(seed_sql, condition="rowid % 2 = 0"):

@@ -1,4 +1,4 @@
-use super::exec::{SqlFailure, SqlResult};
+use super::exec::{SqlFailure, SqlResult, SqlValue};
 use super::files::{held_text, safe_join};
 use super::{CheckContext, CheckOutcome, ColumnOrder};
 use std::collections::HashMap;
@@ -41,50 +41,119 @@ fn decimal_text(s: &str) -> Option<String> {
     }
 }
 
-/// A SQL `NULL`, as `sql_rows` compares it.
-#[cfg(any(feature = "local", feature = "sandbox"))]
-pub(crate) const NULL: &str = "NULL";
-/// A blob, as `sql_rows` compares it.
-#[cfg(any(feature = "local", feature = "sandbox"))]
-pub(crate) const BLOB: &str = "<blob>";
-
 /// A real, as `sql_rows` compares it: Rust's own formatting of the double,
 /// so it depends on the value alone, never on the SQLite that made it.
-#[cfg(any(feature = "local", feature = "sandbox"))]
 pub(crate) fn render_real(r: f64) -> String {
     r.to_string()
 }
 
 /// Text, as `sql_rows` compares it: its bytes as lossy UTF-8, and the
 /// decimal-text rule.
-#[cfg(any(feature = "local", feature = "sandbox"))]
 pub(crate) fn render_text(t: &[u8]) -> String {
     let s = String::from_utf8_lossy(t);
     decimal_text(&s).unwrap_or_else(|| s.into_owned())
 }
 
+/// What a failing `sql_rows` check adds when the learner's result holds the
+/// text `'NULL'` and the answer holds a real NULL.
+pub const TEXT_NULL_NUDGE: &str = "that's the text 'NULL', not a missing value: leave a missing value as NULL (no COALESCE or IFNULL to 'NULL')";
+
+/// What a check whose `expected` holds a value [`expected_value`] refuses
+/// says (`validate` names the cell).
+pub const BAD_EXPECTED: &str =
+    "this lesson's check has an expected value sql_rows can't compare; the author needs to fix `expected`";
+
 #[cfg(feature = "local")]
-fn render_sqlite(v: ValueRef) -> String {
+fn value_of_sqlite(v: ValueRef) -> SqlValue {
     match v {
-        ValueRef::Null => NULL.to_string(),
-        ValueRef::Integer(i) => i.to_string(),
-        ValueRef::Real(r) => render_real(r),
-        ValueRef::Text(t) => render_text(t),
-        ValueRef::Blob(_) => BLOB.to_string(),
+        ValueRef::Null => SqlValue::Null,
+        ValueRef::Integer(i) => SqlValue::Scalar(i.to_string()),
+        ValueRef::Real(r) => SqlValue::Scalar(render_real(r)),
+        ValueRef::Text(t) => SqlValue::Scalar(render_text(t)),
+        ValueRef::Blob(b) => SqlValue::Blob(b.to_vec()),
     }
 }
 
-fn render_toml(v: &toml::Value) -> String {
+/// The words for a TOML value's kind, with its article.
+fn toml_kind(v: &toml::Value) -> &'static str {
     match v {
-        toml::Value::String(s) if s == "NULL" => "NULL".to_string(),
-        toml::Value::String(s) => decimal_text(s).unwrap_or_else(|| s.clone()),
-        toml::Value::Float(f) => f.to_string(),
-        other => other.to_string(),
+        toml::Value::String(_) => "a string",
+        toml::Value::Integer(_) => "an integer",
+        toml::Value::Float(_) => "a float",
+        toml::Value::Boolean(_) => "a boolean",
+        toml::Value::Datetime(_) => "a datetime",
+        toml::Value::Array(_) => "an array",
+        toml::Value::Table(_) => "a table",
     }
 }
 
-fn show(row: &[String]) -> String {
-    format!("({})", row.join(", "))
+/// Hex digits (an even number of them, either case) as bytes.
+fn hex_bytes(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    if !b.len().is_multiple_of(2) {
+        return None;
+    }
+    b.chunks(2)
+        .map(|p| {
+            let d = |c: u8| (c as char).to_digit(16);
+            Some((d(p[0])? * 16 + d(p[1])?) as u8)
+        })
+        .collect()
+}
+
+/// One cell of a `sql_rows` check's `expected`, as it is compared (R4):
+/// `"NULL"` is a NULL, any other string is text (with the decimal-text
+/// rule), a number is its rendered value, and the inline tables
+/// `{text = "…"}`, `{null = true}` and `{blob = "hex"}` say exactly which.
+/// The error says why the value can't be compared.
+pub fn expected_value(v: &toml::Value) -> Result<SqlValue, String> {
+    const FORMS: &str =
+        "write a number, a string, \"NULL\", {text = \"…\"}, {null = true} or {blob = \"hex\"}";
+    let other = || Err(format!("{} isn't a SQL value: {FORMS}", toml_kind(v)));
+    match v {
+        toml::Value::String(s) if s == "NULL" => Ok(SqlValue::Null),
+        toml::Value::String(s) => Ok(SqlValue::Scalar(render_text(s.as_bytes()))),
+        toml::Value::Integer(i) => Ok(SqlValue::Scalar(i.to_string())),
+        toml::Value::Float(f) => Ok(SqlValue::Scalar(render_real(*f))),
+        toml::Value::Boolean(b) => Err(format!(
+            "{b} is a TOML boolean, which isn't a SQL value: write 1 or 0, or the text as \"{b}\""
+        )),
+        toml::Value::Table(t) if t.len() == 1 => match t.iter().next() {
+            Some((k, toml::Value::String(s))) if k == "text" => {
+                Ok(SqlValue::Scalar(render_text(s.as_bytes())))
+            }
+            Some((k, toml::Value::Boolean(true))) if k == "null" => Ok(SqlValue::Null),
+            Some((k, toml::Value::String(h))) if k == "blob" => match hex_bytes(h) {
+                Some(b) => Ok(SqlValue::Blob(b)),
+                None => Err(format!(
+                    "{{blob = \"{h}\"}} isn't hex bytes: write an even number of hex digits, such as {{blob = \"00ff\"}}"
+                )),
+            },
+            _ => other(),
+        },
+        _ => other(),
+    }
+}
+
+/// A cell in a failure message: NULL as `NULL`, the text `'NULL'` quoted
+/// so the two can be told apart, a blob as `x'…'` (its first 16 bytes),
+/// and anything else as it is compared.
+pub fn show_value(v: &SqlValue) -> String {
+    match v {
+        SqlValue::Null => "NULL".to_string(),
+        SqlValue::Scalar(s) if s == "NULL" => "'NULL'".to_string(),
+        SqlValue::Scalar(s) => s.clone(),
+        SqlValue::Blob(b) => {
+            let hex: String = b.iter().take(16).map(|x| format!("{x:02x}")).collect();
+            let more = if b.len() > 16 { "…" } else { "" };
+            format!("x'{hex}{more}'")
+        }
+    }
+}
+
+fn show(row: &[SqlValue]) -> String {
+    let cells: Vec<String> = row.iter().map(show_value).collect();
+    format!("({})", cells.join(", "))
 }
 
 /// Resolve `seed` relative to the lesson dir, requiring the result to stay inside the
@@ -212,9 +281,9 @@ fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
 
-type Rows = Vec<Vec<String>>;
+type Rows = Vec<Vec<SqlValue>>;
 
-fn permute(rows: &[Vec<String>], perm: &[usize]) -> Rows {
+fn permute(rows: &[Vec<SqlValue>], perm: &[usize]) -> Rows {
     rows.iter()
         .map(|r| perm.iter().map(|&i| r[i].clone()).collect())
         .collect()
@@ -235,9 +304,9 @@ enum Perm {
 /// is only tried where the prefix classes still line up with the expected
 /// rows'. Interchangeable columns (identical value vectors) are tried in index
 /// order only, and the whole search has a node budget, so it can't hang.
-fn find_permutation(
-    actual: &[Vec<String>],
-    want: &[Vec<String>],
+fn find_permutation<'a>(
+    actual: &'a [Vec<SqlValue>],
+    want: &'a [Vec<SqlValue>],
     ordered: bool,
     budget: usize,
 ) -> Perm {
@@ -246,14 +315,10 @@ fn find_permutation(
         return Perm::NoMatch;
     }
     let rows = want.len();
-    let mut ids: HashMap<String, u32> = HashMap::new();
-    let mut intern = |v: &str| -> u32 {
-        if let Some(&i) = ids.get(v) {
-            return i;
-        }
-        let i = ids.len() as u32;
-        ids.insert(v.to_string(), i);
-        i
+    let mut ids: HashMap<&SqlValue, u32> = HashMap::new();
+    let mut intern = |v: &'a SqlValue| -> u32 {
+        let next = ids.len() as u32;
+        *ids.entry(v).or_insert(next)
     };
     let a_col: Vec<Vec<u32>> = (0..n)
         .map(|c| (0..rows).map(|r| intern(&actual[r][c])).collect())
@@ -409,7 +474,7 @@ fn run_query(conn: &Connection, sql: &str) -> Result<SqlResult, QueryError> {
         }
         let mut r = Vec::with_capacity(cols);
         for i in 0..cols {
-            r.push(render_sqlite(row.get_ref(i)?));
+            r.push(value_of_sqlite(row.get_ref(i)?));
         }
         out.push(r);
     }
@@ -554,6 +619,13 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
     if is_blank_sql(&query_sql) {
         return fail("write a query first".to_string());
     }
+    let Ok(want) = expected
+        .iter()
+        .map(|r| r.iter().map(expected_value).collect())
+        .collect::<Result<Rows, String>>()
+    else {
+        return fail(BAD_EXPECTED.to_string());
+    };
 
     let SqlResult {
         columns: names,
@@ -570,137 +642,146 @@ pub fn run_sql_rows_budget(spec: RowsSpec, ctx: &CheckContext, budget: usize) ->
         Err(SqlFailure::TooManyRows) => return fail(TOO_MANY_ROWS.to_string()),
     };
 
-    let want: Vec<Vec<String>> = expected
+    // The text 'NULL' where the answer has a real NULL: say so once,
+    // whatever else is wrong.
+    let text_null = actual
         .iter()
-        .map(|r| r.iter().map(render_toml).collect())
-        .collect();
-
-    // A different number of columns can't be fixed row by row: say so once.
-    let width = want.first().map(Vec::len).or(columns.map(<[String]>::len));
-    if let Some(w) = width {
-        if names.len() != w {
-            let named = columns
-                .map(|c| format!(" ({})", c.join(", ")))
-                .unwrap_or_default();
-            return fail(format!(
-                "your query returns {} ({}); the answer has {}{named}. Check which columns you chose",
-                plural(names.len(), "column"),
-                names.join(", "),
-                plural(w, "column")
-            ));
-        }
-    }
-
-    // With `columns`, headers must match by name; Any lets us reorder by name.
-    let mut by_name = false;
-    if let Some(cols) = columns {
-        if cols.len() != names.len() {
-            return fail(format!(
-                "this lesson's check lists {} for {}; the author needs to fix `columns`",
-                plural(cols.len(), "column name"),
-                plural(names.len(), "result column")
-            ));
-        }
-        let lower = |s: &String| s.to_lowercase();
-        let mut order = Vec::new();
-        let mut used = vec![false; names.len()];
-        let found = cols.iter().all(|c| {
-            let pos = if column_order == ColumnOrder::Any {
-                (0..names.len()).find(|&i| !used[i] && lower(&names[i]) == lower(c))
-            } else {
-                let i = order.len();
-                names.get(i).filter(|n| lower(n) == lower(c)).map(|_| i)
-            };
-            pos.is_some_and(|i| {
-                used[i] = true;
-                order.push(i);
-                true
-            })
-        });
-        if !found {
-            return fail(format!(
-                "your columns are named ({}); the question asks for ({}). Check your aliases (AS ...)",
-                names.join(", "),
-                cols.join(", ")
-            ));
-        }
-        actual = permute(&actual, &order);
-        by_name = true;
-    }
-
-    if actual.len() != want.len() {
-        let mut m = format!(
-            "query returned {} rows, expected {}",
-            actual.len(),
-            want.len()
-        );
-        if where_hint && actual.len() > want.len() {
-            m.push_str(" — did you forget the WHERE clause?");
-        }
-        return fail(m);
-    }
-
-    if column_order == ColumnOrder::Any && !by_name {
-        match find_permutation(&actual, &want, ordered, budget) {
-            Perm::Found(p) => actual = p,
-            Perm::NoMatch => {}
-            Perm::OutOfBudget => {
-                return fail(
-                    "couldn't match your columns automatically — list them in the order the question gives"
-                        .to_string(),
-                )
-            }
-        }
-    }
-
-    let mut failures = Vec::new();
-    if ordered {
-        for (i, (a, e)) in actual.iter().zip(&want).enumerate() {
-            if a != e {
-                failures.push(format!(
-                    "row {} is {}, which isn't the row that belongs there — check the ORDER BY and the values",
-                    i + 1,
-                    show(a)
+        .flatten()
+        .any(|v| *v == SqlValue::Scalar("NULL".into()))
+        && want.iter().flatten().any(|v| *v == SqlValue::Null);
+    let mut out = 'cmp: {
+        // A different number of columns can't be fixed row by row: say so once.
+        let width = want.first().map(Vec::len).or(columns.map(<[String]>::len));
+        if let Some(w) = width {
+            if names.len() != w {
+                let named = columns
+                    .map(|c| format!(" ({})", c.join(", ")))
+                    .unwrap_or_default();
+                break 'cmp fail(format!(
+                    "your query returns {} ({}); the answer has {}{named}. Check which columns you chose",
+                    plural(names.len(), "column"),
+                    names.join(", "),
+                    plural(w, "column")
                 ));
-                break;
             }
         }
-    } else {
-        let mut counts: HashMap<&Vec<String>, i64> = HashMap::new();
-        for e in &want {
-            *counts.entry(e).or_insert(0) += 1;
+
+        // With `columns`, headers must match by name; Any lets us reorder by name.
+        let mut by_name = false;
+        if let Some(cols) = columns {
+            if cols.len() != names.len() {
+                break 'cmp fail(format!(
+                    "this lesson's check lists {} for {}; the author needs to fix `columns`",
+                    plural(cols.len(), "column name"),
+                    plural(names.len(), "result column")
+                ));
+            }
+            let lower = |s: &String| s.to_lowercase();
+            let mut order = Vec::new();
+            let mut used = vec![false; names.len()];
+            let found = cols.iter().all(|c| {
+                let pos = if column_order == ColumnOrder::Any {
+                    (0..names.len()).find(|&i| !used[i] && lower(&names[i]) == lower(c))
+                } else {
+                    let i = order.len();
+                    names.get(i).filter(|n| lower(n) == lower(c)).map(|_| i)
+                };
+                pos.is_some_and(|i| {
+                    used[i] = true;
+                    order.push(i);
+                    true
+                })
+            });
+            if !found {
+                break 'cmp fail(format!(
+                    "your columns are named ({}); the question asks for ({}). Check your aliases (AS ...)",
+                    names.join(", "),
+                    cols.join(", ")
+                ));
+            }
+            actual = permute(&actual, &order);
+            by_name = true;
         }
-        let mut unexpected = Vec::new();
-        for a in &actual {
-            match counts.get_mut(a) {
-                Some(n) if *n > 0 => *n -= 1,
-                _ => unexpected.push(a),
+
+        if actual.len() != want.len() {
+            let mut m = format!(
+                "query returned {} rows, expected {}",
+                actual.len(),
+                want.len()
+            );
+            if where_hint && actual.len() > want.len() {
+                m.push_str(" — did you forget the WHERE clause?");
+            }
+            break 'cmp fail(m);
+        }
+
+        if column_order == ColumnOrder::Any && !by_name {
+            match find_permutation(&actual, &want, ordered, budget) {
+                Perm::Found(p) => actual = p,
+                Perm::NoMatch => {}
+                Perm::OutOfBudget => {
+                    break 'cmp fail(
+                        "couldn't match your columns automatically — list them in the order the question gives"
+                            .to_string(),
+                    )
+                }
             }
         }
-        // Never show an expected row: that would hand over the answer.
-        // The learner's own surplus rows are fair game; the missing ones
-        // are only counted.
-        let missing: i64 = counts.values().sum();
-        for a in unexpected {
-            failures.push(format!("unexpected row {}", show(a)));
+
+        let mut failures = Vec::new();
+        if ordered {
+            for (i, (a, e)) in actual.iter().zip(&want).enumerate() {
+                if a != e {
+                    failures.push(format!(
+                        "row {} is {}, which isn't the row that belongs there — check the ORDER BY and the values",
+                        i + 1,
+                        show(a)
+                    ));
+                    break;
+                }
+            }
+        } else {
+            let mut counts: HashMap<&Vec<SqlValue>, i64> = HashMap::new();
+            for e in &want {
+                *counts.entry(e).or_insert(0) += 1;
+            }
+            let mut unexpected = Vec::new();
+            for a in &actual {
+                match counts.get_mut(a) {
+                    Some(n) if *n > 0 => *n -= 1,
+                    _ => unexpected.push(a),
+                }
+            }
+            // Never show an expected row: that would hand over the answer.
+            // The learner's own surplus rows are fair game; the missing ones
+            // are only counted.
+            let missing: i64 = counts.values().sum();
+            for a in unexpected {
+                failures.push(format!("unexpected row {}", show(a)));
+            }
+            match missing {
+                0 => {}
+                1 => failures.push("1 expected row is missing".to_string()),
+                n => failures.push(format!("{n} expected rows are missing")),
+            }
         }
-        match missing {
-            0 => {}
-            1 => failures.push("1 expected row is missing".to_string()),
-            n => failures.push(format!("{n} expected rows are missing")),
+        if !failures.is_empty()
+            && column_order == ColumnOrder::Exact
+            && !by_name
+            && matches!(
+                find_permutation(&actual, &want, ordered, budget),
+                Perm::Found(_)
+            )
+        {
+            failures = vec![
+                "right values, columns in the wrong order — check the order in your SELECT"
+                    .to_string(),
+            ];
         }
+        CheckOutcome::from_failures(failures)
+    };
+    if text_null && !out.passed {
+        out.failures.push(TEXT_NULL_NUDGE.to_string());
     }
-    if !failures.is_empty()
-        && column_order == ColumnOrder::Exact
-        && !by_name
-        && matches!(
-            find_permutation(&actual, &want, ordered, budget),
-            Perm::Found(_)
-        )
-    {
-        failures = vec![
-            "right values, columns in the wrong order — check the order in your SELECT".to_string(),
-        ];
-    }
-    CheckOutcome::from_failures(failures)
+    out
 }
