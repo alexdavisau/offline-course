@@ -484,7 +484,8 @@ pub(crate) fn goals_outcome(results: Vec<CriterionResult>) -> CheckOutcome {
 
 /// A path a lesson names relative to its own folder (a `python` check's
 /// `script`, a seed): it must stay inside the module and outside
-/// `solutions/`, which the learner must never reach through a check.
+/// `solutions/` (in any case), which the learner must never reach through
+/// a check.
 pub fn module_path(module_dir: &Path, lesson_dir: &Path, rel: &str) -> Result<PathBuf, String> {
     let lesson = lesson_dir
         .strip_prefix(module_dir)
@@ -492,7 +493,10 @@ pub fn module_path(module_dir: &Path, lesson_dir: &Path, rel: &str) -> Result<Pa
     let joined = files::safe_join(module_dir, &lesson.join(rel).to_string_lossy())
         .map_err(|_| format!("{rel} is outside the module folder"))?;
     let inside = joined.strip_prefix(module_dir).unwrap_or(&joined);
-    if inside.starts_with("solutions") {
+    // Any case: on a case-insensitive filesystem `Solutions/` is the same
+    // folder.
+    let first = inside.components().next();
+    if first.is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("solutions")) {
         return Err(format!("{rel} is in the module's solutions folder"));
     }
     Ok(joined)
