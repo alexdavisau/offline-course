@@ -1,11 +1,17 @@
 //! The TLS client (Plan 2e, approval C3): the existing hyper `http1`
 //! client over `tokio-rustls`, trusting `webpki-roots`, with `ring` as the
-//! only crypto provider. GitHub sources ([`super::github`]) are its one
-//! user; which hosts it may reach is decided there, not here.
+//! only crypto provider. It has two users, and each decides which hosts
+//! it may reach, not this module:
+//!
+//! - the server's course sources ([`crate::courses::github`], and the
+//!   Kuma push in [`crate::courses::updates`]);
+//! - the local app's device sync ([`crate::sync::http`], Plan 2f R1),
+//!   which pins every request to the origin it paired with.
 //!
 //! A request reaches its host through a [`Connector`] (TCP, then TLS).
-//! In production that is [`TlsConnector::webpki`]: DNS, port 443 and the
-//! public trust store. The seam is what tests swap (E12): a
+//! In production that is [`TlsConnector::webpki`]: DNS, the origin's port
+//! and the public trust store. [`PlainTcp`] is plain TCP, for loopback
+//! sync (tests and development) and an `http://` Kuma push URL. The seam is what tests swap (E12): a
 //! [`TlsConnector`] that trusts a test-only CA and dials a local stub for a
 //! host name, keeping the name for SNI, the certificate check and `Host`;
 //! or a plain-TCP connector of their own. Nothing here logs, and no error
@@ -20,7 +26,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::{BodyExt, Empty, Limited};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Bytes;
 use hyper::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_LENGTH, HOST};
 use hyper::{Method, Request, StatusCode};
@@ -36,12 +42,28 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 /// A connection being made.
 pub type Connecting = Pin<Box<dyn Future<Output = io::Result<Box<dyn Io>>> + Send>>;
 
-/// How a request reaches `host`: TCP, then TLS.
+/// How a request reaches `host` on `port`: TCP, then TLS. `host` is a
+/// name or an IP address, without brackets.
 pub trait Connector: Send + Sync {
-    fn connect(&self, host: &str) -> Connecting;
+    fn connect(&self, host: &str, port: u16) -> Connecting;
 }
 
-/// TCP to port 443, then TLS checked against a root store, the host name
+/// Plain TCP, no TLS. Sync uses it only for a loopback `http://` origin
+/// ([`crate::sync::http::server_origin`] refuses any other).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlainTcp;
+
+impl Connector for PlainTcp {
+    fn connect(&self, host: &str, port: u16) -> Connecting {
+        let host = host.to_string();
+        Box::pin(async move {
+            let tcp = tokio::net::TcpStream::connect((host.as_str(), port)).await?;
+            Ok(Box::new(tcp) as Box<dyn Io>)
+        })
+    }
+}
+
+/// TCP to the port asked for, then TLS checked against a root store, the host name
 /// sent as SNI and matched against the certificate.
 #[derive(Clone)]
 pub struct TlsConnector {
@@ -101,7 +123,7 @@ impl TlsConnector {
 }
 
 impl Connector for TlsConnector {
-    fn connect(&self, host: &str) -> Connecting {
+    fn connect(&self, host: &str, port: u16) -> Connecting {
         let config = self.config.clone();
         let addr = self.addrs.get(host).copied();
         let host = host.to_string();
@@ -110,7 +132,7 @@ impl Connector for TlsConnector {
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
             let tcp = match addr {
                 Some(a) => tokio::net::TcpStream::connect(a).await?,
-                None => tokio::net::TcpStream::connect((host.as_str(), 443)).await?,
+                None => tokio::net::TcpStream::connect((host.as_str(), port)).await?,
             };
             let tls = tokio_rustls::TlsConnector::from(config)
                 .connect(name, tcp)
@@ -153,19 +175,53 @@ impl fmt::Display for FetchError {
 
 impl std::error::Error for FetchError {}
 
-/// One `GET https://{host}{path}` through `connector`, with `headers`
-/// (plus `Host`), reading at most `max_body` bytes of the answer. One
-/// connection per request, closed afterwards. Connecting has
-/// `connect_timeout`; the caller bounds the whole request.
+/// One `GET` of `path` on `host:port` through `connector`: [`request`]
+/// with no body.
 pub async fn get(
     connector: &dyn Connector,
     host: &str,
+    port: u16,
     path: &str,
     headers: Vec<(HeaderName, HeaderValue)>,
     max_body: usize,
     connect_timeout: Duration,
 ) -> Result<Response, FetchError> {
-    let io = tokio::time::timeout(connect_timeout, connector.connect(host))
+    request(
+        connector,
+        host,
+        port,
+        Method::GET,
+        path,
+        headers,
+        Bytes::new(),
+        max_body,
+        connect_timeout,
+    )
+    .await
+}
+
+/// One `method` request for `path` (with any query) on `host:port`
+/// through `connector`, with `headers` and `body`, reading at most
+/// `max_body` bytes of the answer. It sets `Host` (`host`, with `:port`
+/// unless the port is 443 or 80) and `Content-Length`. `host` may be a
+/// bracketed IPv6 address; the connector gets it without brackets. One
+/// connection per request, closed afterwards. Connecting has
+/// `connect_timeout`; the caller bounds the whole request. No redirect is
+/// followed: a 3xx comes back as an answer like any other.
+#[allow(clippy::too_many_arguments)]
+pub async fn request(
+    connector: &dyn Connector,
+    host: &str,
+    port: u16,
+    method: Method,
+    path: &str,
+    headers: Vec<(HeaderName, HeaderValue)>,
+    body: Bytes,
+    max_body: usize,
+    connect_timeout: Duration,
+) -> Result<Response, FetchError> {
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let io = tokio::time::timeout(connect_timeout, connector.connect(bare, port))
         .await
         .map_err(|_| FetchError::Connect)?
         .map_err(|_| FetchError::Connect)?;
@@ -175,15 +231,22 @@ pub async fn get(
     // The connection is driven alongside the request and ends with it.
     let driver = tokio::spawn(conn);
     let result = async {
+        let host_header = match port {
+            443 | 80 => host.to_string(),
+            p => format!("{host}:{p}"),
+        };
         let mut req = Request::builder()
-            .method(Method::GET)
+            .method(method.clone())
             .uri(path)
-            .header(HOST, host);
+            .header(HOST, host_header);
         for (k, v) in headers {
             req = req.header(k, v);
         }
+        if !body.is_empty() || !matches!(method, Method::GET | Method::HEAD) {
+            req = req.header(CONTENT_LENGTH, body.len());
+        }
         let req = req
-            .body(Empty::<Bytes>::new())
+            .body(Full::new(body))
             .map_err(|_| FetchError::Protocol)?;
         let res = sender
             .send_request(req)

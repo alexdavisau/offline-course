@@ -21,7 +21,7 @@ use trainer::module::load_modules;
 use trainer::progress::{Event, EventKind, Learner};
 use trainer::server::{CookieSecure, ServerConfig};
 use trainer::sync::client::{SyncClient, SyncError, CLOCK_MESSAGE};
-use trainer::sync::http::{Auth, Client, HttpError, HTTPS_REFUSED};
+use trainer::sync::http::{Auth, Client, HttpError, HTTP_REFUSED};
 use trainer::web::sync_client::PROFILE_COOKIE;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
@@ -657,20 +657,23 @@ async fn unpair_keeps_local_data() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn https_server_url_refused_with_reason() {
+async fn lan_http_url_refused_with_reason() {
     let local = Local::new();
     local.profile("Alex");
-    let (status, v) = local
-        .send(
-            "POST",
-            "/api/sync-client/pair",
-            None,
-            true,
-            Some(json!({"server_url": "https://trainer.herpaderpa.cc", "key": "ABCD-EFGH"})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(v["error"], HTTPS_REFUSED);
+    for url in ["http://192.168.1.22:8747", "http://trainer.herpaderpa.cc"] {
+        let (status, v) = local
+            .send(
+                "POST",
+                "/api/sync-client/pair",
+                None,
+                true,
+                Some(json!({"server_url": url, "key": "ABCD-EFGH"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{url}");
+        assert_eq!(v["error"], HTTP_REFUSED, "{url}");
+        assert!(!v.to_string().contains("ABCD-EFGH"), "{v}");
+    }
     let (_, status) = local
         .send("GET", "/api/sync-client/status", None, false, None)
         .await;
@@ -678,13 +681,13 @@ async fn https_server_url_refused_with_reason() {
     match Client::new()
         .request(
             hyper::Method::GET,
-            "https://trainer.herpaderpa.cc/healthz",
+            "http://192.168.1.22:8747/healthz",
             None,
             None,
         )
         .await
     {
-        Err(HttpError::BadUrl(m)) => assert_eq!(m, HTTPS_REFUSED),
+        Err(HttpError::BadUrl(m)) => assert_eq!(m, HTTP_REFUSED),
         other => panic!("{other:?}"),
     }
 }

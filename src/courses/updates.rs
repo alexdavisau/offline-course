@@ -37,13 +37,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use hyper::header::{HeaderValue, ACCEPT, USER_AGENT};
-use hyper::Method;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::OwnedMutexGuard;
 
 use super::github::{self, SourceError};
-use super::https::{self, Connector, TlsConnector};
+use super::https::{self, Connector, PlainTcp, TlsConnector};
 use super::package;
 use super::policy::Managed;
 use super::secrets::{Secret, SecretStore};
@@ -734,8 +733,8 @@ pub fn encode(s: &str) -> String {
     out
 }
 
-/// One push: plain HTTP through the existing client (Kuma on Josie is
-/// `http://…:3001`), HTTPS through the C3 client on port 443, each within
+/// One push through [`https::get`]: plain TCP for an `http://` URL (Kuma
+/// on Josie is `http://…:3001`), TLS on port 443 for `https://`, within
 /// [`PUSH_TIMEOUT`]. Kuma answers `{"ok": true}`; anything else fails.
 async fn push_to(url: &Secret, status: &str, msg: &str, tls: &dyn Connector) -> Result<(), String> {
     let target = push_target(url.expose()).map_err(str::to_string)?;
@@ -745,46 +744,42 @@ async fn push_to(url: &Secret, status: &str, msg: &str, tls: &dyn Connector) -> 
         encode(status),
         encode(msg)
     );
-    let answer = match target.origin.scheme {
-        Scheme::Http => {
-            let full = format!("{}{path}", target.origin.origin());
-            crate::sync::http::Client::new()
-                .with_timeout(PUSH_TIMEOUT)
-                .with_max_response(MAX_PUSH_ANSWER)
-                .request(Method::GET, &full, None, None)
-                .await
-                .map_err(|e| match e {
-                    crate::sync::http::HttpError::Unreachable(_) => "no answer".to_string(),
-                    _ => "its answer couldn't be read".to_string(),
-                })?
-        }
-        Scheme::Https => {
-            let host = target.origin.host.clone();
-            let headers = vec![
-                (
-                    USER_AGENT,
-                    HeaderValue::from_static(concat!("trainer/", env!("CARGO_PKG_VERSION"))),
-                ),
-                (ACCEPT, HeaderValue::from_static("application/json")),
-            ];
-            let work = https::get(tls, &host, &path, headers, MAX_PUSH_ANSWER, PUSH_TIMEOUT);
-            let res = tokio::time::timeout(PUSH_TIMEOUT, work)
-                .await
-                .map_err(|_| "no answer".to_string())?
-                .map_err(|e| match e {
-                    https::FetchError::TooLarge => "its answer couldn't be read".to_string(),
-                    _ => "no answer".to_string(),
-                })?;
-            let body = if res.body.is_empty() {
-                Value::Null
-            } else {
-                serde_json::from_slice(&res.body)
-                    .map_err(|_| "its answer couldn't be read".to_string())?
-            };
-            (res.status, body)
-        }
+    // An `http://` push URL is plain TCP (Kuma on the LAN); `https://` is
+    // TLS on port 443.
+    let (connector, port): (&dyn Connector, u16) = match target.origin.scheme {
+        Scheme::Http => (&PlainTcp, target.origin.port.unwrap_or(80)),
+        Scheme::Https => (tls, 443),
     };
-    let (status, body) = answer;
+    let headers = vec![
+        (
+            USER_AGENT,
+            HeaderValue::from_static(concat!("trainer/", env!("CARGO_PKG_VERSION"))),
+        ),
+        (ACCEPT, HeaderValue::from_static("application/json")),
+    ];
+    let host = target.origin.host.clone();
+    let work = https::get(
+        connector,
+        &host,
+        port,
+        &path,
+        headers,
+        MAX_PUSH_ANSWER,
+        PUSH_TIMEOUT,
+    );
+    let res = tokio::time::timeout(PUSH_TIMEOUT, work)
+        .await
+        .map_err(|_| "no answer".to_string())?
+        .map_err(|e| match e {
+            https::FetchError::TooLarge => "its answer couldn't be read".to_string(),
+            _ => "no answer".to_string(),
+        })?;
+    let body = if res.body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&res.body).map_err(|_| "its answer couldn't be read".to_string())?
+    };
+    let status = res.status;
     if !status.is_success() {
         return Err(format!("Kuma answered HTTP {}", status.as_u16()));
     }

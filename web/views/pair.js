@@ -1,6 +1,6 @@
 // Sync (#/sync, local app): pair this profile with a training server,
-// see how sync is going, sync now, or unpair. Sync is plain http:// on
-// the same network for now.
+// see how sync is going, sync now, or unpair. Sync is HTTPS only: an older
+// plain http:// pairing shows the repair card, which can only unpair.
 
 import * as api from "../api.js";
 import { h } from "../ui.js";
@@ -10,6 +10,7 @@ const STATES = {
   online: "Syncing",
   offline: "Offline: can't reach the server. Your work is kept here and goes up when it can.",
   error: "Sync has stopped",
+  repair: "Pair again",
 };
 
 function statusCard(s, refresh) {
@@ -28,20 +29,21 @@ function statusCard(s, refresh) {
       busy(false);
     }
   };
+  const repair = s.state === "repair";
   const buttons = [
-    h("button", { type: "button", class: "primary", onclick: () => act(api.syncNow, "Syncing…") }, "Sync now"),
+    repair ? null : h("button", { type: "button", class: "primary", onclick: () => act(api.syncNow, "Syncing…") }, "Sync now"),
     h(
       "button",
       {
         type: "button",
-        class: "outline",
+        class: repair ? "primary" : "outline",
         onclick: () => {
           if (confirm("Unpair this profile? Its progress and files stay on this computer.")) act(api.unpair, "Unpairing…");
         },
       },
       "Unpair",
     ),
-  ];
+  ].filter(Boolean);
   return h(
     "section",
     { class: "account-card" },
@@ -56,7 +58,7 @@ function statusCard(s, refresh) {
 }
 
 function pairForm(refresh) {
-  const url = h("input", { id: "pair-url", name: "server_url", type: "url", placeholder: "http://192.168.1.22:8747", required: true, autocomplete: "url" });
+  const url = h("input", { id: "pair-url", name: "server_url", type: "url", placeholder: "https://trainer.herpaderpa.cc", required: true, autocomplete: "url" });
   const key = h("input", { id: "pair-key", name: "key", required: true, autocomplete: "off", spellcheck: false });
   const msg = h("p", { class: "error", role: "alert", hidden: true });
   const button = h("button", { type: "submit", class: "primary" }, "Pair");
@@ -90,7 +92,7 @@ function pairForm(refresh) {
       h("p", {}, button),
       msg,
     ),
-    h("p", { class: "meta" }, "Sync uses plain http:// on your own network for now, so pair with the server's network address, not an https:// one."),
+    h("p", { class: "meta" }, "Pair with the server's https:// address, as shown on its account page."),
   );
 }
 

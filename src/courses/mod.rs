@@ -27,7 +27,7 @@ use crate::theme::base64;
 pub mod assign;
 pub mod github;
 pub mod groups;
-pub mod https;
+pub use crate::https;
 pub mod layout;
 pub mod pack;
 pub mod package;

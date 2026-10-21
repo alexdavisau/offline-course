@@ -90,8 +90,10 @@ fn device_error(e: DeviceError) -> ApiError {
 // ---------- account side (session) ----------
 
 /// `{key, expires_at, pair_url}`: a fresh key (10 minutes, single use)
-/// and the address the local app pairs with. Sync is `http://` only for
-/// now, so that is the first plain-http public origin.
+/// and the address the local app pairs with. Sync is HTTPS only, so that
+/// is the first `https://` public origin, else the first loopback
+/// `http://` one (development), else `null`: a LAN `http://` address is
+/// never offered, because the local app refuses it.
 async fn new_pairing_key(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     let who = learner(&state, &headers)?;
     let server = server(&state)?;
@@ -99,11 +101,15 @@ async fn new_pairing_key(State(state): State<AppState>, headers: HeaderMap) -> A
         .devices
         .new_pairing_key(&who.id)
         .map_err(device_error)?;
-    let pair_url = server
-        .config
-        .public_origins
+    let origins = &server.config.public_origins;
+    let pair_url = origins
         .iter()
-        .find(|o| o.scheme == Scheme::Http)
+        .find(|o| o.scheme == Scheme::Https)
+        .or_else(|| {
+            origins
+                .iter()
+                .find(|o| crate::sync::http::server_origin(&o.origin()).is_ok())
+        })
         .map(|o| o.origin());
     Ok(Json(json!({"key": key, "expires_at": expires_at, "pair_url": pair_url})).into_response())
 }

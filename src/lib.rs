@@ -6,6 +6,7 @@ pub mod diag;
 pub mod eventmode;
 pub mod frontmatter;
 pub mod game;
+pub mod https;
 pub mod image;
 pub mod module;
 pub mod nvim;

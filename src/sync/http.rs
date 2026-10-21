@@ -1,27 +1,36 @@
-//! A small HTTP/1.1 JSON client (approval A2): the local app's sync client
-//! uses it, and so will the server image's `healthcheck`, so it is built
-//! in both roles.
+//! The sync client's HTTP/1.1 JSON requests (approval A2), over the
+//! shared transport in [`crate::https`] (approval C3, used for sync since
+//! Plan 2f R1). The local app's sync client uses it, and so does the
+//! server image's `healthcheck` (loopback), so it is built in both roles.
 //!
-//! Plain `http://` only. There is no TLS client crate yet, so an
-//! `https://` URL is refused with a reason instead of being tried. Every
+//! Sync is HTTPS only: an `https://` origin goes through
+//! [`TlsConnector::webpki`] (or the connector a test sets), and plain
+//! `http://` is allowed only for a loopback host (tests and development).
+//! Any other `http://` address is refused with [`HTTP_REFUSED`] before
+//! anything connects. A redirect is never followed: any 3xx is refused
+//! with [`REDIRECT_REFUSED`], without reading its `Location`. Every
 //! request has one deadline (connect, send and read together) and a cap
 //! on the response size. A credential is never logged or printed: `Auth`
-//! has a redacting `Debug`.
+//! has a redacting `Debug`, and no error carries a header, a path or a
+//! query.
 
 use std::fmt;
+use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Bytes;
-use hyper::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HOST, USER_AGENT};
-use hyper::{Method, Request, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper::header::{HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
+use hyper::{Method, StatusCode};
 use serde_json::Value;
 
+use crate::https::{self, Connector, FetchError, PlainTcp, TlsConnector};
 use crate::server::{PublicOrigin, Scheme};
 
-/// The refusal for an `https://` URL until the server speaks TLS to us.
-pub const HTTPS_REFUSED: &str = "HTTPS sync arrives with TLS on the server";
+/// The refusal for a plain `http://` address that isn't this computer.
+pub const HTTP_REFUSED: &str = "Sync needs the server's https:// address. Plain http:// works only for this computer (127.0.0.1, ::1 or localhost).";
+/// The refusal for any 3xx answer.
+pub const REDIRECT_REFUSED: &str = "The server answered with a redirect, which sync never follows. Check the address: use the server's own https:// address.";
 /// How long one request may take, connecting included.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest response body read.
@@ -64,6 +73,9 @@ pub enum HttpError {
     TooLarge,
     /// The answer is not HTTP or not JSON.
     BadResponse(String),
+    /// The server answered with a redirect (any 3xx), which is never
+    /// followed.
+    Redirect,
 }
 
 impl fmt::Display for HttpError {
@@ -77,29 +89,37 @@ impl fmt::Display for HttpError {
                 MAX_RESPONSE_BYTES / (1024 * 1024)
             ),
             HttpError::BadResponse(m) => write!(f, "the server's answer can't be read: {m}"),
+            HttpError::Redirect => f.write_str(REDIRECT_REFUSED),
         }
     }
 }
 
 impl std::error::Error for HttpError {}
 
-/// The server a sync URL names: `http://host[:port]`, nothing else. An
-/// `https://` URL is refused with [`HTTPS_REFUSED`].
+/// Whether `host` (as [`PublicOrigin`] keeps it) is this computer:
+/// `localhost`, 127.0.0.0/8 or `[::1]`.
+fn is_loopback(host: &str) -> bool {
+    if host == "localhost" {
+        return true;
+    }
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    bare.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// The server a sync URL names: `https://host[:port]`, or `http://` for a
+/// loopback host only; any other `http://` address is refused with
+/// [`HTTP_REFUSED`]. The origin comes back lower case, without a default
+/// port; a path, a query or another scheme is refused.
 pub fn server_origin(url: &str) -> Result<PublicOrigin, HttpError> {
     let url = url.trim();
-    if url
-        .get(..8)
-        .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
-    {
-        return Err(HttpError::BadUrl(HTTPS_REFUSED.to_string()));
-    }
     let origin: PublicOrigin = url
         .parse()
         .map_err(|e| HttpError::BadUrl(format!("{url:?} isn't a server address: {e}")))?;
-    if origin.scheme != Scheme::Http {
-        return Err(HttpError::BadUrl(HTTPS_REFUSED.to_string()));
+    match origin.scheme {
+        Scheme::Https => Ok(origin),
+        Scheme::Http if is_loopback(&origin.host) => Ok(origin),
+        Scheme::Http => Err(HttpError::BadUrl(HTTP_REFUSED.to_string())),
     }
-    Ok(origin)
 }
 
 /// `url` split into its server and its path (with any query), which must
@@ -113,10 +133,21 @@ fn split_url(url: &str) -> Result<(PublicOrigin, String), HttpError> {
     Ok((server_origin(base)?, path.to_string()))
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Client {
     timeout: Duration,
     max_response: usize,
+    /// TCP then TLS for an `https://` origin.
+    tls: Arc<dyn Connector>,
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client")
+            .field("timeout", &self.timeout)
+            .field("max_response", &self.max_response)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for Client {
@@ -124,6 +155,7 @@ impl Default for Client {
         Client {
             timeout: TIMEOUT,
             max_response: MAX_RESPONSE_BYTES,
+            tls: Arc::new(TlsConnector::webpki()),
         }
     }
 }
@@ -146,9 +178,18 @@ impl Client {
         self
     }
 
+    /// The same client reaching `https://` origins through `connector`
+    /// (tests: a test-only CA and a local TLS front). The default is
+    /// [`TlsConnector::webpki`]. A loopback `http://` origin is always
+    /// plain TCP.
+    pub fn with_connector(mut self, connector: Arc<dyn Connector>) -> Self {
+        self.tls = connector;
+        self
+    }
+
     /// Sends one request and reads the JSON answer, whatever its status;
-    /// an empty body reads as `null`. One connection per request, closed
-    /// afterwards.
+    /// an empty body reads as `null`. Any 3xx is [`HttpError::Redirect`].
+    /// One connection per request, closed afterwards.
     pub async fn request(
         &self,
         method: Method,
@@ -175,59 +216,58 @@ impl Client {
         auth: Option<&Auth>,
         json: Option<&Value>,
     ) -> Result<(StatusCode, Value), HttpError> {
-        let unreachable = |e: &dyn fmt::Display| HttpError::Unreachable(e.to_string());
-        let host = origin.host.trim_start_matches('[').trim_end_matches(']');
-        let port = origin.port.unwrap_or(80);
-        let stream = tokio::net::TcpStream::connect((host, port))
-            .await
-            .map_err(|e| unreachable(&e))?;
-        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
-            .await
-            .map_err(|e| unreachable(&e))?;
-        // The connection is driven alongside the request and ends with it.
-        let driver = tokio::spawn(conn);
-
-        let mut req = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(HOST, origin.host_header())
-            .header(USER_AGENT, concat!("trainer/", env!("CARGO_PKG_VERSION")))
-            .header(ACCEPT, "application/json");
+        let (connector, port): (&dyn Connector, u16) = match origin.scheme {
+            Scheme::Https => (self.tls.as_ref(), origin.port.unwrap_or(443)),
+            // Loopback only: `server_origin` refused any other.
+            Scheme::Http => (&PlainTcp, origin.port.unwrap_or(80)),
+        };
+        let mut headers: Vec<(HeaderName, HeaderValue)> = vec![
+            (
+                USER_AGENT,
+                HeaderValue::from_static(concat!("trainer/", env!("CARGO_PKG_VERSION"))),
+            ),
+            (ACCEPT, HeaderValue::from_static("application/json")),
+        ];
         if let Some(a) = auth {
-            req = req.header(AUTHORIZATION, a.header());
+            // The message never names the credential.
+            let mut v = HeaderValue::from_str(&a.header())
+                .map_err(|_| HttpError::BadUrl("the credential can't be sent".to_string()))?;
+            v.set_sensitive(true);
+            headers.push((AUTHORIZATION, v));
         }
         let body = match json {
             Some(v) => {
-                req = req.header(CONTENT_TYPE, "application/json");
+                headers.push((CONTENT_TYPE, HeaderValue::from_static("application/json")));
                 Bytes::from(serde_json::to_vec(v).map_err(|e| HttpError::BadUrl(e.to_string()))?)
             }
             None => Bytes::new(),
         };
-        let req = req
-            .body(Full::new(body))
-            .map_err(|e| HttpError::BadUrl(e.to_string()))?;
-        let res = sender
-            .send_request(req)
-            .await
-            .map_err(|e| unreachable(&e))?;
-        let status = res.status();
-        let bytes = Limited::new(res.into_body(), self.max_response)
-            .collect()
-            .await
-            .map_err(|e| {
-                if e.is::<http_body_util::LengthLimitError>() {
-                    HttpError::TooLarge
-                } else {
-                    HttpError::Unreachable(e.to_string())
-                }
-            })?
-            .to_bytes();
-        drop(sender);
-        driver.abort();
-        if bytes.is_empty() {
+        let res = https::request(
+            connector,
+            &origin.host,
+            port,
+            method,
+            &path,
+            headers,
+            body,
+            self.max_response,
+            self.timeout,
+        )
+        .await
+        .map_err(|e| match e {
+            FetchError::TooLarge => HttpError::TooLarge,
+            e @ (FetchError::Connect | FetchError::Protocol) => {
+                HttpError::Unreachable(e.to_string())
+            }
+        })?;
+        let status = res.status;
+        if status.is_redirection() {
+            return Err(HttpError::Redirect);
+        }
+        if res.body.is_empty() {
             return Ok((status, Value::Null));
         }
-        let value = serde_json::from_slice(&bytes)
+        let value = serde_json::from_slice(&res.body)
             .map_err(|_| HttpError::BadResponse(format!("HTTP {status} without JSON")))?;
         Ok((status, value))
     }
@@ -238,23 +278,78 @@ mod tests {
     use super::*;
 
     #[test]
-    fn https_is_refused_with_its_reason() {
+    fn sync_origins_normalise_or_refuse() {
+        // Review Focus 3: one stored origin, or refused; never half-accepted.
         for url in [
-            "https://trainer.herpaderpa.cc",
-            "HTTPS://x:443/",
-            " https://x",
+            "HTTPS://Trainer.Herpaderpa.cc/",
+            "https://trainer.herpaderpa.cc:443",
+            " https://trainer.herpaderpa.cc ",
+        ] {
+            assert_eq!(
+                server_origin(url).unwrap().origin(),
+                "https://trainer.herpaderpa.cc",
+                "{url}"
+            );
+        }
+        assert_eq!(
+            server_origin("https://trainer.test:8443").unwrap().origin(),
+            "https://trainer.test:8443"
+        );
+        for bad in [
+            "https://trainer.herpaderpa.cc/api",
+            "https://trainer.herpaderpa.cc/api/sync/pair",
+            "https://trainer.herpaderpa.cc?x=1",
+            "https://trainer.herpaderpa.cc#x",
+            "https://u:p@trainer.herpaderpa.cc",
+            "ftp://trainer.herpaderpa.cc",
+            "trainer.herpaderpa.cc",
+            "",
+        ] {
+            match server_origin(bad) {
+                Err(HttpError::BadUrl(_)) => {}
+                other => panic!("{bad}: {other:?}"),
+            }
+        }
+        for (url, origin) in [
+            ("http://localhost:4812", "http://localhost:4812"),
+            ("http://127.0.0.1:1", "http://127.0.0.1:1"),
+            ("http://[::1]:2", "http://[::1]:2"),
+            ("HTTP://LOCALHOST:80/", "http://localhost"),
+            ("http://127.8.9.10:3", "http://127.8.9.10:3"),
+        ] {
+            assert_eq!(server_origin(url).unwrap().origin(), origin, "{url}");
+        }
+    }
+
+    #[test]
+    fn lan_and_public_http_refused_with_reason() {
+        for url in [
+            "http://192.168.1.22:8747",
+            "http://pinky.local:8747",
+            "http://trainer.herpaderpa.cc",
+            "HTTP://Trainer.Herpaderpa.cc:80/",
+            "http://10.0.0.1",
+            "http://[fd00::a]:8747",
+            "http://[::ffff:192.168.1.22]",
+            "http://0.0.0.0:8747",
+            "http://localhost.example.org",
         ] {
             match server_origin(url) {
-                Err(HttpError::BadUrl(m)) => assert_eq!(m, HTTPS_REFUSED, "{url}"),
+                Err(HttpError::BadUrl(m)) => assert_eq!(m, HTTP_REFUSED, "{url}"),
                 other => panic!("{url}: {other:?}"),
             }
         }
     }
 
     #[test]
+    fn redirect_reads_as_its_refusal() {
+        assert_eq!(HttpError::Redirect.to_string(), REDIRECT_REFUSED);
+    }
+
+    #[test]
     fn urls_split_into_server_and_path() {
-        let (o, p) = split_url("http://192.168.1.22:8747/api/sync/pull?limit=5").unwrap();
-        assert_eq!(o.origin(), "http://192.168.1.22:8747");
+        let (o, p) = split_url("https://trainer.test:8443/api/sync/pull?limit=5").unwrap();
+        assert_eq!(o.origin(), "https://trainer.test:8443");
         assert_eq!(p, "/api/sync/pull?limit=5");
         let (o, p) = split_url("http://[::1]:4812").unwrap();
         assert_eq!(o.host, "[::1]");
