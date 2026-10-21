@@ -1,5 +1,7 @@
 // Fetch wrappers for the local JSON API. Every error body is {"error": "..."}.
 
+import { SAVE_TIMEOUT_MS, TIMED_OUT } from "./views/drafts.js";
+
 export class ApiError extends Error {
   constructor(status, message) {
     super(message);
@@ -14,8 +16,30 @@ export function setUnauthorisedHandler(fn) {
   onUnauthorised = fn;
 }
 
-async function request(method, path, body, raw, rawType = "application/octet-stream") {
+/**
+ * One API call. With `timeoutMs`, a request still unanswered after it is
+ * aborted and fails with status 0 and `timedOut` (a draft save on a dead
+ * connection must not hold up Check or Reset).
+ */
+async function request(method, path, body, raw, rawType = "application/octet-stream", timeoutMs = 0) {
   const init = { method, headers: {} };
+  let timer = null;
+  if (timeoutMs > 0) {
+    const ctl = new AbortController();
+    init.signal = ctl.signal;
+    timer = setTimeout(() => ctl.abort(), timeoutMs);
+  }
+  try {
+    return await send(method, path, body, raw, rawType, init);
+  } catch (e) {
+    if (init.signal && init.signal.aborted) throw Object.assign(new ApiError(0, TIMED_OUT), { timedOut: true });
+    throw e;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+async function send(method, path, body, raw, rawType, init) {
   if (raw !== undefined) {
     init.headers["content-type"] = rawType;
     init.body = raw;
@@ -33,8 +57,9 @@ async function request(method, path, body, raw, rawType = "application/octet-str
   try {
     data = await res.json();
   } catch {
-    // Non-JSON body; fall through with null.
+    // Non-JSON body; fall through with null (or an abort: see request).
   }
+  if (init.signal && init.signal.aborted) throw new Error("aborted");
   if (res.status === 401 && onUnauthorised && path !== "/api/login" && path !== "/api/me") onUnauthorised();
   if (!res.ok) {
     const err = new ApiError(res.status, (data && data.error) || `request failed (${res.status})`);
@@ -126,7 +151,7 @@ export const readFile = (id, key, name) =>
 // fell behind another device keeps both versions. A save answers
 // {ok, seq, conflict}: `conflict` names where the other version was kept.
 export const writeFile = (id, key, name, content, baseSeq = null) =>
-  request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq });
+  request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq }, undefined, undefined, SAVE_TIMEOUT_MS);
 
 // Dismisses another device's `<name>.conflict` copy.
 export const dismissFile = (id, key, name) =>
@@ -139,7 +164,7 @@ export const check = (id, key, answer, baseSeq = null) =>
   request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq });
 // A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
 export const readAnswers = (id, key) => request("GET", `${lessonPath(id, key)}/answers`);
-export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq });
+export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq }, undefined, undefined, SAVE_TIMEOUT_MS);
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.

@@ -12,9 +12,24 @@
 // - Within an epoch `seq` never goes back.
 // - A conflict answer is resolved by reading what holds the name (see
 //   `resolve`): typing made since the snapshot is never overwritten.
+// - A save that fails, or takes longer than SAVE_TIMEOUT_MS, keeps the
+//   newest snapshot pending and on the device (`hold`), and is tried again
+//   after a growing pause (RETRY_MS).
 
 /** How long typing rests before the boxes save it. */
 export const SAVE_DELAY_MS = 600;
+
+/** How long a save or a conflict read may take before it counts as failed. */
+export const SAVE_TIMEOUT_MS = 20_000;
+
+/** The pauses before a failed save is tried again; the last one repeats. */
+export const RETRY_MS = [2_000, 5_000, 10_000, 30_000];
+
+/** The error a save that took too long fails with. */
+export const TIMED_OUT = "Saving took too long, so it stopped";
+
+/** How many of the page's own recent snapshots it recognises as its own. */
+const OWN_HISTORY = 8;
 
 /**
  * A draft's saver. `snapshot()` is the value on screen and `same(a, b)`
@@ -23,11 +38,25 @@ export const SAVE_DELAY_MS = 600;
  * puts a stored value on screen. `report(kind, detail)` tells the page what
  * happened: "saved", "kept-other", "shown-other", "kept-typing" (detail: the
  * name the other version was kept as), "unresolved" (detail: the waiting
- * copy's name), "held" or "error" (detail: the error). `refused(e, value)`
- * is true when the page kept a refused save itself (423 while paused), and
- * `hold(value)` keeps one on this device.
+ * copy's name), "held", or "error" (detail: the error; the snapshot was held
+ * and a retry is due). `refused(e, value, base)` is true when the page kept
+ * a refused save itself (423 while paused), and `hold(value, base)` keeps
+ * one on this device with the seq it was based on.
  */
-export function draftSaver({ snapshot, same, write, read, apply, report, refused = () => false, hold = () => {}, timers = globalThis, delayMs = SAVE_DELAY_MS }) {
+export function draftSaver({
+  snapshot,
+  same,
+  write,
+  read,
+  apply,
+  report,
+  refused = () => false,
+  hold = () => {},
+  timers = globalThis,
+  delayMs = SAVE_DELAY_MS,
+  timeoutMs = SAVE_TIMEOUT_MS,
+  retryMs = RETRY_MS,
+}) {
   let seq = null; // the stored seq this draft was read or saved at
   let ready = false; // start() has run: there is a base to save against
   let gen = 0; // edits so far
@@ -36,9 +65,14 @@ export function draftSaver({ snapshot, same, write, read, apply, report, refused
   let pending = false; // the newest snapshot is still to go
   let nextBase; // a conflict's follow-up save goes at this base, not `seq`
   let flight = null; // the cycle running: a promise of { error } or {}
-  let timer = null;
+  let timer = null; // the typing debounce
+  let retryTimer = null; // a failed save's next try
+  let failures = 0; // failed tries in a row
   let holding = null; // null, "paused" (423) or "unresolved" (409)
-  let resetting = false; // between beginReset and endReset
+  let resetting = null; // between beginReset and endReset: what to restore if it fails
+  let ignored = null; // a write answered after a reset started
+  let discarded = false; // the person chose another version: nothing more is sent
+  const own = []; // the page's recent snapshots
 
   const forward = (s) => {
     if (s !== null && s !== undefined && (seq === null || s > seq)) seq = s;
@@ -47,6 +81,37 @@ export function draftSaver({ snapshot, same, write, read, apply, report, refused
     if (timer !== null) timers.clearTimeout(timer);
     timer = null;
   };
+  const cancelRetry = () => {
+    if (retryTimer !== null) timers.clearTimeout(retryTimer);
+    retryTimer = null;
+  };
+  const base = () => (nextBase !== undefined ? nextBase : seq);
+  const isOwn = (v) => own.some((x) => same(x, v));
+  /** Calls a page callback; one that throws doesn't stop the pipeline. */
+  const safely = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      console.error(e);
+      return undefined;
+    }
+  };
+
+  /** `p`, or a failure after `timeoutMs` (its later answer is dropped). */
+  const bounded = (p) =>
+    new Promise((resolve, reject) => {
+      const t = timers.setTimeout(() => reject(Object.assign(new Error(TIMED_OUT), { status: 0, timedOut: true })), timeoutMs);
+      Promise.resolve(p).then(
+        (v) => {
+          timers.clearTimeout(t);
+          resolve(v);
+        },
+        (e) => {
+          timers.clearTimeout(t);
+          reject(e);
+        },
+      );
+    });
 
   /** Runs `task` after the flight before it; it is the flight meanwhile. */
   const fly = (task) => {
@@ -54,7 +119,13 @@ export function draftSaver({ snapshot, same, write, read, apply, report, refused
     const p = (async () => {
       if (before) await before;
       return (await task()) || {};
-    })();
+    })().catch((e) => {
+      // A page callback threw (snapshot, apply, report): release the
+      // pipeline, keep the draft pending, and say so.
+      pending = true;
+      safely(() => report("error", e));
+      return { error: e };
+    });
     flight = p;
     p.then((out) => {
       if (flight !== p) return;
@@ -67,81 +138,119 @@ export function draftSaver({ snapshot, same, write, read, apply, report, refused
   /** Starts sending the pending draft, unless something stops it. */
   const kick = () => {
     if (flight) return flight;
-    if (!pending || !ready || holding || resetting) return null;
+    if (!pending || !ready || holding || resetting || discarded) return null;
     return fly(cycle);
   };
 
   /** Sends the newest snapshot until nothing is pending. */
   async function cycle() {
-    while (pending && ready && !holding && !resetting) {
+    while (pending && ready && !holding && !resetting && !discarded) {
       pending = false;
       cancelTimer();
+      cancelRetry();
       const ep = epoch;
       const g = gen;
       const sent = snapshot();
-      const base = nextBase !== undefined ? nextBase : seq;
+      const at = base();
       nextBase = undefined;
+      own.push(sent);
+      if (own.length > OWN_HISTORY) own.shift();
       let r;
       try {
-        r = await write(sent, base);
+        r = await bounded(write(sent, at));
       } catch (e) {
-        if (ep !== epoch) return {};
-        return failed(e, base);
+        if (ep !== epoch) {
+          ignored = { ep, g, sent, at, r: null };
+          return {};
+        }
+        return failed(e, at);
       }
-      if (ep !== epoch) return {};
+      if (ep !== epoch) {
+        ignored = { ep, g, sent, at, r };
+        return {};
+      }
+      failures = 0;
       forward(r && r.seq);
       if (!r || !r.conflict) {
         ackGen = Math.max(ackGen, g);
         report("saved");
         continue;
       }
-      const out = await resolve(ep, g, sent, base, r.conflict);
+      const out = await resolve(ep, g, sent, at, r.conflict);
       if (out) return out;
     }
     return {};
   }
 
   /** A save that didn't land: the draft stays pending, `seq` unchanged. */
-  function failed(e, base) {
+  function failed(e, at) {
     pending = true;
-    nextBase = base; // a forced conflict save stays forced
+    nextBase = at; // a forced conflict save stays forced
     if (e && e.unresolvedConflict) {
       holding = "unresolved";
       cancelTimer();
-      hold(snapshot());
+      hold(snapshot(), at);
       report("unresolved", e.unresolvedConflict);
+      // When the name holds the page's own earlier save, the kept draft can
+      // go at its seq once the copy is dismissed, without a needless
+      // conflict of the page with itself.
+      const ep = epoch;
+      fly(async () => {
+        try {
+          const st = await bounded(read());
+          if (ep === epoch && holding === "unresolved" && isOwn(st.value)) {
+            forward(st.seq);
+            nextBase = st.seq ?? null;
+            hold(snapshot(), nextBase);
+          }
+        } catch {
+          // Unknown: the stale base stays, and the conflict rule decides.
+        }
+      });
       return {};
     }
-    if (refused(e, snapshot())) {
+    if (refused(e, snapshot(), at)) {
       holding = "paused";
       cancelTimer();
       report("held");
       return {};
     }
+    // Kept on the device until it lands, and tried again after a pause
+    // when trying again can help (no connection, a timeout, a busy or
+    // failing server); a refusal (a 401, a 413) isn't repeated.
+    hold(snapshot(), at);
     report("error", e);
+    const status = e && e.status;
+    if (!(status === undefined || status === 0 || status === 429 || status >= 500)) return { error: e };
+    const wait = retryMs[Math.min(failures, retryMs.length - 1)];
+    failures++;
+    cancelRetry();
+    retryTimer = timers.setTimeout(() => {
+      retryTimer = null;
+      if (holding || discarded) return;
+      pending = true;
+      kick();
+    }, wait);
     return { error: e };
   }
 
   /**
-   * The save of `sent` (edit `g`, at `base`) was answered with a conflict:
+   * The save of `sent` (edit `g`, at `at`) was answered with a conflict:
    * read what holds the name now. Null to carry on, else the cycle's end.
    */
-  async function resolve(ep, g, sent, base, keptAs) {
+  async function resolve(ep, g, sent, at, keptAs) {
     let stored;
     try {
-      stored = await read();
+      stored = await bounded(read());
     } catch (e) {
       if (ep !== epoch) return {};
       // Who holds the name is unknown: send again at the stale base, so
       // the server's conflict rule decides and keeps both.
-      pending = true;
-      nextBase = base;
-      report("error", e);
-      return { error: e };
+      return failed(e, at);
     }
     if (ep !== epoch) return {};
     forward(stored.seq);
-    if (same(stored.value, sent)) {
+    if (same(stored.value, sent) || (gen !== g && isOwn(stored.value))) {
       // The page's version holds the name; the other is the copy.
       if (gen === g) {
         ackGen = Math.max(ackGen, g);
@@ -163,23 +272,29 @@ export function draftSaver({ snapshot, same, write, read, apply, report, refused
       // page's own superseded copy is replaced (Plan 2f D2).
       report("kept-typing", keptAs);
       pending = true;
-      nextBase = base;
+      nextBase = at;
     }
     return null;
   }
 
   const api = {
-    /** The draft is loaded at `s`: saves can go. */
-    start(s) {
+    /**
+     * The draft is loaded at `s`: saves can go. With `firstBase`, the first
+     * save goes at that base instead (a kept draft from an older visit), so
+     * a newer stored version goes through the conflict rule.
+     */
+    start(s, firstBase) {
       seq = s ?? null;
+      if (firstBase !== undefined) nextBase = firstBase;
       ready = true;
       kick();
     },
     /** An edit: counted, and saved after the delay. */
     edited() {
       gen++;
+      if (discarded) return;
       if (holding) {
-        hold(snapshot());
+        hold(snapshot(), base());
         return;
       }
       cancelTimer();
@@ -191,24 +306,27 @@ export function draftSaver({ snapshot, same, write, read, apply, report, refused
     /** An edit that isn't saved by itself (the editor). */
     touched() {
       gen++;
-      if (holding) hold(snapshot());
+      if (holding && !discarded) hold(snapshot(), base());
     },
     /** Save the newest snapshot as soon as nothing is in flight. */
     save() {
+      if (discarded) return;
       if (holding === "unresolved") {
-        hold(snapshot()); // waits for the other copy to be used or dismissed
+        hold(snapshot(), base()); // waits for the other copy to be used or dismissed
         return;
       }
       holding = null; // play resumed
       cancelTimer();
+      cancelRetry();
       pending = true;
       kick();
     },
     /** Resolves once nothing is in flight or pending; rejects if a save failed. */
     async flush() {
-      if (timer !== null) {
+      if (timer !== null || retryTimer !== null) {
         cancelTimer();
-        if (!holding) pending = true;
+        cancelRetry();
+        if (!holding && !discarded) pending = true;
       }
       for (;;) {
         const p = flight || kick();
@@ -220,8 +338,10 @@ export function draftSaver({ snapshot, same, write, read, apply, report, refused
     /** Reset is starting: nothing from before it is sent or believed. */
     async beginReset() {
       epoch++;
-      resetting = true;
+      resetting = { pending: pending || timer !== null || retryTimer !== null, nextBase, before: seq };
+      ignored = null;
       cancelTimer();
+      cancelRetry();
       pending = false;
       nextBase = undefined;
       if (flight) await flight;
@@ -229,39 +349,89 @@ export function draftSaver({ snapshot, same, write, read, apply, report, refused
     /** Reset is done: the draft is at `s` (null for a starter). */
     endReset(s) {
       seq = s ?? null;
-      resetting = false;
+      resetting = null;
+      ignored = null;
       pending = false;
       nextBase = undefined;
       ackGen = gen;
+      failures = 0;
+      own.length = 0;
       if (holding === "unresolved") holding = null; // Reset dropped the copies
       kick();
+    },
+    /**
+     * Reset was refused: what is on screen is still the draft. The write
+     * answered during the boundary counts after all, and anything not yet
+     * saved goes out at the right base.
+     */
+    async cancelReset() {
+      const was = resetting;
+      const late = ignored;
+      resetting = null;
+      ignored = null;
+      if (!was) return;
+      if (was.nextBase !== undefined) nextBase = was.nextBase;
+      // A save that failed during the boundary goes again at its own base.
+      else if (late && !late.r) nextBase = late.at;
+      if (late && late.r) {
+        forward(late.r.seq);
+        if (!late.r.conflict) ackGen = Math.max(ackGen, late.g);
+        else {
+          await fly(() => resolve(epoch, late.g, late.sent, late.at, late.r.conflict));
+          return;
+        }
+      }
+      if (was.pending || gen !== ackGen) {
+        pending = true;
+        kick();
+      }
+    },
+    /**
+     * The person chose another version (Use it): stop for good, so nothing
+     * typed before it is sent after it. Waits for a save in flight.
+     */
+    async discard() {
+      discarded = true;
+      epoch++;
+      cancelTimer();
+      cancelRetry();
+      pending = false;
+      nextBase = undefined;
+      holding = null;
+      if (flight) await flight;
     },
     /**
      * A Check saved the draft itself, at `s`. With `conflict`, the Check's
      * `sent` value went through the conflict rule: resolved as a save's is.
      */
     adopt(s, conflict = null, sent = undefined) {
-      const base = seq;
+      const at = seq;
       const g = gen;
       const ep = epoch;
       forward(s);
-      if (!conflict) return;
+      if (!conflict || discarded) return;
       const value = sent === undefined ? snapshot() : sent;
-      fly(() => resolve(ep, g, value, base, conflict));
+      fly(() => resolve(ep, g, value, at, conflict));
     },
     /** Paused: keep on this device what isn't saved, and send nothing. */
     pauseKeep() {
       const unsaved = timer !== null || pending || gen !== ackGen;
       cancelTimer();
-      if (!unsaved || holding === "unresolved") return;
+      cancelRetry();
+      if (!unsaved || holding === "unresolved" || discarded) return;
       holding = "paused";
       pending = true;
-      hold(snapshot());
+      hold(snapshot(), base());
       report("held");
     },
     seq: () => seq,
     gen: () => gen,
-    busy: () => flight !== null || pending || timer !== null,
+    /** The base the next save goes at (kept with a held draft). */
+    base,
+    /** A save is in flight, pending, failed or waiting on the debounce. */
+    busy: () => !discarded && (flight !== null || pending || timer !== null || retryTimer !== null),
+    /** Edits the server doesn't have yet. */
+    dirty: () => !discarded && gen !== ackGen,
     held: () => holding !== null,
   };
   return api;

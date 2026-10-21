@@ -1,0 +1,60 @@
+// Run by tests/web_links.rs (`node --test`), or directly: node --test tests/js/
+// Plan 2f Task 1 fix round 1 (I2): a draft save on a dead connection is
+// aborted after SAVE_TIMEOUT_MS and fails like any failed save (status 0).
+import { test, mock } from "node:test";
+import assert from "node:assert/strict";
+import * as api from "../../web/api.js";
+import { SAVE_TIMEOUT_MS, TIMED_OUT } from "../../web/views/drafts.js";
+
+/** A fetch that never answers, but stops when its request is aborted. */
+function hangingFetch(calls) {
+  return (path, init) => {
+    calls.push({ path, init });
+    return new Promise((_, reject) => {
+      if (init.signal) init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    });
+  };
+}
+
+for (const [name, call] of [
+  ["writeAnswers", () => api.writeAnswers("m", "k", ["a"], 3)],
+  ["writeFile", () => api.writeFile("m", "k", "main.py", "x", 3)],
+]) {
+  test(`${name} is aborted after SAVE_TIMEOUT_MS and fails with status 0`, async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const calls = [];
+    const was = globalThis.fetch;
+    globalThis.fetch = hangingFetch(calls);
+    try {
+      const p = call();
+      let settled = false;
+      p.catch(() => {}).finally(() => (settled = true));
+      await new Promise((r) => setImmediate(r));
+      mock.timers.tick(SAVE_TIMEOUT_MS - 1);
+      await new Promise((r) => setImmediate(r));
+      assert.equal(settled, false, "still waiting just before the timeout");
+      mock.timers.tick(1);
+      await assert.rejects(p, (e) => e.status === 0 && e.timedOut === true && e.message === TIMED_OUT);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].init.signal.aborted, true, "the request itself is aborted");
+    } finally {
+      globalThis.fetch = was;
+      mock.timers.reset();
+    }
+  });
+}
+
+test("other calls have no timeout", async () => {
+  const calls = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = async (path, init) => {
+    calls.push(init);
+    return { ok: true, status: 200, json: async () => ({}), headers: new Map() };
+  };
+  try {
+    await api.readAnswers("m", "k");
+    assert.equal(calls[0].signal, undefined);
+  } finally {
+    globalThis.fetch = was;
+  }
+});

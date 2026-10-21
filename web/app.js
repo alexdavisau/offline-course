@@ -23,7 +23,7 @@ import { eventCardsView } from "./views/event_cards.js";
 import { eventLeaderboardView } from "./views/event_leaderboard.js";
 import { eventEntryView, eventLinkOf, rememberEventLink, takeEventLink, forgetEventLink } from "./views/event_entry.js";
 import { eventBar, pauseOverlay, liveEvent, eventHome, pollMs, statusKey, memberChromeOn } from "./views/event_bar.js";
-import { dropKeptDrafts } from "./views/lesson.js";
+import { dropKeptDrafts, hasKeptDrafts, unsavedWork } from "./views/lesson.js";
 import { manageCoursesView } from "./views/manage_courses.js";
 import { manageCourseView } from "./views/manage_course.js";
 import { manageSourcesView } from "./views/manage_sources.js";
@@ -283,12 +283,20 @@ async function loadMe() {
   }
 }
 
-/** Forget who was signed in and show the sign-in page, then come back here. */
-function signedOut() {
+/** What the sign-in page says first, once: why the session ended. */
+let signInNotice = null;
+
+/**
+ * Forget who was signed in and show the sign-in page, then come back here.
+ * `expired`: the session ended by itself (a 401), so the typing kept on
+ * this device stays, keyed to that person, for when they sign in again.
+ */
+function signedOut(expired = false) {
   stopEventPoll();
   reminder.reset();
-  // Drafts kept on this device during a pause are that person's only.
-  dropKeptDrafts(storage());
+  // Drafts kept on this device are that person's only: signing out drops them.
+  if (!expired) dropKeptDrafts(storage());
+  else if (me && me.id) signInNotice = hasKeptDrafts(storage(), me.id) || unsavedWork() ? "Your session ended. What you typed is kept on this device and comes back when you sign in again." : "Your session ended. Sign in again to carry on.";
   me = { role: "server" };
   learner = undefined;
   summary = null;
@@ -302,7 +310,7 @@ function signedOut() {
 
 // A session can end at any request (expired, signed out elsewhere, disabled).
 api.setUnauthorisedHandler(() => {
-  if (isServer()) signedOut();
+  if (isServer()) signedOut(true);
 });
 
 async function signedIn() {
@@ -345,6 +353,8 @@ function storage() {
 }
 
 async function signOut() {
+  // Typing not on the server yet would be lost from this device: ask first (M3).
+  if ((unsavedWork() || hasKeptDrafts(storage(), me && me.id)) && !confirm("Some of your typing isn't saved to the server yet, and signing out removes it from this device.\n\nPress OK to sign out anyway, or Cancel to stay.")) return;
   try {
     await api.logout();
   } catch {
@@ -446,7 +456,9 @@ async function route() {
       }
       renderHeader();
       setNav(null);
-      return show(loginView({ onSignedIn: signedIn }));
+      const notice = signInNotice;
+      signInNotice = null;
+      return show(loginView({ onSignedIn: signedIn, notice }));
     }
     if (onLogin) {
       // Already signed in (or the local app, which has no sign-in).

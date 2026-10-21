@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { draftSaver } from "../../web/views/drafts.js";
+import { draftSaver, SAVE_TIMEOUT_MS, RETRY_MS, TIMED_OUT } from "../../web/views/drafts.js";
 
 const src = fs.readFileSync(new URL("../../web/views/lesson.js", import.meta.url), "utf8");
 const tick = () => new Promise((r) => setImmediate(r));
@@ -39,8 +39,8 @@ function env(over = {}) {
   const timers = new Map();
   let tid = 0;
   const fakeTimers = {
-    setTimeout: (fn) => {
-      timers.set(++tid, fn);
+    setTimeout: (fn, ms) => {
+      timers.set(++tid, { fn, ms });
       return tid;
     },
     clearTimeout: (id) => timers.delete(id),
@@ -56,14 +56,18 @@ function env(over = {}) {
   const errors = [];
   const keep = (part) => ({
     get: () => (part in S.kept ? structuredClone(S.kept[part]) : null),
+    // Like the real keeper: true when kept, false when storage refuses.
     set: (v) => {
+      if (S.full) return false;
       S.kept[part] = JSON.parse(JSON.stringify(v));
+      return true;
     },
     drop: () => {
       delete S.kept[part];
     },
   });
-  const ctx = { keep, live: () => true, autofocus: () => false, member: false, server: true, showError: (e) => errors.push(e), runCheck() {}, ...over };
+  const conflictsShown = [];
+  const ctx = { keep, live: () => true, autofocus: () => false, member: false, server: true, showError: (e) => errors.push(e), showConflict: (c) => conflictsShown.push(c), runCheck() {}, ...over };
   // CodeMirror: `change` handlers fire, with origin "setValue" for setValue.
   let cmValue = "";
   const handlers = {};
@@ -109,19 +113,27 @@ function env(over = {}) {
     editorMode: () => "text/plain",
     cardHead: () => ({}),
     draftSaver: (o) => draftSaver({ timers: fakeTimers, ...o }),
+    liveDrafts: new Set(),
+    window: { dispatchEvent: () => reloads.push(1) },
+    HashChangeEvent: class {},
+    console,
   };
+  const reloads = [];
   vm.createContext(sandbox);
-  for (const name of ["answerBoxes", "workArea"]) {
+  for (const name of ["answerBoxes", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork"]) {
     const a = src.indexOf(`function ${name}(`);
-    const b = src.indexOf("\n/**", a);
+    if (a < 0) continue; // an older lesson.js (the fail-before runs)
+    const b = name === "conflictNotices" ? src.indexOf("\nfunction localOnlyArea", a) : src.indexOf("\n/**", a);
     vm.runInContext(src.slice(a, b) + `\nglobalThis.${name}=${name};`, sandbox);
   }
-  const fire = () => {
-    const fns = [...timers.values()];
-    timers.clear();
-    fns.forEach((f) => f());
+  // Fires the timers of one delay (the typing debounce by default), so a
+  // save's timeout or retry only runs when a test asks for it.
+  const fire = (ms = 600) => {
+    const due = [...timers].filter(([, t]) => t.ms === ms);
+    for (const [id] of due) timers.delete(id);
+    due.forEach(([, t]) => t.fn());
   };
-  return { sandbox, nodes, S, fire, ctx, cm, typeCm, errors, setValues: () => setValues };
+  return { sandbox, nodes, S, fire, ctx, cm, typeCm, errors, conflictsShown, reloads, fakeTimers, setValues: () => setValues };
 }
 
 /** The work area's Reset start; the old code had none (so it fails on what it does). */
@@ -379,20 +391,21 @@ test("an unresolved copy from another device holds the typing on this device", a
   });
   E.S.writes[0].reject(e);
   await settle();
-  assert.deepEqual(E.S.kept.answers, ["mine"]);
-  assert.equal(state.textContent, "· Another device's copy (answers.toml.conflict) is waiting: use it or dismiss it, and your typing here saves");
+  assert.deepEqual(E.S.kept.answers, { v: ["mine"], base: 10 }, "kept with the base it was sent at");
+  assert.equal(state.textContent, "· Another device's copy (answers.toml.conflict) is waiting: Dismiss it to keep your typing here, or Use it to replace your typing with it");
+  assert.deepEqual(E.conflictsShown, ["answers.toml.conflict"], "Use it / Dismiss is offered now (I5)");
   type("mine, more");
   input.onchange();
   E.fire();
   await settle();
   assert.equal(E.S.writes.length, 1, "nothing more is sent");
-  assert.deepEqual(E.S.kept.answers, ["mine, more"]);
+  assert.deepEqual(E.S.kept.answers.v, ["mine, more"]);
   assert.deepEqual(E.errors, [], "not an error box");
 });
 
 test("a kept draft wins on load for anyone, and is saved", async () => {
   const E = env();
-  E.S.kept.answers = ["kept"];
+  E.S.kept.answers = { v: ["kept"], base: 10 }; // kept at the seq still stored
   E.S.stored = { answers: ["stored"], seq: 10 };
   E.sandbox.answerBoxes(E.sandbox.h("div"), {}, "m", "k", { answer_boxes: [{ label: "A" }] }, E.ctx);
   await settle();
@@ -415,13 +428,13 @@ test("a member's save refused while paused is kept, and resume sends it once", a
   await settle();
   E.S.writes[0].reject(Object.assign(new Error("paused"), { status: 423 }));
   await settle();
-  assert.deepEqual(E.S.kept.answers, ["A"]);
+  assert.deepEqual(E.S.kept.answers, { v: ["A"], base: 10 });
   assert.equal(state.textContent, "· Kept on this device · it saves when play resumes");
   type("AB");
   E.fire();
   await settle();
   assert.equal(E.S.writes.length, 1);
-  assert.deepEqual(E.S.kept.answers, ["AB"]);
+  assert.deepEqual(E.S.kept.answers.v, ["AB"]);
   w.resume();
   await settle();
   assert.equal(E.S.writes.length, 2);
@@ -436,8 +449,341 @@ test("pause keeps typing still waiting to save", async () => {
   const { E, w, type } = await boxes({ member: true });
   type("A");
   w.pause();
-  assert.deepEqual(E.S.kept.answers, ["A"]);
+  assert.deepEqual(E.S.kept.answers, { v: ["A"], base: 10 });
   E.fire();
   await settle();
   assert.equal(E.S.writes.length, 0, "nothing is sent while paused");
+});
+
+// ---- Fix round 1 ----
+
+/** The editor on main.py, loaded at `file`. */
+async function editor(file = { content: "v0", seq: 30 }, over) {
+  const E = env(over);
+  E.S.file = file;
+  const w = E.sandbox.workArea("editor", "m", "k", { editable: ["main.py"], answer_boxes: [] }, E.ctx);
+  await settle();
+  const state = E.nodes.find((n) => n.class === "save-state");
+  return { E, w, state };
+}
+
+/** The notices for answers.toml, wired to the work area `w`; returns its buttons. */
+function notices(E, w) {
+  const n = E.sandbox.conflictNotices("m", "k", [], E.ctx, false, () => w);
+  const buttons = (name) => {
+    const p = n.node.children.find((c) => c.children.some((x) => x && x.tag === "code" && x.children[0] === `${name}.conflict`));
+    if (!p) return null;
+    const bs = p.children.filter((x) => x && x.tag === "button");
+    return { useIt: bs.find((b) => b.children[0] === "Use it"), dismiss: bs.find((b) => b.children[0] === "Dismiss") };
+  };
+  return { n, buttons };
+}
+
+test("I1: Use it drops the kept typing, and a reload shows the chosen answers", async () => {
+  const { E, w, input, type } = await boxes();
+  const { n, buttons } = notices(E, w);
+  E.ctx.showConflict = (c) => n.add(c);
+  type("mine");
+  input.onchange();
+  await settle();
+  E.S.writes[0].reject(Object.assign(new Error("waiting"), { status: 409, unresolvedConflict: "answers.toml.conflict" }));
+  await settle();
+  assert.ok(E.S.kept.answers, "held");
+  const b = buttons("answers.toml");
+  assert.ok(b && b.useIt && b.dismiss, "the notice is on screen now (I5)");
+  const calls = [];
+  E.sandbox.api.readFile = async (id, key, name) => (calls.push(["read", name]), { answers: ["theirs"], seq: 12 });
+  E.sandbox.api.dismissFile = async (id, key, name) => calls.push(["dismiss", name]);
+  E.sandbox.api.writeAnswers = (id, key, answers, seq) => {
+    calls.push(["write", [...answers], seq]);
+    E.S.stored = { answers: [...answers], seq: 14 };
+    return Promise.resolve({ seq: 14 });
+  };
+  b.useIt.onclick();
+  await settle();
+  assert.equal("answers" in E.S.kept, false, "the kept typing is dropped");
+  assert.deepEqual(calls.map((c) => c[0]), ["read", "write", "dismiss"]);
+  assert.deepEqual(calls[1][1], ["theirs"], "only the chosen answers are written");
+  assert.equal(E.reloads.length, 1, "the lesson reloads");
+  // The old view leaves; the new one shows the chosen answers.
+  w.dispose();
+  await settle();
+  const again = E.sandbox.answerBoxes(E.sandbox.h("div"), {}, "m", "k", { answer_boxes: [{ label: "A" }] }, E.ctx);
+  await settle();
+  E.fire();
+  await settle();
+  const input2 = E.nodes.filter((x) => x.id === "answer-0").at(-1);
+  assert.equal(input2.value, "theirs");
+  assert.equal(calls.filter((c) => c[0] === "write").length, 1, "nothing of the old typing is saved");
+  assert.ok(again);
+});
+
+test("I1: Use it sends nothing pending or debounced from before it, even on leaving", async () => {
+  const { E, w, input, type } = await boxes();
+  const { n, buttons } = notices(E, w);
+  n.add("answers.toml");
+  type("A");
+  input.onchange(); // in flight
+  type("AB"); // debounced
+  input.onchange(); // and pending
+  await settle();
+  E.sandbox.api.readFile = async () => ({ answers: ["theirs"], seq: 12 });
+  E.sandbox.api.dismissFile = async () => {};
+  const used = [];
+  const write = E.sandbox.api.writeAnswers;
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  E.sandbox.api.writeAnswers = (id, key, answers, seq) => (used.push([...answers]), Promise.resolve({ seq: 13 }));
+  E.S.writes[0].resolve({ seq: 11 }); // the save in flight lands
+  await settle();
+  w.dispose(); // the reload
+  E.fire();
+  await settle();
+  assert.equal(E.S.writes.length, 1, "no pre-Use-it typing goes out");
+  assert.deepEqual(used, [["theirs"]], "only the chosen version");
+  assert.ok(write);
+});
+
+test("I2: a save that never answers lets the boxes' Check go on, and refuses the editor's with a reason", async () => {
+  const B = await boxes();
+  B.type("A");
+  B.input.onchange();
+  await settle();
+  const p = B.w.beforeCheck();
+  B.E.fire(SAVE_TIMEOUT_MS);
+  await p; // resolves: Check sends the boxes itself
+  assert.match(B.state.textContent, /^· Couldn't save: Saving took too long, so it stopped · kept on this device · trying again$/);
+  assert.deepEqual(B.E.S.kept.answers, { v: ["A"], base: 10 });
+
+  const { E, w, state } = await editor();
+  E.typeCm("v1");
+  const c = w.beforeCheck();
+  await settle();
+  E.fire(SAVE_TIMEOUT_MS);
+  await assert.rejects(c, (e) => e.message === TIMED_OUT && e.status === 0);
+  assert.match(state.textContent, /Couldn't save: Saving took too long/);
+  // Reset doesn't wait for a hung save either.
+  E.typeCm("v2");
+  const r = w.beforeCheck().catch(() => {});
+  await settle();
+  const b = w.beforeReset();
+  E.fire(SAVE_TIMEOUT_MS);
+  await b;
+  await r;
+});
+
+test("I3: a refused Reset keeps the typing on screen and saves it at the server's seq", async () => {
+  const { E, w, input, state, type } = await boxes();
+  type("A");
+  input.onchange();
+  await settle();
+  type("A more");
+  const b = w.beforeReset();
+  E.S.writes[0].resolve({ seq: 11 });
+  await b;
+  w.resetFailed(); // api.reset refused
+  await settle();
+  E.fire();
+  await settle();
+  assert.equal(input.value, "A more");
+  assert.equal(E.S.writes.length, 2);
+  assert.deepEqual(E.S.writes[1].answers, ["A more"]);
+  assert.equal(E.S.writes[1].seq, 11, "no self-conflict");
+  E.S.writes[1].resolve({ seq: 12 });
+  await settle();
+  assert.equal(state.textContent, "· Saved", "no false 'another device' line");
+});
+
+test("I4: a kept draft from an older visit goes through the conflict rule, as a choice", async () => {
+  const E = env();
+  E.S.kept.answers = { v: ["laptop typing"], base: 8 };
+  E.S.stored = { answers: ["phone final"], seq: 20 };
+  E.sandbox.answerBoxes(E.sandbox.h("div"), {}, "m", "k", { answer_boxes: [{ label: "A" }] }, E.ctx);
+  await settle();
+  const input = E.nodes.find((n) => n.id === "answer-0");
+  const state = E.nodes.find((n) => n.class === "save-state");
+  assert.equal(input.value, "laptop typing");
+  assert.equal(state.textContent, "· Restored what was kept on this device · the newer saved answers are kept as a copy");
+  E.fire();
+  await settle();
+  assert.equal(E.S.writes[0].seq, 8, "at the kept base, not 20: the phone's answers aren't overwritten");
+  E.S.stored = { answers: ["laptop typing"], seq: 22 };
+  E.S.writes[0].resolve({ seq: 22, conflict: "answers.toml.conflict" });
+  await settle();
+  assert.deepEqual(E.conflictsShown, ["answers.toml.conflict"], "Use it / Dismiss offers the phone's answers back");
+  assert.equal(state.textContent, "· Saved · another device's answers are kept as answers.toml.conflict");
+});
+
+test("I4: the editor's kept draft from an older visit saves at its kept base", async () => {
+  const E = env();
+  E.S.kept.editor = { v: "laptop", base: 25 };
+  E.S.file = { content: "phone", seq: 30 };
+  const w = E.sandbox.workArea("editor", "m", "k", { editable: ["main.py"], answer_boxes: [] }, E.ctx);
+  await settle();
+  assert.equal(E.cm.getValue(), "laptop");
+  const c = w.beforeCheck();
+  await settle();
+  assert.equal(E.S.writes[0].seq, 25);
+  E.S.file = { content: "laptop", seq: 32 };
+  E.S.writes[0].resolve({ seq: 32, conflict: "main.py.conflict" });
+  await c;
+  assert.deepEqual(E.conflictsShown, ["main.py.conflict"]);
+});
+
+test("I5: in the editor, a mid-session 409 shows the notice, and after Dismiss Check works again", async () => {
+  const { E, w, state } = await editor();
+  const { n, buttons } = notices(E, w);
+  E.ctx.showConflict = (c) => n.add(c);
+  E.typeCm("mine");
+  const c = w.beforeCheck();
+  await settle();
+  E.S.writes[0].reject(Object.assign(new Error("waiting"), { status: 409, unresolvedConflict: "main.py.conflict" }));
+  await assert.rejects(c, /copy waiting: use it or dismiss it first/);
+  assert.match(state.textContent, /Dismiss it to keep your typing here, or Use it to replace your typing with it/);
+  const b = buttons("main.py");
+  assert.ok(b && b.dismiss, "Dismiss is on screen without leaving the lesson");
+  const dismissed = [];
+  E.sandbox.api.dismissFile = async (id, key, name) => dismissed.push(name);
+  b.dismiss.onclick();
+  await settle();
+  assert.deepEqual(dismissed, ["main.py.conflict"]);
+  assert.equal(E.reloads.length, 1, "the lesson reloads itself");
+  // The reloaded view: the kept typing is back, and Check saves it.
+  w.dispose();
+  await settle();
+  assert.equal(E.S.writes.length, 1, "the held typing isn't sent by the old view");
+  const w2 = E.sandbox.workArea("editor", "m", "k", { editable: ["main.py"], answer_boxes: [] }, E.ctx);
+  await settle();
+  assert.equal(E.cm.getValue(), "mine");
+  const c2 = w2.beforeCheck();
+  await settle();
+  assert.equal(E.S.writes.length, 2);
+  assert.equal(E.S.writes[1].content, "mine");
+  E.S.writes[1].resolve({ seq: 31 });
+  await c2; // Check goes ahead
+});
+
+test("M1: a failed save is kept with its base, says so, and is tried again", async () => {
+  const { E, input, state, type } = await boxes();
+  type("A");
+  input.onchange();
+  await settle();
+  E.S.writes[0].reject(Object.assign(new Error("Can't reach the training app. Is it still running?"), { status: 0 }));
+  await settle();
+  assert.deepEqual(E.S.kept.answers, { v: ["A"], base: 10 });
+  assert.equal(state.textContent, "· Couldn't save: Can't reach the training app. Is it still running? · kept on this device · trying again");
+  assert.deepEqual(E.errors, [], "a line, not an error box");
+  E.fire(RETRY_MS[0]);
+  await settle();
+  assert.equal(E.S.writes.length, 2);
+  E.S.writes[1].resolve({ seq: 11 });
+  await settle();
+  assert.equal("answers" in E.S.kept, false, "saved: the kept copy goes");
+  assert.equal(state.textContent, "· Saved");
+});
+
+test("M2: the editor saves its edits on leaving; unsaved is true only while they aren't saved", async () => {
+  const { E, w } = await editor();
+  assert.equal(w.unsaved(), false);
+  E.typeCm("edited");
+  assert.equal(w.unsaved(), true);
+  w.dispose();
+  await settle();
+  assert.equal(E.S.writes.length, 1, "leaving saves");
+  assert.equal(E.S.writes[0].content, "edited");
+  E.S.writes[0].resolve({ seq: 31 });
+  await settle();
+  assert.equal(w.unsaved(), false);
+
+  const B = await boxes();
+  assert.equal(B.w.unsaved(), false, "nothing to save: no prompt");
+  B.type("x");
+  assert.equal(B.w.unsaved(), true, "debounced");
+  B.E.fire();
+  await settle();
+  assert.equal(B.w.unsaved(), true, "in flight");
+  B.E.S.writes[0].resolve({ seq: 11 });
+  await settle();
+  assert.equal(B.w.unsaved(), false);
+});
+
+test("M3: unsaved work and kept drafts are seen before signing out", async () => {
+  const { E, type } = await boxes();
+  assert.equal(E.sandbox.unsavedWork(), false);
+  type("x");
+  assert.equal(E.sandbox.unsavedWork(), true);
+  const { hasKeptDrafts } = await import("../../web/views/lesson.js");
+  const store = new Map([["offline-course.draft:u1:-:-:m/k:answers", "{}"], ["other", "1"]]);
+  const storage = { get length() { return store.size; }, key: (i) => [...store.keys()][i] };
+  assert.equal(hasKeptDrafts(storage, "u1"), true);
+  assert.equal(hasKeptDrafts(storage, "u2"), false, "another person's aren't counted");
+  assert.equal(hasKeptDrafts(storage, null), false);
+});
+
+test("M4: when the device refuses to keep a draft, the page doesn't claim it did", async () => {
+  const { E, input, state, type } = await boxes({ member: true });
+  E.S.full = true;
+  type("A");
+  input.onchange();
+  await settle();
+  E.S.writes[0].reject(Object.assign(new Error("paused"), { status: 423 }));
+  await settle();
+  assert.equal(state.textContent, "· This couldn't be kept on this device · keep this page open, and it saves when play resumes");
+  const B = await boxes();
+  B.E.S.full = true;
+  B.type("A");
+  B.input.onchange();
+  await settle();
+  B.E.S.writes[0].reject(Object.assign(new Error("offline"), { status: 0 }));
+  await settle();
+  assert.equal(B.state.textContent, "· Couldn't save: offline · it couldn't be kept on this device, so keep this page open · trying again");
+});
+
+test("M6: 'Saved' only once the newest typing's follow-up save lands", async () => {
+  const { E, input, state, type } = await boxes();
+  type("mine");
+  input.onchange();
+  await settle();
+  type("mine, more");
+  E.S.stored = { answers: ["mine"], seq: 12 };
+  E.S.writes[0].resolve({ seq: 12, conflict: "answers.toml.conflict" });
+  await settle();
+  assert.equal(state.textContent, "· Saving your newest typing · another device's answers are kept as answers.toml.conflict");
+  E.S.writes[1].resolve({ seq: 13 });
+  await settle();
+  assert.equal(state.textContent, "· Saved · another device's answers are kept as answers.toml.conflict");
+});
+
+test("a 401 keeps the typing on the device and hands the error to the page", async () => {
+  const { E, input, type } = await boxes();
+  type("A");
+  input.onchange();
+  await settle();
+  E.S.writes[0].reject(Object.assign(new Error("sign in again"), { status: 401 }));
+  await settle();
+  assert.deepEqual(E.S.kept.answers, { v: ["A"], base: 10 });
+  assert.equal(E.errors.length, 1);
+  assert.equal(E.errors[0].status, 401);
+  E.fire(RETRY_MS[0]);
+  await settle();
+  assert.equal(E.S.writes.length, 1, "a refusal isn't tried again");
+});
+
+test("leaving the lesson stops a failed save's retries; the kept copy stays", async () => {
+  const { E, w, input, type } = await boxes();
+  type("A");
+  input.onchange();
+  await settle();
+  E.S.writes[0].reject(Object.assign(new Error("offline"), { status: 0 }));
+  await settle();
+  w.dispose(); // its flush tries once more
+  await settle();
+  assert.equal(E.S.writes.length, 2);
+  E.S.writes[1].reject(Object.assign(new Error("offline"), { status: 0 }));
+  await settle();
+  for (const ms of RETRY_MS) E.fire(ms);
+  await settle();
+  assert.equal(E.S.writes.length, 2, "no tries from a page that was left");
+  assert.deepEqual(E.S.kept.answers, { v: ["A"], base: 10 }, "offered on return");
+  assert.equal(E.sandbox.unsavedWork(), false, "the left page no longer counts");
 });

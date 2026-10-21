@@ -3,7 +3,7 @@
 // promise-controlled `write`/`read`, so every interleaving is chosen here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { draftSaver, SAVE_DELAY_MS } from "../../web/views/drafts.js";
+import { draftSaver, SAVE_DELAY_MS, SAVE_TIMEOUT_MS, RETRY_MS, TIMED_OUT } from "../../web/views/drafts.js";
 
 const tick = () => new Promise((r) => setImmediate(r));
 const settle = async () => {
@@ -15,18 +15,20 @@ function rig(over = {}) {
   const timers = new Map();
   let tid = 0;
   const fakeTimers = {
-    setTimeout: (fn) => {
-      timers.set(++tid, fn);
+    setTimeout: (fn, ms) => {
+      timers.set(++tid, { fn, ms });
       return tid;
     },
     clearTimeout: (id) => timers.delete(id),
   };
-  const fire = () => {
-    const fns = [...timers.values()];
-    timers.clear();
-    fns.forEach((f) => f());
+  // Fires the timers of one delay (the typing debounce by default), so a
+  // save's timeout or retry only runs when a test asks for it.
+  const fire = (ms = 600) => {
+    const due = [...timers].filter(([, t]) => t.ms === ms);
+    for (const [id] of due) timers.delete(id);
+    due.forEach(([, t]) => t.fn());
   };
-  const R = { screen: "", writes: [], reads: [], applied: [], reports: [], holds: [], timers };
+  const R = { screen: "", writes: [], reads: [], applied: [], reports: [], holds: [], holdBases: [], timers };
   const write = (value, baseSeq) =>
     new Promise((resolve, reject) => R.writes.push({ value, baseSeq, resolve, reject }));
   const read = () => new Promise((resolve, reject) => R.reads.push({ resolve, reject }));
@@ -41,7 +43,10 @@ function rig(over = {}) {
     },
     report: (kind, detail) => R.reports.push([kind, detail]),
     refused: (e) => e.status === 423,
-    hold: (v) => R.holds.push(v),
+    hold: (v, b) => {
+      R.holds.push(v);
+      R.holdBases.push(b);
+    },
     timers: fakeTimers,
     ...over,
   });
@@ -344,8 +349,13 @@ test("a 409 unresolved holds the typing and sends nothing until reload", async (
   assert.equal(s.held(), true);
   assert.deepEqual(R.reports.at(-1), ["unresolved", "answers.toml.conflict"]);
   assert.deepEqual(R.holds, ["mine"]);
+  assert.deepEqual(R.holdBases, [10], "kept with the base it was sent at");
+  // Another device's version holds the name: the stale base stays.
+  R.reads[0].resolve({ value: "theirs", seq: 12 });
+  await settle();
   type("mine, more");
   assert.deepEqual(R.holds, ["mine", "mine, more"], "typing updates the kept copy");
+  assert.equal(R.holdBases.at(-1), 10);
   fire();
   s.save(); // a change event, Ctrl-S or resume: still nothing
   await s.flush();
@@ -413,4 +423,226 @@ test("touched counts an edit without arming a save", async () => {
   s.touched();
   assert.equal(s.gen(), g + 1);
   assert.equal(R.timers.size, 0, "the editor has no autosave");
+});
+
+// ---- Fix round 1 ----
+
+test("I2: a save that never answers times out, so flush and beginReset don't hang", async () => {
+  const { s, R, type, fire } = rig();
+  s.start(10);
+  type("A");
+  const f = s.flush();
+  await settle();
+  assert.equal(R.writes.length, 1); // never answered
+  fire(SAVE_TIMEOUT_MS);
+  await assert.rejects(f, (e) => e.timedOut === true && e.status === 0 && e.message === TIMED_OUT);
+  assert.equal(s.seq(), 10, "seq unchanged");
+  assert.deepEqual(R.holds, ["A"], "kept on the device");
+  assert.deepEqual(R.holdBases, [10]);
+  assert.equal(R.reports.at(-1)[0], "error");
+  // Reset doesn't wait for it either.
+  type("AB");
+  s.save();
+  await settle();
+  let reset = false;
+  const b = s.beginReset().then(() => (reset = true));
+  await settle();
+  assert.equal(reset, false);
+  fire(SAVE_TIMEOUT_MS);
+  await b;
+  assert.equal(reset, true);
+  // The first request answering late changes nothing.
+  R.writes[0].resolve({ seq: 99 });
+  await settle();
+  s.endReset(13);
+  assert.equal(s.seq(), 13);
+});
+
+test("M1: a failed save is kept on the device and tried again with a growing pause", async () => {
+  const { s, R, type, fire } = rig();
+  s.start(10);
+  type("A");
+  s.save();
+  await settle();
+  R.writes[0].reject(Object.assign(new Error("offline"), { status: 0 }));
+  await settle();
+  assert.deepEqual(R.holds, ["A"]);
+  assert.deepEqual(R.holdBases, [10]);
+  assert.equal(R.writes.length, 1);
+  fire(RETRY_MS[0]);
+  await settle();
+  assert.equal(R.writes.length, 2, "tried again");
+  R.writes[1].reject(Object.assign(new Error("offline"), { status: 0 }));
+  await settle();
+  fire(RETRY_MS[0]);
+  await settle();
+  assert.equal(R.writes.length, 2, "the second pause is longer");
+  fire(RETRY_MS[1]);
+  await settle();
+  assert.equal(R.writes.length, 3);
+  R.writes[2].resolve({ seq: 11 });
+  await settle();
+  assert.deepEqual(R.reports.at(-1), ["saved", undefined]);
+  assert.equal(s.busy(), false);
+});
+
+test("I3: a refused reset keeps and sends typing still on screen, at the server's seq", async () => {
+  const { s, R, type } = rig();
+  s.start(10);
+  type("A");
+  s.save();
+  await settle();
+  type("A more"); // after the snapshot in flight
+  const b = s.beginReset();
+  R.writes[0].resolve({ seq: 11 }); // answered during the boundary
+  await b;
+  await s.cancelReset(); // the reset was refused
+  await settle();
+  assert.equal(s.seq(), 11, "the late answer counts after all");
+  assert.equal(R.writes.length, 2, "the typing still on screen is sent");
+  assert.equal(R.writes[1].value, "A more");
+  assert.equal(R.writes[1].baseSeq, 11, "at the server's seq: no self-conflict");
+  R.writes[1].resolve({ seq: 12 });
+  await settle();
+  assert.deepEqual(R.reports.at(-1), ["saved", undefined]);
+  assert.equal(s.busy(), false);
+});
+
+test("I3: a refused reset keeps a forced conflict save forced", async () => {
+  const { s, R, type } = rig();
+  s.start(10);
+  type("mine");
+  s.save();
+  await settle();
+  type("mine, more");
+  R.writes[0].resolve({ seq: 12, conflict: "x.conflict" });
+  await settle();
+  // Theirs holds the name; the forced save at 10 is in flight now.
+  R.reads[0].resolve({ value: "theirs", seq: 12 });
+  await settle();
+  assert.equal(R.writes[1].baseSeq, 10);
+  const b = s.beginReset();
+  R.writes[1].reject(Object.assign(new Error("offline"), { status: 0 }));
+  await b;
+  await s.cancelReset();
+  await settle();
+  assert.equal(R.writes.length, 3);
+  assert.equal(R.writes[2].value, "mine, more");
+  assert.equal(R.writes[2].baseSeq, 10, "still at the stale base");
+});
+
+test("I1: discard sends nothing typed before it, even from a flush on leaving", async () => {
+  const { s, R, type, fire } = rig();
+  s.start(10);
+  type("A");
+  s.save();
+  type("AB"); // debounced and pending behind A
+  s.save();
+  await settle();
+  let done = false;
+  const d = s.discard().then(() => (done = true));
+  await settle();
+  assert.equal(done, false, "waits for the write in flight");
+  R.writes[0].resolve({ seq: 11, conflict: "x.conflict" });
+  await d;
+  type("ABC");
+  fire();
+  s.save();
+  await s.flush(); // dispose on the reload
+  await settle();
+  assert.equal(R.writes.length, 1, "nothing more is ever sent");
+  assert.equal(R.reads.length, 0, "and the late conflict isn't resolved");
+  assert.equal(s.busy(), false);
+});
+
+test("I4: a kept draft from an older visit is saved at its kept base", async () => {
+  const { s, R } = rig();
+  R.screen = "kept";
+  s.start(20, 12); // the server moved on to 20; the draft was kept at 12
+  s.save();
+  await settle();
+  assert.equal(R.writes[0].baseSeq, 12, "through the conflict rule");
+  R.writes[0].resolve({ seq: 22 });
+  await settle();
+  R.screen = "kept, more";
+  s.save();
+  await settle();
+  assert.equal(R.writes[1].baseSeq, 22, "after that, as usual");
+});
+
+test("a 409 whose name holds the page's own save keeps the draft at that seq", async () => {
+  const { s, R, type } = rig();
+  s.start(10);
+  type("one");
+  s.save();
+  await settle();
+  R.writes[0].resolve({ seq: 11 });
+  await settle();
+  type("two");
+  s.save();
+  await settle();
+  R.writes[1].reject(Object.assign(new Error("waiting"), { status: 409, unresolvedConflict: "x.conflict" }));
+  await settle();
+  assert.deepEqual(R.holdBases, [11]);
+  R.reads[0].resolve({ value: "one", seq: 13 }); // its own "one", re-stamped
+  await settle();
+  assert.equal(R.holds.at(-1), "two");
+  assert.equal(R.holdBases.at(-1), 13, "no needless conflict once the copy is dismissed");
+});
+
+test("M5: a callback that throws releases the saver and says so", async () => {
+  let boom = true;
+  const { s, R } = rig({
+    snapshot: () => {
+      if (boom) throw new Error("snapshot broke");
+      return "fine";
+    },
+  });
+  s.start(10);
+  s.save();
+  await assert.rejects(s.flush(), /snapshot broke/);
+  assert.equal(R.reports.at(-1)[0], "error");
+  assert.equal(R.reports.at(-1)[1].message, "snapshot broke");
+  boom = false;
+  s.save();
+  await settle();
+  assert.equal(R.writes.length, 1, "the pipeline still works");
+  assert.equal(R.writes[0].value, "fine");
+  R.writes[0].resolve({ seq: 11 });
+  await settle();
+  assert.equal(s.busy(), false);
+});
+
+test("M5: an apply that throws in a conflict releases the saver too", async () => {
+  const { s, R, type } = rig({
+    apply: () => {
+      throw new Error("apply broke");
+    },
+  });
+  s.start(10);
+  type("mine");
+  const f = s.flush();
+  await settle();
+  R.writes[0].resolve({ seq: 12, conflict: "x.conflict" });
+  await settle();
+  R.reads[0].resolve({ value: "theirs", seq: 12 });
+  await assert.rejects(f, /apply broke/);
+  await settle();
+  s.save();
+  await settle();
+  assert.equal(R.writes.length, 2, "not stuck in flight");
+});
+
+test("dirty is true until the server has the edits", async () => {
+  const { s, R } = rig();
+  s.start(1);
+  assert.equal(s.dirty(), false);
+  R.screen = "x";
+  s.touched();
+  assert.equal(s.dirty(), true);
+  s.save();
+  await settle();
+  R.writes[0].resolve({ seq: 2 });
+  await settle();
+  assert.equal(s.dirty(), false);
 });
