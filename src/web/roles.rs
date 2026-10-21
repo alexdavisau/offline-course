@@ -150,7 +150,8 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // an admin) may import through it: it uses their token (403).
     (Method::POST, "/api/manage/sources/{src}/import"),
     // Who sees an imported course (Task 7): `{mode: all | only | except,
-    // targets}`. 409 for a bundled course (always visible to all) and when
+    // targets: [{user} or {group}]}` (groups from Task 8 Step 6; 422 for a
+    // removed one). 409 for a bundled course (always visible to all) and when
     // the rule would hide it from someone with an assignment of it; 422
     // for a person with no account. Admins, facilitators and a live
     // event's members always see it. Hidden means absent: every learner
@@ -168,6 +169,47 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // 200 `{applied, skipped, drafts_following}`, under one hold of the
     // library gate. A course a live event uses is skipped, naming it.
     (Method::POST, "/api/manage/updates/apply"),
+    // Assignment (Task 8). The people picker: enabled learners as `{id,
+    // username, display_name}`, nothing else (2d's roster search, E38).
+    (Method::GET, "/api/manage/people"),
+    // Live assignments, `?course=` for one course.
+    (Method::GET, "/api/manage/assignments"),
+    // `{course, chapters?, targets: [{user: id} or {group: id}], due_on?}`:
+    // one per target, 201. 404 for a course that isn't loaded, 403 when
+    // this person may not manage it (a bundled course has no owner:
+    // admins, and facilitators under `all`), 422 for an unknown or
+    // disabled person, an unknown or removed group, an unknown chapter or
+    // a date that isn't real, 409 for a second live one to the same target
+    // and when the course is hidden from anyone it reaches (E10, judged by
+    // the rule alone: roles don't count), naming them. Removing the course
+    // removes its live assignments.
+    (Method::POST, "/api/manage/assignments"),
+    // `{due_on?, chapters?}` (`null` clears); 404 unknown or removed, 403
+    // and 422 as above.
+    (Method::PATCH, "/api/manage/assignments/{a}"),
+    // Sets `removed_at`; the row stays. 404 unknown or removed, 403 above.
+    (Method::DELETE, "/api/manage/assignments/{a}"),
+    // Per person reached: done, total, last activity, status
+    // (`chapters_missing` when a scoped chapter is gone from the active
+    // version), from their own identity set (a table's `team:` id never
+    // counts). 409 while the course isn't loaded.
+    (Method::GET, "/api/manage/assignments/{a}/progress"),
+    // Standing groups (Task 8 Step 6, Alex Q3): any admin or facilitator
+    // manages every group (the course scope doesn't apply). Live groups
+    // with their members.
+    (Method::GET, "/api/manage/groups"),
+    // `{name}`: 201; 422 blank or over 80 characters, 409 a name a live
+    // group has in any case (a removed group's name is free again).
+    (Method::POST, "/api/manage/groups"),
+    // `{name?, add?: [user id], remove?: [user id]}`; 404 unknown or
+    // removed, 422 for a person with no account or a disabled one, 409 for
+    // a name taken and when a member change would leave someone assigned a
+    // course they can't see (E10, weighing only the courses the group
+    // touches), naming them and the course.
+    (Method::PATCH, "/api/manage/groups/{g}"),
+    // Sets `removed_at`; 409 while a visibility rule or a live assignment
+    // names it, naming the courses.
+    (Method::DELETE, "/api/manage/groups/{g}"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.

@@ -24,12 +24,14 @@ use crate::work_store::WorkStore;
 use crate::workspace::Workspace;
 
 pub mod api;
+mod assigned;
 pub mod auth;
 mod authoring;
 pub mod client_ip;
 mod courses;
 mod event;
 mod facilitator;
+mod groups;
 mod health;
 pub(crate) mod leaderboard;
 mod prefs;
@@ -378,6 +380,8 @@ pub fn app(state: AppState) -> Router {
             .merge(sync::account_routes())
             // A member's event status and table choice (Plan 2d).
             .merge(event::routes())
+            // "Assigned to you" (Plan 2e Task 8).
+            .merge(assigned::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_session,

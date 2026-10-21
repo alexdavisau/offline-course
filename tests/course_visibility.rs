@@ -342,7 +342,9 @@ fn concrete(path: &str, id: &str) -> String {
         .replace("{job}", "00000000-0000-0000-0000-000000000000")
         .replace("{user}", "u-nobody")
         .replace("{team}", "t-nobody")
-        .replace("{award}", "a-nobody");
+        .replace("{award}", "a-nobody")
+        .replace("{a}", "00000000-0000-0000-0000-00000000000a")
+        .replace("{g}", "00000000-0000-0000-0000-00000000000b");
     // A parameter left unfilled would 404 for both ids and pass vacuously.
     assert!(!uri.contains('{'), "fill every parameter of {path}");
     uri

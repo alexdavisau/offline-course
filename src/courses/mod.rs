@@ -24,7 +24,9 @@ use crate::module::parse_version;
 use crate::sync::bundle::Bundle;
 use crate::theme::base64;
 
+pub mod assign;
 pub mod github;
+pub mod groups;
 pub mod https;
 pub mod layout;
 pub mod package;
@@ -428,6 +430,8 @@ impl CourseStore {
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> anyhow::Result<Self> {
         let mut conn = crate::db::open(path)?;
         crate::db::create_schema(&mut conn, SCHEMA)?;
+        crate::db::create_schema(&mut conn, assign::SCHEMA)?;
+        crate::db::create_schema(&mut conn, groups::SCHEMA)?;
         Ok(CourseStore {
             conn: Mutex::new(conn),
             clock,
@@ -835,6 +839,9 @@ impl CourseStore {
                 "UPDATE cm_courses SET state = 'removed' WHERE id = ?1",
                 [course],
             )?;
+            // Its live assignments go with it (Task 8 review I2), so a
+            // re-import never brings them back.
+            let unassigned = assign::remove_for_course(tx, course, now)?;
             append(
                 tx,
                 now,
@@ -844,7 +851,10 @@ impl CourseStore {
                     course_id: Some(course),
                     source_id: c.source_id.as_deref(),
                     outcome: "ok",
-                    data: serde_json::json!({ "version": c.active_version }),
+                    data: serde_json::json!({
+                        "version": c.active_version,
+                        "assignments_removed": unassigned,
+                    }),
                 },
             )?;
             Ok(())
