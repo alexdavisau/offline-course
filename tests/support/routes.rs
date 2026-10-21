@@ -93,6 +93,8 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/manage/courses"),
     (Method::POST, "/api/manage/courses/upload"),
     (Method::GET, "/api/manage/jobs/{job}"),
+    (Method::GET, "/api/manage/starter.zip"),
+    (Method::GET, "/api/manage/authoring"),
     (Method::GET, "/api/manage/courses/{id}"),
     (Method::POST, "/api/manage/courses/{id}/activate"),
     (Method::DELETE, "/api/manage/courses/{id}"),

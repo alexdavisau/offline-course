@@ -2,7 +2,7 @@
 
 This is the format reference for writing a course module, for people and for AI. With only this file and a topic, you should be able to write a module that passes `trainer validate`.
 
-Everything here is checked against the code (`src/module.rs`, `src/frontmatter.rs`, `src/check/`, `src/validate.rs`, `src/web/`) and the bundled modules in `modules/`. The design behind it is §3.1, §3.2, §3.3 and §3.7 of `Framework_Design.md` in the Nexus (`12_Personal_Projects/Offline_Course/`).
+Everything here is checked against the code (`src/module.rs`, `src/frontmatter.rs`, `src/check/`, `src/validate.rs`, `src/courses/`, `src/web/`) and the bundled modules in `modules/`. The design behind it is §3.1, §3.2, §3.3 and §3.7 of `Framework_Design.md` in the Nexus (`12_Personal_Projects/Offline_Course/`).
 
 Contents:
 
@@ -19,6 +19,7 @@ Contents:
 11. [The lesson standard](#11-the-lesson-standard)
 12. [Annotated examples](#12-annotated-examples)
 13. [Before you hand it over](#13-before-you-hand-it-over)
+14. [Starter module](#14-starter-module), and [importing a course](#142-importing-a-course)
 
 ---
 
@@ -64,8 +65,8 @@ glyph = "py"
 
 | Key | Required | Value |
 | --- | --- | --- |
-| `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). |
-| `version` | yes | A string, semver by convention (`"0.1.0"`). Recorded with each progress event. |
+| `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). An imported course can't use `upload`, which is reserved, or the id of a course the server ships with (§14.2). |
+| `version` | yes | A string, `MAJOR.MINOR.PATCH` exactly (`"0.1.0"`): three whole numbers with no leading zeros, and no pre-release or build suffix (`"1.0.0-beta"`). Recorded with each progress event. An import refuses any other form, and each new import of a course needs a higher version (§14.2). |
 | `title` | yes | Shown on the library card and module page. |
 | `kind` | yes | A string. Use `"tech"` for technical modules. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
@@ -216,7 +217,7 @@ columns = ["name", "total_cents"]   # optional: required result headers
 
 | Field | Meaning |
 | --- | --- |
-| `seed` | A file of SQL statements (`CREATE TABLE`, `INSERT`) run first into a fresh in-memory SQLite database. The path is **relative to the lesson folder** and must stay inside the module folder: `"seed.sql"` for one in the lesson folder, `"../seed.sql"` for one shared by the chapter. It's read from the module, not the working copy, and the learner can't edit it. |
+| `seed` | A file of SQL statements (`CREATE TABLE`, `INSERT`) run first into a fresh in-memory SQLite database. The path is **relative to the lesson folder** and must stay inside the module folder and outside `solutions/` (in any case): `"seed.sql"` for one in the lesson folder, `"../seed.sql"` for one shared by the chapter. `..` may climb to the chapter or the module folder, never above it, and an absolute path is refused. It's read from the module, not the working copy, and the learner can't edit it. It must name a file that exists: `validate` reports one that leaves the module, reaches into `solutions/` or names no file (`seed ../seed.sql isn't a file in the module`), at its line. |
 | `query` | The learner's file in the working copy, e.g. `"query.sql"` (also in `editable`). Empty or missing fails. |
 | `expected` | The rows, as a list of lists. Cells are compared as text: write a SQL `NULL` as `"NULL"`; numbers can be TOML numbers (`2` matches a stored `2.0`, `45.5` matches `45.5`). Text that is plainly a decimal (`-?digits.digits`, such as `printf('%.1f', …)` output `'20.0'`) compares as that number, so it matches `20`; text without a decimal point stays text, so `'0800'` keeps its leading zero. |
 | `ordered` | `false` (default) compares rows as a multiset, so any order passes. `true` requires this exact order: use it only when the lesson teaches `ORDER BY`. |
@@ -371,7 +372,7 @@ args = ["q1"]
 
 | Field | Meaning |
 | --- | --- |
-| `script` | The check script, **relative to the lesson folder**, like a `sql_rows` seed. It must stay inside the module folder and outside `solutions/`: `"check.py"` for one in the lesson folder, `"../../_lib/casecheck.py"` for a shared engine. `validate` reports one that leaves the module or reaches into `solutions/`, at its line. |
+| `script` | The check script, **relative to the lesson folder**, like a `sql_rows` seed. It must stay inside the module folder and outside `solutions/`: `"check.py"` for one in the lesson folder, `"../../_lib/casecheck.py"` for a shared engine. `validate` reports one that leaves the module, reaches into `solutions/` or names no file (`script check.py isn't a file in the module`), at its line. `..` may climb to the chapter or the module folder, never above it, and an absolute path is refused. |
 | `args` | Optional. The script's arguments, e.g. the goal of a criteria item (`["q1"]`, `["rows", "counted-twice"]`). |
 | `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than N s — is there an infinite loop?`, where N is this value (on a server, at most 15). In `criteria`, the goals also share a 20 s budget (§5.6). |
 
@@ -442,7 +443,7 @@ timeout_secs = 5
 - The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed **Check**, a **Show answer** button appears; it asks first, then shows the solution read-only (§9), and the pass then earns no XP.
 - Any other `##` section (say `## Going further`) is shown to the learner as written.
 
-**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only when they start with `http:`, `https:` or `mailto:`; any other link, including a relative one such as `notes.html`, shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). Of the module folder, only images in `assets/` are served to the browser (below).
+**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only when they start with `http:`, `https:` or `mailto:`; any other link, including a relative one such as `notes.html`, shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). `validate`, and an import's vetting (§14.2), also refuse a link with any other scheme (`javascript:`, `data:`, `vbscript:`, `file:` and the like, however it's spelt: `JavaScript:` and `java\tscript:` count too), at its line: ``link `javascript:alert(1)` uses the `javascript:` scheme, which a lesson can't: only https:, http: and mailto: links work``. A link with no scheme isn't refused: it only shows as plain text. Of the module folder, only images in `assets/` are served to the browser (below).
 
 **Images.** Use one when a picture explains something faster than words: a diagram of modes, a screenshot of what the learner should see, a piece of evidence in a case. Don't use one for decoration.
 
@@ -1620,3 +1621,330 @@ Work through this list for each module.
   ```
 
   (or `cargo run -q -- validate modules/<id>` from the repository). It must print `ok: <id> — N lessons` and nothing else.
+
+## 14. Starter module
+
+The starter module, `example-course`, is a small complete course to copy: one chapter of three lessons, one of each common kind. Download it from the course management screens (`GET /api/manage/starter.zip` gives `example-course.zip`), or copy the files below.
+
+**The download is made from this section.** Each file below is the fenced block on the line straight after a `<!-- starter: <path> -->` comment (the comment doesn't show on GitHub or in the app), and the server zips those blocks as `example-course/<path>`, with one more file: `_lib/checkkit.py`, a copy of the Python module's check library (§10), which the Python lesson's check uses. So the starter is always exactly what this reference shows, and `cargo test` (`tests/course_starter.rs`) checks that it passes `trainer validate`, `trainer validate --sandbox` and an import's dry run. A file block uses a longer fence than any fence inside it (four backticks around a `lesson.md`).
+
+| Lesson | What it shows |
+| --- | --- |
+| `01-what-a-variable-holds` | A concept lesson: `answer`, `match = "number"`, predict the result (§5.1, §12.1) |
+| `02-work-it-out` | An editor lesson: a `python` check with `[run] python`, so it runs on a server with the sandbox (§5.8, §6, §8.3) |
+| `03-cafe-bill` | The chapter's project: an `answers` check with a stretch box, so it works on a phone (§5.7, §11) |
+
+To start a course from it:
+
+1. Unzip it and rename the folder to your course's id.
+2. In `module.toml`, change `id` (the same as the folder), `title`, `summary` and `glyph`, and keep `version = "1.0.0"` until it is first imported.
+3. Replace the lessons with yours, keeping each kind's shape, and rename or add chapters (§1, §3). Every lesson keeps a folder under `solutions/` (§9).
+4. Run `trainer validate <folder>` until it prints `ok: <id> — N lessons`, and work through §13.
+5. Zip the folder and import it (§14.2), with a dry run first.
+
+### 14.1 The files
+
+`module.toml`:
+
+<!-- starter: module.toml -->
+```toml
+id = "example-course"
+version = "1.0.0"
+title = "Example course"
+kind = "tech"
+summary = "A three-lesson example to copy: a concept lesson, a Python lesson with Run, and a project."
+glyph = "ex"
+```
+
+`01-first-steps/_chapter.md`:
+
+<!-- starter: 01-first-steps/_chapter.md -->
+```markdown
+# First steps
+```
+
+`01-first-steps/01-what-a-variable-holds/lesson.md`:
+
+<!-- starter: 01-first-steps/01-what-a-variable-holds/lesson.md -->
+````markdown
++++
+key = "variable-value"
+work_area = "answer"
+
+[check]
+type = "answer"
+expected = "10"
+match = "number"
+hint = "work out the right-hand side with the value n holds, then store it."
++++
+# What a variable holds
+
+## Concept
+
+A **variable** is a name for a value. Programs store a value with `=`:
+
+```
+x = 3
+```
+
+Read `=` as "store": this line stores 3 under the name `x`. A variable holds one value at a time, so storing a new one replaces the old.
+
+The right-hand side of `=` is worked out first, and then the result is stored. So `x = x + 1` takes the value `x` holds, adds 1 (`+` adds two numbers), and stores the result back in `x`.
+
+## Example
+
+```
+apples = 4
+apples = apples + 3
+```
+
+Line 1 stores 4 in `apples`. On line 2, `apples + 3` is worked out first: 4 + 3 = 7. Then 7 is stored in `apples`, replacing the 4.
+
+At the end, `apples` holds **7**.
+
+## Try it
+
+Predict the result. After these two lines run, what number is in `n`?
+
+```
+n = 6
+n = n + 4
+```
+
+Type the number (a whole number) in the answer box, then press **Check**. Press **Reset** to clear your answer.
+
+## Hint
+
+Line 2 starts from the value line 1 stored.
+
+## Check
+
+The answer must be the number 10.
+````
+
+`solutions/01-first-steps/01-what-a-variable-holds/answer.txt`:
+
+<!-- starter: solutions/01-first-steps/01-what-a-variable-holds/answer.txt -->
+```
+10
+```
+
+`01-first-steps/02-work-it-out/lesson.md`:
+
+<!-- starter: 01-first-steps/02-work-it-out/lesson.md -->
+````markdown
++++
+key = "work-it-out"
+work_area = "editor"
+editable = ["main.py"]
+
+[check]
+type = "python"
+script = "check.py"
+
+[run]
+python = "main.py"
++++
+# Work it out
+
+## Concept
+
+Python works out sums with `+` (add), `-` (take away), `*` (times) and `/` (divide). A sum can use variables: Python looks up each one's value, works out the answer, and `=` stores it.
+
+`print(...)` shows a value in the output, so you can see what a variable holds.
+
+## Example
+
+```python
+width = 5
+height = 2
+area = width * height
+print(area)
+```
+
+Output:
+
+```
+10
+```
+
+Copy it into `main.py` and press **Run** to see it for yourself.
+
+## Try it
+
+`main.py` sets a `price` and a `quantity`. Change the line `total = 0` so that Python works out the price times the quantity. Use the variable names, not a number you've worked out yourself.
+
+Press **Run** to see the total, then press **Check**. Press **Reset** to go back to the starting file.
+
+## Hint
+
+`*` multiplies, and the right-hand side can use `price` and `quantity` by name.
+
+## Check
+
+`total` must be the price times the quantity (12), worked out from the variables rather than typed in, and printed.
+````
+
+`01-first-steps/02-work-it-out/main.py` (the starter):
+
+<!-- starter: 01-first-steps/02-work-it-out/main.py -->
+```python
+price = 4
+quantity = 3
+
+# total: the price times the quantity
+total = 0
+
+print(total)
+```
+
+`01-first-steps/02-work-it-out/check.py`:
+
+<!-- starter: 01-first-steps/02-work-it-out/check.py -->
+```python
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")
+import checkkit  # noqa: E402
+
+path = os.path.join(os.environ["WORK_DIR"], "main.py")
+m = checkkit.load_module(path)
+fails = checkkit.expect_computed(m, path, {"total": 12})
+if not fails and "12" not in checkkit.run_script(path).split():
+    fails = ["print total, so that Run shows it"]
+checkkit.report(fails)
+```
+
+`solutions/01-first-steps/02-work-it-out/main.py`:
+
+<!-- starter: solutions/01-first-steps/02-work-it-out/main.py -->
+```python
+price = 4
+quantity = 3
+
+# total: the price times the quantity
+total = price * quantity
+
+print(total)
+```
+
+`01-first-steps/03-cafe-bill/lesson.md`:
+
+<!-- starter: 01-first-steps/03-cafe-bill/lesson.md -->
+````markdown
++++
+key = "cafe-bill"
+work_area = "answer"
+project = true
+builds_on = ["variable-value", "work-it-out"]
+
+[check]
+type = "answers"
+
+[[check.items]]
+label = "bill at the end"
+match = "number"
+expected = "15"
+hint = "bill was worked out on line 3, before cups changed."
+
+[[check.items]]
+label = "cups at the end"
+match = "number"
+expected = "6"
+
+[[check.items]]
+label = "Stretch: bill, worked out again at the end"
+match = "number"
+expected = "18"
+optional = true
++++
+# Project: the café bill
+
+## Concept
+
+This project brings no new idea. It puts **What a variable holds** and **Work it out** together: read a short program and say what each variable holds when it ends.
+
+## Example
+
+One step of the pattern, on different data:
+
+```
+pens = 2
+pens = pens + 5
+```
+
+At the end, `pens` holds **7**.
+
+## Try it
+
+A café program runs these four lines:
+
+```
+cups = 5
+cost = 3
+bill = cups * cost
+cups = cups + 1
+```
+
+Type what `bill` and `cups` hold at the end, each a whole number, then press **Check**. The last box is a stretch goal: what would `bill` be if line 3 ran again after line 4? Press **Reset** to clear your answers.
+
+## Hint
+
+A variable keeps its value until a line stores a new one in it. Line 4 stores a new value in `cups`, not in `bill`.
+
+## Check
+
+`bill` must be 15 and `cups` 6; the stretch box is 18. It draws on **What a variable holds** and **Work it out**.
+````
+
+`solutions/01-first-steps/03-cafe-bill/answers.toml`:
+
+<!-- starter: solutions/01-first-steps/03-cafe-bill/answers.toml -->
+```toml
+answers = ["15", "6", "18"]
+```
+
+Notes:
+
+- `_lib/checkkit.py` isn't shown here: it is `modules/python/_lib/checkkit.py`, copied into the download as §10 says a new Python module should. Write every Python check with it, as this one does.
+- **Don't run the learner's code yourself** with `runpy`, `exec` or `import`. It runs in the check's own process (the sandbox has no other processes, §10, *On the server*), so a `main.py` that calls `os._exit(0)` or replaces `print` would end or silence the check and pass it. `load_module` and `run_script` run it isolated: `os._exit` ends only the learner's run, and `builtins`, the streams and `sys.modules` are put back before `report` writes the fail lines. `tests/course_starter.rs` checks that both tricks fail.
+- The starter fails (`total = 0`) and the solution passes, as `validate` requires (§9). `expect_computed` also fails a `total = 12` typed in by hand. The answer is never in a fail message, which is why the printed output is checked with `split()` rather than `expect_output` (whose message names the expected lines).
+- On a server with the sandbox all three lessons run; without it, the two answer lessons still do (§8.3).
+
+### 14.2 Importing a course
+
+A course comes to a server as a `.zip`: an upload on the course management screens, or a GitHub source's zipball. Each course in it is vetted before anyone can see it, and nothing of it runs on the server itself.
+
+**Layout.** One wrapper folder at the top is stripped (GitHub's `<owner>-<repo>-<sha>/`, or the folder Finder zips). A course is a folder holding `module.toml`, at the top, in a folder at the top, or in a folder under `modules/` (or under a GitHub source's path). One zip may carry several courses.
+
+**Skipped, and listed in the import's report:** files outside every course folder (a repository's `README.md`, `LICENSE` and `.github/`), Finder's `__MACOSX/` and `.DS_Store`, and, inside a course folder, dotfiles and `__pycache__/` folders, except a solution's `.removed` (§9).
+
+**Refused:**
+
+- symbolic links and anything else that isn't a plain file or folder; encrypted entries, and compression other than stored or deflate;
+- names that aren't plain relative paths: a leading `/` or `\`, any backslash or `:`, a `.` or `..` part, an empty part;
+- any name in the zip, inside a course folder or not, holding a control character or an invisible formatting character (bidi overrides and isolates, zero-width characters);
+- **a course file's path that isn't plain ASCII**: a Mac folds Unicode case and normalises accents when it compares names, so two different non-ASCII names could be one file there;
+- two paths that differ only in case, and a file that is also a folder.
+
+**Caps.**
+
+| What | At most |
+| --- | --- |
+| The zip | 25 MB, with 8,000 entries (files and folders, skipped ones included) and names of 1,024 bytes |
+| One course | 2,000 files, 20 MB in all, 5 MB per file, paths of 255 bytes |
+| A deflated file | 100 times its compressed size (files up to 64 KiB are exempt) |
+| A check's module inputs | 4 MiB and 256 files (§10, *On the server*): the module's `_lib/` and `_data/`, the chapter folder's plain files and the lesson folder. A check over it fails on a server, so vetting with the sandbox refuses the course |
+
+**Versions.**
+
+- The `id` follows §2, and can't be `upload` (reserved: the manage screens' upload address is `/api/manage/courses/upload`) or the id of a course the server ships with.
+- `version` must be `MAJOR.MINOR.PATCH` exactly (§2).
+- The same version with the same content changes nothing; the same version with different content is refused (bump the version); a version lower than one installed is refused (roll back to a kept version instead).
+- A course already imported from elsewhere (an upload, or another GitHub source) is refused: remove it there first, or pick another id.
+
+**Vetting.** The course is loaded and given every check of `validate` that runs nothing: load errors, starters, images, link schemes (§7), check and seed paths (§5.4, §5.8) and answers files. On a server with the sandbox, every lesson whose check runs code then runs it there, as `trainer validate --sandbox` does: the solution must pass and the starter must fail. A lesson that can't run on a server (§8.3) gets the static checks only and is listed as checked statically only. A dry run (`?dry_run=true` on the upload) does all of this and installs nothing.
+
+**Where errors show.** The import's report on the course management screens lists each refused course's problems as `file:line: reason`, naming files by their place in the course, as `validate` prints them, with the lessons checked statically only and the files skipped. A refused course leaves nothing installed, and its log keeps the outcome. Run `trainer validate` (and `trainer validate --sandbox` where you have the runtime) before importing: an import refuses what they report.
