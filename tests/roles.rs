@@ -788,6 +788,9 @@ impl Server {
         } else if path.ends_with("/activate") {
             req = req.header("content-type", "application/json");
             Body::from(json!({"version": "1.0.0"}).to_string())
+        } else if path.ends_with("/visibility") {
+            req = req.header("content-type", "application/json");
+            Body::from(json!({"mode": "all"}).to_string())
         } else {
             Body::empty()
         };

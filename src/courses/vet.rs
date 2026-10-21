@@ -43,6 +43,7 @@ use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
 use super::package::{Bundle, Package};
 use super::swap::{self, Change};
+use super::visibility::Visibility;
 use super::{layout, CourseState, CourseStore, InstallPlan, LogEntry, Origin, Refusal};
 use crate::diag::Diagnostic;
 use crate::server::LogSink;
@@ -300,6 +301,9 @@ struct Ctx {
     by: Option<String>,
     origin: Origin,
     dry_run: bool,
+    /// The rule a new course gets (an upload's `visibility`); `None`
+    /// leaves the default, visible to all.
+    visibility: Option<Visibility>,
 }
 
 /// Starts a job that vets and installs `package`'s courses from `origin`,
@@ -314,6 +318,20 @@ pub fn run(
     origin: Origin,
     by: Option<&str>,
     dry_run: bool,
+) -> Result<JobId, Refusal> {
+    run_with_visibility(state, package, origin, by, dry_run, None)
+}
+
+/// [`run`], giving each course the package installs as new the rule
+/// `visibility` before it is activated, so it is never visible to anyone
+/// else, even for a moment. Courses it updates keep theirs.
+pub fn run_with_visibility(
+    state: &AppState,
+    package: Package,
+    origin: Origin,
+    by: Option<&str>,
+    dry_run: bool,
+    visibility: Option<Visibility>,
 ) -> Result<JobId, Refusal> {
     let server = state
         .server
@@ -380,6 +398,7 @@ pub fn run(
         by: by.map(str::to_string),
         origin,
         dry_run,
+        visibility,
     };
     handle.spawn(async move {
         let permit = match permit {
@@ -641,6 +660,17 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             done(report, Outcome::Refused, vec![format!("{name}: {r}")]),
             false,
         ));
+    }
+    // A new course's rule is set before it is activated (loaded).
+    if let (InstallPlan::New { .. }, Some(rule)) = (&plan, &ctx.visibility) {
+        if *rule != Visibility::ALL {
+            if let Err(r) = ctx.store.set_visibility(&report.id, rule, by) {
+                let why = format!(
+                    "{name} is installed but wasn't activated: its visibility couldn't be set: {r}"
+                );
+                return Ok((done(report, Outcome::Ready, vec![why]), false));
+            }
+        }
     }
     if would == Outcome::Ready {
         // An upload is the explicit act: its update activates now, unless

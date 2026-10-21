@@ -140,7 +140,7 @@ pub(super) async fn session(
         return Err(local_only());
     }
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     // Before the upgrade and before the working copy: the second line of
     // defence behind `ready`, since a browser can't read a refused
     // upgrade's 409.
@@ -166,13 +166,14 @@ pub(super) async fn session(
 /// trusts and tries again before it connects. Records nothing.
 pub(super) async fn ready(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     // Answers as the socket does on the server (design §3.6).
     if state.is_server() {
         return Err(local_only());
     }
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Neovim)?;
     Ok(StatusCode::NO_CONTENT)
 }

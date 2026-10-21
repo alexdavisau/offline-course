@@ -96,6 +96,7 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/manage/courses/{id}"),
     (Method::POST, "/api/manage/courses/{id}/activate"),
     (Method::DELETE, "/api/manage/courses/{id}"),
+    (Method::PUT, "/api/manage/courses/{id}/visibility"),
     // Facilitator (server role only).
     (Method::GET, "/api/facilitator/events"),
     (Method::POST, "/api/facilitator/events"),

@@ -14,7 +14,7 @@ use pulldown_cmark::{html, Event as Md, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::auth::server_state;
+use super::auth::{current_user, server_state};
 use super::prefs::{game_off, hide_game};
 use super::trust::{refuse_untrusted, Action};
 use super::{
@@ -28,6 +28,7 @@ use crate::check::files::safe_join;
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
+use crate::courses::visibility::{self, Viewer};
 use crate::eventmode::gate::{self as event_gate, Gate, ModuleView, TableGate};
 use crate::eventmode::hints::{self, HintStatus};
 use crate::eventmode::EventError;
@@ -86,11 +87,22 @@ pub(super) fn no_asset() -> Response {
 
 /// A lesson image from the module's `assets/` (design §3.10): only a PNG,
 /// WebP or JPEG of at most 1 MB whose bytes match its name, inside the
-/// folder, served with the type its bytes prove.
+/// folder, served with the type its bytes prove. Public for a course
+/// visible to all; for any other, the request's own session must be able
+/// to see it ([`visibility`]), or it answers as a missing asset.
 async fn module_asset(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((id, file)): Path<(String, String)>,
 ) -> Response {
+    if !Viewer::load(&state, None).sees(&id) {
+        // No session layer here: the cookie is read only for such a course.
+        // A session that can't be read is no session (fail closed).
+        let user = current_user(&state, &headers).ok().flatten();
+        if !visibility::can_see(&state, user.as_ref(), &id) {
+            return no_asset();
+        }
+    }
     let set = state.modules.snapshot();
     let Some(m) = set.modules.iter().find(|m| m.id == id) else {
         return no_asset();
@@ -445,6 +457,13 @@ fn module_view(state: &AppState, who: &Learner, m: &Module) -> Result<ModuleView
     }
 }
 
+/// What this request's user may see ([`visibility`]): the signed-in user
+/// in the server role; everything in the local app.
+fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
+    let user = current_user(state, headers).map_err(internal)?;
+    Ok(Viewer::load(state, user.as_ref()))
+}
+
 /// The lessons of `m` that `learner` has done.
 fn done_set(state: &AppState, learner: &str, m: &Module) -> Result<HashSet<String>, ApiError> {
     state.store.done_lessons(learner, m).map_err(internal)
@@ -459,12 +478,20 @@ pub(super) struct Target {
 }
 
 impl Target {
-    pub(super) fn find(state: &AppState, id: &str, key: &str) -> Result<Self, ApiError> {
+    /// The lesson `key` of module `id`. A course this request's user can't
+    /// see ([`visibility`]) answers exactly as an unknown id.
+    pub(super) fn find(
+        state: &AppState,
+        headers: &HeaderMap,
+        id: &str,
+        key: &str,
+    ) -> Result<Self, ApiError> {
         let set = state.modules.snapshot();
+        let viewer = viewer(state, headers)?;
         let mi = set
             .modules
             .iter()
-            .position(|m| m.id == id)
+            .position(|m| m.id == id && viewer.sees(&m.id))
             .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("no module {id:?}")))?;
         let m = &set.modules[mi];
         for (ci, c) in m.chapters.iter().enumerate() {
@@ -526,14 +553,16 @@ async fn create_learner(
     Ok(res)
 }
 
-/// The library. For a member of a live event, the event's module counts
-/// its scope and their table's progress; a live event that doesn't read
-/// shows none of anyone's progress on its module.
+/// The library: the courses this person can see ([`visibility`]). For a
+/// member of a live event, the event's module counts its scope and their
+/// table's progress; a live event that doesn't read shows none of
+/// anyone's progress on its module.
 async fn list_modules(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     let set = state.modules.snapshot();
     let who = resolve_learner(&state, &headers).map_err(internal)?;
+    let viewer = viewer(&state, &headers)?;
     let mut out = Vec::new();
-    for m in set.modules.iter() {
+    for m in set.modules.iter().filter(|m| viewer.sees(&m.id)) {
         let (total, done) = match &who {
             None => (m.lessons().count(), HashSet::new()),
             Some(who) => match module_view(&state, who, m) {
@@ -624,10 +653,12 @@ async fn module_detail(
     Path(id): Path<String>,
 ) -> ApiResult {
     let set = state.modules.snapshot();
+    // A course this person can't see answers as an unknown id.
+    let viewer = viewer(&state, &headers)?;
     let m = set
         .modules
         .iter()
-        .find(|m| m.id == id)
+        .find(|m| m.id == id && viewer.sees(&m.id))
         .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("no module {id:?}")))?;
     let who = resolve_learner(&state, &headers).map_err(internal)?;
     let view = match &who {
@@ -757,7 +788,7 @@ async fn lesson(
     headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
     let who = resolve_learner(&state, &headers).map_err(internal)?;
     let g = match &who {
@@ -877,7 +908,7 @@ async fn read_file(
     Path((id, key, name)): Path<(String, String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::View)?;
     refuse_unless_runs_here(&state, &t)?;
     let (content, seq) = state
@@ -909,7 +940,7 @@ async fn write_file(
     ApiJson(body): ApiJson<FileBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::SaveFile)?;
     refuse_unless_runs_here(&state, &t)?;
     let saved = state
@@ -933,7 +964,7 @@ async fn dismiss_file(
     Path((id, key, name)): Path<(String, String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::SaveFile)?;
     refuse_unless_runs_here(&state, &t)?;
     state
@@ -1037,7 +1068,7 @@ async fn check(
     OptionalJson(body): OptionalJson<CheckBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Check)?;
     refuse_unless_runs_here(&state, &t)?;
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Check)?;
@@ -1218,12 +1249,13 @@ struct AnswersBody {
 /// comes first, then a lesson that can't be done in this role is a 409.
 fn answers_lesson(
     state: &AppState,
+    headers: &HeaderMap,
     who: &Learner,
     id: &str,
     key: &str,
     a: event_gate::Action,
 ) -> Result<(Target, Gate), ApiError> {
-    let t = Target::find(state, id, key)?;
+    let t = Target::find(state, headers, id, key)?;
     let g = gate(state, who, &t, a)?;
     refuse_unless_runs_here(state, &t)?;
     if answer_items(t.lesson()).is_none() {
@@ -1243,7 +1275,7 @@ async fn read_answers(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let (t, g) = answers_lesson(&state, &who, &id, &key, event_gate::Action::View)?;
+    let (t, g) = answers_lesson(&state, &headers, &who, &id, &key, event_gate::Action::View)?;
     // A file that can't be read is reported, so the page can say so before
     // its next save replaces it.
     let (saved, seq) = state
@@ -1268,7 +1300,14 @@ async fn write_answers(
     ApiJson(body): ApiJson<AnswersBody>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let (t, g) = answers_lesson(&state, &who, &id, &key, event_gate::Action::SaveDraft)?;
+    let (t, g) = answers_lesson(
+        &state,
+        &headers,
+        &who,
+        &id,
+        &key,
+        event_gate::Action::SaveDraft,
+    )?;
     let (m, l) = (t.module(), t.lesson());
     checked_answers(l, &body.answers)?;
     let saved = state
@@ -1288,7 +1327,7 @@ async fn hint(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Hint)?;
     refuse_unless_runs_here(&state, &t)?;
     let detail = json!({"revision": t.lesson().revision});
@@ -1342,7 +1381,21 @@ async fn progress(
     };
     let events = state.store.events_for(&who.id).map_err(internal)?;
     let set = state.modules.snapshot();
-    let summary = game::summarise(&events, &set.modules, tz, now());
+    // Only the courses this person can see count ([`visibility`]).
+    let viewer = viewer(&state, &headers)?;
+    let visible: Vec<Module>;
+    let modules = if viewer.sees_everything() {
+        &set.modules[..]
+    } else {
+        visible = set
+            .modules
+            .iter()
+            .filter(|m| viewer.sees(&m.id))
+            .cloned()
+            .collect();
+        &visible[..]
+    };
+    let summary = game::summarise(&events, modules, tz, now());
     let mut body = serde_json::to_value(&summary).map_err(internal)?;
     let game = !game_off(&state, &who)?;
     if !game {
@@ -1361,7 +1414,7 @@ async fn run(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Run)?;
     if state.is_server() {
         // Learner code runs on the server only in its sandbox, and only a
@@ -1568,7 +1621,7 @@ async fn solution(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Solution)?;
     refuse_unless_runs_here(&state, &t)?;
     let files = solution_files(t.module(), t.lesson()).map_err(io_error)?;
@@ -1597,7 +1650,7 @@ async fn reset(
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Reset)?;
     refuse_unless_runs_here(&state, &t)?;
     state
@@ -1610,9 +1663,10 @@ async fn reset(
 /// Preview mode (design §3.7): runs the lesson's check against its shipped solution.
 async fn preview_check(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
-    let t = Target::find(&state, &id, &key)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
     // Preview runs the lesson's check, whatever it is: never on the server.
     if state.is_server() {
         return Err(local_only());

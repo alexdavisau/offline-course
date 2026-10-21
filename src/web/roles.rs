@@ -108,6 +108,8 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // while another import or the daily check runs. An update of an
     // existing course needs the right to manage it (403) and activates at
     // once unless a live event uses the course (`waiting_for_event`).
+    // `?visibility=<rule>` (Task 7) is a new course's rule, set before it
+    // loads; 409 for an imported course whose rule differs.
     (Method::POST, "/api/manage/courses/upload"),
     // A vetting job: state, "checked N of M lessons", report.
     (Method::GET, "/api/manage/jobs/{job}"),
@@ -121,6 +123,13 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // Unloads and marks removed (versions, files and progress stay); 409
     // while a live event uses it.
     (Method::DELETE, "/api/manage/courses/{id}"),
+    // Who sees an imported course (Task 7): `{mode: all | only | except,
+    // targets}`. 409 for a bundled course (always visible to all) and when
+    // the rule would hide it from someone with an assignment of it; 422
+    // for a person with no account. Admins, facilitators and a live
+    // event's members always see it. Hidden means absent: every learner
+    // route answers as for an unknown id.
+    (Method::PUT, "/api/manage/courses/{id}/visibility"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.

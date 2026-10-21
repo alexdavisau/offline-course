@@ -26,7 +26,7 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, FromRequest, Path, Query, Request, State};
 use axum::http::{header, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, MethodRouter};
+use axum::routing::{delete, get, post, put, MethodRouter};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -37,6 +37,8 @@ use crate::accounts::User;
 use crate::courses::package::{self, MAX_PACKAGE_BYTES};
 use crate::courses::policy::Managed;
 use crate::courses::swap::{self, Change};
+use crate::courses::targets::Target;
+use crate::courses::visibility::Visibility;
 use crate::courses::{
     vet, Course, CourseState, CourseStore, LogEntry, Origin, Refusal, VersionState,
 };
@@ -71,6 +73,11 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             post(activate),
         ),
         (Method::DELETE, "/api/manage/courses/{id}", delete(remove)),
+        (
+            Method::PUT,
+            "/api/manage/courses/{id}/visibility",
+            put(set_visibility),
+        ),
     ]
 }
 
@@ -476,13 +483,17 @@ async fn upload(
             )))
         }
     };
-    // Visibility rules arrive with Task 7; until then an import is
-    // visible to all, so anything else is refused rather than ignored.
-    if !matches!(q.visibility.as_deref(), None | Some("") | Some("all")) {
-        return Err(refuse(error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "This server can only import a course visible to everyone",
-        )));
+    // The rule a new course gets: absent for the default (visible to all).
+    let visibility = match q.visibility.as_deref() {
+        None | Some("") => None,
+        Some("all") => Some(Visibility::ALL),
+        Some(text) => Some(
+            Visibility::parse(text)
+                .ok_or_else(|| refuse(error(StatusCode::UNPROCESSABLE_ENTITY, VISIBILITY_FORM)))?,
+        ),
+    };
+    if let Some(rule) = &visibility {
+        known_targets(&server, rule).map_err(refuse)?;
     }
     let body = Bytes::from_request(req, &()).await.map_err(|r| {
         let status = r.status();
@@ -547,10 +558,46 @@ async fn upload(
                 );
                 return Err(forbidden(&b.id));
             }
+            // An upload's rule is for a new course; an imported one's
+            // changes only on its course page, so it is never ignored.
+            if let Some(rule) = &visibility {
+                if Visibility::parse(&c.visibility_json).as_ref() != Some(rule) {
+                    audit(
+                        &server,
+                        &store,
+                        &actor,
+                        "upload",
+                        one.as_deref(),
+                        &target,
+                        "refused",
+                        json!({ "dry_run": dry_run, "courses": names, "course": b.id,
+                                "reason": "visibility" }),
+                    );
+                    return Err(error(
+                        StatusCode::CONFLICT,
+                        format!(
+                            "{} is already imported with another visibility: an upload sets it only for a new course, so change it on the course's page",
+                            b.id
+                        ),
+                    ));
+                }
+            }
         }
     }
-    match vet::run(&state, pkg, Origin::Upload, Some(&actor.id), dry_run) {
+    let rule = visibility.clone();
+    match vet::run_with_visibility(
+        &state,
+        pkg,
+        Origin::Upload,
+        Some(&actor.id),
+        dry_run,
+        visibility,
+    ) {
         Ok(job) => {
+            let mut data = json!({ "job": job, "dry_run": dry_run, "courses": names });
+            if let Some(rule) = rule {
+                data["visibility"] = json!(rule);
+            }
             audit(
                 &server,
                 &store,
@@ -559,7 +606,7 @@ async fn upload(
                 one.as_deref(),
                 &target,
                 "started",
-                json!({ "job": job, "dry_run": dry_run, "courses": names }),
+                data,
             );
             Ok((StatusCode::ACCEPTED, Json(json!({ "job": job }))).into_response())
         }
@@ -727,4 +774,69 @@ async fn remove(
     )
     .await?;
     Ok(Json(json!(report)).into_response())
+}
+
+/// How a visibility rule is written, for a refusal.
+const VISIBILITY_FORM: &str = "visibility is all, or a rule: {\"mode\": \"only\" or \"except\", \"targets\": [{\"user\": \"<user id>\"}]}";
+
+/// 422 unless every person `rule` names has an account.
+fn known_targets(server: &ServerState, rule: &Visibility) -> Result<(), ApiError> {
+    for t in rule.targets() {
+        let Target::User(id) = t;
+        match server.accounts.get(id) {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                return Err(error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    format!("There is no user {id}"),
+                ))
+            }
+            Err(e) => return Err(store_failed(server, e)),
+        }
+    }
+    Ok(())
+}
+
+/// `PUT /api/manage/courses/{id}/visibility` with a rule (`{"mode":
+/// "all"}`, or `"only"` / `"except"` with `targets: [{"user": id}]`):
+/// who sees an imported course. A bundled course is always visible to
+/// all (409); 422 for a person with no account; 409 when the rule would
+/// hide the course from someone with an assignment of it, naming them.
+/// Admins and facilitators always see every course, and a live event's
+/// members its course, whatever the rule.
+async fn set_visibility(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path(id): Path<String>,
+    body: Result<ApiJson<Visibility>, ApiError>,
+) -> ApiResult {
+    let (server, store) = stores(&state)?;
+    let ApiJson(rule) =
+        body.map_err(|e| door(&server, &store, &actor, "visibility", Some(&id), e))?;
+    let data = json!({ "to": rule });
+    may_change(&state, &server, &store, &actor, "visibility", &id, &data)?;
+    known_targets(&server, &rule)
+        .map_err(|e| door(&server, &store, &actor, "visibility", Some(&id), e))?;
+    match store.set_visibility(&id, &rule, Some(&actor.id)) {
+        Ok(changed) => {
+            let outcome = if changed { "ok" } else { "unchanged" };
+            audit_line(&server, &actor, "visibility", &id, outcome);
+            Ok(Json(json!({ "id": id, "visibility": rule })).into_response())
+        }
+        Err(r) => {
+            let mut data = data;
+            data["reason"] = json!(r.to_string());
+            audit(
+                &server,
+                &store,
+                &actor,
+                "visibility",
+                Some(&id),
+                &id,
+                "refused",
+                data,
+            );
+            Err(refusal(&server, &r))
+        }
+    }
 }

@@ -997,6 +997,7 @@ fn audited_action(method: &Method, path: &str) -> &'static str {
         ("POST", "/api/manage/courses/upload") => "upload",
         ("POST", "/api/manage/courses/{id}/activate") => "activate",
         ("DELETE", "/api/manage/courses/{id}") => "remove",
+        ("PUT", "/api/manage/courses/{id}/visibility") => "visibility",
         _ => panic!("say how {method} {path} is audited"),
     }
 }
@@ -1014,6 +1015,10 @@ async fn every_course_mutation_logged() {
         let (status, body) = match action {
             "upload" => env.upload(&env.fay, notes_zip("1.2.0"), "").await,
             "activate" => env.activate(&env.fay, "notes", "1.0.0").await,
+            "visibility" => {
+                let rule = json!({"mode": "only", "targets": []});
+                env.send(&env.fay, method.clone(), &uri, Some(rule)).await
+            }
             _ => env.send(&env.fay, method.clone(), &uri, None).await,
         };
         assert!(status.is_success(), "{method} {path}: {status} {body}");

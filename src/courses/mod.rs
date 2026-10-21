@@ -29,7 +29,9 @@ pub mod package;
 pub mod policy;
 pub mod secrets;
 pub mod swap;
+pub mod targets;
 pub mod vet;
+pub mod visibility;
 
 /// The `cm_*` tables. Additive only: new tables, indexes and triggers,
 /// never a change to a table another store owns.
