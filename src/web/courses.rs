@@ -519,7 +519,22 @@ async fn upload(
         .jobs
         .reserve()
         .map_err(|r| refuse(refusal(&server, &r)))?;
-    let body = Bytes::from_request(req, &()).await.map_err(|r| {
+    // A body that is slow to arrive gives the slot back (re-review N4):
+    // the error returns, and the reservation drops with it.
+    let deadline = server.jobs.body_deadline();
+    let body = match tokio::time::timeout(deadline, Bytes::from_request(req, &())).await {
+        Ok(b) => b,
+        Err(_) => {
+            return Err(refuse(error(
+                StatusCode::REQUEST_TIMEOUT,
+                format!(
+                    "The course package took longer than {} seconds to arrive",
+                    deadline.as_secs()
+                ),
+            )))
+        }
+    };
+    let body = body.map_err(|r| {
         let status = r.status();
         refuse(if status == StatusCode::PAYLOAD_TOO_LARGE {
             error(

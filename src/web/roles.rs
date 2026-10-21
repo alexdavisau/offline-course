@@ -105,7 +105,9 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/manage/courses"),
     // A raw `application/zip` body (415 otherwise), 25 MB at most (413);
     // `?dry_run=true` vets and installs nothing. 202 with a job id; 409
-    // while another import or the daily check runs. An update of an
+    // while another import or the daily check runs (the slot is taken
+    // before the body is read; 408 when the body takes longer than
+    // `vet::BODY_DEADLINE`, 120 s, to arrive). An update of an
     // existing course needs the right to manage it (403) and activates at
     // once unless a live event uses the course (`waiting_for_event`).
     (Method::POST, "/api/manage/courses/upload"),

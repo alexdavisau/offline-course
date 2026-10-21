@@ -1522,6 +1522,7 @@ async fn readding_a_removed_source_restores_its_courses() {
     let env = Env::new();
     public_repo(&env.gh);
     let src = env.add_source(&env.ada, PUBLIC).await;
+    env.set_secret(&env.ada, &src, TOKEN).await;
     env.import_done(&env.ada, &src).await;
     env.send(&env.ada, Method::DELETE, "/api/manage/courses/greet")
         .await;
@@ -1529,6 +1530,15 @@ async fn readding_a_removed_source_restores_its_courses() {
         .send(&env.ada, Method::DELETE, &format!("{SOURCES}/{src}"))
         .await;
     assert_eq!(s, StatusCode::OK);
+    // A token file a failed clear left behind (re-review N1, N2).
+    let secrets = SecretStore::open(&env.data).unwrap();
+    secrets
+        .set(
+            &format!("source-{src}"),
+            &trainer::courses::secrets::Secret::new(TOKEN),
+            Some(&env.ada.id),
+        )
+        .unwrap();
     let (_, list) = env.send(&env.ada, Method::GET, SOURCES).await;
     assert_eq!(list["sources"], json!([]));
     // Same repository, ref and folder (any case): the same source again.
@@ -1547,6 +1557,13 @@ async fn readding_a_removed_source_restores_its_courses() {
         v["source"]["courses"],
         json!([{"id": "greet", "removed": true}])
     );
+    // It comes back with no token and no stale check (N1, N3).
+    assert_eq!(v["source"]["secret"]["set"], json!(false), "{v}");
+    assert!(!env.data.join(format!("secrets/source-{src}")).exists());
+    for k in ["last_checked_at", "last_commit", "last_result"] {
+        assert_eq!(v["source"][k], Value::Null, "{k}: {v}");
+    }
+    let seen_before = env.gh.seen().len();
     assert!(env
         .rows()
         .iter()
@@ -1554,6 +1571,13 @@ async fn readding_a_removed_source_restores_its_courses() {
     let job = env.import_done(&env.fay, &src).await;
     assert_eq!(outcome(&job), Outcome::Installed, "{job:#?}");
     assert_eq!(env.loaded("greet").as_deref(), Some("1.0.0"));
+    // The old token was never sent again.
+    let after: Vec<Seen> = env.gh.seen().split_off(seen_before);
+    assert!(!after.is_empty());
+    assert!(
+        after.iter().all(|r| r.header("authorization").is_none()),
+        "{after:#?}"
+    );
     // Another ref of the same repository is still another source.
     let (s, v) = env
         .json(
@@ -1668,4 +1692,58 @@ async fn store_failures_are_audited() {
     assert!(env.gh.seen().is_empty());
     let (s, _) = env.import(&env.ada, &src).await;
     assert_eq!(s, StatusCode::ACCEPTED);
+}
+
+/// Re-review N4: an upload holds the import slot while its body arrives,
+/// so a body that stalls is cut off at the body deadline (408) and the
+/// slot is given back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stalled_upload_body_gives_the_slot_back() {
+    use hyper::body::{Bytes, Frame};
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    /// A body that sends a little, then nothing, forever.
+    struct Stalled(bool);
+    impl hyper::body::Body for Stalled {
+        type Data = Bytes;
+        type Error = std::io::Error;
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Bytes>, std::io::Error>>> {
+            if self.0 {
+                Poll::Pending
+            } else {
+                self.0 = true;
+                Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"PK\x03\x04")))))
+            }
+        }
+    }
+    assert_eq!(trainer::courses::vet::BODY_DEADLINE.as_secs(), 120);
+    let env = Env::new();
+    public_repo(&env.gh);
+    env.server()
+        .jobs
+        .set_body_deadline(std::time::Duration::from_millis(300));
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/manage/courses/upload")
+        .header("host", HOST)
+        .header("origin", ORIGIN)
+        .header("cookie", env.cookie(&env.fay))
+        .header("content-type", "application/zip")
+        .body(Body::new(Stalled(false)))
+        .unwrap();
+    let started = std::time::Instant::now();
+    let res = env.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::REQUEST_TIMEOUT);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    // Audited, and the slot is free: an import runs at once.
+    assert!(env
+        .rows()
+        .iter()
+        .any(|r| r.contains(" upload ") && r.contains(" refused ") && r.contains("408")));
+    let src = env.add_source(&env.ada, PUBLIC).await;
+    let job = env.import_done(&env.ada, &src).await;
+    assert_eq!(outcome(&job), Outcome::Installed);
 }

@@ -35,7 +35,7 @@ use crate::courses::package;
 use crate::courses::policy::Managed;
 use crate::courses::secrets::{Secret, SecretStore};
 use crate::courses::sources::{is_source_id, secret_name, Source};
-use crate::courses::{vet, CourseStore, Origin};
+use crate::courses::{vet, CourseStore, Origin, Refusal};
 use crate::server::ServerState;
 
 /// The longest token the secret route takes.
@@ -213,18 +213,29 @@ async fn add(
         github::parse_source(&body.repo, body.git_ref.as_deref(), body.path.as_deref())
             .map_err(|m| refuse("source", error(StatusCode::UNPROCESSABLE_ENTITY, m)))?;
     let target = format!("{owner}/{repo}");
+    let secrets = secrets(&server).map_err(|e| refuse(&target, e))?;
+    // A removed source coming back never brings its old token: any file a
+    // failed clear left behind goes first, or nothing is restored (N1).
+    let clear_old = |id: &str| {
+        secrets.clear(&secret_name(id)).map_err(|e| {
+            (server.log)(format!("courses: the secret store failed: {e:#}"));
+            Refusal::Store(anyhow::anyhow!(
+                "the old token of {target} couldn't be cleared"
+            ))
+        })
+    };
     let s = store
-        .add_source(
+        .add_source_then(
             &owner,
             &repo,
             git_ref.as_deref(),
             path.as_deref(),
             Some(&actor.id),
+            clear_old,
         )
         .map_err(|r| refuse(&target, refusal(&server, &r)))?;
     // The store wrote the row with the source.
     audit_line(&server, &actor, "source_add", &target, "ok");
-    let secrets = secrets(&server)?;
     let v = source_json(&server, &store, &secrets, &actor, &s)?;
     Ok((StatusCode::CREATED, Json(json!({ "source": v }))).into_response())
 }

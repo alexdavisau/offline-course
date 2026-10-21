@@ -61,6 +61,11 @@ pub const CHECK_RUNNING: &str = "The daily check is running; try again in a minu
 pub const STATICALLY_ONLY: &str = "checked statically only";
 /// The longest a job may hold the import slot, by default.
 pub const DEADLINE: Duration = Duration::from_secs(10 * 60);
+/// The longest an upload's body may take to arrive, by default. The
+/// upload holds the import slot while it arrives (Task 5 review I1), so
+/// a slow or stalled body must not hold it indefinitely (re-review N4):
+/// 25 MB in two minutes is about 1.7 Mbit/s.
+pub const BODY_DEADLINE: Duration = Duration::from_secs(120);
 pub use crate::validate::TOOK_TOO_LONG;
 
 /// What became of one course.
@@ -174,6 +179,7 @@ pub struct Jobs {
     jobs: Mutex<VecDeque<Job>>,
     changed: watch::Sender<()>,
     deadline: Mutex<Duration>,
+    body_deadline: Mutex<Duration>,
     #[cfg(feature = "sandbox")]
     busy: Mutex<crate::validate::BusyPolicy>,
 }
@@ -186,6 +192,7 @@ impl Default for Jobs {
             jobs: Mutex::new(VecDeque::new()),
             changed: watch::channel(()).0,
             deadline: Mutex::new(DEADLINE),
+            body_deadline: Mutex::new(BODY_DEADLINE),
             #[cfg(feature = "sandbox")]
             busy: Mutex::new(Default::default()),
         }
@@ -238,6 +245,16 @@ impl Jobs {
     /// started afterwards use it.
     pub fn set_deadline(&self, d: Duration) {
         *lock(&self.deadline) = d;
+    }
+
+    /// How long an upload's body may take to arrive while it holds the
+    /// slot (default [`BODY_DEADLINE`]; tests shorten it).
+    pub fn set_body_deadline(&self, d: Duration) {
+        *lock(&self.body_deadline) = d;
+    }
+
+    pub fn body_deadline(&self) -> Duration {
+        *lock(&self.body_deadline)
     }
 
     /// Whether `permit` is this server's import slot.

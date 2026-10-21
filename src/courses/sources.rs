@@ -125,6 +125,23 @@ impl CourseStore {
         path: Option<&str>,
         by: Option<&str>,
     ) -> Result<Source, Refusal> {
+        self.add_source_then(owner, repo, git_ref, path, by, |_| Ok(()))
+    }
+
+    /// [`add_source`](Self::add_source), calling `before_restore` with a
+    /// removed source's id inside the transaction, before it comes back;
+    /// an error refuses the add and restores nothing. The route clears
+    /// the source's token there, so an old token never returns under a
+    /// new adder (Task 5 re-review N1).
+    pub fn add_source_then(
+        &self,
+        owner: &str,
+        repo: &str,
+        git_ref: Option<&str>,
+        path: Option<&str>,
+        by: Option<&str>,
+        before_restore: impl FnOnce(&str) -> Result<(), Refusal>,
+    ) -> Result<Source, Refusal> {
         self.write(|tx, now| {
             let same: Option<(String, Option<i64>)> = tx
                 .query_row(
@@ -142,8 +159,11 @@ impl CourseStore {
                     )))
                 }
                 Some((id, Some(_))) => {
+                    before_restore(&id)?;
+                    // A fresh start: no stale check result either (N3).
                     tx.execute(
-                        "UPDATE cm_sources SET removed_at = NULL, added_by = ?2, added_at = ?3 \
+                        "UPDATE cm_sources SET removed_at = NULL, added_by = ?2, added_at = ?3, \
+                         last_checked_at = NULL, last_commit = NULL, last_result_json = NULL \
                          WHERE id = ?1",
                         params![id, by, now],
                     )?;
