@@ -262,3 +262,40 @@ async fn done_counts_unchanged() {
         .collect();
     assert_eq!(done, [true, false, false], "{lesson}");
 }
+
+/// One table row that doesn't read (detail that isn't JSON) is left out
+/// on the library and the module page, as on the lesson page: never a
+/// 500 (R6 review, M3).
+#[tokio::test]
+async fn an_unreadable_team_row_never_fails_a_page() {
+    let f = Fixture::new(all_modules(), true).await;
+    let case = f.module("case-0");
+    let played = &case.chapters[1].lessons;
+    let team = f.team();
+    f.pass("team-played", &team, &case, &played[0], played[0].revision);
+    let raw = rusqlite::Connection::open(f.s.db_path()).unwrap();
+    raw.execute(
+        "INSERT INTO events (event_id, learner_id, device_id, module_id, module_version, \
+         lesson_id, kind, detail, at, seq) VALUES ('garbled', ?1, 'd', 'case-0', ?2, ?3, \
+         'passed', 'not json', 11, (SELECT COALESCE(MAX(seq), 0) + 1 FROM events))",
+        rusqlite::params![team, case.version, case.lesson_id(&played[1])],
+    )
+    .unwrap();
+
+    let (_, library) = f.reads_of("/api/modules").await;
+    assert_eq!(row(&library, "case-0")["done"], 1, "{library}");
+    let (_, page) = f.reads_of("/api/modules/case-0").await;
+    let done: Vec<&Value> = page["chapters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|c| c["lessons"].as_array().unwrap())
+        .filter(|l| l["done"] == true)
+        .map(|l| &l["key"])
+        .collect();
+    assert_eq!(done, [&json!(played[0].key)], "{page}");
+    let (_, lesson) = f
+        .reads_of(&format!("/api/lessons/case-0/{}", played[0].key))
+        .await;
+    assert_eq!(lesson["chapter"]["lessons"][0]["done"], true, "{lesson}");
+}

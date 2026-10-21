@@ -430,9 +430,14 @@ fn lesson_gate(
 /// Every progress event of a table, read by its exact learner id, never
 /// through an identity set (P3).
 fn table_events(state: &AppState, team: &TableGate) -> Result<Vec<Event>, ApiError> {
-    // Read per row: one row this version can't read never blocks a hint
-    // or a check (the scorer reads the same way).
-    let ids = [team.team.learner_id.clone()];
+    team_events(state, &team.team.learner_id)
+}
+
+/// [`table_events`] by the table's `team:` learner id.
+fn team_events(state: &AppState, team: &str) -> Result<Vec<Event>, ApiError> {
+    // Read per row: one row this version can't read never blocks a hint,
+    // a check or a page (the scorer reads the same way).
+    let ids = [team.to_string()];
     let (events, _) = state.store.readable_events(&ids).map_err(internal)?;
     Ok(events.into_iter().map(|(_, e)| e).collect())
 }
@@ -494,6 +499,17 @@ impl Histories {
         }
         Ok(&self.by_id[id])
     }
+
+    /// A table's history ([`team_events`]: its exact `team:` id, per
+    /// row), read on first use. A `team:` id is never a person's, so the
+    /// two kinds of key can't meet.
+    fn of_table(&mut self, state: &AppState, team: &str) -> Result<&[Event], ApiError> {
+        if !self.by_id.contains_key(team) {
+            let events = team_events(state, team)?;
+            self.by_id.insert(team.to_string(), events);
+        }
+        Ok(&self.by_id[team])
+    }
 }
 
 /// Runs `f`, a handler's database work, on the blocking pool, so a long
@@ -501,8 +517,20 @@ impl Histories {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
-    tokio::task::spawn_blocking(f).await.map_err(internal)?
+    tokio::task::spawn_blocking(f).await.map_err(join_error)?
 }
+
+/// The answer when a blocking task panicked or was cancelled: a fixed
+/// 500. The panic text is logged here, never sent to the client.
+pub(super) fn join_error(e: tokio::task::JoinError) -> ApiError {
+    use std::io::Write;
+    // Never panics, as the server's log sink.
+    let _ = writeln!(std::io::stderr(), "trainer: a request's task failed: {e}");
+    error(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL_FAILURE)
+}
+
+/// [`join_error`]'s message.
+pub(super) const INTERNAL_FAILURE: &str = "Something went wrong on the server";
 
 /// A lesson located by index so it can move into blocking tasks without cloning.
 pub(super) struct Target {
@@ -616,9 +644,10 @@ fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError
                     done_keys(histories.of(state, &who.id)?, m),
                 ),
                 Ok(ModuleView::Event(v)) => {
-                    // The table, by its exact id: teams are never linked.
+                    // The table, by its exact id and per row, as its
+                    // lesson page reads it (P3).
                     let done = match v.learner_id() {
-                        Some(team) => done_keys(histories.of(state, team)?, m),
+                        Some(team) => done_keys(histories.of_table(state, team)?, m),
                         None => HashSet::new(),
                     };
                     let in_scope = |k: &String| v.in_scope(k);
@@ -720,7 +749,8 @@ async fn module_detail(
         (ModuleView::Own, Some(who)) => (done_set(&state, &who.id, m)?, None),
         (ModuleView::Own, None) => (HashSet::new(), None),
         (ModuleView::Event(v), _) => match v.learner_id() {
-            Some(team) => (done_set(&state, team, m)?, Some(v)),
+            // By its exact id and per row, as the lesson page (P3).
+            Some(team) => (done_keys(&team_events(&state, team)?, m), Some(v)),
             None => (HashSet::new(), Some(v)),
         },
     };
@@ -1259,7 +1289,7 @@ async fn check(
         (t, outcome, refusal)
     })
     .await
-    .map_err(internal)?;
+    .map_err(join_error)?;
     // A refused check ran nothing: it is not an attempt.
     if let Some(r) = refusal {
         return Err(r);
@@ -1584,7 +1614,7 @@ async fn run(
         Ok::<_, ApiError>(out)
     })
     .await
-    .map_err(internal)??;
+    .map_err(join_error)??;
     Ok(Json(out).into_response())
 }
 
@@ -1612,7 +1642,7 @@ async fn server_run(state: AppState, who: Learner, g: Gate, t: Target) -> ApiRes
         Ok::<_, ApiError>((out, exec.refusal()))
     })
     .await
-    .map_err(internal)??;
+    .map_err(join_error)??;
     // A refusal is a 429 or 503, never a 500 or a Run that failed.
     if let Some(r) = refusal {
         return Err(r);
@@ -1799,7 +1829,7 @@ async fn preview_check(
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Preview)?;
     let res = tokio::task::spawn_blocking(move || run_against_solution(t.module(), t.lesson()))
         .await
-        .map_err(internal)?;
+        .map_err(join_error)?;
     match res {
         Ok(outcome) => Ok(Json(outcome).into_response()),
         Err(msg) => Err(error(StatusCode::NOT_FOUND, msg)),
@@ -1809,6 +1839,19 @@ async fn preview_check(
 #[cfg(test)]
 mod tests {
     use super::render;
+
+    /// A blocking task that panics answers a fixed 500: the panic text
+    /// stays in the server's log, never in the body (R6 review, M4).
+    #[tokio::test]
+    async fn a_panicked_blocking_task_answers_a_fixed_500() {
+        use super::{blocking, ApiError, INTERNAL_FAILURE};
+        let e = blocking(|| -> Result<(), ApiError> { panic!("secret panic text") })
+            .await
+            .unwrap_err();
+        assert_eq!(e.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(e.message, INTERNAL_FAILURE);
+        assert!(e.extra.is_none());
+    }
 
     /// The server role never holds an executor that may start a host
     /// program, whatever the build holds: not for a check with the
