@@ -114,6 +114,8 @@ function env(over = {}) {
     cardHead: () => ({}),
     draftSaver: (o) => draftSaver({ timers: fakeTimers, ...o }),
     liveDrafts: new Set(),
+    SAVE_TIMEOUT_MS,
+    TIMED_OUT,
     window: { dispatchEvent: () => reloads.push(1) },
     HashChangeEvent: class {},
     console,
@@ -884,4 +886,110 @@ test("M4: a later keep that the device refuses changes the 'kept' line", async (
   await settle();
   assert.match(state.textContent, /your typing couldn't be kept on this device, so keep this page open$/);
   assert.ok(input);
+});
+
+// ---- Fix round 3 ----
+
+/** Boxes in the D2 state after a failed follow-up: Y holds the name at 13, Z pending at the stale base 10. */
+async function boxesD2() {
+  const B = await boxes();
+  const { E, input, type } = B;
+  type("X");
+  input.onchange();
+  await settle();
+  type("Z");
+  E.S.stored = { answers: ["Y"], seq: 13 };
+  E.S.writes[0].resolve({ seq: 13, conflict: "answers.toml.conflict" });
+  await settle();
+  assert.equal(E.S.writes[1].seq, 10);
+  E.S.writes[1].reject(Object.assign(new Error("net"), { status: 0 }));
+  await settle();
+  const { n, buttons } = notices(E, B.w);
+  n.add("answers.toml");
+  return { ...B, n, buttons };
+}
+
+/** No write of Z ever went at Y's seq. */
+const neverOverY = (E) => assert.deepEqual(E.S.writes.filter((x) => x.answers[0] === "Z" && x.seq === 13), [], "Y is never plain-stored over");
+
+test("N6: Use it double-clicked while offline leaves Y in place", async () => {
+  const { E, buttons, n } = await boxesD2();
+  const offline = () => Promise.reject(Object.assign(new Error("offline"), { status: 0 }));
+  let reads = 0;
+  E.sandbox.api.readFile = (id, key, name) => (name.endsWith(".conflict") ? (reads++, offline()) : offline());
+  const b = buttons("answers.toml");
+  b.useIt.onclick();
+  b.useIt.onclick(); // the second click while the first runs does nothing
+  assert.equal(n.choosing(), true);
+  assert.equal(b.useIt.disabled, true, "the buttons wait");
+  await settle();
+  assert.equal(reads, 1, "one choice at a time");
+  assert.equal(n.choosing(), false);
+  assert.equal(b.useIt.disabled, false);
+  // Back online: whatever goes out next goes at the stale base.
+  for (let i = 0; i < 3; i++) {
+    for (const ms of [600, ...RETRY_MS]) E.fire(ms);
+    await settle();
+  }
+  assert.ok(E.S.writes.slice(2).every((x) => x.seq === 10), JSON.stringify(E.S.writes.map((x) => x.seq)));
+  neverOverY(E);
+});
+
+test("N6: Reset during a pending Use it is refused, and a hung Use it times out back to the page", async () => {
+  const { E, w, buttons, n } = await boxesD2();
+  E.sandbox.api.readFile = () => new Promise(() => {}); // never answers
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.equal(n.choosing(), true);
+  assert.equal(await w.beforeReset(), false, "a Reset inside the choice does nothing");
+  E.fire(SAVE_TIMEOUT_MS); // the choice's read times out
+  await settle();
+  assert.equal(n.choosing(), false, "not pending for ever");
+  const msg = E.nodes.find((x) => x.class === "meta" && x.role === "status");
+  assert.equal(msg.textContent, TIMED_OUT);
+  for (let i = 0; i < 3; i++) {
+    for (const ms of [600, ...RETRY_MS]) E.fire(ms);
+    await settle();
+  }
+  assert.ok(E.S.writes.length > 2, "the page carries on");
+  assert.ok(E.S.writes.slice(2).every((x) => x.seq === 10));
+  neverOverY(E);
+});
+
+test("N6: while the lesson is busy (a Check, a Reset), Use it and Dismiss wait", async () => {
+  const { E, buttons, n } = await boxesD2();
+  n.setBusy(true);
+  const b = buttons("answers.toml");
+  assert.equal(b.useIt.disabled, true);
+  assert.equal(b.dismiss.disabled, true);
+  let calls = 0;
+  E.sandbox.api.dismissFile = async () => calls++;
+  b.dismiss.onclick();
+  await settle();
+  assert.equal(calls, 0);
+  n.setBusy(false);
+  assert.equal(b.dismiss.disabled, false);
+});
+
+test("N7: a save that landed late after another device's shows the notice", async () => {
+  const { E, input, state, type } = await boxes();
+  type("A");
+  input.onchange();
+  await settle();
+  E.S.writes[0].reject(Object.assign(new Error("net"), { status: 0 })); // it landed, after theirs
+  await settle();
+  E.S.stored = { answers: ["A"], seq: 12 }; // the page's own holds the name; theirs is the copy
+  E.sandbox.api.readFile = async (id, key, name) => {
+    if (name === "answers.toml.conflict") return { answers: ["theirs"], seq: 11 };
+    throw Object.assign(new Error("no"), { status: 404 });
+  };
+  type("AB");
+  input.onchange();
+  await settle();
+  assert.deepEqual(E.conflictsShown, ["answers.toml.conflict"], "Use it / Dismiss is offered");
+  assert.equal(E.S.writes[1].seq, 12, "on top of its own");
+  assert.equal(state.textContent, "· Saving your newest typing · another device's answers are kept as answers.toml.conflict");
+  E.S.writes[1].resolve({ seq: 13 });
+  await settle();
+  assert.equal(state.textContent, "· Saved · another device's answers are kept as answers.toml.conflict", "not a silent Saved");
 });

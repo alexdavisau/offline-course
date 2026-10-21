@@ -67,6 +67,7 @@ export function draftSaver({
   report,
   refused = () => false,
   hold = () => {},
+  waiting = async () => null, // the name of a `.conflict` copy waiting for this draft, or null
   timers = globalThis,
   delayMs = SAVE_DELAY_MS,
   timeoutMs = saveTimeoutMs, // a number, or bytes -> ms
@@ -188,6 +189,16 @@ export function draftSaver({
           if (isOwn(st.value)) {
             forward(st.seq);
             nextBase = st.seq ?? null;
+            // It landed after another device's save, which is now the copy:
+            // say so and offer it, not a silent "Saved" (N7).
+            let copy = null;
+            try {
+              copy = await bounded(waiting());
+            } catch {
+              // Unknown: the lesson lists it when next opened.
+            }
+            if (ep !== epoch) return {};
+            if (copy) report("kept-typing", copy);
           }
         } catch (e) {
           if (ep !== epoch) return {};
@@ -382,7 +393,16 @@ export function draftSaver({
       }
     },
     /** Reset is starting: nothing from before it is sent or believed. */
+    /**
+     * Opens the boundary; true when it did. One is open at a time: a second
+     * call while one is open does nothing and answers false, so the first
+     * one's capture stays (N6), and only its opener may end or cancel it.
+     */
     async beginReset() {
+      if (resetting) {
+        if (flight) await flight;
+        return false;
+      }
       epoch++;
       resetting = { pending: pending || timer !== null || retryTimer !== null, nextBase, before: seq };
       ignored = null;
@@ -391,7 +411,10 @@ export function draftSaver({
       pending = false;
       nextBase = undefined;
       if (flight) await flight;
+      return true;
     },
+    /** Whether a boundary (a Reset or a Use it) is open. */
+    bounding: () => resetting !== null,
     /** Reset is done: the draft is at `s` (null for a starter). */
     endReset(s) {
       seq = s ?? null;

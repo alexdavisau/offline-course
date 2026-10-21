@@ -147,8 +147,9 @@ export const loadErrors = () => request("GET", "/api/load-errors");
 export const moduleDetail = (id) => request("GET", `/api/modules/${seg(id)}`);
 export const lesson = (id, key) => request("GET", lessonPath(id, key));
 
-export const readFile = (id, key, name) =>
-  request("GET", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`);
+// `timeoutMs` (optional): abort after it, as a draft save does (a Use it's reads).
+export const readFile = (id, key, name, timeoutMs = 0) =>
+  request("GET", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, undefined, undefined, undefined, timeoutMs);
 // Reads carry the `seq` the file is stored at (null for a starter or in the
 // local app); a save sends it back as `base_seq`, so a save from a page that
 // fell behind another device keeps both versions. A save answers
@@ -157,8 +158,8 @@ export const writeFile = (id, key, name, content, baseSeq = null) =>
   request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(content)));
 
 // Dismisses another device's `<name>.conflict` copy.
-export const dismissFile = (id, key, name) =>
-  request("DELETE", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`);
+export const dismissFile = (id, key, name, timeoutMs = 0) =>
+  request("DELETE", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, undefined, undefined, undefined, timeoutMs);
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
 // An array is a multi-answer lesson's boxes, in order, sent as `answers`.
@@ -166,7 +167,7 @@ export const dismissFile = (id, key, name) =>
 export const check = (id, key, answer, baseSeq = null) =>
   request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq });
 // A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
-export const readAnswers = (id, key) => request("GET", `${lessonPath(id, key)}/answers`);
+export const readAnswers = (id, key, timeoutMs = 0) => request("GET", `${lessonPath(id, key)}/answers`, undefined, undefined, undefined, timeoutMs);
 export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(JSON.stringify(answers))));
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);

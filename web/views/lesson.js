@@ -16,7 +16,7 @@ import { openTerminal } from "../terminal.js";
 import { linkAction } from "../links.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
 import { seatedText, LOBBY_LINE } from "./event_entry.js";
-import { draftSaver } from "./drafts.js";
+import { draftSaver, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
 
 // ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
 
@@ -553,6 +553,16 @@ function workArea(kind, id, key, l, ctx) {
         return true;
       },
       hold: keep,
+      // A copy waiting for the file (N7): its name, or null.
+      waiting: async () => {
+        try {
+          await api.readFile(id, key, `${file}.conflict`);
+          return `${file}.conflict`;
+        } catch (e) {
+          if (e.status === 404) return null;
+          throw e;
+        }
+      },
     });
     liveDrafts.add(saver);
     /** Saves now, after any save in flight; rejects when it didn't land. */
@@ -864,6 +874,16 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       return true;
     },
     hold: keep,
+    // A copy waiting for the boxes (N7): its name, or null.
+    waiting: async () => {
+      try {
+        await api.readFile(id, key, `answers.toml.conflict`);
+        return `answers.toml.conflict`;
+      } catch (e) {
+        if (e.status === 404) return null;
+        throw e;
+      }
+    },
   });
   liveDrafts.add(saver);
   /** The first empty box gets focus once, when the boxes are on screen. */
@@ -1010,19 +1030,54 @@ function answerBoxes(panel, none, id, key, l, ctx) {
  * Another device's version of a file, kept by sync as `<name>.conflict`:
  * "Use it" makes it the file, "Dismiss" drops it. Either reloads the lesson.
  */
-function conflictNotices(id, key, names, ctx, member = false, work = () => null) {
+function conflictNotices(id, key, names, ctx, member = false, work = () => null, busy = () => {}) {
   const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
   const box = h("div", { class: "conflicts" });
   const shown = new Set();
+  const buttons = []; // every notice's Use it and Dismiss
+  let choosing = false; // a Use it or Dismiss is running
+  let outside = false; // the lesson is busy with a request (a Check, a Reset)
+  const lock = () => {
+    for (const b of buttons) b.disabled = choosing || outside;
+  };
+  /** A choice's request, failing after SAVE_TIMEOUT_MS so it can't stay pending (N6). */
+  const within = (p) =>
+    new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(Object.assign(new Error(TIMED_OUT), { status: 0, timedOut: true })), SAVE_TIMEOUT_MS);
+      p.then(
+        (v) => {
+          clearTimeout(t);
+          resolve(v);
+        },
+        (e) => {
+          clearTimeout(t);
+          reject(e);
+        },
+      );
+    });
   const notice = (name) => {
     const copy = `${name}.conflict`;
     const msg = h("span", { class: "meta", role: "status" });
+    // One choice at a time, and none during a Check or Reset: a second
+    // boundary inside the first would lose what the first one kept (N6).
     const act = async (fn) => {
+      if (choosing || outside) return;
+      choosing = true;
+      lock();
+      busy(true);
+      let done = false;
       try {
         await fn();
+        done = true;
         reload();
       } catch (e) {
         if (ctx.live()) msg.textContent = e.message;
+      } finally {
+        choosing = false;
+        if (!done) {
+          lock();
+          busy(false);
+        }
       }
     };
     const useIt = async () => {
@@ -1031,22 +1086,22 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null)
       // in place (N1).
       const wa = work();
       const mine = !!(wa && wa.discard && wa.draftName === name);
-      if (mine) await wa.pauseForChoice();
+      if (mine && (await wa.pauseForChoice()) === false) throw new Error("The lesson is still saving or resetting: try again in a moment.");
       let chosen = false;
       try {
-        const f = await api.readFile(id, key, copy);
+        const f = await within(api.readFile(id, key, copy, SAVE_TIMEOUT_MS));
         if (name === "answers.toml") {
           // Answer boxes go back through the answers route.
           if (!Array.isArray(f.answers)) throw new Error(member ? "Your teammate's answers can't be read." : "The other device's answers can't be read.");
-          const current = await api.readAnswers(id, key);
-          await api.writeAnswers(id, key, f.answers, current.seq ?? null);
+          const current = await within(api.readAnswers(id, key, SAVE_TIMEOUT_MS));
+          await within(api.writeAnswers(id, key, f.answers, current.seq ?? null));
         } else {
           // Saved against the file as it stands, so it replaces it outright.
-          const current = await api.readFile(id, key, name);
-          await api.writeFile(id, key, name, f.content, current.seq ?? null);
+          const current = await within(api.readFile(id, key, name, SAVE_TIMEOUT_MS));
+          await within(api.writeFile(id, key, name, f.content, current.seq ?? null));
         }
         chosen = true;
-        await api.dismissFile(id, key, copy);
+        await within(api.dismissFile(id, key, copy, SAVE_TIMEOUT_MS));
       } catch (e) {
         // Not chosen: the page carries on, its typing and kept copy as they
         // were. Chosen, but the copy is still there: show the chosen version.
@@ -1059,15 +1114,19 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null)
       }
       if (mine) await wa.discard();
     };
+    const useBtn = h("button", { type: "button", class: "outline", onclick: () => act(useIt) }, "Use it");
+    const dismissBtn = h("button", { type: "button", class: "text-button", onclick: () => act(() => within(api.dismissFile(id, key, copy, SAVE_TIMEOUT_MS))) }, "Dismiss");
+    buttons.push(useBtn, dismissBtn);
+    lock();
     return h(
       "p",
       { class: "conflict-notice", role: "alert" },
       member ? "A teammate's version is in " : "Your other device saved a different version. It's in ",
       h("code", {}, copy),
       ". ",
-      h("button", { type: "button", class: "outline", onclick: () => act(useIt) }, "Use it"),
+      useBtn,
       " ",
-      h("button", { type: "button", class: "text-button", onclick: () => act(() => api.dismissFile(id, key, copy)) }, "Dismiss"),
+      dismissBtn,
       " ",
       msg,
     );
@@ -1080,7 +1139,16 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null)
     box.append(notice(n));
   };
   for (const n of names || []) add(n);
-  return { node: box, add };
+  return {
+    node: box,
+    add,
+    /** The lesson started or ended a request: no choice meanwhile. */
+    setBusy: (on) => {
+      outside = on;
+      lock();
+    },
+    choosing: () => choosing,
+  };
 }
 
 function localOnlyArea(l) {
@@ -1370,7 +1438,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const wa = here
     ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict })
     : localOnlyArea(l);
-  notices = here ? conflictNotices(id, key, l.conflicts, ctx, member, () => wa) : null;
+  notices = here ? conflictNotices(id, key, l.conflicts, ctx, member, () => wa, (on) => busy(on, true)) : null;
   // Closing the tab while a save is pending, in flight or failed asks first (M2).
   const onUnload = (ev) => {
     if (!wa.unsaved || !wa.unsaved()) return;
@@ -1379,11 +1447,13 @@ export async function lessonView({ id, key, preview }, ctx) {
   };
   window.addEventListener("beforeunload", onUnload);
   ctx.onLeave(() => window.removeEventListener("beforeunload", onUnload));
-  const busy = (on) => {
+  /** A request is running (`fromChoice`: a Use it or Dismiss): its buttons wait. */
+  const busy = (on, fromChoice = false) => {
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
     // A member's hint stays disabled until it opens.
     if (hintBtn && !on) hintBtn.disabled = hintBusy || (hintLocked && !hintFetched);
     wa.setBusy(on);
+    if (notices && !fromChoice) notices.setBusy(on);
   };
   ctx.onLeave(() => wa.dispose());
 
@@ -1600,12 +1670,17 @@ export async function lessonView({ id, key, preview }, ctx) {
   }
 
   async function runReset() {
+    // Not while a Use it or Dismiss runs: one boundary at a time (N6).
+    if (resetBtn.disabled || (notices && notices.choosing())) return;
     if (!confirm("Reset this lesson to its starting files? Your changes will be lost.")) return;
     busy(true);
     try {
       // A save in flight lands first, and nothing typed before the reset
       // is sent after it.
-      await wa.beforeReset();
+      if ((await wa.beforeReset()) === false) {
+        status.textContent = "The lesson is still busy with another choice: try Reset again in a moment.";
+        return;
+      }
       try {
         await api.reset(id, key);
       } catch (e) {

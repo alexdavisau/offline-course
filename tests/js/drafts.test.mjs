@@ -795,3 +795,76 @@ test("N5: a large save isn't cut off at the floor", async () => {
   await settle();
   assert.equal(R.reports.at(-1)[1].timedOut, true, "but not for ever");
 });
+
+// ---- Fix round 3 ----
+
+test("N6 (the reviewer's probe): a second boundary inside the first keeps the forced base", async () => {
+  const { s, R } = await d2FollowUpFailed(); // Y holds the name at 3; Z pending at base 1
+  const first = await s.beginReset();
+  const second = await s.beginReset();
+  await s.cancelReset(); // the first choice failed
+  await s.cancelReset(); // the second's cancel finds nothing open
+  await settle();
+  R.reads.at(-1).resolve({ value: "Y", seq: 3 }); // the recheck: not the page's own
+  await settle();
+  const after = R.writes.slice(2);
+  assert.equal(after.length, 1);
+  assert.equal(after[0].value, "Z");
+  assert.equal(after[0].baseSeq, 1, "never at 3: Y is never plain-stored over");
+  assert.equal(first, true, "the first opens it");
+  assert.equal(second, false, "a second one does nothing");
+});
+
+test("N6: a write answered during the boundary still counts after a nested call", async () => {
+  const { s, R, type } = rig();
+  s.start(10);
+  type("A");
+  s.save();
+  await settle();
+  type("A more");
+  const b = s.beginReset();
+  R.writes[0].resolve({ seq: 11 });
+  await b;
+  const nested = await s.beginReset();
+  await s.cancelReset();
+  await settle();
+  assert.equal(s.seq(), 11, "the late answer wasn't dropped by the second call");
+  assert.equal(R.writes[1].baseSeq, 11);
+  assert.equal(nested, false);
+});
+
+test("N7: a late landing that made another device's save the copy is offered, not a silent Saved", async () => {
+  const waits = [];
+  const { s, R, type } = rig({ waiting: () => (waits.push(1), Promise.resolve("answers.toml.conflict")) });
+  s.start(10);
+  type("A");
+  s.save();
+  await settle();
+  R.writes[0].reject(Object.assign(new Error("net"), { status: 0 })); // but it landed, after theirs
+  await settle();
+  type("AB");
+  s.save();
+  await settle();
+  R.reads[0].resolve({ value: "A", seq: 12 }); // the page's own holds the name
+  await settle();
+  assert.equal(waits.length, 1, "it looks for a waiting copy");
+  assert.deepEqual(R.reports.at(-1), ["kept-typing", "answers.toml.conflict"]);
+  R.writes[1].resolve({ seq: 13 });
+  await settle();
+  assert.deepEqual(R.reports.at(-1), ["saved", undefined]);
+});
+
+test("N7: no copy waiting, no notice", async () => {
+  const { s, R, type } = rig({ waiting: () => Promise.resolve(null) });
+  s.start(10);
+  type("A");
+  s.save();
+  await settle();
+  R.writes[0].reject(Object.assign(new Error("net"), { status: 0 }));
+  await settle();
+  s.save();
+  await settle();
+  R.reads[0].resolve({ value: "A", seq: 11 });
+  await settle();
+  assert.equal(R.reports.filter(([k]) => k === "kept-typing").length, 0);
+});
