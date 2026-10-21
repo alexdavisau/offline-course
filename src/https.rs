@@ -46,20 +46,36 @@ pub type Connecting = Pin<Box<dyn Future<Output = io::Result<Box<dyn Io>>> + Sen
 /// name or an IP address, without brackets.
 pub trait Connector: Send + Sync {
     fn connect(&self, host: &str, port: u16) -> Connecting;
+
+    /// The port `Host` leaves out: the scheme's default (443 for TLS, 80
+    /// for plain TCP).
+    fn default_port(&self) -> u16 {
+        443
+    }
 }
 
 /// Plain TCP, no TLS. Sync uses it only for a loopback `http://` origin
-/// ([`crate::sync::http::server_origin`] refuses any other).
+/// ([`crate::sync::http::server_origin`] refuses any other). `localhost`
+/// is dialled as `127.0.0.1` without the system resolver, so a hosts file
+/// can't send it elsewhere.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlainTcp;
 
 impl Connector for PlainTcp {
     fn connect(&self, host: &str, port: u16) -> Connecting {
-        let host = host.to_string();
+        let host = if host.eq_ignore_ascii_case("localhost") {
+            "127.0.0.1".to_string()
+        } else {
+            host.to_string()
+        };
         Box::pin(async move {
             let tcp = tokio::net::TcpStream::connect((host.as_str(), port)).await?;
             Ok(Box::new(tcp) as Box<dyn Io>)
         })
+    }
+
+    fn default_port(&self) -> u16 {
+        80
     }
 }
 
@@ -203,7 +219,8 @@ pub async fn get(
 /// One `method` request for `path` (with any query) on `host:port`
 /// through `connector`, with `headers` and `body`, reading at most
 /// `max_body` bytes of the answer. It sets `Host` (`host`, with `:port`
-/// unless the port is 443 or 80) and `Content-Length`. `host` may be a
+/// unless it is the connector's [`Connector::default_port`]: 443 for TLS,
+/// 80 for [`PlainTcp`]) and `Content-Length`. `host` may be a
 /// bracketed IPv6 address; the connector gets it without brackets. One
 /// connection per request, closed afterwards. Connecting has
 /// `connect_timeout`; the caller bounds the whole request. No redirect is
@@ -231,9 +248,10 @@ pub async fn request(
     // The connection is driven alongside the request and ends with it.
     let driver = tokio::spawn(conn);
     let result = async {
-        let host_header = match port {
-            443 | 80 => host.to_string(),
-            p => format!("{host}:{p}"),
+        let host_header = if port == connector.default_port() {
+            host.to_string()
+        } else {
+            format!("{host}:{port}")
         };
         let mut req = Request::builder()
             .method(method.clone())
@@ -281,4 +299,98 @@ pub async fn request(
     .await;
     driver.abort();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Plain TCP to `addr` whatever is asked, with `default` as the port
+    /// `Host` leaves out.
+    struct To {
+        addr: SocketAddr,
+        default: u16,
+    }
+
+    impl Connector for To {
+        fn connect(&self, _host: &str, _port: u16) -> Connecting {
+            let addr = self.addr;
+            Box::pin(async move {
+                let s = tokio::net::TcpStream::connect(addr).await?;
+                Ok(Box::new(s) as Box<dyn Io>)
+            })
+        }
+
+        fn default_port(&self) -> u16 {
+            self.default
+        }
+    }
+
+    /// A listener answering one empty 200 per connection, keeping each
+    /// request's `Host` line.
+    async fn host_stub() -> (SocketAddr, Arc<std::sync::Mutex<Vec<String>>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let text = String::from_utf8_lossy(&head).to_string();
+                if let Some(h) = text
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("host:"))
+                {
+                    log.lock().unwrap().push(h[5..].trim().to_string());
+                }
+                let _ = s
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
+                    .await;
+            }
+        });
+        (addr, seen)
+    }
+
+    #[tokio::test]
+    async fn host_drops_only_the_schemes_default_port() {
+        let (addr, seen) = host_stub().await;
+        let t = Duration::from_secs(5);
+        for (default, port) in [(443, 443), (443, 80), (80, 80), (80, 443), (443, 8443)] {
+            let c = To { addr, default };
+            let r = get(&c, "h.test", port, "/", vec![], 1024, t).await.unwrap();
+            assert_eq!(r.status, StatusCode::OK);
+        }
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["h.test", "h.test:80", "h.test", "h.test:443", "h.test:8443"]
+        );
+        assert_eq!(PlainTcp.default_port(), 80);
+        assert_eq!(TlsConnector::webpki().default_port(), 443);
+    }
+
+    #[tokio::test]
+    async fn plain_tcp_dials_localhost_as_127_0_0_1() {
+        let (addr, seen) = host_stub().await;
+        let r = get(
+            &PlainTcp,
+            "LocalHost",
+            addr.port(),
+            "/",
+            vec![],
+            1024,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
 }

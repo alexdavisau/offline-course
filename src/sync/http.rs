@@ -97,7 +97,8 @@ impl fmt::Display for HttpError {
 impl std::error::Error for HttpError {}
 
 /// Whether `host` (as [`PublicOrigin`] keeps it) is this computer:
-/// `localhost`, 127.0.0.0/8 or `[::1]`.
+/// `localhost`, 127.0.0.0/8 or `[::1]`. `localhost` is never looked up:
+/// [`PlainTcp`] dials it as `127.0.0.1`.
 fn is_loopback(host: &str) -> bool {
     if host == "localhost" {
         return true;
@@ -139,6 +140,8 @@ pub struct Client {
     max_response: usize,
     /// TCP then TLS for an `https://` origin.
     tls: Arc<dyn Connector>,
+    /// Plain TCP for a loopback `http://` origin.
+    plain: Arc<dyn Connector>,
 }
 
 impl fmt::Debug for Client {
@@ -156,6 +159,7 @@ impl Default for Client {
             timeout: TIMEOUT,
             max_response: MAX_RESPONSE_BYTES,
             tls: Arc::new(TlsConnector::webpki()),
+            plain: Arc::new(PlainTcp),
         }
     }
 }
@@ -184,6 +188,14 @@ impl Client {
     /// plain TCP.
     pub fn with_connector(mut self, connector: Arc<dyn Connector>) -> Self {
         self.tls = connector;
+        self
+    }
+
+    /// The same client reaching loopback `http://` origins through
+    /// `connector` (tests: a counting stub, so a regressed scheme rule
+    /// can never reach a real host). The default is [`PlainTcp`].
+    pub fn with_plain_connector(mut self, connector: Arc<dyn Connector>) -> Self {
+        self.plain = connector;
         self
     }
 
@@ -219,7 +231,7 @@ impl Client {
         let (connector, port): (&dyn Connector, u16) = match origin.scheme {
             Scheme::Https => (self.tls.as_ref(), origin.port.unwrap_or(443)),
             // Loopback only: `server_origin` refused any other.
-            Scheme::Http => (&PlainTcp, origin.port.unwrap_or(80)),
+            Scheme::Http => (self.plain.as_ref(), origin.port.unwrap_or(80)),
         };
         let mut headers: Vec<(HeaderName, HeaderValue)> = vec![
             (

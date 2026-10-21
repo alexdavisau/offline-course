@@ -34,7 +34,16 @@ use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
 const MODULES: &str = "tests/fixtures_sync";
 const HTTPS_ORIGIN: &str = "https://trainer.test";
+/// The server's LAN origin, as on Pinky: configuration only, never dialled.
 const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
+/// Plain-http addresses the client must refuse. TEST-NET-1 and `.invalid`
+/// can't reach a real host even if the rule regressed (and the plain
+/// connector is a counting stub anyway).
+const REFUSED_HTTP: [&str; 3] = [
+    "http://192.0.2.22:8747",
+    "http://198.51.100.7",
+    "http://trainer.invalid",
+];
 /// The local app's port in its Host header; nothing is bound on it.
 const LOCAL_PORT: u16 = 18811;
 const LOCAL_HOST: &str = "127.0.0.1:18811";
@@ -192,6 +201,9 @@ struct Local {
     app: Router,
     state: AppState,
     data: tempfile::TempDir,
+    /// Plain-TCP connections the sync client asked for: its plain
+    /// connector refuses them all, so no test can dial a real host.
+    plain_asked: Arc<AtomicUsize>,
 }
 
 impl Local {
@@ -226,13 +238,17 @@ impl Local {
             state.modules.clone(),
             &state.device_id,
         )
-        .unwrap()
-        .with_http(Client::new().with_connector(connector));
-        state.sync = Some(Arc::new(client));
+        .unwrap();
+        let plain_asked = Arc::new(AtomicUsize::new(0));
+        let http = Client::new()
+            .with_connector(connector)
+            .with_plain_connector(Arc::new(Refusing(plain_asked.clone())));
+        state.sync = Some(Arc::new(client.with_http(http)));
         Local {
             app: app(state.clone()),
             state,
             data,
+            plain_asked,
         }
     }
 
@@ -337,6 +353,25 @@ impl Connector for Recording {
             let s = tokio::net::TcpStream::connect(addr).await?;
             Ok(Box::new(s) as Box<dyn Io>)
         })
+    }
+}
+
+/// A plain connector that counts and refuses every connection.
+struct Refusing(Arc<AtomicUsize>);
+
+impl Connector for Refusing {
+    fn connect(&self, _host: &str, _port: u16) -> Connecting {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionRefused,
+                "plain TCP is refused in these tests",
+            ))
+        })
+    }
+
+    fn default_port(&self) -> u16 {
+        80
     }
 }
 
@@ -530,7 +565,7 @@ async fn http_lan_address_refused_before_connecting() {
         asked: asked.clone(),
     }));
     let me = local.profile("Alex");
-    for url in ["http://192.168.1.22:8747", "http://trainer.herpaderpa.cc"] {
+    for url in REFUSED_HTTP {
         let started = Instant::now();
         match local
             .client()
@@ -548,7 +583,7 @@ async fn http_lan_address_refused_before_connecting() {
             "POST",
             "/api/sync-client/pair",
             &me,
-            Some(json!({"server_url": LAN_ORIGIN, "key": "ABCDE-FGHJK"})),
+            Some(json!({"server_url": REFUSED_HTTP[0], "key": "ABCDE-FGHJK"})),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -556,6 +591,7 @@ async fn http_lan_address_refused_before_connecting() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(accepted.load(Ordering::SeqCst), 0);
     assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert_eq!(local.plain_asked.load(Ordering::SeqCst), 0);
     assert_eq!(local.status(&me).await["state"], "unpaired");
 }
 
@@ -634,6 +670,12 @@ async fn stored_http_pairing_needs_repair_and_sends_nothing() {
         .unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(1));
     assert!(e.to_string().contains(PAIR_AGAIN), "{e}");
+    // The library's Download button reads the route's error: "pair again".
+    let (code, v) = local
+        .send("POST", "/api/sync-client/download/other/1.0.0", &me, None)
+        .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(v["error"], PAIR_AGAIN);
 
     let started = Instant::now();
     assert!(!local.client().unpair(&me.id).await.unwrap());
@@ -643,6 +685,7 @@ async fn stored_http_pairing_needs_repair_and_sends_nothing() {
     assert_eq!(local.status(&me).await["state"], "unpaired");
     assert_eq!(accepted.load(Ordering::SeqCst), 0);
     assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert_eq!(local.plain_asked.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -688,7 +731,7 @@ async fn errors_and_status_never_carry_secrets() {
     let me = local.profile("Alex");
     let e = local
         .client()
-        .pair(LAN_ORIGIN, "ABCDE-FGHJK", &me, "test device")
+        .pair(REFUSED_HTTP[0], "ABCDE-FGHJK", &me, "test device")
         .await
         .unwrap_err();
     assert_secret_free("lan http", &error_texts(&e), &["ABCDE-FGHJK"]);

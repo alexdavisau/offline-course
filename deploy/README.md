@@ -102,7 +102,9 @@ account page offers the first `https://` public origin as the pairing
 address, so keep that origin in `--public-origin`. A LAN `http://` origin
 still serves browsers but is never offered for pairing, and the local app
 refuses it. A computer paired over `http://` before 2f shows "Pair again":
-unpair it and pair it again with a new key, which revokes its old device.
+unpair it and pair it again with a new key. Pairing the same install with
+the same account revokes its old device on the server; with a different
+account, revoke the old device on the old account's page.
 
 ## Sizing the sandbox
 

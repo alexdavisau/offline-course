@@ -660,7 +660,9 @@ async fn unpair_keeps_local_data() {
 async fn lan_http_url_refused_with_reason() {
     let local = Local::new();
     local.profile("Alex");
-    for url in ["http://192.168.1.22:8747", "http://trainer.herpaderpa.cc"] {
+    // TEST-NET-1 and `.invalid`: nothing real is reachable even if the
+    // scheme rule regressed.
+    for url in ["http://192.0.2.22:8747", "http://trainer.invalid"] {
         let (status, v) = local
             .send(
                 "POST",
@@ -681,7 +683,7 @@ async fn lan_http_url_refused_with_reason() {
     match Client::new()
         .request(
             hyper::Method::GET,
-            "http://192.168.1.22:8747/healthz",
+            "http://192.0.2.22:8747/healthz",
             None,
             None,
         )
