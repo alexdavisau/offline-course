@@ -144,6 +144,11 @@ fn work_error(e: WorkError) -> ApiError {
         WorkError::TooLarge(_) => error(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()),
         WorkError::BadAnswers(_) => error(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
         WorkError::BadClock => error(StatusCode::BAD_REQUEST, e.to_string()),
+        // The page keeps the typing and names the copy that waits.
+        WorkError::UnresolvedConflict(ref name) => {
+            let copy = crate::accounts::files::conflict_name(name);
+            error(StatusCode::CONFLICT, e.to_string()).with("unresolved_conflict", json!(copy))
+        }
         WorkError::Io(e) => io_error(e),
         WorkError::Db(e) => internal(e),
     }

@@ -355,7 +355,7 @@ One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`valida
 | `hint` | no | As in §5.1, added after a wrong answer in this box. |
 | `optional` | no | `true` makes the box a stretch goal (§5.6): an empty or wrong answer never blocks a pass. An empty stretch box shows no message. |
 
-Each box is trimmed and matched exactly as a single `answer`. An empty required box fails with "type an answer first"; if every box is empty, the UI says so and doesn't count it as an attempt. What the learner types is saved in their working copy as they type, so a reload keeps it; **Reset** clears it. Write labels the learner can tell apart without the lesson text: the goals card repeats them.
+Each box is trimmed and matched exactly as a single `answer`. An empty required box fails with "type an answer first"; if every box is empty, the UI says so and doesn't count it as an attempt. What the learner types is saved in their working copy as they type, one save at a time with the newest typing sent next, so a reload keeps it; **Reset** is a clean start: it clears the boxes, and nothing typed before it is saved after it. Write labels the learner can tell apart without the lesson text: the goals card repeats them.
 
 `validate` also reports an answers check with no items, a box with an empty `label`, a `regex` box whose pattern doesn't compile, and an answers check inside `criteria` (it must be the lesson's own check).
 

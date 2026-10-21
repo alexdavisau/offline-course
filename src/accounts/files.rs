@@ -103,7 +103,22 @@ pub enum FileError {
     BadClock,
     /// A `.conflict` name: only the store makes those.
     ConflictName(String),
+    /// A page save whose conflict would replace another device's waiting
+    /// `<name>.conflict` copy ([`ConflictGuard::KeepOtherDevices`]); nothing
+    /// was written. Holds the file's name.
+    UnresolvedConflict(String),
     Db(rusqlite::Error),
+}
+
+/// What a conflict may do to an existing `<name>.conflict` copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictGuard {
+    /// Replace it (sync push, §3.11).
+    Replace,
+    /// Refuse to replace a live copy with different content made by a
+    /// device other than the writer's (a page save, Plan 2f D1): someone
+    /// has to use or dismiss it first.
+    KeepOtherDevices,
 }
 
 impl fmt::Display for FileError {
@@ -112,6 +127,10 @@ impl fmt::Display for FileError {
             FileError::TooLarge(msg) => write!(f, "{msg}"),
             FileError::BadClock => write!(f, "{BAD_CLOCK}"),
             FileError::ConflictName(n) => write!(f, "{n} is kept by the server; it can't be saved"),
+            FileError::UnresolvedConflict(n) => write!(
+                f,
+                "{n} has another device's copy waiting: use it or dismiss it first"
+            ),
             FileError::Db(e) => write!(f, "working files database: {e}"),
         }
     }
@@ -310,12 +329,47 @@ impl FileStore {
         device_id: &str,
         base_seq: Option<i64>,
     ) -> Result<PutOutcome, FileError> {
+        let edit = Edit {
+            content,
+            edited_at,
+            device_id,
+        };
+        self.put_guarded(
+            user,
+            module,
+            key,
+            revision,
+            name,
+            edit,
+            base_seq,
+            ConflictGuard::Replace,
+        )
+    }
+
+    /// [`put`](Self::put) in its own write transaction, with `guard`.
+    #[allow(clippy::too_many_arguments)]
+    fn put_guarded(
+        &self,
+        user: &str,
+        module: &str,
+        key: &str,
+        revision: i64,
+        name: &str,
+        incoming: Edit,
+        base_seq: Option<i64>,
+        guard: ConflictGuard,
+    ) -> Result<PutOutcome, FileError> {
+        check_edited_at(incoming.edited_at, self.now())?;
         let mut conn = self.conn();
         // IMMEDIATE: the read, the size check and the write see one state.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let outcome = self.put_in(
-            &tx, user, module, key, revision, name, content, edited_at, device_id, base_seq,
-        )?;
+        let place = Place {
+            user,
+            module,
+            key,
+            revision,
+        };
+        let outcome = write(&tx, &place, name, incoming, base_seq, guard)?;
         tx.commit()?;
         Ok(outcome)
     }
@@ -349,7 +403,14 @@ impl FileStore {
             edited_at,
             device_id,
         };
-        write(conn, &place, name, incoming, base_seq)
+        write(
+            conn,
+            &place,
+            name,
+            incoming,
+            base_seq,
+            ConflictGuard::Replace,
+        )
     }
 
     /// A device's deletion of `name` (a dismissed `.conflict` copy, or a
@@ -401,7 +462,9 @@ impl FileStore {
     /// An edit made in the server's own pages: [`put`](Self::put) stamped
     /// with the server's device id and the time now. A page that read the
     /// file at `base_seq` and saves after another device goes through the
-    /// same conflict rule, so neither version is lost.
+    /// same conflict rule, so neither version is lost; but where its loser
+    /// would replace another device's waiting `.conflict` copy, nothing is
+    /// written ([`FileError::UnresolvedConflict`], Plan 2f D1).
     #[allow(clippy::too_many_arguments)]
     pub fn save(
         &self,
@@ -413,17 +476,20 @@ impl FileStore {
         content: &str,
         base_seq: Option<i64>,
     ) -> Result<PutOutcome, FileError> {
-        let device = self.device_id.clone();
-        self.put(
+        let edit = Edit {
+            content,
+            edited_at: self.now(),
+            device_id: &self.device_id,
+        };
+        self.put_guarded(
             user,
             module,
             key,
             revision,
             name,
-            content,
-            self.now(),
-            &device,
+            edit,
             base_seq,
+            ConflictGuard::KeepOtherDevices,
         )
     }
 
@@ -542,13 +608,15 @@ impl FileStore {
 }
 
 /// The conflict rule of [`FileStore::put`], on `conn` inside an open
-/// write transaction; the caller commits.
+/// write transaction; the caller commits. `guard` says whether the loser
+/// may replace another device's `.conflict` copy.
 fn write(
     conn: &Connection,
     place: &Place,
     name: &str,
     incoming: Edit,
     base_seq: Option<i64>,
+    guard: ConflictGuard,
 ) -> Result<PutOutcome, FileError> {
     if name.ends_with(CONFLICT_SUFFIX) {
         return Err(FileError::ConflictName(name.to_string()));
@@ -575,11 +643,18 @@ fn write(
     };
     let incoming_wins =
         (incoming.edited_at, incoming.device_id) >= (stored.edited_at, stored.device_id.as_str());
+    let writer = incoming.device_id;
     let (winner, loser) = if incoming_wins {
         (incoming, kept)
     } else {
         (kept, incoming)
     };
+    if guard == ConflictGuard::KeepOtherDevices {
+        let waiting = fetch(conn, place, &loser_name)?.filter(|f| !f.deleted);
+        if waiting.is_some_and(|w| w.content != loser.content && w.device_id != writer) {
+            return Err(FileError::UnresolvedConflict(name.to_string()));
+        }
+    }
     check_lesson_size(
         conn,
         place,

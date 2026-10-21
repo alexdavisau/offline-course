@@ -43,6 +43,8 @@ async function request(method, path, body, raw, rawType = "application/octet-str
     err.errors = (data && Array.isArray(data.errors) && data.errors) || [];
     // A downloaded module's code wants the person's trust first: {id, version, title, origin}.
     err.needsTrust = (data && data.needs_trust) || null;
+    // A page save that would replace another device's waiting copy: its name.
+    err.unresolvedConflict = (data && data.unresolved_conflict) || null;
     // 429 and 503 say when to try again, in seconds.
     err.retryAfter = Number(res.headers.get("retry-after")) || 0;
     throw err;

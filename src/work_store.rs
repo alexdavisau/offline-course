@@ -31,6 +31,9 @@ pub enum WorkError {
     BadAnswers(String),
     /// The device's `edited_at` is outside the allowed window.
     BadClock,
+    /// A page save would replace another device's waiting copy of the
+    /// file (named here); use it or dismiss it first.
+    UnresolvedConflict(String),
     Io(io::Error),
     Db(FileError),
 }
@@ -42,6 +45,10 @@ impl fmt::Display for WorkError {
             WorkError::NotFound(n) => write!(f, "there is no {n}"),
             WorkError::TooLarge(msg) | WorkError::BadAnswers(msg) => write!(f, "{msg}"),
             WorkError::BadClock => write!(f, "{}", crate::accounts::files::BAD_CLOCK),
+            WorkError::UnresolvedConflict(n) => write!(
+                f,
+                "{n} has another device's copy waiting: use it or dismiss it first"
+            ),
             WorkError::Io(e) => write!(f, "{e}"),
             WorkError::Db(e) => write!(f, "{e}"),
         }
@@ -71,6 +78,7 @@ impl From<FileError> for WorkError {
             FileError::TooLarge(msg) => WorkError::TooLarge(msg),
             FileError::BadClock => WorkError::BadClock,
             FileError::ConflictName(n) => WorkError::NotEditable(n),
+            FileError::UnresolvedConflict(n) => WorkError::UnresolvedConflict(n),
             e => WorkError::Db(e),
         }
     }

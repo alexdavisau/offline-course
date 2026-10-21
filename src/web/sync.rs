@@ -281,6 +281,9 @@ fn file_error(e: FileError) -> ApiError {
         FileError::TooLarge(_) => error(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()),
         FileError::BadClock => error(StatusCode::BAD_REQUEST, e.to_string()),
         FileError::ConflictName(_) => error(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+        // A push replaces conflict copies (ConflictGuard::Replace), so this
+        // isn't reached; it would be the same 409 a page gets.
+        FileError::UnresolvedConflict(_) => error(StatusCode::CONFLICT, e.to_string()),
         FileError::Db(e) => internal(e),
     }
 }

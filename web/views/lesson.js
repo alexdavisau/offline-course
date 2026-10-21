@@ -16,6 +16,7 @@ import { openTerminal } from "../terminal.js";
 import { linkAction } from "../links.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
 import { seatedText, LOBBY_LINE } from "./event_entry.js";
+import { draftSaver } from "./drafts.js";
 
 // ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
 
@@ -338,6 +339,8 @@ function workArea(kind, id, key, l, ctx) {
     baseSeq: () => null, // the saved draft's seq, sent with Check
     beforeCheck: async () => {},
     afterCheck: () => {}, // the outcome is on screen
+    beforeReset: async () => {}, // Reset is about to be sent: let saves settle
+    resetFailed: () => {}, // Reset was refused: carry on as before
     afterReset: async () => {},
     setBusy: () => {},
     shown: () => {}, // the Work tab became visible (phones): re-measure
@@ -416,38 +419,52 @@ function workArea(kind, id, key, l, ctx) {
     let loading = true; // no content yet: nothing to save, nothing to edit
     let busy = false; // a lesson request is in flight
     let refocus = false; // the editor had focus when the request started
-    let seq = null; // the stored seq the editor holds, sent back on save
-    // A member's edits refused while the event is paused (423), or not
-    // saved when it paused, are kept on the device until a save takes
-    // them (M-2); a reload during the pause gets them back.
+    let waiting = null; // another device's copy waits to be used or dismissed
+    // Kept on this device: a member's edits refused while the event is
+    // paused (423), or not saved when it paused, and anyone's edits while
+    // another device's copy waits (409). A reload gets them back.
     const kept = ctx.keep("editor");
-    let loaded = ""; // the file as last read or saved
+    const other = otherVersion(ctx.member);
+    // One save at a time, the newest edit pending behind it (drafts.js).
+    const saver = draftSaver({
+      snapshot: () => cm.getValue(),
+      same: (a, b) => a === b,
+      write: (content, baseSeq) => api.writeFile(id, key, file, content, baseSeq),
+      read: async () => {
+        const f = await api.readFile(id, key, file);
+        return { value: f.content, seq: f.seq ?? null };
+      },
+      apply: (content) => {
+        cm.setValue(content);
+        cm.clearHistory(); // undo must not step back past the stored file
+      },
+      report: (kind, detail) => {
+        if (kind === "saved" || kind === "kept-other" || kind === "shown-other") kept.drop();
+        if (kind === "unresolved") waiting = detail;
+        if (!ctx.live()) return;
+        if (kind === "saved") state.textContent = "Saved";
+        else if (kind === "kept-other" || kind === "kept-typing") state.textContent = `Saved · ${other} version is kept as ${detail}`;
+        else if (kind === "shown-other") state.textContent = `${ctx.member ? "A teammate" : "Another device"} saved a newer version · yours is kept as ${detail}`;
+        else if (kind === "unresolved") state.textContent = `${ctx.member ? "A teammate's" : "Another device's"} copy (${detail}) is waiting: use it or dismiss it, and your typing here saves`;
+        else if (kind === "held") state.textContent = KEPT;
+        // "error": whoever asked for the save (Ctrl-S, Check, Run) shows it.
+      },
+      refused: (e, content) => {
+        if (!(ctx.member && e.status === 423)) return false;
+        kept.set(content);
+        return true;
+      },
+      hold: (content) => kept.set(content),
+    });
+    /** Saves now, after any save in flight; rejects when it didn't land. */
     const save = async () => {
       if (loading) return;
-      const mine = cm.getValue();
-      let r;
-      try {
-        r = await api.writeFile(id, key, file, mine, seq);
-      } catch (e) {
-        if (ctx.member && e.status === 423) {
-          kept.set(mine);
-          state.textContent = KEPT;
-        }
-        throw e;
-      }
-      seq = r.seq ?? null;
-      loaded = mine;
-      kept.drop();
-      if (!r.conflict) {
-        state.textContent = "Saved";
-        return;
-      }
-      // Another device saved too: show what the file holds now.
-      await load();
-      const other = otherVersion(ctx.member);
-      state.textContent = cm.getValue() === mine ? `Saved · ${other} version is kept as ${r.conflict}` : `${ctx.member ? "A teammate" : "Another device"} saved a newer version · yours is kept as ${r.conflict}`;
+      saver.save();
+      await saver.flush();
+      // What would be checked isn't what is on screen: say why.
+      if (waiting) throw new Error(`${file} has ${other} copy waiting: use it or dismiss it first`);
     };
-    const saveNow = () => save().catch((e) => ctx.showError(e));
+    const saveNow = () => save().catch((e) => ctx.live() && ctx.showError(e));
     const cm = CodeMirror(host, {
       value: "",
       mode: editorMode(file),
@@ -482,28 +499,32 @@ function workArea(kind, id, key, l, ctx) {
       if (ev.key === "Tab" && wasLeaving && !ev.ctrlKey && !ev.metaKey && !ev.altKey) ev.codemirrorIgnore = true;
     });
     cm.on("change", (_ed, change) => {
-      if (change.origin !== "setValue") state.textContent = "Unsaved changes";
+      if (change.origin === "setValue") return;
+      if (!saver.held()) state.textContent = "Unsaved changes";
+      saver.touched();
     });
     const lock = () => cm.setOption("readOnly", loading || busy ? "nocursor" : false);
     // CodeMirror measures its box: refresh once the panel is shown and on every resize.
     const resized = new ResizeObserver(() => cm.refresh());
     resized.observe(host);
     const hint = h("p", { class: "editor-hint", id: "editor-hint" }, "Tab inserts spaces · Esc then Tab to leave the editor");
-    const load = async () => {
+    /** Reads the file and shows it; `begin(seq)` starts the saver at its seq. */
+    const load = async (begin) => {
       loading = true;
       lock();
       const f = await api.readFile(id, key, file);
-      seq = f.seq ?? null;
       cm.setValue(f.content);
-      loaded = f.content;
       cm.clearHistory(); // undo must not step back past the loaded file
       loading = false;
       lock();
       state.textContent = "Saved";
+      begin(f.seq ?? null);
+      // What was kept on this device wins; it is saved with the next save.
       const mine = kept.get();
       if (typeof mine === "string" && mine !== f.content) {
         cm.setValue(mine);
-        state.textContent = KEPT;
+        saver.touched();
+        state.textContent = ctx.member ? KEPT : "Unsaved changes";
       }
     };
     // Ctrl-S anywhere on the lesson page; inside the editor extraKeys handles
@@ -518,24 +539,26 @@ function workArea(kind, id, key, l, ctx) {
     document.addEventListener("keydown", onKey);
     panel.classList.add("editor-card");
     panel.append(cardHead(file, state), host);
-    load().catch((e) => ctx.showError(e));
+    load((s) => saver.start(s)).catch((e) => ctx.showError(e));
     return {
       ...none,
       after: hint,
       shown: () => cm.refresh(),
+      // Check and Run read the stored file: save what is on screen first.
       beforeCheck: save,
+      // Reset is a clean start: nothing edited before it is sent after it.
+      beforeReset: () => saver.beginReset(),
+      resetFailed: () => saver.endReset(saver.seq()),
       afterReset: async () => {
         kept.drop();
-        await load();
+        waiting = null;
+        await load((s) => saver.endReset(s));
       },
       pause: () => {
-        if (ctx.member && !loading && cm.getValue() !== loaded) {
-          kept.set(cm.getValue());
-          state.textContent = KEPT;
-        }
+        if (!loading) saver.pauseKeep();
       },
       resume: () => {
-        if (typeof kept.get() === "string") saveNow();
+        if (saver.held() || typeof kept.get() === "string") saveNow();
       },
       setBusy: (on) => {
         // Read-only "nocursor" drops focus; give it back when the request ends.
@@ -625,10 +648,8 @@ const GOAL_MSG = "goal-msg";
 function answerBoxes(panel, none, id, key, l, ctx) {
   const inputs = [];
   const touched = new Set(); // boxes typed in while the saved answers load
-  let timer = null;
-  let loading = true; // nothing to save until the saved answers are in
+  let loading = true; // the saved answers aren't in yet
   let focusedOnce = false;
-  let seq = null; // the stored seq the boxes were read at, sent back on save
   const fields = l.answer_boxes.map((b, i) => {
     const input = h("input", {
       id: `answer-${i}`,
@@ -640,9 +661,10 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       oninput: () => {
         if (loading) touched.add(i);
         input.removeAttribute("aria-invalid");
-        queueSave();
+        if (!saver.held()) state.textContent = "";
+        saver.edited();
       },
-      onchange: () => saveNow(),
+      onchange: () => saver.save(),
       onkeydown: (ev) => {
         if (ev.key !== "Enter") return;
         ev.preventDefault();
@@ -658,49 +680,44 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   const state = h("span", { class: "save-state", role: "status" });
   const problem = h("p", { class: "answer-problem", role: "alert", hidden: true });
   const values = () => inputs.map((x) => x.value);
-  const save = async () => {
-    clearTimeout(timer);
-    timer = null;
-    if (loading) return; // queued: saved once the load has merged it
-    const mine = values();
-    const r = await api.writeAnswers(id, key, mine, seq);
-    seq = r.seq ?? null;
-    if (r.conflict) return conflicted(mine, r.conflict);
-    if (ctx.live()) state.textContent = "· Saved";
-  };
-  /** Another device saved different answers: show what is stored now. */
-  const conflicted = async (mine, keptAs) => {
-    await load();
-    if (!ctx.live()) return;
-    const same = values().every((v, i) => v === (mine[i] || ""));
-    state.textContent = same ? `· Saved · ${otherVersion(ctx.member)} answers are kept as ${keptAs}` : `· ${ctx.member ? "A teammate" : "Another device"} saved newer answers · yours are kept as ${keptAs}`;
-  };
-  // A member's save refused while the event is paused (423), or not yet
-  // made when it paused, is kept on this device and saved when play
-  // resumes, so nothing typed is lost.
+  // Kept on this device: a member's save refused while the event is
+  // paused (423) or not yet made when it paused, and anyone's typing while
+  // another device's copy waits (409). It wins when the lesson loads.
   const kept = ctx.keep("answers");
-  const keepLocal = (answers) => kept.set(answers);
   const localDraft = () => {
     const v = kept.get();
     return Array.isArray(v) ? v : null;
   };
-  const dropLocal = () => kept.drop();
-  const saveNow = () =>
-    save()
-      .then(() => ctx.member && dropLocal())
-      .catch((e) => {
-        if (ctx.member && e.status === 423) {
-          keepLocal(values());
-          if (ctx.live()) state.textContent = `· ${KEPT}`;
-          return;
-        }
-        if (ctx.live()) ctx.showError(e);
-      });
-  const queueSave = () => {
-    state.textContent = "";
-    clearTimeout(timer);
-    timer = setTimeout(saveNow, 600);
+  const show = (text) => {
+    if (ctx.live()) state.textContent = text;
   };
+  // One save at a time, the newest typing pending behind it (drafts.js).
+  const saver = draftSaver({
+    snapshot: values,
+    same: (a, b) => inputs.every((_, i) => (a[i] || "") === (b[i] || "")),
+    write: (answers, baseSeq) => api.writeAnswers(id, key, answers, baseSeq),
+    read: async () => {
+      const saved = await api.readAnswers(id, key);
+      return { value: saved.answers, seq: saved.seq ?? null };
+    },
+    apply: (answers) => inputs.forEach((x, i) => (x.value = answers[i] || "")),
+    report: (kind, detail) => {
+      if (kind === "saved" || kind === "kept-other" || kind === "shown-other") kept.drop();
+      if (kind === "saved") show("· Saved");
+      else if (kind === "kept-other") show(`· Saved · ${otherVersion(ctx.member)} answers are kept as ${detail}`);
+      else if (kind === "shown-other") show(`· ${ctx.member ? "A teammate" : "Another device"} saved newer answers · yours are kept as ${detail}`);
+      else if (kind === "kept-typing") show(`· Saved · ${otherVersion(ctx.member)} version is kept as ${detail}`);
+      else if (kind === "unresolved") show(`· ${ctx.member ? "A teammate's" : "Another device's"} copy (${detail}) is waiting: use it or dismiss it, and your typing here saves`);
+      else if (kind === "held") show(`· ${KEPT}`);
+      else if (kind === "error" && ctx.live()) ctx.showError(detail);
+    },
+    refused: (e, answers) => {
+      if (!(ctx.member && e.status === 423)) return false;
+      kept.set(answers);
+      return true;
+    },
+    hold: (answers) => kept.set(answers),
+  });
   /** The first empty box gets focus once, when the boxes are on screen. */
   const focusFirstEmpty = () => {
     if (focusedOnce || loading || !panel.isConnected || panel.offsetParent === null) return;
@@ -709,26 +726,24 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     if (first && !panel.contains(document.activeElement)) first.focus({ preventScroll: true });
   };
   const load = async () => {
-    loading = true;
-    touched.clear();
     const saved = await api.readAnswers(id, key);
-    seq = saved.seq ?? null;
     // Typing that happened during the load wins over the saved draft.
     inputs.forEach((x, i) => {
       if (!touched.has(i)) x.value = saved.answers[i] || "";
     });
     problem.textContent = saved.problem ? "Your saved answers couldn't be read, so you're starting fresh." : "";
     problem.hidden = !saved.problem;
-    // What was kept on this device during a pause wins, and is saved again.
-    const kept = ctx.member ? localDraft() : null;
-    if (kept) {
+    // What was kept on this device wins, and is saved again.
+    const was = localDraft();
+    if (was) {
       inputs.forEach((x, i) => {
-        if (!touched.has(i)) x.value = kept[i] || "";
+        if (!touched.has(i)) x.value = was[i] || "";
         touched.add(i);
       });
     }
     loading = false;
-    if (touched.size) queueSave();
+    saver.start(saved.seq ?? null);
+    if (touched.size) saver.edited();
   };
   panel.classList.add("answer-card", "answer-boxes");
   panel.append(problem, ...fields, h("p", { class: "muted" }, "Enter moves to the next box. Your answers are kept as you type. ", state));
@@ -738,34 +753,25 @@ function answerBoxes(panel, none, id, key, l, ctx) {
   return {
     ...none,
     answer: values,
-    baseSeq: () => seq,
+    baseSeq: () => saver.seq(),
     // Phones: the Work tab became visible.
     shown: focusFirstEmpty,
-    // Check sends and saves the boxes itself: drop a pending save.
-    beforeCheck: async () => {
-      clearTimeout(timer);
-      timer = null;
-    },
+    // Check saves the boxes itself: first let the save in flight land, so
+    // the Check is sent at its seq.
+    beforeCheck: () => saver.flush(),
     // Checking: what is checked is what is on screen (M-4).
     setBusy: (on) => {
       for (const x of inputs) x.readOnly = on;
     },
-    // Paused with a save still waiting: keep it here.
-    pause: () => {
-      if (ctx.member && timer) {
-        clearTimeout(timer);
-        timer = null;
-        keepLocal(values());
-        state.textContent = `· ${KEPT}`;
-      }
-    },
+    // Paused: keep here what isn't saved.
+    pause: () => saver.pauseKeep(),
     // Play resumed: save what was kept during the pause.
     resume: () => {
-      if (localDraft()) saveNow();
+      if (saver.held() || localDraft()) saver.save();
     },
     afterCheck: (out) => {
-      if ("seq" in out) seq = out.seq ?? null;
-      if (out.conflict) conflicted(values(), out.conflict).catch((e) => ctx.live() && ctx.showError(e));
+      // The Check saved the boxes: its seq, and its conflict, are the saver's.
+      if ("seq" in out || out.conflict) saver.adopt(out.seq ?? null, out.conflict || null, values());
       if (!out.criteria) return;
       let target = null;
       let stretchTarget = null;
@@ -790,9 +796,10 @@ function answerBoxes(panel, none, id, key, l, ctx) {
         to.scrollIntoView({ block: "center" });
       });
     },
+    // Reset is a clean start: nothing typed before it is sent after it.
+    beforeReset: () => saver.beginReset(),
+    resetFailed: () => saver.endReset(saver.seq()),
     afterReset: async () => {
-      clearTimeout(timer);
-      timer = null;
       inputs.forEach((x) => {
         x.value = "";
         x.removeAttribute("aria-invalid");
@@ -800,13 +807,15 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       });
       problem.hidden = true;
       state.textContent = "";
+      kept.drop();
       // Reset re-stamped the draft: pick up its new seq.
       const saved = await api.readAnswers(id, key).catch(() => null);
-      if (saved) seq = saved.seq ?? null;
+      saver.endReset(saved ? (saved.seq ?? null) : null);
     },
+    // Leaving the lesson saves what was typed since the last save, after
+    // any save in flight.
     dispose: () => {
-      // Leaving the lesson saves what was typed since the last save.
-      if (timer) save().catch(() => {});
+      saver.flush().catch(() => {});
     },
   };
 }
@@ -882,6 +891,8 @@ function localOnlyArea(l) {
     baseSeq: () => null,
     beforeCheck: async () => {},
     afterCheck: noop,
+    beforeReset: async () => {},
+    resetFailed: noop,
     afterReset: async () => {},
     setBusy: noop,
     shown: noop,
@@ -946,7 +957,10 @@ export async function lessonView({ id, key, preview }, ctx) {
   // A member's kept drafts are theirs, at their table, in this event (M-1).
   const seat = member && ctx.event ? ctx.event() : null;
   const who = seat && seat.event && seat.team ? { user: ctx.me && ctx.me.id, event: seat.event.id, team: seat.team.id } : null;
-  const keep = (part) => keeper(member ? draftKey(who, id, key, part) : null);
+  // Anyone else's (signed in on the server) are theirs on this lesson, kept
+  // while another device's copy waits (Plan 2f R2).
+  const own = ctx.me && ctx.me.id ? { user: ctx.me.id, event: "-", team: "-" } : null;
+  const keep = (part) => keeper(draftKey(member ? who : own, id, key, part));
   const flat = m.chapters.flatMap((c) => c.lessons);
   const idx = flat.findIndex((x) => x.key === key);
   const next = idx >= 0 ? flat[idx + 1] : undefined;
@@ -1369,7 +1383,15 @@ export async function lessonView({ id, key, preview }, ctx) {
     if (!confirm("Reset this lesson to its starting files? Your changes will be lost.")) return;
     busy(true);
     try {
-      await api.reset(id, key);
+      // A save in flight lands first, and nothing typed before the reset
+      // is sent after it.
+      await wa.beforeReset();
+      try {
+        await api.reset(id, key);
+      } catch (e) {
+        wa.resetFailed();
+        throw e;
+      }
       await wa.afterReset();
       if (l.goals.length) renderGoals(goals, l.goals, l.stretch, null);
       else goals.hidden = true;
