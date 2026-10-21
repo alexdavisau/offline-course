@@ -40,7 +40,7 @@ use crate::progress::{Event, EventKind, Learner};
 use crate::validate::{
     refused_link_scheme, removed_list, run_against_solution, run_in_with, with_context_exec,
 };
-use crate::work_store::{Saved, WorkError};
+use crate::work_store::{copy_digest, Saved, Seen, WorkError};
 
 type ApiResult = Result<Response, ApiError>;
 
@@ -1001,6 +1001,11 @@ async fn read_file(
     if name == conflict_name(ANSWERS_FILE) {
         body["answers"] = json!(parse_answers_file(&content).ok());
     }
+    // A copy's identity, for a Dismiss or Use it of exactly this one (on
+    // disk there is no `seq`: Plan 2f N13).
+    if name.ends_with(crate::accounts::files::CONFLICT_SUFFIX) {
+        body["digest"] = json!(copy_digest(&content));
+    }
     Ok(Json(body).into_response())
 }
 
@@ -1042,6 +1047,10 @@ struct DismissQuery {
     /// (replaced since it was shown) is kept, with 409 (Plan 2f N8).
     #[serde(default)]
     seq: Option<i64>,
+    /// The digest of the copy as read (`read_file`'s `digest`): on disk,
+    /// where there is no `seq`, a copy with other content is kept (N13).
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 /// Dismisses another device's `.conflict` copy; only such a name.
@@ -1057,7 +1066,16 @@ async fn dismiss_file(
     refuse_unless_runs_here(&state, &t)?;
     state
         .work
-        .dismiss(g.learner_id(), t.module(), t.lesson(), &name, q.seq)
+        .dismiss(
+            g.learner_id(),
+            t.module(),
+            t.lesson(),
+            &name,
+            &Seen {
+                seq: q.seq,
+                digest: q.digest,
+            },
+        )
         .map_err(work_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

@@ -102,7 +102,7 @@ export function draftSaver({
     if (retryTimer !== null) timers.clearTimeout(retryTimer);
     retryTimer = null;
   };
-  let sendingAt; // the base of the write in flight, while it is
+  let sendingAt; // the base of the write (or its conflict's read) in flight, while it is
   /**
    * The base the next save goes at. While a boundary is open (a Reset, a
    * Use it), the one it would restore: its captured forced base, else the
@@ -315,16 +315,29 @@ export function draftSaver({
    * read what holds the name now. Null to carry on, else the cycle's end.
    */
   async function resolve(ep, g, sent, at, keptAs) {
+    const answered = seq; // the conflict answer's seq, already taken
+    /**
+     * A boundary opened while the read was out: keep the conflict as a
+     * late answer, so a refused Reset or a failed Use it resolves it
+     * again, and `base()` meanwhile is the stale `at` (N14).
+     */
+    const late = () => {
+      if (resetting && !ignored) ignored = { ep, g, sent, at, r: { seq: answered, conflict: keptAs } };
+      return {};
+    };
     let stored;
+    sendingAt = at; // what a hold during the read goes at
     try {
       stored = await bounded(read());
     } catch (e) {
-      if (ep !== epoch) return {};
+      if (ep !== epoch) return late();
       // Who holds the name is unknown: send again at the stale base, so
       // the server's conflict rule decides and keeps both.
       return failed(e, at);
+    } finally {
+      sendingAt = undefined;
     }
-    if (ep !== epoch) return {};
+    if (ep !== epoch) return late();
     forward(stored.seq);
     if (same(stored.value, sent) || (gen !== g && isOwn(stored.value))) {
       // The page's version holds the name; the other is the copy.

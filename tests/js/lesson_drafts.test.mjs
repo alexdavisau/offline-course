@@ -15,6 +15,16 @@ const settle = async () => {
   for (let i = 0; i < 6; i++) await tick();
 };
 
+/** The functions under test, cut out of lesson.js. */
+const EXTRACTED = ["answerBoxes", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork", "discardOpenDrafts"];
+const SLICES = {};
+for (const name of EXTRACTED) {
+  const a = src.indexOf(`function ${name}(`);
+  if (a < 0) continue; // an older lesson.js (the fail-before runs)
+  const b = name === "conflictNotices" ? src.indexOf("\nfunction localOnlyArea", a) : src.indexOf("\n/**", a);
+  SLICES[name] = src.slice(a, b);
+}
+
 function env(over = {}) {
   const nodes = [];
   function h(tag, props = {}, ...children) {
@@ -121,15 +131,18 @@ function env(over = {}) {
     window: { dispatchEvent: () => reloads.push(1) },
     HashChangeEvent: class {},
     console,
+    GOAL_MSG: "goal-msg",
+    // The terminal and Neovim branch of workArea, never run here: loud if it is.
+    openTerminal: () => {
+      throw new Error("openTerminal isn't stubbed");
+    },
+    pageScheme: () => "light",
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    NEOVIM_TRUST: "Opening this lesson in Neovim runs the module's own Neovim config",
   };
   const reloads = [];
   vm.createContext(sandbox);
-  for (const name of ["answerBoxes", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork", "discardOpenDrafts"]) {
-    const a = src.indexOf(`function ${name}(`);
-    if (a < 0) continue; // an older lesson.js (the fail-before runs)
-    const b = name === "conflictNotices" ? src.indexOf("\nfunction localOnlyArea", a) : src.indexOf("\n/**", a);
-    vm.runInContext(src.slice(a, b) + `\nglobalThis.${name}=${name};`, sandbox);
-  }
+  for (const [name, code] of Object.entries(SLICES)) vm.runInContext(code + `\nglobalThis.${name}=${name};`, sandbox);
   // Fires the timers of one delay (the typing debounce by default), so a
   // save's timeout or retry only runs when a test asks for it.
   const fire = (ms = 600) => {
@@ -1026,10 +1039,13 @@ function server() {
     rows[name + ".conflict"] = { ...loser, seq: ++seq };
     return { seq: rows[name].seq, conflict: name + ".conflict" };
   };
+  // `seen` as api.dismissFile sends it: the seq, else (disk) the digest.
   const dismiss = (name, seen) => {
     const r = rows[name];
     if (!r) throw Object.assign(new Error(`there is no ${name}`), { status: 404 });
-    if (seen !== null && seen !== undefined && r.seq !== seen) throw Object.assign(new Error(`${name} changed since it was shown: choose again`), { status: 409, copyChanged: name });
+    const by = !seen ? null : seen.seq !== null && seen.seq !== undefined ? ["seq", seen.seq] : seen.digest ? ["digest", seen.digest] : null;
+    const differs = by && (by[0] === "seq" ? r.seq !== by[1] : r.content !== by[1]);
+    if (differs) throw Object.assign(new Error(`${name} changed since it was shown: choose again`), { status: 409, copyChanged: name });
     delete rows[name];
   };
   return { rows, put, dismiss, set: (name, value, dev) => (rows[name] = { content: JSON.stringify(value), seq: ++seq, dev, at: ++clock }) };
@@ -1037,7 +1053,7 @@ function server() {
 const everywhere = (srv) => Object.values(srv.rows).map((r) => JSON.parse(r.content)[0]);
 
 /** Answer boxes over `srv`; `onReadAnswers` runs after each read of the name. */
-async function boxesOn(srv, onReadAnswers = () => {}) {
+async function boxesOn(srv, onReadAnswers = () => {}, disk = false) {
   const E = env();
   const api = E.sandbox.api;
   const calls = [];
@@ -1051,9 +1067,10 @@ async function boxesOn(srv, onReadAnswers = () => {}) {
   api.readFile = async (id, key, name) => {
     const r = srv.rows[name];
     if (!r) throw Object.assign(new Error("not found"), { status: 404 });
-    return { answers: JSON.parse(r.content), seq: r.seq };
+    // The model's digest is the content itself; on disk there is no seq.
+    return { answers: JSON.parse(r.content), seq: disk ? null : r.seq, digest: r.content };
   };
-  api.dismissFile = async (id, key, name, ms, seq) => (calls.push(["dismiss", name, seq]), srv.dismiss(name, seq));
+  api.dismissFile = async (id, key, name, ms, seen) => (calls.push(["dismiss", name, seen && (seen.seq ?? seen.digest)]), srv.dismiss(name, seen));
   const w = E.sandbox.answerBoxes(E.sandbox.h("div"), { panel: null }, "m", "k", { answer_boxes: [{ label: "A" }] }, E.ctx);
   await settle();
   const { n, buttons } = notices(E, w);
@@ -1263,4 +1280,84 @@ test("nit: Use it's write of a large chosen version gets the size-scaled time, n
   land({ seq: 12 });
   await settle();
   assert.equal(E.reloads.length, 1, "it lands and the lesson reloads");
+});
+
+// ---- Fix round 5 (re-review 4) ----
+
+test("the harness gives the cut-out code every name it reads, so no test passes on a ReferenceError", () => {
+  // Round 3's probe A passed only because `saveTimeoutMs` was missing: Use
+  // it threw before writing. Every module-level name of lesson.js (its
+  // imports and declarations) and every browser global the cut-out code
+  // names must be in the sandbox.
+  const names = new Set();
+  for (const m of src.matchAll(/^import\s*(?:\*\s*as\s+(\w+)|\{([^}]*)\})\s*from/gm)) {
+    if (m[1]) names.add(m[1]);
+    else for (const part of m[2].split(",")) names.add(part.trim().split(/\s+as\s+/).pop());
+  }
+  for (const m of src.matchAll(/^(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|(?:const|let)\s+(\w+))/gm)) names.add(m[1] || m[2]);
+  for (const g of ["TextEncoder", "window", "document", "setTimeout", "clearTimeout", "HashChangeEvent", "requestAnimationFrame", "ResizeObserver", "CodeMirror", "getComputedStyle", "localStorage", "queueMicrotask", "structuredClone", "AbortController", "location", "confirm", "console"]) names.add(g);
+  for (const n of EXTRACTED) names.delete(n);
+  names.delete("");
+  const code = Object.values(SLICES).join("\n");
+  const { sandbox } = env();
+  const missing = [...names].filter((n) => new RegExp(`(?<![.\\w$])${n}\\b(?!\\s*:)`).test(code) && !(n in sandbox));
+  assert.deepEqual(missing, [], "names the cut-out code reads but the sandbox lacks");
+});
+
+test("N13: on disk (no seq), Dismiss sends the digest shown; a copy a sync pull rewrote is refused and kept", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "mac");
+  srv.set("answers.toml.conflict", ["S1"], "srv"); // shown
+  const { E, buttons, calls, msg } = await boxesOn(srv, () => {}, true);
+  const shown = srv.rows["answers.toml.conflict"].content; // the model's digest
+  srv.set("answers.toml.conflict", ["S2"], "srv"); // a pull writes the server's newer copy
+  buttons("answers.toml").dismiss.onclick();
+  await settle();
+  assert.deepEqual(calls.at(-1), ["dismiss", "answers.toml.conflict", shown], "the digest, as there is no seq");
+  assert.ok(everywhere(srv).includes("S2"), "S2, never seen, stays");
+  assert.equal(msg().textContent, "answers.toml.conflict changed since it was shown: choose again");
+  assert.equal(E.reloads.length, 0);
+  buttons("answers.toml").dismiss.onclick(); // now about S2
+  await settle();
+  assert.equal("answers.toml.conflict" in srv.rows, false);
+  assert.equal(E.reloads.length, 1);
+});
+
+test("N13: on disk, Use it of a copy a pull rewrote since it was shown writes nothing", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "mac");
+  srv.set("answers.toml.conflict", ["S1"], "srv");
+  const { E, w, buttons, calls, msg } = await boxesOn(srv, () => {}, true);
+  srv.set("answers.toml.conflict", ["S2"], "srv");
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.deepEqual(calls, [], "no write, no dismiss");
+  assert.equal(msg().textContent, "answers.toml.conflict changed since it was shown: choose again");
+  assert.notEqual(await w.beforeReset(), false, "the boundary was given back");
+});
+
+test("N13: on disk, an unchanged copy is used and dismissed at its digest", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "mac");
+  srv.set("answers.toml.conflict", ["S1"], "srv");
+  const { E, buttons, calls } = await boxesOn(srv, () => {}, true);
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.deepEqual(calls.at(-1), ["dismiss", "answers.toml.conflict", JSON.stringify(["S1"])]);
+  assert.deepEqual(everywhere(srv), ["S1"]);
+  assert.equal(E.reloads.length, 1);
+});
+
+test("nit: Use it of a copy dismissed elsewhere since it was shown reloads, without a 'not found'", async () => {
+  const srv = server();
+  srv.set("answers.toml", ["mine"], "srv");
+  srv.set("answers.toml.conflict", ["V"], "srv");
+  const { E, w, buttons, calls, msg } = await boxesOn(srv);
+  delete srv.rows["answers.toml.conflict"]; // a teammate dismissed it
+  buttons("answers.toml").useIt.onclick();
+  await settle();
+  assert.deepEqual(calls, [], "nothing written");
+  assert.equal(msg().textContent || "", "", "no error line");
+  assert.equal(E.reloads.length, 1, "the reload shows what holds the name");
+  assert.notEqual(await w.beforeReset(), false, "the boundary was given back first");
 });

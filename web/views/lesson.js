@@ -1047,6 +1047,8 @@ function answerBoxes(panel, none, id, key, l, ctx) {
  */
 function conflictNotices(id, key, names, ctx, member = false, work = () => null, busy = () => {}) {
   const GONE = "gone"; // a copy no longer there
+  /** A copy's identity as read: its seq (the server) and content digest (both, on disk only the digest). */
+  const identity = (f) => ({ seq: f.seq ?? null, digest: f.digest ?? null });
   const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
   const box = h("div", { class: "conflicts" });
   const shown = new Map(); // name -> the notice's `look` (re-reads the copy shown)
@@ -1074,15 +1076,16 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
   const notice = (name) => {
     const copy = `${name}.conflict`;
     const msg = h("span", { class: "meta", role: "status" });
-    // The copy as it was shown: the seq it was read at (null where the
-    // store has none, GONE once it isn't there), so Use it and Dismiss act
-    // on that copy only, never on a newer one put there since (N8).
+    // The copy as it was shown: `{seq, digest}` as it was read (on disk
+    // there is no seq, and the digest of its content stands for it: N13),
+    // GONE once it isn't there. So Use it and Dismiss act on that copy
+    // only, never on a newer one put there since (N8).
     let seen;
     let looking = null;
     const look = () =>
       (looking = within(api.readFile(id, key, copy, SAVE_TIMEOUT_MS)).then(
         (f) => {
-          seen = f.seq ?? null;
+          seen = identity(f);
         },
         (e) => {
           seen = e && e.status === 404 ? GONE : undefined;
@@ -1096,12 +1099,19 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
       if (seen === undefined) throw new Error(member ? "Your teammate's version couldn't be read: try again in a moment." : "The other version couldn't be read: try again in a moment.");
       return seen;
     };
+    /** Whether the copy read as `f` is still the one shown, `at`. */
+    const same = (at, f) => {
+      const now = identity(f);
+      if (at.seq !== null && now.seq !== null) return at.seq === now.seq;
+      if (at.digest !== null && now.digest !== null) return at.digest === now.digest;
+      return true; // nothing to tell them apart by (an older server)
+    };
     /** The copy is no longer the one shown: say so, and show the new one. */
     const changed = () => {
       look();
       return Object.assign(new Error(`${copy} changed since it was shown: choose again`), { status: 409, copyChanged: copy });
     };
-    /** Dismisses the copy read at `at`; one already gone counts as done (N11). */
+    /** Dismisses the copy shown as `at` ({seq, digest}); one already gone counts as done (N11). */
     const dismissAt = async (at) => {
       try {
         await within(api.dismissFile(id, key, copy, SAVE_TIMEOUT_MS, at));
@@ -1147,10 +1157,19 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
       const mine = !!(wa && wa.discard && wa.draftName === name);
       if (mine && (await wa.pauseForChoice()) === false) throw new Error("The lesson is still saving or resetting: try again in a moment.");
       let chosen = false;
+      let f;
       try {
-        const f = await within(api.readFile(id, key, copy, SAVE_TIMEOUT_MS));
-        // Replaced since it was shown: not this one (N8).
-        if (at !== null && (f.seq ?? null) !== null && f.seq !== at) throw changed();
+        f = await within(api.readFile(id, key, copy, SAVE_TIMEOUT_MS));
+      } catch (e) {
+        if (mine) await wa.choiceFailed();
+        // Gone since it was shown (dismissed elsewhere): nothing waits any
+        // more, so the reload shows what holds the name, typing kept.
+        if (e && e.status === 404) return;
+        throw e;
+      }
+      try {
+        // Replaced since it was shown: not this one (N8, N13).
+        if (!same(at, f)) throw changed();
         let out;
         if (name === "answers.toml") {
           // Answer boxes go back through the answers route.
@@ -1169,7 +1188,7 @@ function conflictNotices(id, key, names, ctx, member = false, work = () => null,
         // version went through the conflict rule and one of the two is the
         // copy now: it is a new choice, offered by the reload, never
         // dismissed unseen (N8).
-        if (!(out && out.conflict)) await dismissAt(f.seq ?? null);
+        if (!(out && out.conflict)) await dismissAt(identity(f));
       } catch (e) {
         // Not chosen: the page carries on, its typing and kept copy as they
         // were. Chosen, but the copy is still there: show the chosen version.

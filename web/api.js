@@ -159,10 +159,17 @@ export const readFile = (id, key, name, timeoutMs = 0) =>
 export const writeFile = (id, key, name, content, baseSeq = null) =>
   request("PUT", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}`, { content, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(content)));
 
-// Dismisses another device's `<name>.conflict` copy. With `seq` (the one
-// the copy was read at), a copy replaced since is kept: 409 `copyChanged`.
-export const dismissFile = (id, key, name, timeoutMs = 0, seq = null) =>
-  request("DELETE", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}${seq === null || seq === undefined ? "" : `?seq=${seg(String(seq))}`}`, undefined, undefined, undefined, timeoutMs);
+// Dismisses another device's `<name>.conflict` copy. With `seen` ({seq,
+// digest}, as the copy was read), a copy replaced since is kept: 409
+// `copyChanged`. The seq where there is one, else (on disk) the digest.
+const seenQuery = (seen) => {
+  if (!seen) return "";
+  if (seen.seq !== null && seen.seq !== undefined) return `?seq=${seg(String(seen.seq))}`;
+  if (seen.digest) return `?digest=${seg(seen.digest)}`;
+  return "";
+};
+export const dismissFile = (id, key, name, timeoutMs = 0, seen = null) =>
+  request("DELETE", `${lessonPath(id, key)}/files/${name.split("/").map(seg).join("/")}${seenQuery(seen)}`, undefined, undefined, undefined, timeoutMs);
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
 // An array is a multi-answer lesson's boxes, in order, sent as `answers`.

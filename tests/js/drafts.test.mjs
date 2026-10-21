@@ -921,3 +921,64 @@ test("N12: leaving with no boundary open and nothing unsaved keeps nothing", asy
   await s.leave();
   assert.equal(R.holds.length, 0);
 });
+
+// ---- Fix round 5 (re-review 4) ----
+
+/** X sent at 1, Z typed, the answer a conflict at 3 (Y holds the name), and its read out. */
+async function conflictReadOut() {
+  const r = rig();
+  const { s, R, type } = r;
+  s.start(1);
+  type("X");
+  s.save();
+  await settle();
+  type("Z"); // newer typing
+  R.writes[0].resolve({ seq: 3, conflict: "answers.toml.conflict" });
+  await settle();
+  assert.equal(R.reads.length, 1, "resolve's read is in flight");
+  return r;
+}
+
+test("N14 (probe F2): a boundary opened during a conflict's read keeps the forced base; a cancel never plain-stores over Y", async () => {
+  const { s, R, fire } = await conflictReadOut();
+  const b = s.beginReset();
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await b;
+  assert.equal(s.base(), 1, "the stale base while the boundary is open");
+  const c = s.cancelReset(); // the Reset or Use it failed
+  await settle();
+  R.reads.at(-1).resolve({ value: "Y", seq: 3 }); // resolved again: still Y
+  await c;
+  await settle();
+  fire();
+  await settle();
+  const after = R.writes.slice(1).map((w) => [w.value, w.baseSeq]);
+  assert.deepEqual(after.filter(([v, b]) => v === "Z" && b === 3), [], "never [Z, 3]");
+  assert.deepEqual(after, [["Z", 1]], "Z goes through the conflict rule");
+});
+
+test("N14 (probe F): a pause during that boundary keeps the stale base, so a reload is safe too", async () => {
+  const { s, R } = await conflictReadOut();
+  const b = s.beginReset();
+  s.pauseKeep(); // while the read is still out
+  assert.equal(R.holdBases.at(-1), 1);
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await b;
+  s.pauseKeep();
+  assert.equal(R.holdBases.at(-1), 1, "and after it answered");
+});
+
+test("N14: a conflict read that fails during the boundary is resolved again after a cancel", async () => {
+  const { s, R, fire } = await conflictReadOut();
+  const b = s.beginReset();
+  R.reads[0].reject(Object.assign(new Error("net"), { status: 0 }));
+  await b;
+  const c = s.cancelReset();
+  await settle();
+  R.reads.at(-1).resolve({ value: "Y", seq: 3 });
+  await c;
+  await settle();
+  fire();
+  await settle();
+  assert.deepEqual(R.writes.slice(1).map((w) => [w.value, w.baseSeq]), [["Z", 1]]);
+});
