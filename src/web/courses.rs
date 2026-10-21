@@ -155,6 +155,31 @@ fn audit(
     audit_line(server, actor, action, target, outcome);
 }
 
+/// A request refused at the door (its query, type, size or body), before
+/// anything of it is read: one row and one line, outcome `refused`, with
+/// the status and the message the person sees, never the body.
+fn door(
+    server: &ServerState,
+    store: &CourseStore,
+    actor: &User,
+    action: &str,
+    course: Option<&str>,
+    e: ApiError,
+) -> ApiError {
+    let reason = e.message().to_string();
+    audit(
+        server,
+        store,
+        actor,
+        action,
+        course,
+        course.unwrap_or("package"),
+        "refused",
+        json!({ "status": e.status().as_u16(), "reason": reason }),
+    );
+    e
+}
+
 /// What the policy weighs for an imported course.
 fn managed(c: &Course) -> Managed<'_> {
     Managed::Imported {
@@ -422,11 +447,12 @@ async fn upload(
     req: Request,
 ) -> ApiResult {
     let (server, store) = stores(&state)?;
+    let refuse = |e: ApiError| door(&server, &store, &actor, "upload", None, e);
     let Query(q) = q.map_err(|_| {
-        error(
+        refuse(error(
             StatusCode::BAD_REQUEST,
             "The upload takes dry_run and visibility only",
-        )
+        ))
     })?;
     let is_zip = req
         .headers()
@@ -435,27 +461,32 @@ async fn upload(
         .and_then(|v| v.split(';').next())
         .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/zip"));
     if !is_zip {
-        return Err(error(
+        return Err(refuse(error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "Send the course package as application/zip",
-        ));
+        )));
     }
     let dry_run = match q.dry_run.as_deref() {
         None | Some("") | Some("false") | Some("0") => false,
         Some("true") | Some("1") => true,
-        Some(_) => return Err(error(StatusCode::BAD_REQUEST, "dry_run is true or false")),
+        Some(_) => {
+            return Err(refuse(error(
+                StatusCode::BAD_REQUEST,
+                "dry_run is true or false",
+            )))
+        }
     };
     // Visibility rules arrive with Task 7; until then an import is
     // visible to all, so anything else is refused rather than ignored.
     if !matches!(q.visibility.as_deref(), None | Some("") | Some("all")) {
-        return Err(error(
+        return Err(refuse(error(
             StatusCode::UNPROCESSABLE_ENTITY,
             "This server can only import a course visible to everyone",
-        ));
+        )));
     }
     let body = Bytes::from_request(req, &()).await.map_err(|r| {
         let status = r.status();
-        if status == StatusCode::PAYLOAD_TOO_LARGE {
+        refuse(if status == StatusCode::PAYLOAD_TOO_LARGE {
             error(
                 status,
                 format!(
@@ -465,7 +496,7 @@ async fn upload(
             )
         } else {
             error(status, "The course package couldn't be read")
-        }
+        })
     })?;
     // Inflating and checking a package is CPU work: off the async workers.
     let read = tokio::task::spawn_blocking(move || package::read(&body))
@@ -549,8 +580,9 @@ async fn upload(
 }
 
 /// The checks before a change to course `id`: a bundled course is
-/// read-only (409), an unknown one 404, and one this person may not
-/// manage 403. Each refusal is audited as `action`.
+/// read-only (409), except that an imported course whose id an image now
+/// bundles may be removed; an unknown one is 404, and one this person may
+/// not manage 403. Each refusal is audited as `action`.
 fn may_change(
     state: &AppState,
     server: &ServerState,
@@ -573,19 +605,25 @@ fn may_change(
         );
         Err(e)
     };
-    if bundled_ids(state).contains(id) {
+    let row = match store.course(id) {
+        Err(e) => return Err(store_failed(server, e)),
+        Ok(row) => row,
+    };
+    // A bundled course is read-only. An imported one an image upgrade
+    // shadows (bundled ids win, so it isn't loaded) can still be removed:
+    // otherwise only another image would ever let it go.
+    if bundled_ids(state).contains(id) && !(action == "remove" && row.is_some()) {
         return refuse("refused", bundled_refusal(id));
     }
-    match store.course(id) {
-        Err(e) => Err(store_failed(server, e)),
-        Ok(None) => refuse(
+    match row {
+        None => refuse(
             "not_found",
             error(StatusCode::NOT_FOUND, format!("No course {id}")),
         ),
-        Ok(Some(c)) if !server.course_policy.can_manage(actor, managed(&c)) => {
+        Some(c) if !server.course_policy.can_manage(actor, managed(&c)) => {
             refuse("forbidden", forbidden(id))
         }
-        Ok(Some(_)) => Ok(()),
+        Some(_) => Ok(()),
     }
 }
 
@@ -643,9 +681,11 @@ async fn activate(
     State(state): State<AppState>,
     Extension(actor): Extension<User>,
     Path(id): Path<String>,
-    ApiJson(body): ApiJson<ActivateBody>,
+    body: Result<ApiJson<ActivateBody>, ApiError>,
 ) -> ApiResult {
     let (server, store) = stores(&state)?;
+    let ApiJson(body) =
+        body.map_err(|e| door(&server, &store, &actor, "activate", Some(&id), e))?;
     let data = json!({ "to": body.version });
     may_change(&state, &server, &store, &actor, "activate", &id, &data)?;
     let report = change(

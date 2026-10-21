@@ -79,10 +79,23 @@ impl Env {
     }
 
     fn with_scope(scope: FacilitatorScope) -> Self {
+        let bundled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures_events");
+        Self::build(scope, tempfile::tempdir().unwrap(), bundled)
+    }
+
+    /// A server whose bundled folder is a copy in its scratch folder, so a
+    /// test can play an image upgrade that bundles another course.
+    fn with_own_bundled() -> Self {
         let tmp = tempfile::tempdir().unwrap();
+        let bundled = tmp.path().join("bundled");
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures_events");
+        write_tree(&bundled, &read_tree(&fixtures));
+        Self::build(FacilitatorScope::default(), tmp, bundled)
+    }
+
+    fn build(scope: FacilitatorScope, tmp: tempfile::TempDir, bundled: PathBuf) -> Self {
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
-        let bundled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures_events");
         let store =
             Arc::new(CourseStore::open(&data.join("progress.db"), Arc::new(SystemClock)).unwrap());
         let (modules, _) = SharedModules::library(LibrarySource::Server {
@@ -362,6 +375,14 @@ impl Env {
 
 /// A `cm_log` row: action, course, actor, outcome and data.
 type Row = (String, Option<String>, Option<String>, String, Value);
+
+fn write_tree(root: &std::path::Path, files: &Files) {
+    for (path, bytes) in files {
+        let p = root.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, bytes).unwrap();
+    }
+}
 
 fn dummy() -> User {
     User {
@@ -921,4 +942,226 @@ async fn unreadable_log_row_is_a_clear_500() {
         error_of(&body),
         "The course log has a row this version can't read"
     );
+}
+
+// ------------------------------------------------- Task 4 review N1–N3
+
+/// N1 (E2): a closed event's final board that can't be kept refuses the
+/// change, naming the event: nothing is activated or reloaded, the
+/// refusal is a row, and an upload's update waits as `ready`, saying why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_board_that_cant_be_kept_refuses_the_change() {
+    let env = Env::new();
+    let mel = env.user("mel", &[UserRole::Learner]);
+    env.import_one(&env.ada, "1.0.0").await;
+    let (event, _) = env.event("Friday quiz", &[&mel]).await;
+    env.reach(&event, "running").await;
+    let (status, body) = env
+        .send(
+            &mel,
+            Method::POST,
+            "/api/lessons/notes/colour/check",
+            Some(json!({ "answer": "blue" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    env.clock.advance(Duration::from_secs(2 * 86_400));
+    assert_eq!(
+        env.event_row(&event).state,
+        trainer::eventmode::EventState::Closed
+    );
+    // The seam: the event can no longer be read, so its board can't be kept.
+    let conn = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+    conn.execute(
+        "UPDATE em_events SET settings_json = 'not json' WHERE id = ?1",
+        [&event],
+    )
+    .unwrap();
+    let why = trainer::courses::swap::board_not_kept("Friday quiz");
+
+    let (outcome, diags) = env.import_one(&env.ada, "1.1.0").await;
+    assert_eq!(outcome, Outcome::Ready, "{diags:?}");
+    assert!(diags.iter().any(|d| d.contains(&why)), "{diags:?}");
+    assert_eq!(env.active().as_deref(), Some("1.0.0"));
+    assert_eq!(env.loaded("notes").as_deref(), Some("1.0.0"));
+
+    let before = env.rows().len();
+    let (status, body) = env.activate(&env.ada, "notes", "1.1.0").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(error_of(&body), why, "{body}");
+    assert_eq!(env.active().as_deref(), Some("1.0.0"));
+    assert_eq!(env.loaded("notes").as_deref(), Some("1.0.0"));
+    let rows: Vec<_> = env.rows().split_off(before);
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    let (action, course, actor, outcome, data) = &rows[0];
+    assert_eq!(
+        (
+            action.as_str(),
+            course.as_deref(),
+            actor.as_deref(),
+            outcome.as_str()
+        ),
+        (
+            "activate",
+            Some("notes"),
+            Some(env.ada.id.as_str()),
+            "refused"
+        )
+    );
+    assert_eq!(data["reason"], json!(why), "{data}");
+}
+
+/// One door refusal: the audited action, the request (method, path,
+/// content type, body) and the status it gets.
+type DoorCase<'a> = (
+    &'a str,
+    Method,
+    String,
+    Option<&'a str>,
+    Vec<u8>,
+    StatusCode,
+);
+
+/// N2: the upload and activate requests refused at the door (the query,
+/// the type, the size, the visibility, the body) leave one row and one
+/// line each, with the actor and the outcome, and never the body.
+#[tokio::test(flavor = "multi_thread")]
+async fn door_refusals_are_audited() {
+    let env = Env::new();
+    env.import_one(&env.ada, "1.0.0").await;
+    let big = vec![b'x'; trainer::courses::package::MAX_PACKAGE_BYTES + 1];
+    let upload = format!("{COURSES}/upload");
+    let activate = format!("{COURSES}/notes/activate");
+    let cases: Vec<DoorCase<'_>> = vec![
+        (
+            "upload",
+            Method::POST,
+            format!("{upload}?colour=red"),
+            Some("application/zip"),
+            notes_zip("1.1.0"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "upload",
+            Method::POST,
+            upload.clone(),
+            Some("text/plain"),
+            notes_zip("1.1.0"),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        (
+            "upload",
+            Method::POST,
+            format!("{upload}?dry_run=maybe"),
+            Some("application/zip"),
+            notes_zip("1.1.0"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "upload",
+            Method::POST,
+            format!("{upload}?visibility=hidden"),
+            Some("application/zip"),
+            notes_zip("1.1.0"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            "upload",
+            Method::POST,
+            upload.clone(),
+            Some("application/zip"),
+            big,
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (
+            "activate",
+            Method::POST,
+            activate.clone(),
+            Some("application/json"),
+            b"{\"version\": ".to_vec(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "activate",
+            Method::POST,
+            activate.clone(),
+            Some("application/json"),
+            br#"{"version": "1.0.0", "secret": "s3cr3t"}"#.to_vec(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            "activate",
+            Method::POST,
+            activate.clone(),
+            Some("text/plain"),
+            b"1.0.0".to_vec(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+    ];
+    for (action, method, path, ty, body, want) in cases {
+        let rows_before = env.rows().len();
+        let lines_before = env.lines().len();
+        let (status, answer) = env.raw(Some(&env.fay), method, &path, ty, body).await;
+        assert_eq!(status, want, "{path}: {answer}");
+        let rows: Vec<_> = env.rows().split_off(rows_before);
+        assert_eq!(rows.len(), 1, "{path}: {rows:#?}");
+        let (a, course, actor, outcome, data) = &rows[0];
+        assert_eq!(a, action, "{path}");
+        assert_eq!(actor.as_deref(), Some(env.fay.id.as_str()), "{path}");
+        assert_eq!(outcome, "refused", "{path}");
+        assert_eq!(data["status"], json!(want.as_u16()), "{path}: {data}");
+        assert_eq!(data["reason"], answer["error"], "{path}: {data}");
+        if action == "activate" {
+            assert_eq!(course.as_deref(), Some("notes"));
+        }
+        assert!(!data.to_string().contains("s3cr3t"), "{data}");
+        let lines: Vec<String> = env.lines().split_off(lines_before);
+        let mine: Vec<&String> = lines
+            .iter()
+            .filter(|l| l.starts_with(&format!("courses: action {action} ")))
+            .collect();
+        assert_eq!(mine.len(), 1, "{path}: {lines:#?}");
+        assert!(
+            mine[0].ends_with("actor fay outcome refused"),
+            "{}",
+            mine[0]
+        );
+        assert!(!mine[0].contains("s3cr3t"), "{}", mine[0]);
+    }
+}
+
+/// N3: after an image upgrade bundles an id already imported, the
+/// imported course (not loaded: bundled ids win) can still be removed,
+/// and the bundled one keeps serving. Changing it otherwise stays 409.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_course_shadowed_by_a_bundled_id_can_be_removed() {
+    let env = Env::with_own_bundled();
+    env.import_one(&env.ada, "1.0.0").await;
+    env.import_one(&env.ada, "1.1.0").await;
+    assert_eq!(env.loaded("notes").as_deref(), Some("1.1.0"));
+    // The new image ships its own `notes`.
+    let bundled = env._tmp.path().join("bundled/notes");
+    write_tree(&bundled, &versioned(course("notes"), "7.0.0"));
+    env.state.modules.reload();
+    assert_eq!(env.loaded("notes").as_deref(), Some("7.0.0"));
+
+    let (status, body) = env.activate(&env.ada, "notes", "1.0.0").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(error_of(&body).contains("ships with the server"), "{body}");
+
+    let before = env.rows().len();
+    let (status, body) = env.remove(&env.ada, "notes").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let row = env.store.course("notes").unwrap().unwrap();
+    assert_eq!(row.state, trainer::courses::CourseState::Removed);
+    assert_eq!(env.loaded("notes").as_deref(), Some("7.0.0"));
+    let rows: Vec<_> = env.rows().split_off(before);
+    assert!(
+        rows.iter()
+            .any(|r| r.0 == "remove" && r.2.as_deref() == Some(env.ada.id.as_str())),
+        "{rows:#?}"
+    );
+    // Removed once; a second removal is refused as for any course.
+    let (status, _) = env.remove(&env.ada, "notes").await;
+    assert_eq!(status, StatusCode::CONFLICT);
 }

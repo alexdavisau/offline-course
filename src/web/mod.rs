@@ -493,6 +493,16 @@ impl ApiError {
         self
     }
 
+    /// Its status (for an audit row).
+    pub(crate) fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    /// The message the person sees (for an audit row).
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+
     /// The same error with a `Retry-After` of `secs` (a refused sandbox
     /// run's 429 or 503).
     #[cfg_attr(not(feature = "sandbox"), allow(dead_code))]

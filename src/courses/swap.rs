@@ -141,12 +141,31 @@ pub fn swap_blocking(
     if matches!(change, Change::Remove { .. }) && row.state == CourseState::Removed {
         return Err(Refusal::Conflict(format!("{course} is already removed")));
     }
+    // An image that now bundles this id shadows the import: the bundled
+    // course is what's loaded, and its events and boards aren't this
+    // course's. Only a removal is left to such a course, and it changes
+    // nothing that is loaded, so steps 1 and 2 don't apply.
+    let shadowed = match state.modules.source() {
+        Some(crate::web::LibrarySource::Server { modules_dir, .. }) => {
+            crate::module::bundled_ids(modules_dir).contains(course)
+        }
+        _ => false,
+    };
+    if shadowed && !matches!(change, Change::Remove { .. }) {
+        return Err(Refusal::Conflict(format!(
+            "{course} ships with the server, so only a new server image changes it"
+        )));
+    }
 
     // 1. Live events win.
-    let live = server
-        .events
-        .live_events_for_module(course)
-        .map_err(|e| Refusal::Store(anyhow::anyhow!("{e}")))?;
+    let live = if shadowed {
+        Vec::new()
+    } else {
+        server
+            .events
+            .live_events_for_module(course)
+            .map_err(|e| Refusal::Store(anyhow::anyhow!("{e}")))?
+    };
     if let Some((_, title, _)) = live.first() {
         return Err(Refusal::InUse(in_use(title)));
     }
@@ -160,10 +179,14 @@ pub fn swap_blocking(
             .map(|m| m.version.clone())
     };
     let mut boards_kept = Vec::new();
-    let closed = server
-        .events
-        .events_for_module(course, &[EventState::Closed])
-        .map_err(|e| Refusal::Store(anyhow::anyhow!("{e}")))?;
+    let closed = if shadowed {
+        Vec::new()
+    } else {
+        server
+            .events
+            .events_for_module(course, &[EventState::Closed])
+            .map_err(|e| Refusal::Store(anyhow::anyhow!("{e}")))?
+    };
     for ev in closed {
         if ev.board_kept || Some(&ev.module_version) != loaded.as_ref() {
             continue;
