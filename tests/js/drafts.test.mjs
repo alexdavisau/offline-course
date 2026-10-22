@@ -1032,3 +1032,81 @@ test("N15: when the page's own version holds the name, the paused draft is kept 
   assert.equal(R.holdBases.at(-1), 3, "no needless conflict with its own save after a reload");
   assert.equal(R.holds.at(-1), "Z");
 });
+
+// ---------- Task 2 fix round 1 ----------
+
+test("I1: a Check that stored the draft with no conflict acknowledges its edits", async () => {
+  const { s, R } = rig();
+  s.start(20);
+  R.screen = "42";
+  s.touched(); // a Check's beforeCheck has flushed any debounce
+  s.adopt(21, null, "42");
+  assert.equal(s.dirty(), false, "the Check stored it");
+  s.pauseKeep();
+  assert.deepEqual(R.holds, [], "nothing unsaved to keep");
+});
+
+test("M1: with autosave off, a cancelled boundary doesn't send unchecked typing", async () => {
+  const { s, R } = rig({ autosave: false });
+  s.start(20);
+  R.screen = "unchecked";
+  s.touched();
+  assert.equal(await s.beginReset(), true);
+  await s.cancelReset();
+  await settle();
+  assert.deepEqual(R.writes, [], "never saved as typed");
+});
+
+test("M1: with autosave off, a pause keeps unchecked typing and resume sends nothing", async () => {
+  const { s, R } = rig({ autosave: false });
+  s.start(20);
+  R.screen = "unchecked";
+  s.touched();
+  s.pauseKeep();
+  assert.deepEqual(R.holds, ["unchecked"]);
+  assert.deepEqual(R.holdBases, [20]);
+  s.save(); // play resumed
+  await settle();
+  assert.deepEqual(R.writes, [], "kept until a Check takes it");
+  assert.equal(s.held(), false, "play goes on");
+  R.screen = "more";
+  s.touched();
+  assert.deepEqual(R.holds, ["unchecked"], "no longer held after resume");
+});
+
+test("M1: with autosave off, a real follow-up save refused while paused still goes on resume", async () => {
+  const { s, R } = rig({ autosave: false });
+  s.start(1);
+  R.screen = "X";
+  s.touched();
+  s.adopt(3, "answer.txt.conflict", "X");
+  R.screen = "Z";
+  s.touched();
+  await settle();
+  R.reads[0].resolve({ value: "Y", seq: 3 }); // D2: Z goes at the stale base 1
+  await settle();
+  assert.deepEqual(R.writes.map((w) => [w.value, w.baseSeq]), [["Z", 1]]);
+  R.writes[0].reject(Object.assign(new Error("paused"), { status: 423 }));
+  await settle();
+  assert.equal(s.held(), true);
+  s.save();
+  await settle();
+  assert.deepEqual(R.writes.slice(1).map((w) => [w.value, w.baseSeq]), [["Z", 1]], "sent again at its own base");
+});
+
+test("M2: a pause while a forced follow-up write is in flight keeps its stale base, then the known one", async () => {
+  const { s, R } = await conflictReadOut();
+  R.reads[0].resolve({ value: "Y", seq: 3 }); // D2: Z goes out at base 1
+  await settle();
+  assert.deepEqual(R.writes.slice(1).map((w) => [w.value, w.baseSeq]), [["Z", 1]]);
+  assert.equal(s.base(), 1, "the in-flight write's base, not seq 3");
+  s.pauseKeep();
+  assert.equal(R.holdBases.at(-1), 1, "a reload goes through the conflict rule");
+  R.screen = "Z2";
+  s.touched();
+  assert.equal(R.holdBases.at(-1), 1);
+  R.writes[1].resolve({ seq: 4 }); // Z landed
+  await settle();
+  assert.equal(R.holds.at(-1), "Z2", "the newest typing is still kept");
+  assert.equal(R.holdBases.at(-1), 4, "kept again at the base now known");
+});

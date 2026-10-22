@@ -467,7 +467,8 @@ function workArea(kind, id, key, l, ctx) {
     let keptLine = null; // the last line that says whether it was kept
     const say = (kind, detail) => {
       keptLine = ["held", "unresolved", "error"].includes(kind) ? { kind, detail } : null;
-      const text = draftText(kind, detail, { member: ctx.member, noun: "answer", kept: keptOk, note });
+      // Kept typing here is sent by the next Check (a save already under way also goes on resume).
+      const text = kind === "held" && keptOk ? "Kept on this device · it's saved when you check" : draftText(kind, detail, { member: ctx.member, noun: "answer", kept: keptOk, note });
       if (text !== null && ctx.live()) state.textContent = `· ${text}`;
     };
     const keep = (answer, base) => {
@@ -479,12 +480,13 @@ function workArea(kind, id, key, l, ctx) {
     // in both roles), never as it is typed. The saver (drafts.js) holds its
     // seq and base, resolves a Check's conflict as a save's is (typing made
     // since is never overwritten), and sends only what that leaves to
-    // save: the newest typing after a conflict, or a paused draft once
-    // play resumes.
+    // save: the newest typing after a conflict (D2). Typing not yet checked
+    // is kept on a pause and sent by the next Check, never by the saver.
     const saver = draftSaver({
       snapshot: () => input.value,
       same: (a, b) => a === b,
       write: (answer, baseSeq) => api.writeFile(id, key, name, answer, baseSeq),
+      autosave: false, // a Check saves it; typing not yet checked is never sent
       read: async () => {
         const f = await api.readFile(id, key, name);
         return { value: f.content, seq: f.seq ?? null };
@@ -551,10 +553,13 @@ function workArea(kind, id, key, l, ctx) {
       const restore = !!was && was.v !== f.content;
       if (!restore && saver.gen() === typed) input.value = f.content;
       saver.start(at, restore && was.base !== at ? was.base : undefined);
+      // Paused while the read was out: what was kept went at no base; keep
+      // it again at the base now known (Task 2 M3).
+      if (saver.held()) keep(input.value, saver.base());
       if (restore) {
         saver.touched();
         if (was.base !== at) state.textContent = "· Restored what was kept on this device · the newer saved answer is kept as a copy when you check";
-        else if (ctx.member) state.textContent = `· ${KEPT}`;
+        else if (ctx.member) state.textContent = "· Kept on this device · it's saved when you check";
       }
     };
     const reading = open();
@@ -1759,6 +1764,10 @@ export async function lessonView({ id, key, preview }, ctx) {
       // a conflict's refresh may have shown another version meanwhile, and
       // the base sent is that version's (M-4).
       const sent = wa.answer();
+      if (Array.isArray(sent) ? sent.every((a) => !a.trim()) : sent !== undefined && !sent.trim()) {
+        status.textContent = "Type an answer first.";
+        return;
+      }
       const out = await checkWithRetries(sent);
       if (out === null) return; // left the page while waiting to retry
       if (out === UNTRUSTED) {

@@ -1525,5 +1525,71 @@ test("R3: the lesson takes the answer to check after beforeCheck, not before", (
   const body = src.slice(src.indexOf("async function runCheck("), src.indexOf("async function checkWithRetries("));
   const wait = body.indexOf("await wa.beforeCheck()");
   assert.ok(wait > 0);
-  assert.match(body.slice(wait), /const sent = wa\.answer\(\);\s*const out = await checkWithRetries\(sent\)/);
+  const after = body.slice(wait);
+  assert.match(after, /const sent = wa\.answer\(\);/);
+  assert.ok(after.indexOf("checkWithRetries(sent)") > after.indexOf("const sent"));
+});
+
+// ---------- Task 2 fix round 1 ----------
+
+test("I1: Check, pause, resume on a shared table: nothing kept, nothing written, no notices", async () => {
+  const { E, w, type } = await single({ member: true });
+  type("42");
+  await w.beforeCheck();
+  w.afterCheck({ seq: 21, passed: false });
+  E.S.file = { content: "43", seq: 22 }; // a teammate checks after
+  w.pause();
+  assert.equal("answer" in E.S.kept, false, "the checked answer isn't kept as unsaved");
+  w.resume();
+  await settle();
+  assert.deepEqual(E.S.writes, [], "the stale answer doesn't take the name");
+  assert.deepEqual(E.conflictsShown, []);
+});
+
+test("M1: a refused Reset or a failed Use it doesn't send unchecked typing", async () => {
+  const { E, w, type } = await single();
+  type("unchecked");
+  await w.beforeReset();
+  await w.resetFailed();
+  await settle();
+  assert.equal(await w.pauseForChoice(), true);
+  await w.choiceFailed();
+  await settle();
+  assert.deepEqual(E.S.writes, []);
+  assert.equal(w.answer(), "unchecked");
+});
+
+test("M1: a member's unchecked typing kept on pause isn't sent on resume, and a Check takes it", async () => {
+  const { E, w, type } = await single({ member: true });
+  type("unchecked");
+  w.pause();
+  assert.deepEqual(E.S.kept.answer, { v: "unchecked", base: 20 });
+  w.resume();
+  await settle();
+  assert.deepEqual(E.S.writes, []);
+  assert.deepEqual(E.S.kept.answer, { v: "unchecked", base: 20 }, "kept until a Check takes it");
+  w.afterCheck({ seq: 21, passed: false });
+  assert.equal("answer" in E.S.kept, false);
+});
+
+test("M3: a pause during the open's read is kept again at the read's seq", async () => {
+  const { E, w, type } = await single({ member: true }, (E2) => (E2.S.gate = true));
+  type("typed early");
+  w.pause();
+  assert.deepEqual(E.S.kept.answer, { v: "typed early", base: null });
+  answerRead(E, { content: "previous answer", seq: 20 });
+  await settle();
+  assert.deepEqual(E.S.kept.answer, { v: "typed early", base: 20 }, "no needless conflict with its own answer after a reload");
+  assert.equal(w.baseSeq(), 20);
+});
+
+test("M4: the blank test runs again on the answer taken after the wait, before anything is checked", () => {
+  // A conflict's refresh during beforeCheck can show a blank version: it is
+  // refused as blank, not checked as a failed attempt.
+  const body = src.slice(src.indexOf("async function runCheck("), src.indexOf("async function checkWithRetries("));
+  const after = body.slice(body.indexOf("const sent = wa.answer();"));
+  const guard = after.search(/!sent\.trim\(\)/);
+  assert.ok(guard > 0, "a blank test on `sent`");
+  assert.ok(guard < after.indexOf("checkWithRetries(sent)"), "before the Check is sent");
+  assert.match(after.slice(guard, after.indexOf("checkWithRetries(sent)")), /Type an answer first\.[\s\S]*return;/);
 });

@@ -72,6 +72,10 @@ export function draftSaver({
   delayMs = SAVE_DELAY_MS,
   timeoutMs = saveTimeoutMs, // a number, or bytes -> ms
   retryMs = RETRY_MS,
+  // False for a draft that is saved by something else (a Check), never as
+  // it is typed: edits not yet sent are kept on a pause but are only sent
+  // when the saver itself owes a save (a conflict's follow-up, a retry).
+  autosave = true,
 }) {
   let seq = null; // the stored seq this draft was read or saved at
   let ready = false; // start() has run: there is a base to save against
@@ -122,7 +126,10 @@ export function draftSaver({
       return seq;
     }
     if (nextBase !== undefined) return nextBase;
-    return resolvingAt !== undefined ? resolvingAt : seq;
+    if (resolvingAt !== undefined) return resolvingAt;
+    // A write in flight goes at its own base, which is `seq` for a plain
+    // save and the stale base for a forced one (Task 2 M2).
+    return sendingAt !== undefined ? sendingAt : seq;
   };
   const isOwn = (v) => own.some((x) => same(x, v));
   /** Calls a page callback; one that throws doesn't stop the pipeline. */
@@ -254,6 +261,9 @@ export function draftSaver({
       if (!r || !r.conflict) {
         ackGen = Math.max(ackGen, g);
         report("saved");
+        // Paused while it was out: what was kept then went at its base;
+        // keep the newest typing again at the base now known (Task 2 M2).
+        if (holding === "paused" && pending) hold(snapshot(), base());
         continue;
       }
       const out = await resolve(ep, g, sent, at, r.conflict);
@@ -415,10 +425,13 @@ export function draftSaver({
         hold(snapshot(), base()); // waits for the other copy to be used or dismissed
         return;
       }
+      // Without autosave, only a save the saver owes goes (a pending or
+      // retried one), never typing not yet checked (Task 2 M1).
+      const owed = pending || retryTimer !== null;
       holding = null; // play resumed
       cancelTimer();
       cancelRetry();
-      pending = true;
+      if (autosave || owed) pending = true;
       kick();
     },
     /** Resolves once nothing is in flight or pending; rejects if a save failed. */
@@ -494,7 +507,7 @@ export function draftSaver({
           return;
         }
       }
-      if (was.pending || gen !== ackGen) {
+      if (was.pending || (autosave && gen !== ackGen)) {
         pending = true;
         kick();
       }
@@ -536,6 +549,10 @@ export function draftSaver({
       nextBase = undefined;
       recheck = false;
       forward(s);
+      // The Check stored `sent` (the screen is read-only meanwhile): its
+      // edits are acknowledged, so a pause doesn't keep it again as
+      // unsaved, nor a resume send it (Task 2 I1).
+      if (!conflict && !discarded) ackGen = Math.max(ackGen, g);
       if (!conflict || discarded) return;
       const value = sent === undefined ? snapshot() : sent;
       fly(() => resolve(ep, g, value, at, conflict));
@@ -543,11 +560,12 @@ export function draftSaver({
     /** Paused: keep on this device what isn't saved, and send nothing. */
     pauseKeep() {
       const unsaved = timer !== null || pending || gen !== ackGen;
+      const owed = pending || retryTimer !== null;
       cancelTimer();
       cancelRetry();
       if (!unsaved || holding === "unresolved" || discarded) return;
       holding = "paused";
-      pending = true;
+      if (autosave || owed) pending = true;
       hold(snapshot(), base());
       report("held");
     },
