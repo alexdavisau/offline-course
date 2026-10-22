@@ -103,12 +103,16 @@ export function draftSaver({
     retryTimer = null;
   };
   let sendingAt; // the base of the write (or its conflict's read) in flight, while it is
+  let resolvingAt; // the stale base of a conflict whose read is out, while it is
   /**
    * The base the next save goes at. While a boundary is open (a Reset, a
    * Use it), the one it would restore: its captured forced base, else the
    * base of a write in flight or answered during it, else `seq`. So a
    * draft held meanwhile (a pause, Ctrl-S, typing while unresolved) is
-   * kept at that base, never a newer one (N9).
+   * kept at that base, never a newer one (N9). With no boundary open,
+   * while a conflict's read is out, the conflict's stale base: who holds
+   * the name isn't known yet, so a draft held meanwhile goes through the
+   * conflict rule (N15).
    */
   const base = () => {
     if (resetting) {
@@ -117,7 +121,8 @@ export function draftSaver({
       if (sendingAt !== undefined) return sendingAt;
       return seq;
     }
-    return nextBase !== undefined ? nextBase : seq;
+    if (nextBase !== undefined) return nextBase;
+    return resolvingAt !== undefined ? resolvingAt : seq;
   };
   const isOwn = (v) => own.some((x) => same(x, v));
   /** Calls a page callback; one that throws doesn't stop the pipeline. */
@@ -327,9 +332,11 @@ export function draftSaver({
     };
     let stored;
     sendingAt = at; // what a hold during the read goes at
+    resolvingAt = at;
     try {
       stored = await bounded(read());
     } catch (e) {
+      resolvingAt = undefined;
       if (ep !== epoch) return late();
       // Who holds the name is unknown: send again at the stale base, so
       // the server's conflict rule decides and keeps both.
@@ -337,6 +344,7 @@ export function draftSaver({
     } finally {
       sendingAt = undefined;
     }
+    resolvingAt = undefined;
     if (ep !== epoch) return late();
     forward(stored.seq);
     if (same(stored.value, sent) || (gen !== g && isOwn(stored.value))) {
@@ -363,6 +371,9 @@ export function draftSaver({
       pending = true;
       nextBase = at;
     }
+    // Paused during the read: what was kept then went at the stale base;
+    // keep it again at the base now known (N15).
+    if (holding === "paused" && pending) hold(snapshot(), base());
     return null;
   }
 

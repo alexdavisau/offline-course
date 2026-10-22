@@ -55,12 +55,17 @@ function env(over = {}) {
     },
     clearTimeout: (id) => timers.delete(id),
   };
-  const S = { stored: { answers: [""], seq: 10 }, writes: [], file: { content: "previous answer", seq: 20 }, kept: {} };
+  const S = { stored: { answers: [""], seq: 10 }, writes: [], file: { content: "previous answer", seq: 20 }, kept: {}, readNames: [], gate: false, pendingReads: [] };
   const api = {
     readAnswers: async () => structuredClone(S.stored),
     // Copied into this realm, so deepEqual compares plain arrays.
     writeAnswers: (id, key, answers, seq) => new Promise((resolve, reject) => S.writes.push({ answers: [...answers], seq, resolve, reject })),
-    readFile: async () => structuredClone(S.file),
+    // With `S.gate`, a read waits in `S.pendingReads` until a test answers it.
+    readFile: async (id, key, name) => {
+      S.readNames.push(name);
+      if (S.gate) return new Promise((resolve, reject) => S.pendingReads.push({ name, resolve, reject }));
+      return structuredClone(S.file);
+    },
     writeFile: (id, key, name, content, seq) => new Promise((resolve, reject) => S.writes.push({ content, seq, resolve, reject })),
   };
   const errors = [];
@@ -1360,4 +1365,165 @@ test("nit: Use it of a copy dismissed elsewhere since it was shown reloads, with
   assert.equal(msg().textContent || "", "", "no error line");
   assert.equal(E.reloads.length, 1, "the reload shows what holds the name");
   assert.notEqual(await w.beforeReset(), false, "the boundary was given back first");
+});
+
+// ---------- Plan 2f Task 2 (R3): the single answer ----------
+
+/** A single-answer lesson's work area; `setup(E)` runs before it opens. */
+async function single(over, setup) {
+  const E = env(over);
+  if (setup) setup(E);
+  const w = E.sandbox.workArea("answer", "m", "k", { answer_boxes: [], editable: [] }, E.ctx);
+  const input = E.nodes.find((n) => n.id === "answer");
+  const type = (v) => {
+    input.value = v;
+    input.oninput();
+  };
+  await settle();
+  return { E, w, input, type };
+}
+
+/** Answers the oldest read still waiting. */
+const answerRead = (E, f) => E.S.pendingReads.shift().resolve(structuredClone(f));
+
+test("R3: single answer restores the stored answer on open, server and local", async () => {
+  const srv = await single();
+  assert.equal(srv.input.value, "previous answer");
+  assert.equal(srv.w.baseSeq(), 20);
+  const local = await single({ server: false }, (E) => (E.S.file = { content: "previous answer", seq: null }));
+  assert.deepEqual(local.E.S.readNames, ["answer.txt"], "the local app reads it once too (P6)");
+  assert.equal(local.input.value, "previous answer");
+  assert.equal(local.w.baseSeq(), null);
+});
+
+test("R3: nothing stored yet (404) opens blank, and a Check goes at no base", async () => {
+  const { input, w } = await single({}, (E) => {
+    E.sandbox.api.readFile = async () => {
+      throw Object.assign(new Error("not found"), { status: 404 });
+    };
+  });
+  assert.equal(input.value, "");
+  assert.equal(w.baseSeq(), null);
+});
+
+test("R3: a kept pause draft beats the stored answer, and its base goes with the Check", async () => {
+  const same = await single({ member: true }, (E) => (E.S.kept.answer = { v: "kept typing", base: 20 }));
+  assert.equal(same.input.value, "kept typing");
+  assert.equal(same.w.baseSeq(), 20, "kept at the stored seq: a plain store");
+  const older = await single({ member: true }, (E) => (E.S.kept.answer = { v: "kept typing", base: 15 }));
+  assert.equal(older.input.value, "kept typing");
+  assert.equal(older.w.baseSeq(), 15, "the answer moved on since: the conflict rule keeps both");
+  const bare = await single({ member: true }, (E) => (E.S.kept.answer = "kept typing"));
+  assert.equal(bare.input.value, "kept typing", "a draft kept before bases (a bare value) wins too");
+  assert.equal(bare.w.baseSeq(), null);
+  const equal = await single({ member: true }, (E) => (E.S.kept.answer = { v: "previous answer", base: 15 }));
+  assert.equal(equal.input.value, "previous answer");
+  assert.equal(equal.w.baseSeq(), 20, "a kept draft equal to the stored answer is dropped");
+  assert.equal("answer" in equal.E.S.kept, false);
+});
+
+test("R3: a pause keeps the answer with the seq it was read at", async () => {
+  const { E, w, type } = await single({ member: true });
+  type("paused typing");
+  w.pause();
+  assert.deepEqual(E.S.kept.answer, { v: "paused typing", base: 20 });
+  assert.deepEqual(E.S.writes, [], "nothing is sent while paused");
+});
+
+test("R3: typing during a slow read is not overwritten (open, and a Check's conflict refresh)", async () => {
+  // The open's read.
+  const a = await single({}, (E) => (E.S.gate = true));
+  a.type("typed while loading");
+  answerRead(a.E, { content: "previous answer", seq: 20 });
+  await settle();
+  assert.equal(a.input.value, "typed while loading");
+  assert.equal(a.w.baseSeq(), 20, "the seq is taken either way");
+  // A Check's conflict (P7): another device's answer holds the name.
+  const b = await single();
+  b.type("mine");
+  b.E.S.gate = true;
+  b.w.afterCheck({ seq: 21, conflict: "answer.txt.conflict", passed: false });
+  await settle();
+  b.type("newer");
+  answerRead(b.E, { content: "other device answer", seq: 21 });
+  await settle();
+  assert.equal(b.input.value, "newer", "the newer typing stays on screen");
+  assert.deepEqual(b.E.conflictsShown, ["answer.txt.conflict"], "the other version is offered");
+  assert.equal(b.E.S.writes.at(-1).content, "newer");
+  assert.equal(b.E.S.writes.at(-1).seq, 20, "saved at the stale base, so the other answer is kept too (D2)");
+});
+
+test("R3: a Check's conflict with nothing typed since shows the other device's answer", async () => {
+  const { E, w, input, type } = await single();
+  type("mine");
+  E.S.file = { content: "other device answer", seq: 21 };
+  w.afterCheck({ seq: 21, conflict: "answer.txt.conflict", passed: false });
+  await settle();
+  assert.equal(input.value, "other device answer");
+  assert.equal(w.baseSeq(), 21);
+  assert.deepEqual(E.conflictsShown, ["answer.txt.conflict"]);
+  assert.deepEqual(E.S.writes, []);
+});
+
+test("R3: reset leaves the box blank and takes the new seq", async () => {
+  const { E, w, input, type } = await single();
+  type("before reset");
+  await beforeReset(w);
+  E.S.file = { content: "previous answer", seq: 30 }; // never shown again
+  await w.afterReset();
+  await settle();
+  assert.equal(input.value, "");
+  assert.equal(w.baseSeq(), 30);
+  // Reset while the open's read is still out: it waits, and nothing it read comes back.
+  const late = await single({}, (E2) => (E2.S.gate = true));
+  let begun = false;
+  const b = beforeReset(late.w).then(() => (begun = true));
+  await settle();
+  assert.equal(begun, false, "Reset waits for the open's read");
+  answerRead(late.E, { content: "previous answer", seq: 20 });
+  await b;
+  const r = late.w.afterReset();
+  await settle();
+  answerRead(late.E, { content: "previous answer", seq: 31 });
+  await r;
+  await settle();
+  assert.equal(late.input.value, "");
+  assert.equal(late.w.baseSeq(), 31);
+});
+
+test("R3: Check before the read settles waits for it", async () => {
+  const { E, w } = await single({}, (E2) => (E2.S.gate = true));
+  let ready = false;
+  const p = w.beforeCheck().then(() => (ready = true));
+  await settle();
+  assert.equal(ready, false, "the Check waits for the open's read");
+  assert.equal(w.baseSeq(), null);
+  answerRead(E, { content: "previous answer", seq: 20 });
+  await p;
+  assert.equal(w.baseSeq(), 20, "the Check goes at the read's seq");
+});
+
+test("R3: a Check pressed while a conflict's refresh is out sends the version then on screen, at its seq", async () => {
+  const { E, w, type } = await single();
+  type("mine");
+  E.S.gate = true;
+  w.afterCheck({ seq: 21, conflict: "answer.txt.conflict", passed: false });
+  await settle();
+  // Enter again before the refresh has answered: the lesson takes answer()
+  // and baseSeq() after beforeCheck, so the two belong together.
+  let ready = false;
+  const p = w.beforeCheck().then(() => (ready = true));
+  await settle();
+  assert.equal(ready, false, "the Check waits for the conflict's read");
+  answerRead(E, { content: "other device answer", seq: 21 });
+  await p;
+  assert.equal(w.answer(), "other device answer");
+  assert.equal(w.baseSeq(), 21);
+});
+
+test("R3: the lesson takes the answer to check after beforeCheck, not before", () => {
+  const body = src.slice(src.indexOf("async function runCheck("), src.indexOf("async function checkWithRetries("));
+  const wait = body.indexOf("await wa.beforeCheck()");
+  assert.ok(wait > 0);
+  assert.match(body.slice(wait), /const sent = wa\.answer\(\);\s*const out = await checkWithRetries\(sent\)/);
 });

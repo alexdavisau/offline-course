@@ -435,11 +435,16 @@ function workArea(kind, id, key, l, ctx) {
   if (kind === "answer" && l.answer_boxes.length) return answerBoxes(panel, none, id, key, l, ctx);
 
   if (kind === "answer") {
+    const name = "answer.txt";
     const input = h("input", {
       id: "answer",
       class: "answer",
       autocomplete: "off",
       spellcheck: false,
+      oninput: () => {
+        if (!saver.held()) state.textContent = "";
+        saver.touched(); // counted, not saved: a Check saves it
+      },
       onkeydown: (ev) => {
         if (ev.key === "Enter") {
           ev.preventDefault();
@@ -447,44 +452,181 @@ function workArea(kind, id, key, l, ctx) {
         }
       },
     });
+    const state = h("span", { class: "save-state", role: "status" });
     panel.classList.add("answer-card");
-    panel.append(h("label", { for: "answer" }, "Your answer"), input, h("p", { class: "muted" }, "Press Enter to check."));
+    panel.append(h("label", { for: "answer" }, "Your answer"), input, h("p", { class: "muted" }, "Press Enter to check. ", state));
     queueMicrotask(() => ctx.autofocus() && input.focus());
-    // A member's answer typed before a pause is kept on the device until
-    // a Check takes it (M-2); a reload during the pause gets it back.
+    // Kept on this device, with the seq it was based on: a member's answer
+    // not yet checked when the event paused, or a Check refused while
+    // paused (M-2), kept until a Check or a save takes it; and a save the
+    // saver made itself that failed. A reload gets it back, and it wins.
     const kept = ctx.keep("answer");
-    const was = kept.get();
-    if (typeof was === "string") input.value = was;
-    // On the server, Check saves the answer as a draft: send the seq it was
-    // read at, so another device's newer answer is kept, not replaced.
-    let seq = null;
-    const loadSeq = async () => {
-      if (!ctx.server) return;
-      const f = await api.readFile(id, key, "answer.txt");
-      seq = f.seq ?? null;
-      return f;
+    const localDraft = () => keptDraft(kept.get(), (v) => typeof v === "string");
+    let keptOk = true; // the device could keep the last one
+    let note = null; // where the other version went, while the newest typing saves
+    let keptLine = null; // the last line that says whether it was kept
+    const say = (kind, detail) => {
+      keptLine = ["held", "unresolved", "error"].includes(kind) ? { kind, detail } : null;
+      const text = draftText(kind, detail, { member: ctx.member, noun: "answer", kept: keptOk, note });
+      if (text !== null && ctx.live()) state.textContent = `· ${text}`;
     };
-    loadSeq().catch(() => {});
+    const keep = (answer, base) => {
+      const was = keptOk;
+      keptOk = kept.set({ v: answer, base });
+      if (was !== keptOk && keptLine) say(keptLine.kind, keptLine.detail);
+    };
+    // The answer is saved by a Check (the server keeps it as `answer.txt`
+    // in both roles), never as it is typed. The saver (drafts.js) holds its
+    // seq and base, resolves a Check's conflict as a save's is (typing made
+    // since is never overwritten), and sends only what that leaves to
+    // save: the newest typing after a conflict, or a paused draft once
+    // play resumes.
+    const saver = draftSaver({
+      snapshot: () => input.value,
+      same: (a, b) => a === b,
+      write: (answer, baseSeq) => api.writeFile(id, key, name, answer, baseSeq),
+      read: async () => {
+        const f = await api.readFile(id, key, name);
+        return { value: f.content, seq: f.seq ?? null };
+      },
+      apply: (answer) => {
+        input.value = answer;
+      },
+      report: (kind, detail) => {
+        if (kind === "saved" || kind === "kept-other" || kind === "shown-other") kept.drop();
+        if (kind === "kept-typing") note = detail;
+        say(kind, detail);
+        if (kind === "saved") note = null;
+        // A new or waiting copy: offer Use it / Dismiss now (I5).
+        if (["kept-other", "shown-other", "kept-typing", "unresolved"].includes(kind)) ctx.showConflict(detail);
+        if (kind === "error" && detail && detail.status === 401 && ctx.live()) ctx.showError(detail);
+      },
+      refused: (e, answer, base) => {
+        if (!(ctx.member && e.status === 423)) return false;
+        keep(answer, base);
+        return true;
+      },
+      hold: keep,
+      // A copy waiting for the answer (N7): its name, or null.
+      waiting: async () => {
+        try {
+          await api.readFile(id, key, `${name}.conflict`);
+          return `${name}.conflict`;
+        } catch (e) {
+          if (e.status === 404) return null;
+          throw e;
+        }
+      },
+    });
+    // Signing out stops it (N4). An answer typed but not checked was never
+    // saved as it was typed, so it doesn't count as unsaved typing there.
+    const live = { busy: () => saver.busy(), dirty: () => false, held: () => saver.held(), discard: () => saver.discard() };
+    liveDrafts.add(live);
+    /**
+     * The stored answer, shown on open in both roles (R3). What was kept on
+     * this device wins, and typing made while the read was out is never
+     * overwritten; the seq is taken either way. When the answer moved on
+     * since a draft was kept, the Check goes at the kept base, so the newer
+     * answer is kept as a copy, not overwritten (I4).
+     */
+    const open = async () => {
+      const was = localDraft();
+      if (was) input.value = was.v;
+      const typed = saver.gen();
+      let f = null;
+      try {
+        f = await api.readFile(id, key, name, SAVE_TIMEOUT_MS);
+      } catch (e) {
+        // Nothing stored yet (404) is a blank start. Otherwise the stored
+        // seq is unknown, so a Check goes at no base and the server's
+        // conflict rule keeps both.
+        saver.start(null, was ? was.base : undefined);
+        if (was) saver.touched();
+        if (e && e.status === 401) ctx.showError(e);
+        else if (!(e && e.status === 404) && ctx.live()) state.textContent = "· Your saved answer couldn't be loaded";
+        return;
+      }
+      const at = f.seq ?? null;
+      if (was && was.v === f.content) kept.drop();
+      const restore = !!was && was.v !== f.content;
+      if (!restore && saver.gen() === typed) input.value = f.content;
+      saver.start(at, restore && was.base !== at ? was.base : undefined);
+      if (restore) {
+        saver.touched();
+        if (was.base !== at) state.textContent = "· Restored what was kept on this device · the newer saved answer is kept as a copy when you check";
+        else if (ctx.member) state.textContent = `· ${KEPT}`;
+      }
+    };
+    const reading = open();
     return {
       ...none,
       answer: () => input.value,
-      baseSeq: () => seq,
+      // The base the Check goes at: a deliberate stale base (a kept draft
+      // from an older visit, a conflict's newer typing) goes with it (N2).
+      baseSeq: () => saver.base(),
+      // Check waits for the open's read, so it never conflicts with the
+      // learner's own stored answer, and for anything the saver is sending.
+      beforeCheck: async () => {
+        await reading;
+        await saver.flush().catch(() => {});
+      },
+      draftName: name,
+      unsaved: () => saver.busy() || saver.held(),
+      // Use it: nothing typed before it is sent after it, and the kept
+      // copy goes, so the chosen answer stays (I1).
+      discard: async () => {
+        await saver.discard();
+        kept.drop();
+        liveDrafts.delete(live);
+      },
+      pauseForChoice: async () => {
+        await reading;
+        return saver.beginReset();
+      },
+      choiceFailed: () => saver.cancelReset(),
       // Checking: what is checked is what is on screen (M-4).
       setBusy: (on) => {
         input.readOnly = on;
       },
-      pause: () => {
-        if (ctx.member && input.value) kept.set(input.value);
+      // Paused: keep here what isn't saved, with its base.
+      pause: () => saver.pauseKeep(),
+      // Play resumed: save what was kept during the pause.
+      resume: () => {
+        if (saver.held() || localDraft()) saver.save();
       },
       afterCheck: (out) => {
+        // The Check saved the answer: what was kept is taken, and its seq,
+        // and its conflict, are the saver's.
         kept.drop();
-        if ("seq" in out) seq = out.seq ?? null;
-        // Another device's answer holds the draft now: show it.
-        if (out.conflict) loadSeq().then((f) => f && ctx.live() && (input.value = f.content)).catch(() => {});
+        if ("seq" in out || out.conflict) saver.adopt(out.seq ?? null, out.conflict || null, input.value);
       },
+      // Reset is a clean start: nothing typed before it is sent after it,
+      // and the stored answer is never put back.
+      beforeReset: async () => {
+        await reading;
+        return saver.beginReset();
+      },
+      resetFailed: () => saver.cancelReset(),
       afterReset: async () => {
+        note = null;
         input.value = "";
-        await loadSeq().catch(() => {});
+        state.textContent = "";
+        kept.drop();
+        // Reset re-stamped the answer: pick up its new seq only.
+        const f = await api.readFile(id, key, name, SAVE_TIMEOUT_MS).catch(() => null);
+        saver.endReset(f ? (f.seq ?? null) : null);
+      },
+      dispose: () => {
+        saver
+          .flush()
+          .catch(() => {})
+          .finally(() => {
+            // Left: no more tries from here; a failed save, or typing a
+            // Use it or Reset still running held back (N12), is kept on
+            // the device and comes back on return.
+            saver.leave();
+            liveDrafts.delete(live);
+          });
       },
     };
   }
@@ -1613,7 +1755,11 @@ export async function lessonView({ id, key, preview }, ctx) {
     status.textContent = "Checking…";
     try {
       await wa.beforeCheck();
-      const out = await checkWithRetries(typed);
+      // What is checked is what is on screen once the saves have settled:
+      // a conflict's refresh may have shown another version meanwhile, and
+      // the base sent is that version's (M-4).
+      const sent = wa.answer();
+      const out = await checkWithRetries(sent);
       if (out === null) return; // left the page while waiting to retry
       if (out === UNTRUSTED) {
         status.textContent = NOT_TRUSTED;

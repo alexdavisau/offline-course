@@ -982,3 +982,53 @@ test("N14: a conflict read that fails during the boundary is resolved again afte
   await settle();
   assert.deepEqual(R.writes.slice(1).map((w) => [w.value, w.baseSeq]), [["Z", 1]]);
 });
+
+test("N15 (probe G): a pause with no boundary while a conflict's read is out never keeps Z at base 3", async () => {
+  const { s, R } = await conflictReadOut();
+  s.pauseKeep(); // no boundary open: the event pauses during the read
+  assert.equal(s.base(), 1, "the stale base while the read is out");
+  R.reads[0].resolve({ value: "Y", seq: 3 }); // Y holds the name
+  await settle();
+  assert.deepEqual(R.holds, R.holds.map(() => "Z"));
+  assert.ok(R.holds.length > 0, "Z is kept");
+  assert.deepEqual(R.holdBases.filter((b) => b === 3), [], `never [Z, 3]: ${JSON.stringify(R.holdBases)}`);
+  assert.equal(R.holdBases.at(-1), 1, "a reload goes through the conflict rule");
+  assert.equal(s.base(), 1);
+});
+
+test("N15: typing held while a conflict's read is out keeps the stale base too", async () => {
+  const { s, R, type } = await conflictReadOut();
+  s.pauseKeep();
+  type("Z2"); // held: kept again at base()
+  assert.equal(R.holdBases.at(-1), 1);
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await settle();
+  assert.deepEqual(R.holdBases.filter((b) => b === 3), []);
+});
+
+test("N15: a pause while a Check's conflict read is out (adopt) keeps the stale base", async () => {
+  const { s, R, type } = rig();
+  s.start(1);
+  type("X");
+  s.adopt(3, "answer.txt.conflict", "X"); // the Check sent X at 1
+  type("Z");
+  await settle();
+  assert.equal(R.reads.length, 1, "adopt's read is in flight");
+  s.pauseKeep();
+  assert.equal(R.holdBases.at(-1), 1);
+  R.reads[0].resolve({ value: "Y", seq: 3 });
+  await settle();
+  assert.deepEqual(R.holdBases.filter((b) => b === 3), []);
+  assert.equal(s.base(), 1, "the next Check goes through the conflict rule");
+  assert.deepEqual(R.writes, [], "paused: nothing is sent");
+});
+
+test("N15: when the page's own version holds the name, the paused draft is kept again at the new seq", async () => {
+  const { s, R } = await conflictReadOut();
+  s.pauseKeep();
+  assert.equal(R.holdBases.at(-1), 1);
+  R.reads[0].resolve({ value: "X", seq: 3 }); // the page's X holds the name
+  await settle();
+  assert.equal(R.holdBases.at(-1), 3, "no needless conflict with its own save after a reload");
+  assert.equal(R.holds.at(-1), "Z");
+});
