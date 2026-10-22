@@ -198,7 +198,10 @@ From Plan 2f, device sync is HTTPS only. A Mac app paired over `http://`
 (for example `http://192.168.1.22:8747`) syncs nothing once it runs a 2f
 build: **Sync** shows "Pair again" and the old token is never sent. Its
 progress and files stay on the computer, and it catches up after
-re-pairing. For each such Mac:
+re-pairing. Before updating, press **Sync now** once on the old build; after
+updating, re-pair straight away. A file edited on either side since that last
+sync comes back with a `.conflict` copy after re-pairing: nothing is lost, so
+pick a version once and dismiss the notice. For each such Mac:
 
 1. Update the Mac app to the 2f build. **Sync** shows "Pair again".
 2. Press **Unpair**. Nothing on the computer is lost.
