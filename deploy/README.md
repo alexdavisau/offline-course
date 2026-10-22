@@ -192,6 +192,30 @@ itself is vouched for at start-up (`serve` refuses one whose hashes don't
 match the build) and by the 5-minute self-test behind `/healthz`, neither
 of which needs a course.
 
+### Re-pairing Mac apps after the 2f deploy
+
+From Plan 2f, device sync is HTTPS only. A Mac app paired over `http://`
+(for example `http://192.168.1.22:8747`) syncs nothing once it runs a 2f
+build: **Sync** shows "Pair again" and the old token is never sent. Its
+progress and files stay on the computer, and it catches up after
+re-pairing. For each such Mac:
+
+1. Update the Mac app to the 2f build. **Sync** shows "Pair again".
+2. Press **Unpair**. Nothing on the computer is lost.
+3. Sign in at `https://trainer.herpaderpa.cc` as the **same** account, and
+   on the account page use **Pair a device**, **Make a pairing key**.
+4. In the Mac app's **Sync**, enter `https://trainer.herpaderpa.cc` as the
+   server address and the new key, then **Sync now**.
+
+Pairing the same install with the same account revokes its old device on
+the server (the server matches the account and the install's device id),
+so the old token stops working and the old device drops off the account
+page's device list. Paired with a different account, the old device stays
+live: revoke it under **Pair a device** on the old account's page.
+
+Browsers are unchanged: the LAN `http://` origins still serve them, and
+nothing in the compose changes beyond the image tag.
+
 ## Rollback
 
 **Rolling back from the no-courses image (Plan 2e.1) to a 2e image** (one
