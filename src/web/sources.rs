@@ -24,6 +24,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::api::join_error;
 use super::courses::{
     audit_line, audit_with_source, forbidden, managed, refusal, store_failed, stores, username,
     ApiResult,
@@ -609,7 +610,7 @@ async fn import(
     let read = tokio::task::spawn_blocking(move || package::read_under(&zip, &under))
         .await
         .map_err(|e| {
-            let e = store_failed(&server, e);
+            let e = join_error(e);
             refuse(
                 "failed",
                 None,

@@ -1217,12 +1217,12 @@ async fn tls_connector_refuses_an_untrusted_cert() {
     let connector = TlsConnector::with_roots(test_ca())
         .unwrap()
         .resolving("example.com", addr);
-    assert!(connector.connect("example.com").await.is_err());
+    assert!(connector.connect("example.com", 443).await.is_err());
     // And the stub's own names work with the test CA.
     let connector = TlsConnector::with_roots(test_ca())
         .unwrap()
         .resolving("codeload.github.com", addr);
-    assert!(connector.connect("codeload.github.com").await.is_ok());
+    assert!(connector.connect("codeload.github.com", 443).await.is_ok());
     // No request reached the stub's HTTP side over a refused handshake.
     assert!(seen.lock().unwrap().is_empty());
 }

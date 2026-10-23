@@ -1105,3 +1105,301 @@ async fn deleted_file_reads_as_absent_in_the_editor() {
     let (_, v) = s.get(NOTES).await;
     assert_eq!(v["content"], "again", "{v}");
 }
+
+// ---- Plan 2f Task 1 (R2): page saves and another device's waiting copy ----
+
+/// A page save (the server's own device id, the time now) of notes.md.
+fn page_save(s: &Server, content: &str, base: Option<i64>) -> Result<PutOutcome, FileError> {
+    s.files()
+        .save(&s.user_id, "mem", "03-notes", 1, "notes.md", content, base)
+}
+
+fn notes_row(s: &Server, name: &str) -> WorkFile {
+    s.files()
+        .get(&s.user_id, "mem", "03-notes", 1, name)
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn same_device_stale_pair_keeps_the_later_write() {
+    let s = Server::new();
+    let PutOutcome::Stored { seq: base } = page_save(&s, "start", None).unwrap() else {
+        panic!("the first save is stored")
+    };
+    let out = page_save(&s, "A", Some(base)).unwrap();
+    assert!(matches!(out, PutOutcome::Stored { .. }), "{out:?}");
+    // The second save of the pair is still at the first's base.
+    let out = page_save(&s, "B", Some(base)).unwrap();
+    assert!(matches!(out, PutOutcome::Conflict { .. }), "{out:?}");
+    assert_eq!(
+        notes_row(&s, "notes.md").content,
+        "B",
+        "the later write holds the name"
+    );
+    assert_eq!(notes_row(&s, "notes.md.conflict").content, "A");
+}
+
+#[tokio::test]
+async fn page_conflict_keeps_another_devices_unresolved_copy() {
+    let s = Server::new();
+    let PutOutcome::Stored { seq: first } = page_save(&s, "page one", None).unwrap() else {
+        panic!("the first save is stored")
+    };
+    // A Mac syncs an older edit made from no base: the page's version holds
+    // the name and the Mac's is kept as the copy, waiting to be resolved.
+    let out = s
+        .files()
+        .put(
+            &s.user_id,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "mac",
+            at(100),
+            "mac",
+            None,
+        )
+        .unwrap();
+    assert!(matches!(out, PutOutcome::Conflict { .. }), "{out:?}");
+    let name = notes_row(&s, "notes.md");
+    let copy = notes_row(&s, "notes.md.conflict");
+    assert_eq!(
+        (name.content.as_str(), copy.content.as_str()),
+        ("page one", "mac")
+    );
+
+    // The page saves again from its stale base: its loser would replace the
+    // Mac's copy, so nothing is written.
+    let err = page_save(&s, "page two", Some(first)).unwrap_err();
+    assert!(
+        matches!(&err, FileError::UnresolvedConflict(n) if n == "notes.md"),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "notes.md has another device's copy waiting: use it or dismiss it first"
+    );
+    let (name2, copy2) = (
+        notes_row(&s, "notes.md"),
+        notes_row(&s, "notes.md.conflict"),
+    );
+    assert_eq!((name2.content, name2.seq), (name.content.clone(), name.seq));
+    assert_eq!((copy2.content, copy2.seq), (copy.content.clone(), copy.seq));
+
+    // Through the page's route: 409, naming the copy.
+    let (status, v) = s
+        .json(
+            "PUT",
+            NOTES,
+            json!({"content": "page three", "base_seq": first}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert_eq!(v["unresolved_conflict"], "notes.md.conflict", "{v}");
+    assert_eq!(
+        v["error"],
+        "notes.md has another device's copy waiting: use it or dismiss it first"
+    );
+    assert_eq!(notes_row(&s, "notes.md.conflict").content, "mac");
+
+    // At the current base it is a plain save, and the copy still waits.
+    let (status, v) = s
+        .json(
+            "PUT",
+            NOTES,
+            json!({"content": "page four", "base_seq": name.seq}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["conflict"], Value::Null, "{v}");
+    assert_eq!(notes_row(&s, "notes.md.conflict").content, "mac");
+
+    // Dismissed: the next stale save goes through the conflict rule again.
+    assert_eq!(
+        s.delete(&format!("{NOTES}.conflict")).await,
+        StatusCode::NO_CONTENT
+    );
+    let out = page_save(&s, "page five", Some(first)).unwrap();
+    assert!(matches!(out, PutOutcome::Conflict { .. }), "{out:?}");
+}
+
+#[tokio::test]
+async fn page_conflict_replaces_its_own_superseded_copy() {
+    let s = Server::new();
+    let PutOutcome::Stored { seq: base } = page_save(&s, "start", None).unwrap() else {
+        panic!("the first save is stored")
+    };
+    page_save(&s, "A", Some(base)).unwrap();
+    page_save(&s, "B", Some(base)).unwrap(); // the copy is A, the server's own
+    let name = notes_row(&s, "notes.md");
+    let copy = notes_row(&s, "notes.md.conflict");
+    assert_eq!(copy.device_id, name.device_id, "both are the server's");
+    let out = page_save(&s, "C", Some(base)).unwrap();
+    assert!(matches!(out, PutOutcome::Conflict { .. }), "{out:?}");
+    assert_eq!(notes_row(&s, "notes.md").content, "C");
+    assert_eq!(notes_row(&s, "notes.md.conflict").content, "B");
+}
+
+#[tokio::test]
+async fn sync_push_conflict_rule_unchanged() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    make_conflict(f, u); // "laptop" holds the name, "phone" is the copy
+                         // A push from a third device replaces the phone's copy, as before.
+    let out = f
+        .put(
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md",
+            "desk",
+            at(300),
+            "desk",
+            None,
+        )
+        .unwrap();
+    assert!(matches!(out, PutOutcome::Conflict { .. }), "{out:?}");
+    assert_eq!(notes_row(&s, "notes.md").content, "desk");
+    let copy = notes_row(&s, "notes.md.conflict");
+    assert_eq!(
+        (copy.content.as_str(), copy.device_id.as_str()),
+        ("laptop", "laptop")
+    );
+}
+
+#[tokio::test]
+async fn two_pages_same_lesson_lose_nothing() {
+    let s = Server::new();
+    let PutOutcome::Stored { seq: s0 } = page_save(&s, "start", None).unwrap() else {
+        panic!("the first save is stored")
+    };
+    // Page X saves; page Y (the same server device id) saves from the
+    // older base it read.
+    let PutOutcome::Stored { seq: x1 } = page_save(&s, "X1", Some(s0)).unwrap() else {
+        panic!("X's save is stored")
+    };
+    let out = page_save(&s, "Y1", Some(s0)).unwrap();
+    assert!(matches!(out, PutOutcome::Conflict { .. }), "{out:?}");
+    // Y holds the name and X1 is the copy. X typed meanwhile, so its
+    // pipeline sends its newest at its stale base, on purpose (D2).
+    let out = page_save(&s, "X2", Some(x1)).unwrap();
+    assert!(matches!(out, PutOutcome::Conflict { .. }), "{out:?}");
+    let mut both = [
+        notes_row(&s, "notes.md").content,
+        notes_row(&s, "notes.md.conflict").content,
+    ];
+    both.sort();
+    assert_eq!(
+        both,
+        ["X2".to_string(), "Y1".to_string()],
+        "nothing is lost"
+    );
+}
+
+// ---- Plan 2f Task 1 (R2, re-review 3 N8): Dismiss acts on the copy shown ----
+
+/// A page-vs-page conflict made the copy `A` at `seq`; another one then
+/// replaces it with `B` (the server's own device id both times, so the
+/// KeepOtherDevices guard allows it). A dismiss of the `A` the page saw is
+/// refused, and `B` stays; one at `B`'s `seq` goes.
+#[tokio::test]
+async fn dismiss_refuses_a_copy_that_changed_since_it_was_shown() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    let PutOutcome::Stored { seq: base } = page_save(&s, "start", None).unwrap() else {
+        panic!("the first save is stored")
+    };
+    page_save(&s, "A", Some(base)).unwrap();
+    page_save(&s, "X", Some(base)).unwrap(); // the copy is A
+    let shown = notes_row(&s, "notes.md.conflict");
+    assert_eq!(shown.content, "A");
+    page_save(&s, "B", Some(base)).unwrap(); // the copy is now X, unseen
+    let now = notes_row(&s, "notes.md.conflict");
+    assert_ne!(now.seq, shown.seq);
+
+    let err = f
+        .dismiss(
+            u,
+            "mem",
+            "03-notes",
+            1,
+            "notes.md.conflict",
+            Some(shown.seq),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&err, FileError::CopyChanged(n) if n == "notes.md.conflict"),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "notes.md.conflict changed since it was shown: choose again"
+    );
+    let kept = notes_row(&s, "notes.md.conflict");
+    assert_eq!((kept.content, kept.seq), (now.content.clone(), now.seq));
+
+    // At the seq it holds, it goes; a second dismiss finds nothing.
+    assert!(f
+        .dismiss(u, "mem", "03-notes", 1, "notes.md.conflict", Some(now.seq))
+        .unwrap());
+    assert!(!f
+        .dismiss(u, "mem", "03-notes", 1, "notes.md.conflict", Some(now.seq))
+        .unwrap());
+}
+
+/// With no `seen`, dismiss is the plain delete it always was.
+#[tokio::test]
+async fn dismiss_without_a_seen_seq_deletes_as_before() {
+    let s = Server::new();
+    let (f, u) = (s.files(), &s.user_id);
+    make_conflict(f, u);
+    assert!(f
+        .dismiss(u, "mem", "03-notes", 1, "notes.md.conflict", None)
+        .unwrap());
+    assert!(f
+        .get(u, "mem", "03-notes", 1, "notes.md.conflict")
+        .unwrap()
+        .is_none());
+}
+
+/// Through the page's route: `DELETE …?seq=` of a replaced copy is 409
+/// with the fixed message and `copy_changed`, and keeps it; at its seq it
+/// is 204; then 404, as before.
+#[tokio::test]
+async fn dismiss_route_is_conditional_on_the_seq_shown() {
+    let s = Server::new();
+    let PutOutcome::Stored { seq: base } = page_save(&s, "start", None).unwrap() else {
+        panic!("the first save is stored")
+    };
+    page_save(&s, "A", Some(base)).unwrap();
+    page_save(&s, "X", Some(base)).unwrap();
+    let (status, v) = s.get(&format!("{NOTES}.conflict")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let shown = v["seq"].as_i64().expect("the copy's seq");
+    page_save(&s, "B", Some(base)).unwrap(); // replaces the copy
+    let now = notes_row(&s, "notes.md.conflict");
+
+    let del = |seq: i64| {
+        Request::delete(format!("{NOTES}.conflict?seq={seq}"))
+            .header("host", HOST)
+            .header("origin", ORIGIN)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (status, v) = s.send(del(shown)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert_eq!(v["copy_changed"], "notes.md.conflict", "{v}");
+    assert_eq!(
+        v["error"],
+        "notes.md.conflict changed since it was shown: choose again"
+    );
+    assert_eq!(notes_row(&s, "notes.md.conflict").content, now.content);
+
+    let (status, _) = s.send(del(now.seq)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = s.send(del(now.seq)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

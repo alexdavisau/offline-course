@@ -14,11 +14,23 @@ use super::command::ProcessOutput;
 use super::sqlrun::SqlRunOutput;
 use super::CheckContext;
 
-/// The result columns and rendered rows of a `sql_rows` query.
+/// A `sql_rows` cell, as it is compared (R4). Only a NULL and a blob are
+/// told apart from the rest: integers, reals and text compare by their
+/// rendered text (`sql::render_real`, `sql::render_text`), so `'20'` still
+/// matches `20` and `'20.0'` matches `20`, but the text `'NULL'` is not a
+/// NULL and a blob matches only the same bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SqlValue {
+    Null,
+    Scalar(String),
+    Blob(Vec<u8>),
+}
+
+/// The result columns and typed rows of a `sql_rows` query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SqlResult {
     pub columns: Vec<String>,
-    pub rows: Vec<Vec<String>>,
+    pub rows: Vec<Vec<SqlValue>>,
 }
 
 /// Why a `sql_rows` query gave no rows to compare.

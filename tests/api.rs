@@ -145,6 +145,29 @@ async fn check_pass_records_progress() {
     assert_eq!(v["content"], "hello");
 }
 
+/// Plan 2f R3: the local app's page reads the single answer back on open,
+/// so a Check's answer (right or wrong) is what the route returns, with no
+/// seq (the local role has none).
+#[tokio::test]
+async fn local_answer_lesson_reads_its_checked_answer() {
+    let f = with_learner();
+    let (status, v) = send(
+        &f.app,
+        with_json(
+            "POST",
+            "/api/lessons/mini/01-hello/check",
+            json!({"answer": "goodbye for now", "base_seq": null}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], false);
+    let (status, v) = send(&f.app, get("/api/lessons/mini/01-hello/files/answer.txt")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["content"], "goodbye for now");
+    assert_eq!(v["seq"], Value::Null, "{v}");
+}
+
 #[tokio::test]
 async fn check_fail_records_attempt_only() {
     let f = with_learner();

@@ -150,8 +150,8 @@ function pairCard() {
         h("p", { class: "pair-key-value", "aria-label": `Pairing key ${key.split("").join(" ")}` }, key),
         h("p", { class: "meta" }, `It works once, until ${localTime(expires_at)}.`),
         pair_url
-          ? h("p", { class: "meta" }, "Server address: ", h("code", {}, pair_url), ". Sync works on this network only for now.")
-          : null,
+          ? h("p", { class: "meta" }, "Server address: ", h("code", {}, pair_url), ".")
+          : h("p", { class: "meta" }, "This server has no https:// address, so a computer can't pair with it yet."),
       );
       keyBox.hidden = false;
       stopWatching();

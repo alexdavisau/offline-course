@@ -22,7 +22,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::api::{internal, learner};
+use super::api::{internal, join_error, learner};
 use super::auth::{ip_bucket, server_state, too_many};
 use super::client_ip::{client_ip, Peer};
 use super::{error, ApiError, ApiJson, AppState, ModuleSet};
@@ -90,8 +90,10 @@ fn device_error(e: DeviceError) -> ApiError {
 // ---------- account side (session) ----------
 
 /// `{key, expires_at, pair_url}`: a fresh key (10 minutes, single use)
-/// and the address the local app pairs with. Sync is `http://` only for
-/// now, so that is the first plain-http public origin.
+/// and the address the local app pairs with. Sync is HTTPS only, so that
+/// is the first `https://` public origin, else the first loopback
+/// `http://` one (development), else `null`: a LAN `http://` address is
+/// never offered, because the local app refuses it.
 async fn new_pairing_key(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     let who = learner(&state, &headers)?;
     let server = server(&state)?;
@@ -99,11 +101,15 @@ async fn new_pairing_key(State(state): State<AppState>, headers: HeaderMap) -> A
         .devices
         .new_pairing_key(&who.id)
         .map_err(device_error)?;
-    let pair_url = server
-        .config
-        .public_origins
+    let origins = &server.config.public_origins;
+    let pair_url = origins
         .iter()
-        .find(|o| o.scheme == Scheme::Http)
+        .find(|o| o.scheme == Scheme::Https)
+        .or_else(|| {
+            origins
+                .iter()
+                .find(|o| crate::sync::http::server_origin(&o.origin()).is_ok())
+        })
         .map(|o| o.origin());
     Ok(Json(json!({"key": key, "expires_at": expires_at, "pair_url": pair_url})).into_response())
 }
@@ -281,6 +287,10 @@ fn file_error(e: FileError) -> ApiError {
         FileError::TooLarge(_) => error(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()),
         FileError::BadClock => error(StatusCode::BAD_REQUEST, e.to_string()),
         FileError::ConflictName(_) => error(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+        // A push replaces conflict copies (ConflictGuard::Replace), so this
+        // isn't reached; it would be the same 409 a page gets.
+        FileError::UnresolvedConflict(_) => error(StatusCode::CONFLICT, e.to_string()),
+        FileError::CopyChanged(_) => error(StatusCode::CONFLICT, e.to_string()),
         FileError::Db(e) => internal(e),
     }
 }
@@ -660,7 +670,7 @@ async fn push(
     let response =
         tokio::task::spawn_blocking(move || apply_push(&state, &server, &auth, body, prefs, now))
             .await
-            .map_err(internal)??;
+            .map_err(join_error)??;
     Ok(Json(response).into_response())
 }
 
@@ -735,6 +745,29 @@ async fn pull(
 
 // ---------- module download ----------
 
+/// The 500 body when a module's files can't be read for a bundle.
+const BUNDLE_READ_FAILED: &str = "The server couldn't read the module's files";
+
+/// A bundle that couldn't be built. A refusal (a cap, a path that can't
+/// travel) keeps its own message; a read error answers a fixed 500 and is
+/// logged here, since its text can name the server's paths.
+fn build_failed(log: Option<&crate::server::LogSink>, e: BuildError) -> ApiError {
+    match e {
+        BuildError::Refused(m) => internal(m),
+        BuildError::Io(e) => {
+            let line = format!("sync: a module bundle couldn't be read: {e}");
+            match log {
+                Some(log) => log(line),
+                None => {
+                    use std::io::Write;
+                    let _ = writeln!(std::io::stderr(), "trainer: {line}");
+                }
+            }
+            internal(BUNDLE_READ_FAILED)
+        }
+    }
+}
+
 /// The server's modules, for a device to download:
 /// `[{id, version, title, summary, requires, size, glyph, accent}]`, `size`
 /// being the bundle's content in bytes. Local-only modules are listed too:
@@ -749,6 +782,7 @@ async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiRes
         return Ok(Json(offered_list(&viewer, list)).into_response());
     }
     let snapshot = set.clone();
+    let log = state.server.as_ref().map(|s| s.log.clone());
     let list = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, BuildError> {
         snapshot
             .modules
@@ -768,8 +802,8 @@ async fn list_modules(State(state): State<AppState>, auth: DeviceAuth) -> ApiRes
             .collect()
     })
     .await
-    .map_err(internal)?
-    .map_err(internal)?;
+    .map_err(join_error)?
+    .map_err(|e| build_failed(log.as_ref(), e))?;
     *MODULE_LIST.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((std::sync::Arc::downgrade(&set), list.clone()));
     Ok(Json(offered_list(&viewer, list)).into_response())
@@ -843,6 +877,7 @@ async fn module_bundle(
             format!("The server has no module {id} {version}"),
         ));
     }
+    let log = state.server.as_ref().map(|s| s.log.clone());
     let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
         let m = set
             .modules
@@ -851,7 +886,7 @@ async fn module_bundle(
             .ok_or_else(|| internal("the module vanished"))?;
         let b = bundle::build(m).map_err(|e| match e {
             BuildError::Refused(m) => error(StatusCode::PAYLOAD_TOO_LARGE, m),
-            BuildError::Io(e) => internal(e),
+            e @ BuildError::Io(_) => build_failed(log.as_ref(), e),
         })?;
         let bytes = serde_json::to_vec(&b).map_err(internal)?;
         if bytes.len() > MAX_WIRE_BYTES {
@@ -863,6 +898,6 @@ async fn module_bundle(
         Ok(bytes)
     })
     .await
-    .map_err(internal)??;
+    .map_err(join_error)??;
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }

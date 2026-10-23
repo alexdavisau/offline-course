@@ -1,12 +1,15 @@
 # offline-course
 
-A browser-first training framework. Self-contained modules slot in, and one Rust binary (`trainer`) serves them. Lessons are checked automatically: answers, files, SQL, commands, and multi-step criteria. Each lesson gets an embedded editor, terminal or Neovim. Phase 1 is the local app. The server role, sync and login come later.
+A browser-first training framework. Self-contained modules slot in, and one Rust binary (`trainer`) serves them in two roles. Lessons are checked automatically: answers, files, SQL, commands, and multi-step criteria.
 
-The local app serves the repo's `modules/` (eight modules: `case-0`, `case-1`, `foundations`, `neovim-config`, `python`, `shell`, `sql`, `vim`); the server ships with none ([Server role](#server-role)). Screens: the library, a module page, the lesson (instructions beside an editor, terminal or Neovim; tabs on a phone), **My progress**, and **Theme** (the configurator). See [Themes](#themes).
+- **The local app** (`trainer local`, [Quickstart](#quickstart)) is offline practice on your own computer: each lesson gets an embedded editor, terminal or Neovim. It can pair with a server to sync progress and download its courses over HTTPS, and a downloaded course asks before its code first runs.
+- **The server** (`trainer serve`, [Server role](#server-role)) adds accounts, invites, login and roles (admin, facilitator, learner); learners' Python and SQL run in a WebAssembly sandbox. [Course management](#course-management) imports courses by upload or from GitHub, with [visibility](#visibility) rules, [groups and assignments](#groups-assignment-and-reminders) and a [daily update check](#the-daily-check-and-the-optional-kuma-push). [Event mode](#event-mode) runs team events, with a [test mode](#test-events) for rehearsals.
+
+The local app serves the repo's `modules/` (eight modules: `case-0`, `case-1`, `foundations`, `neovim-config`, `python`, `shell`, `sql`, `vim`). A clean server ships with no courses: they are imported after install ([Server role](#server-role)). Screens: the library, a module page, the lesson (instructions beside an editor, terminal or Neovim; tabs on a phone), **My progress**, and **Theme** (the configurator). See [Themes](#themes).
 
 Every lesson follows the lesson standard in design §3.7 ("Lesson standard"): a `## Concept` section that assumes no knowledge beyond earlier lessons, a worked `## Example`, a `## Try it` task, an optional `## Hint`, and a `## Check` that says in plain words what is checked. The loader rejects a lesson that is missing a required heading. Ideas that aren't specific to the tool get their own short concept lesson first, checked by predicting a result.
 
-Editor lessons can declare a Run command in their front matter (`[run] cmd = ["python3", "main.py"]`, optional `timeout_secs`). The lesson then shows a **Run** button that saves the file, runs the command in the learner's working copy and shows its output. Run is practice: it records no progress.
+Editor lessons can declare a Run command in their front matter (`[run] cmd = ["python3", "main.py"]`, optional `timeout_secs`). The lesson then shows a **Run** button that saves the file, runs the command in the learner's working copy and shows its output. Run is practice: it records no progress. On macOS and Linux, a Run or a `command` check runs in its own process group, which is ended when it finishes, so background jobs it left behind are ended quietly; on Windows they are not ([AUTHORING §5.5](docs/AUTHORING.md#55-command-a-check-script)).
 
 Learners never see the `## Check` section; it is for authors and reviewers. `## Hint` sits behind a **Hint** button. After a failed Check, a **Show answer** button asks for confirmation and then shows the solution read-only, without touching the learner's work. Revealing is recorded as a `revealed` progress event.
 
@@ -139,13 +142,21 @@ At `#/settings/theme`:
 - **`/healthz`:** includes a `sandbox` field. A self-test runs every 5 minutes; `/healthz` returns 503 ("sandbox: self-test failed" or "sandbox: self-test stale") when it fails or is older than 11 minutes.
 - **Run log:** one line per run, `… ms N wait W outcome O`, never any learner content.
 
-**Sync from the local app.** Each local profile (one learner, chosen in **Profiles**) can be paired with one server account: make a pairing key on the server's account page, then enter the server address and the key under **Sync** in the local app. A paired profile syncs at start, every minute, two seconds after a change, and on **Sync now**. Its progress events, working files and preferences go both ways. When both devices change a file, the later edit keeps the name and the other is kept as `<name>.conflict`, which the lesson offers to use or dismiss. Unpairing keeps everything on the computer.
+**Sync from the local app.** Each local profile (one learner, chosen in **Profiles**) can be paired with one server account: make a pairing key on the server's account page, then enter the server's `https://` address it shows (`https://trainer.herpaderpa.cc`) and the key under **Sync** in the local app. A paired profile syncs at start, every minute, two seconds after a change, and on **Sync now**. Its progress events, working files and preferences go both ways. When both devices change a file, the later edit keeps the name and the other is kept as `<name>.conflict`, which the lesson offers to use or dismiss. Unpairing keeps everything on the computer.
 
 **Downloaded modules ask before their code runs.** A module downloaded from a server can run commands on your computer: its command and SQL checks, **Run**, the author preview, and a Neovim lesson that loads its own config (`nvim_config = "lesson"`), which runs as soon as the pane opens. The first time one of those would run, the app asks "Trust "<title>" v<version> from <server>?". The answer is kept per module version and server in `progress.db`, so a new version, or the same version from another server, asks again. Modules from `--modules` and answer-only lessons never ask. SQL checks can't attach other database files either way.
 
 `trainer sync-audit --data-dir D --learner ID` prints a learner's event count and a digest of their event ids, so two stores can be compared after sync.
 
-**Known limit (2a):** sync is plain `http://` only, so the Mac pairs with the LAN address (`http://192.168.1.22:8747`) and syncs on the LAN. Off the LAN it shows as offline and catches up later. An `https://` address is refused ("HTTPS sync arrives with TLS on the server"): sync through `https://trainer.herpaderpa.cc` needs a TLS client crate, which is a new approval.
+**Sync is HTTPS only (Plan 2f, R1).** The local app syncs through the tunnel at `https://trainer.herpaderpa.cc`, using the same rustls client as GitHub sources (C3), which checks the certificate against the public roots. Plain `http://` sync on the LAN is gone: an `http://` address is refused before anything connects ("Sync needs the server's https:// address…"), except a loopback one (`127.0.0.1`, `::1`, `localhost`) for development and tests. A redirect is never followed. A profile paired before this over `http://` shows **Pair again** and never sends its old token: unpair it (nothing is lost on the computer), make a new key, and pair with the https address. Pairing this computer again with the same account revokes its old device on the server (the server matches the account and this install's device id), which is how the token is rotated. Paired with a different account instead, the old device stays live: revoke it under **Pair a device** on the old account's page. Browsers on the LAN still use `http://` as before; only device sync changed.
+
+**After the 2f deploy, re-pair each existing Mac app once.** Update it to the 2f build, **Unpair** under **Sync**, make a key on `https://trainer.herpaderpa.cc` as the same account, and pair with that address. The same account and install revokes the old device; nothing on the computer is lost, and it catches up on the next sync. LAN browser access is unchanged. The steps are in `deploy/README.md`, "Re-pairing Mac apps after the 2f deploy".
+
+**Known limits.**
+- **Dismissing a copy in the local app has a tiny race.** On disk, Dismiss compares the copy's digest and then removes it, so a sync pull that rewrites the copy in that microsecond window can still be removed.
+- **"The copy shown" means the copy as read.** **Use it** and **Dismiss** act on the copy the notice read when it was drawn (or re-read after the page's own save named a new one); its content isn't displayed, so that read is what the person was told about.
+- **`/healthz` can slow under heavy library loads.** Several concurrent library requests for learners with very long histories (around 100,000 events) can delay `/healthz` while they hold the database: about 400 ms with four at once, measured on the development Mac (Plan 2f bench, `tests/history_bench.rs`). The image's health check allows 5 s.
+- **Windows command checks don't end background jobs.** Process groups are ended on macOS and Linux only; on Windows a check's or Run's leftover background job keeps running ([AUTHORING §5.5](docs/AUTHORING.md#55-command-a-check-script)).
 
 ## Event mode
 
@@ -325,6 +336,7 @@ The package layout, what is skipped and refused, the caps and the version rules 
 - **Paired local apps keep courses the server removed or hid.** A course downloaded to a local app stays there, with its progress and trust, as an ordinary downloaded course; nothing marks it as gone from the server.
 - **A server rollback doesn't downgrade a local copy.** A local app is offered only versions higher than the one it has, so it keeps the newer copy until the learner deletes `{data}/modules/<id>@<version>`.
 - **Only GitHub.** No other git hosts and no webhooks: changes arrive by the daily check or Check now.
+- **A server grades with the course version it has.** sql, case-0 and case-1 are `0.1.1` since R4 (a text `'NULL'` no longer passes for a missing value); a server still on `0.1.0` grades the old way until they are re-imported.
 
 ## Module layout
 

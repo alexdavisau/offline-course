@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +67,8 @@ pub struct Learner {
 
 pub struct ProgressStore {
     conn: Mutex<Connection>,
+    /// Whole-history reads so far ([`ProgressStore::history_reads`]).
+    history_reads: AtomicU64,
 }
 
 impl ProgressStore {
@@ -98,6 +101,7 @@ impl ProgressStore {
         migrate_seq(&mut conn)?;
         Ok(ProgressStore {
             conn: Mutex::new(conn),
+            history_reads: AtomicU64::new(0),
         })
     }
 
@@ -118,6 +122,21 @@ impl ProgressStore {
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// How many times this store has read a whole history: one per
+    /// `read_events`, `read_events_tolerant` or [`readable_events`]
+    /// (a table's history) call. A test seam (Plan 2f, D11): a request
+    /// reads each acting identity's history once (R6).
+    ///
+    /// [`readable_events`]: ProgressStore::readable_events
+    #[doc(hidden)]
+    pub fn history_reads(&self) -> u64 {
+        self.history_reads.load(Ordering::Relaxed)
+    }
+
+    fn count_history_read(&self) {
+        self.history_reads.fetch_add(1, Ordering::Relaxed);
     }
 
     /// `SELECT 1`: the database answers (the healthcheck).
@@ -179,6 +198,7 @@ impl ProgressStore {
     ) -> anyhow::Result<R> {
         let conn = self.conn();
         let ids = identity_set(&conn, &e.learner_id)?;
+        self.count_history_read();
         let history = read_events_tolerant(&conn, &ids)?.0;
         let r = decide(&history);
         insert_event(&conn, e)?;
@@ -195,6 +215,7 @@ impl ProgressStore {
         already: impl FnOnce(&[Event]) -> bool,
     ) -> anyhow::Result<bool> {
         let conn = self.conn();
+        self.count_history_read();
         let history = read_events_tolerant(&conn, std::slice::from_ref(&e.learner_id))?.0;
         if already(&history) {
             return Ok(false);
@@ -207,6 +228,7 @@ impl ProgressStore {
     pub fn events_for(&self, learner_id: &str) -> anyhow::Result<Vec<Event>> {
         let conn = self.conn();
         let ids = identity_set(&conn, learner_id)?;
+        self.count_history_read();
         read_events(&conn, &ids)
     }
 
@@ -294,6 +316,7 @@ impl ProgressStore {
     /// this; sync keeps [`ProgressStore::events_after`]'s strictness).
     pub fn readable_events(&self, ids: &[String]) -> anyhow::Result<(Vec<(i64, Event)>, usize)> {
         let conn = self.conn();
+        self.count_history_read();
         let sql = format!(
             "SELECT {EVENT_COLUMNS}, seq FROM events
              WHERE learner_id IN ({}) ORDER BY seq",

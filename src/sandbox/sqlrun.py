@@ -22,8 +22,9 @@ printed before the sandbox's own deadline stops it is kept:
     {"ok": false, "stage": "seed"|"query", "kind": ..., "msg": ..., "statement": n}
 
 and exits 0. A cell is exact: null; {"i": "<int>"}; {"r": "<u64 bit pattern
-of the double>"}; {"t": "<base64 of the text's bytes>"}; {"b": true} for a
-blob (run mode sends a blob's bytes as {"t": ...}, which Run shows as text).
+of the double>"}; {"t": "<base64 of the text's bytes>"}; {"x": "<base64 of the
+blob's bytes>"} (run mode sends a blob's bytes as {"t": ...}, which Run shows as
+text).
 The kinds are "input" (preparing or starting the statement failed), "other"
 (stepping it failed), "multiple", "params" (msg: how many parameters it
 needs), "dot" (msg: the CLI command), "too_long" and "too_many_rows". The
@@ -65,9 +66,10 @@ def cell(v, blob_bytes):
         return {"i": str(v)}
     if isinstance(v, float):
         return {"r": str(struct.unpack("<Q", struct.pack("<d", v))[0])}
+    b64 = base64.b64encode(v).decode("ascii")
     if isinstance(v, Text) or blob_bytes:
-        return {"t": base64.b64encode(v).decode("ascii")}
-    return {"b": True}
+        return {"t": b64}
+    return {"x": b64}
 
 
 def is_space(c):

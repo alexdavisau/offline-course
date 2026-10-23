@@ -21,7 +21,7 @@ use trainer::module::load_modules;
 use trainer::progress::{Event, EventKind, Learner};
 use trainer::server::{CookieSecure, ServerConfig};
 use trainer::sync::client::{SyncClient, SyncError, CLOCK_MESSAGE};
-use trainer::sync::http::{Auth, Client, HttpError, HTTPS_REFUSED};
+use trainer::sync::http::{Auth, Client, HttpError, HTTP_REFUSED};
 use trainer::web::sync_client::PROFILE_COOKIE;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
@@ -657,20 +657,25 @@ async fn unpair_keeps_local_data() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn https_server_url_refused_with_reason() {
+async fn lan_http_url_refused_with_reason() {
     let local = Local::new();
     local.profile("Alex");
-    let (status, v) = local
-        .send(
-            "POST",
-            "/api/sync-client/pair",
-            None,
-            true,
-            Some(json!({"server_url": "https://trainer.herpaderpa.cc", "key": "ABCD-EFGH"})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(v["error"], HTTPS_REFUSED);
+    // TEST-NET-1 and `.invalid`: nothing real is reachable even if the
+    // scheme rule regressed.
+    for url in ["http://192.0.2.22:8747", "http://trainer.invalid"] {
+        let (status, v) = local
+            .send(
+                "POST",
+                "/api/sync-client/pair",
+                None,
+                true,
+                Some(json!({"server_url": url, "key": "ABCD-EFGH"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{url}");
+        assert_eq!(v["error"], HTTP_REFUSED, "{url}");
+        assert!(!v.to_string().contains("ABCD-EFGH"), "{v}");
+    }
     let (_, status) = local
         .send("GET", "/api/sync-client/status", None, false, None)
         .await;
@@ -678,13 +683,13 @@ async fn https_server_url_refused_with_reason() {
     match Client::new()
         .request(
             hyper::Method::GET,
-            "https://trainer.herpaderpa.cc/healthz",
+            "http://192.0.2.22:8747/healthz",
             None,
             None,
         )
         .await
     {
-        Err(HttpError::BadUrl(m)) => assert_eq!(m, HTTPS_REFUSED),
+        Err(HttpError::BadUrl(m)) => assert_eq!(m, HTTP_REFUSED),
         other => panic!("{other:?}"),
     }
 }
@@ -2111,4 +2116,167 @@ async fn slow_download_says_it_took_too_long() {
         trainer::sync::client::DOWNLOAD_TIMEOUT,
         Duration::from_secs(120)
     );
+}
+
+// ---- Plan 2f Task 1 (R2, re-review 4 N13): the copy shown, on disk ----
+
+/// On disk a `.conflict` copy has no `seq`, so its read carries the digest
+/// of its content, and a dismiss with `?digest=` of a copy since rewritten
+/// is refused (409, `copy_changed`) and the file is kept; at its own
+/// digest it goes, then 404.
+#[tokio::test(flavor = "multi_thread")]
+async fn local_dismiss_is_conditional_on_the_digest_shown() {
+    let a = Local::new();
+    let pa = a.profile("Alex");
+    let answer = "/api/lessons/sync/02-answer";
+    answer_check(&a, &pa, "mine").await;
+    let dir = a
+        .data
+        .path()
+        .join("work")
+        .join(&pa.id)
+        .join("sync")
+        .join("02-answer");
+    std::fs::write(dir.join("answer.txt.conflict"), "shown").unwrap();
+    let copy = format!("{answer}/files/answer.txt.conflict");
+    let (status, f) = a.send("GET", &copy, Some(&pa), false, None).await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    assert_eq!(f["seq"], Value::Null, "no seq on disk");
+    let shown = f["digest"].as_str().expect("a digest").to_string();
+    assert_eq!(shown.len(), 64, "SHA-256 hex");
+
+    // Rewritten (as a sync pull does) while the notice is up.
+    std::fs::write(dir.join("answer.txt.conflict"), "newer, unseen").unwrap();
+    let (status, v) = a
+        .send(
+            "DELETE",
+            &format!("{copy}?digest={shown}"),
+            Some(&pa),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    assert_eq!(v["copy_changed"], "answer.txt.conflict", "{v}");
+    assert_eq!(
+        v["error"],
+        "answer.txt.conflict changed since it was shown: choose again"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("answer.txt.conflict")).unwrap(),
+        "newer, unseen"
+    );
+
+    let (_, f) = a.send("GET", &copy, Some(&pa), false, None).await;
+    let now = f["digest"].as_str().unwrap().to_string();
+    assert_ne!(now, shown);
+    let (status, _) = a
+        .send(
+            "DELETE",
+            &format!("{copy}?digest={now}"),
+            Some(&pa),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!dir.join("answer.txt.conflict").exists());
+    let (status, _) = a
+        .send(
+            "DELETE",
+            &format!("{copy}?digest={now}"),
+            Some(&pa),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// The reviewer's loss path: a sync pull replaces the local copy while its
+/// notice is up. A Dismiss of the copy shown is refused, so the newer copy
+/// stays on disk and on the server, and is the new choice; dismissed at
+/// its own digest, the deletion reaches the server.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pulled_copy_replacing_the_shown_one_is_not_dismissed() {
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    let a = Local::new();
+    let pa = a.profile("Alex");
+    a.pair(&server, &alex, &pa).await;
+    let answer = "/api/lessons/sync/02-answer";
+    answer_check(&a, &pa, "from A").await;
+    a.sync(&pa).await;
+    let files = &server.server().files;
+    // Two other devices conflict in turn, each older than A's: each loser
+    // becomes the copy, the second replacing the first (sync's Replace).
+    let older = |content: &str, device: &str, ago: i64| {
+        files
+            .put(
+                &alex.id,
+                "sync",
+                "02-answer",
+                1,
+                "answer.txt",
+                content,
+                now() - ago,
+                device,
+                None,
+            )
+            .unwrap()
+    };
+    older("from phone", "phone", 120);
+    a.sync(&pa).await;
+    let copy = format!("{answer}/files/answer.txt.conflict");
+    let (status, f) = a.send("GET", &copy, Some(&pa), false, None).await;
+    assert_eq!(
+        (status, f["content"].as_str()),
+        (StatusCode::OK, Some("from phone"))
+    );
+    let shown = f["digest"].as_str().unwrap().to_string();
+
+    older("from desk", "desk", 60);
+    a.sync(&pa).await; // the pull writes the desk's copy over the phone's
+    let (_, f) = a.send("GET", &copy, Some(&pa), false, None).await;
+    assert_eq!(f["content"], "from desk");
+
+    let (status, v) = a
+        .send(
+            "DELETE",
+            &format!("{copy}?digest={shown}"),
+            Some(&pa),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{v}");
+    a.sync(&pa).await;
+    let kept = files
+        .get(&alex.id, "sync", "02-answer", 1, "answer.txt.conflict")
+        .unwrap()
+        .expect("the desk's copy is still on the server");
+    assert_eq!(kept.content, "from desk");
+    let (_, l) = a.send("GET", answer, Some(&pa), false, None).await;
+    assert_eq!(
+        l["conflicts"],
+        json!(["answer.txt"]),
+        "offered as the new choice"
+    );
+
+    let now_digest = f["digest"].as_str().unwrap().to_string();
+    let (status, _) = a
+        .send(
+            "DELETE",
+            &format!("{copy}?digest={now_digest}"),
+            Some(&pa),
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    a.sync(&pa).await;
+    assert!(files
+        .get(&alex.id, "sync", "02-answer", 1, "answer.txt.conflict")
+        .unwrap()
+        .is_none());
 }

@@ -297,6 +297,7 @@ async fn fetch(
     https::get(
         hooks.connector.as_ref(),
         host,
+        443,
         path,
         headers,
         max_body,

@@ -1163,3 +1163,39 @@ async fn own_scope_facilitator_cannot_change_anothers_visibility() {
     let (status, _) = env.set(&env.ada, json!({"mode": "all"})).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// A module whose files can't be read answers the device's list and its
+/// bundle with a fixed 500: the io error, which can name the server's
+/// paths, goes to the server log only.
+#[tokio::test(flavor = "multi_thread")]
+async fn unreadable_module_files_answer_a_fixed_500() {
+    let env = Env::new();
+    env.import("").await;
+    let kim = env.device(&env.kim).await;
+    let root = env
+        .state
+        .modules
+        .snapshot()
+        .modules
+        .iter()
+        .find(|m| m.id == ID)
+        .unwrap()
+        .root
+        .clone();
+    std::fs::remove_dir_all(&root).unwrap();
+    let data = env.data.display().to_string();
+    for path in [
+        "/api/sync/modules".to_string(),
+        format!("/api/sync/modules/{ID}/1.0.0"),
+    ] {
+        let (status, _, body) = env.call(Method::GET, &path, None, Some(&kim), None).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        let v: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            v["error"], "The server couldn't read the module's files",
+            "{path}: {v}"
+        );
+        assert!(!v.to_string().contains(&data), "{path}: {v}");
+        assert!(!v.to_string().contains("os error"), "{path}: {v}");
+    }
+}

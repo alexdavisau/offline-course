@@ -142,8 +142,8 @@ struct PairBody {
 }
 
 /// Pairs this browser's profile with the account the key belongs to, then
-/// syncs once and answers the status. An `https://` address is refused
-/// with its reason.
+/// syncs once and answers the status. A plain `http://` address off this
+/// computer is refused with its reason (sync is HTTPS only).
 async fn pair(
     State(state): State<AppState>,
     headers: HeaderMap,

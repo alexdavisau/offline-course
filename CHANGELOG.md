@@ -23,3 +23,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The server image ships with no courses. A clean install starts empty, and courses are imported (Plan 2e.1).
+- The account page offers only the server's `https://` address for pairing. A server with no `https://` address says a computer can't pair with it yet (Plan 2f).
+- A paired local app with an old `http://` pairing shows **Pair again** under **Sync** and in the library banner, and sends nothing until it is paired again (Plan 2f).
+- In the browser, a save that would replace another device's unresolved `.conflict` copy is held: the typing stays on screen and on the device, and saves once the copy is used or dismissed (Plan 2f).
+- SQL `expected` rows accept `{text = "…"}`, `{null = true}` and `{blob = "hex"}`, and `validate` refuses a TOML boolean, a datetime or any other cell it can't compare, naming the row and column (Plan 2f).
+
+### Fixed
+
+- Device sync is HTTPS only: the local app checks the server's certificate, never follows a redirect, and refuses a plain `http://` address other than loopback before connecting. Existing `http://` pairings must pair again with the `https://` address and a new key; with the same account and install, that revokes the old device. Browsers on the LAN are unchanged (R1).
+- Draft saves never lose typing: one save at a time per answer set or file, always the newest typing, Reset as a clean start, and conflicts kept rather than overwritten. **Use it** and **Dismiss** act only on the copy shown, and refuse one that changed since (R2).
+- A saved single answer reappears when the lesson is opened again, in the local app and on the server, unless typing has started; Reset still clears it (R3).
+- SQL checks tell a NULL from the text `'NULL'` (with a nudge for `COALESCE(x, 'NULL')`) and compare blobs by their bytes, in the native and sandboxed engines and the Python helpers. `sql`, `case-0` and `case-1` are `0.1.1`; a server grades the new way once they are re-imported (R4).
+- On macOS and Linux, a check or Run runs in its own process group, and the whole group is ended on timeout and after a normal exit, so background jobs it left behind no longer outlive it (R5).
+- The library, lesson and progress pages read each acting learner's history once per request, off the async workers, instead of once per course (R6).

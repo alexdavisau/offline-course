@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use trainer::check::command::ProcessOutput;
-use trainer::check::exec::{Exec, SqlFailure, SqlResult};
+use trainer::check::exec::{Exec, SqlFailure, SqlResult, SqlValue};
 use trainer::check::sql::TOO_MANY_ROWS;
 #[cfg(feature = "local")]
 use trainer::check::CheckOutcome;
@@ -220,11 +220,22 @@ fn native_script(seed: &str, script: &str, echo: bool, secs: u64) -> Result<Stri
         .map(|o| trainer::check::sqlrun::format_column_mode(&o))
 }
 
+/// Rows of plain scalar cells, as `SqlResult` holds them.
+fn scalars<const N: usize>(rows: &[[&str; N]]) -> Vec<Vec<SqlValue>> {
+    rows.iter()
+        .map(|r| r.iter().map(|c| SqlValue::Scalar(c.to_string())).collect())
+        .collect()
+}
+
+/// R4: a cell comes back typed. A blob is its bytes and NULL is `Null`;
+/// everything else is the text it is compared by, exactly as natively.
 #[test]
 fn cell_encoding_is_exact() {
     require_sqlite("cell_encoding_is_exact");
     let query = "SELECT 0.1, 1e21, -0.0, 1e999, CAST(x'ff41' AS TEXT), x'00ff', NULL, \
-                 '0800', '20.0', 1.0/3, 0.1+0.2, 9223372036854775807, -7, 'héllo'";
+                 '0800', '20.0', 1.0/3, 0.1+0.2, 9223372036854775807, -7, 'héllo', 'NULL', \
+                 x'', '<blob>'";
+    let sc = |s: &str| SqlValue::Scalar(s.to_string());
     let want = SqlResult {
         columns: vec![
             "0.1",
@@ -241,34 +252,88 @@ fn cell_encoding_is_exact() {
             "9223372036854775807",
             "-7",
             "'héllo'",
+            "'NULL'",
+            "x''",
+            "'<blob>'",
         ]
         .into_iter()
         .map(String::from)
         .collect(),
         rows: vec![vec![
-            "0.1",
-            "1000000000000000000000",
-            "-0",
-            "inf",
-            "\u{fffd}A",
-            "<blob>",
-            "NULL",
-            "0800",
-            "20",
-            "0.3333333333333333",
-            "0.30000000000000004",
-            "9223372036854775807",
-            "-7",
-            "héllo",
-        ]
-        .into_iter()
-        .map(String::from)
-        .collect()],
+            sc("0.1"),
+            sc("1000000000000000000000"),
+            sc("-0"),
+            sc("inf"),
+            sc("\u{fffd}A"),
+            SqlValue::Blob(vec![0, 255]),
+            SqlValue::Null,
+            sc("0800"),
+            sc("20"),
+            sc("0.3333333333333333"),
+            sc("0.30000000000000004"),
+            sc("9223372036854775807"),
+            sc("-7"),
+            sc("héllo"),
+            sc("NULL"),
+            SqlValue::Blob(Vec::new()),
+            sc("<blob>"),
+        ]],
     };
     let got = sandbox_rows("", query).unwrap();
     assert_eq!(got, want);
     #[cfg(feature = "local")]
     assert_eq!(native_rows("", query).unwrap(), got);
+}
+
+#[path = "support/r4_cases.rs"]
+mod r4_cases;
+
+/// R4 in the sandbox: the probe list gives the same typed `SqlResult` in
+/// both engines, Review Focus 5 holds here too (the cell the sandbox sends
+/// back against `expected_value`, which is the comparison `sql_rows`
+/// makes), and the bundled `02-is-null` lesson's text 'NULL' answers fail
+/// with the nudge, as natively.
+#[test]
+fn typed_cells_match_native() {
+    require_sqlite("typed_cells_match_native");
+    use trainer::check::sql::{expected_value, TEXT_NULL_NUDGE};
+    for (name, q) in r4_cases::PROBE {
+        let got = sandbox_rows("", q).unwrap();
+        assert_eq!(got.rows.len(), 1, "{name}");
+        #[cfg(feature = "local")]
+        assert_eq!(native_rows("", q).unwrap(), got, "{name}");
+    }
+    let mut wrong = Vec::new();
+    for (sql, cell, want) in r4_cases::TOLERANCES {
+        let got = sandbox_rows("", sql).unwrap();
+        let expected = expected_value(&r4_cases::toml_cell(cell)).unwrap();
+        if (got.rows == [vec![expected]]) != *want {
+            wrong.push(format!("{sql} vs {cell}: {:?}", got.rows));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    let zero = sandbox_rows(
+        "CREATE TABLE z(r REAL); INSERT INTO z VALUES (-0.0);",
+        "SELECT r FROM z",
+    );
+    assert_eq!(zero.unwrap().rows, scalars(&[["0"]]));
+
+    let m = modules().into_iter().find(|m| m.id == "sql").unwrap();
+    let l = m.lessons().find(|l| l.lesson_dir == "02-is-null").unwrap();
+    let query = |q: &str| vec![("query.sql".to_string(), q.as_bytes().to_vec())];
+    let o = sandbox_check(&m, l, solution(&m, l));
+    assert!(o.passed, "{:?}", o.failures);
+    for q in [
+        "SELECT name, COALESCE(suburb,'NULL') FROM customers WHERE suburb <> 'Newtown' OR suburb IS NULL;",
+        "SELECT name, IFNULL(suburb, 'NULL') FROM customers WHERE IFNULL(suburb, '') <> 'Newtown';",
+    ] {
+        let o = sandbox_check(&m, l, query(q));
+        assert!(!o.passed, "{q}");
+        assert_eq!(o.failures.last().map(String::as_str), Some(TEXT_NULL_NUDGE), "{q}");
+        assert!(o.failures.iter().any(|f| f == "unexpected row (Grace Kim, 'NULL')"));
+        #[cfg(feature = "local")]
+        assert_eq!(native_check(&m, l, &query(q)).failures, o.failures, "{q}");
+    }
 }
 
 /// Each way out of the in-memory database is refused or stopped, and the
@@ -313,7 +378,7 @@ fn escape_sql() {
             },
         }
         let next = sandbox_rows("", "SELECT 42").unwrap();
-        assert_eq!(next.rows, [["42"]], "after {what}");
+        assert_eq!(next.rows, scalars(&[["42"]]), "after {what}");
     }
     assert!(!Path::new("/work/x").exists());
     // Run is hardened the same way.
@@ -516,7 +581,7 @@ fn real_text_known_difference() {
         "         t\n-------------------\n0.33333333333333332\n"
     );
     let rows = sandbox_rows("", "SELECT CAST(1.0/3 AS TEXT)").unwrap();
-    assert_eq!(rows.rows, [["0.3333333333333333"]]);
+    assert_eq!(rows.rows, scalars(&[["0.3333333333333333"]]));
     #[cfg(feature = "local")]
     {
         assert_eq!(
@@ -529,7 +594,7 @@ fn real_text_known_difference() {
         );
         assert_eq!(
             native_rows("", "SELECT CAST(1.0/3 AS TEXT)").unwrap().rows,
-            [["0.333333333333333"]]
+            scalars(&[["0.333333333333333"]])
         );
     }
 }
@@ -633,10 +698,10 @@ fn carriage_returns_reach_sqlite_unchanged() {
     require_sqlite("carriage_returns_reach_sqlite_unchanged");
     let query = "SELECT length('a\r\nb') AS n, hex('x\ry') AS h;\r\n";
     let rows = sandbox_rows("", query).unwrap();
-    assert_eq!(rows.rows, [["4", "780D79"]]);
+    assert_eq!(rows.rows, scalars(&[["4", "780D79"]]));
     let crlf_seed = "CREATE TABLE t(v TEXT);\r\nINSERT INTO t VALUES ('a\r\nb');\r\n";
     let seeded = sandbox_rows(crlf_seed, "SELECT length(v), hex(v) FROM t").unwrap();
-    assert_eq!(seeded.rows, [["4", "610D0A62"]]);
+    assert_eq!(seeded.rows, scalars(&[["4", "610D0A62"]]));
     let script = "-- note\r\nSELECT length('a\r\nb') AS n;\r\nSELECT hex('x\ry') AS h;\r\n";
     let echoed = sandbox_script(crlf_seed, script, true, 5).unwrap();
     assert!(

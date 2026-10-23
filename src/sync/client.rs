@@ -93,6 +93,9 @@ const MAX_PUSH_FILE_BYTES: usize = 8 * 1024 * 1024;
 /// What the learner reads when the server refuses this computer's clock.
 pub const CLOCK_MESSAGE: &str = "The server says this computer's clock looks wrong, so sync has \
      stopped. Set the date and time correctly, then choose Sync now.";
+/// What the learner reads for a pairing stored with an `http://` address
+/// that [`server_origin`] now refuses: its token is never sent again.
+pub const PAIR_AGAIN: &str = "This pairing uses plain http://, which sync no longer uses. Unpair, then pair again with the server's https:// address and a new key.";
 /// What the learner reads when the server no longer knows the device.
 pub const REPAIR_MESSAGE: &str =
     "The server no longer accepts this computer. Unpair it, then pair it again.";
@@ -199,7 +202,8 @@ impl SyncReport {
 pub enum SyncError {
     NotPaired,
     AlreadyPaired,
-    /// The server address won't do (an `https://` one included).
+    /// The server address won't do (a plain `http://` one off this
+    /// computer included).
     BadUrl(String),
     /// The server didn't answer.
     Offline(String),
@@ -261,11 +265,22 @@ impl From<HttpError> for SyncError {
             HttpError::BadUrl(m) => SyncError::BadUrl(m),
             HttpError::Unreachable(m) => SyncError::Offline(m),
             HttpError::TooLarge => SyncError::TooLarge,
-            e @ HttpError::BadResponse(_) => {
+            e @ (HttpError::BadResponse(_) | HttpError::Redirect) => {
                 SyncError::Refused(StatusCode::BAD_GATEWAY, e.to_string())
             }
         }
     }
+}
+
+/// Whether a stored pairing's address is one sync still uses (an older
+/// `http://` LAN pairing isn't).
+fn usable_url(server_url: &str) -> bool {
+    server_origin(server_url).is_ok()
+}
+
+/// The refusal for a stored pairing [`usable_url`] refuses.
+fn pair_again() -> SyncError {
+    SyncError::Refused(StatusCode::UPGRADE_REQUIRED, PAIR_AGAIN.to_string())
 }
 
 /// The server's `{"error": …}` text, or its status.
@@ -538,18 +553,24 @@ impl SyncClient {
     /// Unpairs the profile: stops any sync in flight, revokes the device
     /// on the server when it answers, then forgets the pairing here.
     /// Events, files and preferences stay. `Ok(true)` when the server heard.
+    /// A pairing stored with a refused `http://` address is forgotten here
+    /// without contacting the server (`Ok(false)`): its token is never sent.
     pub async fn unpair(&self, local: &str) -> Result<bool, SyncError> {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.cancel.notify_waiters();
         let _one = self.running.lock().await;
         let st = self.state(local).await?;
-        let told = match self
-            .call(&st.server_url, &st.device_token, Method::POST, UNPAIR, None)
-            .await
-        {
-            // 401: the server had already forgotten the device.
-            Ok((status, _)) => status.is_success() || status == StatusCode::UNAUTHORIZED,
-            Err(_) => false,
+        let told = if !usable_url(&st.server_url) {
+            false
+        } else {
+            match self
+                .call(&st.server_url, &st.device_token, Method::POST, UNPAIR, None)
+                .await
+            {
+                // 401: the server had already forgotten the device.
+                Ok((status, _)) => status.is_success() || status == StatusCode::UNAUTHORIZED,
+                Err(_) => false,
+            }
         };
         let id = local.to_string();
         self.blocking(move |i| i.sync.remove(&id)).await?;
@@ -604,6 +625,10 @@ impl SyncClient {
     }
 
     async fn round(&self, local: &str, report: &mut SyncReport) -> Result<(), SyncError> {
+        // An old `http://` pairing: nothing is sent, the person re-pairs.
+        if !usable_url(&self.state(local).await?.server_url) {
+            return Err(pair_again());
+        }
         self.push(local, report).await?;
         if self.pull(local, report).await? > 0 {
             // A file changed here while the server's version came down:
@@ -671,6 +696,9 @@ impl SyncClient {
             return Err(DownloadError::NotOffered(why));
         }
         let st = self.state(local).await?;
+        if !usable_url(&st.server_url) {
+            return Err(pair_again().into());
+        }
         // Only what the server listed at the last good sync.
         if !self
             .offered(local)
@@ -1169,10 +1197,11 @@ impl Inner {
         let queued = self
             .store
             .count_after(&ids, &self.device_id, st.pushed_seq)?;
-        let state = match (&st.last_error, st.offline) {
-            (Some(_), true) => "offline",
-            (Some(_), false) => "error",
-            (None, _) => "online",
+        let (state, error) = match (&st.last_error, st.offline) {
+            _ if !usable_url(&st.server_url) => ("repair", Some(PAIR_AGAIN.to_string())),
+            (Some(_), true) => ("offline", st.last_error.clone()),
+            (Some(_), false) => ("error", st.last_error.clone()),
+            (None, _) => ("online", None),
         };
         Ok(json!({
             "state": state,
@@ -1180,7 +1209,7 @@ impl Inner {
             "user": st.server_user_name,
             "last_ok_at": st.last_ok_at,
             "queued": queued,
-            "error": st.last_error,
+            "error": error,
         }))
     }
 

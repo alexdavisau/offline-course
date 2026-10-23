@@ -1656,7 +1656,7 @@ fn fixtures_digest() -> BTreeMap<String, (u64, u64)> {
 
 /// The case modules are read in place, never changed: their files hash
 /// the same before and after an event on each, and Git sees no change
-/// under `modules/` since the 2c base.
+/// under `modules/` since the 2c base but R4's (Plan 2f Task 5).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn case_fixtures_untouched() {
     let before = fixtures_digest();
@@ -1676,16 +1676,27 @@ async fn case_fixtures_untouched() {
         .await;
     }
     assert_eq!(fixtures_digest(), before);
+    // Only R4's helpers and version bumps (Plan 2f Task 5) have changed.
+    const R4: [&str; 7] = [
+        "modules/case-0/_lib/casecheck.py",
+        "modules/case-0/module.toml",
+        "modules/case-1/_lib/casecheck.py",
+        "modules/case-1/module.toml",
+        "modules/sql/_lib/sqlcheck.py",
+        "modules/sql/_lib/test_sqlcheck.py",
+        "modules/sql/module.toml",
+    ];
     if repo(".git").exists() {
         let out = std::process::Command::new("git")
-            .args(["diff", "--exit-code", "--stat", "23b040c", "--", "modules/"])
+            .args(["diff", "--name-only", "23b040c", "--", "modules/"])
             .current_dir(repo("."))
             .output();
         if let Ok(out) = out {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let changed: Vec<&str> = text.lines().filter(|l| !R4.contains(l)).collect();
             assert!(
-                out.status.success(),
-                "modules/ changed since 23b040c: {}",
-                String::from_utf8_lossy(&out.stdout)
+                out.status.success() && changed.is_empty(),
+                "modules/ changed since 23b040c beyond R4: {changed:?}"
             );
         }
     }

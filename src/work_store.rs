@@ -31,6 +31,12 @@ pub enum WorkError {
     BadAnswers(String),
     /// The device's `edited_at` is outside the allowed window.
     BadClock,
+    /// A page save would replace another device's waiting copy of the
+    /// file (named here); use it or dismiss it first.
+    UnresolvedConflict(String),
+    /// A dismiss of a `.conflict` copy (named here) that changed since the
+    /// page was shown it: nothing was deleted.
+    CopyChanged(String),
     Io(io::Error),
     Db(FileError),
 }
@@ -42,6 +48,11 @@ impl fmt::Display for WorkError {
             WorkError::NotFound(n) => write!(f, "there is no {n}"),
             WorkError::TooLarge(msg) | WorkError::BadAnswers(msg) => write!(f, "{msg}"),
             WorkError::BadClock => write!(f, "{}", crate::accounts::files::BAD_CLOCK),
+            WorkError::UnresolvedConflict(n) => write!(
+                f,
+                "{n} has another device's copy waiting: use it or dismiss it first"
+            ),
+            WorkError::CopyChanged(n) => write!(f, "{n} changed since it was shown: choose again"),
             WorkError::Io(e) => write!(f, "{e}"),
             WorkError::Db(e) => write!(f, "{e}"),
         }
@@ -71,6 +82,8 @@ impl From<FileError> for WorkError {
             FileError::TooLarge(msg) => WorkError::TooLarge(msg),
             FileError::BadClock => WorkError::BadClock,
             FileError::ConflictName(n) => WorkError::NotEditable(n),
+            FileError::UnresolvedConflict(n) => WorkError::UnresolvedConflict(n),
+            FileError::CopyChanged(n) => WorkError::CopyChanged(n),
             e => WorkError::Db(e),
         }
     }
@@ -206,6 +219,20 @@ fn starter_bytes(l: &Lesson, name: &str) -> Result<Option<Vec<u8>>, WorkError> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+/// A `.conflict` copy as a page was shown it, for a conditional dismiss:
+/// its `seq` (the server) and the digest of its content ([`copy_digest`],
+/// the identity on disk, where there is no `seq`). Neither: unconditional.
+#[derive(Debug, Clone, Default)]
+pub struct Seen {
+    pub seq: Option<i64>,
+    pub digest: Option<String>,
+}
+
+/// The identity of a copy's content: SHA-256, lowercase hex.
+pub fn copy_digest(content: &str) -> String {
+    crate::accounts::token::digest(content)
 }
 
 /// A learner's working files: on disk (local) or in the database (server).
@@ -414,13 +441,17 @@ impl WorkStore {
     }
 
     /// Dismisses a `.conflict` copy; any other name is refused. On the
-    /// server it leaves a tombstone, so other devices drop theirs.
+    /// server it leaves a tombstone, so other devices drop theirs. With
+    /// `seen` (the copy as the page read it), a copy that changed since is
+    /// kept ([`WorkError::CopyChanged`]): on the server by its `seq`, on
+    /// disk (no `seq`) by the digest of its content (Plan 2f N8, N13).
     pub fn dismiss(
         &self,
         learner: &str,
         m: &Module,
         l: &Lesson,
         name: &str,
+        seen: &Seen,
     ) -> Result<(), WorkError> {
         if !is_conflict(name) {
             return Err(WorkError::NotEditable(name.to_string()));
@@ -433,6 +464,22 @@ impl WorkStore {
                 let dir = ws.dir(learner, m, l)?;
                 let path = safe_join_existing(&dir, name)
                     .map_err(|_| WorkError::NotEditable(name.to_string()))?;
+                // A sync pull may have written a newer copy over the one
+                // shown: compare before removing. (The pull's write could
+                // still land between the two, a window of microseconds in
+                // this process; accepted.)
+                if let Some(want) = &seen.digest {
+                    match std::fs::read_to_string(&path) {
+                        Ok(now) if copy_digest(&now) != *want => {
+                            return Err(WorkError::CopyChanged(name.to_string()))
+                        }
+                        Ok(_) => {}
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                            return Err(WorkError::NotFound(name.to_string()))
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                }
                 match std::fs::remove_file(path) {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => {
                         Err(WorkError::NotFound(name.to_string()))
@@ -442,7 +489,7 @@ impl WorkStore {
             }
             WorkStore::Db(files) => {
                 file_route_name(l, name)?;
-                if files.delete(learner, &m.id, &l.key, revision(l), name)? {
+                if files.dismiss(learner, &m.id, &l.key, revision(l), name, seen.seq)? {
                     Ok(())
                 } else {
                     Err(WorkError::NotFound(name.to_string()))
