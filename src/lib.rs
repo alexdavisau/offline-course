@@ -8,6 +8,7 @@ pub mod frontmatter;
 pub mod game;
 pub mod https;
 pub mod image;
+pub mod insights;
 pub mod module;
 pub mod nvim;
 pub mod process;
