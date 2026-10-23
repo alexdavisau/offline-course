@@ -1399,6 +1399,9 @@ async fn check(
             "optional_met": tally.optional_met,
             "blank": blank,
             "fault": fault,
+            // Read only by Insights, to tell attempts at an older version
+            // of the lesson from current ones. Older apps keep it as sent.
+            "revision": t.lesson().revision,
         }),
     );
     // In an event the check's hint text waits for the lesson's hint to

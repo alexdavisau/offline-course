@@ -2458,3 +2458,98 @@ async fn opens_never_reach_a_pull_or_the_audit() {
     assert_eq!(local_after, after);
     assert_eq!(after.events, before.events);
 }
+
+/// Plan 2g Task 5 (example 16, the sync half): a new attempt, written by
+/// the app's own `check` with its `revision`, syncs both ways. A local
+/// attempt pushes and is stored with the key; a server attempt pulls into a
+/// second local. Every sync is `Ok` and `sync-audit` agrees on all three.
+#[tokio::test(flavor = "multi_thread")]
+async fn ex16_new_attempts_sync_both_ways() {
+    use axum::extract::connect_info::MockConnectInfo;
+    use trainer::web::auth::SESSION_COOKIE;
+
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    let one = Local::new();
+    let me = one.profile("Alex");
+    one.pair(&server, &alex, &me).await;
+    let two = Local::new();
+    let you = two.profile("Alex again");
+    two.pair(&server, &alex, &you).await;
+    one.sync(&me).await;
+    two.sync(&you).await;
+
+    // A local attempt, from the app's own check handler.
+    let (status, v) = one
+        .send(
+            "POST",
+            "/api/lessons/sync/02-answer/check",
+            Some(&me),
+            true,
+            Some(json!({"answer": "nope"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let report = one.sync(&me).await;
+    assert_eq!(report.pushed_events, 1, "{report:?}");
+    assert!(report.rejected.is_empty(), "{report:?}");
+    let pushed = server
+        .state
+        .store
+        .events_for(&alex.id)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.kind == EventKind::Attempt)
+        .expect("the server stored the pushed attempt");
+    assert_eq!(pushed.detail["revision"], 1, "{:?}", pushed.detail);
+
+    // A server attempt, from the server's own check handler.
+    let (secret, _) = server.server().sessions.create(&alex.id).unwrap();
+    let peer: SocketAddr = "192.168.1.50:50000".parse().unwrap();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/lessons/sync/02-answer/check")
+        .header("host", "192.168.1.22:8747")
+        .header("origin", "http://192.168.1.22:8747")
+        .header("content-type", "application/json")
+        .header("cookie", format!("{SESSION_COOKIE}={secret}"))
+        .body(Body::from(json!({"answer": "still no"}).to_string()))
+        .unwrap();
+    let res = app(server.state.clone())
+        .layer(MockConnectInfo(peer))
+        .oneshot(req)
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let on_server = server.state.store.events_for(&alex.id).unwrap();
+    let theirs: Vec<_> = on_server
+        .iter()
+        .filter(|e| e.kind == EventKind::Attempt && e.device_id == server.state.device_id)
+        .collect();
+    assert_eq!(theirs.len(), 1, "{on_server:?}");
+    assert_eq!(theirs[0].detail["revision"], 1);
+
+    // Everything reaches both locals, key intact.
+    for (local, who) in [(&one, &me), (&two, &you)] {
+        local.sync(who).await;
+        let stored = local.state.store.events_for(&who.id).unwrap();
+        let attempts: Vec<_> = stored
+            .iter()
+            .filter(|e| e.kind == EventKind::Attempt)
+            .collect();
+        assert_eq!(attempts.len(), 2, "{stored:?}");
+        assert!(attempts.iter().all(|e| e.detail["revision"] == 1));
+        let again = local.sync(who).await;
+        assert_eq!(again.pulled_events, 0, "{again:?}");
+        assert_eq!(again.pushed_events, 0, "{again:?}");
+    }
+    let server_audit = trainer::sync::audit(server.data.path(), &alex.id).unwrap();
+    assert_eq!(
+        trainer::sync::audit(one.data.path(), &me.id).unwrap(),
+        server_audit
+    );
+    assert_eq!(
+        trainer::sync::audit(two.data.path(), &you.id).unwrap(),
+        server_audit
+    );
+}

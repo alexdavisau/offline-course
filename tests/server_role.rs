@@ -454,6 +454,50 @@ async fn answer_lesson_checks_on_server() {
     assert!(!s.data.path().join("work").exists());
 }
 
+/// Plan 2g Task 5, the server half of `attempt_records_the_lesson_revision`
+/// (tests/api.rs): the shared handler writes the same key in this role.
+#[tokio::test]
+async fn attempt_records_the_lesson_revision() {
+    let modules = modules_dir();
+    let dir = modules.path().to_path_buf();
+    let s = server_over_with(&dir, Some(modules), &[ORIGIN]);
+    let wrong = || {
+        json_req(
+            "POST",
+            "/api/lessons/srv/01-answer/check",
+            json!({"answer": "bye"}),
+        )
+    };
+    let attempts = |s: &Server| {
+        s.state
+            .store
+            .events_for(&s.user_id)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.kind == EventKind::Attempt)
+            .map(|e| e.detail["revision"].clone())
+            .collect::<Vec<_>>()
+    };
+    let (status, v) = send(&s.app, wrong()).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(attempts(&s), vec![json!(1)]);
+
+    let p = dir.join("srv/01-ch/01-answer/lesson.md");
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replacen("work_area", "revision = 3\nwork_area", 1)).unwrap();
+    let (loaded, errors) = load_modules(&dir);
+    assert!(errors.is_empty(), "{errors:?}");
+    s.state.modules.swap(loaded, errors);
+    let (status, v) = send(&s.app, wrong()).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let got = attempts(&s);
+    assert_eq!(got.len(), 2);
+    assert!(
+        got.contains(&json!(1)) && got.contains(&json!(3)),
+        "{got:?}"
+    );
+}
+
 /// The card for module `id` in `GET /api/modules`.
 async fn card(app: &Router, id: &str) -> Value {
     let (_, cards) = send(app, get("/api/modules")).await;
