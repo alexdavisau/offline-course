@@ -12,6 +12,9 @@ import { h, errorBox, manageNav, subNav, enc } from "../ui.js";
 import {
   DASH,
   EMPTY_TEXT,
+  NO_ATTEMPTS_TEXT,
+  NO_PEOPLE_TEXT,
+  NO_STARTERS_TEXT,
   attemptsText,
   assignmentText,
   emptyNote,
@@ -39,10 +42,14 @@ export function resetInsightsFilters() {
   filters.includeStaff = false;
 }
 
+/** Whether a toggle is on: an empty table may then be the filters' doing. */
+const toggled = () => filters.includeDisabled || filters.includeStaff;
+
 const HOME = "#/manage/insights";
 const PEOPLE = "#/manage/insights/people";
-const funnelHref = (course) => `${HOME}/c/${enc(course)}`;
-const lessonHref = (course, key) => `${funnelHref(course)}/l/${enc(key)}`;
+export const funnelHref = (course) => `${HOME}/c/${enc(course)}`;
+export const lessonHref = (course, key) => `${funnelHref(course)}/l/${enc(key)}`;
+export const peopleHref = (course) => (course ? `${PEOPLE}?course=${enc(course)}` : PEOPLE);
 
 function csvLink(table, params, label = "Download CSV") {
   return h("a", { class: "button csv-link", download: true, href: api.insightsCsvHref(table, { ...filters, ...params }) }, label);
@@ -87,7 +94,7 @@ function sortableTable(columns, rows, state, caption) {
         ),
       ),
     );
-    const body = sorted.map((r) => h("tr", {}, ...columns.map((c) => h("td", { class: c.num ? "num" : c.text ? "name-cell" : null }, c.cell(r)))));
+    const body = sorted.map((r) => h("tr", {}, ...columns.map((c) => h("td", { class: c.num ? "num" : c.text || c.wide ? "name-cell" : null }, c.cell(r)))));
     wrap.replaceChildren(h("table", {}, caption ? h("caption", { class: "visually-hidden" }, caption) : null, h("thead", {}, h("tr", {}, ...head)), h("tbody", {}, ...body)));
   };
   draw();
@@ -259,7 +266,7 @@ export async function insightsFunnelView({ course }, ctx) {
         nodes: [
           h("p", { class: "meta" }, `Version ${v.course.version} · ${plural(v.starters, "person", "people")} started`),
           note(versionNote(v.course, v.older_version_people)),
-          note(emptyNote(v.meta, v.starters)),
+          note(emptyNote(v.meta, v.starters, { filtered: toggled(), none: NO_STARTERS_TEXT })),
           stalls.length
             ? h(
                 "div",
@@ -313,7 +320,7 @@ export async function insightsLessonView({ course, key }, ctx) {
         title: v.title,
         nodes: [
           note(revisionNote(v.revision, v.revision_since)),
-          note(emptyNote(v.meta, v.pass_rate.d)),
+          note(emptyNote(v.meta, v.pass_rate.d, { filtered: toggled(), none: NO_ATTEMPTS_TEXT })),
           h("div", { class: "table-scroll" }, h("table", { class: "figures" }, h("caption", { class: "visually-hidden" }, "Figures"), h("tbody", {}, ...figures))),
           h("div", { class: "insights-actions" }, csvLink("lesson", { ...params, part: "figures" }, "Download CSV (figures)")),
           h("h2", {}, "Most common failure reasons"),
@@ -366,10 +373,13 @@ export async function insightsPeopleView(params, ctx) {
       titles.set(c.id, c.title);
       select.append(h("option", { value: c.id }, c.title));
     }
-    select.value = course;
   } catch {
     // Only "All courses".
   }
+  // A course the list doesn't hold (removed since, or the list failed):
+  // offered by its id, so the select says what the table is filtered by.
+  if (course && !titles.has(course)) select.append(h("option", { value: course }, course));
+  select.value = course;
   const sort = { key: "name", dir: "asc" };
   const columns = [
     { key: "name", label: "Name", text: true, value: (p) => `${p.display_name} ${p.username}`, cell: (p) => p.display_name },
@@ -379,7 +389,7 @@ export async function insightsPeopleView(params, ctx) {
     {
       key: "stopped",
       label: "Stopped",
-      num: true,
+      wide: true,
       value: (p) => p.stopped.length,
       cell: (p) => (p.stopped.length ? [String(p.stopped.length), h("span", { class: "meta cell-list" }, p.stopped.map(title).join(", "))] : "0"),
     },
@@ -387,12 +397,14 @@ export async function insightsPeopleView(params, ctx) {
     {
       key: "stuck_on",
       label: "Stuck on",
+      wide: true,
       value: (p) => p.stuck_on.length,
       cell: (p) => (p.stuck_on.length ? h("ul", { class: "cell-links" }, ...p.stuck_on.map((s) => h("li", {}, h("a", { href: lessonHref(s.course, s.key) }, `${title(s.course)} › ${s.title}`)))) : DASH),
     },
     {
       key: "assignments",
       label: "Assignments",
+      wide: true,
       value: (p) => p.assignments.length,
       cell: (p) =>
         p.assignments.length
@@ -414,7 +426,7 @@ export async function insightsPeopleView(params, ctx) {
     load: () => api.insightsPeople({ ...filters, course }),
     draw: (v) => ({
       nodes: [
-        note(emptyNote(v.meta, v.people.length)),
+        note(emptyNote(v.meta, v.people.length, { filtered: toggled() || !!course, none: NO_PEOPLE_TEXT })),
         v.people.length ? sortableTable(columns, v.people, sort, "People") : null,
         h("div", { class: "insights-actions" }, csvLink("people", { course })),
       ],
@@ -422,7 +434,26 @@ export async function insightsPeopleView(params, ctx) {
   });
   select.addEventListener("change", () => {
     course = select.value;
+    // Back from a lesson comes back to this course's People.
+    if (globalThis.history && history.replaceState) history.replaceState(null, "", peopleHref(course));
     s.reload();
   });
   return s.node;
+}
+
+// ---------- routes ----------
+
+/**
+ * The Insights screen for a split hash (`splitHash` in links.js), or null:
+ * `{view, params}` for `manage/insights`, `…/people[?course=]`,
+ * `…/c/<course>` and `…/c/<course>/l/<key>`.
+ */
+export function insightsRoute(parts, params = new URLSearchParams()) {
+  if (parts[0] !== "manage" || parts[1] !== "insights") return null;
+  const [, , a, course, l, key] = parts;
+  if (parts.length === 2) return { view: insightsCoursesView, params: {} };
+  if (parts.length === 3 && a === "people") return { view: insightsPeopleView, params: { course: params.get("course") || "" } };
+  if (parts.length === 4 && a === "c") return { view: insightsFunnelView, params: { course } };
+  if (parts.length === 6 && a === "c" && l === "l") return { view: insightsLessonView, params: { course, key } };
+  return null;
 }

@@ -147,15 +147,24 @@ export function assignmentText(a, today = localToday()) {
 }
 
 /**
- * What a successful view says when it has no rows to show: nothing yet
- * recorded (no rows read at all), or nothing the filters let through.
- * `null` when there are rows. An error is never passed here: it shows
- * its errorBox instead.
+ * What a successful view says when it has no rows to show: `null` when
+ * there are rows; nothing yet recorded (no rows read at all); nothing the
+ * filters let through, only when `filtered` (a toggle or the course filter
+ * is on); otherwise the screen's own `none` ("No one has started this
+ * course"). An error is never passed here: it shows its errorBox instead.
  */
-export function emptyNote(meta, shown) {
+export function emptyNote(meta, shown, { filtered = false, none = FILTERED_TEXT } = {}) {
   if (!meta || meta.rows_read === 0) return EMPTY_TEXT;
-  return shown > 0 ? null : FILTERED_TEXT;
+  if (shown > 0) return null;
+  return filtered ? FILTERED_TEXT : none;
 }
+
+/** The funnel's note when nobody has started the course. */
+export const NO_STARTERS_TEXT = "No one has started this course";
+/** A lesson's note when nobody has tried it. */
+export const NO_ATTEMPTS_TEXT = "No one has tried this lesson";
+/** People's note when nobody is counted, with no filter on. */
+export const NO_PEOPLE_TEXT = "No one to show yet";
 
 /** A failed Refresh: within 30 s of the last one it says when to try. */
 export function refreshText(err) {

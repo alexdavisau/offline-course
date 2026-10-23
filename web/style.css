@@ -2105,7 +2105,10 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 .insights thead th { padding: 0 2px; white-space: nowrap; }
 .insights .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .insights .name-cell, .insights .cell-list, .insights .cell-links, .insights .insights-notes li, .insights .stall-points li, .insights .insights-empty { overflow-wrap: anywhere; }
-.insights .name-cell { min-width: 6rem; }
+/* Wide enough to read as a column: a long unbroken string wraps inside it
+   (the table scrolls in its box) instead of a tower a few letters wide. */
+.insights .name-cell { min-width: 11em; }
+.insights .name-cell a { display: inline-block; min-height: 44px; min-width: 44px; padding: 11px 0; box-sizing: border-box; line-height: 22px; }
 .insights .sort-button { min-height: 44px; min-width: 44px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; font-size: 14px; color: var(--muted); }
 .insights th[aria-sort] .sort-button { color: var(--text); }
 .insights th[aria-sort="ascending"] .sort-button::after { content: " \2191"; }

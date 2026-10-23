@@ -22,9 +22,13 @@ import {
   eventPlayText,
   removedText,
   timedFromText,
+  NO_STARTERS_TEXT,
+  NO_ATTEMPTS_TEXT,
+  NO_PEOPLE_TEXT,
 } from "../../web/views/insights_format.js";
+import { splitHash } from "../../web/links.js";
 import * as api from "../../web/api.js";
-import { insightsCoursesView, insightsFunnelView, insightsLessonView, insightsPeopleView, resetInsightsFilters } from "../../web/views/manage_insights.js";
+import { insightsCoursesView, insightsFunnelView, insightsLessonView, insightsPeopleView, resetInsightsFilters, insightsRoute, lessonHref, funnelHref, peopleHref } from "../../web/views/manage_insights.js";
 
 const FORMAT_SRC = fs.readFileSync(new URL("../../web/views/insights_format.js", import.meta.url), "utf8");
 const VIEWS_SRC = fs.readFileSync(new URL("../../web/views/manage_insights.js", import.meta.url), "utf8");
@@ -145,8 +149,10 @@ test("overdue is judged against the viewer's own date", () => {
 
 test("an empty view says so; a filtered one says so differently; a failed one never does", async () => {
   assert.equal(emptyNote({ rows_read: 0 }, 0), EMPTY_TEXT);
-  assert.equal(emptyNote({ rows_read: 12 }, 0), FILTERED_TEXT);
-  assert.equal(emptyNote({ rows_read: 12 }, 3), null);
+  assert.equal(emptyNote({ rows_read: 0 }, 0, { filtered: true }), EMPTY_TEXT);
+  assert.equal(emptyNote({ rows_read: 12 }, 0, { filtered: true, none: "x" }), FILTERED_TEXT);
+  assert.equal(emptyNote({ rows_read: 12 }, 0, { filtered: false, none: "x" }), "x", "no filter on: the screen's own words");
+  assert.equal(emptyNote({ rows_read: 12 }, 3, { filtered: true }), null);
   assert.equal(EMPTY_TEXT, "No progress recorded yet");
   assert.equal(FILTERED_TEXT, "No one matches these filters");
 
@@ -154,9 +160,13 @@ test("an empty view says so; a filtered one says so differently; a failed one ne
   assert.ok(textOf(empty.node).includes(EMPTY_TEXT));
   assert.ok(!textOf(empty.node).includes(FILTERED_TEXT));
 
-  const filtered = await render(() => insightsPeopleView({}, ctx()), { people: peopleBody({ meta: meta({ rows_read: 40 }), people: [] }) });
-  assert.ok(textOf(filtered.node).includes(FILTERED_TEXT));
+  const filtered = await render(() => insightsPeopleView({ course: "demo" }, ctx()), { people: peopleBody({ meta: meta({ rows_read: 40 }), people: [] }) });
+  assert.ok(textOf(filtered.node).includes(FILTERED_TEXT), "the course filter is on");
   assert.ok(!textOf(filtered.node).includes(EMPTY_TEXT));
+
+  const nobody = await render(() => insightsPeopleView({}, ctx()), { people: peopleBody({ meta: meta({ rows_read: 40 }), people: [] }) });
+  assert.ok(textOf(nobody.node).includes(NO_PEOPLE_TEXT));
+  assert.ok(!textOf(nobody.node).includes(FILTERED_TEXT), "no filter on, so the filters aren't blamed");
 
   const failed = await render(() => insightsPeopleView({}, ctx()), { people: { status: 500, body: { error: "Something went wrong on the server." } } });
   const t = textOf(failed.node);
@@ -257,11 +267,26 @@ test("manageNav lists Insights last", () => {
   );
 });
 
-test("the four Insights routes are wired", () => {
-  for (const view of ["insightsCoursesView", "insightsFunnelView", "insightsLessonView", "insightsPeopleView"]) {
-    assert.ok(APP_SRC.includes(`show(await ${view}(`), `app.js shows ${view}`);
+test("the four Insights routes match their hashes, encoded / and # included", () => {
+  const route = (hash) => {
+    const { parts, params } = splitHash(hash);
+    const r = insightsRoute(parts, params);
+    return r && { view: r.view, params: r.params };
+  };
+  assert.deepEqual(route("#/manage/insights"), { view: insightsCoursesView, params: {} });
+  assert.deepEqual(route("#/manage/insights/people"), { view: insightsPeopleView, params: { course: "" } });
+  assert.deepEqual(route("#/manage/insights/people?course=a%20b"), { view: insightsPeopleView, params: { course: "a b" } });
+  assert.deepEqual(route("#/manage/insights/c/de%2Fmo"), { view: insightsFunnelView, params: { course: "de/mo" } });
+  assert.deepEqual(route("#/manage/insights/c/demo/l/L%2F1%231"), { view: insightsLessonView, params: { course: "demo", key: "L/1#1" } });
+  // The links the screens build come back as what they name.
+  assert.deepEqual(route(lessonHref("c/1", "k#?/2")), { view: insightsLessonView, params: { course: "c/1", key: "k#?/2" } });
+  assert.deepEqual(route(funnelHref("x?y")), { view: insightsFunnelView, params: { course: "x?y" } });
+  assert.deepEqual(route(peopleHref("p&q")), { view: insightsPeopleView, params: { course: "p&q" } });
+  for (const bad of ["#/manage/insights/c", "#/manage/insights/c/demo/l", "#/manage/insights/c/demo/x/L1", "#/manage/insights/nope", "#/manage/courses"]) {
+    assert.equal(route(bad), null, bad);
   }
-  assert.match(APP_SRC, /sub === "insights"/);
+  assert.match(APP_SRC, /insightsRoute\(parts, params\)/, "app.js routes through the matcher");
+  assert.match(APP_SRC, /return splitHash\(location\.hash\)/, "and splits the hash the same way");
 });
 
 // ---------- the views, on a stand-in DOM ----------
@@ -594,4 +619,69 @@ test("People sorts by name, filters by course, and shows assignments with overdu
     ["Bea", "Al"],
     "any column sorts; a missing last active goes last",
   );
+});
+
+test("an empty funnel or lesson says so in its own words, and blames filters only when one is on", async () => {
+  const funnel = (over) => funnelBody({ starters: 0, older_version_people: 0, stall_points: [], rows: [], ...over });
+  let r = await render(() => insightsFunnelView({ course: "demo" }, ctx()), { funnel: funnel() });
+  assert.ok(textOf(r.node).includes(NO_STARTERS_TEXT));
+  assert.ok(!textOf(r.node).includes(FILTERED_TEXT));
+  button(r.node, "Include staff").fire("click");
+  await settle();
+  assert.ok(textOf(r.node).includes(FILTERED_TEXT), "with a toggle on, the filters may be why");
+  assert.ok(!textOf(r.node).includes(NO_STARTERS_TEXT));
+
+  const lesson = lessonBody({ pass_rate: { n: 0, d: 0, pct: null }, reasons: [], stuck: [] });
+  r = await render(() => insightsLessonView({ course: "demo", key: "L2" }, ctx()), { lesson });
+  assert.ok(textOf(r.node).includes(NO_ATTEMPTS_TEXT));
+  assert.ok(!textOf(r.node).includes(FILTERED_TEXT));
+  button(r.node, "Include disabled").fire("click");
+  await settle();
+  assert.ok(textOf(r.node).includes(FILTERED_TEXT));
+  assert.ok(!textOf(r.node).includes(NO_ATTEMPTS_TEXT));
+});
+
+test("a course in the URL that the list doesn't hold is still the select's value", async () => {
+  const { node, calls } = await render(() => insightsPeopleView({ course: "gone" }, ctx()), { people: peopleBody(), courses: coursesBody() });
+  const select = find(node, (x) => x.tag === "select");
+  const options = byTag(select, "option").map((o) => [o.attrs.value, o.textContent]);
+  assert.deepEqual(options.at(-1), ["gone", "gone"], "offered by its id");
+  assert.equal(options.filter(([v]) => v === "gone").length, 1);
+  assert.equal(select.value, "gone");
+  assert.ok(calls.includes("GET /api/manage/insights/people?course=gone"));
+  // A course the list holds isn't added twice.
+  const known = await render(() => insightsPeopleView({ course: "b" }, ctx()), { people: peopleBody(), courses: coursesBody() });
+  assert.equal(byTag(find(known.node, (x) => x.tag === "select"), "option").filter((o) => o.attrs.value === "b").length, 1);
+});
+
+test("changing People's course keeps it in the address, so Back returns to it", async () => {
+  const replaced = [];
+  globalThis.history = { replaceState: (...a) => replaced.push(a[2]) };
+  try {
+    const { node } = await render(() => insightsPeopleView({}, ctx()), { people: peopleBody(), courses: coursesBody() });
+    const select = find(node, (x) => x.tag === "select");
+    select.value = "a b";
+    select.fire("change");
+    await settle();
+    select.value = "";
+    select.fire("change");
+    await settle();
+  } finally {
+    delete globalThis.history;
+  }
+  assert.deepEqual(replaced, ["#/manage/insights/people?course=a%20b", "#/manage/insights/people"]);
+});
+
+test("long names, titles and People's list cells get a readable column", async () => {
+  const { node } = await render(() => insightsPeopleView({}, ctx()), { people: peopleBody(), courses: coursesBody() });
+  const bea = rowsOf(node).find((tr) => tr.children[0].textContent === "Bea");
+  // Name, username, stopped, stuck on and assignments wrap in a name cell; counts and dates don't.
+  assert.deepEqual(
+    bea.children.map((td) => td.className || ""),
+    ["name-cell", "name-cell", "num", "num", "name-cell", "", "name-cell", "name-cell"],
+  );
+  const css = fs.readFileSync(new URL("../../web/style.css", import.meta.url), "utf8");
+  const rule = /\.insights \.name-cell \{ min-width: (\d+)em; \}/.exec(css);
+  assert.ok(rule && Number(rule[1]) >= 10 && Number(rule[1]) <= 12, "a 10–12em column");
+  assert.match(css, /\.insights \.name-cell, [^{]*\{ overflow-wrap: anywhere; \}/);
 });
