@@ -555,6 +555,30 @@ fn rollback_keeps_finishers() {
     assert_eq!(course_of(&f, "ana").unwrap().finish_secs, Some(0));
 }
 
+/// Ruling S18: after a rollback, a pass whose attempts all carry the
+/// higher revision has no counted attempt. It is left out of the median
+/// and the first-time share, and the figure is approximate.
+#[test]
+fn rollback_leaves_uncounted_passes_out_of_the_median() {
+    use trainer::insights::{views::lesson_view, Filter};
+    let mut fx = Fx::new();
+    fx.learner("bo");
+    fx.revise("L1", 2);
+    fx.attempt_rev("bo", "L1", Pass, json!(2), 2 * DAY);
+    fx.pass_only("bo", "L1", 2, 2 * DAY);
+    fx.revise("L1", 1);
+    let f = fx.facts();
+    let l = &course_of(&f, "bo").unwrap().lessons["L1"];
+    assert!(l.current_pass_at.is_some());
+    assert_eq!(l.attempts_before_pass, None);
+    assert!(l.abp_approximate);
+    let v = lesson_view(&f, DEMO, "L1", &Filter::default()).unwrap();
+    assert_eq!(v.attempts_median, None);
+    assert_eq!(v.first_time, Ratio::new(0, 0));
+    assert!(v.abp_approximate);
+    assert_eq!(v.pass_rate, Ratio::new(1, 1));
+}
+
 /// Windows are durations back from `now`, and future times are clamped.
 #[test]
 fn windows_are_durations() {

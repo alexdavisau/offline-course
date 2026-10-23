@@ -321,6 +321,24 @@ impl Fx {
         self.event(who, key, EventKind::Attempt, detail, ago_secs)
     }
 
+    /// One attempt on `key` whose `detail.revision` is `revision` as it is
+    /// (any JSON: a number, or a malformed value a device might sync), as
+    /// a Task 5 check route writes it.
+    pub fn attempt_rev(
+        &mut self,
+        who: &str,
+        key: &str,
+        how: Try,
+        revision: Value,
+        ago_secs: i64,
+    ) -> Event {
+        let mut e = self.attempt(who, key, how, ago_secs);
+        let stored = self.events.last_mut().expect("the attempt just written");
+        stored.detail["revision"] = revision;
+        e.detail = stored.detail.clone();
+        e
+    }
+
     /// A passing attempt and its `passed` event at `revision`, at the same
     /// time, as the check route writes them (ruling S9).
     pub fn pass(&mut self, who: &str, key: &str, revision: u32, ago_secs: i64) {

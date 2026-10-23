@@ -645,6 +645,14 @@ pub fn event_revision(e: &Event) -> u64 {
         .unwrap_or(0)
 }
 
+/// The lesson revision an attempt was checked against (Plan 2g, §3.9):
+/// `detail.revision` when it is a JSON unsigned integer. Anything else (no
+/// key, a string, a negative number, a float or `null`, as an older app or
+/// a device might send) is no revision, never revision 0.
+pub fn attempt_revision(e: &Event) -> Option<u64> {
+    e.detail.get("revision").and_then(|v| v.as_u64())
+}
+
 /// Whether `e` is a pass of `l` at its current revision or later.
 /// The caller has already matched `e.lesson_id` to the lesson.
 pub fn is_current_pass(e: &Event, l: &Lesson) -> bool {

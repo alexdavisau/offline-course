@@ -14,6 +14,8 @@
 //! goal labels.
 
 pub mod identity;
+pub mod reasons;
+pub mod views;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -25,10 +27,16 @@ use crate::check::CheckSpec;
 use crate::courses::assign::{self, Assignment, Status};
 use crate::courses::visibility::Visibility;
 use crate::module::{Lesson, Module};
-use crate::progress::{done_keys, event_revision, is_current_pass, is_team_id, Event, EventKind};
+use crate::progress::{
+    attempt_revision, done_keys, event_revision, is_current_pass, is_team_id, Event, EventKind,
+};
 use crate::web::ModuleSet;
 
 pub use identity::Anomalies;
+pub use reasons::{GoalLabel, Reason, SqlClass};
+
+/// A failure-reason bucket: a verified goal (or none) and the reason.
+pub type ReasonKey = (Option<GoalLabel>, Reason);
 
 /// Started, not Finished, and no activity for this long (§3.3, OD-1).
 pub const STOPPED_AFTER: i64 = 14 * 86_400;
@@ -157,11 +165,91 @@ pub struct PersonCourse {
     pub lessons: BTreeMap<String, PersonLesson>,
 }
 
-/// One person on one lesson of the lesson set.
+/// One person on one lesson of the lesson set (§3.3).
+///
+/// A **counted** attempt is one whose [`attempt_revision`] is `None` or
+/// equals the lesson's current revision.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct PersonLesson {
+    /// At least one attempt on the lesson, at any revision.
+    pub attempted: bool,
+    /// Counted failed attempts: `passed: false`, not a fault, not blank.
+    /// Failures after a pass count too.
+    pub failed: u32,
     /// Their first current pass.
     pub current_pass_at: Option<i64>,
+    /// A `hinted` at the current revision or later.
+    pub hinted_current: bool,
+    /// A `revealed` at the current revision or later.
+    pub revealed_current: bool,
+    /// A `revealed` at any revision.
+    pub revealed_any: bool,
+    /// A `revealed`, and a current pass at or after it.
+    pub needed_answer: bool,
+    /// With a current pass: the counted attempts at or before the first
+    /// one, the passing attempt included. `None` without a pass, or when
+    /// none is counted (ruling S18).
+    pub attempts_before_pass: Option<u32>,
+    /// A counted attempt had no revision, or (S18) a pass had no counted
+    /// attempt: the figure is approximate.
+    pub abp_approximate: bool,
+    /// With a current pass: seconds from the first open at or before it,
+    /// or else from the first attempt, hint or reveal; clamped at 0.
+    pub time: Option<(i64, TimeFrom)>,
+    /// Stuck (not Stopped in the course, no current pass, and
+    /// [`STUCK_FAILED_ATTEMPTS`] counted failures or a reveal): since the
+    /// earlier of the third failure and the first reveal.
+    pub stuck_since: Option<i64>,
+    /// Counted failed attempts by verified goal and reason; one count per
+    /// attempt per bucket (ruling S2). Plan 2g Task 3 fills it.
+    #[serde(serialize_with = "reasons_as_list")]
+    pub reasons: BTreeMap<ReasonKey, u32>,
+}
+
+/// What a lesson time is measured from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeFrom {
+    /// The first `lesson_opens` row at or before the pass.
+    Open,
+    /// The first attempt, hint or reveal (understates reading time).
+    FirstEvent,
+}
+
+/// JSON maps need string keys, so the reasons serialise as a list of
+/// `{goal, reason, attempts}`.
+fn reasons_as_list<S: serde::Serializer>(
+    m: &BTreeMap<ReasonKey, u32>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Entry {
+        goal: Option<GoalLabel>,
+        reason: Reason,
+        attempts: u32,
+    }
+    s.collect_seq(m.iter().map(|(&(goal, reason), &attempts)| Entry {
+        goal,
+        reason,
+        attempts,
+    }))
+}
+
+/// Who the views count (§3.8, OD-7): disabled people and staff are left
+/// out unless included. `course` narrows the People view to one course's
+/// starters and assignees.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filter {
+    pub include_disabled: bool,
+    pub include_staff: bool,
+    pub course: Option<String>,
+}
+
+impl Filter {
+    /// Whether `p` is counted under this filter.
+    pub fn admits(&self, p: &Person) -> bool {
+        (self.include_disabled || !p.disabled) && (self.include_staff || !p.staff)
+    }
 }
 
 /// One person's place in one live assignment, as `assign::progress` and
@@ -264,6 +352,21 @@ pub fn median_secs(v: &mut [i64]) -> Option<i64> {
     }
 }
 
+/// The median of `v` (sorted in place): the middle value, or for an even
+/// count the mean of the two middle values. `None` when empty.
+pub fn median_f64(v: &mut [u32]) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    let mid = v.len() / 2;
+    Some(if v.len() % 2 == 1 {
+        f64::from(v[mid])
+    } else {
+        (f64::from(v[mid - 1]) + f64::from(v[mid])) / 2.0
+    })
+}
+
 /// Active in the window `window` before `now`: the latest activity is
 /// less than `window` seconds ago (a future time counts).
 pub fn active(last_at: Option<i64>, now: i64, window: i64) -> bool {
@@ -282,8 +385,103 @@ fn is_activity(e: &Event, course: &str) -> bool {
 fn recorded_revision(e: &Event) -> Option<u64> {
     match e.kind {
         EventKind::Passed | EventKind::Hinted | EventKind::Revealed => Some(event_revision(e)),
-        EventKind::Attempt => e.detail.get("revision").and_then(|v| v.as_u64()),
+        EventKind::Attempt => attempt_revision(e),
         EventKind::Criteria | EventKind::LearnerLinked => None,
+    }
+}
+
+/// `detail[key] == true`.
+fn flag(e: &Event, key: &str) -> bool {
+    e.detail.get(key).and_then(|v| v.as_bool()) == Some(true)
+}
+
+/// A failed attempt: `passed: false`, and neither a fault (the server
+/// couldn't run the check) nor blank (nothing typed) (§3.3, OD-4).
+fn is_failed(e: &Event) -> bool {
+    e.kind == EventKind::Attempt
+        && e.detail.get("passed").and_then(|v| v.as_bool()) == Some(false)
+        && !flag(e, "fault")
+        && !flag(e, "blank")
+}
+
+/// One person on lesson `l` (id `id`), from their events and opens.
+/// `stuck_since` ignores Stopped here; [`person_course`] clears it.
+fn person_lesson(l: &Lesson, id: &str, events: &[Event], opens: &[&Open]) -> PersonLesson {
+    let current = u64::from(l.revision);
+    let on: Vec<&Event> = events.iter().filter(|e| e.lesson_id == id).collect();
+    let of = |kind: EventKind| on.iter().copied().filter(move |e| e.kind == kind);
+    let counted = |e: &Event| attempt_revision(e).is_none_or(|r| r == current);
+    let at_current = |kind: EventKind| of(kind).any(|e| event_revision(e) >= current);
+
+    let passes = || on.iter().filter(|e| is_current_pass(e, l)).map(|e| e.at);
+    let current_pass_at = passes().min();
+    let mut failed_at: Vec<i64> = of(EventKind::Attempt)
+        .filter(|e| is_failed(e) && counted(e))
+        .map(|e| e.at)
+        .collect();
+    failed_at.sort_unstable();
+    let first_reveal = of(EventKind::Revealed).map(|e| e.at).min();
+
+    let (attempts_before_pass, abp_approximate) = match current_pass_at {
+        Some(p) => {
+            let before: Vec<&Event> = of(EventKind::Attempt)
+                .filter(|e| e.at <= p && counted(e))
+                .collect();
+            let n = u32::try_from(before.len()).unwrap_or(u32::MAX);
+            let approximate = before.iter().any(|e| attempt_revision(e).is_none());
+            if n == 0 {
+                (None, true)
+            } else {
+                (Some(n), approximate)
+            }
+        }
+        None => (None, false),
+    };
+    let time = current_pass_at.and_then(|p| {
+        let opened = opens
+            .iter()
+            .filter(|o| o.lesson_id == id && o.at <= p)
+            .map(|o| o.at)
+            .min();
+        let (from, how) = match opened {
+            Some(o) => (o, TimeFrom::Open),
+            None => (
+                on.iter()
+                    .filter(|e| {
+                        matches!(
+                            e.kind,
+                            EventKind::Attempt | EventKind::Hinted | EventKind::Revealed
+                        )
+                    })
+                    .map(|e| e.at)
+                    .min()?,
+                TimeFrom::FirstEvent,
+            ),
+        };
+        Some((p.saturating_sub(from).max(0), how))
+    });
+    let third_failure = failed_at
+        .get(STUCK_FAILED_ATTEMPTS.saturating_sub(1) as usize)
+        .copied();
+    let stuck_since = match current_pass_at {
+        Some(_) => None,
+        None => [third_failure, first_reveal].into_iter().flatten().min(),
+    };
+    PersonLesson {
+        attempted: of(EventKind::Attempt).next().is_some(),
+        failed: u32::try_from(failed_at.len()).unwrap_or(u32::MAX),
+        current_pass_at,
+        hinted_current: at_current(EventKind::Hinted),
+        revealed_current: at_current(EventKind::Revealed),
+        revealed_any: first_reveal.is_some(),
+        needed_answer: first_reveal
+            .zip(passes().max())
+            .is_some_and(|(r, p)| p >= r),
+        attempts_before_pass,
+        abp_approximate,
+        time,
+        stuck_since,
+        reasons: BTreeMap::new(),
     }
 }
 
@@ -326,12 +524,7 @@ fn person_course(m: &Module, events: &[Event], opens: &[&Open], now: i64) -> Opt
         if !touched {
             continue;
         }
-        let current_pass_at = events
-            .iter()
-            .filter(|e| e.lesson_id == id && is_current_pass(e, l))
-            .map(|e| e.at)
-            .min();
-        lessons.insert(l.key.clone(), PersonLesson { current_pass_at });
+        lessons.insert(l.key.clone(), person_lesson(l, &id, events, &opened));
     }
     // Finished means every lesson has a current pass, so each has an
     // entry in `lessons`.
@@ -348,6 +541,12 @@ fn person_course(m: &Module, events: &[Event], opens: &[&Open], now: i64) -> Opt
         .flatten();
     let stopped =
         started && !finished && last_at.is_some_and(|t| now.saturating_sub(t) >= STOPPED_AFTER);
+    if stopped {
+        // Stopped counts once, as Stopped, never also Stuck (§3.8).
+        for l in lessons.values_mut() {
+            l.stuck_since = None;
+        }
+    }
     let older_version = activity.iter().any(|e| e.module_version != m.version);
     Some(PersonCourse {
         started,
