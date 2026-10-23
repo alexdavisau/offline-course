@@ -92,7 +92,7 @@ fn every_known_shape_is_bucketed() {
 #[test]
 fn m8_and_constant_shapes() {
     use trainer::check::command::timeout_message;
-    use trainer::check::sql::{TEXT_NULL_NUDGE, TOO_LONG, TOO_MANY_ROWS};
+    use trainer::check::sql::{BAD_EXPECTED, TEXT_NULL_NUDGE, TOO_LONG, TOO_MANY_ROWS};
     let cases: &[(&str, Reason)] = &[
         (TOO_MANY_ROWS, Reason::RowCount),
         ("write a query first", Reason::NoAnswer),
@@ -116,6 +116,43 @@ fn m8_and_constant_shapes() {
         ("", Reason::Other),
         ("type an answer first ", Reason::Other),
         ("your query returned more than 10,000 rows", Reason::Other),
+        // Author, path and server faults stay Other (review fix round 1).
+        (
+            "this lesson's check has an invalid pattern: unclosed group",
+            Reason::Other,
+        ),
+        (
+            "answers.toml:2: write `answers = [\"…\", \"…\"]`, one string per box (invalid string)",
+            Reason::Other,
+        ),
+        ("cannot read answers.toml: denied", Reason::Other),
+        ("../x.txt is outside the working folder", Reason::Other),
+        ("/etc/passwd must be a relative path", Reason::Other),
+        ("link/x.txt passes through a symbolic link", Reason::Other),
+        ("x.txt could not be checked: denied", Reason::Other),
+        (
+            "the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?",
+            Reason::Other,
+        ),
+        (BAD_EXPECTED, Reason::Other),
+        (
+            "this lesson's check lists 2 column names for 3 result columns; the author needs to fix `columns`",
+            Reason::Other,
+        ),
+        ("couldn't open the SQL engine: out of memory", Reason::Other),
+        // A nested aggregate (no WHERE, so no nudge) isn't "aggregate in WHERE".
+        (
+            "your query failed: misuse of aggregate function COUNT()",
+            Reason::SqlError(SqlClass::Other),
+        ),
+        (
+            "your query failed: misuse of aggregate: COUNT() — aggregates go in HAVING, not WHERE",
+            Reason::SqlError(SqlClass::AggregateInWhere),
+        ),
+        (
+            "practice.txt couldn't be read: stream did not contain valid UTF-8",
+            Reason::NotText,
+        ),
     ];
     for &(s, reason) in cases {
         assert_eq!(bucket(s, &[]), (None, reason), "{s:?}");
@@ -515,6 +552,16 @@ mod real_checks {
         )
     }
 
+    /// `sql_rows` on the query file as it stands.
+    fn sql_file(d: &Dirs, expected: &str) -> CheckOutcome {
+        run_check(
+            &spec(&format!(
+                "type = \"sql_rows\"\nseed = \"seed.sql\"\nquery = \"query.sql\"\nexpected = {expected}\n"
+            )),
+            &ctx(d),
+        )
+    }
+
     /// Asserts `o` failed and that its failures bucket exactly as `want`.
     fn lands(what: &str, o: &CheckOutcome, want: &[Reason]) {
         assert!(!o.passed, "{what} should fail");
@@ -682,7 +729,7 @@ mod real_checks {
                 "SELECT id, name FROM t WHERE COUNT(*) > 1",
                 SqlClass::AggregateInWhere,
             ),
-            ("SELECT SUM(COUNT(*)), 1 FROM t", SqlClass::AggregateInWhere),
+            ("SELECT SUM(COUNT(*)), 1 FROM t", SqlClass::Other),
             ("SELECT id, name FROM t WHERE (", SqlClass::IncompleteInput),
             (
                 "SELECT id, name FROM t WHERE name = 'ZEBRA",
@@ -700,6 +747,8 @@ mod real_checks {
             &c,
         );
         lands("no query file", &o, &[FileMissing]);
+        fs::write(d.work.join("query.sql"), [0xff, 0xfe, 0x00]).unwrap();
+        lands("query not UTF-8", &sql_file(&d, rows), &[NotText]);
 
         // interpret: a crash, a timeout, author fail lines.
         lands(

@@ -121,6 +121,10 @@ impl Reason {
 /// (`check::sql::run_sql_rows_budget`).
 const SQL_FAILED: &str = "your query failed: ";
 
+/// What `check::sql::with_nudge` adds to a "misuse of aggregate" error
+/// when the query has a WHERE.
+const AGGREGATE_NUDGE: &str = " — aggregates go in HAVING, not WHERE";
+
 /// `failure`'s bucket: a verified goal, when its `"{goal}: "` prefix is one
 /// of `goal_labels` (the lesson's criteria names or answer-box labels, in
 /// check order; the longest such goal wins), then the [`Reason`] of the
@@ -179,7 +183,9 @@ fn sql_class(e: &str) -> SqlClass {
         SqlClass::NoSuchFunction
     } else if starts("ambiguous column name: ") {
         SqlClass::AmbiguousColumn
-    } else if starts("misuse of aggregate") {
+    } else if starts("misuse of aggregate") && e.ends_with(AGGREGATE_NUDGE) {
+        // Only with the check's nudge, which it adds when the query has a
+        // WHERE: a nested aggregate (`SUM(COUNT(*))`) has none (review fix).
         SqlClass::AggregateInWhere
     } else if e == "incomplete input" {
         SqlClass::IncompleteInput
@@ -236,6 +242,10 @@ fn shapes() -> &'static [(Regex, Reason)] {
             (format!(r#"{file} line \d+ should be ".*" but is ".*""#), Reason::LineDiffers),
             (format!(r"{file} has \d+ lines, expected \d+"), Reason::LineCount),
             (format!(r"{file} isn't readable text \(is it saved as UTF-8\?\)"), Reason::NotText),
+            (
+                format!(r"{file} couldn't be read: stream did not contain valid UTF-8"),
+                Reason::NotText,
+            ),
             (format!(r"{file} doesn't exist yet"), Reason::FileMissing),
             (format!(r"{file} is missing: .*"), Reason::TextMissing),
         ]
@@ -262,6 +272,10 @@ pub const KNOWN_SHAPES: &[(&str, Reason)] = &[
     ("practice.txt doesn't exist yet", Reason::FileMissing),
     ("query.sql doesn't exist yet", Reason::FileMissing),
     ("practice.txt isn't readable text (is it saved as UTF-8?)", Reason::NotText),
+    (
+        "query.sql couldn't be read: stream did not contain valid UTF-8",
+        Reason::NotText,
+    ),
     ("unexpected row (1, bun)", Reason::ExtraRows),
     ("1 expected row is missing", Reason::RowsMissing),
     ("2 expected rows are missing", Reason::RowsMissing),
@@ -301,7 +315,7 @@ pub const KNOWN_SHAPES: &[(&str, Reason)] = &[
     ),
     (
         "your query failed: misuse of aggregate function COUNT()",
-        Reason::SqlError(SqlClass::AggregateInWhere),
+        Reason::SqlError(SqlClass::Other),
     ),
     ("your query failed: incomplete input", Reason::SqlError(SqlClass::IncompleteInput)),
     ("your query failed: unrecognized token: \"'x\"", Reason::SqlError(SqlClass::Other)),
