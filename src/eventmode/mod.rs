@@ -945,6 +945,43 @@ impl EventStore {
         teams_of(&conn, id)
     }
 
+    /// Every table of every event that isn't deleted: its `team:` learner
+    /// id, its event, and whether that event is a test (Plan 2g, Insights).
+    ///
+    /// Read only: unlike [`list`](Self::list) and [`get`](Self::get) it
+    /// closes no idle event, so a screen that only reports never changes
+    /// an event's state. An event whose settings this binary can't read
+    /// fails the read, as `list` would.
+    pub fn table_meta(&self) -> EventResult<Vec<crate::insights::TableMeta>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT t.learner_id, t.event_id, e.settings_json FROM em_teams t \
+             JOIN em_events e ON e.id = t.event_id \
+             WHERE e.id NOT IN (SELECT event_id FROM em_deleted_events) \
+             ORDER BY e.created_at, e.rowid, t.position",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (learner_id, event_id, settings) = row?;
+            let settings = EventSettings::from_stored(&settings).map_err(|e| {
+                EventError::Unreadable(format!("{UNREADABLE_REASON} (settings: {e})"))
+            })?;
+            out.push(crate::insights::TableMeta {
+                learner_id,
+                event_id,
+                test: settings.test,
+            });
+        }
+        Ok(out)
+    }
+
     /// The event's log, oldest first, leaving out any row this binary
     /// can't read (a kind or data from a newer version), so one such row
     /// never breaks a reader that only needs the rows it knows.

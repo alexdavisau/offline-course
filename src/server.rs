@@ -411,6 +411,8 @@ pub struct ServerState {
     pub updates: Arc<crate::courses::updates::Updates>,
     /// How course sources reach GitHub ([`ServerHooks::github`]).
     pub github: crate::courses::github::GithubHooks,
+    /// Manage → Insights' one cached computation (Plan 2g).
+    pub insights: Arc<crate::insights::cache::InsightsCache>,
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
 }
@@ -457,6 +459,7 @@ impl ServerState {
             course_policy,
             updates: Default::default(),
             github: hooks.github,
+            insights: Default::default(),
             clock: hooks.clock,
             log: hooks.log,
         }))

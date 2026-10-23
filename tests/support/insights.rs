@@ -26,21 +26,34 @@
 //! **Which lesson** (`key`): `"L1"` is `demo/L1`; anything holding a `/`
 //! is a whole lesson id, `"{course}/{key}"`, whose course is the part
 //! before the `/`.
+//!
+//! **Store-backed** (Task 6, ruling B5): [`TestServer`] is a server-role
+//! app with an importing library and a manual clock, and
+//! [`Fx::load`] writes the same fixture into its stores, so the read path
+//! (`trainer::insights::read::gather`) folds to the same numbers as
+//! [`Fx::facts`].
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use axum::extract::connect_info::MockConnectInfo;
+use axum::Router;
+use rusqlite::params;
 use serde_json::{json, Value};
-use trainer::accounts::{User, UserRole};
+use trainer::accounts::{unix_seconds, Clock, ManualClock, User, UserRole};
 use trainer::courses::assign::Assignment;
 use trainer::courses::targets::Target;
 use trainer::courses::visibility::Visibility;
+use trainer::courses::{layout, CourseStore, InstallPlan, Origin};
+use trainer::eventmode::settings::EventSettings;
 use trainer::insights::{facts, Facts, Input, Open, TableMeta};
 use trainer::module::{load_module, Module};
 use trainer::progress::{Event, EventKind};
-use trainer::web::ModuleSet;
+use trainer::server::{ServerConfig, ServerHooks};
+use trainer::web::{app, AppState, LibrarySource, ModuleSet, SharedModules};
 
 use crate::zips::{zip_course, Files};
 
@@ -514,4 +527,337 @@ impl Fx {
     pub fn facts(&self) -> Facts {
         facts(&self.input(), NOW)
     }
+}
+
+/// `files` with `module.toml`'s `version` set to `version` (an update of
+/// the same course).
+pub fn with_version(files: &Files, version: &str) -> Files {
+    files
+        .iter()
+        .map(|(p, b)| {
+            if p != "module.toml" {
+                return (p.clone(), b.clone());
+            }
+            let text = String::from_utf8(b.clone()).unwrap();
+            let lines: Vec<String> = text
+                .lines()
+                .map(|l| {
+                    if l.starts_with("version = ") {
+                        format!("version = \"{version}\"")
+                    } else {
+                        l.to_string()
+                    }
+                })
+                .collect();
+            (p.clone(), format!("{}\n", lines.join("\n")).into_bytes())
+        })
+        .collect()
+}
+
+/// The clock a [`TestServer`] starts at: well before every fixture time,
+/// so [`Fx::load`] can install each course at its `active_since`.
+pub const SERVER_START: i64 = NOW - 1000 * DAY;
+
+/// A server-role app whose library takes imports (no `--modules`
+/// folder unless given), on a scratch data directory and a manual clock
+/// starting at [`SERVER_START`].
+pub struct TestServer {
+    pub app: Router,
+    pub state: AppState,
+    pub clock: Arc<ManualClock>,
+    pub courses: Arc<CourseStore>,
+    pub log: Arc<Mutex<Vec<String>>>,
+    pub data: PathBuf,
+    _tmp: tempfile::TempDir,
+}
+
+impl Default for TestServer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TestServer {
+    pub fn new() -> Self {
+        Self::with_bundled(None)
+    }
+
+    /// With `bundled` as the server's `--modules` folder.
+    pub fn with_bundled(bundled: Option<PathBuf>) -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let clock = Arc::new(ManualClock::new(
+            UNIX_EPOCH + Duration::from_secs(SERVER_START as u64),
+        ));
+        let courses =
+            Arc::new(CourseStore::open(&data.join("progress.db"), clock.clone()).unwrap());
+        let (modules, _) = SharedModules::library(LibrarySource::Server {
+            modules_dir: bundled.clone(),
+            data_dir: data.clone(),
+            courses: courses.clone(),
+        });
+        let config = ServerConfig {
+            bind: "0.0.0.0:8747".parse().unwrap(),
+            public_origins: vec!["http://192.168.1.22:8747".parse().unwrap()],
+            trusted_proxies: Vec::new(),
+            cookie_secure: Default::default(),
+            data_dir: data.clone(),
+            modules_dir: bundled,
+            facilitator_course_scope: Default::default(),
+            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        };
+        let log = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = log.clone();
+        let hooks = ServerHooks {
+            clock: clock.clone(),
+            log: Arc::new(move |line| sink.lock().unwrap().push(line)),
+            ..ServerHooks::default()
+        };
+        let state = AppState::server_with(Arc::new(modules), config, hooks).unwrap();
+        let peer: std::net::SocketAddr = "192.168.1.50:50000".parse().unwrap();
+        let app = app(state.clone()).layer(MockConnectInfo(peer));
+        TestServer {
+            app,
+            state,
+            clock,
+            courses,
+            log,
+            data,
+            _tmp: tmp,
+        }
+    }
+
+    pub fn server(&self) -> &trainer::server::ServerState {
+        self.state.server.as_deref().unwrap()
+    }
+
+    /// The clock now, in Unix seconds.
+    pub fn now(&self) -> i64 {
+        unix_seconds(self.clock.now())
+    }
+
+    /// Moves the clock forward to `t` (never back).
+    pub fn set_to(&self, t: i64) {
+        let now = self.now();
+        assert!(t >= now, "the clock only moves forward ({now} -> {t})");
+        self.clock.advance(Duration::from_secs((t - now) as u64));
+    }
+
+    pub fn advance(&self, secs: u64) {
+        self.clock.advance(Duration::from_secs(secs));
+    }
+
+    /// A raw connection to the scratch `progress.db`.
+    pub fn raw(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.data.join("progress.db")).unwrap()
+    }
+
+    /// Installs and activates the course `files` describe (its id and
+    /// version from `module.toml`) at the clock's time, and reloads.
+    pub fn install(&self, files: &Files) {
+        let staged_id = |key: &str| -> String {
+            let toml = files
+                .iter()
+                .find(|(p, _)| p == "module.toml")
+                .map(|(_, b)| String::from_utf8(b.clone()).unwrap())
+                .expect("a module.toml");
+            toml.lines()
+                .find_map(|l| l.strip_prefix(&format!("{key} = \"")))
+                .and_then(|r| r.strip_suffix('"'))
+                .expect("the key")
+                .to_string()
+        };
+        let (id, version) = (staged_id("id"), staged_id("version"));
+        let plan = self
+            .courses
+            .plan_install_files(&id, &version, files, &Origin::Upload, &HashSet::new())
+            .unwrap();
+        if plan != InstallPlan::NoOp {
+            let staged = layout::stage(&self.data, &id, &version, files).unwrap();
+            layout::commit(staged, &self.data).unwrap();
+            self.courses
+                .record_install(
+                    &id,
+                    &version,
+                    &plan,
+                    &Origin::Upload,
+                    &json!({}),
+                    Some("u-admin"),
+                )
+                .unwrap();
+        }
+        self.courses
+            .activate(&id, &version, Some("u-admin"))
+            .unwrap();
+        self.state.modules.reload();
+    }
+}
+
+impl Fx {
+    /// Writes this fixture into `ts`'s stores (ruling B5): the users (the
+    /// `users` table `AccountStore` reads, with these exact ids), the
+    /// events (`ProgressStore`, in order, so `seq` order is this order),
+    /// the opens, the loaded courses (installed and activated, each at its
+    /// [`Fx::active_since`] when it has one, in time order), the removed
+    /// course rows, the visibility rules (`None` as a rule that doesn't
+    /// read), the live assignments (to a user, or to a group when one
+    /// reaches several people) and the event tables. The clock ends at
+    /// [`NOW`].
+    ///
+    /// `rows_read_extra` and `skipped_rows` aren't written: a test that
+    /// needs an unreadable row writes it with raw SQL.
+    pub fn load(&self, ts: &TestServer) {
+        let raw = ts.raw();
+        // Users.
+        for u in &self.users {
+            raw.execute(
+                "INSERT INTO users (id, username, username_key, display_name, password_hash, \
+                 team_id, created_at, disabled) VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7)",
+                params![
+                    u.id,
+                    u.username,
+                    trainer::accounts::username_key(&u.username),
+                    u.display_name,
+                    u.team_id,
+                    u.created_at,
+                    u.disabled
+                ],
+            )
+            .unwrap();
+            for r in &u.roles {
+                raw.execute(
+                    "INSERT INTO user_roles (user_id, role) VALUES (?1, ?2)",
+                    params![u.id, r.as_str()],
+                )
+                .unwrap();
+            }
+        }
+        // Events and opens.
+        ts.state.store.append_all(&self.events).unwrap();
+        for o in &self.opens {
+            raw.execute(
+                "INSERT INTO lesson_opens (user_id, lesson_id, opened_at) VALUES (?1, ?2, ?3)",
+                params![o.user_id, o.lesson_id, o.at],
+            )
+            .unwrap();
+        }
+        // Loaded courses, in time order.
+        let mut loaded: Vec<(i64, Files)> = Vec::new();
+        if self.demo_loaded {
+            let at = self.active_since.get(DEMO).copied().unwrap_or(ts.now());
+            loaded.push((at, demo_files(self.revisions)));
+        }
+        for (id, files) in &self.courses {
+            let at = self.active_since.get(id).copied().unwrap_or(ts.now());
+            loaded.push((at, files.clone()));
+        }
+        loaded.sort_by_key(|(at, _)| *at);
+        for (at, files) in &loaded {
+            ts.set_to(*at);
+            ts.install(files);
+        }
+        // Removed course rows.
+        for id in &self.removed {
+            raw.execute(
+                "INSERT INTO cm_courses (id, source_id, active_version, state, imported_at) \
+                 VALUES (?1, NULL, NULL, 'removed', ?2)",
+                params![id, SERVER_START],
+            )
+            .unwrap();
+        }
+        // Visibility rules.
+        for (id, rule) in &self.visibility {
+            let json = match rule {
+                Some(v) => serde_json::to_string(v).unwrap(),
+                None => r#"{"mode":"no-such-mode"}"#.to_string(),
+            };
+            raw.execute(
+                "UPDATE cm_courses SET visibility_json = ?2 WHERE id = ?1",
+                params![id, json],
+            )
+            .unwrap();
+        }
+        // Assignments.
+        for (a, reached) in &self.assignments {
+            let (kind, target) = if reached.len() == 1 {
+                ("user", reached[0].clone())
+            } else {
+                let g = format!("grp-{}", a.id);
+                raw.execute(
+                    "INSERT INTO cm_groups (id, name, created_by, created_at) \
+                     VALUES (?1, ?1, NULL, ?2)",
+                    params![g, SERVER_START],
+                )
+                .unwrap();
+                for uid in reached {
+                    raw.execute(
+                        "INSERT INTO cm_group_members (group_id, user_id, added_by, added_at) \
+                         VALUES (?1, ?2, NULL, ?3)",
+                        params![g, uid, SERVER_START],
+                    )
+                    .unwrap();
+                }
+                ("group", g)
+            };
+            raw.execute(
+                "INSERT INTO cm_assignments (id, course_id, chapters_json, target_kind, \
+                 target_id, due_on, assigned_by, assigned_at, removed_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, NULL)",
+                params![
+                    a.id,
+                    a.course,
+                    a.chapters
+                        .as_ref()
+                        .map(|c| serde_json::to_string(c).unwrap()),
+                    kind,
+                    target,
+                    a.due_on,
+                    a.assigned_at
+                ],
+            )
+            .unwrap();
+        }
+        // Event tables.
+        let mut made: BTreeSet<String> = BTreeSet::new();
+        for (i, t) in self.tables.iter().enumerate() {
+            if made.insert(t.event_id.clone()) {
+                let settings = EventSettings {
+                    test: t.test,
+                    ..EventSettings::default()
+                };
+                raw.execute(
+                    "INSERT INTO em_events (id, title, module_id, module_version, settings_json, \
+                     state, created_by, created_at, version) \
+                     VALUES (?1, ?1, ?2, ?3, ?4, 'closed', 'fx', ?5, 1)",
+                    params![
+                        t.event_id,
+                        DEMO,
+                        DEMO_VERSION,
+                        serde_json::to_string(&settings).unwrap(),
+                        SERVER_START + made.len() as i64
+                    ],
+                )
+                .unwrap();
+            }
+            raw.execute(
+                "INSERT INTO em_teams (id, event_id, name, position, learner_id, created_at) \
+                 VALUES (?1, ?2, ?1, ?3, ?4, ?5)",
+                params![
+                    t.learner_id.trim_start_matches("team:"),
+                    t.event_id,
+                    i as i64 + 1,
+                    t.learner_id,
+                    SERVER_START
+                ],
+            )
+            .unwrap();
+        }
+        ts.set_to(NOW.max(ts.now()));
+    }
+}
+
+/// When `t` is, as a `SystemTime` (for a fixture time).
+pub fn at(t: i64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(t as u64)
 }

@@ -69,6 +69,8 @@ pub struct ProgressStore {
     conn: Mutex<Connection>,
     /// Whole-history reads so far ([`ProgressStore::history_reads`]).
     history_reads: AtomicU64,
+    /// Whole-table walks so far ([`ProgressStore::table_walks`]).
+    table_walks: AtomicU64,
 }
 
 impl ProgressStore {
@@ -102,6 +104,7 @@ impl ProgressStore {
         Ok(ProgressStore {
             conn: Mutex::new(conn),
             history_reads: AtomicU64::new(0),
+            table_walks: AtomicU64::new(0),
         })
     }
 
@@ -206,6 +209,64 @@ impl ProgressStore {
 
     fn count_history_read(&self) {
         self.history_reads.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many whole-table walks have started: one per
+    /// [`max_seq_all`](Self::max_seq_all), which every walk (the Insights
+    /// read, Plan 2g) begins with. A test seam, like
+    /// [`history_reads`](Self::history_reads).
+    #[doc(hidden)]
+    pub fn table_walks(&self) -> u64 {
+        self.table_walks.load(Ordering::Relaxed)
+    }
+
+    /// The highest `seq` in the whole `events` table, read or not: where a
+    /// whole-table walk stops, so rows appended during it are left for the
+    /// next one (0 when empty). Counts one [`table_walks`](Self::table_walks).
+    pub fn max_seq_all(&self) -> anyhow::Result<i64> {
+        self.table_walks.fetch_add(1, Ordering::Relaxed);
+        let max: Option<i64> = self
+            .conn()
+            .query_row("SELECT MAX(seq) FROM events", [], |r| r.get(0))?;
+        Ok(max.unwrap_or(0))
+    }
+
+    /// One page of the whole table: up to `limit` rows with
+    /// `after < seq <= upto`, in `seq` order, under one hold of the store's
+    /// lock (released on return, so a learner's Check waits at most one
+    /// page). Rows are read as [`readable_events`](Self::readable_events)
+    /// reads them, except that a kind this binary doesn't know is skipped
+    /// without counting (ruling S7): only a row that doesn't read (a
+    /// `detail` that isn't JSON) counts in `skipped`. `last_seq` is the
+    /// last row's `seq`, skipped or not. Counts no history read: this is
+    /// no one's history.
+    pub fn events_page_all(
+        &self,
+        after: i64,
+        upto: i64,
+        limit: usize,
+    ) -> anyhow::Result<TolerantPage> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {EVENT_COLUMNS}, seq FROM events
+             WHERE seq > ?1 AND seq <= ?2 ORDER BY seq LIMIT ?3"
+        ))?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![after, upto, limit], |r| {
+            Ok((event_row(r), r.get::<_, i64>(9)?))
+        })?;
+        let mut page = TolerantPage::default();
+        for row in rows {
+            let (event, seq) = row?;
+            page.read += 1;
+            page.last_seq = Some(seq);
+            match event {
+                Ok(Some(e)) => page.events.push(e),
+                Ok(None) => {} // a newer binary's kind: skipped, not counted
+                Err(_) => page.skipped += 1,
+            }
+        }
+        Ok(page)
     }
 
     /// `SELECT 1`: the database answers (the healthcheck).
@@ -540,6 +601,20 @@ pub struct EventPage {
     pub seqs: Vec<i64>,
     /// Rows read, skipped kinds included.
     pub read: usize,
+    pub last_seq: Option<i64>,
+}
+
+/// One page of [`ProgressStore::events_page_all`].
+#[derive(Debug, Default)]
+pub struct TolerantPage {
+    /// The readable events of a kind this binary knows, in `seq` order.
+    pub events: Vec<Event>,
+    /// Rows read, skipped ones included.
+    pub read: usize,
+    /// Rows that didn't read (a `detail` that isn't JSON).
+    pub skipped: usize,
+    /// The last row's `seq`, skipped or not: the next page's `after`.
+    /// `None` when the page is empty.
     pub last_seq: Option<i64>,
 }
 
