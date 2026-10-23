@@ -69,7 +69,9 @@ struct Cached {
 
 /// One server's Insights cache (`ServerState.insights`).
 pub struct InsightsCache {
-    slot: Mutex<Option<Cached>>,
+    /// Shared with the blocking task, which stores its own result, so a
+    /// computation whose caller went away still fills the cache.
+    slot: Arc<Mutex<Option<Cached>>>,
     /// Held across a computation (single flight). The blocking task owns
     /// the guard until it finishes, so a caller that goes away mid-way
     /// (a closed tab) never lets a second computation start beside it.
@@ -79,7 +81,7 @@ pub struct InsightsCache {
     /// When the last refresh started.
     last_refresh: Mutex<Option<i64>>,
     /// The last successful read's stats.
-    last_stats: Mutex<Option<ReadStats>>,
+    last_stats: Arc<Mutex<Option<ReadStats>>>,
     page_rows: usize,
     between_pages: Option<BetweenPages>,
 }
@@ -93,12 +95,12 @@ impl Default for InsightsCache {
 impl InsightsCache {
     pub fn new() -> Self {
         InsightsCache {
-            slot: Mutex::new(None),
+            slot: Arc::default(),
             flight: Arc::new(tokio::sync::Mutex::new(())),
             generation: AtomicU64::new(0),
             computations: AtomicU64::new(0),
             last_refresh: Mutex::new(None),
-            last_stats: Mutex::new(None),
+            last_stats: Arc::default(),
             page_rows: INSIGHTS_PAGE_ROWS,
             between_pages: None,
         }
@@ -180,55 +182,65 @@ impl InsightsCache {
         good.then(|| c.facts.clone())
     }
 
-    /// One computation under the flight `one`, which the blocking task
-    /// holds until it ends and hands back, so the result is stored before
-    /// a waiting caller looks again.
+    /// One computation under the flight `one`. The blocking task holds it,
+    /// stores the result in the cache itself and only then lets it go, so
+    /// a waiting caller finds the result on its re-check, and a computation
+    /// whose caller went away (a closed tab) still fills the cache.
     async fn compute(
         &self,
         state: &AppState,
         one: tokio::sync::OwnedMutexGuard<()>,
     ) -> Result<Arc<Facts>, InsightsError> {
-        // Captured before the read (S11).
-        let generation = self.generation.load(Ordering::SeqCst);
-        let modules = state.modules.snapshot();
-        self.computations.fetch_add(1, Ordering::SeqCst);
         let log = state.server.as_ref().map(|s| s.log.clone());
-        let fail = |why: String| {
+        let fail = move |why: String| {
             match &log {
                 Some(log) => log(format!("insights: {why}")),
                 None => eprintln!("trainer: insights: {why}"),
             }
             InsightsError::Failed
         };
-        let now = now(state)?;
+        let Ok(now) = now(state) else {
+            return Err(fail(
+                "there is no server clock (the local app has no Insights)".into(),
+            ));
+        };
+        // Captured before the read (S11); the read uses this same set.
+        let generation = self.generation.load(Ordering::SeqCst);
+        let modules = state.modules.snapshot();
+        self.computations.fetch_add(1, Ordering::SeqCst);
         let st = state.clone();
         let page_rows = self.page_rows;
         let hook = self.between_pages.clone();
+        let (slot, last_stats) = (self.slot.clone(), self.last_stats.clone());
+        let task_fail = fail.clone();
         let joined = tokio::task::spawn_blocking(move || {
             let mut between = || {
                 if let Some(h) = &hook {
                     h()
                 }
             };
-            let done = gather_with(&st, page_rows, &mut between)
-                .map(|(input, stats)| (facts(&input, now), stats));
-            (one, done)
+            let result = match gather_with(&st, modules.clone(), page_rows, &mut between) {
+                Ok((input, stats)) => {
+                    let facts = Arc::new(facts(&input, now));
+                    *lock(&last_stats) = Some(stats);
+                    *lock(&slot) = Some(Cached {
+                        facts: facts.clone(),
+                        computed_at: now,
+                        modules,
+                        generation,
+                    });
+                    Ok(facts)
+                }
+                Err(e) => Err(task_fail(format!("the computation failed: {e:#}"))),
+            };
+            drop(one);
+            result
         })
         .await;
-        let (_one, (facts, stats)) = match joined {
-            Ok((one, Ok(done))) => (one, done),
-            Ok((_, Err(e))) => return Err(fail(format!("the computation failed: {e:#}"))),
-            Err(e) => return Err(fail(format!("the computation stopped: {e}"))),
-        };
-        let facts = Arc::new(facts);
-        *lock(&self.last_stats) = Some(stats);
-        *lock(&self.slot) = Some(Cached {
-            facts: facts.clone(),
-            computed_at: now,
-            modules,
-            generation,
-        });
-        Ok(facts)
+        match joined {
+            Ok(result) => result,
+            Err(e) => Err(fail(format!("the computation stopped: {e}"))),
+        }
     }
 }
 

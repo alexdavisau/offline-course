@@ -25,6 +25,7 @@
 //! [`EventStore::table_meta`]: crate::eventmode::EventStore::table_meta
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -48,15 +49,24 @@ pub struct ReadStats {
 /// Reads everything one Insights computation needs, in pages of
 /// [`INSIGHTS_PAGE_ROWS`]. Blocking: run it in `spawn_blocking`.
 pub fn gather(state: &AppState) -> anyhow::Result<Input> {
-    Ok(gather_with(state, INSIGHTS_PAGE_ROWS, &mut || {})?.0)
+    Ok(gather_with(
+        state,
+        state.modules.snapshot(),
+        INSIGHTS_PAGE_ROWS,
+        &mut || {},
+    )?
+    .0)
 }
 
-/// [`gather`] in pages of `page_rows`, calling `between_pages` after each
-/// page of events that has another after it (while the store's lock is
-/// not held). A test and bench seam.
+/// [`gather`] over the module set `modules` (the cache passes the one it
+/// keys the result by, so there is a single snapshot), in pages of
+/// `page_rows`, calling `between_pages` after each page of events that has
+/// another after it (while the store's lock is not held). A test and
+/// bench seam.
 #[doc(hidden)]
 pub fn gather_with(
     state: &AppState,
+    modules: Arc<ModuleSet>,
     page_rows: usize,
     between_pages: &mut dyn FnMut(),
 ) -> anyhow::Result<(Input, ReadStats)> {
@@ -118,8 +128,7 @@ pub fn gather_with(
         }
     }
 
-    // 3. The module set, once.
-    let modules = state.modules.snapshot();
+    // 3. The module set: `modules`, taken once by the caller.
 
     // 4. The course rows, live assignments and their reach.
     let (mut visibility, mut active_since, mut removed, mut assignments) =

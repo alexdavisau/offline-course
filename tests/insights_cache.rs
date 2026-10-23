@@ -353,16 +353,18 @@ async fn refresh_is_limited() {
 }
 
 /// A caller that goes away mid-computation (a closed tab) never lets a
-/// second computation run beside the first: the read keeps the flight
-/// until it ends.
+/// second computation run beside the first, and never wastes it: the
+/// blocking task keeps the flight until it has stored its result, so the
+/// next request is served that result.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_dropped_caller_never_overlaps_a_computation() {
-    let ts = loaded(&small_fixture());
-    let seen: Arc<Mutex<Vec<std::thread::ThreadId>>> = Arc::default();
+    let fx = small_fixture();
+    let ts = loaded(&fx);
+    let breaks = Arc::new(AtomicUsize::new(0));
     let hook = {
-        let seen = seen.clone();
+        let breaks = breaks.clone();
         Arc::new(move || {
-            seen.lock().unwrap().push(std::thread::current().id());
+            breaks.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(20));
         })
     };
@@ -372,21 +374,21 @@ async fn a_dropped_caller_never_overlaps_a_computation() {
         tokio::spawn(async move { cache.get(&state).await })
     };
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(
+        breaks.load(Ordering::SeqCst) < 5,
+        "still mid-read when aborted"
+    );
     first.abort();
     assert!(first.await.unwrap_err().is_cancelled());
-    cache.get(&ts.state).await.unwrap();
-    assert_eq!(cache.computations(), 2);
-    // Each computation's page breaks ran on one thread, one run after the
-    // other: once the thread changes, the earlier one never comes back.
-    let seen = seen.lock().unwrap();
-    let mut runs: Vec<std::thread::ThreadId> = Vec::new();
-    for id in seen.iter() {
-        if runs.last() != Some(id) {
-            assert!(!runs.contains(id), "two computations overlapped: {seen:?}");
-            runs.push(*id);
-        }
-    }
-    assert!(seen.len() > 10, "{}", seen.len());
+    // The next request waits for the orphaned computation and is served
+    // what it stored.
+    let a = cache.get(&ts.state).await.unwrap();
+    let b = cache.get(&ts.state).await.unwrap();
+    assert!(Arc::ptr_eq(&a, &b));
+    assert_eq!(cache.computations(), 1);
+    // One read, run to its end: a break after every page of 1 but the last.
+    assert_eq!(breaks.load(Ordering::SeqCst), fx.events.len() - 1);
+    assert_eq!(demo_started(&a), 2);
 }
 
 /// S11: a change during a computation (between two pages of its read)
@@ -484,13 +486,17 @@ async fn store_error_is_not_empty() {
 
 /// The local app has no `lesson_opens` and no course store: Insights is
 /// the server's, and says so rather than answering empty.
-#[test]
-fn local_role_is_refused() {
+#[tokio::test]
+async fn local_role_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let modules = Arc::new(trainer::web::SharedModules::new(Vec::new(), Vec::new()));
     let state = trainer::web::AppState::local(modules, tmp.path(), 0).unwrap();
     let err = gather(&state).err().expect("refused").to_string();
     assert!(err.contains("local app"), "{err}");
+    // Through the cache: Failed, and no computation counted.
+    let cache = InsightsCache::new();
+    assert_eq!(cache.get(&state).await.unwrap_err(), InsightsError::Failed);
+    assert_eq!(cache.computations(), 0);
 }
 
 // ------------------------------------------------------------- the paging
@@ -532,12 +538,26 @@ fn paged_read_equals_whole_read() {
         fx.open(n, LESSONS[i % 3], 41 * DAY - i as i64);
     }
     fx.active_since.insert(DEMO.into(), NOW - 100 * DAY);
+    // The unreadable row goes mid-walk at seq 2800: the last row of a
+    // page of 7 (and of every page of 1), with rows after it, so a walk
+    // that only advanced over readable rows would read it twice (M12).
+    let tail = fx.events.split_off(2799);
     let ts = loaded(&fx);
     raw_event(&ts, "bad-1", "attempt", "{not json");
+    ts.state.store.append_all(&tail).unwrap();
+    fx.events.extend(tail);
+    let bad_seq: i64 = ts
+        .raw()
+        .query_row("SELECT seq FROM events WHERE event_id = 'bad-1'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(bad_seq, 2800);
 
     let mut seen = Vec::new();
     for rows in [1, 7, 2000, 10_000] {
-        let (input, stats) = gather_with(&ts.state, rows, &mut || {}).unwrap();
+        let (input, stats) =
+            gather_with(&ts.state, ts.state.modules.snapshot(), rows, &mut || {}).unwrap();
         assert_eq!(input.rows_read, 5004, "page size {rows}");
         assert_eq!(input.skipped_rows, 1, "page size {rows}");
         assert_eq!(input.events.len(), 5003);
@@ -570,7 +590,7 @@ fn rows_appended_during_the_walk_wait() {
     let ts = loaded(&small_fixture());
     let before = ts.state.store.max_seq_all().unwrap();
     let mut n = 0;
-    let (input, _) = gather_with(&ts.state, 2, &mut || {
+    let (input, _) = gather_with(&ts.state, ts.state.modules.snapshot(), 2, &mut || {
         n += 1;
         raw_event(&ts, &format!("late-{n}"), "attempt", r#"{"passed":false}"#);
     })
@@ -602,7 +622,7 @@ fn deleted_test_event_mid_walk_is_harmless() {
     let ts = loaded(&fx);
 
     let mut deleted = None;
-    let (input, stats) = gather_with(&ts.state, 2, &mut || {
+    let (input, stats) = gather_with(&ts.state, ts.state.modules.snapshot(), 2, &mut || {
         if deleted.is_none() {
             deleted = Some(
                 ts.server()
@@ -659,4 +679,43 @@ fn gather_closes_no_event() {
     // The control: listing events does close it.
     ts.server().events.list().unwrap();
     assert_eq!(state(&ts), "closed");
+}
+
+/// `table_meta` leaves out an event marked deleted, even one whose tables
+/// are still there (M8 of the review): nothing reads a deleted event.
+#[test]
+fn table_meta_leaves_out_deleted_events() {
+    let mut fx = Fx::new();
+    fx.table("ev-kept", false);
+    fx.table("ev-gone", true);
+    fx.active_since.insert(DEMO.into(), NOW - 10 * DAY);
+    let ts = loaded(&fx);
+    let ids = |ts: &TestServer| -> Vec<String> {
+        ts.server()
+            .events
+            .table_meta()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.event_id)
+            .collect()
+    };
+    assert_eq!(ids(&ts), ["ev-kept", "ev-gone"]);
+    // Marked deleted, its em_teams row left in place.
+    ts.raw()
+        .execute(
+            "INSERT INTO em_deleted_events (event_id, at, actor_user_id, data_json) \
+             VALUES ('ev-gone', ?1, 'u-admin', '{}')",
+            params![NOW],
+        )
+        .unwrap();
+    let teams: i64 = ts
+        .raw()
+        .query_row(
+            "SELECT COUNT(*) FROM em_teams WHERE event_id = 'ev-gone'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(teams, 1);
+    assert_eq!(ids(&ts), ["ev-kept"]);
 }

@@ -101,8 +101,6 @@ fn seeded(i: usize, users: &[String], lessons: &[(String, String, String, u32)])
     }
 }
 
-/// One cold `get` while a Check's append runs every 10 ms: (the time, the
-/// worst append wait, the longest page hold).
 /// This process's resident set in MB, from `ps` (`None` where there is
 /// none to ask).
 fn rss_mb() -> Option<u64> {
@@ -123,6 +121,8 @@ struct Cold {
     rss: (u64, u64),
 }
 
+/// One cold `get` while a Check's append runs every 10 ms: the time,
+/// the worst append wait, the longest page hold and the resident set.
 async fn cold_get(s: &Server, cache: &InsightsCache, user: &str) -> Cold {
     cache.invalidate();
     let before = rss_mb().unwrap_or(0);
@@ -256,11 +256,12 @@ async fn insights_bench() {
         let mut pages = 0;
         for _ in 0..3 {
             let st = s.state.clone();
-            let (_, stats) =
-                tokio::task::spawn_blocking(move || gather_with(&st, rows, &mut || {}))
-                    .await
-                    .unwrap()
-                    .unwrap();
+            let (_, stats) = tokio::task::spawn_blocking(move || {
+                gather_with(&st, st.modules.snapshot(), rows, &mut || {})
+            })
+            .await
+            .unwrap()
+            .unwrap();
             hold = hold.max(stats.longest_hold);
             pages = stats.pages;
         }
