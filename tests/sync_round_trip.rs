@@ -2280,3 +2280,120 @@ async fn a_pulled_copy_replacing_the_shown_one_is_not_dismissed() {
         .unwrap()
         .is_none());
 }
+
+// ---- Plan 2g Task 0: an attempt's `revision` key and older apps ----
+
+/// A paired app pulls an attempt carrying the new `revision` key (and a
+/// pass): both are kept as sent, the next sync pulls nothing and still
+/// succeeds, `sync-audit` agrees on both sides, and the app's own pages
+/// still read its history.
+#[tokio::test(flavor = "multi_thread")]
+async fn pulled_attempt_with_revision_key_is_kept() {
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    let local = Local::new();
+    let me = local.profile("Alex");
+    local.pair(&server, &alex, &me).await;
+
+    let mut attempt = event(
+        &alex.id,
+        &server.state.device_id,
+        EventKind::Attempt,
+        "01-code",
+    );
+    // The keys an attempt has today, plus the lesson `revision` (§3.9, OD-6).
+    attempt.detail = json!({
+        "passed": false,
+        "right": 0,
+        "of": 1,
+        "optional_met": 0,
+        "blank": false,
+        "fault": false,
+        "failures": ["x"],
+        "revision": 2,
+    });
+    let mut pass = event(
+        &alex.id,
+        &server.state.device_id,
+        EventKind::Passed,
+        "01-code",
+    );
+    pass.detail = json!({"revision": 2});
+    assert!(server.state.store.append(&attempt).unwrap());
+    assert!(server.state.store.append(&pass).unwrap());
+
+    let report = local
+        .client()
+        .sync_once(&me.id)
+        .await
+        .expect("the sync reads the new key");
+    assert_eq!(report.pulled_events, 2, "{report:?}");
+    let stored = local.state.store.events_for(&me.id).unwrap();
+    for sent in [&attempt, &pass] {
+        let got = stored
+            .iter()
+            .find(|e| e.event_id == sent.event_id)
+            .unwrap_or_else(|| panic!("{} was pulled", sent.event_id));
+        assert_eq!(got.detail["revision"], 2, "{got:?}");
+        assert_eq!(got.detail, sent.detail);
+    }
+
+    let again = local
+        .client()
+        .sync_once(&me.id)
+        .await
+        .expect("it keeps syncing");
+    assert_eq!(again.pulled_events, 0, "{again:?}");
+
+    let on_server = trainer::sync::audit(server.data.path(), &alex.id).unwrap();
+    let on_local = trainer::sync::audit(local.data.path(), &me.id).unwrap();
+    assert_eq!(on_local, on_server);
+
+    for path in ["/api/progress", "/api/modules"] {
+        let (status, v) = local.send("GET", path, Some(&me), false, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {v}");
+    }
+}
+
+/// A paired app pushes an attempt carrying the new `revision` key: the
+/// server accepts it and stores the key as sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn pushed_attempt_with_revision_key_is_accepted() {
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    let local = Local::new();
+    let me = local.profile("Alex");
+    local.pair(&server, &alex, &me).await;
+    // The link event goes up first, so the next push holds only the attempt.
+    local.sync(&me).await;
+
+    let mut attempt = event(
+        &me.id,
+        &local.state.device_id,
+        EventKind::Attempt,
+        "01-code",
+    );
+    // The keys an attempt has today, plus the lesson `revision` (§3.9, OD-6).
+    attempt.detail = json!({
+        "passed": false,
+        "right": 0,
+        "of": 1,
+        "optional_met": 0,
+        "blank": false,
+        "fault": false,
+        "failures": ["x"],
+        "revision": 2,
+    });
+    assert!(local.state.store.append(&attempt).unwrap());
+
+    let report = local.sync(&me).await;
+    assert_eq!(report.pushed_events, 1, "{report:?}");
+    assert!(report.rejected.is_empty(), "{report:?}");
+    let on_server = server.state.store.events_for(&alex.id).unwrap();
+    let got = on_server
+        .iter()
+        .find(|e| e.event_id == attempt.event_id)
+        .expect("the server stored the attempt");
+    assert_eq!(got.detail["revision"], 2, "{got:?}");
+    assert_eq!(got.detail, attempt.detail);
+}
