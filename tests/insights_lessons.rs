@@ -379,6 +379,21 @@ fn stall_flags() {
     }
     assert_eq!(flags(&funnel(&fx.facts())), [false, false, false]);
 
+    // D9: the first row's previous is 100, so ten starters with L1
+    // passed by 8 (80%) flag L1.
+    let mut fx = Fx::new();
+    for (i, n) in names.iter().enumerate() {
+        fx.learner(n);
+        if i < 8 {
+            fx.pass(n, "L1", 1, 3 * DAY);
+        } else {
+            fx.attempt(n, "L1", Fail, 3 * DAY);
+        }
+    }
+    let v = funnel(&fx.facts());
+    assert_eq!(row(&v, "L1").passed.pct, Some(80));
+    assert!(row(&v, "L1").stall);
+
     // Stuck share: ten starters all pass L1; nine pass L2 (90%, a drop of
     // 10), only `attempters - 1` of them by an attempt (the rest synced a
     // pass alone), and one more is Stuck on L2.
@@ -621,4 +636,131 @@ fn needed_answer_is_a_pass_at_or_after_the_reveal() {
     assert!(!lesson(&f, "early", "L1").needed_answer);
     assert!(lesson(&f, "early", "L1").stuck_since.is_none(), "passed");
     assert_eq!(detail(&f, "L1").needed_answer, Ratio::new(1, 2));
+}
+
+/// Fix round 1: attempts before pass leave out faults and blanks.
+#[test]
+fn faults_and_blanks_are_not_tries() {
+    let mut fx = Fx::new();
+    fx.learner("bo");
+    fx.attempt("bo", "L1", Fault, 3 * DAY);
+    fx.attempt("bo", "L1", Blank, 2 * DAY);
+    fx.pass("bo", "L1", 1, DAY);
+    let f = fx.facts();
+    assert_eq!(lesson(&f, "bo", "L1").attempts_before_pass, Some(1));
+    let v = detail(&f, "L1");
+    assert_eq!(v.attempts_median, Some(1.0));
+    assert_eq!(v.first_time, Ratio::new(1, 1));
+}
+
+/// Fix round 1: the stall share is of attempters, and counts only Stuck
+/// attempters; the row's Stuck count still shows everyone Stuck.
+#[test]
+fn stall_share_counts_stuck_attempters_only() {
+    let mut fx = Fx::new();
+    for i in 0..10 {
+        let n = format!("p{i}");
+        fx.learner(&n);
+        fx.pass(&n, "L1", 1, 3 * DAY);
+        match i {
+            0..=3 => fx.pass(&n, "L2", 1, 2 * DAY),
+            4..=8 => fx.pass_only(&n, "L2", 1, 2 * DAY),
+            _ => {
+                fx.attempt(&n, "L2", Fail, DAY);
+            }
+        }
+    }
+    // Stuck by Show answer alone, never attempting: not a starter, not an
+    // attempter.
+    fx.learner("rev");
+    fx.revealed("rev", "L2", DAY);
+    let v = funnel(&fx.facts());
+    let l2 = row(&v, "L2");
+    assert_eq!((v.starters, l2.passed.pct, l2.stuck), (10, Some(90), 1));
+    assert!(!l2.stall, "0 of 5 attempters Stuck");
+}
+
+/// Stuck since is the earlier of the third failure and the first reveal;
+/// a failure at an older revision doesn't count toward Stuck.
+#[test]
+fn stuck_since_and_older_failures() {
+    let mut fx = Fx::new();
+    fx.learner("early");
+    fx.learner("late");
+    for n in ["early", "late"] {
+        for ago in [5, 4, 3] {
+            fx.attempt(n, "L1", Fail, ago * DAY);
+        }
+    }
+    fx.revealed("early", "L1", 4 * DAY);
+    fx.revealed("late", "L1", DAY);
+    let f = fx.facts();
+    assert_eq!(lesson(&f, "early", "L1").stuck_since, Some(NOW - 4 * DAY));
+    assert_eq!(lesson(&f, "late", "L1").stuck_since, Some(NOW - 3 * DAY));
+
+    let mut fx = Fx::new();
+    fx.revise("L1", 2);
+    fx.learner("bo");
+    fx.attempt_rev("bo", "L1", Fail, json!(1), 3 * DAY);
+    fx.attempt_rev("bo", "L1", Fail, json!(2), 2 * DAY);
+    fx.attempt("bo", "L1", Fail, DAY);
+    let f = fx.facts();
+    assert_eq!(lesson(&f, "bo", "L1").failed, 2);
+    assert!(lesson(&f, "bo", "L1").stuck_since.is_none());
+}
+
+/// Facts with reasons filled serialise, as enum names and goal indices
+/// only; the view labels them with the lesson's own goal text.
+#[test]
+fn reasons_serialise_without_text() {
+    use trainer::insights::{GoalLabel, Reason, SqlClass};
+    let mut fx = Fx::new();
+    fx.learner("bo");
+    fx.attempt("bo", "L3", Fail, DAY);
+    let mut f = fx.facts();
+    let l = f.people[0]
+        .courses
+        .get_mut(DEMO)
+        .unwrap()
+        .lessons
+        .get_mut("L3")
+        .unwrap();
+    l.reasons
+        .insert((Some(GoalLabel(0)), Reason::WrongAnswer), 2);
+    l.reasons
+        .insert((None, Reason::SqlError(SqlClass::NoSuchColumn)), 1);
+    let v = serde_json::to_value(&f).expect("facts serialise");
+    assert_eq!(
+        v["people"][0]["courses"][DEMO]["lessons"]["L3"]["reasons"],
+        json!([
+            {"goal": null, "reason": {"SqlError": "NoSuchColumn"}, "attempts": 1},
+            {"goal": 0, "reason": "WrongAnswer", "attempts": 2}
+        ])
+    );
+    let rows = detail(&f, "L3").reasons;
+    let labels: Vec<(&str, u32, usize)> = rows
+        .iter()
+        .map(|r| (r.label.as_str(), r.attempts, r.people))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("First: Wrong answer", 2, 1),
+            ("SQL error: no such column", 1, 1)
+        ]
+    );
+}
+
+/// An `only` rule naming nobody hides the course from every learner.
+#[test]
+fn only_nobody_is_hidden_from_everyone() {
+    let mut fx = Fx::new();
+    fx.hide(
+        DEMO,
+        Some(Visibility {
+            mode: Mode::Only(vec![]),
+        }),
+    );
+    let c = demo_row(&fx.facts(), &Filter::default());
+    assert_eq!(c.visibility.as_deref(), Some("hidden from everyone"));
 }

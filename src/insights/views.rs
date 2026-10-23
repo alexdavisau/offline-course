@@ -207,6 +207,9 @@ fn tag(t: &RuleTag) -> String {
     };
     let (mode, targets) = match &v.mode {
         Mode::All => return "everyone".to_string(),
+        // Only nobody: no learner sees it (visibility.rs; the editor says
+        // "Nobody but admins and facilitators can see this course").
+        Mode::Only(t) if t.is_empty() => return "hidden from everyone".to_string(),
         Mode::Only(t) => ("only", t),
         Mode::Except(t) => ("except", t),
     };
@@ -279,15 +282,23 @@ fn on_lesson<'a>(p: &'a Person, course: &str, key: &str) -> Option<&'a PersonLes
 }
 
 /// Whether a funnel row is a possible stall point (§3.3, OD-5).
-fn stall(starters: usize, previous: Option<u32>, row: &FunnelRow, attempters: usize) -> bool {
+/// `stuck_attempters` is the attempters who are Stuck: the share is of
+/// attempters, so a reveal-only Stuck person isn't in it.
+fn stall(
+    starters: usize,
+    previous: Option<u32>,
+    row: &FunnelRow,
+    attempters: usize,
+    stuck_attempters: usize,
+) -> bool {
     if starters < MIN_PEOPLE {
         return false;
     }
     let dropped = previous
         .zip(row.passed.pct)
         .is_some_and(|(before, now)| before.saturating_sub(now) >= STALL_PASS_DROP);
-    let stuck_share =
-        attempters >= MIN_PEOPLE && row.stuck * 100 >= STALL_STUCK_SHARE as usize * attempters;
+    let stuck_share = attempters >= MIN_PEOPLE
+        && stuck_attempters * 100 >= STALL_STUCK_SHARE as usize * attempters;
     dropped || stuck_share
 }
 
@@ -316,7 +327,8 @@ pub fn funnel_view(f: &Facts, id: &str, filter: &Filter) -> Option<FunnelView> {
             stall: false,
         };
         let attempters = count(lesson.iter(), |pl| pl.attempted);
-        row.stall = stall(starters.len(), previous, &row, attempters);
+        let stuck_attempters = count(lesson.iter(), |pl| pl.attempted && pl.stuck_since.is_some());
+        row.stall = stall(starters.len(), previous, &row, attempters, stuck_attempters);
         previous = row.passed.pct;
         rows.push(row);
     }

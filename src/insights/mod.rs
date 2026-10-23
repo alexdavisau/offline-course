@@ -424,8 +424,12 @@ fn person_lesson(l: &Lesson, id: &str, events: &[Event], opens: &[&Open]) -> Per
 
     let (attempts_before_pass, abp_approximate) = match current_pass_at {
         Some(p) => {
+            // Only real tries count (controller ruling, fix round 1): a
+            // fault is the server's failure, not the learner's (§3.3), and
+            // a blank attempt is activity, not a try (OD-4), as the event
+            // board, score and hint rules already treat them.
             let before: Vec<&Event> = of(EventKind::Attempt)
-                .filter(|e| e.at <= p && counted(e))
+                .filter(|e| e.at <= p && counted(e) && !flag(e, "fault") && !flag(e, "blank"))
                 .collect();
             let n = u32::try_from(before.len()).unwrap_or(u32::MAX);
             let approximate = before.iter().any(|e| attempt_revision(e).is_none());
