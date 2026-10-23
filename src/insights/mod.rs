@@ -65,10 +65,9 @@ pub const OPEN_WINDOW: i64 = 86_400;
 pub const INSIGHTS_CACHE_TTL: i64 = 300;
 /// Refresh forces a recompute at most this often, per server.
 pub const REFRESH_MIN_GAP: i64 = 30;
-/// Rows per page of the whole-table read (§3.6): the largest size, in
-/// steps of 500, whose longest page hold stayed within 20 ms at 1M rows on
-/// the M3 Pro (Plan 2g Task 6 bench, `tests/insights_bench.rs`).
-pub const INSIGHTS_PAGE_ROWS: usize = 27_000;
+/// Rows per page of the whole-table read (§3.6).
+// Task 6 bench (M3 Pro, 1M rows): cold get 1980 ms at 2000 vs 1979 ms at 27000, Check wait ~2.7 vs ~20 ms.
+pub const INSIGHTS_PAGE_ROWS: usize = 2000;
 
 /// Everything one computation reads.
 pub struct Input {
