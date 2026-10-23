@@ -124,6 +124,78 @@ fn ex5_stuck_rules() {
     assert!(p("fay").stuck_on.is_empty() && p("hana").stuck_on.is_empty());
 }
 
+/// Plan 5 Task 1: a struggle before a pass at an older revision does not
+/// re-stick the person once the lesson is revised; only what came after
+/// that pass counts toward Stuck.
+#[test]
+fn revision_bump_does_not_restick_a_past_struggle() {
+    let mut fx = Fx::new();
+    fx.learner("ana");
+    for ago in [10, 9, 8] {
+        fx.attempt("ana", "L2", Fail, ago * DAY);
+    }
+    fx.pass("ana", "L2", 1, 7 * DAY);
+    fx.attempt("ana", "L3", Fail, DAY);
+    fx.revise("L2", 2);
+    let f = fx.facts();
+    let l = lesson(&f, "ana", "L2");
+    assert_eq!(l.stuck_since, None);
+    assert_eq!(l.failed, 3, "failures are still counted");
+    assert!(detail(&f, "L2").stuck.is_empty());
+    let people = people_view(&f, &Filter::default()).people;
+    let ana = people.iter().find(|p| p.username == "ana").unwrap();
+    assert!(ana.stuck_on.iter().all(|s| s.key != "L2"));
+    assert!(ana.stopped.is_empty());
+
+    for ago in [3, 2, 1] {
+        fx.attempt("ana", "L2", Fail, ago * DAY);
+    }
+    let f = fx.facts();
+    assert_eq!(lesson(&f, "ana", "L2").stuck_since, Some(NOW - DAY));
+    assert_eq!(stuck_names(&detail(&f, "L2")), ["ana"]);
+}
+
+/// With two revision bumps, only failures after the latest older-revision
+/// pass count.
+#[test]
+fn two_bumps_count_from_the_latest_old_pass() {
+    let mut fx = Fx::new();
+    fx.learner("ana");
+    fx.pass("ana", "L2", 1, 20 * DAY);
+    for ago in [15, 14, 13] {
+        fx.attempt("ana", "L2", Fail, ago * DAY);
+    }
+    fx.pass("ana", "L2", 2, 12 * DAY);
+    fx.attempt("ana", "L2", Fail, 2 * DAY);
+    fx.attempt("ana", "L3", Fail, DAY);
+    fx.revise("L2", 3);
+    assert!(!stuck(&fx.facts(), "ana", "L2"));
+
+    fx.attempt("ana", "L2", Fail, DAY);
+    fx.attempt("ana", "L2", Fail, DAY);
+    let f = fx.facts();
+    assert!(stuck(&f, "ana", "L2"));
+    assert_eq!(lesson(&f, "ana", "L2").stuck_since, Some(NOW - DAY));
+}
+
+/// A reveal before an older-revision pass is forgiven; one after it sticks.
+#[test]
+fn reveal_after_an_old_pass_is_stuck() {
+    let mut fx = Fx::new();
+    fx.learner("ana");
+    fx.revealed("ana", "L2", 9 * DAY);
+    fx.pass("ana", "L2", 1, 8 * DAY);
+    fx.attempt("ana", "L3", Fail, DAY);
+    fx.revise("L2", 2);
+    let f = fx.facts();
+    assert!(!stuck(&f, "ana", "L2"));
+    assert!(lesson(&f, "ana", "L2").revealed_any);
+
+    fx.revealed("ana", "L2", 2 * DAY);
+    let f = fx.facts();
+    assert_eq!(lesson(&f, "ana", "L2").stuck_since, Some(NOW - 2 * DAY));
+}
+
 /// Example 18: blank attempts (nothing typed) never make anyone Stuck.
 #[test]
 fn ex18_blank_attempts_never_stick() {
