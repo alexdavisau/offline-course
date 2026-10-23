@@ -151,7 +151,8 @@ pub(super) fn store_failed(server: &ServerState, e: impl std::fmt::Display) -> A
 }
 
 /// One audit line (§3.12): the action, its target (quoted, so a name
-/// can't add a line), the actor's username and the outcome.
+/// can't add a line), the actor's user id and the outcome. The log names
+/// accounts by id, as `cm_log` does, so a line never carries a username.
 pub(super) fn audit_line(
     server: &ServerState,
     actor: &User,
@@ -161,7 +162,7 @@ pub(super) fn audit_line(
 ) {
     (server.log)(format!(
         "courses: action {action} target {target:?} actor {} outcome {outcome}",
-        actor.username
+        actor.id
     ));
 }
 

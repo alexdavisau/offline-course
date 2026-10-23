@@ -1059,3 +1059,36 @@ async fn insights_exports_stay_out_of_course_history() {
         .unwrap();
     assert_eq!(exports, 62);
 }
+
+// ------------------------------------------------------------ audit lines
+
+/// The server log names the actor by user id, as `cm_log` does, so an
+/// audit line never carries a username.
+#[tokio::test]
+async fn audit_lines_name_the_actor_by_id() {
+    let (_, ts, ada) = full();
+    let before = ts.log.lock().unwrap().len();
+    ok_csv(
+        &ts,
+        &format!("{PEOPLE}?course={DEMO}&include_staff=true&format=csv"),
+        &ada,
+    )
+    .await;
+    let r = ts.send(Method::POST, REFRESH, Some(&ada), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let lines = ts.log.lock().unwrap()[before..].to_vec();
+    let ada_id = user_id("ada");
+    assert_eq!(
+        lines,
+        vec![
+            format!("courses: action insights_export target \"people\" actor {ada_id} outcome ok"),
+            format!(
+                "courses: action insights_refresh target \"insights\" actor {ada_id} outcome ok"
+            ),
+        ],
+    );
+    assert!(
+        lines.iter().all(|l| !l.contains(" actor ada ")),
+        "{lines:#?}"
+    );
+}
