@@ -329,17 +329,30 @@ struct Assets;
 /// first run (local) or no live session (server); a store failure is an
 /// error, never mistaken for "no learner".
 pub fn resolve_learner(state: &AppState, headers: &HeaderMap) -> anyhow::Result<Option<Learner>> {
+    Ok(resolve_learner_user(state, headers)?.0)
+}
+
+/// [`resolve_learner`], with the signed-in user it came from in the
+/// server role (always `None` in the local role, which has no accounts):
+/// one accounts read answers both, for a route that also needs the
+/// person's roles (the lesson GET's open record, Plan 2g).
+pub(crate) fn resolve_learner_user(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> anyhow::Result<(Option<Learner>, Option<crate::accounts::User>)> {
     if state.is_server() {
-        return Ok(auth::current_user(state, headers)?.map(|u| Learner {
-            id: u.id,
-            name: u.display_name,
-        }));
+        let user = auth::current_user(state, headers)?;
+        let learner = user.as_ref().map(|u| Learner {
+            id: u.id.clone(),
+            name: u.display_name.clone(),
+        });
+        return Ok((learner, user));
     }
     let learners = state.store.learners()?;
     let chosen = auth::cookie_value(headers, sync_client::PROFILE_COOKIE)
         .and_then(|id| learners.iter().position(|l| l.id == id))
         .unwrap_or(0);
-    Ok(learners.into_iter().nth(chosen))
+    Ok((learners.into_iter().nth(chosen), None))
 }
 
 /// All routes, API and assets alike, sit behind the Host/Origin guard.

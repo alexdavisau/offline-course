@@ -108,6 +108,11 @@ impl ProgressStore {
     /// [`open`](Self::open), plus the server role's `learner_links` table:
     /// which user each linked local learner id belongs to. It guards
     /// uniqueness only; the identity set comes from the events.
+    ///
+    /// And `lesson_opens` (Plan 2g, spec §3.9): when the server served a
+    /// person their own lesson ([`record_open`](Self::record_open)). It is
+    /// never an event: never in `events`, a sync pull or `sync-audit`. The
+    /// local role never has it.
     pub fn open_server(path: &Path) -> anyhow::Result<Self> {
         let store = Self::open(path)?;
         crate::db::create_schema(
@@ -115,9 +120,73 @@ impl ProgressStore {
             "CREATE TABLE IF NOT EXISTS learner_links (
                  local_id TEXT PRIMARY KEY,
                  user_id TEXT NOT NULL
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS lesson_opens (
+                 user_id TEXT NOT NULL,
+                 lesson_id TEXT NOT NULL,
+                 opened_at INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS lesson_opens_key
+                 ON lesson_opens (user_id, lesson_id, opened_at);",
         )?;
         Ok(store)
+    }
+
+    /// Records that `user_id` opened `lesson_id` at `now` (Unix seconds),
+    /// unless they already have a row for it with `opened_at` in the
+    /// preceding [`OPEN_WINDOW`] seconds: at most one row per person, per
+    /// lesson, per rolling 24 h, with no calendar day or time zone. The
+    /// check and the insert are one statement in one IMMEDIATE transaction
+    /// under the store's lock, so two simultaneous opens write one row.
+    /// `true` when it wrote one. Server role only (the table is
+    /// [`open_server`](Self::open_server)'s).
+    ///
+    /// [`OPEN_WINDOW`]: crate::insights::OPEN_WINDOW
+    pub fn record_open(&self, user_id: &str, lesson_id: &str, now: i64) -> anyhow::Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "INSERT INTO lesson_opens (user_id, lesson_id, opened_at)
+                 SELECT ?1, ?2, ?3
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM lesson_opens
+                     WHERE user_id = ?1 AND lesson_id = ?2 AND opened_at > ?4
+                 )",
+                params![
+                    user_id,
+                    lesson_id,
+                    now,
+                    now.saturating_sub(crate::insights::OPEN_WINDOW)
+                ],
+            )?;
+            Ok::<_, anyhow::Error>(n == 1)
+        })
+    }
+
+    /// Up to `limit` `lesson_opens` rows after `after_rowid`, in rowid
+    /// order, each with its rowid (the next page's `after_rowid`). Server
+    /// role only. Counts no history read: opens are not the event history.
+    pub fn opens_page(
+        &self,
+        after_rowid: i64,
+        limit: usize,
+    ) -> anyhow::Result<Vec<(i64, crate::insights::Open)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT rowid, user_id, lesson_id, opened_at FROM lesson_opens
+             WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
+        )?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![after_rowid, limit], |r| {
+            Ok((
+                r.get(0)?,
+                crate::insights::Open {
+                    user_id: r.get(1)?,
+                    lesson_id: r.get(2)?,
+                    at: r.get(3)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {

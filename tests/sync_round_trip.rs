@@ -2397,3 +2397,64 @@ async fn pushed_attempt_with_revision_key_is_accepted() {
     assert_eq!(got.detail["revision"], 2, "{got:?}");
     assert_eq!(got.detail, attempt.detail);
 }
+
+/// A lesson open on the server is a server-only `lesson_opens` row (spec
+/// §3.9): the next pull carries no extra event, and `sync-audit` agrees on
+/// both sides with the count it had before the open.
+#[tokio::test(flavor = "multi_thread")]
+async fn opens_never_reach_a_pull_or_the_audit() {
+    use axum::extract::connect_info::MockConnectInfo;
+    use trainer::web::auth::SESSION_COOKIE;
+
+    let server = Server::start().await;
+    let alex = server.user("alex");
+    let local = Local::new();
+    let me = local.profile("Alex");
+    local.pair(&server, &alex, &me).await;
+    local.record(&me, EventKind::Passed, "02-answer");
+    server.record(&alex, EventKind::Hinted, "01-code");
+    local.sync(&me).await;
+    let audit = || {
+        (
+            trainer::sync::audit(server.data.path(), &alex.id).unwrap(),
+            trainer::sync::audit(local.data.path(), &me.id).unwrap(),
+        )
+    };
+    let (before, local_before) = audit();
+    assert_eq!(before, local_before);
+    let server_events = server.event_ids(&alex);
+
+    // Alex opens a lesson in the server's own pages.
+    let (secret, _) = server.server().sessions.create(&alex.id).unwrap();
+    let peer: SocketAddr = "192.168.1.50:50000".parse().unwrap();
+    let req = Request::builder()
+        .uri(CODE)
+        .header("host", "192.168.1.22:8747")
+        .header("cookie", format!("{SESSION_COOKIE}={secret}"))
+        .body(Body::empty())
+        .unwrap();
+    let res = app(server.state.clone())
+        .layer(MockConnectInfo(peer))
+        .oneshot(req)
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let opens = server.state.store.opens_page(0, 100).unwrap();
+    assert_eq!(opens.len(), 1, "{opens:?}");
+    assert_eq!(opens[0].1.user_id, alex.id);
+
+    let report = local.sync(&me).await;
+    assert_eq!(report.pulled_events, 0, "{report:?}");
+    assert_eq!(report.pushed_events, 0, "{report:?}");
+    assert_eq!(server.event_ids(&alex), server_events);
+    assert_eq!(local.event_ids(&me), server_events);
+    // The local app serves its lessons as before and has no such table:
+    // its learners' lesson time keeps using the first attempt.
+    let (status, v) = local.send("GET", CODE, Some(&me), false, None).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(local.state.store.opens_page(0, 100).is_err());
+    let (after, local_after) = audit();
+    assert_eq!(after, before);
+    assert_eq!(local_after, after);
+    assert_eq!(after.events, before.events);
+}
