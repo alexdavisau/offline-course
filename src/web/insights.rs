@@ -224,8 +224,9 @@ async fn funnel(
 /// `GET /api/manage/insights/courses/{id}/lessons/{key}`: one lesson's
 /// detail. As CSV, `?part=figures|reasons|stuck` picks one of its three
 /// tables (figures by default; any other part is 400), sent as
-/// `insights-lesson-<part>.csv` and logged as table `lesson-<part>`. 404 for a course that isn't loaded or a lesson its active
-/// version doesn't have.
+/// `insights-lesson-<part>.csv` and logged as table `lesson-<part>`.
+/// 404 for a course that isn't loaded or a lesson its active version
+/// doesn't have.
 async fn lesson(
     State(state): State<AppState>,
     Extension(actor): Extension<User>,

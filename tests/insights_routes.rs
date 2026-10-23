@@ -99,6 +99,25 @@ fn width(record: &str) -> usize {
     n
 }
 
+/// `record`'s fields, unquoted (RFC 4180: `""` inside quotes is `"`).
+fn fields(record: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut quoted = false;
+    let mut chars = record.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                out.last_mut().unwrap().push('"');
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => out.push(String::new()),
+            c => out.last_mut().unwrap().push(c),
+        }
+    }
+    out
+}
+
 /// Every record of `csv` has its header's width: one rectangular table.
 fn assert_rectangular(csv: &str, what: &str) {
     let r = records(csv);
@@ -262,21 +281,22 @@ async fn ex13_csv_injection() {
         .find(|r| r.contains(",mal,"))
         .expect("mal's row");
     assert!(mal.starts_with(r#""'=HYPERLINK(""x"")",mal,"#), "{mal}");
-    // And in a lesson's stuck list; every part of every lesson is guarded.
-    for k in LESSONS {
-        for part in LESSON_PARTS {
-            let csv = ok_csv(
-                &ts,
-                &format!("{COURSES}/{DEMO}/lessons/{k}?format=csv&part={part}"),
-                &ada,
-            )
-            .await;
-            assert!(
-                !csv.contains(",=") && !csv.starts_with('='),
-                "{k} {part}: {csv}"
-            );
+    // No field of any CSV, every lesson part included, starts with a
+    // formula character once unquoted, unless it is guarded with `'`.
+    let mut checked = 0;
+    for path in insights_gets().iter().filter(|p| p.contains("format=csv")) {
+        let csv = ok_csv(&ts, path, &ada).await;
+        for record in records(&csv) {
+            for f in fields(record) {
+                assert!(
+                    !f.starts_with(['=', '+', '-', '@', '\t', '\r']),
+                    "{path}: unguarded {f:?} in {record:?}"
+                );
+                checked += 1;
+            }
         }
     }
+    assert!(checked > 1000, "{checked}");
     let stuck = ok_csv(
         &ts,
         &format!("{COURSES}/{DEMO}/lessons/L1?format=csv&part=stuck"),
@@ -385,8 +405,7 @@ async fn ex19_csv_export_logged() {
         ),
     ] {
         let n = ts.cm_log().len();
-        let sep = if path.contains('?') { '&' } else { '?' };
-        let r = ts.get(&format!("{path}{sep}format=csv"), &ada).await;
+        let r = ts.get(&with_query(&path, "format=csv"), &ada).await;
         assert_eq!(r.status, StatusCode::OK);
         assert_eq!(
             r.header("content-disposition").as_deref(),
@@ -439,14 +458,13 @@ async fn unknown_course_and_lesson_404() {
             r#"no lesson "L9" in course "demo""#,
         ),
         (format!("{PEOPLE}?course=nope"), r#"no course "nope""#),
+        // A removed course has no lessons to show either (example 10).
+        (
+            format!("{COURSES}/{RETIRED}/lessons/x"),
+            r#"no course "retired-course""#,
+        ),
     ] {
-        for p in [
-            path.clone(),
-            format!(
-                "{path}{}format=csv",
-                if path.contains('?') { "&" } else { "?" }
-            ),
-        ] {
+        for p in [path.clone(), with_query(&path, "format=csv")] {
             let r = ts.get(&p, &ada).await;
             assert_eq!(r.status, StatusCode::NOT_FOUND, "{p}");
             assert_eq!(r.json(), json!({"error": message}), "{p}");
@@ -949,4 +967,25 @@ async fn lesson_csv_is_one_table_per_part() {
         );
     }
     assert_eq!(new_rows(&ts, before), vec![]);
+}
+
+/// §3.1 (Alex): facilitators see every course in Insights, whatever
+/// `--facilitator-course-scope` says. Under `own`, a facilitator who
+/// imported nothing still sees demo, its funnel and its lessons.
+#[tokio::test]
+async fn facilitator_under_own_scope_sees_every_course() {
+    let fx = full_fixture();
+    let ts = TestServer::with_options(None, trainer::courses::policy::FacilitatorScope::Own);
+    fx.load(&ts);
+    // Demo was imported by someone else; Fay imported nothing.
+    let demo = ts.courses.course(DEMO).unwrap().unwrap();
+    assert_ne!(demo.imported_by.as_deref(), Some(user_id("fay").as_str()));
+    let fay = ts.cookie(&user_id("fay"));
+    let courses = ok_json(&ts, COURSES, &fay).await;
+    assert_eq!(demo_row(&courses)["started"], 7);
+    ok_json(&ts, &format!("{COURSES}/{DEMO}"), &fay).await;
+    for k in LESSONS {
+        ok_json(&ts, &format!("{COURSES}/{DEMO}/lessons/{k}"), &fay).await;
+    }
+    ok_csv(&ts, &format!("{PEOPLE}?course={DEMO}&format=csv"), &fay).await;
 }

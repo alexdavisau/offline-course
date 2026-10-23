@@ -22,6 +22,7 @@
 
 use super::views::{CoursesView, FunnelView, LessonView, PeopleView};
 use super::Ratio;
+use crate::courses::assign::Status;
 use crate::game::civil;
 
 /// `unix` as `YYYY-MM-DDTHH:MM:SSZ`, in UTC.
@@ -112,11 +113,13 @@ fn time(v: Option<i64>) -> String {
     v.map_or_else(String::new, iso_utc)
 }
 
-/// A serde enum's name (`not_started`), as the JSON has it.
-fn snake<T: serde::Serialize>(v: &T) -> String {
-    match serde_json::to_value(v) {
-        Ok(serde_json::Value::String(s)) => s,
-        _ => String::new(),
+/// An assignment status as the JSON names it (`not_started`).
+fn status_name(s: Status) -> &'static str {
+    match s {
+        Status::NotStarted => "not_started",
+        Status::InProgress => "in_progress",
+        Status::Done => "done",
+        Status::ChaptersMissing => "chapters_missing",
     }
 }
 
@@ -317,7 +320,7 @@ pub fn people_table(v: &PeopleView) -> Csv {
             let mut row = person.to_vec();
             row.extend([
                 cell(&a.course),
-                snake(&a.status),
+                status_name(a.status).to_string(),
                 a.done.to_string(),
                 a.total.to_string(),
                 cell(a.due_on.as_deref().unwrap_or("")),
@@ -379,6 +382,19 @@ mod tests {
         // Only a leading character is guarded.
         assert_eq!(cell("a=b"), "a=b");
         assert_eq!(cell("1-2"), "1-2");
+    }
+
+    /// The CSV names a status exactly as the JSON does.
+    #[test]
+    fn status_names_match_the_json() {
+        for s in [
+            Status::NotStarted,
+            Status::InProgress,
+            Status::Done,
+            Status::ChaptersMissing,
+        ] {
+            assert_eq!(serde_json::to_value(s).unwrap(), status_name(s));
+        }
     }
 
     #[test]

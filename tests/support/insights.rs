@@ -584,6 +584,15 @@ impl TestServer {
 
     /// With `bundled` as the server's `--modules` folder.
     pub fn with_bundled(bundled: Option<PathBuf>) -> Self {
+        Self::with_options(bundled, Default::default())
+    }
+
+    /// With `bundled` as the `--modules` folder, and facilitators managing
+    /// courses by `scope` (`--facilitator-course-scope`).
+    pub fn with_options(
+        bundled: Option<PathBuf>,
+        scope: trainer::courses::policy::FacilitatorScope,
+    ) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
@@ -604,7 +613,7 @@ impl TestServer {
             cookie_secure: Default::default(),
             data_dir: data.clone(),
             modules_dir: bundled,
-            facilitator_course_scope: Default::default(),
+            facilitator_course_scope: scope,
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -866,6 +875,18 @@ pub fn at(t: i64) -> SystemTime {
 
 /// The learner text example 8 plants: none of it may leave the server.
 pub const ZEBRA: &str = "ZEBRA-7731";
+/// `path` with query `q` added: after `?`, or `&` when it has a query
+/// already; `path` as it is when `q` is empty.
+pub fn with_query(path: &str, q: &str) -> String {
+    if q.is_empty() {
+        path.to_string()
+    } else if path.contains('?') {
+        format!("{path}&{q}")
+    } else {
+        format!("{path}?{q}")
+    }
+}
+
 /// A lesson CSV's parts (`?part=`), one table each.
 pub const LESSON_PARTS: [&str; 3] = ["figures", "reasons", "stuck"];
 /// A course that was removed while it still had events (example 10).
@@ -1120,22 +1141,13 @@ pub fn insights_gets() -> Vec<String> {
             "include_staff=true",
             "include_disabled=true&include_staff=true",
         ] {
-            let join = |p: &str, q: &str| -> String {
-                if q.is_empty() {
-                    p.to_string()
-                } else if p.contains('?') {
-                    format!("{p}&{q}")
-                } else {
-                    format!("{p}?{q}")
-                }
-            };
-            let p = join(&b, flags);
+            let p = with_query(&b, flags);
             out.push(p.clone());
-            out.push(join(&p, "format=csv"));
+            out.push(with_query(&p, "format=csv"));
             // A lesson's CSV is three tables, one per file.
             if b.contains("/lessons/") {
                 for part in LESSON_PARTS {
-                    out.push(join(&p, &format!("format=csv&part={part}")));
+                    out.push(with_query(&p, &format!("format=csv&part={part}")));
                 }
             }
         }
