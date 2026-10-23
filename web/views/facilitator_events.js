@@ -5,7 +5,7 @@
 // badge wherever it shows. Every name is set as text.
 
 import * as api from "../api.js";
-import { h, enc } from "../ui.js";
+import { h, enc, formatDate } from "../ui.js";
 
 export const STATE_LABELS = {
   draft: "Draft",
@@ -78,8 +78,10 @@ function errorList(e) {
 
 export const LIVE_STATES = ["lobby", "running", "paused", "revealed"];
 
-const listTime = new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const timeText = (secs) => listTime.format(new Date(secs * 1000));
+const LIST_TIME_FIELDS = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
+export function timeText(secs, opts = {}) {
+  return formatDate(secs * 1000, LIST_TIME_FIELDS, opts);
+}
 
 /** Live events first, each part in the server's order (newest first). */
 export function listOrder(list) {

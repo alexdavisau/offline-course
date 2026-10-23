@@ -5,7 +5,7 @@
 // sent by email or chat. Course titles are set as text.
 
 import * as api from "../api.js";
-import { h, icon, moduleHref } from "../ui.js";
+import { h, icon, moduleHref, formatDate } from "../ui.js";
 
 /** Within this many days of its date, work is "due soon". */
 export const DUE_SOON_DAYS = 3;
@@ -28,10 +28,11 @@ export function daysUntil(dueOn, today) {
   return Number.isFinite(d) ? Math.round(d) : null;
 }
 
-const dueDate = new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-function dateText(dueOn) {
+// A date-only value is formatted in UTC so it stays the same calendar day anywhere.
+const DUE_FIELDS = { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" };
+function dateText(dueOn, opts) {
   const [y, m, d] = dueOn.split("-").map(Number);
-  return dueDate.format(new Date(Date.UTC(y, m - 1, d)));
+  return formatDate(Date.UTC(y, m - 1, d), DUE_FIELDS, opts);
 }
 
 /**
@@ -39,11 +40,11 @@ function dateText(dueOn) {
  * is "overdue", "soon" (today to three days on), "later", or null with no
  * date. `done` work carries no urgency.
  */
-export function dueLabel(dueOn, today, done = false) {
+export function dueLabel(dueOn, today, done = false, opts = {}) {
   if (!dueOn) return { kind: null, text: "" };
   const days = daysUntil(dueOn, today);
   if (days === null) return { kind: null, text: `Due ${dueOn}` };
-  const on = dateText(dueOn);
+  const on = dateText(dueOn, opts);
   if (done) return { kind: "later", text: `Was due ${on}` };
   if (days < 0) return { kind: "overdue", text: days === -1 ? `Overdue: was due yesterday (${on})` : `Overdue: was due ${on}, ${-days} days ago` };
   if (days === 0) return { kind: "soon", text: "Due today" };

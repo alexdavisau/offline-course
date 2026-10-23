@@ -3,10 +3,9 @@
 // Every graphic carries role="img" and an aria-label with its numbers.
 
 import * as api from "../api.js";
-import { h, icon, progressBar, moduleHref } from "../ui.js";
+import { h, icon, progressBar, moduleHref, formatNumber } from "../ui.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const number = new Intl.NumberFormat("en-AU");
 const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const RING_R = 38;
@@ -19,7 +18,7 @@ function svg(tag, attrs = {}, ...children) {
   return el;
 }
 
-const plural = (n, one, many) => `${number.format(n)} ${n === 1 ? one : many}`;
+const plural = (n, one, many) => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
 /** "YYYY-MM-DD" for the learner's own today. */
 function todayString() {
@@ -45,7 +44,7 @@ function levelCard(s) {
   if (into === 0) arc.setAttribute("visibility", "hidden");
   const ring = svg(
     "svg",
-    { class: "ring", width: 92, height: 92, viewBox: "0 0 92 92", role: "img", "aria-label": `Level ${s.level}, ${number.format(s.xp)} of ${number.format(s.next_level_at)} XP, ${pct} percent of the way to level ${s.level + 1}` },
+    { class: "ring", width: 92, height: 92, viewBox: "0 0 92 92", role: "img", "aria-label": `Level ${s.level}, ${formatNumber(s.xp)} of ${formatNumber(s.next_level_at)} XP, ${pct} percent of the way to level ${s.level + 1}` },
     svg("circle", { class: "ring-track", cx: 46, cy: 46, r: RING_R }),
     arc,
     svg("text", { class: "ring-level", x: 46, y: 46, "text-anchor": "middle", "aria-hidden": "true" }, `L${s.level}`),
@@ -58,8 +57,8 @@ function levelCard(s) {
     h(
       "div",
       { class: "stat-text" },
-      h("span", { class: "stat-big" }, `${number.format(s.xp)} XP`),
-      h("span", { class: "muted" }, `${number.format(s.next_level_at - s.xp)} XP to Level ${s.level + 1}`),
+      h("span", { class: "stat-big" }, `${formatNumber(s.xp)} XP`),
+      h("span", { class: "muted" }, `${formatNumber(s.next_level_at - s.xp)} XP to Level ${s.level + 1}`),
     ),
   );
 }
@@ -83,8 +82,8 @@ function streakCard(s) {
       "div",
       { class: "streak-head" },
       icon("flame", 26),
-      h("span", { class: "stat-big" }, s.streak === 1 ? "1 day" : `${number.format(s.streak)} days`),
-      h("span", { class: "muted" }, `streak · best ${number.format(s.best_streak)}`),
+      h("span", { class: "stat-big" }, s.streak === 1 ? "1 day" : `${formatNumber(s.streak)} days`),
+      h("span", { class: "muted" }, `streak · best ${formatNumber(s.best_streak)}`),
     ),
     h(
       "div",
@@ -132,7 +131,7 @@ function masteryCard(m) {
           "li",
           {},
           h("span", { class: `swatch ${x.cls}`, "aria-hidden": "true" }),
-          h("span", {}, h("b", { class: x.cls }, number.format(m[x.key])), ` ${x.label}`),
+          h("span", {}, h("b", { class: x.cls }, formatNumber(m[x.key])), ` ${x.label}`),
         ),
       ),
     ),
@@ -168,7 +167,7 @@ function modulePath(m) {
       "div",
       { class: "path-head" },
       h("h2", {}, h("a", { href: moduleHref(m.id) }, m.title)),
-      h("span", { class: "muted" }, `${number.format(m.done)} of ${plural(m.total, "lesson", "lessons")} done`),
+      h("span", { class: "muted" }, `${formatNumber(m.done)} of ${plural(m.total, "lesson", "lessons")} done`),
     ),
     h("ol", { class: "path" }, m.chapters.map((c, i) => chapterCard(c, i, state(c, i)))),
   );
@@ -245,7 +244,7 @@ function recentCard(recent, mods, game) {
           r.title,
           names.size > 1 && names.has(r.module_id) ? h("span", { class: "muted" }, ` · ${names.get(r.module_id)}`) : null,
         ),
-        game && r.xp > 0 ? h("span", { class: "recent-xp" }, `+${number.format(r.xp)}`, h("span", { class: "visually-hidden" }, " XP")) : null,
+        game && r.xp > 0 ? h("span", { class: "recent-xp" }, `+${formatNumber(r.xp)}`, h("span", { class: "visually-hidden" }, " XP")) : null,
       ),
     );
   }
