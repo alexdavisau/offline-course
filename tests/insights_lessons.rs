@@ -764,3 +764,18 @@ fn only_nobody_is_hidden_from_everyone() {
     let c = demo_row(&fx.facts(), &Filter::default());
     assert_eq!(c.visibility.as_deref(), Some("hidden from everyone"));
 }
+
+/// An `except` rule naming nobody: everyone can see the course, as the
+/// course editor says, so no tag.
+#[test]
+fn except_nobody_has_no_tag() {
+    let mut fx = Fx::new();
+    fx.hide(
+        DEMO,
+        Some(Visibility {
+            mode: Mode::Except(vec![]),
+        }),
+    );
+    let c = demo_row(&fx.facts(), &Filter::default());
+    assert_eq!(c.visibility, None);
+}

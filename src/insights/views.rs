@@ -201,15 +201,18 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 /// A visibility rule as its tag: the mode and how many targets it names.
-fn tag(t: &RuleTag) -> String {
+/// `None` (no tag) for a rule everyone passes, as the course editor says:
+/// `all`, and `except` naming nobody ("Everyone can see this course").
+fn tag(t: &RuleTag) -> Option<String> {
     let RuleTag::Rule(v) = t else {
-        return "hidden (unreadable rule)".to_string();
+        return Some("hidden (unreadable rule)".to_string());
     };
     let (mode, targets) = match &v.mode {
-        Mode::All => return "everyone".to_string(),
+        Mode::All => return None,
+        Mode::Except(t) if t.is_empty() => return None,
         // Only nobody: no learner sees it (visibility.rs; the editor says
         // "Nobody but admins and facilitators can see this course").
-        Mode::Only(t) if t.is_empty() => return "hidden from everyone".to_string(),
+        Mode::Only(t) if t.is_empty() => return Some("hidden from everyone".to_string()),
         Mode::Only(t) => ("only", t),
         Mode::Except(t) => ("except", t),
     };
@@ -222,10 +225,7 @@ fn tag(t: &RuleTag) -> String {
     if people > 0 {
         parts.push(plural(people, "person", "people"));
     }
-    if parts.is_empty() {
-        parts.push("nobody".to_string());
-    }
-    format!("{mode} {}", parts.join(" and "))
+    Some(format!("{mode} {}", parts.join(" and ")))
 }
 
 /// The Courses table.
@@ -253,7 +253,7 @@ pub fn courses_view(f: &Facts, filter: &Filter) -> CoursesView {
             CourseRow {
                 id: c.id.clone(),
                 title: c.title.clone(),
-                visibility: c.visibility.as_ref().map(tag),
+                visibility: c.visibility.as_ref().and_then(tag),
                 started,
                 finished,
                 completion: Ratio::new(finished, started),
