@@ -317,7 +317,7 @@ fn person_course(m: &Module, events: &[Event], opens: &[&Open], now: i64) -> Opt
     let started = activity.iter().any(|e| e.kind == EventKind::Attempt);
     let done = done_keys(events, m);
     let finished = started && done.len() == m.lessons().count();
-    let ids: HashMap<String, &Lesson> = m.lessons().map(|l| (m.lesson_id(l), l)).collect();
+    let ids: HashSet<String> = m.lessons().map(|l| m.lesson_id(l)).collect();
     let mut lessons = BTreeMap::new();
     for l in m.lessons() {
         let id = m.lesson_id(l);
@@ -333,22 +333,14 @@ fn person_course(m: &Module, events: &[Event], opens: &[&Open], now: i64) -> Opt
             .min();
         lessons.insert(l.key.clone(), PersonLesson { current_pass_at });
     }
+    // Finished means every lesson has a current pass, so each has an
+    // entry in `lessons`.
     let finish_secs = finished
         .then(|| {
-            let last_first_pass = m
-                .lessons()
-                .filter_map(|l| {
-                    let id = m.lesson_id(l);
-                    events
-                        .iter()
-                        .filter(|e| e.lesson_id == id && is_current_pass(e, l))
-                        .map(|e| e.at)
-                        .min()
-                })
-                .max()?;
+            let last_first_pass = lessons.values().filter_map(|l| l.current_pass_at).max()?;
             let first = activity
                 .iter()
-                .filter(|e| ids.contains_key(&e.lesson_id))
+                .filter(|e| ids.contains(&e.lesson_id))
                 .map(|e| e.at)
                 .min()?;
             Some(last_first_pass.saturating_sub(first).max(0))
@@ -443,11 +435,12 @@ pub fn facts(input: &Input, now: i64) -> Facts {
                 by_user[u].push(n);
             }
         }
-        if !loaded.contains_key(e.module_id.as_str()) && input.removed.contains(&e.module_id) {
-            removed_seen.insert(e.module_id.as_str());
-        }
+        // A test table's events count nowhere, the removed note included.
         if test_table(&e.learner_id) {
             continue;
+        }
+        if !loaded.contains_key(e.module_id.as_str()) && input.removed.contains(&e.module_id) {
+            removed_seen.insert(e.module_id.as_str());
         }
         if let (Some(&(c, i, current)), Some(rev)) =
             (lesson_at.get(&e.lesson_id), recorded_revision(e))

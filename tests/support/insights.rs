@@ -385,6 +385,17 @@ impl Fx {
         id
     }
 
+    /// Seats user `name` at table `team_id` (a `team:` id from
+    /// [`Fx::table`]), as an event's roster does.
+    pub fn seat(&mut self, name: &str, team_id: &str) {
+        let u = self
+            .users
+            .iter_mut()
+            .find(|u| u.username == name)
+            .expect("a fixture user");
+        u.team_id = Some(team_id.trim_start_matches("team:").to_string());
+    }
+
     /// A demo lesson's revision now (1 for a key of another course).
     pub fn revision_of(&self, key: &str) -> u32 {
         LESSONS

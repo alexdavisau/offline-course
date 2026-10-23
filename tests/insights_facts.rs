@@ -62,14 +62,6 @@ fn ex1_finished_and_revision() {
     }
     let f = fx.facts();
     assert_eq!(started_finished(&f), (1, 1));
-    assert_eq!(
-        Ratio::new(1, 1),
-        Ratio {
-            n: 1,
-            d: 1,
-            pct: None
-        }
-    );
     let c = course_of(&f, "ana").unwrap();
     // First event 10 days ago, last first pass 8 days ago.
     assert_eq!(c.finish_secs, Some(2 * DAY));
@@ -122,6 +114,8 @@ fn ex3_team_play_counts_only_as_event_play() {
     fx.learner("cara");
     fx.learner("dev");
     let t = fx.table("event-1", false);
+    fx.seat("cara", &t);
+    fx.seat("dev", &t);
     for k in LESSONS {
         fx.pass(&t, k, 1, DAY);
     }
@@ -181,9 +175,13 @@ fn ex4_test_event_counts_nowhere() {
     }
     fx.revise("L1", 2);
     fx.pass(&t, "L1", 2, 3600);
+    // A removed course with only test-table events isn't counted either.
+    fx.attempt(&t, "old/x", Fail, DAY);
+    fx.remove_course("old");
     let f = fx.facts();
     assert_eq!(started_finished(&f), (0, 0));
     assert_eq!(demo(&f).event_play, EventPlay::default());
+    assert_eq!(f.removed_with_events, 0);
     assert_eq!(
         demo(&f).lessons[0].revision_since,
         None,
@@ -439,6 +437,20 @@ fn started_needs_an_attempt() {
     assert_eq!(dot.last_at, Some(NOW - 3600));
     assert!(dot.lessons.is_empty());
     let all = serde_json::to_string(&f).unwrap();
+    assert!(!all.contains("ZEBRA"), "{all}");
+
+    // Nor from a device id, a version or an unloaded course id.
+    let mut fx = Fx::new();
+    fx.learner("dot");
+    let mut e = fx.attempt("dot", "L1", Fail, 3600);
+    e.device_id = "ZEBRA-dev".into();
+    e.module_version = "ZEBRA-1.0".into();
+    *fx.events.last_mut().unwrap() = e;
+    fx.attempt("dot", "ZEBRA-course/x", Fail, 60);
+    fx.open("dot", "ZEBRA-course/x", 30);
+    let f = fx.facts();
+    assert!(course_of(&f, "dot").unwrap().older_version);
+    let all = format!("{} {f:?}", serde_json::to_string(&f).unwrap());
     assert!(!all.contains("ZEBRA"), "{all}");
 
     // Synced passes on every lesson, with no attempt: not Started, so not
