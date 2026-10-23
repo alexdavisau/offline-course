@@ -17,10 +17,11 @@ pub mod identity;
 pub mod reasons;
 pub mod views;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::accounts::{User, UserRole};
 use crate::check::CheckSpec;
@@ -33,7 +34,7 @@ use crate::progress::{
 use crate::web::ModuleSet;
 
 pub use identity::Anomalies;
-pub use reasons::{GoalLabel, Reason, SqlClass};
+pub use reasons::{bucket, GoalLabel, Reason, SqlClass};
 
 /// A failure-reason bucket: a verified goal (or none) and the reason.
 pub type ReasonKey = (Option<GoalLabel>, Reason);
@@ -415,10 +416,10 @@ fn person_lesson(l: &Lesson, id: &str, events: &[Event], opens: &[&Open]) -> Per
 
     let passes = || on.iter().filter(|e| is_current_pass(e, l)).map(|e| e.at);
     let current_pass_at = passes().min();
-    let mut failed_at: Vec<i64> = of(EventKind::Attempt)
+    let failed: Vec<&Event> = of(EventKind::Attempt)
         .filter(|e| is_failed(e) && counted(e))
-        .map(|e| e.at)
         .collect();
+    let mut failed_at: Vec<i64> = failed.iter().map(|e| e.at).collect();
     failed_at.sort_unstable();
     let first_reveal = of(EventKind::Revealed).map(|e| e.at).min();
 
@@ -485,8 +486,34 @@ fn person_lesson(l: &Lesson, id: &str, events: &[Event], opens: &[&Open]) -> Per
         abp_approximate,
         time,
         stuck_since,
-        reasons: BTreeMap::new(),
+        reasons: reasons_of(&failed, &goals(l)),
     }
+}
+
+/// The failure reasons of `failed` (counted failed attempts, any time,
+/// before or after a pass) under the lesson's `goals`: one count per
+/// attempt per bucket (ruling S2), however many of its strings land there.
+/// A failure that isn't a string is [`Reason::Other`]; an attempt with no
+/// `failures` has no reason to count.
+fn reasons_of(failed: &[&Event], goals: &[String]) -> BTreeMap<ReasonKey, u32> {
+    let labels: Vec<&str> = goals.iter().map(String::as_str).collect();
+    let mut out: BTreeMap<ReasonKey, u32> = BTreeMap::new();
+    for e in failed {
+        let Some(list) = e.detail.get("failures").and_then(Value::as_array) else {
+            continue;
+        };
+        let keys: BTreeSet<ReasonKey> = list
+            .iter()
+            .map(|f| match f.as_str() {
+                Some(s) => bucket(s, &labels),
+                None => (None, Reason::Other),
+            })
+            .collect();
+        for k in keys {
+            *out.entry(k).or_insert(0) += 1;
+        }
+    }
+    out
 }
 
 /// A lesson's goal labels, from its check.

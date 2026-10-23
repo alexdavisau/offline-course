@@ -276,6 +276,17 @@ fn fail_after_pass_is_not_stuck() {
     assert_eq!(v.attempts_median, Some(1.0));
     assert_eq!(v.first_time, Ratio::new(1, 1));
     assert!(v.stuck.is_empty());
+    // M17: the later failures still count in failure reasons.
+    assert_eq!(
+        l.reasons.iter().collect::<Vec<_>>(),
+        [(&(None, trainer::insights::Reason::Other), &3)]
+    );
+    let rows: Vec<(&str, u32, usize)> = v
+        .reasons
+        .iter()
+        .map(|r| (r.label.as_str(), r.attempts, r.people))
+        .collect();
+    assert_eq!(rows, [("Other (check message)", 3, 1)]);
 }
 
 /// Pass, hint and reveal rates are over the lesson's attempters; hints
@@ -582,7 +593,17 @@ fn views_share_meta_and_refuse_unknown_ids() {
     let v = funnel_view(&f, DEMO, &fl).unwrap();
     assert_eq!(v.course.version, DEMO_VERSION);
     assert_eq!(row(&v, "L1").chapter_title, CHAPTER_TITLE);
-    assert!(detail(&f, "L1").reasons.is_empty(), "Task 3 fills reasons");
+    // Task 3 fills reasons: the fixture's "wrong" is no known shape.
+    let reasons = detail(&f, "L1").reasons;
+    assert_eq!(reasons.len(), 1);
+    assert_eq!(
+        (
+            reasons[0].label.as_str(),
+            reasons[0].attempts,
+            reasons[0].people
+        ),
+        ("Other (check message)", 1, 1)
+    );
 }
 
 /// The funnel counts starters with events at an older version.
@@ -725,6 +746,8 @@ fn reasons_serialise_without_text() {
         .lessons
         .get_mut("L3")
         .unwrap();
+    // Task 3 buckets the fixture's "wrong" as Other; this test sets its own.
+    l.reasons.clear();
     l.reasons
         .insert((Some(GoalLabel(0)), Reason::WrongAnswer), 2);
     l.reasons
