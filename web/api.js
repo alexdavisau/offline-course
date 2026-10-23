@@ -302,3 +302,61 @@ export const assignmentProgress = (id) => request("GET", `/api/manage/assignment
 // A learner's own (server role): {assigned: [...], due: [...]}, each
 // {id, course, title, chapters, due_on, assigned_by, done, total, status, missing_chapters}.
 export const assigned = () => request("GET", "/api/assigned");
+
+// Manage → Insights (Plan 2g; server role, admin or facilitator). Every
+// view nests `meta: {computed_at, rows_read, skipped_rows, anomalies}`;
+// times are Unix seconds and ratios `{n, d, pct}` (pct null for small
+// numbers). `flags` are `{includeDisabled, includeStaff}`, and People's
+// also `course`. A refresh within 30 s of the last fails 429 with
+// `retryAfter`.
+const INSIGHTS = "/api/manage/insights";
+/** The path of an Insights table (`courses|funnel|lesson|people`), without its query. */
+function insightsPath(table, { course, key } = {}) {
+  switch (table) {
+    case "courses":
+      return `${INSIGHTS}/courses`;
+    case "funnel":
+      return `${INSIGHTS}/courses/${seg(course)}`;
+    case "lesson":
+      return `${INSIGHTS}/courses/${seg(course)}/lessons/${seg(key)}`;
+    case "people":
+      return `${INSIGHTS}/people`;
+    default:
+      throw new Error(`no Insights table ${table}`);
+  }
+}
+/** The query: People's course, a lesson CSV's part, the two flags, then the format. */
+function insightsQuery(table, p = {}, format) {
+  const q = [];
+  if (table === "people" && p.course) q.push(`course=${seg(p.course)}`);
+  if (table === "lesson" && p.part) q.push(`part=${seg(p.part)}`);
+  if (p.includeDisabled) q.push("include_disabled=true");
+  if (p.includeStaff) q.push("include_staff=true");
+  if (format) q.push(`format=${format}`);
+  return q.length ? `?${q.join("&")}` : "";
+}
+const insightsUrl = (table, p, format) => `${insightsPath(table, p)}${insightsQuery(table, p, format)}`;
+// {meta, removed_courses, courses: [{id, title, visibility, started, finished,
+// completion, median_finish_secs, active_7d, active_30d, stopped, event_play: {tables, events}}]}.
+export const insightsCourses = (flags = {}) => request("GET", insightsUrl("courses", flags));
+// {meta, course: {id, title, version, active_since}, starters, older_version_people,
+// rows: [{key, title, chapter_title, passed, stuck, stall}], stall_points: [key]}.
+export const insightsFunnel = (course, flags = {}) => request("GET", insightsUrl("funnel", { ...flags, course }));
+// {meta, course_id, key, title, revision, revision_since, pass_rate, attempts_median,
+// first_time, abp_approximate, hint_rate, reveal_rate, needed_answer,
+// reasons: [{label, attempts, people}], median_time_secs, timed_from_open,
+// timed_from_first_event, stuck: [{user_id, display_name, username, since}]}.
+export const insightsLesson = (course, key, flags = {}) => request("GET", insightsUrl("lesson", { ...flags, course, key }));
+// {meta, people: [{user_id, display_name, username, started, finished, stopped: [course],
+// last_active, stuck_on: [{course, key, title}], assignments: [{assignment_id, course,
+// status, due_on, due, done, total}]}]}.
+export const insightsPeople = (flags = {}) => request("GET", insightsUrl("people", flags));
+// 200 {computed_at}; 429 within 30 s of the last, with `retryAfter`.
+export const insightsRefresh = () => request("POST", `${INSIGHTS}/refresh`);
+/**
+ * A table's Download CSV link with the screen's filters: `table` is
+ * courses, funnel, lesson or people; `course` and `key` are path segments
+ * for the funnel and a lesson, `course` People's filter; `part`
+ * (figures, reasons or stuck) picks one of a lesson's tables.
+ */
+export const insightsCsvHref = (table, params = {}) => insightsUrl(table, params, "csv");

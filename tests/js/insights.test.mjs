@@ -1,0 +1,597 @@
+// Run by tests/web_links.rs (`node --test`), or directly: node --test tests/js/
+// Plan 2g Task 8: the Insights screens. The pure helpers in
+// insights_format.js, the API's Insights URLs, source scans (no fixed
+// zone or locale, Insights last in the Manage tabs), and the four views
+// built against a small stand-in DOM and a stubbed fetch (ruling B7).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {
+  EMPTY_TEXT,
+  FILTERED_TEXT,
+  formatWhen,
+  formatClock,
+  formatDateOnly,
+  formatDuration,
+  ratioText,
+  sortRows,
+  freshnessLine,
+  assignmentText,
+  emptyNote,
+  refreshText,
+  eventPlayText,
+  removedText,
+  timedFromText,
+} from "../../web/views/insights_format.js";
+import * as api from "../../web/api.js";
+import { insightsCoursesView, insightsFunnelView, insightsLessonView, insightsPeopleView, resetInsightsFilters } from "../../web/views/manage_insights.js";
+
+const FORMAT_SRC = fs.readFileSync(new URL("../../web/views/insights_format.js", import.meta.url), "utf8");
+const VIEWS_SRC = fs.readFileSync(new URL("../../web/views/manage_insights.js", import.meta.url), "utf8");
+const UI_SRC = fs.readFileSync(new URL("../../web/ui.js", import.meta.url), "utf8");
+const APP_SRC = fs.readFileSync(new URL("../../web/app.js", import.meta.url), "utf8");
+
+const AT = 1_800_000_000;
+
+// ---------- times and dates ----------
+
+test("formatWhen uses the viewer's zone, never a fixed one", () => {
+  const ny = formatWhen(AT, { timeZone: "America/New_York" });
+  const syd = formatWhen(AT, { timeZone: "Australia/Sydney" });
+  assert.notEqual(ny, syd, "the same instant reads differently in two zones");
+  assert.equal(formatWhen(AT), new Date(AT * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
+  assert.equal(formatWhen(null), "—");
+  assert.equal(formatClock(AT, { timeZone: "UTC", locale: "en" }), new Intl.DateTimeFormat("en", { timeStyle: "short", timeZone: "UTC" }).format(AT * 1000));
+  assert.equal(formatClock(AT), new Date(AT * 1000).toLocaleTimeString(undefined, { timeStyle: "short" }));
+});
+
+test("insights_format.js fixes no zone or locale, apart from the date-only helper", () => {
+  assert.ok(!FORMAT_SRC.includes('"Australia/'), "no Australian zone");
+  assert.ok(!/["']en-AU["']/.test(FORMAT_SRC), "no fixed locale");
+  const a = FORMAT_SRC.indexOf("export function formatDateOnly(");
+  assert.ok(a >= 0, "the date-only helper is named");
+  const b = FORMAT_SRC.indexOf("\n}\n", a);
+  const helper = FORMAT_SRC.slice(a, b);
+  assert.ok(helper.includes('timeZone: "UTC"'), "a calendar date is read in UTC");
+  const rest = FORMAT_SRC.slice(0, a) + FORMAT_SRC.slice(b);
+  assert.ok(!rest.includes('"UTC"'), "UTC appears nowhere else");
+  // The views format through the helpers only.
+  for (const lit of ['"UTC"', '"Australia/', "en-AU", "timeZone"]) assert.ok(!VIEWS_SRC.includes(lit), `manage_insights.js holds no ${lit}`);
+});
+
+test("server and course strings are set as text, never as markup", () => {
+  for (const src of [FORMAT_SRC, VIEWS_SRC]) {
+    assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML/.test(src));
+  }
+});
+
+test("a due date is a calendar date, the same day in every zone", () => {
+  const want = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).format(Date.UTC(2026, 9, 22));
+  assert.equal(formatDateOnly("2026-10-22", { locale: "en" }), want);
+  assert.match(want, /22/);
+  assert.equal(formatDateOnly("not a date"), "not a date");
+  assert.equal(formatDateOnly(null), "");
+});
+
+// ---------- numbers ----------
+
+test("small numbers print counts only", () => {
+  assert.equal(ratioText({ n: 2, d: 3, pct: null }), "2 of 3");
+  assert.equal(ratioText({ n: 4, d: 6, pct: 67 }), "67% (4 of 6)");
+  assert.equal(ratioText({ n: 0, d: 0, pct: null }), "—");
+  assert.equal(ratioText(null), "—");
+});
+
+test("durations read as days and hours", () => {
+  const en = { locale: "en" };
+  assert.equal(formatDuration(90_000, en), "1 day 1 hour");
+  assert.equal(formatDuration(2 * 86_400 + 3 * 3_600, en), "2 days 3 hours");
+  assert.equal(formatDuration(86_400, en), "1 day");
+  assert.equal(formatDuration(5 * 3_600 + 7 * 60, en), "5 hours 7 minutes");
+  assert.equal(formatDuration(3_600, en), "1 hour");
+  assert.equal(formatDuration(120, en), "2 minutes");
+  assert.equal(formatDuration(59, en), "0 minutes");
+  assert.equal(formatDuration(-30, en), "0 minutes", "a negative duration is clamped");
+  assert.equal(formatDuration(null), "—");
+  assert.equal(formatDuration(undefined), "—");
+  // Plain words when Intl has no units read the same in English.
+  assert.equal(formatDuration(90_000, { ...en, units: false }), "1 day 1 hour");
+  assert.equal(formatDuration(2 * 86_400 + 3 * 3_600, { units: false }), "2 days 3 hours");
+});
+
+test("sorting is stable and keeps nulls last", () => {
+  const rows = [
+    { id: "a", v: 2 },
+    { id: "b", v: null },
+    { id: "c", v: 1 },
+    { id: "d", v: 2 },
+    { id: "e", v: undefined },
+    { id: "f", v: 1 },
+  ];
+  const ids = (rs) => rs.map((r) => r.id).join("");
+  assert.equal(ids(sortRows(rows, "v", "asc")), "cfadbe");
+  assert.equal(ids(sortRows(rows, "v", "desc")), "adcfbe", "ties keep their order, nulls still last");
+  assert.equal(ids(rows), "abcdef", "the input is left as it was");
+  const names = [{ n: "bob" }, { n: "Ann" }, { n: null }, { n: "carl" }];
+  assert.deepEqual(
+    sortRows(names, (r) => r.n, "asc").map((r) => r.n),
+    ["Ann", "bob", "carl", null],
+  );
+  assert.deepEqual(
+    sortRows(names, (r) => r.n, "desc").map((r) => r.n),
+    ["carl", "bob", "Ann", null],
+  );
+});
+
+// ---------- assignments ----------
+
+test("overdue is judged against the viewer's own date", () => {
+  const today = "2026-10-23";
+  const late = assignmentText({ status: "in_progress", due_on: "2026-10-22", due: true }, today);
+  assert.equal(late.overdue, true);
+  assert.equal(late.status, "In progress");
+  assert.match(late.text, /overdue/);
+  assert.ok(late.text.includes(formatDateOnly("2026-10-22")), "the due date is shown");
+  const finished = assignmentText({ status: "done", due_on: "2026-10-22", due: false }, today);
+  assert.equal(finished.overdue, false);
+  assert.doesNotMatch(finished.text, /overdue/);
+  const ahead = assignmentText({ status: "not_started", due_on: "2026-10-24", due: true }, today);
+  assert.equal(ahead.overdue, false, "tomorrow isn't overdue");
+  const undated = assignmentText({ status: "chapters_missing", due_on: null, due: false }, today);
+  assert.equal(undated.text, "Chapters missing");
+});
+
+// ---------- empty, filtered and failed ----------
+
+test("an empty view says so; a filtered one says so differently; a failed one never does", async () => {
+  assert.equal(emptyNote({ rows_read: 0 }, 0), EMPTY_TEXT);
+  assert.equal(emptyNote({ rows_read: 12 }, 0), FILTERED_TEXT);
+  assert.equal(emptyNote({ rows_read: 12 }, 3), null);
+  assert.equal(EMPTY_TEXT, "No progress recorded yet");
+  assert.equal(FILTERED_TEXT, "No one matches these filters");
+
+  const empty = await render(() => insightsPeopleView({}, ctx()), { people: peopleBody({ meta: meta({ rows_read: 0 }), people: [] }) });
+  assert.ok(textOf(empty.node).includes(EMPTY_TEXT));
+  assert.ok(!textOf(empty.node).includes(FILTERED_TEXT));
+
+  const filtered = await render(() => insightsPeopleView({}, ctx()), { people: peopleBody({ meta: meta({ rows_read: 40 }), people: [] }) });
+  assert.ok(textOf(filtered.node).includes(FILTERED_TEXT));
+  assert.ok(!textOf(filtered.node).includes(EMPTY_TEXT));
+
+  const failed = await render(() => insightsPeopleView({}, ctx()), { people: { status: 500, body: { error: "Something went wrong on the server." } } });
+  const t = textOf(failed.node);
+  assert.ok(t.includes("Something went wrong on the server."));
+  assert.ok(!t.includes(EMPTY_TEXT), "an error never reads as no progress");
+  assert.ok(!t.includes(FILTERED_TEXT));
+  assert.ok(find(failed.node, (n) => n.attrs && n.attrs.role === "alert"), "the error is an errorBox");
+});
+
+// ---------- freshness ----------
+
+test("the freshness line reports unreadable rows", () => {
+  const opts = { timeZone: "UTC", locale: "en" };
+  const clock = formatClock(AT, opts);
+  assert.deepEqual(freshnessLine({ meta: meta() }, opts), [`Computed ${clock}`]);
+  assert.deepEqual(freshnessLine({ meta: meta({ skipped_rows: 3 }) }, opts), [`Computed ${clock}`, "3 events couldn't be read and are left out"]);
+  assert.deepEqual(freshnessLine({ meta: meta({ skipped_rows: 1 }) }, opts), [`Computed ${clock}`, "1 event couldn't be read and is left out"]);
+  assert.deepEqual(freshnessLine({ meta: meta({ anomalies: { shared_sets: 1, unlinked_ids: 2 } }) }, opts), [`Computed ${clock}`, "Some progress links need a look (3)"]);
+});
+
+test("a refresh too soon says when to try again", () => {
+  assert.equal(refreshText({ status: 429, retryAfter: 12, message: "x" }), "Refreshed recently — try again in 12 s");
+  assert.equal(refreshText({ status: 500, message: "Something went wrong" }), "Something went wrong");
+});
+
+test("the courses screen's notes read as the spec words them", () => {
+  assert.equal(eventPlayText({ tables: 4, events: 2 }), "Also played by 4 tables in 2 events (not counted above)");
+  assert.equal(eventPlayText({ tables: 1, events: 1 }), "Also played by 1 table in 1 event (not counted above)");
+  assert.equal(eventPlayText({ tables: 0, events: 0 }), null);
+  assert.equal(removedText(3), "3 removed courses (not shown)");
+  assert.equal(removedText(1), "1 removed course (not shown)");
+  assert.equal(removedText(0), null);
+  assert.equal(timedFromText(4, 2), "Measured from opening the lesson for 4 people, from their first try for 2");
+  assert.equal(timedFromText(1, 1), "Measured from opening the lesson for 1 person, from their first try for 1");
+  assert.equal(timedFromText(0, 0), null);
+});
+
+// ---------- the API ----------
+
+test("the CSV link carries the screen's filters", () => {
+  assert.equal(api.insightsCsvHref("people", { course: "demo", includeDisabled: true }), "/api/manage/insights/people?course=demo&include_disabled=true&format=csv");
+  assert.equal(api.insightsCsvHref("courses", { includeStaff: true }), "/api/manage/insights/courses?include_staff=true&format=csv");
+  assert.equal(api.insightsCsvHref("funnel", { course: "a b/c" }), "/api/manage/insights/courses/a%20b%2Fc?format=csv");
+  assert.equal(api.insightsCsvHref("lesson", { course: "demo", key: "L 1", part: "reasons", includeDisabled: true, includeStaff: true }), "/api/manage/insights/courses/demo/lessons/L%201?part=reasons&include_disabled=true&include_staff=true&format=csv");
+  assert.equal(api.insightsCsvHref("lesson", { course: "demo", key: "L1" }), "/api/manage/insights/courses/demo/lessons/L1?format=csv");
+  // A course filter belongs to People alone; a part to a lesson alone.
+  assert.equal(api.insightsCsvHref("courses", { course: "demo", part: "stuck" }), "/api/manage/insights/courses?format=csv");
+  assert.throws(() => api.insightsCsvHref("nope", {}));
+});
+
+test("the Insights calls ask for the routes Task 7 serves", async () => {
+  const calls = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = async (path, init) => {
+    calls.push(`${init.method} ${path}`);
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    await api.insightsCourses({ includeStaff: true });
+    await api.insightsFunnel("a b", { includeDisabled: true });
+    await api.insightsLesson("demo", "L/2", {});
+    await api.insightsPeople({ course: "demo", includeDisabled: true, includeStaff: true });
+    await api.insightsPeople({});
+    await api.insightsRefresh();
+  } finally {
+    globalThis.fetch = was;
+  }
+  assert.deepEqual(calls, [
+    "GET /api/manage/insights/courses?include_staff=true",
+    "GET /api/manage/insights/courses/a%20b?include_disabled=true",
+    "GET /api/manage/insights/courses/demo/lessons/L%2F2",
+    "GET /api/manage/insights/people?course=demo&include_disabled=true&include_staff=true",
+    "GET /api/manage/insights/people",
+    "POST /api/manage/insights/refresh",
+  ]);
+});
+
+test("a refresh within 30 s fails with the server's Retry-After", async () => {
+  const was = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "refreshed 3 s ago" }), { status: 429, headers: { "retry-after": "27" } });
+  try {
+    await assert.rejects(api.insightsRefresh(), (e) => e.status === 429 && e.retryAfter === 27 && refreshText(e) === "Refreshed recently — try again in 27 s");
+  } finally {
+    globalThis.fetch = was;
+  }
+});
+
+// ---------- navigation ----------
+
+test("manageNav lists Insights last", () => {
+  const a = UI_SRC.indexOf("export function manageNav(");
+  const body = UI_SRC.slice(a, UI_SRC.indexOf("\n}\n", a));
+  const keys = [...body.matchAll(/\["(\w+)", "[^"]+", "([^"]+)"\]/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(keys.at(-1), ["insights", "#/manage/insights"]);
+  assert.deepEqual(
+    keys.map((k) => k[0]),
+    ["courses", "updates", "sources", "groups", "authoring", "insights"],
+  );
+});
+
+test("the four Insights routes are wired", () => {
+  for (const view of ["insightsCoursesView", "insightsFunnelView", "insightsLessonView", "insightsPeopleView"]) {
+    assert.ok(APP_SRC.includes(`show(await ${view}(`), `app.js shows ${view}`);
+  }
+  assert.match(APP_SRC, /sub === "insights"/);
+});
+
+// ---------- the views, on a stand-in DOM ----------
+
+class FakeNode {}
+class FakeText extends FakeNode {
+  constructor(t) {
+    super();
+    this.text = String(t);
+  }
+  get textContent() {
+    return this.text;
+  }
+}
+class FakeEl extends FakeNode {
+  constructor(tag) {
+    super();
+    this.tag = tag.toLowerCase();
+    this.children = [];
+    this.attrs = {};
+    this.listeners = {};
+    this.style = {};
+    this.className = "";
+    this.disabled = false;
+    this.hidden = false;
+    this.value = "";
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+    if (k === "value") this.value = String(v);
+  }
+  getAttribute(k) {
+    return k in this.attrs ? this.attrs[k] : null;
+  }
+  removeAttribute(k) {
+    delete this.attrs[k];
+  }
+  addEventListener(type, fn) {
+    (this.listeners[type] ||= []).push(fn);
+  }
+  fire(type) {
+    for (const fn of this.listeners[type] || []) fn({ target: this, preventDefault() {} });
+  }
+  append(...xs) {
+    for (const x of xs) this.children.push(x instanceof FakeNode ? x : new FakeText(x));
+  }
+  replaceChildren(...xs) {
+    this.children = [];
+    this.append(...xs);
+  }
+  get textContent() {
+    return this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(t) {
+    this.children = [new FakeText(t)];
+  }
+}
+globalThis.Node = FakeNode;
+globalThis.document = {
+  createElement: (t) => new FakeEl(t),
+  createElementNS: (_ns, t) => new FakeEl(t),
+  createTextNode: (t) => new FakeText(t),
+};
+
+const settle = async () => {
+  for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
+};
+
+function walk(n, out = []) {
+  out.push(n);
+  for (const c of n.children || []) walk(c, out);
+  return out;
+}
+const find = (n, pred) => walk(n).find(pred);
+const findAll = (n, pred) => walk(n).filter(pred);
+const textOf = (n) => n.textContent;
+const byTag = (n, tag) => findAll(n, (x) => x.tag === tag);
+const button = (n, label) => find(n, (x) => x.tag === "button" && x.textContent.includes(label));
+const rowsOf = (n) => byTag(n, "tbody").flatMap((tb) => tb.children.filter((c) => c.tag === "tr"));
+
+function meta(over = {}) {
+  return { computed_at: AT, rows_read: 10, skipped_rows: 0, anomalies: { shared_sets: 0, unlinked_ids: 0 }, ...over };
+}
+const ctx = () => ({ live: () => true, onLeave() {} });
+const ratio = (n, d) => ({ n, d, pct: d >= 5 ? Math.round((n * 100) / d) : null });
+
+function coursesBody(over = {}) {
+  const row = (id, title, a30, extra = {}) => ({
+    id,
+    title,
+    visibility: null,
+    started: 6,
+    finished: 3,
+    completion: ratio(3, 6),
+    median_finish_secs: 90_000,
+    active_7d: 1,
+    active_30d: a30,
+    stopped: 0,
+    event_play: { tables: 0, events: 0 },
+    ...extra,
+  });
+  return {
+    meta: meta(),
+    removed_courses: 2,
+    courses: [row("a", "Alpha", 1), row("b", "<b>Bravo</b>", 5, { visibility: "only 1 group", event_play: { tables: 4, events: 2 } }), row("c", "Charlie", 3)],
+    ...over,
+  };
+}
+
+function funnelBody(over = {}) {
+  return {
+    meta: meta(),
+    course: { id: "demo", title: "Demo Course", version: "1.2.0", active_since: AT },
+    starters: 6,
+    older_version_people: 2,
+    rows: [
+      { key: "L1", title: "Lesson L1", chapter_title: "Start", passed: ratio(6, 6), stuck: 0, stall: false },
+      { key: "L2", title: "Lesson L2", chapter_title: "Start", passed: ratio(2, 6), stuck: 3, stall: true },
+      { key: "L3", title: "Lesson L3", chapter_title: "Start", passed: ratio(1, 6), stuck: 0, stall: false },
+    ],
+    stall_points: ["L2"],
+    ...over,
+  };
+}
+
+function lessonBody(over = {}) {
+  return {
+    meta: meta(),
+    course_id: "demo",
+    key: "L2",
+    title: "Lesson L2",
+    revision: 2,
+    revision_since: AT - 86_400,
+    pass_rate: ratio(4, 6),
+    attempts_median: 2.5,
+    first_time: ratio(1, 4),
+    abp_approximate: true,
+    hint_rate: ratio(1, 6),
+    reveal_rate: ratio(2, 6),
+    needed_answer: ratio(1, 4),
+    reasons: [{ label: "Wrong answer", attempts: 7, people: 3 }],
+    median_time_secs: 3_600,
+    timed_from_open: 3,
+    timed_from_first_event: 1,
+    stuck: [{ user_id: "u1", display_name: "W".repeat(200), username: "wide", since: AT - 3_600 }],
+    ...over,
+  };
+}
+
+function peopleBody(over = {}) {
+  return {
+    meta: meta(),
+    people: [
+      { user_id: "u2", display_name: "Bea", username: "bea", started: 1, finished: 0, stopped: ["demo"], last_active: AT, stuck_on: [{ course: "demo", key: "L2", title: "Lesson L2" }], assignments: [{ assignment_id: "x", course: "demo", status: "in_progress", due_on: "2000-01-01", due: true, done: 1, total: 3 }] },
+      { user_id: "u1", display_name: "Al", username: "al", started: 2, finished: 1, stopped: [], last_active: null, stuck_on: [], assignments: [] },
+    ],
+    ...over,
+  };
+}
+
+/**
+ * Renders `make()` with fetch answering by route: `bodies.courses`,
+ * `.funnel`, `.lesson`, `.people`, `.refresh`, each a body (200) or
+ * `{status, body, headers}`. Returns the node and the requests made.
+ */
+async function render(make, bodies) {
+  resetInsightsFilters();
+  const calls = [];
+  const answer = (b) => (b && b.status ? b : { status: 200, body: b });
+  globalThis.fetch = async (path, init) => {
+    calls.push(`${init.method} ${path}`);
+    const p = path.split("?")[0];
+    let which;
+    if (p === "/api/manage/insights/refresh") which = "refresh";
+    else if (p === "/api/manage/insights/courses") which = "courses";
+    else if (p.includes("/lessons/")) which = "lesson";
+    else if (p.startsWith("/api/manage/insights/courses/")) which = "funnel";
+    else if (p === "/api/manage/insights/people") which = "people";
+    const a = answer(bodies[which] ?? { status: 404, body: { error: `no stub for ${path}` } });
+    return new Response(JSON.stringify(a.body), { status: a.status, headers: { "content-type": "application/json", ...(a.headers || {}) } });
+  };
+  const node = await make();
+  await settle();
+  return { node, calls };
+}
+
+test("Courses sorts by Active 30 d, descending, and every column header sorts", async () => {
+  const { node } = await render(() => insightsCoursesView({}, ctx()), { courses: coursesBody() });
+  const firstCells = () => rowsOf(node).map((tr) => tr.children[0].textContent);
+  assert.deepEqual(
+    firstCells().map((t) => t.replace("only 1 group", "")),
+    ["<b>Bravo</b>", "Charlie", "Alpha"],
+    "Active 30 d, highest first; a title is text, not markup",
+  );
+  const heads = byTag(node, "th");
+  assert.equal(heads.length, 8);
+  assert.ok(heads.every((th) => byTag(th, "button").length === 1), "every header is a sort button");
+  assert.equal(find(node, (x) => x.tag === "th" && x.attrs["aria-sort"] === "descending").textContent, "Active 30 d");
+  button(node, "Course").fire("click");
+  assert.deepEqual(
+    firstCells().map((t) => t.replace("only 1 group", "")),
+    ["<b>Bravo</b>", "Alpha", "Charlie"],
+    "by title: '<' sorts first",
+  );
+  // The visibility tag sits beside the hidden course's title.
+  const tag = find(node, (x) => x.className && x.className.includes("tag") && x.textContent === "only 1 group");
+  assert.ok(tag);
+  const t = textOf(node);
+  assert.ok(t.includes("<b>Bravo</b>: Also played by 4 tables in 2 events (not counted above)"));
+  assert.ok(t.includes("2 removed courses (not shown)"));
+  // Each row links to its funnel.
+  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/manage/insights/c/b"));
+  // Download CSV carries the filters.
+  const csv = find(node, (x) => x.tag === "a" && "download" in x.attrs);
+  assert.equal(csv.attrs.href, "/api/manage/insights/courses?format=csv");
+});
+
+test("the toggles refetch with the filters and the CSV link follows them", async () => {
+  const { node, calls } = await render(() => insightsCoursesView({}, ctx()), { courses: coursesBody() });
+  const disabled = button(node, "Include disabled");
+  assert.equal(disabled.attrs["aria-pressed"], "false");
+  disabled.fire("click");
+  await settle();
+  button(node, "Include staff").fire("click");
+  await settle();
+  assert.deepEqual(calls, [
+    "GET /api/manage/insights/courses",
+    "GET /api/manage/insights/courses?include_disabled=true",
+    "GET /api/manage/insights/courses?include_disabled=true&include_staff=true",
+  ]);
+  assert.equal(button(node, "Include disabled").attrs["aria-pressed"], "true");
+  const csv = find(node, (x) => x.tag === "a" && "download" in x.attrs);
+  assert.equal(csv.attrs.href, "/api/manage/insights/courses?include_disabled=true&include_staff=true&format=csv");
+});
+
+test("Refresh recomputes, and a second within 30 s says when to try again", async () => {
+  const bodies = { courses: coursesBody(), refresh: { computed_at: AT + 60 } };
+  const { node, calls } = await render(() => insightsCoursesView({}, ctx()), bodies);
+  button(node, "Refresh").fire("click");
+  await settle();
+  assert.deepEqual(calls.slice(1), ["POST /api/manage/insights/refresh", "GET /api/manage/insights/courses"]);
+  bodies.refresh = { status: 429, body: { error: "too soon" }, headers: { "retry-after": "17" } };
+  button(node, "Refresh").fire("click");
+  await settle();
+  assert.ok(textOf(node).includes("Refreshed recently — try again in 17 s"));
+});
+
+test("the funnel lists stall points first, prints every number beside its bar, and notes the update", async () => {
+  const { node } = await render(() => insightsFunnelView({ course: "demo" }, ctx()), { funnel: funnelBody() });
+  const t = textOf(node);
+  const stallAt = t.indexOf("Possible stall points");
+  assert.ok(stallAt >= 0 && stallAt < t.indexOf("Passed"), "stall points come before the table");
+  assert.deepEqual(
+    rowsOf(node).map((tr) => tr.children[0].textContent.includes("Lesson L")),
+    [true, true, true],
+  );
+  assert.deepEqual(
+    rowsOf(node).map((tr) => /Lesson (L\d)/.exec(tr.children[0].textContent)[1]),
+    ["L1", "L2", "L3"],
+    "course order",
+  );
+  const bars = findAll(node, (x) => x.className === "bar");
+  assert.equal(bars.length, 3);
+  assert.ok(bars.every((b) => b.attrs["aria-hidden"] === "true" && b.children[0].tag === "span"));
+  assert.ok(t.includes("33% (2 of 6)"), "the number is printed, not only drawn");
+  assert.ok(t.includes(`Updated to 1.2.0 on `) && t.includes("; finishes before then may have dropped"));
+  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/manage/insights/c/demo/l/L2"));
+  assert.equal(find(node, (x) => x.tag === "a" && "download" in x.attrs).attrs.href, "/api/manage/insights/courses/demo?format=csv");
+});
+
+test("a funnel with nobody on an older version has no update note", async () => {
+  const { node } = await render(() => insightsFunnelView({ course: "demo" }, ctx()), { funnel: funnelBody({ older_version_people: 0, stall_points: [] }) });
+  assert.ok(!textOf(node).includes("Updated to"));
+  assert.ok(!textOf(node).includes("Possible stall points"));
+});
+
+test("an unknown course shows the server's message, not an empty funnel", async () => {
+  const { node } = await render(() => insightsFunnelView({ course: "gone" }, ctx()), { funnel: { status: 404, body: { error: 'no course "gone"' } } });
+  assert.ok(textOf(node).includes('no course "gone"'));
+  assert.ok(!textOf(node).includes(EMPTY_TEXT));
+});
+
+test("lesson detail labels approximate figures, says how time was measured, and lists who is stuck", async () => {
+  const { node } = await render(() => insightsLessonView({ course: "demo", key: "L2" }, ctx()), { lesson: lessonBody() });
+  const t = textOf(node);
+  assert.ok(t.includes("approximate"));
+  assert.ok(t.includes("Measured from opening the lesson for 3 people, from their first try for 1"));
+  assert.ok(t.includes("revision 2 since "));
+  assert.ok(t.includes("Wrong answer"));
+  assert.ok(t.includes("W".repeat(200)), "the stuck person is named");
+  const csv = findAll(node, (x) => x.tag === "a" && "download" in x.attrs).map((a) => a.attrs.href);
+  assert.deepEqual(csv, [
+    "/api/manage/insights/courses/demo/lessons/L2?part=figures&format=csv",
+    "/api/manage/insights/courses/demo/lessons/L2?part=reasons&format=csv",
+    "/api/manage/insights/courses/demo/lessons/L2?part=stuck&format=csv",
+  ]);
+  // A long name wraps inside its cell.
+  assert.ok(find(node, (x) => x.tag === "td" && x.className.includes("name-cell") && x.textContent.includes("WWWW")));
+});
+
+test("lesson detail at the first revision and with exact figures says neither", async () => {
+  const { node } = await render(() => insightsLessonView({ course: "demo", key: "L2" }, ctx()), { lesson: lessonBody({ revision: 1, abp_approximate: false, stuck: [] }) });
+  const t = textOf(node);
+  assert.ok(!t.includes("approximate"));
+  assert.ok(!t.includes("revision 1"));
+  assert.ok(t.includes("No one is stuck here"));
+});
+
+test("People sorts by name, filters by course, and shows assignments with overdue", async () => {
+  const { node, calls } = await render(() => insightsPeopleView({}, ctx()), { people: peopleBody(), courses: coursesBody() });
+  assert.deepEqual(
+    rowsOf(node).map((tr) => tr.children[0].textContent),
+    ["Al", "Bea"],
+    "by name, not worst first",
+  );
+  const t = textOf(node);
+  assert.ok(t.includes("overdue"));
+  assert.ok(t.includes("In progress"));
+  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/manage/insights/c/demo/l/L2"), "stuck on links to the lesson");
+  const select = find(node, (x) => x.tag === "select");
+  assert.ok(select, "a course filter");
+  select.value = "b";
+  select.fire("change");
+  await settle();
+  assert.equal(calls.at(-1), "GET /api/manage/insights/people?course=b");
+  assert.equal(find(node, (x) => x.tag === "a" && "download" in x.attrs).attrs.href, "/api/manage/insights/people?course=b&format=csv");
+  button(node, "Last active").fire("click");
+  assert.deepEqual(
+    rowsOf(node).map((tr) => tr.children[0].textContent),
+    ["Bea", "Al"],
+    "any column sorts; a missing last active goes last",
+  );
+});
