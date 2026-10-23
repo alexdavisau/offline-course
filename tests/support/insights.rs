@@ -861,3 +861,272 @@ impl Fx {
 pub fn at(t: i64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(t as u64)
 }
+
+// ------------------------------------------------------- routes (Task 7)
+
+/// The learner text example 8 plants: none of it may leave the server.
+pub const ZEBRA: &str = "ZEBRA-7731";
+/// A course that was removed while it still had events (example 10).
+pub const RETIRED: &str = "retired-course";
+
+/// One `cm_log` row: `(action, actor, course, outcome, data)`.
+pub type LogRow = (String, Option<String>, Option<String>, String, Value);
+
+/// One answer from [`TestServer::send`].
+pub struct Reply {
+    pub status: axum::http::StatusCode,
+    pub headers: axum::http::HeaderMap,
+    pub body: Vec<u8>,
+}
+
+impl Reply {
+    pub fn text(&self) -> String {
+        String::from_utf8(self.body.clone()).expect("a UTF-8 body")
+    }
+
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.body)
+            .unwrap_or_else(|e| panic!("not JSON ({e}): {}", self.text()))
+    }
+
+    pub fn header(&self, name: &str) -> Option<String> {
+        self.headers
+            .get(name)
+            .map(|v| v.to_str().unwrap().to_string())
+    }
+}
+
+impl TestServer {
+    /// A `Cookie` header for a new session of the user with id `user_id`
+    /// (one [`Fx::load`] wrote, or one made through the account store).
+    pub fn cookie(&self, user_id: &str) -> String {
+        let (secret, _) = self.server().sessions.create(user_id).unwrap();
+        format!("{}={secret}", trainer::web::auth::SESSION_COOKIE)
+    }
+
+    /// `method path` from the LAN origin, as `cookie`, with a JSON `body`.
+    pub async fn send(
+        &self,
+        method: axum::http::Method,
+        path: &str,
+        cookie: Option<&str>,
+        body: Option<Value>,
+    ) -> Reply {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "192.168.1.22:8747")
+            .header("origin", "http://192.168.1.22:8747");
+        if let Some(c) = cookie {
+            req = req.header("cookie", c);
+        }
+        let req = match body {
+            Some(b) => req
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(b.to_string())),
+            None => req.body(axum::body::Body::empty()),
+        }
+        .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let body = res.into_body().collect().await.unwrap().to_bytes().to_vec();
+        Reply {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    pub async fn get(&self, path: &str, cookie: &str) -> Reply {
+        self.send(axum::http::Method::GET, path, Some(cookie), None)
+            .await
+    }
+
+    /// The `cm_log` rows written so far, as `(action, actor, course, outcome,
+    /// data)`, oldest first.
+    pub fn cm_log(&self) -> Vec<LogRow> {
+        let raw = self.raw();
+        let mut stmt = raw
+            .prepare(
+                "SELECT action, actor_user_id, course_id, outcome, data_json FROM cm_log \
+                 ORDER BY seq",
+            )
+            .unwrap();
+        stmt.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                serde_json::from_str(&r.get::<_, String>(4)?).unwrap(),
+            ))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+    }
+}
+
+/// A failed attempt on `key` whose `failures` are `failures` as they are.
+pub fn failed(fx: &mut Fx, who: &str, key: &str, failures: Value, ago_secs: i64) {
+    fx.event(
+        who,
+        key,
+        EventKind::Attempt,
+        json!({"passed": false, "right": 0, "of": 1, "optional_met": 0,
+               "blank": false, "fault": false, "failures": failures}),
+        ago_secs,
+    );
+}
+
+/// The full fixture set for the routes (Task 7): every kind of person and
+/// play the examples name, over `demo`, plus a removed course with events.
+///
+/// - `ada` (admin) and `fay` (facilitator and learner): staff;
+/// - `ana` finishes demo, with opens; `ben` (and his linked laptop) has L1
+///   and L2; `eve` is Stuck on L2, with the sentinel in her failures; `gus`
+///   is Stuck on L3 by Show answer; `hana` needed the answer on L3 and
+///   took the hint on L1; `hal` Stopped 15 days ago; `ivy` has an
+///   assignment and nothing else; `mal`'s display name is a formula;
+/// - `sync-smoke` is disabled, with one synced pass (example 7);
+/// - a real table passes L1 to L3 (Cara seated), a test table plays L1;
+/// - assignments: ana, ben and ivy, the whole course, due 2026-10-30.
+pub fn full_fixture() -> Fx {
+    let mut fx = Fx::new();
+    fx.user("ada", &[UserRole::Admin]);
+    fx.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
+    for n in [
+        "ana", "ben", "cara", "eve", "gus", "hana", "hal", "ivy", "mal",
+    ] {
+        fx.learner(n);
+    }
+    fx.learner("sync-smoke");
+    fx.disable("sync-smoke");
+    fx.users
+        .iter_mut()
+        .find(|u| u.username == "mal")
+        .unwrap()
+        .display_name = "=HYPERLINK(\"x\")".into();
+    fx.active_since.insert(DEMO.into(), NOW - 60 * DAY);
+    // Ana finishes, with opens.
+    for (i, k) in LESSONS.iter().enumerate() {
+        fx.open("ana", k, 4 * DAY - i as i64 * 600 + 300);
+        fx.pass("ana", k, 1, 4 * DAY - i as i64 * 600);
+    }
+    // Ben: his linked laptop passes L1 offline; he passes L2.
+    fx.link("laptop-ben", "ben");
+    fx.pass("laptop-ben", "L1", 1, 9 * DAY);
+    fx.pass("ben", "L2", 1, 8 * DAY);
+    // Eve: three failures on L2, each with learner text in it.
+    let z = ZEBRA;
+    failed(
+        &mut fx,
+        "eve",
+        "L2",
+        json!([format!("you answered \"{z}\", which isn't right")]),
+        3 * DAY,
+    );
+    failed(
+        &mut fx,
+        "eve",
+        "L2",
+        json!([format!(
+            "practice.txt line 1 should be \"green\" but is \"{z}\""
+        )]),
+        3 * DAY - 60,
+    );
+    failed(
+        &mut fx,
+        "eve",
+        "L2",
+        json!([format!("unexpected row (1, '{z}')")]),
+        3 * DAY - 120,
+    );
+    failed(
+        &mut fx,
+        "eve",
+        "L2",
+        json!([format!("the check script crashed: ValueError: {z}")]),
+        3 * DAY - 180,
+    );
+    // Synced free text, and an invented goal, on L3.
+    failed(&mut fx, "gus", "L3", json!([z]), 2 * DAY);
+    failed(
+        &mut fx,
+        "gus",
+        "L3",
+        json!([format!("Goal X: {z}")]),
+        2 * DAY - 60,
+    );
+    fx.revealed("gus", "L3", 2 * DAY - 120);
+    // Hana: the hint on L1; Show answer on L3, then a pass.
+    fx.hinted("hana", "L1", 6 * DAY);
+    fx.pass("hana", "L1", 1, 6 * DAY - 60);
+    fx.revealed("hana", "L3", 5 * DAY);
+    fx.pass("hana", "L3", 1, 5 * DAY - 60);
+    // Hal: started, then nothing for 15 days.
+    fx.attempt("hal", "L1", Fail, 15 * DAY);
+    // Mal: one try.
+    fx.attempt("mal", "L1", Fail, DAY);
+    // Example 7.
+    fx.pass("sync-smoke", "L1", 1, DAY);
+    // Staff work counts only with "Include staff".
+    fx.pass("fay", "L1", 1, 2 * DAY);
+    // Tables: a real one passes everything, a test one plays L1.
+    let t1 = fx.table("ev-real", false);
+    let t2 = fx.table("ev-test", true);
+    fx.seat("cara", &t1);
+    for k in LESSONS {
+        fx.pass(&t1, k, 1, 7 * DAY);
+    }
+    fx.attempt(&t2, "L1", Fail, 7 * DAY);
+    // A removed course that still has events (example 10).
+    fx.remove_course(RETIRED);
+    fx.attempt("ana", &format!("{RETIRED}/x"), Fail, 30 * DAY);
+    // Assignments.
+    for n in ["ana", "ben", "ivy"] {
+        fx.assign(DEMO, None, &[n], Some("2026-10-30"));
+    }
+    fx
+}
+
+/// Every Insights GET over demo: Courses, the demo funnel, each demo
+/// lesson, People and People for demo, each under every combination of
+/// the two flags, as JSON and then as CSV.
+pub fn insights_gets() -> Vec<String> {
+    let mut base = vec![
+        "/api/manage/insights/courses".to_string(),
+        format!("/api/manage/insights/courses/{DEMO}"),
+    ];
+    for k in LESSONS {
+        base.push(format!("/api/manage/insights/courses/{DEMO}/lessons/{k}"));
+    }
+    base.push("/api/manage/insights/people".into());
+    base.push(format!("/api/manage/insights/people?course={DEMO}"));
+    let mut out = Vec::new();
+    for b in base {
+        for flags in [
+            "",
+            "include_disabled=true",
+            "include_staff=true",
+            "include_disabled=true&include_staff=true",
+        ] {
+            let join = |p: &str, q: &str| -> String {
+                if q.is_empty() {
+                    p.to_string()
+                } else if p.contains('?') {
+                    format!("{p}&{q}")
+                } else {
+                    format!("{p}?{q}")
+                }
+            };
+            let p = join(&b, flags);
+            out.push(p.clone());
+            out.push(join(&p, "format=csv"));
+        }
+    }
+    out
+}

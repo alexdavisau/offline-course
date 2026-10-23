@@ -98,6 +98,8 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
     .chain(super::assigned::handlers())
     // Standing groups (Task 8 Step 6).
     .chain(super::groups::handlers())
+    // Insights (Plan 2g Task 7).
+    .chain(super::insights::handlers())
     .collect()
 }
 
@@ -890,6 +892,8 @@ async fn set_visibility(
         .map_err(|e| door(&server, &store, &actor, "visibility", Some(&id), e))?;
     match store.set_visibility(&id, &rule, Some(&actor.id)) {
         Ok(changed) => {
+            // Insights shows the rule as a tag (Plan 2g).
+            server.insights.invalidate();
             let outcome = if changed { "ok" } else { "unchanged" };
             audit_line(&server, &actor, "visibility", &id, outcome);
             Ok(Json(json!({ "id": id, "visibility": rule })).into_response())

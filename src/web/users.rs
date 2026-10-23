@@ -163,6 +163,8 @@ async fn create_user(
         .accounts
         .create_user(&body.username, &name, None, &roles)
         .map_err(account_error)?;
+    // A new person is a new People row (Plan 2g).
+    server.insights.invalidate();
     let secret = server
         .invites
         .issue(&user.id, InvitePurpose::Invite, &admin.id)
@@ -239,5 +241,9 @@ async fn update_user(
         .accounts
         .update(&id, &change)
         .map_err(account_error)?;
+    // Disabled people and staff are left out of Insights by default, so
+    // the next People request must see the change (Plan 2g Review Focus
+    // 1), and a new name shows at once.
+    server.insights.invalidate();
     Ok(Json(user_json(&server, &user)?).into_response())
 }

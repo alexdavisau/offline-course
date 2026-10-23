@@ -1035,6 +1035,7 @@ fn audited_action(method: &Method, path: &str) -> &'static str {
         ("POST", "/api/manage/groups") => "group_create",
         ("PATCH", "/api/manage/groups/{g}") => "group_change",
         ("DELETE", "/api/manage/groups/{g}") => "group_remove",
+        ("POST", "/api/manage/insights/refresh") => "insights_refresh",
         _ => panic!("say how {method} {path} is audited"),
     }
 }
@@ -1178,8 +1179,8 @@ async fn every_course_mutation_logged() {
             }
             let expected = (action == "source_import").then_some("greet");
             assert_eq!(course.as_deref(), expected, "{method} {path}");
-        } else if action == "update_check" {
-            // About every source, not a course.
+        } else if action == "update_check" || action == "insights_refresh" {
+            // About every source, or every course, not one course.
             assert_eq!(course.as_deref(), None, "{method} {path}");
         } else if about_group {
             // About a group, not a course: its id in the data.
@@ -1202,6 +1203,8 @@ async fn every_course_mutation_logged() {
             "alexdavisau/"
         } else if action == "update_check" {
             "updates"
+        } else if action == "insights_refresh" {
+            "insights"
         } else if about_group && action == "group_remove" {
             "Readers"
         } else if about_group {

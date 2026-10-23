@@ -33,6 +33,7 @@ mod event;
 mod facilitator;
 mod groups;
 mod health;
+mod insights;
 pub(crate) mod leaderboard;
 mod prefs;
 #[cfg(feature = "local")]
@@ -527,8 +528,7 @@ impl ApiError {
     }
 
     /// The same error with a `Retry-After` of `secs` (a refused sandbox
-    /// run's 429 or 503).
-    #[cfg_attr(not(feature = "sandbox"), allow(dead_code))]
+    /// run's 429 or 503, an Insights refresh too soon after the last).
     pub(crate) fn retry_after(mut self, secs: u64) -> Self {
         self.retry_after = Some(secs);
         self

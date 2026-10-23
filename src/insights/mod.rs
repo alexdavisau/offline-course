@@ -14,6 +14,7 @@
 //! goal labels.
 
 pub mod cache;
+pub mod csv;
 pub mod identity;
 pub mod read;
 pub mod reasons;

@@ -124,6 +124,15 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/manage/groups"),
     (Method::PATCH, "/api/manage/groups/{g}"),
     (Method::DELETE, "/api/manage/groups/{g}"),
+    // Insights (Plan 2g Task 7).
+    (Method::GET, "/api/manage/insights/courses"),
+    (Method::GET, "/api/manage/insights/courses/{id}"),
+    (
+        Method::GET,
+        "/api/manage/insights/courses/{id}/lessons/{key}",
+    ),
+    (Method::GET, "/api/manage/insights/people"),
+    (Method::POST, "/api/manage/insights/refresh"),
     // Facilitator (server role only).
     (Method::GET, "/api/facilitator/events"),
     (Method::POST, "/api/facilitator/events"),

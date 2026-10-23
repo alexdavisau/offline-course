@@ -216,6 +216,9 @@ struct Params<'a> {
     a: &'a str,
     /// `{g}`: a standing group (Task 8 Step 6).
     g: &'a str,
+    /// `{key}`: a lesson of the `{id}` course (Plan 2g Task 7: the
+    /// Insights lesson route answers only for a real one).
+    key: &'a str,
 }
 
 /// `path` with each parameter replaced by a value: the test theme, `id`
@@ -235,6 +238,7 @@ fn concrete(path: &str, id: &str) -> String {
             src: "x",
             a: "x",
             g: "x",
+            key: "k",
         },
     )
 }
@@ -244,7 +248,7 @@ fn concrete_with(path: &str, p: &Params<'_>) -> String {
         .replace("{name}", THEME)
         .replace("{file}", "brand.woff2")
         .replace("{id}", p.id)
-        .replace("{key}", "k")
+        .replace("{key}", p.key)
         .replace("{team}", p.team)
         .replace("{user}", p.user)
         .replace("{award}", p.award)
@@ -366,6 +370,7 @@ impl Server {
                 src: "x",
                 a: "x",
                 g: "x",
+                key: "k",
             },
         )
     }
@@ -759,6 +764,8 @@ struct CourseFixture {
     unassigned: String,
     /// A group nothing names, so the probe may remove it.
     group: String,
+    /// The course's first lesson, by key (the Insights lesson route).
+    lesson: String,
 }
 
 impl Server {
@@ -815,6 +822,9 @@ impl Server {
             .remove(0)
             .id;
         let group = store.create_group("Probe group", Some(&by.id)).unwrap().id;
+        let set = self.state.modules.snapshot();
+        let notes = set.modules.iter().find(|m| m.id == "notes").unwrap();
+        let lesson = notes.lessons().next().unwrap().key.clone();
         CourseFixture {
             course: "notes".into(),
             job,
@@ -822,6 +832,7 @@ impl Server {
             assignment,
             unassigned,
             group,
+            lesson,
         }
     }
 
@@ -845,6 +856,7 @@ impl Server {
                 src: &f.source,
                 a: &f.assignment,
                 g: &f.group,
+                key: &f.lesson,
             },
         );
         let mut req = Request::builder()
