@@ -338,6 +338,41 @@ The package layout, what is skipped and refused, the caps and the version rules 
 - **Only GitHub.** No other git hosts and no webhooks: changes arrive by the daily check or Check now.
 - **A server grades with the course version it has.** sql, case-0 and case-1 are `0.1.1` since R4 (a text `'NULL'` no longer passes for a missing value); a server still on `0.1.0` grades the old way until they are re-imported.
 
+## Insights (admins and facilitators)
+
+Plan 2g. **Manage → Insights** shows how people are getting on. It is in the server role only, for admins and facilitators. A facilitator sees every course: reading isn't scoped by `--facilitator-course-scope`.
+
+- **Courses** (`#/manage/insights`): one row per loaded course.
+- **Course funnel**: one row per lesson, in course order, with the likely stall points first.
+- **Lesson detail**: the lesson's figures, its most common failure reasons, and who is Stuck on it.
+- **People** (`#/manage/insights/people`): one row per person, for all courses or one.
+
+Four terms, one line each. The full definitions are in Analytics_Design §3.3, and the screens are in §3.2.
+
+- **Started**: a person with at least one attempt on any lesson of the course.
+- **Finished**: a current pass on every lesson of the active version. A course update that raises a lesson's revision un-finishes people until they pass it again.
+- **Stuck**: no current pass on the lesson, and 3 failed attempts or a Show answer on it. A Stopped person is not Stuck.
+- **Stopped**: Started, not Finished, and no activity for 14 days.
+
+Reading the numbers:
+
+- **They are up to 5 minutes old.** One computation is shared by every viewer. **Refresh** recomputes it, at most once every 30 seconds.
+- **Disabled users and staff are left out** by default. **Include disabled** and **Include staff** add them.
+- **No learner text is shown.** Failure reasons are grouped labels such as "Wrong answer" or "File not there yet", never what the learner typed.
+- **Times show in your own browser's time zone and locale.** CSVs use UTC.
+- **Lesson opens** are recorded when the server serves a learner their own lesson, at most once per lesson per 24 hours. Admins and facilitators aren't recorded. Opens count as activity.
+- **Attempts record the lesson revision** they were made against, so a course update doesn't count old attempts against the changed lesson.
+- **Learners are told.** The invite page and the account page say that admins and facilitators can see course progress.
+
+### CSV export
+
+- Every table has its own **Download CSV**, with the screen's filters. The lesson screen has three (`?part=figures`, `?part=reasons` and `?part=stuck`), one for each of its tables.
+- The People CSV has one row per person per live assignment, plus one row with empty assignment columns for a person with none. It has `due_on` and `due`, and no "overdue" column, because overdue depends on the viewer's date.
+- A ratio is three columns: `_n`, `_d` and `_pct`. All three are empty when there is nobody to count.
+- Times are ISO 8601 in UTC (`2026-10-23T01:02:03Z`). Durations are in seconds.
+- A cell that starts with `=`, `+`, `-`, `@`, a tab or a CR gets a leading `'`, so a spreadsheet shows it as text.
+- Every export is written to the course log as `insights_export`, with the table, the filters and the row count. The rows are never logged.
+
 ## Module layout
 
 ```

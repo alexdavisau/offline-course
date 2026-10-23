@@ -19,6 +19,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - management screens for phone and tablet;
   - delivery of imported courses to paired local apps.
 - `trainer pack` builds a course library package from course folders (Plan 2e.1).
+- Insights for admins and facilitators (Plan 2g):
+  - four screens under **Manage → Insights**: Courses, Course funnel, Lesson detail and People;
+  - CSV export of each table, logged in the course log;
+  - lesson opens, recorded when a learner's lesson is served;
+  - the lesson revision, recorded on each attempt;
+  - a notice on the invite and account pages that admins and facilitators can see course progress.
 
 ### Changed
 
