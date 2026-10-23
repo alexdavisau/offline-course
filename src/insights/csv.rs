@@ -10,7 +10,9 @@
 //!   means the same wherever it is opened; `due_on` as stored;
 //! - every text cell through [`cell`] (the formula guard, then RFC 4180
 //!   quoting), because names and titles are user- or author-controlled;
-//! - a header row, and CRLF line endings.
+//! - a header row, and CRLF line endings;
+//! - one rectangular table per file: a lesson's figures, reasons and
+//!   stuck list are three files ([`LessonPart`]).
 //!
 //! The People CSV has `due_on` and `due` but no "overdue" column (D2):
 //! overdue depends on which calendar day it is, which needs a time zone
@@ -79,11 +81,6 @@ impl Csv {
     fn row(&mut self, cells: &[String]) {
         self.line(cells);
         self.rows += 1;
-    }
-
-    /// The empty line between the lesson CSV's blocks.
-    fn gap(&mut self) {
-        self.text.push_str("\r\n");
     }
 }
 
@@ -176,10 +173,60 @@ pub fn funnel_table(v: &FunnelView) -> Csv {
     out
 }
 
-/// A lesson's detail, as the screen lays it out: three blocks, each with
-/// its own header and an empty line between them. The figures (one row),
-/// the top failure reasons, and the people Stuck here.
-pub fn lesson_table(v: &LessonView) -> Csv {
+/// One of a lesson's three tables (ruling on concern 1: one rectangular
+/// table per file, as the screen shows three).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LessonPart {
+    /// The figures: one row.
+    Figures,
+    /// The top failure reasons.
+    Reasons,
+    /// The people Stuck here.
+    Stuck,
+}
+
+impl LessonPart {
+    pub const ALL: [LessonPart; 3] = [LessonPart::Figures, LessonPart::Reasons, LessonPart::Stuck];
+
+    /// `figures`, `reasons` or `stuck`.
+    pub fn parse(s: &str) -> Option<LessonPart> {
+        LessonPart::ALL.into_iter().find(|p| p.as_str() == s)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LessonPart::Figures => "figures",
+            LessonPart::Reasons => "reasons",
+            LessonPart::Stuck => "stuck",
+        }
+    }
+}
+
+/// One of a lesson's tables: the figures (one row), the top failure
+/// reasons (labels only), or the people Stuck here.
+pub fn lesson_table(v: &LessonView, part: LessonPart) -> Csv {
+    match part {
+        LessonPart::Figures => lesson_figures(v),
+        LessonPart::Reasons => {
+            let mut out = Csv::new();
+            out.header(&names(&["reason", "attempts", "people"]));
+            for r in &v.reasons {
+                out.row(&[cell(&r.label), r.attempts.to_string(), r.people.to_string()]);
+            }
+            out
+        }
+        LessonPart::Stuck => {
+            let mut out = Csv::new();
+            out.header(&names(&["display_name", "username", "since"]));
+            for s in &v.stuck {
+                out.row(&[cell(&s.display_name), cell(&s.username), iso_utc(s.since)]);
+            }
+            out
+        }
+    }
+}
+
+fn lesson_figures(v: &LessonView) -> Csv {
     let mut out = Csv::new();
     let mut header = names(&["course_id", "key", "title", "revision", "revision_since"]);
     header.extend(ratio_names("pass_rate"));
@@ -220,22 +267,11 @@ pub fn lesson_table(v: &LessonView) -> Csv {
         v.timed_from_first_event.to_string(),
     ]);
     out.row(&row);
-
-    out.gap();
-    out.header(&names(&["reason", "attempts", "people"]));
-    for r in &v.reasons {
-        out.row(&[cell(&r.label), r.attempts.to_string(), r.people.to_string()]);
-    }
-
-    out.gap();
-    out.header(&names(&["display_name", "username", "since"]));
-    for s in &v.stuck {
-        out.row(&[cell(&s.display_name), cell(&s.username), iso_utc(s.since)]);
-    }
     out
 }
 
-/// The People table: one row per person and live assignment, so each cell
+/// The People table, in long format (ruling on concern 2, accepted): one
+/// row per person × live assignment, so each cell
 /// holds one value. A person with no assignment has one row, its
 /// assignment columns empty; one with two has two rows, the person's
 /// columns repeated. Stopped courses and Stuck lessons (`course/key`) are
@@ -303,9 +339,9 @@ pub fn funnel_csv(v: &FunnelView) -> String {
     funnel_table(v).text
 }
 
-/// [`lesson_table`]'s text.
+/// [`lesson_table`]'s figures, as text.
 pub fn lesson_csv(v: &LessonView) -> String {
-    lesson_table(v).text
+    lesson_table(v, LessonPart::Figures).text
 }
 
 /// [`people_table`]'s text.

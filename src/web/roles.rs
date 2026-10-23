@@ -227,7 +227,9 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/manage/insights/courses/{id}"),
     // One lesson's detail: rates, bucketed failure reasons (labels only,
     // never a learner's text) and who is Stuck; 404 for a course that
-    // isn't loaded or a lesson its active version doesn't have.
+    // isn't loaded or a lesson its active version doesn't have. As CSV,
+    // `?part=figures|reasons|stuck` is one of its three tables (figures
+    // by default, 400 for any other part).
     (
         Method::GET,
         "/api/manage/insights/courses/{id}/lessons/{key}",

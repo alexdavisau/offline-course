@@ -866,6 +866,8 @@ pub fn at(t: i64) -> SystemTime {
 
 /// The learner text example 8 plants: none of it may leave the server.
 pub const ZEBRA: &str = "ZEBRA-7731";
+/// A lesson CSV's parts (`?part=`), one table each.
+pub const LESSON_PARTS: [&str; 3] = ["figures", "reasons", "stuck"];
 /// A course that was removed while it still had events (example 10).
 pub const RETIRED: &str = "retired-course";
 
@@ -1069,8 +1071,11 @@ pub fn full_fixture() -> Fx {
     fx.pass("hana", "L3", 1, 5 * DAY - 60);
     // Hal: started, then nothing for 15 days.
     fx.attempt("hal", "L1", Fail, 15 * DAY);
-    // Mal: one try.
-    fx.attempt("mal", "L1", Fail, DAY);
+    // Mal: Stuck on L1 (three tries), so the formula name is in a
+    // lesson's stuck list too.
+    for i in 0..3 {
+        fx.attempt("mal", "L1", Fail, DAY - i * 60);
+    }
     // Example 7.
     fx.pass("sync-smoke", "L1", 1, DAY);
     // Staff work counts only with "Include staff".
@@ -1095,7 +1100,8 @@ pub fn full_fixture() -> Fx {
 
 /// Every Insights GET over demo: Courses, the demo funnel, each demo
 /// lesson, People and People for demo, each under every combination of
-/// the two flags, as JSON and then as CSV.
+/// the two flags, as JSON and then as CSV (a lesson's CSV by default and
+/// as each of its parts).
 pub fn insights_gets() -> Vec<String> {
     let mut base = vec![
         "/api/manage/insights/courses".to_string(),
@@ -1126,6 +1132,12 @@ pub fn insights_gets() -> Vec<String> {
             let p = join(&b, flags);
             out.push(p.clone());
             out.push(join(&p, "format=csv"));
+            // A lesson's CSV is three tables, one per file.
+            if b.contains("/lessons/") {
+                for part in LESSON_PARTS {
+                    out.push(join(&p, &format!("format=csv&part={part}")));
+                }
+            }
         }
     }
     out

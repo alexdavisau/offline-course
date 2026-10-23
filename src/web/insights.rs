@@ -14,7 +14,8 @@
 //!
 //! **Query:** `include_disabled=true` and `include_staff=true` (anything
 //! else is false); `format=csv` for the table as CSV (`format=json`, or
-//! none, for JSON; any other value is 400); `course=` on People.
+//! none, for JSON; any other value is 400); `course=` on People;
+//! `part=figures|reasons|stuck` on a lesson's CSV (one table per file).
 //!
 //! **CSV export** is logged in `cm_log` (OD-10: the People CSV is personal
 //! data leaving the server) **before** the body is returned.
@@ -39,7 +40,7 @@ use super::{error, ApiError, AppState};
 use crate::accounts::User;
 use crate::courses::LogEntry;
 use crate::insights::cache::InsightsError;
-use crate::insights::csv::{self, Csv};
+use crate::insights::csv::{self, Csv, LessonPart};
 use crate::insights::views::{courses_view, funnel_view, lesson_view, people_view};
 use crate::insights::{Facts, Filter};
 
@@ -221,7 +222,9 @@ async fn funnel(
 }
 
 /// `GET /api/manage/insights/courses/{id}/lessons/{key}`: one lesson's
-/// detail; 404 for a course that isn't loaded or a lesson its active
+/// detail. As CSV, `?part=figures|reasons|stuck` picks one of its three
+/// tables (figures by default; any other part is 400), sent as
+/// `insights-lesson-<part>.csv` and logged as table `lesson-<part>`. 404 for a course that isn't loaded or a lesson its active
 /// version doesn't have.
 async fn lesson(
     State(state): State<AppState>,
@@ -230,6 +233,16 @@ async fn lesson(
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
     let ask = ask(&q)?;
+    // One table per file: `part` picks which (figures by default).
+    let part = match q.get("part").map(String::as_str) {
+        None => LessonPart::Figures,
+        Some(p) => LessonPart::parse(p).ok_or_else(|| {
+            error(
+                StatusCode::BAD_REQUEST,
+                "part is figures (the default), reasons or stuck",
+            )
+        })?,
+    };
     let f = facts(&state).await?;
     if !f.courses.iter().any(|c| c.id == id) {
         return Err(no_course(&id));
@@ -240,15 +253,10 @@ async fn lesson(
             format!("no lesson {key:?} in course {id:?}"),
         )
     })?;
-    answer(
-        &state,
-        &actor,
-        &ask,
-        "lesson",
-        Some(&id),
-        &view,
-        csv::lesson_table,
-    )
+    let table = format!("lesson-{}", part.as_str());
+    answer(&state, &actor, &ask, &table, Some(&id), &view, |v| {
+        csv::lesson_table(v, part)
+    })
 }
 
 /// `GET /api/manage/insights/people[?course=]`: the People table, of one

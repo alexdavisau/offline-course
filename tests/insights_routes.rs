@@ -85,6 +85,34 @@ fn records(csv: &str) -> Vec<&str> {
     v
 }
 
+/// How many fields `record` has, quotes respected (RFC 4180).
+fn width(record: &str) -> usize {
+    let mut quoted = false;
+    let mut n = 1;
+    for ch in record.chars() {
+        match ch {
+            '"' => quoted = !quoted,
+            ',' if !quoted => n += 1,
+            _ => {}
+        }
+    }
+    n
+}
+
+/// Every record of `csv` has its header's width: one rectangular table.
+fn assert_rectangular(csv: &str, what: &str) {
+    let r = records(csv);
+    assert!(!r.is_empty(), "{what}: no header");
+    assert!(
+        r.iter().all(|x| !x.is_empty()),
+        "{what}: a blank line: {csv:?}"
+    );
+    let w = width(r[0]);
+    for x in &r {
+        assert_eq!(width(x), w, "{what}: {x:?} in {csv}");
+    }
+}
+
 /// `cm_log` rows of `action` written since `before` rows.
 fn new_rows(ts: &TestServer, before: usize) -> Vec<LogRow> {
     ts.cm_log().split_off(before)
@@ -161,6 +189,9 @@ async fn ex8_no_sentinel_in_any_response() {
         let r = ts.get(path, &ada).await;
         assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.text());
         let body = r.text();
+        if path.contains("format=csv") {
+            assert_rectangular(&body, path);
+        }
         assert!(!body.contains("ZEBRA"), "{path}: {body}");
         assert!(!body.contains("Goal X"), "{path}: {body}");
     }
@@ -231,6 +262,33 @@ async fn ex13_csv_injection() {
         .find(|r| r.contains(",mal,"))
         .expect("mal's row");
     assert!(mal.starts_with(r#""'=HYPERLINK(""x"")",mal,"#), "{mal}");
+    // And in a lesson's stuck list; every part of every lesson is guarded.
+    for k in LESSONS {
+        for part in LESSON_PARTS {
+            let csv = ok_csv(
+                &ts,
+                &format!("{COURSES}/{DEMO}/lessons/{k}?format=csv&part={part}"),
+                &ada,
+            )
+            .await;
+            assert!(
+                !csv.contains(",=") && !csv.starts_with('='),
+                "{k} {part}: {csv}"
+            );
+        }
+    }
+    let stuck = ok_csv(
+        &ts,
+        &format!("{COURSES}/{DEMO}/lessons/L1?format=csv&part=stuck"),
+        &ada,
+    )
+    .await;
+    assert!(
+        records(&stuck)
+            .iter()
+            .any(|r| r.starts_with(r#""'=HYPERLINK(""x"")",mal,"#)),
+        "{stuck}"
+    );
 }
 
 /// Example 14, a store error: every GET answers 500 with the fixed
@@ -312,10 +370,23 @@ async fn ex19_csv_export_logged() {
     for (path, table) in [
         (COURSES.to_string(), "courses"),
         (format!("{COURSES}/{DEMO}"), "funnel"),
-        (format!("{COURSES}/{DEMO}/lessons/L2"), "lesson"),
+        (format!("{COURSES}/{DEMO}/lessons/L2"), "lesson-figures"),
+        (
+            format!("{COURSES}/{DEMO}/lessons/L2?part=figures"),
+            "lesson-figures",
+        ),
+        (
+            format!("{COURSES}/{DEMO}/lessons/L2?part=reasons"),
+            "lesson-reasons",
+        ),
+        (
+            format!("{COURSES}/{DEMO}/lessons/L2?part=stuck"),
+            "lesson-stuck",
+        ),
     ] {
         let n = ts.cm_log().len();
-        let r = ts.get(&format!("{path}?format=csv"), &ada).await;
+        let sep = if path.contains('?') { '&' } else { '?' };
+        let r = ts.get(&format!("{path}{sep}format=csv"), &ada).await;
         assert_eq!(r.status, StatusCode::OK);
         assert_eq!(
             r.header("content-disposition").as_deref(),
@@ -324,6 +395,12 @@ async fn ex19_csv_export_logged() {
         let rows = new_rows(&ts, n);
         assert_eq!(rows.len(), 1, "{table}: {rows:#?}");
         assert_eq!(rows[0].4["table"], table);
+        // No name in any part's log row, and the count is the data rows.
+        assert_eq!(rows[0].4["rows"], records(&r.text()).len() - 1, "{table}");
+        let text = rows[0].4.to_string();
+        for u in &fx.users {
+            assert!(!text.contains(&u.username), "{table}: {text}");
+        }
         let course = (table != "courses").then_some(DEMO);
         assert_eq!(rows[0].2.as_deref(), course, "{table}");
     }
@@ -477,31 +554,6 @@ async fn csv_headers_and_cells() {
     assert_eq!(f.len(), 4, "{funnel}");
     assert!(f[1].starts_with("Start,L1,Lesson L1,"), "{funnel}");
 
-    let lesson = ok_csv(
-        &ts,
-        &format!("{COURSES}/{DEMO}/lessons/L2?format=csv"),
-        &ada,
-    )
-    .await;
-    let l = records(&lesson);
-    assert!(
-        l[0].contains(",attempts_before_pass_median (approximate),"),
-        "{lesson}"
-    );
-    assert!(l[0].starts_with("course_id,key,title,revision,revision_since,pass_rate_n,"));
-    // Its blocks: the summary, the reasons, the people Stuck here.
-    assert!(l.contains(&"reason,attempts,people"), "{lesson}");
-    assert!(l.contains(&"display_name,username,since"), "{lesson}");
-    let eve = l
-        .iter()
-        .find(|r| r.starts_with("Eve,eve,"))
-        .expect("Eve is Stuck");
-    assert!(
-        regex::Regex::new(r"^Eve,eve,\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-            .unwrap()
-            .is_match(eve),
-        "{eve}"
-    );
     // L3's passer (Hana) has attempts without a revision too.
     let l3 = ok_csv(
         &ts,
@@ -834,4 +886,67 @@ async fn lesson_csv_header_is_exact_when_every_attempt_has_a_revision() {
         records(&csv)[1].starts_with("demo,L1,Lesson L1,1,,1,1,"),
         "{csv}"
     );
+}
+
+/// Ruling on concern 1: a lesson's CSV is one rectangular table per file,
+/// `?part=figures|reasons|stuck`, figures by default.
+#[tokio::test]
+async fn lesson_csv_is_one_table_per_part() {
+    let (_, ts, ada) = full();
+    let base = format!("{COURSES}/{DEMO}/lessons/L2?format=csv");
+    let figures = ok_csv(&ts, &format!("{base}&part=figures"), &ada).await;
+    let f = records(&figures);
+    assert_eq!(
+        f[0],
+        "course_id,key,title,revision,revision_since,pass_rate_n,pass_rate_d,pass_rate_pct,\
+         attempts_before_pass_median (approximate),first_time_n,first_time_d,first_time_pct,\
+         hint_rate_n,hint_rate_d,hint_rate_pct,reveal_rate_n,reveal_rate_d,reveal_rate_pct,\
+         needed_answer_n,needed_answer_d,needed_answer_pct,median_time_secs,timed_from_open,\
+         timed_from_first_event"
+    );
+    assert_eq!(f.len(), 2, "one row of figures: {figures}");
+    assert_eq!(width(f[1]), 24);
+    assert_rectangular(&figures, "figures");
+
+    // No part is the figures, byte for byte.
+    assert_eq!(ok_csv(&ts, &base, &ada).await, figures);
+
+    let reasons = ok_csv(&ts, &format!("{base}&part=reasons"), &ada).await;
+    let r = records(&reasons);
+    assert_eq!(r[0], "reason,attempts,people");
+    assert!(r.len() >= 5, "{reasons}");
+    assert!(r.contains(&"Wrong answer,1,1"), "{reasons}");
+    assert_rectangular(&reasons, "reasons");
+
+    let stuck = ok_csv(&ts, &format!("{base}&part=stuck"), &ada).await;
+    let s = records(&stuck);
+    assert_eq!(s[0], "display_name,username,since");
+    assert_eq!(s.len(), 2, "{stuck}");
+    assert!(
+        regex::Regex::new(r"^Eve,eve,\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+            .unwrap()
+            .is_match(s[1]),
+        "{stuck}"
+    );
+    assert_rectangular(&stuck, "stuck");
+
+    for part in LESSON_PARTS {
+        let r = ts.get(&format!("{base}&part={part}"), &ada).await;
+        assert_eq!(
+            r.header("content-disposition").as_deref(),
+            Some(format!("attachment; filename=\"insights-lesson-{part}.csv\"").as_str())
+        );
+    }
+
+    // An unknown part is refused, and exports nothing.
+    let before = ts.cm_log().len();
+    for p in [format!("{base}&part=all"), format!("{base}&part=")] {
+        let r = ts.get(&p, &ada).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{p}: {}", r.text());
+        assert_eq!(
+            r.json(),
+            json!({"error": "part is figures (the default), reasons or stuck"})
+        );
+    }
+    assert_eq!(new_rows(&ts, before), vec![]);
 }
