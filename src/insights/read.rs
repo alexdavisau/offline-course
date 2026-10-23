@@ -166,7 +166,7 @@ pub fn gather_with(
 
     // 5. The users, and 6. the event tables (read only).
     let users = server.accounts.list().context("couldn't read the users")?;
-    let tables = server
+    let (tables, unreadable_events) = server
         .events
         .table_meta()
         .map_err(|e| anyhow::anyhow!("couldn't read the event tables: {e}"))?;
@@ -175,7 +175,7 @@ pub fn gather_with(
         Input {
             events,
             rows_read,
-            skipped_rows,
+            skipped_rows: skipped_rows + unreadable_events,
             opens,
             modules,
             visibility,

@@ -344,6 +344,26 @@ async fn ex14_unreadable_row_is_counted_on_every_view() {
     assert_eq!(seen, 28);
 }
 
+/// An unreadable event setting is skipped and counted, not a 500 (§3.8).
+#[tokio::test]
+async fn unreadable_event_settings_are_skipped_not_500() {
+    let (_, ts, ada) = full();
+    ts.raw()
+        .execute(
+            "UPDATE em_events SET settings_json = 'not json' WHERE id = 'ev-test'",
+            [],
+        )
+        .unwrap();
+    for path in insights_gets() {
+        if path.contains("format=csv") {
+            ok_csv(&ts, &path, &ada).await;
+        } else {
+            let v = ok_json(&ts, &path, &ada).await;
+            assert_eq!(v["meta"]["skipped_rows"], 1, "{path}: {v}");
+        }
+    }
+}
+
 /// Example 19 and D3: the People CSV writes one `cm_log` row, before the
 /// body, naming the table, the filters and the row count, never a name;
 /// JSON GETs write none.

@@ -695,6 +695,7 @@ fn table_meta_leaves_out_deleted_events() {
             .events
             .table_meta()
             .unwrap()
+            .0
             .into_iter()
             .map(|t| t.event_id)
             .collect()
@@ -718,4 +719,48 @@ fn table_meta_leaves_out_deleted_events() {
         .unwrap();
     assert_eq!(teams, 1);
     assert_eq!(ids(&ts), ["ev-kept"]);
+}
+
+/// An event whose settings can't be read is skipped and counted, never
+/// fatal (§3.8): its tables count as tests, so nowhere, and the count is
+/// of events, not tables. A store error still fails (the other test).
+#[tokio::test]
+async fn unreadable_event_settings_are_counted_not_fatal() {
+    let build = |with_new: bool| {
+        let mut fx = Fx::new();
+        fx.learner("cara");
+        let ok = fx.table("ev-ok", false);
+        fx.pass(&ok, "L1", 1, 2 * DAY);
+        if with_new {
+            let a = fx.table("ev-new", false);
+            let b = fx.table("ev-new", false);
+            fx.pass(&a, "L1", 1, 2 * DAY);
+            fx.pass(&b, "L2", 1, 2 * DAY);
+        }
+        fx.pass("cara", "L1", 1, DAY);
+        fx.active_since.insert(DEMO.into(), NOW - 10 * DAY);
+        fx
+    };
+    let ts = loaded(&build(true));
+    ts.raw()
+        .execute(
+            "UPDATE em_events SET settings_json = 'not json' WHERE id = 'ev-new'",
+            [],
+        )
+        .unwrap();
+    let (meta, unreadable) = ts.server().events.table_meta().unwrap();
+    assert_eq!(unreadable, 1, "one event, two tables");
+    let new: Vec<_> = meta.iter().filter(|t| t.event_id == "ev-new").collect();
+    assert_eq!(new.len(), 2);
+    assert!(new.iter().all(|t| t.test));
+
+    let f = ts.server().insights.get(&ts.state).await.unwrap();
+    assert_eq!(f.skipped_rows, 1);
+    let demo = &f.courses[0];
+    assert_eq!((demo.event_play.tables, demo.event_play.events), (1, 1));
+    // Nobody's facts differ from the same fixture without ev-new.
+    let control = loaded(&build(false));
+    let g = control.server().insights.get(&control.state).await.unwrap();
+    assert_eq!(g.skipped_rows, 0);
+    assert_eq!(as_json(&f)["people"], as_json(&g)["people"]);
 }

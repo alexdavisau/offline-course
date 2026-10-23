@@ -76,8 +76,9 @@ pub struct Input {
     pub events: Vec<Event>,
     /// Rows read, skipped ones included.
     pub rows_read: usize,
-    /// Rows that couldn't be read (a `detail` that isn't JSON). Kinds this
-    /// binary doesn't know are skipped without counting (ruling S7).
+    /// Rows that couldn't be read (a `detail` that isn't JSON), plus events
+    /// whose settings couldn't be read. Kinds this binary doesn't know are
+    /// skipped without counting (ruling S7).
     pub skipped_rows: usize,
     pub opens: Vec<Open>,
     /// `state.modules.snapshot()`.
@@ -119,6 +120,7 @@ pub struct TableMeta {
 pub struct Facts {
     pub computed_at: i64,
     pub rows_read: usize,
+    /// Unreadable rows and unreadable events, from [`Input::skipped_rows`].
     pub skipped_rows: usize,
     /// Removed courses that still have events (the "N removed courses"
     /// note, OD-16).

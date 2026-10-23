@@ -951,8 +951,10 @@ impl EventStore {
     /// Read only: unlike [`list`](Self::list) and [`get`](Self::get) it
     /// closes no idle event, so a screen that only reports never changes
     /// an event's state. An event whose settings this binary can't read
-    /// fails the read, as `list` would.
-    pub fn table_meta(&self) -> EventResult<Vec<crate::insights::TableMeta>> {
+    /// is skipped and counted, not fatal (§3.8): its tables come back
+    /// marked `test`, so they count nowhere, and the count is of such
+    /// events, not tables. An SQL error still fails the read.
+    pub fn table_meta(&self) -> EventResult<(Vec<crate::insights::TableMeta>, usize)> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT t.learner_id, t.event_id, e.settings_json FROM em_teams t \
@@ -968,18 +970,23 @@ impl EventStore {
             ))
         })?;
         let mut out = Vec::new();
+        let mut unreadable = std::collections::HashSet::new();
         for row in rows {
             let (learner_id, event_id, settings) = row?;
-            let settings = EventSettings::from_stored(&settings).map_err(|e| {
-                EventError::Unreadable(format!("{UNREADABLE_REASON} (settings: {e})"))
-            })?;
+            let test = match EventSettings::from_stored(&settings) {
+                Ok(settings) => settings.test,
+                Err(_) => {
+                    unreadable.insert(event_id.clone());
+                    true
+                }
+            };
             out.push(crate::insights::TableMeta {
                 learner_id,
                 event_id,
-                test: settings.test,
+                test,
             });
         }
-        Ok(out)
+        Ok((out, unreadable.len()))
     }
 
     /// The event's log, oldest first, leaving out any row this binary
