@@ -1009,3 +1009,53 @@ async fn facilitator_under_own_scope_sees_every_course() {
     }
     ok_csv(&ts, &format!("{PEOPLE}?course={DEMO}&format=csv"), &fay).await;
 }
+
+/// Review Focus 5: exports are logged against their course (ex19), but the
+/// course page's history shows course changes, so a run of CSV downloads
+/// can't push activations out of its newest 50 rows.
+#[tokio::test]
+async fn insights_exports_stay_out_of_course_history() {
+    let (_fx, ts, ada) = full();
+    fn row(action: &str) -> trainer::courses::LogEntry<'_> {
+        trainer::courses::LogEntry {
+            actor: None,
+            action,
+            course_id: Some(DEMO),
+            source_id: None,
+            outcome: "ok",
+            data: json!({}),
+        }
+    }
+    for _ in 0..60 {
+        ts.courses.append_log(&row("activate")).unwrap();
+    }
+    // As 2g wrote them before this fix.
+    for _ in 0..60 {
+        ts.courses.append_log(&row("insights_export")).unwrap();
+    }
+    ok_csv(&ts, &format!("{COURSES}/{DEMO}?format=csv"), &ada).await;
+    ok_csv(
+        &ts,
+        &format!("{COURSES}/{DEMO}/lessons/L2?format=csv"),
+        &ada,
+    )
+    .await;
+
+    let page = ok_json(&ts, &format!("/api/manage/courses/{DEMO}"), &ada).await;
+    let log = page["log"].as_array().unwrap();
+    assert_eq!(log.len(), 50, "{log:#?}");
+    for r in log {
+        let action = r["action"].as_str().unwrap();
+        assert_eq!(action, "activate", "{r}");
+        assert!(!action.starts_with("insights_"), "{r}");
+    }
+    let exports: i64 = ts
+        .raw()
+        .query_row(
+            "SELECT COUNT(*) FROM cm_log WHERE action = 'insights_export' AND course_id = ?1",
+            params![DEMO],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(exports, 62);
+}
