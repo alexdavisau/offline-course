@@ -429,6 +429,61 @@ async fn invalidate_during_a_computation_recomputes() {
     slot.lock().unwrap().take();
 }
 
+/// Minor 8: the cache holds the module set weakly, so a course update
+/// frees the old set without waiting for someone to open Insights.
+#[tokio::test]
+async fn cache_lets_the_old_module_set_go() {
+    let ts = loaded(&small_fixture());
+    let cache = ts.server().insights.clone();
+    cache.get(&ts.state).await.unwrap();
+    let old = Arc::downgrade(&ts.state.modules.snapshot());
+    assert!(old.upgrade().is_some(), "the live set is still held");
+
+    ts.install(&with_version(&demo_files([1, 2, 1]), "1.0.1"));
+    assert!(
+        old.upgrade().is_none(),
+        "nothing but the cache could keep the old set, and it holds it weakly"
+    );
+
+    let c0 = counters(&ts, &cache);
+    let after = cache.get(&ts.state).await.unwrap();
+    assert_eq!(delta(c0, counters(&ts, &cache)), (1, 1, 0));
+    assert_eq!(after.courses[0].version, "1.0.1");
+}
+
+/// Review Focus 3: a reload during a computation leaves its result stale,
+/// so the next request computes again against the new set.
+#[tokio::test]
+async fn reload_during_a_computation_recomputes() {
+    let ts = Arc::new(loaded(&small_fixture()));
+    let fired = Arc::new(AtomicUsize::new(0));
+    let hook = {
+        let (ts, fired) = (ts.clone(), fired.clone());
+        Arc::new(move || {
+            // Only the first computation's first page break.
+            if fired.fetch_add(1, Ordering::SeqCst) == 0 {
+                ts.install(&with_version(&demo_files([1, 2, 1]), "1.0.1"));
+            }
+        })
+    };
+    let cache = InsightsCache::with_pages(1, Some(hook));
+
+    let c0 = counters(&ts, &cache);
+    cache.get(&ts.state).await.unwrap();
+    assert_eq!(delta(c0, counters(&ts, &cache)), (1, 1, 0));
+    assert!(
+        fired.load(Ordering::SeqCst) >= 1,
+        "the read had page breaks"
+    );
+    // Reloaded mid-way: computed again, once, against the new version.
+    let c1 = counters(&ts, &cache);
+    let next = cache.get(&ts.state).await.unwrap();
+    assert_eq!(delta(c1, counters(&ts, &cache)), (1, 1, 0));
+    assert_eq!(next.courses[0].version, "1.0.1");
+    cache.get(&ts.state).await.unwrap();
+    assert_eq!(delta(c1, counters(&ts, &cache)), (1, 1, 0));
+}
+
 // ---------------------------------------------------------- failing loudly
 
 #[tokio::test]
