@@ -5,6 +5,7 @@
 
 import * as api from "../api.js";
 import { h, errorBox } from "../ui.js";
+import { PROGRESS_NOTICE } from "./insights_format.js";
 
 const MIN_CHARS = 12;
 
@@ -73,6 +74,7 @@ export async function inviteView({ secret }, { onDone }) {
     ),
     h("label", { for: "confirm-password" }, "Type it again"),
     confirm,
+    reset ? null : h("p", { class: "meta" }, PROGRESS_NOTICE),
     button,
     msg,
   );

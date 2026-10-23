@@ -26,6 +26,7 @@ import {
   NO_ATTEMPTS_TEXT,
   NO_PEOPLE_TEXT,
 } from "../../web/views/insights_format.js";
+import "./fake_dom.mjs";
 import { splitHash } from "../../web/links.js";
 import * as api from "../../web/api.js";
 import { insightsCoursesView, insightsFunnelView, insightsLessonView, insightsPeopleView, resetInsightsFilters, insightsRoute, lessonHref, funnelHref, peopleHref } from "../../web/views/manage_insights.js";
@@ -290,66 +291,6 @@ test("the four Insights routes match their hashes, encoded / and # included", ()
 });
 
 // ---------- the views, on a stand-in DOM ----------
-
-class FakeNode {}
-class FakeText extends FakeNode {
-  constructor(t) {
-    super();
-    this.text = String(t);
-  }
-  get textContent() {
-    return this.text;
-  }
-}
-class FakeEl extends FakeNode {
-  constructor(tag) {
-    super();
-    this.tag = tag.toLowerCase();
-    this.children = [];
-    this.attrs = {};
-    this.listeners = {};
-    this.style = {};
-    this.className = "";
-    this.disabled = false;
-    this.hidden = false;
-    this.value = "";
-  }
-  setAttribute(k, v) {
-    this.attrs[k] = String(v);
-    if (k === "value") this.value = String(v);
-  }
-  getAttribute(k) {
-    return k in this.attrs ? this.attrs[k] : null;
-  }
-  removeAttribute(k) {
-    delete this.attrs[k];
-  }
-  addEventListener(type, fn) {
-    (this.listeners[type] ||= []).push(fn);
-  }
-  fire(type) {
-    for (const fn of this.listeners[type] || []) fn({ target: this, preventDefault() {} });
-  }
-  append(...xs) {
-    for (const x of xs) this.children.push(x instanceof FakeNode ? x : new FakeText(x));
-  }
-  replaceChildren(...xs) {
-    this.children = [];
-    this.append(...xs);
-  }
-  get textContent() {
-    return this.children.map((c) => c.textContent).join("");
-  }
-  set textContent(t) {
-    this.children = [new FakeText(t)];
-  }
-}
-globalThis.Node = FakeNode;
-globalThis.document = {
-  createElement: (t) => new FakeEl(t),
-  createElementNS: (_ns, t) => new FakeEl(t),
-  createTextNode: (t) => new FakeText(t),
-};
 
 const settle = async () => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));

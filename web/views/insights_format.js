@@ -7,6 +7,11 @@
 
 import { STATUS_LABELS, dueLabel, localToday } from "./reminders.js";
 
+/** Said to a learner when they set up an account from an invite. */
+export const PROGRESS_NOTICE = "Admins and facilitators can see your course progress: which lessons you've started and finished, and when.";
+/** The short reminder on the account page. */
+export const PROGRESS_REMINDER = "Admins and facilitators can see your course progress.";
+
 /** A successful view with no progress at all (`meta.rows_read == 0`). */
 export const EMPTY_TEXT = "No progress recorded yet";
 /** A view with progress whose filters leave nothing to show. */
