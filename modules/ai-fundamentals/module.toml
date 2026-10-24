@@ -1,0 +1,6 @@
+id = "ai-fundamentals"
+version = "0.1.0"
+title = "AI usage fundamentals"
+kind = "tech"
+summary = "Using AI assistants well at work: how they work, asking well, checking what they give you, using them safely, and AI that takes actions. No coding needed."
+glyph = "ai"
