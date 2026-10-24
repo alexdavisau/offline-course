@@ -241,6 +241,11 @@ leaderboard once on the old server, so its final board is frozen in the
 database and doesn't depend on the course being imported again (README,
 "Moving a server off bundled courses", step 0).
 
+Phase 5's compose no longer sets `TZ=Australia/Sydney`, so a rollback puts
+back the whole previous compose file, not only the image: an image swap
+alone leaves the container on UTC, and the old build's log times and any
+date it formats on the server would shift.
+
 Put back the previous image and its compose together: `compose.prev.yml`
 is stack 39's compose before the test-mode deploy (Plan 2d.1), byte for byte
 the file in `infra-stacks` (`stacks/trainer/docker-compose.yml`), the Plan 2d
