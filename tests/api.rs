@@ -190,6 +190,53 @@ async fn check_fail_records_attempt_only() {
     assert_eq!(events[0].module_version, "0.1.0");
 }
 
+/// Plan 2g Task 5: every new attempt records the lesson's current
+/// revision, and a reload at a higher revision changes the next one.
+#[tokio::test]
+async fn attempt_records_the_lesson_revision() {
+    let root = fixture_copy();
+    let f = fixture_from(root.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let wrong = || {
+        with_json(
+            "POST",
+            "/api/lessons/mini/01-hello/check",
+            json!({"answer": "goodbye"}),
+        )
+    };
+    let (status, _) = send(&f.app, wrong()).await;
+    assert_eq!(status, StatusCode::OK);
+    let learner = f.state.store.learners().unwrap().remove(0);
+    let attempts = |f: &Fixture| {
+        f.state
+            .store
+            .events_for(&learner.id)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.kind == trainer::progress::EventKind::Attempt)
+            .collect::<Vec<_>>()
+    };
+    let first = attempts(&f);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].detail["revision"], 1, "{}", first[0].detail);
+
+    let p = hello(root.path());
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replacen("work_area", "revision = 3\nwork_area", 1)).unwrap();
+    let (modules, errors) = load_modules(root.path());
+    assert!(errors.is_empty(), "{errors:?}");
+    f.state.modules.swap(modules, errors);
+    let (status, _) = send(&f.app, wrong()).await;
+    assert_eq!(status, StatusCode::OK);
+    let all = attempts(&f);
+    assert_eq!(all.len(), 2);
+    let revisions: Vec<_> = all.iter().map(|e| e.detail["revision"].clone()).collect();
+    assert!(
+        revisions.contains(&json!(1)) && revisions.contains(&json!(3)),
+        "{revisions:?}"
+    );
+}
+
 #[tokio::test]
 async fn editor_lesson_put_then_check_passes() {
     let f = with_learner();

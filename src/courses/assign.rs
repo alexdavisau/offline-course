@@ -531,7 +531,7 @@ pub struct PersonProgress {
 
 /// The chapters in `chapters` that `m` doesn't have (none for the whole
 /// course).
-fn missing_chapters(m: &Module, chapters: Option<&[String]>) -> Vec<String> {
+pub(crate) fn missing_chapters(m: &Module, chapters: Option<&[String]>) -> Vec<String> {
     chapters
         .unwrap_or_default()
         .iter()
@@ -543,7 +543,11 @@ fn missing_chapters(m: &Module, chapters: Option<&[String]>) -> Vec<String> {
 /// The lessons of `m` in `chapters` (all of them for `None`): how many
 /// `events` pass at their current revision, how many there are, and the
 /// last event on one of them.
-fn count(m: &Module, chapters: Option<&[String]>, events: &[Event]) -> (usize, usize, Option<i64>) {
+pub(crate) fn count(
+    m: &Module,
+    chapters: Option<&[String]>,
+    events: &[Event],
+) -> (usize, usize, Option<i64>) {
     let in_scope = |dir: &str| chapters.is_none_or(|c| c.iter().any(|d| d == dir));
     let lessons: Vec<_> = m
         .chapters
@@ -562,7 +566,7 @@ fn count(m: &Module, chapters: Option<&[String]>, events: &[Event]) -> (usize, u
     (passed, lessons.len(), last)
 }
 
-fn status(done: usize, total: usize, last: Option<i64>, missing: &[String]) -> Status {
+pub(crate) fn status(done: usize, total: usize, last: Option<i64>, missing: &[String]) -> Status {
     if !missing.is_empty() {
         Status::ChaptersMissing
     } else if total > 0 && done == total {
@@ -679,7 +683,13 @@ pub fn assigned_to(state: &AppState, user: &User) -> anyhow::Result<Vec<Assigned
 /// Whether an entry is due: it has a date and isn't finished. One whose
 /// chapters went missing stays due, so it never drops off silently.
 pub fn is_due(a: &Assigned) -> bool {
-    a.due_on.is_some() && (a.done < a.total || a.status == Status::ChaptersMissing)
+    due_rule(a.due_on.as_deref(), a.done, a.total, a.status)
+}
+
+/// [`is_due`]'s rule on its parts, shared with Insights' assignment
+/// status so the two can't drift (Plan 2g ruling S10).
+pub fn due_rule(due_on: Option<&str>, done: usize, total: usize, status: Status) -> bool {
+    due_on.is_some() && (done < total || status == Status::ChaptersMissing)
 }
 
 /// The seam for reminders (Alex Q2: in-platform first): `user`'s dated,
@@ -734,6 +744,41 @@ mod tests {
         assert_eq!(n(&["lee"]), "lee");
         assert_eq!(n(&["lee", "ned"]), "lee and ned");
         assert_eq!(n(&["kim", "lee", "ned"]), "kim, lee and ned");
+    }
+
+    #[test]
+    fn due_rule_is_is_due() {
+        let entry = |due_on: Option<&str>, done, total, status| Assigned {
+            id: "a".into(),
+            course: "c".into(),
+            title: "C".into(),
+            chapters: None,
+            due_on: due_on.map(str::to_string),
+            assigned_by: None,
+            done,
+            total,
+            status,
+            missing_chapters: Vec::new(),
+        };
+        for due_on in [None, Some("2026-11-01")] {
+            for (done, total) in [(0, 3), (2, 3), (3, 3), (0, 0)] {
+                for status in [
+                    Status::NotStarted,
+                    Status::InProgress,
+                    Status::Done,
+                    Status::ChaptersMissing,
+                ] {
+                    assert_eq!(
+                        is_due(&entry(due_on, done, total, status)),
+                        due_rule(due_on, done, total, status)
+                    );
+                }
+            }
+        }
+        assert!(due_rule(Some("2026-11-01"), 2, 3, Status::InProgress));
+        assert!(due_rule(Some("2026-11-01"), 3, 3, Status::ChaptersMissing));
+        assert!(!due_rule(Some("2026-11-01"), 3, 3, Status::Done));
+        assert!(!due_rule(None, 0, 3, Status::NotStarted));
     }
 
     #[test]

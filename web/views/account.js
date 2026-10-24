@@ -3,6 +3,7 @@
 
 import * as api from "../api.js";
 import { h, icon } from "../ui.js";
+import { PROGRESS_REMINDER } from "./insights_format.js";
 
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20, 22, 24];
 
@@ -213,7 +214,7 @@ export function accountView({ me, onSignOut, prefs, onPrefs }) {
     "section",
     { class: "page account-page" },
     h("h1", {}, "Your account"),
-    h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices.")),
+    h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices."), h("p", { class: "meta" }, PROGRESS_REMINDER)),
     prefsCard(prefs || {}, onPrefs),
     pairCard(),
     admin,

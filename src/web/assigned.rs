@@ -293,6 +293,8 @@ async fn create(
         Some(&actor.id),
     ) {
         Ok(made) => {
+            // Insights' People show each live assignment (Plan 2g).
+            server.insights.invalidate();
             audit_line(&server, &actor, "assign", course, "ok");
             let out: Vec<Value> = made
                 .iter()
@@ -442,6 +444,7 @@ async fn change(
     let change = checked.map_err(|e| refuse(Some(&a.course), e))?;
     match store.change_assignment(&id, &change, Some(&actor.id)) {
         Ok(now) => {
+            server.insights.invalidate();
             audit_line(&server, &actor, "assign_change", &a.course, "ok");
             Ok(Json(assignment_json(&server, &store, &now)).into_response())
         }
@@ -460,6 +463,7 @@ async fn remove(
     let (a, _) = may_change(&state, &server, &store, &actor, "unassign", &id)?;
     match store.unassign(&id, Some(&actor.id)) {
         Ok(gone) => {
+            server.insights.invalidate();
             audit_line(&server, &actor, "unassign", &a.course, "ok");
             Ok(Json(json!({"id": gone.id, "removed": true})).into_response())
         }

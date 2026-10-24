@@ -2,6 +2,21 @@
 // on its own: see tests/js/links.test.mjs.
 
 /**
+ * A location hash split into its decoded path segments and its query:
+ * `#/manage/insights/c/de%2Fmo?x=1` gives parts `["manage", "insights",
+ * "c", "de/mo"]`. The path is split on `/` before decoding, so an encoded
+ * `/`, `#` or `?` stays inside its segment.
+ */
+export function splitHash(hash) {
+  const raw = String(hash || "").replace(/^#/, "") || "/";
+  const q = raw.indexOf("?");
+  const path = q < 0 ? raw : raw.slice(0, q);
+  const params = new URLSearchParams(q < 0 ? "" : raw.slice(q + 1));
+  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  return { parts, params };
+}
+
+/**
  * What to do with one lesson link: "keep" (a web or mail link, opened with
  * rel=noopener) or "drop" (the href is removed and the text stays).
  *

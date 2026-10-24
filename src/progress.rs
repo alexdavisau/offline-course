@@ -69,6 +69,8 @@ pub struct ProgressStore {
     conn: Mutex<Connection>,
     /// Whole-history reads so far ([`ProgressStore::history_reads`]).
     history_reads: AtomicU64,
+    /// Whole-table walks so far ([`ProgressStore::table_walks`]).
+    table_walks: AtomicU64,
 }
 
 impl ProgressStore {
@@ -102,12 +104,18 @@ impl ProgressStore {
         Ok(ProgressStore {
             conn: Mutex::new(conn),
             history_reads: AtomicU64::new(0),
+            table_walks: AtomicU64::new(0),
         })
     }
 
     /// [`open`](Self::open), plus the server role's `learner_links` table:
     /// which user each linked local learner id belongs to. It guards
     /// uniqueness only; the identity set comes from the events.
+    ///
+    /// And `lesson_opens` (Plan 2g, spec §3.9): when the server served a
+    /// person their own lesson ([`record_open`](Self::record_open)). It is
+    /// never an event: never in `events`, a sync pull or `sync-audit`. The
+    /// local role never has it.
     pub fn open_server(path: &Path) -> anyhow::Result<Self> {
         let store = Self::open(path)?;
         crate::db::create_schema(
@@ -115,9 +123,73 @@ impl ProgressStore {
             "CREATE TABLE IF NOT EXISTS learner_links (
                  local_id TEXT PRIMARY KEY,
                  user_id TEXT NOT NULL
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS lesson_opens (
+                 user_id TEXT NOT NULL,
+                 lesson_id TEXT NOT NULL,
+                 opened_at INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS lesson_opens_key
+                 ON lesson_opens (user_id, lesson_id, opened_at);",
         )?;
         Ok(store)
+    }
+
+    /// Records that `user_id` opened `lesson_id` at `now` (Unix seconds),
+    /// unless they already have a row for it with `opened_at` in the
+    /// preceding [`OPEN_WINDOW`] seconds: at most one row per person, per
+    /// lesson, per rolling 24 h, with no calendar day or time zone. The
+    /// check and the insert are one statement in one IMMEDIATE transaction
+    /// under the store's lock, so two simultaneous opens write one row.
+    /// `true` when it wrote one. Server role only (the table is
+    /// [`open_server`](Self::open_server)'s).
+    ///
+    /// [`OPEN_WINDOW`]: crate::insights::OPEN_WINDOW
+    pub fn record_open(&self, user_id: &str, lesson_id: &str, now: i64) -> anyhow::Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "INSERT INTO lesson_opens (user_id, lesson_id, opened_at)
+                 SELECT ?1, ?2, ?3
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM lesson_opens
+                     WHERE user_id = ?1 AND lesson_id = ?2 AND opened_at > ?4
+                 )",
+                params![
+                    user_id,
+                    lesson_id,
+                    now,
+                    now.saturating_sub(crate::insights::OPEN_WINDOW)
+                ],
+            )?;
+            Ok::<_, anyhow::Error>(n == 1)
+        })
+    }
+
+    /// Up to `limit` `lesson_opens` rows after `after_rowid`, in rowid
+    /// order, each with its rowid (the next page's `after_rowid`). Server
+    /// role only. Counts no history read: opens are not the event history.
+    pub fn opens_page(
+        &self,
+        after_rowid: i64,
+        limit: usize,
+    ) -> anyhow::Result<Vec<(i64, crate::insights::Open)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT rowid, user_id, lesson_id, opened_at FROM lesson_opens
+             WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
+        )?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![after_rowid, limit], |r| {
+            Ok((
+                r.get(0)?,
+                crate::insights::Open {
+                    user_id: r.get(1)?,
+                    lesson_id: r.get(2)?,
+                    at: r.get(3)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -137,6 +209,64 @@ impl ProgressStore {
 
     fn count_history_read(&self) {
         self.history_reads.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many whole-table walks have started: one per
+    /// [`max_seq_all`](Self::max_seq_all), which every walk (the Insights
+    /// read, Plan 2g) begins with. A test seam, like
+    /// [`history_reads`](Self::history_reads).
+    #[doc(hidden)]
+    pub fn table_walks(&self) -> u64 {
+        self.table_walks.load(Ordering::Relaxed)
+    }
+
+    /// The highest `seq` in the whole `events` table, read or not: where a
+    /// whole-table walk stops, so rows appended during it are left for the
+    /// next one (0 when empty). Counts one [`table_walks`](Self::table_walks).
+    pub fn max_seq_all(&self) -> anyhow::Result<i64> {
+        self.table_walks.fetch_add(1, Ordering::Relaxed);
+        let max: Option<i64> = self
+            .conn()
+            .query_row("SELECT MAX(seq) FROM events", [], |r| r.get(0))?;
+        Ok(max.unwrap_or(0))
+    }
+
+    /// One page of the whole table: up to `limit` rows with
+    /// `after < seq <= upto`, in `seq` order, under one hold of the store's
+    /// lock (released on return, so a learner's Check waits at most one
+    /// page). Rows are read as [`readable_events`](Self::readable_events)
+    /// reads them, except that a kind this binary doesn't know is skipped
+    /// without counting (ruling S7): only a row that doesn't read (a
+    /// `detail` that isn't JSON) counts in `skipped`. `last_seq` is the
+    /// last row's `seq`, skipped or not. Counts no history read: this is
+    /// no one's history.
+    pub fn events_page_all(
+        &self,
+        after: i64,
+        upto: i64,
+        limit: usize,
+    ) -> anyhow::Result<TolerantPage> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {EVENT_COLUMNS}, seq FROM events
+             WHERE seq > ?1 AND seq <= ?2 ORDER BY seq LIMIT ?3"
+        ))?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![after, upto, limit], |r| {
+            Ok((event_row(r), r.get::<_, i64>(9)?))
+        })?;
+        let mut page = TolerantPage::default();
+        for row in rows {
+            let (event, seq) = row?;
+            page.read += 1;
+            page.last_seq = Some(seq);
+            match event {
+                Ok(Some(e)) => page.events.push(e),
+                Ok(None) => {} // a newer binary's kind: skipped, not counted
+                Err(_) => page.skipped += 1,
+            }
+        }
+        Ok(page)
     }
 
     /// `SELECT 1`: the database answers (the healthcheck).
@@ -474,6 +604,20 @@ pub struct EventPage {
     pub last_seq: Option<i64>,
 }
 
+/// One page of [`ProgressStore::events_page_all`].
+#[derive(Debug, Default)]
+pub struct TolerantPage {
+    /// The readable events of a kind this binary knows, in `seq` order.
+    pub events: Vec<Event>,
+    /// Rows read, skipped ones included.
+    pub read: usize,
+    /// Rows that didn't read (a `detail` that isn't JSON).
+    pub skipped: usize,
+    /// The last row's `seq`, skipped or not: the next page's `after`.
+    /// `None` when the page is empty.
+    pub last_seq: Option<i64>,
+}
+
 const EVENT_COLUMNS: &str =
     "event_id, learner_id, device_id, module_id, module_version, lesson_id, kind, detail, at";
 
@@ -643,6 +787,14 @@ pub fn event_revision(e: &Event) -> u64 {
         .get("revision")
         .and_then(|v| v.as_u64())
         .unwrap_or(0)
+}
+
+/// The lesson revision an attempt was checked against (Plan 2g, §3.9):
+/// `detail.revision` when it is a JSON unsigned integer. Anything else (no
+/// key, a string, a negative number, a float or `null`, as an older app or
+/// a device might send) is no revision, never revision 0.
+pub fn attempt_revision(e: &Event) -> Option<u64> {
+    e.detail.get("revision").and_then(|v| v.as_u64())
 }
 
 /// Whether `e` is a pass of `l` at its current revision or later.

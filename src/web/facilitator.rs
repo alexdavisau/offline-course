@@ -594,6 +594,8 @@ async fn delete_event(
         .map_err(event_error)?;
     drop(gate);
     server.boards.forget(&id);
+    // Its tables' events are gone (Plan 2g: Insights reads event tables).
+    server.insights.invalidate();
     audit(
         &server,
         "delete_test_event",

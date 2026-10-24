@@ -29,6 +29,8 @@ import { manageCourseView } from "./views/manage_course.js";
 import { manageSourcesView } from "./views/manage_sources.js";
 import { manageUpdatesView } from "./views/manage_updates.js";
 import { manageGroupsView } from "./views/manage_groups.js";
+import { insightsRoute } from "./views/manage_insights.js";
+import { splitHash } from "./links.js";
 import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
 
@@ -402,12 +404,7 @@ function onLeave(fn) {
 }
 
 function parseHash() {
-  const raw = location.hash.slice(1) || "/";
-  const q = raw.indexOf("?");
-  const path = q < 0 ? raw : raw.slice(0, q);
-  const params = new URLSearchParams(q < 0 ? "" : raw.slice(q + 1));
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
-  return { parts, params };
+  return splitHash(location.hash);
 }
 
 function setNav(name) {
@@ -555,6 +552,10 @@ async function route() {
       else if (sub === "updates" && parts.length === 2) show(await manageUpdatesView({}, ctx));
       else if (sub === "groups" && parts.length === 2) show(await manageGroupsView({}, ctx));
       else if (sub === "authoring" && parts.length === 2) show(await authoringView({ section: params.get("s") }, ctx));
+      else if (sub === "insights") {
+        const r = insightsRoute(parts, params);
+        show(r ? await r.view(r.params, ctx) : notFound());
+      }
       else show(notFound());
     } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
       setNav("theme");

@@ -171,6 +171,8 @@ async fn change(
     };
     match store.change_group(&id, &change, Some(&actor.id)) {
         Ok(g) => {
+            // Members change whom a group's assignments reach (Plan 2g).
+            server.insights.invalidate();
             audit_line(&server, &actor, "group_change", &g.name, "ok");
             Ok(Json(group_json(&server, &g)).into_response())
         }
@@ -189,6 +191,7 @@ async fn remove(
     let (server, store) = stores(&state)?;
     match store.remove_group(&id, Some(&actor.id)) {
         Ok(g) => {
+            server.insights.invalidate();
             audit_line(&server, &actor, "group_remove", &g.name, "ok");
             Ok(Json(json!({"id": g.id, "removed": true})).into_response())
         }

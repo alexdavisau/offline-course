@@ -487,6 +487,35 @@ impl CourseStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// When each loaded course's active version became active (Plan 2g,
+    /// Insights): the later of the newest successful `activate` or
+    /// `restore` row in `cm_log` and the active version's `installed_at`.
+    /// A refused change, or one that left the version `unchanged`, didn't
+    /// make anything active, so it doesn't count. Courses that are removed
+    /// or have no active version have no entry.
+    pub fn active_since(&self) -> anyhow::Result<HashMap<String, i64>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT c.id, MAX(COALESCE(v.installed_at, 0), COALESCE((
+                 SELECT MAX(l.at) FROM cm_log l
+                 WHERE l.course_id = c.id AND l.action IN ('activate', 'restore')
+                   AND l.outcome = 'ok'), 0))
+             FROM cm_courses c
+             LEFT JOIN cm_versions v ON v.course_id = c.id AND v.version = c.active_version
+             WHERE c.state = 'active' AND c.active_version IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The ids of the courses marked removed.
+    pub fn removed_ids(&self) -> anyhow::Result<HashSet<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT id FROM cm_courses WHERE state = 'removed'")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// What installing `b` from `origin` would do, by the version rules:
     /// an id in the server's `--modules` folder is refused (those ids are reserved); an id held by
     /// another source, removed or not, is refused; the same version is a

@@ -249,6 +249,7 @@ export function manageNav(current) {
       ["sources", "Sources", "#/manage/sources"],
       ["groups", "Groups", "#/manage/groups"],
       ["authoring", "Authoring", "#/manage/authoring"],
+      ["insights", "Insights", "#/manage/insights"],
     ],
     current,
   );

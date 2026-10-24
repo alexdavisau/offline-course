@@ -137,6 +137,8 @@ There is no top-level `hint` key. A lesson's hint is its `## Hint` section (§7)
 
 Write every failure message for the learner: plain, friendly, specific, and never a giveaway.
 
+**Failure messages and Insights.** Insights groups failed attempts by the shape of the check's message and never keeps the text. A new failure message shape shows as "Other (check message)" in Insights until it is added to `insights::reasons`, and an author `{"fail": …}` message always shows as "Other (check message)".
+
 ### 5.1 `answer`: a typed answer
 
 ```toml

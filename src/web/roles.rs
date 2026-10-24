@@ -212,6 +212,33 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // Sets `removed_at`; 409 while a visibility rule or a live assignment
     // names it, naming the courses.
     (Method::DELETE, "/api/manage/groups/{g}"),
+    // Insights (Plan 2g, Analytics_Design §3.7): facilitators see every
+    // course, whatever `--facilitator-course-scope` says. Each GET slices
+    // the one cached computation (5 minutes, dropped early by a course
+    // change, an assignment, a group, a visibility rule, a user change
+    // or a deleted test event); 500 with the fixed message when it can't
+    // be computed, never an empty table. `?include_disabled=true` and
+    // `?include_staff=true` count those people too; `?format=csv` is the
+    // same table as CSV (UTC times, formula-guarded cells), logged in
+    // `cm_log` as `insights_export` first and refused (500) when the row
+    // can't be written. The Courses table, with the removed-courses note.
+    (Method::GET, "/api/manage/insights/courses"),
+    // A loaded course's funnel, stall points first; 404 otherwise.
+    (Method::GET, "/api/manage/insights/courses/{id}"),
+    // One lesson's detail: rates, bucketed failure reasons (labels only,
+    // never a learner's text) and who is Stuck; 404 for a course that
+    // isn't loaded or a lesson its active version doesn't have. As CSV,
+    // `?part=figures|reasons|stuck` is one of its three tables (figures
+    // by default, 400 for any other part).
+    (
+        Method::GET,
+        "/api/manage/insights/courses/{id}/lessons/{key}",
+    ),
+    // People, `?course=` for one loaded course (404 otherwise).
+    (Method::GET, "/api/manage/insights/people"),
+    // Recompute now: 200 `{computed_at}`; 429 with `Retry-After` within
+    // 30 s of the last refresh. Audited as `insights_refresh`.
+    (Method::POST, "/api/manage/insights/refresh"),
 ];
 
 /// Mutating routes open to any learner: public, or behind a session.

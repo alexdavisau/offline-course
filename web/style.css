@@ -2094,3 +2094,52 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 .field-title { font-weight: 600; font-size: 14px; margin: 0; }
 .token-form { display: flex; flex-direction: column; gap: 6px; }
 .token-form > label { font-weight: 600; font-size: 14px; }
+
+/* ---------- Manage → Insights (Plan 2g Task 8) ----------
+   Phone first: a table scrolls inside its own box, never the page; names
+   and titles wrap anywhere, so a long unbroken one can't widen a column
+   past the screen; every control is at least 44 × 44 px. */
+.insights .table-scroll { overflow-x: auto; max-width: 100%; min-width: 0; -webkit-overflow-scrolling: touch; }
+.insights table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.insights th, .insights td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.insights thead th { padding: 0 2px; white-space: nowrap; }
+.insights .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.insights .name-cell, .insights .cell-list, .insights .cell-links, .insights .insights-notes li, .insights .stall-points li, .insights .insights-empty { overflow-wrap: anywhere; }
+/* Wide enough to read as a column: a long unbroken string wraps inside it
+   (the table scrolls in its box) instead of a tower a few letters wide. */
+.insights .name-cell { min-width: 11em; }
+.insights .name-cell a { display: inline-block; min-height: 44px; min-width: 44px; padding: 11px 0; box-sizing: border-box; line-height: 22px; }
+.insights .sort-button { min-height: 44px; min-width: 44px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; font-size: 14px; color: var(--muted); }
+.insights th[aria-sort] .sort-button { color: var(--text); }
+.insights th[aria-sort="ascending"] .sort-button::after { content: " \2191"; }
+.insights th[aria-sort="descending"] .sort-button::after { content: " \2193"; }
+.insights td a, .insights .stall-points a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; overflow-wrap: anywhere; }
+.insights .cell-list, .insights .cell-links, .insights .insights-notes, .insights .stall-points ul { list-style: none; margin: 0; padding: 0; }
+.insights .cell-list { display: flex; flex-direction: column; gap: 2px; min-width: 10rem; }
+.insights .cell-list .due-overdue { color: var(--fail); font-weight: 600; }
+.insights .bar-cell { display: flex; align-items: center; gap: 8px; min-width: 9rem; }
+.insights .bar-cell .bar { flex: 1; min-width: 3rem; }
+.insights tr.is-stall td { background: var(--fail-tint); }
+.insights .tag { margin-left: 6px; white-space: nowrap; }
+.insights .tag-stall { background: var(--fail-tint); border-color: var(--fail); }
+.insights .tag-approx { background: var(--xp-tint); border-color: var(--xp); }
+.insights .figures th { font-weight: 600; width: 45%; }
+.insights .figures td { overflow-wrap: anywhere; }
+.insights .timed-from { display: block; margin-top: 4px; }
+.insights-toolbar { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.insights-fresh > p { margin: 0; }
+.insights-fresh .insights-warn { color: var(--fail); font-size: 14px; overflow-wrap: anywhere; }
+.insights-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.insights .toggle { font-weight: 500; }
+.insights .toggle::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--muted); border-radius: 4px; flex: none; }
+.insights .toggle[aria-pressed="true"] { border-color: var(--accent); }
+.insights .toggle[aria-pressed="true"]::before { background: var(--accent); border-color: var(--accent); }
+.insights-filter { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.insights-filter label { font-size: 14px; font-weight: 600; }
+.insights-filter select { min-height: 44px; max-width: 100%; }
+.insights-said > p { margin: 0; }
+.insights-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.insights-body > * { margin: 0; min-width: 0; max-width: 100%; }
+.insights-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.insights .stall-points { border: 1px solid var(--fail); border-radius: var(--r-md); padding: 8px 12px; background: var(--fail-tint); }
+.insights .stall-points h2 { font-size: 17px; margin: 4px 0; }

@@ -18,10 +18,11 @@ use super::auth::{current_user, server_state};
 use super::prefs::{game_off, hide_game};
 use super::trust::{refuse_untrusted, Action};
 use super::{
-    error, resolve_learner, ApiError, ApiJson, AppRole, AppState, ModuleSet, OptionalJson,
+    error, resolve_learner, resolve_learner_user, ApiError, ApiJson, AppRole, AppState, ModuleSet,
+    OptionalJson,
 };
 use crate::accounts::files::conflict_name;
-use crate::accounts::unix_seconds;
+use crate::accounts::{unix_seconds, User, UserRole};
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
@@ -944,11 +945,14 @@ async fn lesson(
 }
 
 /// [`lesson`], off the async workers: one history read, the acting
-/// learner's.
+/// learner's. On the server, a person's own lesson also leaves a
+/// `lesson_opens` row ([`record_open`]).
 fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> ApiResult {
     let t = Target::find(&state, &headers, &id, &key)?;
     let (m, l) = (t.module(), t.lesson());
-    let who = resolve_learner(&state, &headers).map_err(internal)?;
+    // The user too (server role), for `record_open`'s role test: the same
+    // single accounts read `resolve_learner` makes.
+    let (who, user) = resolve_learner_user(&state, &headers).map_err(internal)?;
     let g = match &who {
         Some(who) => match lesson_gate(&state, who, &t)? {
             // A member's lesson before its time: the card, nothing of the
@@ -1054,7 +1058,39 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         }
         body["hint"] = json!(HintStatus::new(hint.is_some(), wrong, after));
     }
+    if let (Some(user), Some(g)) = (&user, &g) {
+        record_open(&state, user, g, &t);
+    }
     Ok(Json(body).into_response())
+}
+
+/// The server's `lesson_opens` row for a lesson GET (Plan 2g, spec §3.9):
+/// only for the person's own lesson (`Gate::Own`, never a table's view;
+/// the locked card has returned before this), and never for anyone
+/// holding admin or facilitator (D5). At most one per lesson per rolling
+/// 24 h ([`ProgressStore::record_open`]). A failure is logged and the
+/// lesson is still served (D4). The local role has no users, so it never
+/// records: a local learner's lesson time uses the first attempt.
+///
+/// [`ProgressStore::record_open`]: crate::progress::ProgressStore::record_open
+fn record_open(state: &AppState, user: &User, g: &Gate, t: &Target) {
+    let own = matches!(g, Gate::Own { .. });
+    let staff = user.has_role(UserRole::Admin) || user.has_role(UserRole::Facilitator);
+    if !state.is_server() || !own || staff {
+        return;
+    }
+    let lesson_id = t.module().lesson_id(t.lesson());
+    if let Err(e) = state
+        .store
+        .record_open(&user.id, &lesson_id, event_time(state))
+    {
+        use std::io::Write;
+        // Never panics, as the server's log sink.
+        let _ = writeln!(
+            std::io::stderr(),
+            "trainer: couldn't record a lesson open: {e}"
+        );
+    }
 }
 
 async fn read_file(
@@ -1363,6 +1399,9 @@ async fn check(
             "optional_met": tally.optional_met,
             "blank": blank,
             "fault": fault,
+            // Read only by Insights, to tell attempts at an older version
+            // of the lesson from current ones. Older apps keep it as sent.
+            "revision": t.lesson().revision,
         }),
     );
     // In an event the check's hint text waits for the lesson's hint to
