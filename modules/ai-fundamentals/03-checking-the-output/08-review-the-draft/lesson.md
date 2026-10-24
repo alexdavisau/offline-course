@@ -15,8 +15,8 @@ hint = "compare each number in the summary with the same item in the notes."
 
 [[check.items]]
 label = "The correct number (a whole number, a count of stores)"
-match = "number"
-expected = "8"
+match = "regex"
+expected = '''(?i)(the\s+other\s+)?(eight|8)(\s+(other\s+)?stores)?'''
 hint = "the notes give both groups of stores. Check them against the total."
 
 [[check.items]]
@@ -34,13 +34,13 @@ hint = "list the four decisions in the notes, then find each in the summary."
 [[check.items]]
 label = "Can it go out as it is? (no or yes, with a reason)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?)\s+)?((no|nope)(\s*[,;:.(—-].*|\s+(because|since|as|it|the|there|a|one|two|three|several|too)\b.*)?|(not\s+(as[-\s]is|as\s+it\s+is|yet|ready|until)\b.*)|((it\s+)?(can[’']?t|cannot|shouldn[’']?t|should\s+not|mustn[’']?t|must\s+not)\b.*))'''
-hint = "you found at least one problem. Should a summary with a problem be sent?"
+expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?)\s+)?((no|nope)(\s*[,;:.(—-].*|\s+(because|since|as|it|the|there|a|one|two|three|several|too|way|chance|that|not)\b.*)?|(not\s+(as[-\s]is|as\s+it\s+is|yet|ready|until)\b.*)|((it\s+)?(can[’']?t|cannot|shouldn[’']?t|should\s+not|mustn[’']?t|must\s+not)\b.*))'''
+hint = "what could happen if a manager acts on the summary as it stands?"
 
 [[check.items]]
 label = "Stretch: the habit that catches the invented claim (a few words)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(.{0,30}\b)?(check(ing)?[\s-]+(it\s+)?(at|against|with|from)[\s-]+(the[\s-]+)?(original[\s-]+)?(source|notes)|(the[\s-]+)?original[\s-]+(notes|source)|source)\b.{0,40}'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(.{0,30}\b)?(check(ing)?|compar(e|ing)|verify(ing)?|read(ing)?|look(ing)?(\s+(in|at|up))?|go(ing)?\s+back(\s+to)?|cross-?check(ing)?)\b[\s\w-]{0,40}\b(source|notes|original)\b.{0,40}'''
 optional = true
 hint = "which earlier lesson says where a fact should be checked?"
 +++

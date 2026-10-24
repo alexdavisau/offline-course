@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option|decision)\s+)?(\(?b\)?|(the\s+)?refunds?(\s+(rule|decision|sign-?off|approval))?)(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option|decision)\s+)?(\(?b\)?|(the\s+)?(refunds?(\s+(rule|decision|sign-?off|approval|over\b.*|above\b.*))?|(daniel[’']?s\s+)?sign-?off|\$?200\s+refunds?))(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "go through the summary one sentence at a time, and tick off the four decisions."
 +++
@@ -30,10 +30,10 @@ Nothing in that sentence is false-looking, but it has been softened. Families co
 
 - **(a)** Live chat runs until 8 pm on weekdays from 3 November.
 - **(b)** Refunds over $200 need Daniel's sign-off before they are paid.
-- **(c)** The shared inbox is renamed "Support".
+- **(c)** The shared inbox is renamed ‘Support’.
 - **(d)** Warranty claims move to the new online form.
 
-The assistant's summary says: "The team will extend live chat to 8 pm on weekdays from 3 November, rename the shared inbox "Support" and move warranty claims to the new online form."
+The assistant's summary says: "The team will extend live chat to 8 pm on weekdays from 3 November, rename the shared inbox ‘Support’ and move warranty claims to the new online form."
 
 Which decision was dropped? Type its letter.
 

@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|(the\s+)?(order|answer)(\s+is)?:?|it[’']?s)\s+)?\(?b\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*(<|/|-+>|=>|→)\s*|\s+)\(?c\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*(<|/|-+>|=>|→)\s*|\s+)\(?a\)?(\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|(the\s+)?(order|answer)(\s+is)?:?|it[’']?s)\s+)?\(?b\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*(<|/|-+>|=>|→|-+)\s*|\s+)\(?c\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*(<|/|-+>|=>|→|-+)\s*|\s+)\(?a\)?(\s+(because|since|as)\b.*|\s*[(—-].*)?'''
 match = "regex"
 hint = "for each task, ask who is affected if it is wrong, and how hard it would be to undo."
 +++

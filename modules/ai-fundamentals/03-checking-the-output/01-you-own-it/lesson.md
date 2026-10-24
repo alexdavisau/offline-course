@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option)\s+)?(\(?c\)?|lena(\s+brandt)?)(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)*((option)\s+)?(\(?c\)?|lena(\s+brandt)?(\s+(is|was)\s+(the\s+one\s+)?(responsible|accountable|to\s+blame|at\s+fault))?)(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "an assistant can't answer to a customer. Who decided the post would go out?"
 +++
