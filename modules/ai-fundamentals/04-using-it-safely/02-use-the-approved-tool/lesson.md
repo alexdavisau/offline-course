@@ -19,7 +19,7 @@ Bramble & Co. has four AI guidelines, written by Sam Patel, its IT and security 
 1. Use only Bramble's approved assistant for work.
 2. Never put customers' personal information into it.
 3. Never put passwords, keys or access codes into it.
-4. A person checks and owns anything that goes to a customer or decides something about a person.
+4. A person checks and owns anything that goes to a customer or decides something about a person, and says when AI helped write it.
 
 The rest of this chapter looks at each in turn. Refer to them by number.
 
