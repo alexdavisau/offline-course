@@ -25,8 +25,6 @@ services:
     # The floor TRAINER_SANDBOX_MEM_LIMIT=3g; the formula gives 2752 MiB (8 slots × (256 + 24 + 16) + 384).
     mem_limit: 3g
     cpus: "6"
-    environment:
-      - TZ=Australia/Sydney
     volumes:
       - /mnt/docker-data/data/trainer:/data
     # The sandbox's scratch: its own size-capped tmpfs per slot, so the

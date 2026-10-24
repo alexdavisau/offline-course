@@ -110,8 +110,6 @@ services:
     # $mem_why.
     mem_limit: $mem_limit
     cpus: "6"
-    environment:
-      - TZ=Australia/Sydney
     volumes:
       - /mnt/docker-data/data/trainer:/data
     # The sandbox's scratch: its own size-capped tmpfs per slot, so the
