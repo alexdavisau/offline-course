@@ -230,8 +230,8 @@ the same either way, as they are keyed by course id. No data step.
 **But a bundled course is visible to everyone:** the old image ignores the
 visibility rule an import of the same id carries, so a course imported as
 **Only…** a group is shown to every learner from the moment the old image
-starts until you roll forward. (Rolling back to the 2d image in
-`compose.prev.yml` is the same: it has no rules at all.) Don't roll back
+starts until you roll forward. (Rolling back to an image older than 2e
+is the same: it has no rules at all.) Don't roll back
 while hidden courses matter. If you must, hide them by other means: a
 bundled course takes no rule, so disable the accounts of the learners who
 mustn't see them (**Admin users**) until you roll forward.
@@ -272,7 +272,7 @@ echoed; `PUT` replaces the stack's `env`, so it is read and sent back),
 from the repo root, one line each:
 
 Before a deploy, check that the live stack is the one saved here (the same
-SHA-256 as above):
+SHA-256 as `shasum -a 256 deploy/compose.yml` from the deployed commit):
 
 ```sh
 curl -sk -H "X-API-Key: $T" https://192.168.1.22:9443/api/stacks/39/file | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["StackFileContent"])' | shasum -a 256

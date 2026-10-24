@@ -86,7 +86,7 @@ fn image(text: &str) -> &str {
 
 /// The image the rollback stack pins: the previous stack's. Each deploy
 /// changes this one line when the rollback moves on.
-const PREV_IMAGE: &str = "trainer-local:2026-10-22-a62b1a0";
+const PREV_IMAGE: &str = "trainer-local:2026-10-24-cb766e0";
 
 /// The time zone lines the previous stack set and this one no longer does.
 const TZ_LINES: &str = "    environment:\n      - TZ=Australia/Sydney\n";
