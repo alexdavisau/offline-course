@@ -4,9 +4,9 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*((option)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
-hint = "guideline 4 has two parts. What must the person do before it goes out, and what must they say?"
+hint = "read guideline 4 again and count what it asks of the person."
 +++
 # Say when AI helped
 
@@ -28,9 +28,9 @@ A gym's manager uses an assistant to draft a notice about new class times. She r
 
 What does guideline 4 require?
 
-- **(a)** Nothing, because the approved assistant already checked it.
-- **(b)** A person reads it and owns it, with no need to mention the assistant.
-- **(c)** A person checks and owns it, and says AI helped write it.
+- **(a)** Nothing more, because the approved assistant already checked what it wrote.
+- **(b)** A person reads it and owns it before it goes out, with no need to mention the assistant.
+- **(c)** A person checks and owns it, and says AI helped.
 
 Type the letter.
 

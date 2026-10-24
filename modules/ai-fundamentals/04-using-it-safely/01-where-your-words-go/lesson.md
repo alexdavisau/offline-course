@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*((option)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "think about where the words go once you press send, and who has agreed to look after them."
 +++
@@ -32,9 +32,9 @@ If the same draft went into the school's own assistant, the school would already
 
 Why does it matter that it's her personal account?
 
-- **(a)** The answers will be less accurate than from a work account.
-- **(b)** What she types goes to a service Bramble hasn't checked or agreed terms with.
-- **(c)** Personal accounts refuse to handle work topics.
+- **(a)** The answers will be less accurate than they would be from a work account.
+- **(b)** What she types goes to a service Bramble hasn't agreed terms with.
+- **(c)** Personal accounts refuse to handle work topics, so the note wouldn't get tidied at all.
 
 Type the letter.
 

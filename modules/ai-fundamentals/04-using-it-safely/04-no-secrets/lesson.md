@@ -4,9 +4,9 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option)\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*((option)\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
-hint = "a pasted key can't be taken back. What does that tell you about whether it can still be used?"
+hint = "think about what you can still be sure of once a key has been pasted somewhere you don't control."
 +++
 # No secrets
 
@@ -28,9 +28,9 @@ A volunteer at an animal shelter pastes a spreadsheet of settings into an assist
 
 What should Sam do first?
 
-- **(a)** Remove the key from what was shared and have it changed, since it must be treated as exposed.
-- **(b)** Ask the assistant to forget the key, then keep using the same key.
-- **(c)** Leave it, because the approved assistant is allowed to see work files and the key isn't going anywhere else.
+- **(a)** Remove the key from what was shared and have it changed.
+- **(b)** Ask the assistant to forget the key, then keep using the same key as before.
+- **(c)** Leave it for now, because the approved assistant is allowed to see work files and the key isn't going anywhere else.
 
 Type the letter.
 

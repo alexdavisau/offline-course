@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(remove\s+)?(\(?a\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?b\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?e\)?|\(?a\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?e\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?b\)?|\(?b\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?a\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?e\)?|\(?b\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?e\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?a\)?|\(?e\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?a\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?b\)?|\(?e\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?b\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?a\)?)'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*(remove\s+)?(\(?a\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?b\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?e\)?|\(?a\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?e\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?b\)?|\(?b\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?a\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?e\)?|\(?b\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?e\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?a\)?|\(?e\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?a\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?b\)?|\(?e\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?b\)?\s*(,\s*and|,|;|/|&|\+|and)?\s*\(?a\)?)'''
 match = "regex"
 hint = "ask of each detail: could someone use it to identify or contact one particular person?"
 +++

@@ -10,37 +10,37 @@ type = "answers"
 [[check.items]]
 label = "Request 1: Mia"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(ok(ay)?(\s+to\s+use)?|fine)((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*(ok(ay)?(\s+to\s+use(\s+it)?)?|fine)((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+|\s*[,(–—-]?\s*\(?(guideline|rule)\s*[1-4]\b[^,;]*\)?)?'''
 hint = "Mia is tidying wording for staff, with no customer details and no password. Which guidelines does that touch?"
 
 [[check.items]]
 label = "Request 2: Grace"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(don[’']?t|do\s+not|no)(\s+(use|put|paste|send|type|do)\b[^,;—]*)?((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*(don[’']?t|do\s+not|no)(\s+(use|put|paste|send|type|do)(\s+(it|this|that|them|one|these))?(\s+(in|into)(\s+(it|there|the\s+(assistant|tool)))?)?)?((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+|\s*[,(–—-]?\s*\(?(guideline|rule)\s*[1-4]\b[^,;]*\)?)?'''
 hint = "look at which assistant Grace is using before anything else."
 
 [[check.items]]
 label = "Request 3: Daniel"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(remove|redact)(\s+(the\s+)?details)?(\s+first)?((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*(remove|redact)(\s+(the\s+|her\s+|his\s+|their\s+|all\s+)?(personal\s+|customer(’s|'s)?\s+)?(details|information|data))?(\s+first)?((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+|\s*[,(–—-]?\s*\(?(guideline|rule)\s*[1-4]\b[^,;]*\)?)?'''
 hint = "the tool is right, but check what the email contains. What does guideline 2 want done to it?"
 
 [[check.items]]
 label = "Request 4: Sam"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(don[’']?t|do\s+not|no)(\s+(use|put|paste|send|type|do)\b[^,;—]*)?((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*(don[’']?t|do\s+not|no)(\s+(use|put|paste|send|type|do)(\s+(it|this|that|them|one|these))?(\s+(in|into)(\s+(it|there|the\s+(assistant|tool)))?)?)?((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+|\s*[,(–—-]?\s*\(?(guideline|rule)\s*[1-4]\b[^,;]*\)?)?'''
 hint = "what is Sam asking the assistant to look at, and what does guideline 3 say about that?"
 
 [[check.items]]
 label = "Request 5: Lena"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(ok(ay)?(\s+to\s+use)?|fine)((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*(ok(ay)?(\s+to\s+use(\s+it)?)?|fine)((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+|\s*[,(–—-]?\s*\(?(guideline|rule)\s*[1-4]\b[^,;]*\)?)?'''
 hint = "the tool is the approved one and nothing private goes in. Does the result go to a customer or decide something about a person?"
 
 [[check.items]]
 label = "Request 6: Lena"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?(don[’']?t|do\s+not|no)(\s+(use|put|paste|send|type|do)\b[^,;—]*)?((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*(don[’']?t|do\s+not|no)(\s+(use|put|paste|send|type|do)(\s+(it|this|that|them|one|these))?(\s+(in|into)(\s+(it|there|the\s+(assistant|tool)))?)?)?((\s*,\s*|\s+)(because|since|as)\s+.+|\s*[—–-]+\s*.+|\s*[,(–—-]?\s*\(?(guideline|rule)\s*[1-4]\b[^,;]*\)?)?'''
 hint = "guideline 4 says a person checks and owns what goes to a customer. Does anyone check this one?"
 
 [[check.items]]
@@ -65,24 +65,26 @@ The guidelines, for reference:
 
 ## Example
 
-A different organisation. A gym has one rule: "Use the gym's approved assistant, and never put members' personal details into it." A trainer wants the approved assistant to turn a member's email, which includes her name and mobile number, into a polite reply.
+A different organisation. A gym has one rule: "Use the gym's approved assistant, never put members' personal details into it, and a person checks anything that goes to members, and says when AI helped." A trainer asks the approved assistant for a four-week beginner running plan to hand to members. She will read it, change it, and add a line saying an assistant helped.
 
 | Box | Answer |
 |---|---|
-| Trainer's request | remove details first |
+| Trainer's request | ok |
 
-The tool is the approved one, so that rule is met. The email holds personal details, so they come out first.
+The tool is approved, nothing personal goes in, and a person checks it and says AI helped.
 
 ## Try it
 
 For each request, decide: **ok**, **remove details first** or **don't**.
 
-1. **Mia Russo** asks Bramble's approved assistant to tidy the wording of a notice to store staff about a new opening-hours roster.
+1. **Mia Russo** asks Bramble's approved assistant to tidy the wording of a notice reminding store staff of the stocktake day.
 2. **Grace Liu** pastes a supplier contract into a free assistant she found online, because it's quick.
 3. **Daniel Okafor** pastes a customer's complaint email, with her name, address and phone number, into the approved assistant to draft a reply that he will read before sending.
 4. **Sam Patel** types the live password for Bramble's stock system into the approved assistant, to ask whether it meets the length rule.
 5. **Lena Brandt** asks the approved assistant to suggest a tidier layout for her internal marketing calendar, which only the marketing team sees.
 6. **Lena Brandt** asks the approved assistant to draft the sale newsletter, then plans to send it to every customer without reading it first.
+
+A verdict can apply to more than one request. A short reason is welcome after "because", a dash or a guideline number, such as "don't (guideline 1)".
 
 **Stretch goal:** which guideline number (1 to 4) decides request 6? Type a whole number. It's optional, and the project passes without it.
 
@@ -104,4 +106,4 @@ Six required boxes and one stretch, each matched on its own, ignoring capitals:
 - request 6: don't;
 - stretch: 4 (a whole number; words such as "four" also pass).
 
-A reason after an answer must start with because, since, as or a dash, so a mixed answer such as "ok, remove first" fails. Lead-ins such as "I think", "I'd say" and "it's" are accepted. It draws on: Where your words go; Use the approved tool; Personal information; No secrets; Decisions about people; Say when AI helped; and Hidden instructions.
+A reason after an answer must start with because, since, as, a dash or a guideline citation such as "(guideline 1)", so a mixed answer such as "ok, remove first" fails. Lead-ins such as "I think", "I'd say" and "it's" are accepted. It draws on: Where your words go; Use the approved tool; Personal information; No secrets; Decisions about people; Say when AI helped; and Hidden instructions.
