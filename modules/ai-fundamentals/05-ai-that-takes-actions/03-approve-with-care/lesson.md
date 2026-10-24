@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?d\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?d\)?(\s*[,;:—-]+\s*(i\s.*|\p{L}{2,}.*)|\.(\s+(i\s|\p{L}{2,}).*)?|\s*\(.*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "ask which of these could not be taken back once it was done."
 +++
@@ -14,7 +14,7 @@ hint = "ask which of these could not be taken back once it was done."
 
 Many agents show you what they plan to do and wait for you to approve. Don't click through. Read it first: who it will send to, what it will say, what it will change.
 
-Take the most care with actions you can't undo: **sending**, **paying** and **deleting**. A draft can be edited and a calendar entry moved, but a sent email can't be recalled and a payment may not come back.
+Take the most care with actions you can't undo: **sending**, **paying** and **deleting**. A draft can be edited and a calendar entry moved, but a sent email usually can't be recalled and a payment may not come back.
 
 Approving is you saying "yes, do this". Once you have, the action is yours, just as in *You own what you use*.
 

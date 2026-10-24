@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|(the\s+)?(order|answer)(\s+is)?:?|it[’']?s)\s+)?\(?c\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*(<|/|-+>|=>|→|-+)\s*|\s+)\(?d\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*(<|/|-+>|=>|→|-+)\s*|\s+)\(?a\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*(<|/|-+>|=>|→|-+)\s*|\s+)\(?b\)?(\s+(because|since|as)\b.*|\s*[(—-].*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|(the\s+)?(order|answer)(\s+is)?:?|it[’']?s|it\s+is|i\s+would\s+say)\s+)*\(?c\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*([<>]|/|-+>|=>|→|-+)\s*|\s+)\(?d\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*([<>]|/|-+>|=>|→|-+)\s*|\s+)\(?a\)?(\s*,\s*(and\s+)?(then\s+)?|\s*;\s*|\s+(and\s+)?then\s+|\s+and\s+|\s*([<>]|/|-+>|=>|→|-+)\s*|\s+)\(?b\)?(\s*[,;:—-]+\s*(i\s.*|\p{L}{2,}.*)|\.(\s+(i\s|\p{L}{2,}).*)?|\s*\(.*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "an agent that is still running can keep making the problem bigger. What has to happen before anything else?"
 +++
@@ -40,4 +40,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be c, d, a, b, in that order. The letters may be separated by commas, spaces, "then", "and", arrows (-> or →) or <, and may be in brackets, with a short bracketed gloss after. Any other order fails: stopping comes first because a running agent keeps causing damage, you can't fix what you haven't found, and the report comes last, once you know what to say.
+The answer must be c, d, a, b, in that order. The letters may be separated by commas, spaces, "then", "and", arrows (-> or →), < or >, and may be in brackets. Lead-ins such as "I think", "it's" and "the order is" (also stacked) are accepted, and a reason or short bracketed gloss may follow. Any other order fails: stopping comes first because a running agent keeps causing damage, you can't fix what you haven't found, and the report comes last, once you know what to say.

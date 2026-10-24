@@ -10,37 +10,37 @@ type = "answers"
 [[check.items]]
 label = "Access the agent needs (a letter)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
-hint = "pick the option that lets it do this one job and no more."
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?b\)?(\s*[,;:—-]+\s*(i\s.*|\p{L}{2,}.*)|\.(\s+(i\s|\p{L}{2,}).*)?|\s*\(.*|\s+(because|since|as)\b.*)?'''
+hint = "compare what each option can reach with what the job needs."
 
 [[check.items]]
 label = "The step that needs a person (a letter)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
-hint = "look back at guideline 4: who checks what goes to a customer?"
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?c\)?(\s*[,;:—-]+\s*(i\s.*|\p{L}{2,}.*)|\.(\s+(i\s|\p{L}{2,}).*)?|\s*\(.*|\s+(because|since|as)\b.*)?'''
+hint = "who reads what goes to a customer before it is sent?"
 
 [[check.items]]
-label = "Guideline that applies (a whole number from 1 to 4)"
-match = "number"
-expected = "3"
+label = "Guideline the password plan breaks (a whole number from 1 to 4)"
+match = "regex"
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((guideline|rule|number|no\.?|#)\s*)?(0?3(\.0+)?|three)\)?(\s*[,;:—-]+\s*(i\s.*|\p{L}{2,}.*)|\.(\s+(i\s|\p{L}{2,}).*)?|\s*\(.*|\s+(because|since|as)\b.*)?'''
 hint = "what exactly is Daniel planning to type into the agent's instructions?"
 
 [[check.items]]
 label = "Trusted context for the reply (a letter)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?a\)?(\s*[,;:—-]+\s*(i\s.*|\p{L}{2,}.*)|\.(\s+(i\s|\p{L}{2,}).*)?|\s*\(.*|\s+(because|since|as)\b.*)?'''
 hint = "which source is current for this customer's order and kept by Bramble?"
 
 [[check.items]]
 label = "First thing to do if it emails the wrong customer (a word)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*(stop(\s+(it|the\s+agent|everything|the\s+emails?))?|pause(\s+(it|the\s+agent))?|(turn|switch|shut)\s+(it\s+|the\s+agent\s+)?off|(turn|switch|shut)\s+off(\s+the\s+agent)?)(\s*[,;:.(—-].*|\s+(because|since|as|so|first)\b.*)?'''
-hint = "an agent that is still running can send more. What must happen before anything else?"
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*(stop(ping)?(\s+(it|the\s+agent|everything|the\s+emails?|sending|it\s+from\s+sending(\s+more)?))?(\s+(now|immediately))?|halt(\s+(it|the\s+agent))?|disable(\s+(it|the\s+agent))?|pause(\s+(it|the\s+agent))?|(turn|switch|shut)\s+(it\s+|the\s+agent\s+)?off|(turn|switch|shut)\s+off(\s+the\s+agent)?)(\s*[,;:—-]+\s*(i\s.*|\p{L}{2,}.*)|\.(\s+(i\s|\p{L}{2,}).*)?|\s*\(.*|\s+(because|since|as|so|first)\b.*)?'''
+hint = "what stops it making the problem bigger while you work?"
 
 [[check.items]]
 label = "Stretch: the step straight after that (a word or two)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*(.{0,20}\b)?(check(ing)?|review(ing)?|see(ing)?|find(ing)?(\s+out)?|work(ing)?\s+out|look(ing)?)\b.{0,50}'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*(.{0,20}\b)?(check(ing)?|review(ing)?|investigat(e|ing)|inspect(ing)?|audit(ing)?|assess(ing)?|identify(ing)?|determin(e|ing)|see(ing)?|find(ing)?(\s+out)?|work(ing)?\s+out|look(ing)?)\b.{0,50}'''
 optional = true
 hint = "you can't fix what you haven't found."
 +++
@@ -118,9 +118,9 @@ Five required boxes and one stretch, each matched on its own, ignoring capitals:
 
 - access: b (also (b), b), option b, It's b, I think b, and b followed by a reason);
 - the step that needs a person: c;
-- guideline: 3 (a whole number; words such as "three" also pass);
+- guideline: 3 (also "three", "guideline 3", "rule 3", "it's 3", "3, no passwords"; 1, 2, 4 and "3 and 4" fail);
 - trusted context: a;
-- first step: stop (also stop it, stop the agent, pause, turn it off, switch it off, and any of them followed by a reason);
-- stretch: a word or two naming checking what it changed ("check", "check what it changed", "find out what it sent").
+- first step: stop (also stop it now, stop sending, stop the agent, halt it, disable it, pause, turn it off, switch it off, and any of them followed by a reason; "stop and report" fails);
+- stretch: a word or two naming checking what it changed ("check", "check what it changed", "investigate", "find out what it sent"); the box is optional and only loosely checks the idea.
 
 It draws on: Answers or actions; Only the access it needs; Approve with care; Good fits and poor fits; Trusted, current context; and When it goes wrong.
