@@ -52,17 +52,17 @@ This is the chapter's project. There's no new idea in it. Five things go oddly a
 
 ## Example
 
-One incident at a school:
+One incident at a gym:
 
-A teacher asks an assistant for a poster for the sports carnival. It makes one in colours she hates, because her request never named any.
+A gym manager asks an assistant for a name for the new spin class and gets "Pedal Power". She asks the identical question again and gets "Cycle Storm".
 
-None of the six terms below explains that. The request left something out, which is a different matter. Not every surprise is one of the six, so a box for it would have no term to hold.
+Nothing is wrong with either answer. The same request can simply give a different answer each time, and the term for that is in the list below.
 
 | Box | Answer |
 |---|---|
-| Incident p | no term fits |
+| Incident p | varies |
 
-For your incidents, each one does have a term. Ask what the assistant had in front of it.
+Ask what the assistant had in front of it, and whether anything changed between the two tries.
 
 ## Try it
 
@@ -75,7 +75,7 @@ The terms to choose from:
 - **memory**: whether anything carries over between chats;
 - **varies**: the same request gives different answers.
 
-Five incidents at Bramble. For each one, type the one term that explains it. Each term fits only one incident, and one term isn't used.
+Five incidents at Bramble. For each one, type the one term that explains it. A term can fit more than one incident, and some terms fit none. Each incident has one term that fits it.
 
 - **(a)** **Daniel** types, "Draft a reply to the customer who emailed about the cracked teapot this morning." He has pasted and attached nothing. The assistant answers, "I can't see that email. Could you paste it in?" Daniel is surprised, because he can see the email on his own screen.
 - **(b)** **Lena** asks for three published articles about kitchen trends to link in a newsletter. The assistant lists three titles with authors and websites, and a sentence from each. She searches for them and none of the three exist.

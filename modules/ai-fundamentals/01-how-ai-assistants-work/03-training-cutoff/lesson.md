@@ -37,7 +37,7 @@ What is the likely result?
 
 - **(a)** It can't know about the July store, so it may say so or guess.
 - **(b)** It knows, because assistants keep learning from everyone's chats.
-- **(c)** It refuses to answer anything about Bramble, because the new store isn't in its training.
+- **(c)** It refuses to answer anything about Bramble, as the store is new.
 
 Type the letter.
 

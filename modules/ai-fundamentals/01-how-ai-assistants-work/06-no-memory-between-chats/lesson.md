@@ -32,7 +32,7 @@ Anything she hasn't saved, such as what she asked for last week, is not there.
 
 What will the assistant do?
 
-- **(a)** It doesn't know the tone, so it asks or guesses.
+- **(a)** It doesn't know which tone she means, so it asks or guesses.
 - **(b)** It looks back at yesterday's chat and matches the tone.
 - **(c)** It remembers, because assistants keep everything you've ever said.
 

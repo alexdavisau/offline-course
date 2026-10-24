@@ -33,7 +33,7 @@ If she'd asked for the date of the school fair and got two different dates, that
 What does that tell her?
 
 - **(a)** The second answer is the corrected one, so it's right.
-- **(b)** The assistant is faulty and needs reporting to IT.
+- **(b)** The assistant is faulty, so she should report it to IT.
 - **(c)** Answers vary between runs, so she should check the total.
 
 Type the letter.

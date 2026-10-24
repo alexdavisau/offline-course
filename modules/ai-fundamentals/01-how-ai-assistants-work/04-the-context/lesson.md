@@ -33,7 +33,7 @@ What happens?
 
 - **(a)** The assistant reads his screen and summarises the open complaint.
 - **(b)** The assistant searches his inbox for the latest complaint.
-- **(c)** It can't see it, so it may ask for it or invent one.
+- **(c)** It can't see it, so it may ask her to paste it in or make up a summary.
 
 Type the letter.
 

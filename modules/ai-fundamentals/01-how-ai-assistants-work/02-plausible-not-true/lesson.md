@@ -34,9 +34,9 @@ When she searches for it, no such study exists. The assistant wrote a reference 
 
 What should Grace assume until she checks?
 
-- **(a)** It's probably right, because it named a specific report, and real reports have titles like that.
+- **(a)** It's probably right, because it named a specific report.
 - **(b)** It's probably right, because the assistant didn't say it was unsure.
-- **(c)** It may be invented. She should confirm both exist.
+- **(c)** It may be invented, so she should confirm both exist.
 
 Type the letter.
 

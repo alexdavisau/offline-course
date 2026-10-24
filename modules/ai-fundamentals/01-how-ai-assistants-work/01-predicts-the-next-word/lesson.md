@@ -33,8 +33,8 @@ The wording is convincing. Whether the amount is right depends on what it learnt
 
 What is the assistant doing?
 
-- **(a)** Reading the return policy file that Bramble keeps for its staff.
-- **(b)** Writing typical-sounding policy text.
+- **(a)** Reading Bramble's return policy file.
+- **(b)** Writing text that sounds like a typical return policy.
 - **(c)** Asking Bramble's systems for the current policy.
 
 Type the letter.
