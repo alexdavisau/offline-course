@@ -10,35 +10,35 @@ type = "answers"
 [[check.items]]
 label = "Line that states the task (a letter)"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option|line)\s+)?\(?d\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option|line)\s+)?\(?d\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 hint = "which line says what to produce, and for whom?"
 
 [[check.items]]
 label = "Line that gives the background (a letter)"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option|line)\s+)?\(?e\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option|line)\s+)?\(?e\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 hint = "which line holds facts the assistant could not know?"
 
 [[check.items]]
 label = "Line that sets the format (a letter)"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option|line)\s+)?\(?f\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option|line)\s+)?\(?f\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 hint = "which line is about the shape: length and layout?"
 
 [[check.items]]
 label = "Line that shows an example (a letter)"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option|line)\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option|line)\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 hint = "which line pastes in something to copy?"
 
 [[check.items]]
-label = "Line that sets a limit (a letter)"
+label = "Line that says what to avoid or do when unsure (a letter)"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option|line)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
-hint = "which line says what to avoid or what to do when unsure?"
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option|line)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+hint = "this one isn't about length. Which line says what to avoid, or what to do when a detail is missing?"
 
 [[check.items]]
-label = "Word limit the new request sets (a whole number)"
+label = "How many words the new request allows (a whole number)"
 match = "number"
 expected = "80"
 hint = "find the line that sets the length, and read the number of words it allows."
@@ -46,7 +46,7 @@ hint = "find the line that sets the length, and read the number of words it allo
 [[check.items]]
 label = "Stretch: the line that could be dropped without changing the result (a letter)"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option|line)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option|line)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 optional = true
 hint = "which line does no job at all?"
 +++
@@ -65,9 +65,9 @@ A different request, at a gym. One step only:
 
 | Box | Answer |
 |---|---|
-| Line that sets the format | p |
+| Line that sets the length | p |
 
-Line (p) is about the shape of the result: its length. Line (q) is background.
+Line (p) is about the size of the result. Line (q) is background.
 
 ## Try it
 
@@ -88,7 +88,7 @@ She rewrites the request as six lines:
 - **(e)** The stocktake is this Sunday, 8 am to 2 pm. Each team counts one aisle, and anyone who can't come must tell their manager by Friday.
 - **(f)** Use a one-line heading and three bullet points, and write no more than 80 words.
 
-Five lines each do one job. The sixth does no work. Fill in the boxes. Type the letter of the line, and for the word limit, a whole number.
+Each line does one job, except one. Fill in the boxes. Type the letter of the line, and for the word count, a whole number.
 
 **Stretch goal:** which line could be dropped without changing the result? Type the letter. It's optional, and the project passes without it.
 
@@ -106,8 +106,8 @@ Six required boxes and one stretch, each matched on its own, ignoring capitals:
 - background: e;
 - format: f;
 - example: a;
-- limit: c;
-- word limit: 80 (also 80 words, eighty, 80.0; other numbers in the lines, such as 3 or 8, fail);
+- avoid or unsure: c;
+- word count: 80 (also 80 words, eighty, 80.0; other numbers in the lines, such as 3 or 8, fail);
 - stretch: b.
 
 Every letter answer may be followed by a short reason. It draws on: Start with the task; Give the facts it cannot know; Ask for a format; Show an example; Set limits; One step at a time; and Keep the conversation going.

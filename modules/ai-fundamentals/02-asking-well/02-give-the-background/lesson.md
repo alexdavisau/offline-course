@@ -4,15 +4,15 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
-hint = "the assistant sees only what's in the conversation. Which missing fact would let it write a reply that fits this customer's problem?"
+hint = "the assistant sees only what's in the conversation. Which missing fact changes what the reply says?"
 +++
 # Give the facts it cannot know
 
 ## Concept
 
-An assistant can see only what's in the conversation. It doesn't know your customer, your deadline or what you've already tried, and it won't ask unless you tell it to.
+An assistant can see only what's in the conversation. It doesn't know your customer, your deadline or what you've already tried, and it usually won't ask unless you tell it to.
 
 So give it the facts it can't know:
 
@@ -40,9 +40,9 @@ With those facts, it can write something she can use.
 
 Which missing fact would improve the reply most?
 
-- **(a)** How long Bramble has been trading, and how many stores it has.
-- **(b)** The customer's first name.
-- **(c)** What went wrong with the delivery, how late it is, and what Bramble can offer.
+- **(a)** How long Bramble has been trading, how many stores it has, and what it sells.
+- **(b)** The customer's first name and how often they shop with Bramble.
+- **(c)** What went wrong, how late it is, and what Bramble can offer.
 
 Type the letter.
 
@@ -50,4 +50,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be c (also accepted: (c), c), option c, It's c, C, and c followed by a reason). a fails: company history rarely changes what a reply should say. b fails: a name helps with the greeting, but the reply is still generic without the facts of the problem.
+The answer must be c (also accepted: (c), c), option c, It's c, C, and c followed by a reason). a fails: company history rarely changes what a reply should say. b fails: a name and shopping history help personalise the greeting, but the reply is still generic without the facts of the problem.

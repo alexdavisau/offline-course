@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option)\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option)\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "if the first reply is a whole plan and one part of it is wrong, how easy is that to spot and fix?"
 +++
@@ -38,8 +38,8 @@ At each step she can see what's wrong before it spreads.
 
 She decides to work in steps. Which should her first step be?
 
-- **(a)** Ask only for a list of the main sections the plan will need, and check it before going further.
-- **(b)** Ask for the whole plan again, then fix whatever's wrong.
+- **(a)** Ask for just a list of the main sections, and check it first.
+- **(b)** Ask for the whole plan again, then fix whatever turns out to be wrong.
 - **(c)** Paste in everything she knows about the new store and ask for the whole plan at once, so the assistant has all the information.
 
 Type the letter.

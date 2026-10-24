@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "what does the assistant need to know to change a draft, and where does that draft live?"
 +++
@@ -32,9 +32,9 @@ The assistant shortens that draft, keeping the date and room. She didn't have to
 
 What is the best follow-up?
 
-- **(a)** Open a new chat and paste the original request again.
-- **(b)** "That's too formal. Rewrite it in a warm, everyday tone and keep the same facts."
-- **(c)** "Try again." 
+- **(a)** Open a new chat and paste the original request again, with "less formal" added.
+- **(b)** "That's too formal. Rewrite it in a warm, everyday tone, same facts."
+- **(c)** "Try again."
 
 Type the letter.
 

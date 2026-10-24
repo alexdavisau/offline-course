@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?((option)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "can the assistant see Bramble's other descriptions unless they are in the conversation?"
 +++
@@ -20,21 +20,23 @@ Choose one you'd be happy to send. Say what to copy ("the same tone and length")
 
 ## Example
 
-A gym wants class descriptions in a consistent voice. The manager pastes one:
+A gym manager asks, "Write a class description for stretching." It comes back long and cheerful, nothing like her other pages.
+
+She starts again and pastes one she likes:
 
 > "Spin Express: 30 minutes, no frills, plenty of sweat. Bring a towel."
 
-Then she asks, "Write one for our stretching class in the same style, same length."
+Then she adds, "Here's one I like. Match its length and voice for stretching."
 
-The new description comes back short and blunt, like the first, with no need to describe the voice in words.
+The new description comes back short and blunt, like the one she pasted.
 
 ## Try it
 
 **Lena** wants a product description for Bramble's cedar spice rack that matches the style of Bramble's other descriptions. Which approach works best?
 
-- **(a)** "Write a description for the cedar spice rack in a warm, simple, practical style."
-- **(b)** "Here is one of our descriptions: [pasted description]. Write one for the cedar spice rack in the same style and length."
-- **(c)** "Write a description for the cedar spice rack in the style of our existing descriptions." 
+- **(a)** "Write a description for the cedar spice rack in a warm, simple, practical style that suits a homewares shop."
+- **(b)** "Here is one of our descriptions: [pasted]. Write one for the cedar spice rack in the same style."
+- **(c)** "Write a description for the cedar spice rack in the style of our existing descriptions."
 
 Type the letter.
 
@@ -42,4 +44,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be b (also accepted: (b), b), option b, It's b, B, and b followed by a reason). a fails: adjectives leave the assistant to guess what warm and practical mean. c fails: the assistant can't see Bramble's existing descriptions unless they are pasted into the conversation.
+The answer must be b (also accepted: (b), b), option b, It's b, B, and b followed by a reason). a fails: adjectives leave the assistant to guess what warm and practical mean. c fails: the assistant can't see Bramble's existing descriptions unless they are in the conversation (or the tool has been given them), and nothing here says they are.
