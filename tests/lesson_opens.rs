@@ -237,3 +237,30 @@ async fn failed_open_still_serves_the_lesson() {
     assert!(body["html"].is_string(), "{body}");
     assert!(s.state.store.opens_page(0, 10).is_err());
 }
+
+/// Minor 3: an open inside the window is a plain read, so another
+/// connection holding the write lock neither delays nor fails the GET.
+#[tokio::test]
+async fn open_inside_the_window_takes_no_write_lock() {
+    let s = Server::new();
+    let (_, c) = new_kim(&s);
+    let (key, _) = events_lesson(&s);
+    let p = path("events", &key);
+    get(&s, &c, &p).await;
+    assert_eq!(opens(&s).len(), 1);
+
+    let other = rusqlite::Connection::open(s.db_path()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    s.clock.advance(Duration::from_secs(60));
+    let started = std::time::Instant::now();
+    let body = get(&s, &c, &p).await;
+    let elapsed = started.elapsed();
+    assert!(body["html"].is_string(), "{body}");
+    assert!(elapsed < Duration::from_secs(1), "GET waited {elapsed:?}");
+    assert_eq!(opens(&s).len(), 1);
+
+    other.execute_batch("ROLLBACK").unwrap();
+    s.clock.advance(Duration::from_secs(OPEN_WINDOW as u64));
+    get(&s, &c, &p).await;
+    assert_eq!(opens(&s).len(), 2);
+}

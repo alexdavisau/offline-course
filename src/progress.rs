@@ -139,30 +139,39 @@ impl ProgressStore {
     /// unless they already have a row for it with `opened_at` in the
     /// preceding [`OPEN_WINDOW`] seconds: at most one row per person, per
     /// lesson, per rolling 24 h, with no calendar day or time zone. The
-    /// check and the insert are one statement in one IMMEDIATE transaction
-    /// under the store's lock, so two simultaneous opens write one row.
-    /// `true` when it wrote one. Server role only (the table is
-    /// [`open_server`](Self::open_server)'s).
+    /// check is a plain read, so an open inside the window never takes the
+    /// database write lock. Otherwise the insert runs in one IMMEDIATE
+    /// transaction on the same hold of the store's lock (`write` takes the
+    /// lock itself, so it is inlined here); its `WHERE NOT EXISTS` guard
+    /// stays, so another process can't double-insert and two simultaneous
+    /// opens write one row. `true` when it wrote one. Server role only (the
+    /// table is [`open_server`](Self::open_server)'s).
     ///
     /// [`OPEN_WINDOW`]: crate::insights::OPEN_WINDOW
     pub fn record_open(&self, user_id: &str, lesson_id: &str, now: i64) -> anyhow::Result<bool> {
-        self.write(|tx| {
-            let n = tx.execute(
-                "INSERT INTO lesson_opens (user_id, lesson_id, opened_at)
-                 SELECT ?1, ?2, ?3
-                 WHERE NOT EXISTS (
-                     SELECT 1 FROM lesson_opens
-                     WHERE user_id = ?1 AND lesson_id = ?2 AND opened_at > ?4
-                 )",
-                params![
-                    user_id,
-                    lesson_id,
-                    now,
-                    now.saturating_sub(crate::insights::OPEN_WINDOW)
-                ],
-            )?;
-            Ok::<_, anyhow::Error>(n == 1)
-        })
+        let since = now.saturating_sub(crate::insights::OPEN_WINDOW);
+        let mut conn = self.conn();
+        let recent: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM lesson_opens
+                           WHERE user_id = ?1 AND lesson_id = ?2 AND opened_at > ?3)",
+            params![user_id, lesson_id, since],
+            |r| r.get(0),
+        )?;
+        if recent {
+            return Ok(false);
+        }
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let n = tx.execute(
+            "INSERT INTO lesson_opens (user_id, lesson_id, opened_at)
+             SELECT ?1, ?2, ?3
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM lesson_opens
+                 WHERE user_id = ?1 AND lesson_id = ?2 AND opened_at > ?4
+             )",
+            params![user_id, lesson_id, now, since],
+        )?;
+        tx.commit()?;
+        Ok(n == 1)
     }
 
     /// Up to `limit` `lesson_opens` rows after `after_rowid`, in rowid

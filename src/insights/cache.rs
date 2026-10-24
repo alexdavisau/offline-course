@@ -5,8 +5,10 @@
 //! - `now - computed_at < INSIGHTS_CACHE_TTL`, `now` from
 //!   `ServerState.clock`;
 //! - the module set is the very one it was computed from
-//!   (`Arc::ptr_eq`), so a course activation, update, roll back or removal
-//!   (each reloads the library) drops it;
+//!   (`Weak::ptr_eq`; the cache holds the set weakly, so an old set is freed
+//!   once no computation holds it, and a running computation holds it until
+//!   `gather_with` returns), so a course activation, update, roll back or
+//!   removal (each reloads the library) drops it;
 //! - the invalidation generation is unchanged ([`InsightsCache::invalidate`],
 //!   for changes that don't reload: assignments, users).
 //!
@@ -23,7 +25,7 @@
 //! a failure is never mistaken for "no data".
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use super::read::{gather_with, ReadStats};
 use super::{facts, Facts, INSIGHTS_CACHE_TTL, INSIGHTS_PAGE_ROWS, REFRESH_MIN_GAP};
@@ -63,7 +65,12 @@ pub type BetweenPages = Arc<dyn Fn() + Send + Sync>;
 struct Cached {
     facts: Arc<Facts>,
     computed_at: i64,
-    modules: Arc<ModuleSet>,
+    /// The module set the facts were computed from, held weakly so a
+    /// course update frees the old set without waiting for the next
+    /// Insights request. The pointer comparison in `fresh` is ABA-safe: a
+    /// `Weak` keeps the allocation (not the value) alive, so a new set
+    /// can't be allocated at this address while the cache holds it.
+    modules: Weak<ModuleSet>,
     generation: u64,
 }
 
@@ -177,7 +184,7 @@ impl InsightsCache {
         let slot = lock(&self.slot);
         let c = slot.as_ref()?;
         let good = now.saturating_sub(c.computed_at) < INSIGHTS_CACHE_TTL
-            && Arc::ptr_eq(&c.modules, &state.modules.snapshot())
+            && Weak::ptr_eq(&c.modules, &Arc::downgrade(&state.modules.snapshot()))
             && c.generation == self.generation.load(Ordering::SeqCst);
         good.then(|| c.facts.clone())
     }
@@ -226,7 +233,7 @@ impl InsightsCache {
                     *lock(&slot) = Some(Cached {
                         facts: facts.clone(),
                         computed_at: now,
-                        modules,
+                        modules: Arc::downgrade(&modules),
                         generation,
                     });
                     Ok(facts)

@@ -945,12 +945,15 @@ impl CourseStore {
         Ok(started)
     }
 
-    /// The last `limit` `cm_log` rows about `course`, newest first.
+    /// The last `limit` `cm_log` rows about `course`, newest first. The
+    /// course page shows course changes, not reads or exports, so every
+    /// `insights_` action (an export, a refresh) is left out.
     pub fn log(&self, course: &str, limit: usize) -> anyhow::Result<Vec<LogRow>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT seq, at, actor_user_id, action, course_id, source_id, outcome, data_json \
-             FROM cm_log WHERE course_id = ?1 ORDER BY seq DESC LIMIT ?2",
+             FROM cm_log WHERE course_id = ?1 AND action NOT LIKE 'insights!_%' ESCAPE '!' \
+             ORDER BY seq DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![course, limit as i64], |r| {
             let data: String = r.get(7)?;

@@ -42,3 +42,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - SQL checks tell a NULL from the text `'NULL'` (with a nudge for `COALESCE(x, 'NULL')`) and compare blobs by their bytes, in the native and sandboxed engines and the Python helpers. `sql`, `case-0` and `case-1` are `0.1.1`; a server grades the new way once they are re-imported (R4).
 - On macOS and Linux, a check or Run runs in its own process group, and the whole group is ended on timeout and after a normal exit, so background jobs it left behind no longer outlive it (R5).
 - The library, lesson and progress pages read each acting learner's history once per request, off the async workers, instead of once per course (R6).
+- Stuck counts failed attempts and Show answer only after the person's latest pass at an older revision of the lesson (Phase 5).
+- A lesson open first reads, and takes the write lock only when it records a new open (Phase 5).
+- An event whose settings can't be read is treated as a test event, counted nowhere and once in "N events couldn't be read", and Insights no longer answers 500 (Phase 5).
+- Course history (Manage → course) leaves out the `insights_*` export rows, and keeps the `cm_log` rows (Phase 5).
+- The Insights cache holds the module set weakly, so an old set is freed after a reload (Phase 5).
+- The `courses:` server-log audit line names the actor by user id, not username, on every course-management line (Phase 5).
+- Dates and numbers on every screen use the viewer's own browser locale and time zone, and due dates stay the stored calendar day (Phase 5).
+- The compose no longer sets `TZ=Australia/Sydney` (Phase 5).

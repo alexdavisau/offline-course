@@ -118,7 +118,16 @@ export function projectBadge(xp) {
   return h("span", { class: "badge project" }, icon("star", 12), xp ? `Project · +${xp} XP` : "Project");
 }
 
-const number = new Intl.NumberFormat("en-AU");
+/** A number in the viewer's own locale. Only tests pass `opts.locale`. */
+export function formatNumber(n, opts = {}) {
+  return new Intl.NumberFormat(opts.locale).format(n);
+}
+
+/** A time in ms through `Intl.DateTimeFormat` in the viewer's locale and zone. Only
+ * tests pass `opts`; a site's own `timeZone` ("UTC", for a date-only value) wins. */
+export function formatDate(ms, fields, opts = {}) {
+  return new Intl.DateTimeFormat(opts.locale, { ...fields, timeZone: fields.timeZone ?? opts.timeZone }).format(ms);
+}
 
 export function streakChip(summary) {
   const n = summary.streak;
@@ -130,7 +139,7 @@ export function streakChip(summary) {
 export function compactChip(summary) {
   const n = summary.streak;
   const streak = h("span", { class: "compact-part", "aria-label": n > 0 ? `${n}-day streak` : "No streak yet" }, icon("flame", 16), String(n));
-  const xp = h("span", { class: "compact-part", "aria-label": `Level ${summary.level}, ${number.format(summary.xp)} XP` }, `${number.format(summary.xp)} XP`);
+  const xp = h("span", { class: "compact-part", "aria-label": `Level ${summary.level}, ${formatNumber(summary.xp)} XP` }, `${formatNumber(summary.xp)} XP`);
   return h("span", { class: "chip compact-chip" }, streak, xp);
 }
 
@@ -144,7 +153,7 @@ export function xpChip(summary) {
     h(
       "span",
       { class: "xp-stack" },
-      h("span", { class: "xp-total" }, `${number.format(summary.xp)} XP`),
+      h("span", { class: "xp-total" }, `${formatNumber(summary.xp)} XP`),
       progressBar(into, span, `Progress to level ${summary.level + 1}`),
     ),
   );
@@ -232,11 +241,11 @@ export function subNav(label, items, current) {
   );
 }
 
-const dayTime = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+export const WHEN_FIELDS = { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" };
 
 /** A Unix time in seconds as the viewer's local date and time. */
-export function when(secs) {
-  return secs == null ? "never" : dayTime.format(new Date(secs * 1000));
+export function when(secs, opts = {}) {
+  return secs == null ? "never" : formatDate(secs * 1000, WHEN_FIELDS, opts);
 }
 
 /** The course management screens' section links (Plan 2e). */

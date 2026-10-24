@@ -429,6 +429,61 @@ async fn invalidate_during_a_computation_recomputes() {
     slot.lock().unwrap().take();
 }
 
+/// Minor 8: the cache holds the module set weakly, so a course update
+/// frees the old set without waiting for someone to open Insights.
+#[tokio::test]
+async fn cache_lets_the_old_module_set_go() {
+    let ts = loaded(&small_fixture());
+    let cache = ts.server().insights.clone();
+    cache.get(&ts.state).await.unwrap();
+    let old = Arc::downgrade(&ts.state.modules.snapshot());
+    assert!(old.upgrade().is_some(), "the live set is still held");
+
+    ts.install(&with_version(&demo_files([1, 2, 1]), "1.0.1"));
+    assert!(
+        old.upgrade().is_none(),
+        "nothing but the cache could keep the old set, and it holds it weakly"
+    );
+
+    let c0 = counters(&ts, &cache);
+    let after = cache.get(&ts.state).await.unwrap();
+    assert_eq!(delta(c0, counters(&ts, &cache)), (1, 1, 0));
+    assert_eq!(after.courses[0].version, "1.0.1");
+}
+
+/// Review Focus 3: a reload during a computation leaves its result stale,
+/// so the next request computes again against the new set.
+#[tokio::test]
+async fn reload_during_a_computation_recomputes() {
+    let ts = Arc::new(loaded(&small_fixture()));
+    let fired = Arc::new(AtomicUsize::new(0));
+    let hook = {
+        let (ts, fired) = (ts.clone(), fired.clone());
+        Arc::new(move || {
+            // Only the first computation's first page break.
+            if fired.fetch_add(1, Ordering::SeqCst) == 0 {
+                ts.install(&with_version(&demo_files([1, 2, 1]), "1.0.1"));
+            }
+        })
+    };
+    let cache = InsightsCache::with_pages(1, Some(hook));
+
+    let c0 = counters(&ts, &cache);
+    cache.get(&ts.state).await.unwrap();
+    assert_eq!(delta(c0, counters(&ts, &cache)), (1, 1, 0));
+    assert!(
+        fired.load(Ordering::SeqCst) >= 1,
+        "the read had page breaks"
+    );
+    // Reloaded mid-way: computed again, once, against the new version.
+    let c1 = counters(&ts, &cache);
+    let next = cache.get(&ts.state).await.unwrap();
+    assert_eq!(delta(c1, counters(&ts, &cache)), (1, 1, 0));
+    assert_eq!(next.courses[0].version, "1.0.1");
+    cache.get(&ts.state).await.unwrap();
+    assert_eq!(delta(c1, counters(&ts, &cache)), (1, 1, 0));
+}
+
 // ---------------------------------------------------------- failing loudly
 
 #[tokio::test]
@@ -695,6 +750,7 @@ fn table_meta_leaves_out_deleted_events() {
             .events
             .table_meta()
             .unwrap()
+            .0
             .into_iter()
             .map(|t| t.event_id)
             .collect()
@@ -718,4 +774,48 @@ fn table_meta_leaves_out_deleted_events() {
         .unwrap();
     assert_eq!(teams, 1);
     assert_eq!(ids(&ts), ["ev-kept"]);
+}
+
+/// An event whose settings can't be read is skipped and counted, never
+/// fatal (§3.8): its tables count as tests, so nowhere, and the count is
+/// of events, not tables. A store error still fails (the other test).
+#[tokio::test]
+async fn unreadable_event_settings_are_counted_not_fatal() {
+    let build = |with_new: bool| {
+        let mut fx = Fx::new();
+        fx.learner("cara");
+        let ok = fx.table("ev-ok", false);
+        fx.pass(&ok, "L1", 1, 2 * DAY);
+        if with_new {
+            let a = fx.table("ev-new", false);
+            let b = fx.table("ev-new", false);
+            fx.pass(&a, "L1", 1, 2 * DAY);
+            fx.pass(&b, "L2", 1, 2 * DAY);
+        }
+        fx.pass("cara", "L1", 1, DAY);
+        fx.active_since.insert(DEMO.into(), NOW - 10 * DAY);
+        fx
+    };
+    let ts = loaded(&build(true));
+    ts.raw()
+        .execute(
+            "UPDATE em_events SET settings_json = 'not json' WHERE id = 'ev-new'",
+            [],
+        )
+        .unwrap();
+    let (meta, unreadable) = ts.server().events.table_meta().unwrap();
+    assert_eq!(unreadable, 1, "one event, two tables");
+    let new: Vec<_> = meta.iter().filter(|t| t.event_id == "ev-new").collect();
+    assert_eq!(new.len(), 2);
+    assert!(new.iter().all(|t| t.test));
+
+    let f = ts.server().insights.get(&ts.state).await.unwrap();
+    assert_eq!(f.skipped_rows, 1);
+    let demo = &f.courses[0];
+    assert_eq!((demo.event_play.tables, demo.event_play.events), (1, 1));
+    // Nobody's facts differ from the same fixture without ev-new.
+    let control = loaded(&build(false));
+    let g = control.server().insights.get(&control.state).await.unwrap();
+    assert_eq!(g.skipped_rows, 0);
+    assert_eq!(as_json(&f)["people"], as_json(&g)["people"]);
 }

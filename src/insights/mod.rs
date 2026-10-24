@@ -76,8 +76,9 @@ pub struct Input {
     pub events: Vec<Event>,
     /// Rows read, skipped ones included.
     pub rows_read: usize,
-    /// Rows that couldn't be read (a `detail` that isn't JSON). Kinds this
-    /// binary doesn't know are skipped without counting (ruling S7).
+    /// Rows that couldn't be read (a `detail` that isn't JSON), plus events
+    /// whose settings couldn't be read. Kinds this binary doesn't know are
+    /// skipped without counting (ruling S7).
     pub skipped_rows: usize,
     pub opens: Vec<Open>,
     /// `state.modules.snapshot()`.
@@ -119,6 +120,7 @@ pub struct TableMeta {
 pub struct Facts {
     pub computed_at: i64,
     pub rows_read: usize,
+    /// Unreadable rows and unreadable events, from [`Input::skipped_rows`].
     pub skipped_rows: usize,
     /// Removed courses that still have events (the "N removed courses"
     /// note, OD-16).
@@ -469,12 +471,30 @@ fn person_lesson(l: &Lesson, id: &str, events: &[Event], opens: &[&Open]) -> Per
         };
         Some((p.saturating_sub(from).max(0), how))
     });
-    let third_failure = failed_at
+    // Stuck only counts what came after the person's latest pass at an
+    // older revision: a struggle that ended in a pass is not re-opened by a
+    // revision bump (Plan 5 Task 1). Reasons and `failed` still count all.
+    let old_pass = on
+        .iter()
+        .filter(|e| e.kind == EventKind::Passed && !is_current_pass(e, l))
+        .map(|e| e.at)
+        .max();
+    let after_old_pass = |at: i64| old_pass.is_none_or(|p| at > p);
+    let stuck_failures: Vec<i64> = failed_at
+        .iter()
+        .copied()
+        .filter(|&at| after_old_pass(at))
+        .collect();
+    let third_failure = stuck_failures
         .get(STUCK_FAILED_ATTEMPTS.saturating_sub(1) as usize)
         .copied();
+    let stuck_reveal = of(EventKind::Revealed)
+        .map(|e| e.at)
+        .filter(|&at| after_old_pass(at))
+        .min();
     let stuck_since = match current_pass_at {
         Some(_) => None,
-        None => [third_failure, first_reveal].into_iter().flatten().min(),
+        None => [third_failure, stuck_reveal].into_iter().flatten().min(),
     };
     PersonLesson {
         attempted: of(EventKind::Attempt).next().is_some(),

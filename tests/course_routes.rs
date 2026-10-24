@@ -1213,7 +1213,7 @@ async fn every_course_mutation_logged() {
             "notes"
         };
         assert!(
-            mine[0].contains(target) && mine[0].contains("actor fay"),
+            mine[0].contains(target) && mine[0].contains(&format!("actor {}", env.fay.id)),
             "{}",
             mine[0]
         );
@@ -1231,10 +1231,11 @@ async fn every_course_mutation_logged() {
         (rows[0].0.as_str(), rows[0].3.as_str()),
         ("remove", "forbidden")
     );
-    assert!(env
-        .lines()
-        .iter()
-        .any(|l| l == "courses: action remove target \"notes\" actor fay outcome forbidden"));
+    assert!(env.lines().iter().any(|l| l
+        == &format!(
+            "courses: action remove target \"notes\" actor {} outcome forbidden",
+            env.fay.id
+        )));
 }
 
 /// Task 2 re-review N2: a `cm_log` row this version can't read makes the
@@ -1444,7 +1445,7 @@ async fn door_refusals_are_audited() {
             .collect();
         assert_eq!(mine.len(), 1, "{path}: {lines:#?}");
         assert!(
-            mine[0].ends_with("actor fay outcome refused"),
+            mine[0].ends_with(&format!("actor {} outcome refused", env.fay.id)),
             "{}",
             mine[0]
         );

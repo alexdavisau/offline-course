@@ -352,6 +352,7 @@ Four terms, one line each. The full definitions are in Analytics_Design §3.3, a
 - **Started**: a person with at least one attempt on any lesson of the course.
 - **Finished**: a current pass on every lesson of the active version. A course update that raises a lesson's revision un-finishes people until they pass it again.
 - **Stuck**: no current pass on the lesson, and 3 failed attempts or a Show answer on it. A Stopped person is not Stuck.
+  Failures and Show answer count only since the person's latest pass at an older revision of the lesson.
 - **Stopped**: Started, not Finished, and no activity for 14 days.
 
 Reading the numbers:

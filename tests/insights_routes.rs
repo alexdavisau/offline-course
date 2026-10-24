@@ -344,6 +344,26 @@ async fn ex14_unreadable_row_is_counted_on_every_view() {
     assert_eq!(seen, 28);
 }
 
+/// An unreadable event setting is skipped and counted, not a 500 (§3.8).
+#[tokio::test]
+async fn unreadable_event_settings_are_skipped_not_500() {
+    let (_, ts, ada) = full();
+    ts.raw()
+        .execute(
+            "UPDATE em_events SET settings_json = 'not json' WHERE id = 'ev-test'",
+            [],
+        )
+        .unwrap();
+    for path in insights_gets() {
+        if path.contains("format=csv") {
+            ok_csv(&ts, &path, &ada).await;
+        } else {
+            let v = ok_json(&ts, &path, &ada).await;
+            assert_eq!(v["meta"]["skipped_rows"], 1, "{path}: {v}");
+        }
+    }
+}
+
 /// Example 19 and D3: the People CSV writes one `cm_log` row, before the
 /// body, naming the table, the filters and the row count, never a name;
 /// JSON GETs write none.
@@ -988,4 +1008,87 @@ async fn facilitator_under_own_scope_sees_every_course() {
         ok_json(&ts, &format!("{COURSES}/{DEMO}/lessons/{k}"), &fay).await;
     }
     ok_csv(&ts, &format!("{PEOPLE}?course={DEMO}&format=csv"), &fay).await;
+}
+
+/// Review Focus 5: exports are logged against their course (ex19), but the
+/// course page's history shows course changes, so a run of CSV downloads
+/// can't push activations out of its newest 50 rows.
+#[tokio::test]
+async fn insights_exports_stay_out_of_course_history() {
+    let (_fx, ts, ada) = full();
+    fn row(action: &str) -> trainer::courses::LogEntry<'_> {
+        trainer::courses::LogEntry {
+            actor: None,
+            action,
+            course_id: Some(DEMO),
+            source_id: None,
+            outcome: "ok",
+            data: json!({}),
+        }
+    }
+    for _ in 0..60 {
+        ts.courses.append_log(&row("activate")).unwrap();
+    }
+    // As 2g wrote them before this fix.
+    for _ in 0..60 {
+        ts.courses.append_log(&row("insights_export")).unwrap();
+    }
+    ok_csv(&ts, &format!("{COURSES}/{DEMO}?format=csv"), &ada).await;
+    ok_csv(
+        &ts,
+        &format!("{COURSES}/{DEMO}/lessons/L2?format=csv"),
+        &ada,
+    )
+    .await;
+
+    let page = ok_json(&ts, &format!("/api/manage/courses/{DEMO}"), &ada).await;
+    let log = page["log"].as_array().unwrap();
+    assert_eq!(log.len(), 50, "{log:#?}");
+    for r in log {
+        let action = r["action"].as_str().unwrap();
+        assert_eq!(action, "activate", "{r}");
+        assert!(!action.starts_with("insights_"), "{r}");
+    }
+    let exports: i64 = ts
+        .raw()
+        .query_row(
+            "SELECT COUNT(*) FROM cm_log WHERE action = 'insights_export' AND course_id = ?1",
+            params![DEMO],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(exports, 62);
+}
+
+// ------------------------------------------------------------ audit lines
+
+/// The server log names the actor by user id, as `cm_log` does, so an
+/// audit line never carries a username.
+#[tokio::test]
+async fn audit_lines_name_the_actor_by_id() {
+    let (_, ts, ada) = full();
+    let before = ts.log.lock().unwrap().len();
+    ok_csv(
+        &ts,
+        &format!("{PEOPLE}?course={DEMO}&include_staff=true&format=csv"),
+        &ada,
+    )
+    .await;
+    let r = ts.send(Method::POST, REFRESH, Some(&ada), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let lines = ts.log.lock().unwrap()[before..].to_vec();
+    let ada_id = user_id("ada");
+    assert_eq!(
+        lines,
+        vec![
+            format!("courses: action insights_export target \"people\" actor {ada_id} outcome ok"),
+            format!(
+                "courses: action insights_refresh target \"insights\" actor {ada_id} outcome ok"
+            ),
+        ],
+    );
+    assert!(
+        lines.iter().all(|l| !l.contains(" actor ada ")),
+        "{lines:#?}"
+    );
 }

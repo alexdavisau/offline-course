@@ -1112,7 +1112,8 @@ async fn secret_never_in_logs_errors_or_audit() {
     assert!(env
         .lines()
         .iter()
-        .any(|l| l.starts_with("courses: action secret_set ") && l.contains("actor fay")));
+        .any(|l| l.starts_with("courses: action secret_set ")
+            && l.contains(&format!("actor {}", env.fay.id))));
 }
 
 // ------------------------------------------------------------------- TLS

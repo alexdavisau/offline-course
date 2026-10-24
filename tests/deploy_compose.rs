@@ -84,27 +84,46 @@ fn image(text: &str) -> &str {
         .expect("the compose names an image")
 }
 
-/// The rollback stack is the one this compose replaces: the Plan 2f
-/// stack, byte for byte, which differs from this one only in its image
-/// (P15), so it goes back as it was (deploy/README.md, "Rollback").
+/// The image the rollback stack pins: the previous stack's. Each deploy
+/// changes this one line when the rollback moves on.
+const PREV_IMAGE: &str = "trainer-local:2026-10-24-cb766e0";
+
+/// The time zone lines the previous stack set and this one no longer does.
+const TZ_LINES: &str = "    environment:\n      - TZ=Australia/Sydney\n";
+
+/// `text` as this script renders it now: without the time zone lines.
+fn without_tz(text: &str) -> String {
+    text.replace(TZ_LINES, "")
+}
+
+/// The rollback stack is the one this compose replaces: the previous
+/// stack, which differs from this one only in its image (P15), plus the
+/// time zone this one no longer sets. So it goes back as it was
+/// (deploy/README.md, "Rollback").
 #[test]
 fn the_previous_compose_is_a_whole_rollback() {
     let prev = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.prev.yml")).unwrap();
     let now = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.yml")).unwrap();
-    assert_eq!(image(&prev), "trainer-local:2026-10-22-a62b1a0");
+    assert_eq!(image(&prev), PREV_IMAGE);
     assert_ne!(image(&prev), image(&now));
-    // The 2f stack was this script's output for its image.
-    assert_eq!(
-        rendered(&[("TRAINER_IMAGE", "trainer-local:2026-10-22-a62b1a0")]),
-        prev,
-        "compose.prev.yml is not the 2f stack"
+    // The previous stack was this script's output for its image, and the
+    // time zone it then set.
+    assert!(
+        prev.contains(TZ_LINES),
+        "compose.prev.yml sets no time zone"
     );
-    let differ: Vec<(&str, &str)> = prev
+    assert_eq!(
+        rendered(&[("TRAINER_IMAGE", PREV_IMAGE)]),
+        without_tz(&prev),
+        "compose.prev.yml is not the stack PREV_IMAGE names"
+    );
+    let before = without_tz(&prev);
+    let differ: Vec<(&str, &str)> = before
         .lines()
         .zip(now.lines())
         .filter(|(a, b)| a != b)
         .collect();
-    assert_eq!(prev.lines().count(), now.lines().count());
+    assert_eq!(before.lines().count(), now.lines().count());
     assert_eq!(differ.len(), 1, "{differ:?}");
     assert!(differ[0].0.starts_with("    image: "), "{differ:?}");
     for same in [
@@ -112,6 +131,23 @@ fn the_previous_compose_is_a_whole_rollback() {
         "/mnt/docker-data/data/trainer:/data",
     ] {
         assert!(prev.contains(same) && now.contains(same), "{same}");
+    }
+}
+
+/// The server sets no time zone: nothing in the product reads one, and a
+/// deployment that needs one says so in its own file.
+#[test]
+fn compose_sets_no_time_zone() {
+    let committed = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.yml")).unwrap();
+    let script = std::fs::read_to_string(Path::new(ROOT).join("deploy/render-compose.sh")).unwrap();
+    for (name, text) in [
+        ("rendered", rendered(&[])),
+        ("deploy/compose.yml", committed),
+        ("deploy/render-compose.sh", script),
+    ] {
+        for banned in ["TZ=", "Australia/", "environment:"] {
+            assert!(!text.contains(banned), "{name} contains {banned}");
+        }
     }
 }
 

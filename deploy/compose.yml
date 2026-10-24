@@ -11,7 +11,7 @@ services:
     # see deploy/README.md. Rolling back is not a tag swap: an older image
     # may not know this file's flags. Put back the previous image and its
     # compose together (deploy/compose.prev.yml; deploy/README.md, "Rollback").
-    image: trainer-local:2026-10-24-cb766e0
+    image: trainer-local:2026-10-24-8293901
     container_name: trainer
     restart: unless-stopped
     # Docker's bundled init (tini) is PID 1 and forwards SIGTERM, so a stop
@@ -25,8 +25,6 @@ services:
     # The floor TRAINER_SANDBOX_MEM_LIMIT=3g; the formula gives 2752 MiB (8 slots × (256 + 24 + 16) + 384).
     mem_limit: 3g
     cpus: "6"
-    environment:
-      - TZ=Australia/Sydney
     volumes:
       - /mnt/docker-data/data/trainer:/data
     # The sandbox's scratch: its own size-capped tmpfs per slot, so the

@@ -9,7 +9,7 @@
 // label is set as text.
 
 import * as api from "../api.js";
-import { h, icon } from "../ui.js";
+import { h, icon, formatDate } from "../ui.js";
 import { STATE_LABELS, bonusModeText, eventHref, isTest, statePill, testBadge } from "./facilitator_events.js";
 import { tableSelect, unseatedText } from "./facilitator_roster.js";
 
@@ -288,7 +288,11 @@ export function awardsOf(board, teamId) {
 
 const DOT_LABELS = { untouched: "not started", attempted: "tried", hint_unlocked: "hint open", passed: "solved" };
 const PLACE_LABELS = { 1: "first", 2: "second", 3: "third" };
-const time = new Intl.DateTimeFormat("en-AU", { hour: "numeric", minute: "2-digit" });
+const TICK_FIELDS = { hour: "numeric", minute: "2-digit" };
+/** A ticker time in the viewer's own locale. */
+export function tickTime(secs, opts = {}) {
+  return formatDate(secs * 1000, TICK_FIELDS, opts);
+}
 const BEFORE_REVEAL = ["draft", "lobby", "running", "paused"];
 
 export async function facilitatorConsoleView({ id }, ctx) {
@@ -818,8 +822,8 @@ export async function facilitatorConsoleView({ id }, ctx) {
       unseatedEl.classList.toggle("has-unseated", n > 0);
       setText(bonusEl, bonusModeText(board.bonus_mode) || "");
       const ticks = board.header.ticker.map((t) => [t, tickText(t)]).filter(([, text]) => text);
-      setText(tickerSummary, ticks.length ? `${time.format(new Date(ticks[0][0].at * 1000))} ${ticks[0][1]}` : "Nothing yet");
-      tickerList.replaceChildren(...ticks.map(([t, text]) => h("li", {}, h("span", { class: "meta" }, time.format(new Date(t.at * 1000))), " ", text)));
+      setText(tickerSummary, ticks.length ? `${tickTime(ticks[0][0].at)} ${ticks[0][1]}` : "Nothing yet");
+      tickerList.replaceChildren(...ticks.map(([t, text]) => h("li", {}, h("span", { class: "meta" }, tickTime(t.at)), " ", text)));
     }
     drawCards();
     updateSheet();
