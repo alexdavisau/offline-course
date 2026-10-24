@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?(option\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(option\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "yesterday's conversation happened in a different chat. What does a new chat start with?"
 +++
@@ -32,7 +32,7 @@ Anything she hasn't saved, such as what she asked for last week, is not there.
 
 What will the assistant do?
 
-- **(a)** It has no idea what tone she means, so it asks or guesses. She should describe the tone or paste yesterday's email.
+- **(a)** It doesn't know the tone, so it asks or guesses.
 - **(b)** It looks back at yesterday's chat and matches the tone.
 - **(c)** It remembers, because assistants keep everything you've ever said.
 

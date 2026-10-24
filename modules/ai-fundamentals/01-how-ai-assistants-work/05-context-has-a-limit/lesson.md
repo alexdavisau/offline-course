@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?(option\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(option\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "the earlier details are still in the chat window for you. Does that mean the assistant is still using them?"
 +++
@@ -12,7 +12,7 @@ hint = "the earlier details are still in the chat window for you. Does that mean
 
 ## Concept
 
-The context has a **size limit**. In a very long chat, or with very long documents, the earliest details can be dropped, or get less attention. How this works depends on the tool.
+The context has a size limit, the **context limit**. In a very long chat, or with very long documents, the earliest details can be dropped, or get less attention. How this works depends on the tool.
 
 The result looks odd. The assistant followed an instruction for an hour, then seems to forget it.
 
@@ -27,7 +27,7 @@ Shorter chats on one job usually work better than one chat that never ends.
 
 A council officer is planning an event with an assistant. Two hours in, she notices it has stopped keeping to the budget cap she set at the start.
 
-She types one line, "Reminder: the cap is the amount we agreed, and no item may go over it", and the drafts follow it again.
+She types one line, "Reminder: the budget cap is $4,000 and no item may go over it", and the drafts follow it again.
 
 She's restated one point, in the same chat.
 
@@ -38,7 +38,7 @@ She's restated one point, in the same chat.
 What's the best fix?
 
 - **(a)** Ask it to scroll back and find the list: the chat is all still there.
-- **(b)** Start a fresh chat and paste in a short list of the stores and the other details that matter.
+- **(b)** Start a fresh chat and paste in the store list and key details.
 - **(c)** Keep going: the longer the chat, the more it learns about Bramble.
 
 Type the letter.

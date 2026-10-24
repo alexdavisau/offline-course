@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?(option\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(option\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "has anyone connected the assistant to Bramble's files or systems? Think about what it has actually been given."
 +++
@@ -33,8 +33,8 @@ The wording is convincing. Whether the amount is right depends on what it learnt
 
 What is the assistant doing?
 
-- **(a)** Reading Bramble's return policy file.
-- **(b)** Writing text that sounds like a typical return policy.
+- **(a)** Reading the return policy file that Bramble keeps for its staff.
+- **(b)** Writing typical-sounding policy text.
 - **(c)** Asking Bramble's systems for the current policy.
 
 Type the letter.

@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?(option\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(option\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "she asked the same thing twice and the results differed. What does that say about relying on either one?"
 +++
@@ -34,7 +34,7 @@ What does that tell her?
 
 - **(a)** The second answer is the corrected one, so it's right.
 - **(b)** The assistant is faulty and needs reporting to IT.
-- **(c)** Answers can vary from one run to the next, so neither is settled until she checks the total another way.
+- **(c)** Answers vary between runs, so she should check the total.
 
 Type the letter.
 

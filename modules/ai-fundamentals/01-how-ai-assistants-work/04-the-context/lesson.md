@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?(option\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(option\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "where would the complaint have to be for the assistant to see it? Think about what is in this conversation."
 +++
@@ -33,7 +33,7 @@ What happens?
 
 - **(a)** The assistant reads his screen and summarises the open complaint.
 - **(b)** The assistant searches his inbox for the latest complaint.
-- **(c)** The assistant can't see the complaint, so it asks for it, or it may make something up.
+- **(c)** It can't see it, so it may ask for it or invent one.
 
 Type the letter.
 

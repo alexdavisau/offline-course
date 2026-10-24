@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?(option\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(option\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "a confident, detailed answer tells you how it was written. Does it tell you anyone checked it?"
 +++
@@ -34,9 +34,9 @@ When she searches for it, no such study exists. The assistant wrote a reference 
 
 What should Grace assume until she checks?
 
-- **(a)** It's probably right, because it named a specific report.
+- **(a)** It's probably right, because it named a specific report, and real reports have titles like that.
 - **(b)** It's probably right, because the assistant didn't say it was unsure.
-- **(c)** It may be invented, so she should confirm the figure and the report exist before using either.
+- **(c)** It may be invented. She should confirm both exist.
 
 Type the letter.
 

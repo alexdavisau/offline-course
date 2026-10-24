@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|the answer is|answer:?)\s+)?(option\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(option\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "think about when the assistant stopped learning, and whether anything has told it about events since."
 +++
@@ -35,9 +35,9 @@ The assistant's training cut-off is March. Bramble opened a new store in July. *
 
 What is the likely result?
 
-- **(a)** It doesn't know about the July store, so it either says so or guesses.
+- **(a)** It can't know about the July store, so it may say so or guess.
 - **(b)** It knows, because assistants keep learning from everyone's chats.
-- **(c)** It refuses to answer anything about Bramble.
+- **(c)** It refuses to answer anything about Bramble, because the new store isn't in its training.
 
 Type the letter.
 
