@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option|decision)\s+)?(\(?b\)?|(the\s+)?(refunds?(\s+(rule|decision|sign-?off|approval|over\b.*|above\b.*))?|(daniel[’']?s\s+)?sign-?off|\$?200\s+refunds?))(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|decision)\s+)?(\(?b\)?|(the\s+)?(refunds?(\s+(rule|decision|sign-?off|approval|(over|above)\s+\$?200))?|(daniel[’']?s\s+)?sign-?off|\$?200\s+refunds?))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "go through the summary one sentence at a time, and tick off the four decisions."
 +++
@@ -22,7 +22,7 @@ So check a summary against the original, looking for what's **missing** as well 
 
 A school's meeting notes say: "The pool is closed all of June." The summary says: "The pool may be closed on some days in June."
 
-Nothing in that sentence is false-looking, but it has been softened. Families could plan around the wrong thing.
+Nothing in that sentence looks false, but it has been softened. Families could plan around the wrong thing.
 
 ## Try it
 
@@ -41,4 +41,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be b (also accepted: (b), b), option b, It's b, B, b followed by a reason, or the decision named as "refunds" or "the refund decision"). a, c and d fail: each of them is in the summary.
+The answer must be b (also accepted: (b), b), option b, B, lead-ins such as It's b or I think b, b followed by a reason, or the decision named as "refunds" or "the refund decision"). a, c and d fail: each of them is in the summary.

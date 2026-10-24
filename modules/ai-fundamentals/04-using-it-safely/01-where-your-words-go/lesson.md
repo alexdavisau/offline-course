@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*((option)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?b\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "think about where the words go once you press send, and who has agreed to look after them."
 +++
@@ -42,4 +42,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be b (also accepted: (b), b), option b, It's b, I think b, B, and b followed by a reason). a fails: accuracy isn't the issue here; the question is where her words go. c fails: a personal account will take work text without complaint, which is exactly the risk.
+The answer must be b (also accepted: (b), b), option b, B, lead-ins such as It's b or I think b, and b followed by a reason). a fails: accuracy isn't the issue here; the question is where her words go. c fails: a personal account will take work text without complaint, which is exactly the risk.

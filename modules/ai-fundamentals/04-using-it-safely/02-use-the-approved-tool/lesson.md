@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*((option)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?c\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "which tool has Bramble itself agreed terms for?"
 +++
@@ -33,9 +33,9 @@ A local council gives staff one approved assistant. A planner finds a free tool 
 
 Under guideline 1, which tool should she use?
 
-- **(a)** Any free assistant online, as long as it summarises well.
-- **(b)** Her personal account, since she knows it best.
-- **(c)** Bramble's approved assistant.
+- **(a)** Any free assistant online, as long as it summarises the contract well.
+- **(b)** Her personal account, since she knows how to use it best.
+- **(c)** Bramble's approved assistant, the one Bramble has agreed terms for.
 
 Type the letter.
 
@@ -43,4 +43,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be c (also accepted: (c), c), option c, It's c, I think c, C, and c followed by a reason). a fails: how well a tool summarises doesn't make it approved. b fails: familiarity doesn't change the rule, and a personal account isn't one Bramble has approved.
+The answer must be c (also accepted: (c), c), option c, C, lead-ins such as It's c or I think c, and c followed by a reason). a fails: how well a tool summarises doesn't make it approved. b fails: familiarity doesn't change the rule, and a personal account isn't one Bramble has approved.

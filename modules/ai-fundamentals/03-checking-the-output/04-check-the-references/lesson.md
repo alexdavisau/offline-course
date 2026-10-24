@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?b\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "a source you can't find can't back anything up, however official its title sounds."
 +++
@@ -34,9 +34,9 @@ The office opens the policy. Nothing like that sentence is in it. The assistant 
 
 What should Grace do?
 
-- **(a)** Keep the title in her summary, because a specific title is unlikely to be made up.
-- **(b)** Edit the link until something loads, then cite whatever she finds.
-- **(c)** Drop it until she finds and reads a real source.
+- **(a)** Edit the link until something loads, then cite whatever she finds.
+- **(b)** Leave it out of her summary until she has found and read a real source.
+- **(c)** Keep the title in her summary, because a specific title is unlikely to be made up.
 
 Type the letter.
 
@@ -44,4 +44,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be c (also accepted: (c), c), option c, It's c, I think c, C, and c followed by a reason). a fails: a precise title is not evidence that the report exists. b fails: citing whatever turns up pairs a claim with a source nobody has checked it against.
+The answer must be b (also accepted: (b), b), option b, B, lead-ins such as It's b or I think b, and b followed by a reason). a fails: citing whatever turns up pairs a claim with a source nobody has checked it against. c fails: a precise title is not evidence that the report exists.

@@ -10,37 +10,37 @@ type = "answers"
 [[check.items]]
 label = "Incident a: the idea"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|this is|that[’']?s|that is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(the\s+|a\s+|no\s+|missing\s+)?context(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|no\s+|missing\s+)?context((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|daniel|lena|mia|sam)\b(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "was the information ever in this conversation at all?"
 
 [[check.items]]
 label = "Incident b: the idea"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|this is|that[’']?s|that is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(a\s+|the\s+)?hallucination(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(a\s+|the\s+)?hallucination((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|daniel|lena|mia|sam)\b(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "check the list of terms: what do we call a made-up answer that looks real?"
 
 [[check.items]]
 label = "Incident c: the idea"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|this is|that[’']?s|that is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(a\s+|the\s+)?context[\s-](window([\s-]limit)?|limit)(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(a\s+|the\s+)?context[\s-](window([\s-]limit)?|limit)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|daniel|lena|mia|sam)\b(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "the instruction was given earlier in this same chat. What happened to it?"
 
 [[check.items]]
 label = "Incident d: the idea"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|this is|that[’']?s|that is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?(a\s+|the\s+)?(training\s+)?cut[\s-]?off(\s+date)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(a\s+|the\s+)?(training\s+)?cut[\s-]?off(\s+date)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|daniel|lena|mia|sam)\b(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "think about when the assistant stopped learning."
 
 [[check.items]]
 label = "Incident e: the idea"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|this is|that[’']?s|that is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?((no|lack\s+of|a\s+lack\s+of|the\s+lack\s+of|a|the)\s+)?memory(\s+between\s+chats)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((no|lack\s+of|a\s+lack\s+of|the\s+lack\s+of|a|the)\s+)?memory(\s+between\s+chats)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|daniel|lena|mia|sam)\b(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "the earlier chat is over. What does a new chat carry across?"
 
 [[check.items]]
-label = "Stretch: the incident more information would not have prevented (a letter)"
+label = "Stretch: the incident where the assistant had what it needed and was still wrong (a letter)"
 match = "regex"
-expected = '''(?i)((it[’']?s|it is|the answer is|my\s+answer\s+is|answer:?|i\s+think(\s+it[’']?s)?|i[’']?d\s+say(\s+it[’']?s)?)\s+)?((option|incident)\s+)?\(?b\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?b\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 optional = true
 hint = "in which incident was nothing missing that you could have supplied, so the answer still needs checking elsewhere?"
 +++
@@ -85,7 +85,7 @@ Five incidents at Bramble. For each one, type the one term that explains it. A t
 
 Fill in the boxes. Type the term.
 
-**Stretch goal:** in which one incident would giving the assistant more information not have prevented the problem, so the answer would still need checking against a real source? Type the letter. It's optional, and the project passes without it.
+**Stretch goal:** in which one incident did the assistant have everything it needed and still produce something false? Type the letter. It's optional, and the project passes without it.
 
 Press **Check** as often as you like; each box ticks off on its own. Press **Reset** to clear your answers.
 

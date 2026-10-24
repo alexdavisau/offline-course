@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?|that[’']?s)\s+)*((option)\s+)?\(?b\)?(\s*[,;:—-]+\s*(i\s.*|\p{L}{2,}.*)|\.(\s+(i\s|\p{L}{2,}).*)?|\s*\(.*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?b\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "ask what the assistant would need to have in front of it to answer, and whether it has been given that."
 +++
@@ -37,9 +37,9 @@ It does not treat the assistant as the last word on a medicine dose. The vet che
 
 **Mia Russo** has three ideas for the assistant:
 
-- **(a)** Three alternative subject lines for the sale newsletter, for Lena to choose from.
-- **(b)** How many kettles one store sold last week, asked of an assistant that has not been given any Bramble sales figures.
-- **(c)** A first-pass summary of a long supplier email, which Mia then reads against the original.
+- **(a)** Three alternative subject lines for next week's sale newsletter, for Lena to choose from.
+- **(b)** How many kettles one store sold last week, from an assistant given no Bramble sales figures.
+- **(c)** A first-pass summary of a long supplier email, which Mia then reads against the original text.
 
 Which is the poor fit? Type the letter.
 
@@ -47,4 +47,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be b (also accepted: (b), b), option b, It's b, I think b, B, and b followed by a reason). a fails: ideas for a person to choose from are a good fit. c fails: a summary that the reader checks against the original is a good fit.
+The answer must be b (also accepted: (b), b), option b, B, lead-ins such as It's b or I think b, and b followed by a reason). a fails: ideas for a person to choose from are a good fit. c fails: a summary that the reader checks against the original is a good fit.

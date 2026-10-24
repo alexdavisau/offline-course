@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|answer:?)\s+)?((it[’']?s|it\s+is)\s+)?((option)\s+)?\(?a\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?a\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "if the first reply is a whole plan and one part of it is wrong, how easy is that to spot and fix?"
 +++
@@ -38,9 +38,9 @@ At each step she can see what's wrong before it spreads.
 
 She decides to work in steps. Which should her first step be?
 
-- **(a)** Ask for just a list of the main sections, and check it first.
+- **(a)** Ask for just a list of the main sections, and check it before going further.
 - **(b)** Ask for the whole plan again, then fix whatever turns out to be wrong.
-- **(c)** Paste in everything she knows about the new store and ask for the whole plan at once, so the assistant has all the information.
+- **(c)** Paste in everything she knows about the store and ask for the whole plan at once.
 
 Type the letter.
 
@@ -48,4 +48,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be a (also accepted: (a), a), option a, It's a, A, and a followed by a reason). b fails: it repeats the big request. c fails: more information can help, but one big request still gives a big result that is hard to check.
+The answer must be a (also accepted: (a), a), option a, A, lead-ins such as It's a or I think a, and a followed by a reason). b fails: it repeats the big request. c fails: more information can help, but one big request still gives a big result that is hard to check.

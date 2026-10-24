@@ -10,31 +10,31 @@ type = "answers"
 [[check.items]]
 label = "Sentence with a wrong number (a letter)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option|sentence)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?c\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "compare each number in the summary with the same item in the notes."
 
 [[check.items]]
 label = "The correct number (a whole number, a count of stores)"
 match = "regex"
-expected = '''(?i)(the\s+other\s+)?(eight|8)(\s+(other\s+)?stores)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+other\s+)?(eight|8)(\s+(other\s+)?stores)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "the notes give both groups of stores. Check them against the total."
 
 [[check.items]]
 label = "Claim that is not in the notes (a letter)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s)\s+)?((option|sentence)\s+)?\(?e\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?e\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "find the sentence you can't match to anything the notes say was decided."
 
 [[check.items]]
 label = "Decision left out of the summary (a word or short phrase)"
 match = "regex"
-expected = '''(?i)(.{0,40}\b)?rosters?\b(.{0,40})?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the|december|send(ing)?|submit(ting)?)\s+)*rosters?(\s+(go\s+)?to\s+mia)?(\s+by\s+(friday\s+)?6\s+november)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 hint = "list the four decisions in the notes, then find each in the summary."
 
 [[check.items]]
 label = "Can it go out as it is? (no or yes, with a reason)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']d\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?)\s+)?((no|nope)(\s*[,;:.(—-].*|\s+(because|since|as|it|the|there|a|one|two|three|several|too|way|chance|that|not)\b.*)?|(not\s+(as[-\s]is|as\s+it\s+is|yet|ready|until)\b.*)|((it\s+)?(can[’']?t|cannot|shouldn[’']?t|should\s+not|mustn[’']?t|must\s+not)\b.*))'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((no|nope)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*|\s+(it|the|there|a|one|two|three|several|too|way|chance|that|not)\b.*)?|not\s+(as[-\s]is|as\s+it\s+is|yet|ready)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?|not\s+until\b.*|(it\s+)?(can[’']?t|cannot|shouldn[’']?t|should\s+not|mustn[’']?t|must\s+not)(\s+(go(\s+out)?|be\s+(sent|sent\s+out|used)))?(\s+(as[-\s]is|as\s+it\s+is|yet))?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?)'''
 hint = "what could happen if a manager acts on the summary as it stands?"
 
 [[check.items]]

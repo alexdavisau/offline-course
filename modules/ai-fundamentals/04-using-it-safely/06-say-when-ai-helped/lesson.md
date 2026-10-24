@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*((option)\s+)?\(?c\)?(\s*[,;:.(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence)\s+)?\(?c\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?)(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "read guideline 4 again and count what it asks of the person."
 +++
@@ -30,7 +30,7 @@ What does guideline 4 require?
 
 - **(a)** Nothing more, because the approved assistant already checked what it wrote.
 - **(b)** A person reads it and owns it before it goes out, with no need to mention the assistant.
-- **(c)** A person checks and owns it, and says AI helped.
+- **(c)** A person checks it and owns it before it goes out, and says AI helped write it.
 
 Type the letter.
 
@@ -38,4 +38,4 @@ Then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be c (also accepted: (c), c), option c, It's c, I think c, C, and c followed by a reason). a fails: an assistant can't check its own work for you. b fails: a person must check and own it, but guideline 4 also says to say when AI helped write it.
+The answer must be c (also accepted: (c), c), option c, C, lead-ins such as It's c or I think c, and c followed by a reason). a fails: an assistant can't check its own work for you. b fails: a person must check and own it, but guideline 4 also says to say when AI helped write it.
