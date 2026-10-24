@@ -26,10 +26,10 @@ expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it
 hint = "the tool is right, but check what the email contains. What does guideline 2 want done to it?"
 
 [[check.items]]
-label = "Request 4: Sam"
+label = "Request 4: Mia"
 match = "regex"
 expected = '''(?i)((i\s+think|i[’']d\s+say|i\s+would\s+say|my\s+answer\s+is|it[’']?s|it is|the answer is|answer:?|that[’']?s|this\s+is|this\s+looks\s+like)[\s,]+)*(don[’']?t|do\s+not|no)(\s+(use|put|paste|send|type|do)(\s+(it|this|that|them|one|these))?(\s+(in|into)(\s+(it|there|the\s+(assistant|tool)))?)?)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s+.+|\s*[,(—–]?\s*\(?(guideline|rule)\s*[1-4]\)?((\s*,\s*|\s+)(because|since)\s+.+)?)?'''
-hint = "what is Sam asking the assistant to look at, and what does guideline 3 say about that?"
+hint = "what is Mia asking the assistant to look at, and what does guideline 3 say about that?"
 
 [[check.items]]
 label = "Request 5: Lena"
