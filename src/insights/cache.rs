@@ -6,8 +6,9 @@
 //!   `ServerState.clock`;
 //! - the module set is the very one it was computed from
 //!   (`Weak::ptr_eq`; the cache holds the set weakly, so an old set is freed
-//!   as soon as the library reloads), so a course activation, update, roll back or removal
-//!   (each reloads the library) drops it;
+//!   once no computation holds it, and a running computation holds it until
+//!   `gather_with` returns), so a course activation, update, roll back or
+//!   removal (each reloads the library) drops it;
 //! - the invalidation generation is unchanged ([`InsightsCache::invalidate`],
 //!   for changes that don't reload: assignments, users).
 //!

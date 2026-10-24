@@ -84,11 +84,11 @@ fn image(text: &str) -> &str {
         .expect("the compose names an image")
 }
 
-/// The image the rollback stack pins: the Plan 2f stack. Task 10 changes
-/// this one line when the rollback moves on.
+/// The image the rollback stack pins: the previous stack's. Each deploy
+/// changes this one line when the rollback moves on.
 const PREV_IMAGE: &str = "trainer-local:2026-10-22-a62b1a0";
 
-/// The time zone lines the 2f stack set and this one no longer does.
+/// The time zone lines the previous stack set and this one no longer does.
 const TZ_LINES: &str = "    environment:\n      - TZ=Australia/Sydney\n";
 
 /// `text` as this script renders it now: without the time zone lines.
@@ -96,7 +96,7 @@ fn without_tz(text: &str) -> String {
     text.replace(TZ_LINES, "")
 }
 
-/// The rollback stack is the one this compose replaces: the Plan 2f
+/// The rollback stack is the one this compose replaces: the previous
 /// stack, which differs from this one only in its image (P15), plus the
 /// time zone this one no longer sets. So it goes back as it was
 /// (deploy/README.md, "Rollback").
@@ -106,8 +106,8 @@ fn the_previous_compose_is_a_whole_rollback() {
     let now = std::fs::read_to_string(Path::new(ROOT).join("deploy/compose.yml")).unwrap();
     assert_eq!(image(&prev), PREV_IMAGE);
     assert_ne!(image(&prev), image(&now));
-    // The 2f stack was this script's output for its image, and the time
-    // zone it then set.
+    // The previous stack was this script's output for its image, and the
+    // time zone it then set.
     assert!(
         prev.contains(TZ_LINES),
         "compose.prev.yml sets no time zone"
@@ -115,7 +115,7 @@ fn the_previous_compose_is_a_whole_rollback() {
     assert_eq!(
         rendered(&[("TRAINER_IMAGE", PREV_IMAGE)]),
         without_tz(&prev),
-        "compose.prev.yml is not the 2f stack"
+        "compose.prev.yml is not the stack PREV_IMAGE names"
     );
     let before = without_tz(&prev);
     let differ: Vec<(&str, &str)> = before

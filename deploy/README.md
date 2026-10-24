@@ -241,19 +241,19 @@ leaderboard once on the old server, so its final board is frozen in the
 database and doesn't depend on the course being imported again (README,
 "Moving a server off bundled courses", step 0).
 
-Phase 5's compose no longer sets `TZ=Australia/Sydney`, so a rollback puts
-back the whole previous compose file, not only the image: an image swap
-alone leaves the container on UTC, and the old build's log times and any
-date it formats on the server would shift.
+A rollback puts back the whole previous compose file, not only the image,
+so stack 39 stays byte for byte equal to the `infra-stacks` file
+(`stacks/trainer/docker-compose.yml`) and to `deploy/compose.prev.yml`.
+That file differs from `compose.yml` in its image line and, since Phase 5,
+its two `TZ` lines (the earlier stacks set `TZ=Australia/Sydney`; this one
+doesn't). Nothing in the product reads local time, so the time zone isn't
+a reason: log lines carry no timestamp, `iso_utc` is UTC, and a check or
+Run drops `TZ` from its environment.
 
-Put back the previous image and its compose together: `compose.prev.yml`
-is stack 39's compose before the test-mode deploy (Plan 2d.1), byte for byte
-the file in `infra-stacks` (`stacks/trainer/docker-compose.yml`), the Plan 2d
-stack with image `trainer-local:2026-10-21-85b3e62`
-(SHA-256 `5e54fe30bbc8314409ed43e9c0e966edb348becafb424347ccfb4e53c0d75f24`).
-It differs from `compose.yml` only in the image line, and
-`tests/deploy_compose.rs` holds both to that. Keep that image on Pinky until
-the test-mode deploy has settled. An older image is not a tag swap: the
+`compose.prev.yml` is the stack the current compose replaces. Its image is
+`PREV_IMAGE` in `tests/deploy_compose.rs`, which holds it to the current
+compose apart from the image line and the `TZ` lines. Keep that image on
+Pinky until the latest deploy has settled. An older image is not a tag swap: the
 pre-sandbox `trainer-local:2026-10-19-77a72a2` doesn't know this compose's
 sandbox flags, and `serve` would exit at start and restart loop.
 
