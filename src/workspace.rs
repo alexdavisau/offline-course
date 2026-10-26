@@ -219,8 +219,9 @@ impl Workspace {
         let path = self.story_path_target(learner_id, m, l)?;
         // The name is the story route's own: a folder there (never a link,
         // `story_path_target` checked) would otherwise block every save.
+        // It is the learner's, so it is moved aside, never deleted.
         if path.is_dir() {
-            fs::remove_dir_all(&path)?;
+            fs::rename(&path, free_name(&path, "moved"))?;
         }
         fs::write(path, text)?;
         Ok(())
@@ -251,4 +252,18 @@ impl Workspace {
         fs::write(path, crate::check::answer::answers_file(answers))?;
         Ok(())
     }
+}
+
+/// `path` with `.<tag>` added, or `.<tag>-N` for the first N not taken.
+fn free_name(path: &Path, tag: &str) -> PathBuf {
+    let with = |suffix: String| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    std::iter::once(format!(".{tag}"))
+        .chain((1..).map(|n| format!(".{tag}-{n}")))
+        .map(with)
+        .find(|p| fs::symlink_metadata(p).is_err())
+        .expect("a free name")
 }

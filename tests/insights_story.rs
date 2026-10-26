@@ -276,10 +276,17 @@ fn coming_back_clears_abandoned() {
     // A pass, however long ago, is never abandoned.
     fatal(&mut fx, "cara", "waited", 30 * DAY);
     final_answer(&mut fx, "cara", true, 20 * DAY);
+    // Dan finished an earlier revision: a revision bump doesn't make a
+    // past finisher an abandoner.
+    fx.learner("dan");
+    fatal(&mut fx, "dan", "waited", 31 * DAY);
+    fx.pass_only("dan", STORY, 0, 30 * DAY);
     let f = fx.facts();
     assert!(!on(&f, "ana").abandoned, "an open brings her back");
     assert!(!on(&f, "bob").abandoned, "any event on it brings him back");
     assert!(!on(&f, "cara").abandoned, "she passed");
+    assert_eq!(on(&f, "dan").current_pass_at, None, "not at this revision");
+    assert!(!on(&f, "dan").abandoned, "he passed an earlier revision");
     assert_eq!(story(&f)["abandoned"]["people"], 0);
     assert_eq!(story(&f)["abandoned"]["median_fatal_before"], 0.0);
 }

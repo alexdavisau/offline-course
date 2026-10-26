@@ -711,9 +711,10 @@ impl WorkStore {
     }
 
     /// Saves a replayed story path, from a read at `base_seq`, and gives
-    /// the path now stored. When another writer got there first (a sync, a
-    /// second tab), its path is kept and returned, unreplayed, so the
-    /// caller answers from what a later check will read.
+    /// the path now stored, and whether it is this save's. When another
+    /// writer got there first (a sync, a second tab), its path is kept and
+    /// returned, unreplayed, so the caller answers from what a later check
+    /// will read.
     pub fn save_story_path(
         &self,
         learner: &str,
@@ -721,11 +722,11 @@ impl WorkStore {
         l: &Lesson,
         path: &[String],
         base_seq: Option<i64>,
-    ) -> Result<Vec<String>, WorkError> {
+    ) -> Result<(Vec<String>, bool), WorkError> {
         match self.write_story_path(learner, m, l, path, base_seq) {
-            Ok(Saved { conflict: None, .. }) => Ok(path.to_vec()),
+            Ok(Saved { conflict: None, .. }) => Ok((path.to_vec(), true)),
             Ok(_) | Err(WorkError::UnresolvedConflict(_)) => {
-                Ok(self.read_story_path(learner, m, l)?.0)
+                Ok((self.read_story_path(learner, m, l)?.0, false))
             }
             Err(e) => Err(e),
         }

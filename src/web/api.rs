@@ -1059,13 +1059,14 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         let section = |md: &Option<String>| md.as_deref().map(|md| render(md, &m.id));
         body["story"] = json!(true);
         body["brief_html"] = json!(section(&s.brief));
-        body["final_question_html"] = json!(section(&s.final_question));
-        // The hint belongs to the final question: not before a good
-        // ending (D12). `POST …/hint` serves it once there.
+        // The final question and its hint: not before a good ending
+        // (D12). The story route sends the question once there, and
+        // `POST …/hint` the hint.
         let unlocked = match &g {
             Some(g) if local_reason.is_none() => final_question_gate(&state, g, &t).is_ok(),
             _ => false,
         };
+        body["final_question_html"] = json!(section(&s.final_question).filter(|_| unlocked));
         if !unlocked {
             body["hint_html"] = Value::Null;
         }
@@ -1747,21 +1748,10 @@ fn replay_prefix(story: &Story, path: &[String]) -> Result<(StoryState, Option<S
     if !prefix.path.is_empty() {
         return Ok((prefix, Some(reason)));
     }
-    let at = replay(story, &start).map_err(|_| internal("this story has no start scene"))?;
+    // Only an unvalidated story (the local app's `--modules`) gets here.
+    let at = replay(story, &start)
+        .map_err(|_| error(StatusCode::CONFLICT, crate::story::check::NO_START))?;
     Ok((at, Some(reason)))
-}
-
-/// Whether `history` already holds this ending for a path of this many
-/// steps: the last story attempt on the lesson at that length named it.
-/// An ending is recorded once per path, however often it is posted.
-fn ending_recorded(history: &[Event], lesson_id: &str, ending: &str, steps: usize) -> bool {
-    history
-        .iter()
-        .rev()
-        .filter(|e| e.kind == EventKind::Attempt && e.lesson_id == lesson_id)
-        .filter_map(|e| e.detail.get("story"))
-        .find(|s| s.get("steps").and_then(Value::as_u64) == Some(steps as u64))
-        .is_some_and(|s| s.get("ending").and_then(Value::as_str) == Some(ending))
 }
 
 #[derive(Deserialize)]
@@ -1776,7 +1766,9 @@ struct StoryBody {
 /// path (empty: the saved one) against the story, saves what replays, and
 /// answers the scene it reaches. A path the story refuses is cut to its
 /// valid prefix, saved and answered with `truncated`, never an error. A
-/// fatal ending records one `attempt` per path.
+/// fatal ending records one `attempt` when this POST moved the saved path
+/// onto it: a reload, or a resume of a path another device synced, never
+/// records, and every fresh arrival (after Start again too) does.
 async fn story(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1818,12 +1810,17 @@ fn story_body(
     if resume && truncated.is_none() {
         truncated = cut.clone();
     }
+    // Whether this POST moves the saved path: only then can it arrive at
+    // an ending. A resume replays the saved path and moves nothing, even
+    // when it cuts it.
+    let mut moved = false;
     // A stored path that was cut is saved again, cut.
     if at.path != saved || cut.is_some() {
-        let stored = state
+        let (stored, ours) = state
             .work
             .save_story_path(lid, m, l, &at.path, seq)
             .map_err(work_error)?;
+        moved = ours && !resume && at.path != saved;
         // Another writer got there first: answer from the path a later
         // check will read, not from the one that lost.
         if stored != at.path {
@@ -1836,7 +1833,7 @@ fn story_body(
     let scene = &story.scenes[here];
     let steps = at.path.len();
 
-    if scene.ending == Some(Ending::Fatal) {
+    if moved && scene.ending == Some(Ending::Fatal) {
         let detail = json!({
             "passed": false,
             "blank": false,
@@ -1850,12 +1847,9 @@ fn story_body(
                 "steps": steps,
             },
         });
-        let lesson_id = m.lesson_id(l);
         state
             .store
-            .append_unless(&event(&state, &g, &t, EventKind::Attempt, detail), |h| {
-                ending_recorded(h, &lesson_id, here, steps)
-            })
+            .append(&event(&state, &g, &t, EventKind::Attempt, detail))
             .map_err(internal)?;
     }
 
@@ -1886,6 +1880,12 @@ fn story_body(
         })
     });
     let good = scene.ending == Some(Ending::Good);
+    // The final question is sent here, at a good ending, and in the lesson
+    // GET only once the saved path ends at one (D12).
+    let final_question_html = good
+        .then(|| story_sections(&learner_sections(&l.body_md).0).final_question)
+        .flatten()
+        .map(|md| render(&md, &m.id));
     let review = match best_path(story) {
         Some(best) if good => json!({
             "steps": steps,
@@ -1912,6 +1912,7 @@ fn story_body(
         "facts": facts,
         "ending": ending,
         "final_unlocked": good,
+        "final_question_html": final_question_html,
         "review": review,
         "truncated": truncated.map(|reason| json!({"reason": reason})),
     }))

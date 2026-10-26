@@ -214,11 +214,8 @@ async fn path_is_saved_and_reloaded() {
     let brief = lesson["brief_html"].as_str().unwrap();
     assert!(brief.contains("The weekly sales dashboard"), "{brief}");
     assert!(!brief.contains("<h2>"), "{brief}");
-    let fq = lesson["final_question_html"].as_str().unwrap();
-    assert!(
-        fq.contains("Which table should the dashboard read from?"),
-        "{fq}"
-    );
+    // The final question waits for a good ending, as its hint does.
+    assert_eq!(lesson["final_question_html"], Value::Null, "{lesson}");
     let all = lesson.to_string();
     for scene_text in [
         "Priya in Finance replies",
@@ -690,12 +687,13 @@ async fn save_conflict_answers_from_the_stored_path() {
     let set = s.state.modules.snapshot();
     let m = set.modules.iter().find(|m| m.id == module).unwrap();
     let l = m.lesson(key).unwrap();
-    let stored = s
+    let (stored, ours) = s
         .state
         .work
         .save_story_path(user, m, l, &["start".to_string()], seq)
         .unwrap();
     assert_eq!(stored, ["start", "channel", "lineage"]);
+    assert!(!ours);
     assert_eq!(s.stored_path().as_deref(), Some(theirs));
     let (_, v) = s
         .json(&format!("{LESSON}/story"), json!({"path": []}))
@@ -756,4 +754,214 @@ async fn unreadable_stored_path_is_empty_not_500() {
         assert_eq!(v["path"], json!(["start"]), "{v}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "start\n");
     }
+    // The folder was moved aside, never deleted.
+    let moved = l.work_dir().join("story_path.txt.moved");
+    assert_eq!(std::fs::read_to_string(moved.join("inside")).unwrap(), "x");
+}
+
+#[tokio::test]
+async fn a_folder_in_the_way_is_moved_aside_with_its_contents() {
+    let l = Local::new();
+    l.story(&[]).await;
+    let dir = l.work_dir();
+    let file = dir.join("story_path.txt");
+    // `.moved` is taken already, so the next is `.moved-1`, then `.moved-2`.
+    std::fs::write(dir.join("story_path.txt.moved"), "mine").unwrap();
+    for (n, name) in [(1, "story_path.txt.moved-1"), (2, "story_path.txt.moved-2")] {
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir_all(file.join("deep")).unwrap();
+        std::fs::write(file.join("deep/notes.md"), format!("notes {n}")).unwrap();
+        let (status, v) = l.story(&["start", "channel"]).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        l.story(&["start"]).await;
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "start\n");
+        let kept = dir.join(name).join("deep/notes.md");
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), format!("notes {n}"));
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.join("story_path.txt.moved")).unwrap(),
+        "mine"
+    );
+}
+
+// ---- I1: an ending is recorded when a POST moves the path onto it -----
+
+#[tokio::test]
+async fn reload_does_not_record_a_fatal_ending_again() {
+    let l = Local::new();
+    let path = ["start", "channel", "waited"];
+    l.story(&path).await;
+    assert_eq!(l.attempts().len(), 1);
+    // A reload: the lesson GET, the resume, and the same path posted again.
+    for _ in 0..2 {
+        l.get(LESSON).await;
+        l.story(&[]).await;
+        l.story(&path).await;
+    }
+    assert_eq!(l.attempts().len(), 1, "{:?}", l.attempts());
+}
+
+#[tokio::test]
+async fn same_fatal_ending_after_start_again_records_again() {
+    let l = Local::new();
+    l.story(&["start", "channel", "waited"]).await;
+    // Start again, then the same three steps, one POST each.
+    l.story(&["start"]).await;
+    l.story(&["start", "channel"]).await;
+    let (_, v) = l.story(&["start", "channel", "waited"]).await;
+    assert_eq!(v["ending"]["kind"], "fatal", "{v}");
+    let a = l.attempts();
+    assert_eq!(a.len(), 2, "{a:?}");
+    assert_ne!(a[0].event_id, a[1].event_id);
+    // Go back to the decisive step and on to the ending again: a third.
+    l.story(&["start", "channel"]).await;
+    l.story(&["start", "channel", "waited"]).await;
+    assert_eq!(l.attempts().len(), 3);
+}
+
+#[tokio::test]
+async fn linked_identity_rereading_a_synced_fatal_path_records_nothing() {
+    let s = Server::new();
+    let store = &s.state.store;
+    let set = s.state.modules.snapshot();
+    let m = set
+        .modules
+        .iter()
+        .find(|m| m.id == "adventure_basic")
+        .unwrap();
+    let base = |id: &str, learner: &str, kind: EventKind, detail: Value| Event {
+        event_id: id.into(),
+        learner_id: learner.into(),
+        device_id: "mac".into(),
+        module_id: m.id.clone(),
+        module_version: m.version.clone(),
+        lesson_id: String::new(),
+        kind,
+        detail,
+        at: 1,
+    };
+    // The Mac's learner, linked to this account, reached `waited` there.
+    store
+        .append(&base(
+            "link",
+            "mac-local",
+            EventKind::LearnerLinked,
+            json!({"local_id": "mac-local", "server_id": s.user_id}),
+        ))
+        .unwrap();
+    let mut fatal = base(
+        "mac-fatal",
+        "mac-local",
+        EventKind::Attempt,
+        json!({
+            "passed": false, "blank": false, "fault": false, "revision": 1,
+            "failures": [],
+            "story": {"ending": "waited", "kind": "fatal", "decisive": "channel", "steps": 3},
+        }),
+    );
+    fatal.lesson_id = m.lesson_id(m.lesson("01-orders").unwrap());
+    store.append(&fatal).unwrap();
+    // Its path arrives by sync.
+    s.state
+        .server
+        .as_ref()
+        .unwrap()
+        .files
+        .save(
+            &s.user_id,
+            "adventure_basic",
+            "01-orders",
+            1,
+            "story_path.txt",
+            "start\nchannel\nwaited\n",
+            None,
+        )
+        .unwrap();
+    // Opened on the server: the lesson, then the player's resume, twice.
+    for _ in 0..2 {
+        let (status, _) = s.method("GET", LESSON, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, v) = s
+            .json(&format!("{LESSON}/story"), json!({"path": []}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(v["ending"]["kind"], "fatal", "{v}");
+    }
+    let a = attempts(store.events_for(&s.user_id).unwrap());
+    assert_eq!(a.len(), 1, "{a:?}");
+    assert_eq!(a[0].event_id, "mac-fatal");
+}
+
+// ---- I2: the final question is sent only after a good ending ---------
+
+#[tokio::test]
+async fn final_question_html_waits_for_a_good_ending() {
+    const FQ: &str = "Which table should the dashboard read from?";
+    let l = Local::new();
+    let (_, lesson) = l.get(LESSON).await;
+    assert_eq!(lesson["final_question_html"], Value::Null, "{lesson}");
+    for path in [
+        &["start"][..],
+        &["start", "channel", "lineage"],
+        &["start", "channel", "waited"],
+    ] {
+        let (_, v) = l.story(path).await;
+        assert_eq!(v["final_question_html"], Value::Null, "{path:?}: {v}");
+        assert!(!v.to_string().contains(FQ), "{path:?}: {v}");
+        let (_, lesson) = l.get(LESSON).await;
+        assert_eq!(lesson["final_question_html"], Value::Null, "{lesson}");
+    }
+    let (_, v) = l.story(&["start", "channel", "lineage", "fix"]).await;
+    let fq = v["final_question_html"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{v}"));
+    assert!(fq.contains(FQ), "{fq}");
+    assert!(!fq.contains("<h2>"), "{fq}");
+    let (_, lesson) = l.get(LESSON).await;
+    let fq = lesson["final_question_html"].as_str().unwrap();
+    assert!(fq.contains(FQ), "{fq}");
+    // Going back holds it back again.
+    let (_, v) = l.story(&["start", "channel"]).await;
+    assert_eq!(v["final_question_html"], Value::Null, "{v}");
+    let (_, lesson) = l.get(LESSON).await;
+    assert_eq!(lesson["final_question_html"], Value::Null, "{lesson}");
+
+    // The same on the server.
+    let s = Server::new();
+    let (_, lesson) = s.method("GET", LESSON, None).await;
+    assert_eq!(lesson["final_question_html"], Value::Null, "{lesson}");
+    let (_, v) = s
+        .json(
+            &format!("{LESSON}/story"),
+            json!({"path": ["start", "refresh"]}),
+        )
+        .await;
+    assert_eq!(v["final_question_html"], Value::Null, "{v}");
+    let (_, v) = s
+        .json(
+            &format!("{LESSON}/story"),
+            json!({"path": ["start", "channel", "lineage", "fix"]}),
+        )
+        .await;
+    assert!(
+        v["final_question_html"].as_str().unwrap().contains(FQ),
+        "{v}"
+    );
+    let (_, lesson) = s.method("GET", LESSON, None).await;
+    assert!(lesson["final_question_html"].as_str().unwrap().contains(FQ));
+}
+
+#[tokio::test]
+async fn story_without_a_start_scene_is_a_plain_error() {
+    let l = Local::new();
+    l.story(&["start", "channel"]).await;
+    std::fs::remove_file(l.lesson_dir().join("scenes/start.md")).unwrap();
+    l.reload();
+    for path in [&[][..], &["start"], &["channel", "lineage"]] {
+        let (status, v) = l.story(path).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path:?}: {v}");
+        assert_eq!(v["error"], "a story needs scenes/start.md", "{v}");
+    }
+    let (status, v) = l.get(LESSON).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
 }

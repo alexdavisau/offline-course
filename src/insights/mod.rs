@@ -228,8 +228,8 @@ pub struct PersonLesson {
     pub wrong_turns: Vec<(String, String)>,
     /// The latest event or open on the lesson.
     pub last_activity_at: Option<i64>,
-    /// A `story` lesson only: started (opened or attempted), no current
-    /// pass, and nothing on it for [`ABANDONED_AFTER_DAYS`].
+    /// A `story` lesson only: started (opened or attempted), no pass at
+    /// any revision, and nothing on it for [`ABANDONED_AFTER_DAYS`].
     pub abandoned: bool,
 }
 
@@ -624,9 +624,11 @@ fn person_lesson(
         .collect();
     let attempted = of(EventKind::Attempt).next().is_some();
     let last_activity_at = on.iter().map(|e| e.at).chain(opened.iter().copied()).max();
+    // Any pass, at any revision: a revision bump doesn't turn a past
+    // finisher into an abandoner (Adventure_Design §3.5, "have no pass").
     let abandoned = l.story.is_some()
         && (attempted || !opened.is_empty())
-        && current_pass_at.is_none()
+        && of(EventKind::Passed).next().is_none()
         && last_activity_at.is_some_and(|t| t.saturating_add(ABANDONED_AFTER_DAYS * 86_400) < now);
     PersonLesson {
         attempted,
