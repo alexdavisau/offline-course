@@ -13,11 +13,16 @@ use crate::accounts::files::{conflict_name, FileError, FileStore, PutOutcome, CO
 use crate::check::answer::{answers_file, parse_answers_file, ANSWERS_FILE};
 use crate::check::files::{safe_join, safe_join_existing};
 use crate::check::CheckSpec;
-use crate::module::{Lesson, Module};
+use crate::module::{Lesson, Module, WorkArea};
 use crate::workspace::{Workspace, WorkspaceError};
 
 /// The single-answer lesson's draft.
 pub const ANSWER_FILE: &str = "answer.txt";
+
+/// A story lesson's path (Adventure_Design §3.3): one scene id per line.
+/// Only the story route writes it, after replaying it; it syncs like
+/// `answer.txt`, so whatever reads it replays it again.
+pub const STORY_PATH_FILE: &str = "story_path.txt";
 
 #[derive(Debug)]
 pub enum WorkError {
@@ -173,14 +178,17 @@ impl From<PutOutcome> for Saved {
 }
 
 /// The lesson's own names the server stores for a learner: its editable
-/// files, plus `answer.txt` (answer lessons) or `answers.toml` (answers
-/// lessons).
+/// files, plus `answer.txt` (answer and story lessons) or `answers.toml`
+/// (answers lessons), and a story lesson's `story_path.txt`.
 pub fn stored_names(l: &Lesson) -> Vec<&str> {
     let mut names: Vec<&str> = l.editable.iter().map(String::as_str).collect();
     if is_answers(l) {
         names.push(ANSWERS_FILE);
     } else if l.work_area.keeps_answer() {
         names.push(ANSWER_FILE);
+    }
+    if l.work_area == WorkArea::Story {
+        names.push(STORY_PATH_FILE);
     }
     names
 }
@@ -671,6 +679,90 @@ impl WorkStore {
             }
         }
     }
+
+    /// A story lesson's saved path, unreplayed, and the `seq` it is stored
+    /// at (`None` on disk, or before the first save). Empty before then.
+    pub fn read_story_path(
+        &self,
+        learner: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<(Vec<String>, Option<i64>), WorkError> {
+        story_only(l)?;
+        match self {
+            WorkStore::Disk(ws) => {
+                ws.ensure(learner, m, l)?;
+                match ws.read_story_path(learner, m, l) {
+                    Ok(text) => Ok((parse_story_path(&text), None)),
+                    Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+                        Ok((vec![], None))
+                    }
+                    Err(e) => Err(e.into()),
+                }
+            }
+            WorkStore::Db(files) => {
+                let f = files.get(learner, &m.id, &l.key, revision(l), STORY_PATH_FILE)?;
+                Ok(match f {
+                    Some(f) => (parse_story_path(&f.content), Some(f.seq)),
+                    None => (vec![], None),
+                })
+            }
+        }
+    }
+
+    /// Saves a replayed story path, from a read at `base_seq`.
+    pub fn write_story_path(
+        &self,
+        learner: &str,
+        m: &Module,
+        l: &Lesson,
+        path: &[String],
+        base_seq: Option<i64>,
+    ) -> Result<Saved, WorkError> {
+        story_only(l)?;
+        let text = story_path_file(path);
+        match self {
+            WorkStore::Disk(ws) => {
+                ws.ensure(learner, m, l)?;
+                ws.write_story_path(learner, m, l, &text)?;
+                Ok(Saved::default())
+            }
+            WorkStore::Db(files) => {
+                let out = files.save(
+                    learner,
+                    &m.id,
+                    &l.key,
+                    revision(l),
+                    STORY_PATH_FILE,
+                    &text,
+                    base_seq,
+                )?;
+                Ok(out.into())
+            }
+        }
+    }
+}
+
+/// A saved story path's scene ids, one per line; blank lines are skipped.
+fn parse_story_path(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A story path as `story_path.txt` holds it.
+fn story_path_file(path: &[String]) -> String {
+    path.iter().map(|id| format!("{id}\n")).collect()
+}
+
+fn story_only(l: &Lesson) -> Result<(), WorkError> {
+    if l.work_area == WorkArea::Story {
+        Ok(())
+    } else {
+        Err(WorkError::NotEditable(STORY_PATH_FILE.to_string()))
+    }
 }
 
 fn revision(l: &Lesson) -> i64 {
@@ -678,9 +770,10 @@ fn revision(l: &Lesson) -> i64 {
 }
 
 /// A name the file routes may use on the server: storable, and never
-/// `answers.toml`, which only the answers routes write.
+/// `answers.toml` or `story_path.txt`, which only the answers and story
+/// routes write.
 fn file_route_name(l: &Lesson, name: &str) -> Result<(), WorkError> {
-    if name == ANSWERS_FILE || !may_store(l, name) {
+    if name == ANSWERS_FILE || name == STORY_PATH_FILE || !may_store(l, name) {
         return Err(WorkError::NotEditable(name.to_string()));
     }
     Ok(())

@@ -631,6 +631,21 @@ async fn every_lesson_route_acts_for_the_team() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     covered.push((Method::POST, "/api/lessons/{id}/{key}/preview-check"));
+    // story: the case has no story lesson, so a member gets past the gate
+    // to the route's own 404, and nothing is recorded. The route reads and
+    // writes the path, and records an ending, as the gate's learner, as
+    // check does.
+    let (status, body) = s
+        .send_as(
+            Some(&a),
+            Method::POST,
+            &format!("{}/story", lesson(key)),
+            Some(json!({"path": []})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "this lesson is not a story");
+    covered.push((Method::POST, "/api/lessons/{id}/{key}/story"));
 
     // answers: the accusation's boxes are the table's.
     let acc = "accusation-no-sql";

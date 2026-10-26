@@ -179,6 +179,47 @@ impl Workspace {
             .map_err(|_| WorkspaceError::NotEditable(ANSWERS_FILE.to_string()))
     }
 
+    /// `story_path.txt` in the working copy of a story lesson; any other
+    /// lesson has none. Never a file route's name ([`target`](Self::target)):
+    /// only the story route writes it.
+    fn story_path_target(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<PathBuf, WorkspaceError> {
+        let name = crate::work_store::STORY_PATH_FILE;
+        if l.work_area != crate::module::WorkArea::Story {
+            return Err(WorkspaceError::NotEditable(name.to_string()));
+        }
+        safe_join_existing(&self.dir(learner_id, m, l)?, name)
+            .map_err(|_| WorkspaceError::NotEditable(name.to_string()))
+    }
+
+    /// The saved story path's text; `NotFound` before the first save.
+    pub fn read_story_path(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<String, WorkspaceError> {
+        Ok(fs::read_to_string(
+            self.story_path_target(learner_id, m, l)?,
+        )?)
+    }
+
+    /// Saves the story path's text.
+    pub fn write_story_path(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+        text: &str,
+    ) -> Result<(), WorkspaceError> {
+        fs::write(self.story_path_target(learner_id, m, l)?, text)?;
+        Ok(())
+    }
+
     /// The saved boxes' file text; `NotFound` before the first save.
     pub fn read_answers(
         &self,

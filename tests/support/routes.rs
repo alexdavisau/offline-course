@@ -39,6 +39,7 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/lessons/{id}/{key}/answers"),
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),
     (Method::POST, "/api/lessons/{id}/{key}/hint"),
+    (Method::POST, "/api/lessons/{id}/{key}/story"),
     (Method::GET, "/api/progress"),
     (Method::GET, "/api/prefs"),
     (Method::PUT, "/api/prefs"),

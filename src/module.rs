@@ -1362,6 +1362,39 @@ pub fn learner_sections(body: &str) -> (String, Option<String>) {
     (shown, hint.filter(|h| !h.trim().is_empty()))
 }
 
+/// A story lesson's body as the player shows it (Adventure_Design §3.2):
+/// the shown body without its `## Brief` and `## Final question`, and each
+/// of those sections' text on its own (the final question waits for a
+/// good ending). Takes what [`learner_sections`] shows.
+pub struct StorySections {
+    pub rest: String,
+    pub brief: Option<String>,
+    pub final_question: Option<String>,
+}
+
+pub fn story_sections(shown: &str) -> StorySections {
+    let hs = headings(shown);
+    let mut out = StorySections {
+        rest: shown[..hs.first().map_or(shown.len(), |h| h.start)].to_string(),
+        brief: None,
+        final_question: None,
+    };
+    for (i, h) in hs.iter().enumerate() {
+        let next = hs.get(i + 1).map_or(shown.len(), |n| n.start);
+        let slot = match (h.level, h.text.as_str()) {
+            (2, "Brief") => &mut out.brief,
+            (2, "Final question") => &mut out.final_question,
+            _ => {
+                out.rest.push_str(&shown[h.start..next]);
+                continue;
+            }
+        };
+        slot.get_or_insert_with(String::new)
+            .push_str(&shown[h.end..next]);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::learner_sections;
