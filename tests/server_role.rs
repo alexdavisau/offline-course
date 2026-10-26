@@ -652,8 +652,21 @@ async fn bundled_answer_lessons_all_run_on_server() {
         assert_eq!(c["local_lessons"], module_local, "{}", m.id);
         assert_eq!(c["runs_here"], module_local < rows.len(), "{}", m.id);
     }
-    assert_eq!(here, 115, "answer lessons");
-    assert_eq!(here + local, 265, "all lessons");
+    // The totals come from the folders on disk, so a new course needs no edit here.
+    let (on_disk, errors) = load_modules(&modules);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        set.modules.len(),
+        on_disk.len(),
+        "every bundled module is served"
+    );
+    let lessons: Vec<_> = on_disk.iter().flat_map(|m| m.lessons()).collect();
+    let answers = lessons
+        .iter()
+        .filter(|l| l.work_area == WorkArea::Answer)
+        .count();
+    assert_eq!(here, answers, "answer lessons");
+    assert_eq!(here + local, lessons.len(), "all lessons");
 }
 
 #[tokio::test]
@@ -1222,8 +1235,18 @@ async fn bundled_placement() {
         assert_eq!(c["local_lessons"], module_local, "{}", m.id);
         assert_eq!(c["runs_here"], module_local < rows.len(), "{}", m.id);
     }
-    assert_eq!((answer, code), (115, 105), "answer and code lessons here");
-    assert_eq!(answer + code, 220);
+    let (on_disk, _) = load_modules(&modules);
+    let lessons: Vec<_> = on_disk.iter().flat_map(|m| m.lessons()).collect();
+    let answers = lessons
+        .iter()
+        .filter(|l| l.work_area == WorkArea::Answer)
+        .count();
+    assert_eq!(answer, answers, "answer lessons here");
+    assert_eq!(
+        answer + code + local.len(),
+        lessons.len(),
+        "every lesson placed"
+    );
     assert_eq!(local.len(), 45, "{local:?}");
     // The 45: the terminal and Neovim lessons, and the one editor lesson
     // whose check and Run run Neovim on the host.
