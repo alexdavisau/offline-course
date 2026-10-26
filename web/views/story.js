@@ -9,7 +9,7 @@
 
 import * as api from "../api.js";
 import { h, formatNumber } from "../ui.js";
-import { notebookItems, reviewLines, cutPath } from "./story_view.js";
+import { notebookItems, reviewLines, cutPath, present } from "./story_view.js";
 
 const BACK = "Back one step";
 const START_AGAIN = "Start again";
@@ -44,21 +44,24 @@ export function storyArea(panel, answer, id, key, l, ctx) {
   const live = h("div", { class: "story-live", "aria-live": "polite" }, scene);
   panel.append(briefBox, live, notebook, finalBox, reviewBox);
 
-  const toggle = h("button", { type: "button", class: "notebook-toggle", id: "notebook-title", onclick: () => {
+  const toggle = h("button", { type: "button", class: "notebook-toggle", onclick: () => {
     notebookOpen = !notebookOpen;
     drawNotebook();
   } });
   const list = h("ul", { class: "notebook-list" });
-  notebook.append(h("h2", { class: "story-heading notebook-head" }, toggle), list);
+  const heading = h("h2", { class: "story-heading notebook-head", id: "notebook-title" });
+  notebook.append(heading, list);
   const onPhone = () => drawNotebook();
   phone.addEventListener("change", onPhone);
 
   function drawNotebook() {
     const nb = notebookItems(last ? last.facts : []);
-    toggle.textContent = nb.label;
-    // The toggle only works on a phone; wider, the notebook is always open.
-    toggle.disabled = !phone.matches;
-    toggle.setAttribute("aria-expanded", String(!phone.matches || notebookOpen));
+    // Only on a phone is the heading a toggle; wider it is a plain heading and the notebook is always open.
+    if (phone.matches) {
+      toggle.textContent = nb.label;
+      toggle.setAttribute("aria-expanded", String(notebookOpen));
+      if (heading.firstChild !== toggle) heading.replaceChildren(toggle);
+    } else heading.replaceChildren(nb.label);
     notebook.dataset.open = String(notebookOpen);
     list.replaceChildren(...(nb.items.length ? nb.items.map((t) => h("li", {}, t)) : [h("li", { class: "muted" }, "Nothing yet.")]));
   }
@@ -158,15 +161,17 @@ export function storyArea(panel, answer, id, key, l, ctx) {
 
   /** The path review: once the final answer has passed. */
   function drawReview() {
-    const lines = last && last.final_unlocked && ctx.story.passed() ? reviewLines(last.review) : null;
+    const lines = last && last.final_unlocked && ctx.story.passed() ? reviewLines(last.review, last.path) : null;
     reviewBox.hidden = !lines;
     if (!lines) return;
     reviewBox.replaceChildren(
+      ...present([
       h("h2", { class: "story-heading" }, "Your path"),
       h("p", { class: "story-summary" }, lines.summary),
       lines.verdict ? h("p", {}, lines.verdict) : null,
       lines.detours.length ? h("ul", { class: "story-detours" }, lines.detours.map((d) => h("li", {}, d))) : null,
       lines.best.length ? h("p", { class: "story-best" }, h("strong", {}, "Best path: "), lines.best.join(" → ")) : null,
+      ]),
     );
   }
 

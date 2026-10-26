@@ -2,7 +2,7 @@
 // The story player's pure rules (Plan 6 Task 5): the notebook and the path review.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { notebookItems, reviewLines, cutPath, hiddenFile } from "../../web/views/story_view.js";
+import { notebookItems, reviewLines, cutPath, hiddenFile, present } from "../../web/views/story_view.js";
 
 const EN = { locale: "en-AU" };
 
@@ -31,8 +31,9 @@ test("the review compares the path with the best path and names each detour", ()
     steps: 9,
     best_steps: 6,
     detours: [{ step: 2, cost: "Half a day waiting for replies" }],
+    best: ["start", "channel", "lineage"],
     best_choices: ["Ask in the channel", "Check the lineage"],
-  }, EN);
+  }, ["start", "x", "y", "z", "channel", "lineage", "a", "b", "fix"], EN);
   assert.equal(lines.summary, "Your path: 9 steps · Best path: 6 steps");
   assert.deepEqual(lines.detours, ["Step 2: Half a day waiting for replies"]);
   assert.equal(lines.verdict, null);
@@ -40,14 +41,14 @@ test("the review compares the path with the best path and names each detour", ()
 });
 
 test("the best path takes no detour line and says so", () => {
-  const lines = reviewLines({ steps: 4, best_steps: 4, detours: [], best_choices: ["a", "b", "c"] }, EN);
+  const lines = reviewLines({ steps: 4, best_steps: 4, detours: [], best: ["a", "b", "c", "d"], best_choices: ["a", "b", "c"] }, ["a", "b", "c", "d"], EN);
   assert.equal(lines.summary, "Your path: 4 steps · Best path: 4 steps");
   assert.deepEqual(lines.detours, []);
   assert.equal(lines.verdict, "You took the best path.");
 });
 
 test("one step is singular", () => {
-  assert.equal(reviewLines({ steps: 1, best_steps: 1, detours: [], best_choices: [] }, EN).summary, "Your path: 1 step · Best path: 1 step");
+  assert.equal(reviewLines({ steps: 1, best_steps: 1, detours: [], best: ["a"], best_choices: [] }, ["a"], EN).summary, "Your path: 1 step · Best path: 1 step");
 });
 
 test("a missing review gives nothing to show", () => {
@@ -65,4 +66,22 @@ test("the saved path is never listed as a file", () => {
   assert.equal(hiddenFile("story_path.txt.conflict"), true);
   assert.equal(hiddenFile("answer.txt"), false);
   assert.equal(hiddenFile("answer.txt.conflict"), false);
+});
+
+test("the same length is not the best path", () => {
+  const review = { steps: 4, best_steps: 4, detours: [{ step: 3, cost: "A loop" }], best: ["start", "channel", "lineage", "fix"], best_choices: ["a", "b", "c"] };
+  const lines = reviewLines(review, ["start", "channel", "start", "fix"], EN);
+  assert.equal(lines.verdict, "Your path was as short as the best one.");
+  assert.equal(reviewLines({ ...review, detours: [] }, ["start", "channel", "lineage", "fix"], EN).verdict, "You took the best path.");
+  // A longer path says neither.
+  assert.equal(reviewLines({ ...review, steps: 6 }, ["start", "channel", "start", "channel", "lineage", "fix"], EN).verdict, null);
+});
+
+test("no child is a null that the DOM would print as text", () => {
+  const kids = present([null, "a", undefined, false, [null, "b"]]);
+  assert.deepEqual(kids, ["a", "b"]);
+  assert.ok(!kids.some((k) => String(k) === "null"));
+  // The review's own lines hold no null either.
+  const lines = reviewLines({ steps: 2, best_steps: 2, detours: [], best: ["a", "b"], best_choices: ["x"] }, ["a", "b"], EN);
+  assert.ok(Object.values(lines).flat().every((v) => v === null || typeof v === "string"));
 });

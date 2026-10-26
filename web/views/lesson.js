@@ -17,7 +17,7 @@ import { linkAction } from "../links.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
 import { seatedText, LOBBY_LINE } from "./event_entry.js";
 import { storyArea } from "./story.js";
-import { hiddenFile } from "./story_view.js";
+import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
 
 // ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
@@ -2052,7 +2052,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     h("div", { class: "outcome-region", "aria-live": "polite" }, goals, passBox),
     h("div", { class: "outcome-region", "aria-live": "polite" }, previewResult),
     status,
-    here ? (actionBar.append(runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), isStory ? null : resetBtn), actionBar) : null,
+    here ? (actionBar.append(...present([runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), isStory ? null : resetBtn])), actionBar) : null,
   );
   // The panels are tab panels only while the tabs show (phones); on wider
   // screens both sit side by side and the hidden tabs must not label them.
