@@ -139,7 +139,7 @@ export function streakChip(summary) {
 export function compactChip(summary) {
   const n = summary.streak;
   const streak = h("span", { class: "compact-part", "aria-label": n > 0 ? `${n}-day streak` : "No streak yet" }, icon("flame", 16), String(n));
-  const xp = h("span", { class: "compact-part", "aria-label": `Level ${summary.level}, ${formatNumber(summary.xp)} XP` }, `${formatNumber(summary.xp)} XP`);
+  const xp = h("span", { class: "compact-part", "aria-label": `Level ${summary.level}, ${formatNumber(summary.xp)} XP` }, formatNumber(summary.xp), h("span", { class: "xp-unit" }, " XP"));
   return h("span", { class: "chip compact-chip" }, streak, xp);
 }
 

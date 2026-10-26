@@ -1585,6 +1585,18 @@ select:focus-visible { border-color: var(--accent); }
 @media (max-width: 430px) {
   .signed-in .topbar nav a, body:not(.signed-in):not(.signed-out) .topbar nav a { padding: 0 5px; }
   .signed-in .compact-chip, body:not(.signed-in):not(.signed-out) .compact-chip { padding: 4px 7px; gap: 6px; }
+  /* With the streak and XP chip showing, the row's sides come in and the
+     chip drops its "XP" (still in its label for screen readers). */
+  .game-on .topbar:has(.compact-chip) { padding-left: 8px; padding-right: 8px; }
+  .game-on .compact-chip { padding: 4px 6px; gap: 4px; }
+  .compact-chip .xp-unit { display: none; }
+}
+/* Phones: whatever the chip and the links add up to, the header never
+   scrolls sideways. A row that still doesn't fit puts its end (chip and
+   account) on a line of its own, never off the screen. */
+@media (max-width: 480px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar-end { flex: none; }
 }
 
 /* ---------- facilitator console (Plan 2d, server role) ----------

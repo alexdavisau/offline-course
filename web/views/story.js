@@ -132,8 +132,10 @@ export function storyArea(panel, answer, id, key, l, ctx) {
     scene.replaceChildren(...kids);
 
     const unlocked = !!out.final_unlocked;
-    // The final question is drawn only once it is open (the lesson JSON carries it early).
-    if (unlocked && !finalText.hasChildNodes() && l.final_question_html) ctx.html(finalText, l.final_question_html);
+    // The final question comes with a good ending (the story route), or
+    // with the lesson when the saved path already ends at one.
+    const question = out.final_question_html || l.final_question_html;
+    if (unlocked && !finalText.hasChildNodes() && question) ctx.html(finalText, question);
     finalBox.hidden = !unlocked;
     if (unlocked !== wasUnlocked) {
       wasUnlocked = unlocked;
