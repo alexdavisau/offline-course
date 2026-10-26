@@ -1,0 +1,6 @@
+id = "governance-adventures"
+version = "0.1.0"
+title = "Governance adventures"
+kind = "adventure"
+summary = "Choose-your-own-adventure stories about trusting data: endorsed sources, shared definitions, lineage, owners and the impact of a change."
+glyph = "map"
