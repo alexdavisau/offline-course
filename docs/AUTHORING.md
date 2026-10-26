@@ -20,6 +20,7 @@ Contents:
 12. [Annotated examples](#12-annotated-examples)
 13. [Before you hand it over](#13-before-you-hand-it-over)
 14. [Starter module](#14-starter-module), and [importing a course](#142-importing-a-course)
+15. [Adventures](#15-adventures)
 
 ---
 
@@ -68,7 +69,7 @@ glyph = "py"
 | `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). An imported course can't use `upload`, which is reserved, nor, on a server started with `--modules` (for development; the deployed server has none), the id of a course in that folder (§14.2). |
 | `version` | yes | A string, `MAJOR.MINOR.PATCH` exactly (`"0.1.0"`): three whole numbers with no leading zeros, and no pre-release or build suffix (`"1.0.0-beta"`). Recorded with each progress event. An import refuses any other form, and each new import of a course needs a higher version (§14.2). |
 | `title` | yes | Shown on the library card and module page. |
-| `kind` | yes | A string. Use `"tech"` for technical modules. |
+| `kind` | yes | A string. Use `"tech"` for technical modules, `"case"` for events (§11), and `"adventure"` for a module of choose-your-own-adventure stories (§15). Nothing branches on it: the behaviour hangs off the `story` work area (§8), so a story lesson may sit in a module of any kind. `"adventure"` only sets the wording in the library and the insights. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
 | `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer decides anything on a server: each lesson's work area, check and Run do, and whether the server has the sandbox (§8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
@@ -489,6 +490,7 @@ One per lesson.
 | `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
 | `terminal` | A real shell, the clean **course shell** (§8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
+| `story` | A choose-your-own-adventure: scenes with two to four choices each, a notebook of facts found, and, after a good ending, a final question. | An adventure (§15). | `answer` only: the final question |
 | `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal (with `nvim_config = "lesson"`, `nvim -n` in a sandbox: §8.2). **Reopen** after quitting. | Vim motions and editing; Neovim configuration (§8.2). | `file_equals`, or `criteria` for projects. Lesson mode: `command` with the §8.2 recipe |
 
 - **Editor highlighting** comes from the file extension: `.py`, `.sql`, `.rs`, `.lua`, `.toml`, `.md`. Anything else is plain text.
@@ -1116,7 +1118,7 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Check:** says in plain words what is tested. A project's Check also names the lessons it draws on, by title.
 - **Say the number's form.** Whenever an answer or a query result is a number the learner works out, the Try it (or the answers box's label) says what form is expected, as a slight hint: "a whole number", "to one decimal place", "as a percentage to one decimal place", "in minutes". It matters most where integer and float differ: SQLite's `7/2` gives `3`, and `AVG` gives a float. Never give the value, and choose a form that doesn't rule out the likely mistake: for an `AVG` that might be 6 or 3.6, say "to one decimal place", not "a whole number". A stored value shown unchanged (a column of prices) needs no hint. Checks still accept the equivalent forms where they can (`85` = `85.0`): `match = "number"`, `sql_rows` and `sqlcheck` already do, and so does a Python check with `exact_type=False`. A Python check that keeps the type exact (because the type is the lesson) does not, so there the hint must match what it tests. The hint is there so a learner who did the right thing is never failed for a form nobody asked for.
 - **Checks never fail correct work.** Accept every reasonable right answer (spacing, quotes, `10` versus `10.0`, any order the task doesn't fix) and reject the typical mistakes. Before handing over, try your check against several correct variants and several typical mistakes, and record what you tried.
-- **Every chapter ends in a project.** The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, §5.7, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
+- **Every chapter ends in a project.** (Story lessons are exempt: an adventure is a lesson of its own, not a project, and a chapter of adventures needs no project at its end. A story pass earns project XP, 150, because the final question is only reachable by playing the story through.) The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, §5.7, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
   - **The project's Example shows one step of the pattern on different data, never the whole flow.** The vim project shows one of each kind of fix on a different, smaller file; the Python project shows the receipt for a single different item, not the three items and the split. If copying the Example and changing the names would finish the task, it shows too much.
   - Goals should cover the whole task. A final "matches exactly" goal (as in the vim project) is good when the result is one exact file, but isn't required. It uses only ideas from its own and earlier chapters.
 - **A running project (recommended).** Each chapter's project extends the previous one where it can, so the module builds one useful thing; where it can't, keep the theme and say so honestly. In the Python module, Values to Calculations is a theme link: "Like the café order, this stores each item as a name, quantity and price in cents…" (the receipt is a new program). Calculations to Decisions is a true extension: the bill-discount project starts from the split-the-bill receipt and adds to it, and later chapters grow it into a full bill splitter.
@@ -1620,6 +1622,9 @@ Work through this list for each module.
 
   Use only keys taught by that lesson or earlier ones. In a lesson-mode lesson, replay inside the sandbox form instead, never with `--clean` (§8.2). Replay the Try it's test-drive steps too, starting from the solution (§8.2). A replay may differ from the solution by blank lines only.
 - [ ] Preview a lesson in the app: `cargo run -- local --modules <dir> --port 4800`, open a lesson and add `?preview=1` to its route (e.g. `#/l/<id>/<key>?preview=1`) for a button that runs the check against the solution. Check that it reads well at phone width too (390×844: no sideways scroll, controls at least 44 px tall), and `document.documentElement.scrollWidth` is 390 on every answer and editor lesson (check each one, not a sample). If you have no browser, say so when you hand the module over: the reviewer does this check.
+- [ ] Adventures (§15): `trainer validate` is clean, with no story line in its output.
+- [ ] Adventures: every fatal ending's `better` reads well on its own, as advice to someone who has just lost, and says why the better move is better.
+- [ ] Adventures: the story was played once to each ending, fatal and good, in the app (or the path replayed), and each fatal ending's "Go back" step is the one that really sealed it.
 - [ ] Finally:
 
   ```sh
@@ -1979,3 +1984,225 @@ The file and size caps are for the whole package, not each course: a package ove
 - **Who sees an imported course.** A GitHub import takes no visibility rule: a new course from it is visible to everyone, as an upload without one is. Set who sees it on the course's page afterwards.
 
 **Where errors show.** The import's report on the course management screens lists each refused course's problems as `file:line: reason`, naming files by their place in the course, as `validate` prints them, with the lessons checked statically only and the files skipped. A refused course leaves nothing installed, and its log keeps the outcome. Run `trainer validate` (and `trainer validate --sandbox` where you have the runtime) before importing: an import refuses what they report. On a server, the import's report is the check: a dry run vets every course in the server's own sandbox, so use **Validate only** to check a package there before installing it.
+
+## 15. Adventures
+
+An adventure is a choose-your-own-adventure lesson. The learner reads a scene, picks one of two to four choices, and learns facts as they go (a notebook called **What you know**). Wrong turns can end in a **fatal ending**: the story says what happened, names the decision that sealed it, and offers a better move. A **good ending** unlocks one final question, an ordinary `answer` check; a correct answer passes the lesson. Then a path review shows the learner's path against the best path.
+
+An adventure is a lesson with `work_area = "story"`, so it has progress, a pass, sync, assignments and a library card like any other lesson (design: `Adventure_Design.md` in the Nexus, `12_Personal_Projects/Offline_Course/`). A module of adventures has `kind = "adventure"` (§2); a story lesson may sit in a module of any kind. A story pass earns 150 XP, the same as a project (§11).
+
+### 15.1 The lesson folder
+
+```
+<module>/
+  module.toml                         # kind = "adventure"
+  01-adventures/
+    _chapter.md
+    01-the-number-that-doesnt-match/
+      lesson.md                       # front matter, # Title, ## Brief, ## Final question, ## Hint
+      facts.toml                      # the notebook's lines
+      scenes/
+        start.md                      # the first scene (required)
+        inventory.md                  # one file per scene: <id>.md
+        ...
+  solutions/01-adventures/01-the-number-that-doesnt-match/
+    answer.txt                        # the final question's answer
+```
+
+| File | Holds |
+| --- | --- |
+| `lesson.md` | Front matter: `key`, `work_area = "story"`, and a `[check]` that is an `answer` check (§5.1) for the final question. No `editable`, no `[run]`. Body: `# Title`, then `## Brief` (the situation, shown before step 1), `## Final question` (shown only after a good ending) and `## Hint` (also held back until a good ending). The loader reports any of the three headings that is missing. |
+| `facts.toml` | One `[[facts]]` table per notebook line, with `id` and `text`. |
+| `scenes/<id>.md` | One scene per file: TOML front matter between `+++` lines, then the story text in Markdown. The `id` must match the file name. |
+| `solutions/.../answer.txt` | The final question's answer, as for any `answer` lesson (§9). The check must pass on it. |
+
+Scene and fact ids use letters, digits, `_` and `-` only. Story lessons have no starter files.
+
+### 15.2 Scene keys
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Matches the file name. `start` is the first scene. |
+| `question` | no | The prompt above the choices ("What do you do first?"). Leave it out on an ending. |
+| `reveals` | no | Fact ids added to the notebook on arriving at this scene. |
+| `[[choices]]` | on every scene that isn't an ending | One table per choice: `text` (the button), `to` (a scene id), optional `needs` (fact ids) and optional `cost`. |
+| `ending` | no | `"fatal"` or `"good"`. An ending has no choices. |
+| `decisive` | on a fatal ending | The id of the scene whose choice sealed this ending. |
+| `better` | on a fatal ending | The better move, in Markdown. |
+
+Unknown keys are errors, in scenes, choices and `facts.toml`: `unknown key "foo"`.
+
+A choice has four keys:
+
+| Choice key | Meaning |
+| --- | --- |
+| `text` | The button's label. |
+| `to` | The scene it leads to. Two choices in one scene can't lead to the same scene. |
+| `needs` | Fact ids. The choice is **hidden**, not greyed out, until the learner knows all of them (§15.3). |
+| `cost` | One line shown in the path review when the learner took this choice and it was a detour from the best path. Say what it cost in time or trust. |
+
+### 15.3 Hidden choices: `needs`
+
+A choice with `needs = ["owner"]` doesn't show until the notebook holds the fact `owner`, which some earlier scene's `reveals` added. It is hidden so that it doesn't point the way. The notebook holds only what *this* learner has found, so two learners on different paths see different buttons.
+
+A scene can be reached with several different notebooks, and each must leave at least one choice visible. Give every scene a choice with no `needs`, or make sure the facts it needs are certain to have been found on every route in.
+
+### 15.4 Endings
+
+- A **good** ending (`ending = "good"`) leads to the final question. Any good ending counts.
+- A **fatal** ending (`ending = "fatal"`) must have `decisive` and `better`.
+  - `decisive` is the scene whose choice made this ending certain, not just the last click. It must lie on **every** path to the ending, so that "the decision that sealed it" is always true.
+  - `better` says what the better move was, and why, in Markdown. The learner sees it next to **Go back to step N** (the decisive step) and **Start again**.
+- A story needs at least one good ending.
+
+### 15.5 The best path is computed
+
+Never write the best path. The validator and the player compute it: the shortest path from `start` to any good ending that respects `needs`, with ties broken by choice order (the earlier choice wins). So it can't drift from the story. The path review compares the learner's path with it and lists each choice the learner took that wasn't the best path's move at that step and has a `cost`.
+
+### 15.6 Going back
+
+Going back is allowed at any time and costs nothing. **Back one step** drops the last scene from the learner's path. On a fatal ending, **Go back to step N** returns to the `decisive` scene's last visit on that path. Either way the notebook is rebuilt from the path that remains, so the learner doesn't keep facts found on the path that failed. The learner's path is saved with their progress, so a reload or another device carries on from the same step.
+
+### 15.7 The final question
+
+The final question is an ordinary `answer` check in `lesson.md`, and any `match` mode of §5.1 works. It, the hint and **Show answer** are refused until the learner's saved path ends at a good ending: the server answers `reach a good ending first`. Write the question so that it can only be answered well by a learner who found the facts the good endings rest on, and so that the facts the story gives (not outside knowledge) decide the answer. Keep `hint` in `[check]` and `## Hint` in the body, as for any lesson.
+
+### 15.8 What `validate` checks
+
+`trainer validate` checks the story as part of the module, so a downloaded module is checked too. Each problem is reported as `file:line: reason`. These are the reasons, exactly as printed (`<…>` stands for your ids and files).
+
+Loading the files:
+
+| Message | Meaning |
+| --- | --- |
+| `missing `## Brief` heading`, `missing `## Final question` heading`, `missing `## Hint` heading` | `lesson.md` lacks a required heading. |
+| `a story lesson's final question needs an answer check` | The `[check]` isn't `type = "answer"`. |
+| `cannot read facts.toml: <reason>` | `facts.toml` is missing or unreadable. |
+| `cannot read scenes folder: <reason>` | There is no `scenes/` folder. |
+| `cannot read scene: <reason>` | A scene file can't be read. |
+| `scene id "<id>" must match the file name "<name>" (letters, digits, `_` and `-` only)` | The `id` key and the file name differ, or use other characters. |
+| `unknown key "<name>"` | A key this format doesn't have. TOML syntax errors are reported with the parser's own message. |
+
+The story's map:
+
+| Message | Meaning |
+| --- | --- |
+| `a story lesson can't have editable files` | A story lesson has an `editable` list. |
+| `a story needs scenes/start.md` | There is no `start` scene. |
+| `reveals "<fact>", which facts.toml doesn't define` | A `reveals` names an unknown fact. |
+| `needs "<fact>", which facts.toml doesn't define` | A `needs` names an unknown fact. |
+| `choice leads to "<scene>", which has no scene` | A `to` names a scene with no file. |
+| `two choices lead to "<scene>"; give each choice its own scene` | One scene has two choices with the same `to`. |
+| `an ending scene can't have choices` | An `ending` scene also lists `[[choices]]`. |
+| `a fatal ending needs decisive and better` | A fatal ending lacks `decisive`, or its `better` is empty. |
+| `decisive scene "<scene>" isn't on every path to this ending` | There is a way to this ending that avoids the `decisive` scene. |
+| `no path reaches this scene` | No route from `start`, with `needs` respected, arrives at the scene: an orphan. |
+| `a learner can arrive here with no visible choice` | On some route the scene has no choice whose `needs` are all met. When the cause is hidden choices, it ends ` (needs: <facts>)`, naming the missing facts. |
+| `from here no ending can be reached` | A trap: a state a learner can reach but never finish from. Loops are allowed; traps aren't. |
+| `needs "<fact>", but no reachable scene reveals it first` | A choice that no learner can ever see, because nothing reveals the fact before that scene. |
+| `no good ending can be reached` | Every ending a learner can reach is fatal. |
+| `too many fact combinations to check (over <limit>)` | The story has too many (scene, facts known) combinations to certify. Reduce the facts that vary the map: reveal fewer, or merge scenes. |
+
+The final question is validated like any `answer` lesson: its check must pass on `solutions/.../answer.txt` and fail on a wrong or empty answer (§5.1, §13).
+
+### 15.9 Writing rules
+
+These are the standard for every adventure (design §3.7). The loader and `validate` can't check them.
+
+- **Brand-neutral.** No real companies or products. The story teaches what a data catalogue does (trusted sources, a glossary, lineage, owners, impact) without naming one.
+- **Two to four choices a step.** One choice isn't a decision. More than four isn't readable on a phone.
+- **Every wrong turn is plausible to a newcomer.** A fatal choice should be something a careful person new to the job might do for a good reason ("it's the one the CEO looks at every week"). Never make the bad option obviously silly.
+- **Fatal endings are consequential but not absurd.** What happens is what would realistically happen, in story terms. No disasters out of proportion.
+- **`better` teaches.** It says what to do instead and why, without scolding.
+- **Every detour's `cost` says what it cost in time or trust.** "A day of chasing replies, with the board pack a day closer" says more than "slower".
+- **6 to 15 steps on the best path.** Shorter is a quiz, longer loses the learner. A story is a few minutes' read, not a chapter.
+- **The facts are the lesson.** Each fact is one plain sentence a learner could use later. The final question is answered from the facts the good endings rest on.
+- **Hide choices with `needs` to reward looking.** A choice that follows from a fact the learner has found (an owner's name, a pipeline) is hidden until they've found it, so that nothing greyed out gives the answer away.
+- Australian English, as everywhere else in a module.
+
+### 15.10 Annotated example
+
+From `modules/governance-adventures/01-adventures/01-the-number-that-doesnt-match/`: a learner is an analyst whose dashboard figure doesn't match Finance's.
+
+The first scene, `scenes/start.md`. It reveals a fact on arrival and offers three choices, one of which is a plausible wrong turn that leads straight to a fatal ending, and one a detour with a `cost`:
+
+````
++++
+id = "start"
+question = "What do you do first?"
+reveals = ["builder"]
+
+[[choices]]
+text = "Search the data inventory for revenue"
+to = "inventory"
+
+[[choices]]
+text = "Ask around the team who knows how the dashboard works"
+to = "asked"
+cost = "A day of chasing replies, with the board pack a day closer"
+
+[[choices]]
+text = "Use the dashboard's figure: it's the one the CEO looks at every week"
+to = "dashboard-figure"
++++
+It's Tuesday morning. The CEO's dashboard says September revenue was $4.82m. Finance's month-end report says $4.46m. That's an 8% gap, and the board pack locks on Thursday.
+
+Jordan Ellis built the dashboard. He left last month, and none of what he built is described anywhere you've looked so far.
+````
+
+A scene with `needs`, `scenes/change-log.md`. The first choice appears only once the learner knows who owns the data (`owner`, revealed in the `glossary` scene); the third is a plausible fatal shortcut:
+
+````
++++
+id = "change-log"
+question = "You know what changed. What do you do?"
+reveals = ["change"]
+
+[[choices]]
+text = "Ask Priya to confirm the board figure and the cause"
+to = "ask-priya"
+needs = ["owner"]
+
+[[choices]]
+text = "Look up the data's owner in the business glossary"
+to = "glossary"
+
+[[choices]]
+text = "Revert the pipeline change yourself, so the dashboard matches Finance tonight"
+to = "reverted"
++++
+The pipeline change log for orders_to_revenue has one entry in the last two months. Three weeks ago, Jordan changed the refunds step "to speed up the nightly run". Since that change, the refunds step is skipped: nothing that comes back from a customer is subtracted any more. The nightly run rebuilds the whole month, so all of September is now counted that way.
+
+The refunds ledger shows $0.33m of refunds for September. That's most of the $0.36m gap between the two figures.
+````
+
+A fatal ending, `scenes/dashboard-figure.md`: no choices; `decisive = "start"`, because the choice at `start` sealed it; `better` explains the better move:
+
+````
++++
+id = "dashboard-figure"
+ending = "fatal"
+decisive = "start"
+better = """
+Search the data inventory first. The figure a senior person looks at isn't the same as the trusted one; the endorsed source, and its owner, tell you which number the business stands behind."""
++++
+The board pack goes out with $4.82m. At the board meeting the CFO's own slide shows $4.46m, and the chair asks which one the board is meant to believe.
+
+Nobody can explain the dashboard's figure, and the question lands on the analyst who put it in the pack.
+````
+
+An excerpt of `facts.toml`. Each fact is one plain sentence; `owner` is the one `change-log`'s hidden choice needs:
+
+````
+[[facts]]
+id = "builder"
+text = "Jordan Ellis built the CEO's dashboard and left last month. Nothing he built is described in the data inventory."
+
+[[facts]]
+id = "endorsed"
+text = "The data inventory marks finance.revenue_monthly as endorsed. Its September figure is $4.46m."
+
+[[facts]]
+id = "owner"
+text = "Priya Raman in Finance owns the revenue glossary term and finance.revenue_monthly."
+````
