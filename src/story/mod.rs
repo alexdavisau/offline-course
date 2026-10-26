@@ -4,6 +4,8 @@
 //! files; whether the story makes sense (reachable scenes, sound `needs`)
 //! is the validator's job, so a half-written story still loads.
 
+pub mod engine;
+
 use crate::diag::Diagnostic;
 use crate::frontmatter::split_front_matter;
 use crate::module::{is_identifier, key_line, toml_error};
