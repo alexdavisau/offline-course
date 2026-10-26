@@ -2,7 +2,7 @@
 
 This is the format reference for writing a course module, for people and for AI. With only this file and a topic, you should be able to write a module that passes `trainer validate`.
 
-Everything here is checked against the code (`src/module.rs`, `src/frontmatter.rs`, `src/check/`, `src/validate.rs`, `src/courses/`, `src/web/`) and the bundled modules in `modules/`. The design behind it is §3.1, §3.2, §3.3 and §3.7 of `Framework_Design.md` in the Nexus (`12_Personal_Projects/Offline_Course/`).
+Everything here is checked against the code (`src/module.rs`, `src/frontmatter.rs`, `src/check/`, `src/validate.rs`, `src/courses/`, `src/web/`) and the bundled modules in `modules/`. The design behind it is sections 3.1, 3.2, 3.3 and 3.7 of `Framework_Design.md` in the Nexus (`12_Personal_Projects/Offline_Course/`).
 
 Contents:
 
@@ -28,27 +28,27 @@ Contents:
 
 ```
 modules/<id>/
-  module.toml                          the module's manifest (§2)
+  module.toml                          the module's manifest (section 2)
   01-<chapter>/
-    _chapter.md                        the chapter title (§3)
+    _chapter.md                        the chapter title (section 3)
     01-<lesson>/
-      lesson.md                        front matter + body (§4–§7)
-      main.py, practice.txt, …         starter files: what the learner starts with (§9)
+      lesson.md                        front matter + body (sections 4–7)
+      main.py, practice.txt, …         starter files: what the learner starts with (section 9)
       check.py, check.sh, …            check scripts (not editable, never shown)
     02-<lesson>/
       …
   02-<chapter>/
     …
   solutions/
-    01-<chapter>/01-<lesson>/          files overlaid on the starter, or answer.txt (§9)
-  _lib/                                shared helpers, e.g. checkkit.py (§10)
-  assets/                              lesson images: PNG, WebP or JPEG (§7)
+    01-<chapter>/01-<lesson>/          files overlaid on the starter, or answer.txt (section 9)
+  _lib/                                shared helpers, e.g. checkkit.py (section 10)
+  assets/                              lesson images: PNG, WebP or JPEG (section 7)
 ```
 
 - **Order comes from folder names.** Chapters and lessons are sorted by folder name, so number them with a zero-padded prefix (`01-`, `02-`, … `10-`). Nothing is hard-coded.
 - **Skipped folders.** Any folder whose name starts with `_` or `.` is never a chapter or a lesson. Use `_lib/` for shared code. The folders named `solutions` and `assets` are never chapters.
 - **Every other folder in a chapter is a lesson** and must contain `lesson.md`. Plain files in a chapter folder (a shared `seed.sql`, say) are ignored by the loader, so they're a good home for data that several lessons share.
-- The lesson ID is `<module id>/<key>` and the learner's working copy lives at `<data-dir>/work/<learner>/<module id>/<key>/`. Folder names can change; keys must not (§4).
+- The lesson ID is `<module id>/<key>` and the learner's working copy lives at `<data-dir>/work/<learner>/<module id>/<key>/`. Folder names can change; keys must not (section 4).
 - A `README.md` in the module folder is not read by the app. Keep one if it helps reviewers.
 
 ## 2. `module.toml`
@@ -66,12 +66,12 @@ glyph = "py"
 
 | Key | Required | Value |
 | --- | --- | --- |
-| `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). An imported course can't use `upload`, which is reserved, nor, on a server started with `--modules` (for development; the deployed server has none), the id of a course in that folder (§14.2). |
-| `version` | yes | A string, `MAJOR.MINOR.PATCH` exactly (`"0.1.0"`): three whole numbers with no leading zeros, and no pre-release or build suffix (`"1.0.0-beta"`). Recorded with each progress event. An import refuses any other form, and each new import of a course needs a higher version (§14.2). |
+| `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). An imported course can't use `upload`, which is reserved, nor, on a server started with `--modules` (for development; the deployed server has none), the id of a course in that folder (section 14.2). |
+| `version` | yes | A string, `MAJOR.MINOR.PATCH` exactly (`"0.1.0"`): three whole numbers with no leading zeros, and no pre-release or build suffix (`"1.0.0-beta"`). Recorded with each progress event. An import refuses any other form, and each new import of a course needs a higher version (section 14.2). |
 | `title` | yes | Shown on the library card and module page. |
-| `kind` | yes | A string. Use `"tech"` for technical modules, `"case"` for events (§11), and `"adventure"` for a module of choose-your-own-adventure stories (§15). `kind` is a free label: nothing branches on it. `"adventure"` is the convention for a module of story lessons; the behaviour comes from `work_area = "story"` (§8), so a story lesson may sit in a module of any kind. |
+| `kind` | yes | A string. Use `"tech"` for technical modules, `"case"` for events (section 11), and `"adventure"` for a module of choose-your-own-adventure stories (section 15). `kind` is a free label: nothing branches on it. `"adventure"` is the convention for a module of story lessons; the behaviour comes from `work_area = "story"` (section 8), so a story lesson may sit in a module of any kind. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
-| `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer decides anything on a server: each lesson's work area, check and Run do, and whether the server has the sandbox (§8.3). |
+| `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer decides anything on a server: each lesson's work area, check and Run do, and whether the server has the sandbox (section 8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
 | `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
 
@@ -87,7 +87,7 @@ Each chapter folder needs `_chapter.md`. The app reads only its first `# ` headi
 
 A missing file, or one without a `# ` heading, is a validation error. Anything below the heading is not shown.
 
-**Every chapter ends in a project:** its last lesson (by folder order) must have `project = true`. `validate` rejects a chapter that doesn't (§11).
+**Every chapter ends in a project:** its last lesson (by folder order) must have `project = true`. `validate` rejects a chapter that doesn't (section 11).
 
 ## 4. `lesson.md`: front matter
 
@@ -122,15 +122,15 @@ python = "main.py"
 | --- | --- | --- | --- |
 | `key` | write it always | `key = "arithmetic"` | The lesson's stable ID. Letters, digits, `_`, `-`. **No number prefix** (`"arithmetic"`, not `"09-arithmetic"`). Unique in the module. Never rename a key once a module is in use: progress is stored against it. If omitted it defaults to the folder name, which is why it must always be written. |
 | `revision` | no | `revision = 1` | Defaults to `1`. Leave it at `1` for new lessons. Bump it only when you change what passes. A pass recorded at a lower revision then stops counting: the lesson shows as not done again, and its XP can be earned again. |
-| `work_area` | yes | `work_area = "editor"` | One of `"answer"`, `"editor"`, `"terminal"`, `"neovim"` (§8). `"web"` parses but isn't available in this version: don't use it. |
-| `editable` | editor and neovim: yes; terminal: when it needs files; answer: no | `editable = ["main.py"]` | The starter files copied into the learner's working copy, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a file of that name in the lesson folder (§9). The editor and Neovim open the **first** one, so order matters there; for terminal lessons order doesn't matter (§8.1). Leave it out for answer lessons. |
+| `work_area` | yes | `work_area = "editor"` | One of `"answer"`, `"editor"`, `"terminal"`, `"neovim"` (section 8). `"web"` parses but isn't available in this version: don't use it. |
+| `editable` | editor and neovim: yes; terminal: when it needs files; answer: no | `editable = ["main.py"]` | The starter files copied into the learner's working copy, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a file of that name in the lesson folder (section 9). The editor and Neovim open the **first** one, so order matters there; for terminal lessons order doesn't matter (section 8.1). Leave it out for answer lessons. |
 | `project` | last lesson of each chapter | `project = true` | Marks the chapter's project. Defaults to `false`. |
 | `builds_on` | projects | `builds_on = ["variables", "arithmetic"]` | Keys of **earlier** lessons in this module that the lesson uses. The lesson screen lists their titles under "You'll use". Naming the lesson itself, a later lesson or a key that doesn't exist is an error. |
-| `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config, in a sandbox of XDG folders inside the working copy; its checks use the §8.2 recipe. Use it only for lessons about Neovim's own config and plugins (§8.2); motion and editing lessons leave it out. |
-| `[check]` | yes | a table | How the lesson is checked (§5). |
-| `[run]` | no | a table | The Run button (§6). Editor lessons only. |
+| `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config, in a sandbox of XDG folders inside the working copy; its checks use the section 8.2 recipe. Use it only for lessons about Neovim's own config and plugins (section 8.2); motion and editing lessons leave it out. |
+| `[check]` | yes | a table | How the lesson is checked (section 5). |
+| `[run]` | no | a table | The Run button (section 6). Editor lessons only. |
 
-There is no top-level `hint` key. A lesson's hint is its `## Hint` section (§7). The answer check has its own `hint` field, a short line added to its failure message (§5.1).
+There is no top-level `hint` key. A lesson's hint is its `## Hint` section (section 7). The answer check has its own `hint` field, a short line added to its failure message (section 5.1).
 
 ## 5. Check types
 
@@ -165,11 +165,11 @@ The learner's answer has surrounding spaces trimmed. An empty answer fails with 
 | `regex` | the **whole** trimmed answer matches `expected` (it's wrapped as `^(?:expected)[.!?]*$`, so trailing sentence punctuation is always accepted and you never add it yourself; Rust regex syntax). The answer is tried as typed and then with one pair of wrapping quotes removed, so `(?i)no` accepts `no`, `"no"` and `'No'`: don't add quote classes such as `[\"']?` yourself. Use it to accept several forms, e.g. `expected = '(?i)(the\s+)?config(\s+folder)?'` accepts `config`, `the config folder` and `"Config"`. Write regexes as TOML literal strings `'…'`: they need no escaping of backslashes or `"`. |
 | `number` | both are numbers and differ by at most 1e-9, so `10`, `10.0` and ` 10 ` all match `"10"`. The answer may also be English number words from zero to one thousand (`ten`, `forty-five`, `forty five`, `one hundred and five`, any capitals), and may be followed by up to three words made only of letters, hyphenated or not (`10 customers`, `forty active customers`, `16 give-ups`). No part of a trailing word may be a number word or one of `and`, `or`, `half` and `quarter`, so `5 or 6`, `five or six`, `752 and-a-half` and `752 give-or-take-ten` fail. Also accepted: one leading hedge word from `about`, `around`, `roughly`, `approximately`, `exactly`, `only` and `just` (`about 752`; not `almost` or `nearly`, which change the value); a trailing `of [the] <number>` before the words, where the first number is the value (`752 of the 3075 deliveries`); a letter unit glued to the digits (`36h`, `44hrs`, `3days`); one leading `$` and one trailing `%` (`$4.50`, `75.5%`), also with a space (`$ 20`, `75 %`); and thousands commas (`1,000`, `$1,000.50`, `1,000 customers`), though not a comma in any other place (`1,00`, `10,5` and `1,0000` fail). Fractions in words (`a quarter of an hour`) aren't supported: ask in a fixed unit ("in minutes") instead. Use it for every numeric answer, and don't add regexes for units, symbols or number words: `number` already accepts them. |
 
-**Word answers: people write sentences.** A learner asked "which mode?" may type `Normal`, `normal mode` or `You're in Normal mode`. In `regex` mode, accept a short lead-in and tail around the word: `(?i)((you[’']?re|it[’']?s|you are|it is)\s+)?(in\s+)?normal(\s+mode)?` (phones type `’` as often as `'`; a pattern holding `'` goes in a TOML `'''…'''` string, as a `'…'` one can't hold it). For a yes/no question, accept the word followed by a reason, and spell out the likely phrasings that don't start with it: `(?i)(no\b|not\s+(yet|until)\b).*` accepts `no`, `No, not yet` and `not until a restart`. Don't accept a bare `not\b.*` or `.*no.*`: `not sure` and `I don't know` would pass. Try the sentences as well as the words (§13).
+**Word answers: people write sentences.** A learner asked "which mode?" may type `Normal`, `normal mode` or `You're in Normal mode`. In `regex` mode, accept a short lead-in and tail around the word: `(?i)((you[’']?re|it[’']?s|you are|it is)\s+)?(in\s+)?normal(\s+mode)?` (phones type `’` as often as `'`; a pattern holding `'` goes in a TOML `'''…'''` string, as a `'…'` one can't hold it). For a yes/no question, accept the word followed by a reason, and spell out the likely phrasings that don't start with it: `(?i)(no\b|not\s+(yet|until)\b).*` accepts `no`, `No, not yet` and `not until a restart`. Don't accept a bare `not\b.*` or `.*no.*`: `not sure` and `I don't know` would pass. Try the sentences as well as the words (section 13).
 
 **Path and name answers too.** Accept the same short lead-in (`it's`, `the one in`, `the file`) and, for a file, the path with or without its extension. For a home folder, accept `~` and `$HOME` as well as the full path. A pattern that accepts a shorter answer (`plugin/`) must accept every longer correct one (`plugin/clock`, `plugin/clock.lua`). Accept, as for word answers, a reason after it: end the pattern with `(\s*[,;(—-].*|\s+(because|since|as|as it|runs)\b.*)?`, so `plugin/clock.lua, because nothing calls require` passes. Only a separator or `because`/`since` may start the tail, so `plugin/clock.lua and lua/clock/init.lua` still fails.
 
-Answer lessons need `solutions/<chapter>/<lesson>/answer.txt` holding a right answer (§9).
+Answer lessons need `solutions/<chapter>/<lesson>/answer.txt` holding a right answer (section 9).
 
 ### 5.2 `file_equals`: the whole file
 
@@ -238,7 +238,7 @@ The SQL is hardened, in the local app as on a server: `ATTACH` (and `VACUUM INTO
 
 Only the query file's **first statement** runs: anything after it is ignored, as `prepare` ignores it, so a file with two queries is graded on the first.
 
-**On a server** the seed and query run inside the sandbox (§10, "On the server"), in our runtime's SQLite 3.54.1, with the same hardening, deadline and row cap; the local app runs them in its own SQLite 3.46. The query is the learner's saved file (or its starter, as `/work` has them in §10), read exactly as written, `\r\n` included; only the runner, the seed and the query are mounted. Values come back exactly (an integer's digits, a real's bits, a text's or a blob's bytes) and are compared as the local app compares them, so a result, a failure and its wording are the same in both, and `tests/sandbox_sql.rs` checks every bundled `sql_rows` lesson both ways. Known differences:
+**On a server** the seed and query run inside the sandbox (section 10, "On the server"), in our runtime's SQLite 3.54.1, with the same hardening, deadline and row cap; the local app runs them in its own SQLite 3.46. The query is the learner's saved file (or its starter, as `/work` has them in section 10), read exactly as written, `\r\n` included; only the runner, the seed and the query are mounted. Values come back exactly (an integer's digits, a real's bits, a text's or a blob's bytes) and are compared as the local app compares them, so a result, a failure and its wording are the same in both, and `tests/sandbox_sql.rs` checks every bundled `sql_rows` lesson both ways. Known differences:
 
 - SQL that turns a real into text itself (`CAST(x AS TEXT)`, `x || ''`) gets up to 17 significant digits on a server where the local app gets 15: `CAST(1.0/3 AS TEXT)` is `'0.33333333333333332'` there and `'0.333333333333333'` locally, so it compares as `0.3333333333333333` against `0.333333333333333`. A real left as a real compares the same in both. Round values in SQL (`ROUND`, `printf('%.2f', …)`), as the bundled lessons do;
 - SQL functions newer than SQLite 3.46 work only on a server: don't use them in lessons;
@@ -246,7 +246,7 @@ Only the query file's **first statement** runs: anything after it is ignored, as
 
 ### 5.5 `command`: a check script
 
-**Use `command` only for shell or Neovim checks: it never runs on a server.** A Python check script is a `python` check (§5.8), which runs locally exactly as a `command` would, and on a server inside its sandbox.
+**Use `command` only for shell or Neovim checks: it never runs on a server.** A Python check script is a `python` check (section 5.8), which runs locally exactly as a `command` would, and on a server inside its sandbox.
 
 ```toml
 [check]
@@ -258,12 +258,12 @@ timeout_secs = 15
 | Field | Meaning |
 | --- | --- |
 | `run` | The program and its arguments, run directly, **not through a shell**. `$VARIABLES` are not expanded unless you wrap the command in `sh -c`, as above. |
-| `timeout_secs` | Defaults to `5`. The check is killed after this many seconds and fails with `the check took longer than N s — is there an infinite loop?`, where N is this value. In `criteria`, the goals also share a 20 s budget (§5.6). |
+| `timeout_secs` | Defaults to `5`. The check is killed after this many seconds and fails with `the check took longer than N s — is there an infinite loop?`, where N is this value. In `criteria`, the goals also share a 20 s budget (section 5.6). |
 
 It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
-- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (§8.2); in every other lesson it gets `NVIM_LOG_FILE=/dev/null`, so a `nvim --clean` that a check or **Run** starts writes no log into the learner's home folder;
+- **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (section 8.2); in every other lesson it gets `NVIM_LOG_FILE=/dev/null`, so a `nvim --clean` that a check or **Run** starts writes no log into the learner's home folder;
 - **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped, and a check whose output was cut short fails with `the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?`, since a fail line may have been in what was dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:
@@ -273,12 +273,12 @@ It runs with:
 ```
 
 - Any `{"fail": "…"}` lines: the check fails, and each message is shown to the learner.
-- No fail lines and exit code 0: the check passes (in a `nvim_config = "lesson"` lesson, only if stdout also has the done line `{"done": true}`: §8.2). A **fail line** is any stdout line that starts with `{"fail"` (spaces before it are allowed); every other line is ignored, including learner output such as `{'a': 1}` or other JSON like `{"a": 1}`.
+- No fail lines and exit code 0: the check passes (in a `nvim_config = "lesson"` lesson, only if stdout also has the done line `{"done": true}`: section 8.2). A **fail line** is any stdout line that starts with `{"fail"` (spaces before it are allowed); every other line is ignored, including learner output such as `{'a': 1}` or other JSON like `{"a": 1}`.
 - No fail lines and a non-zero exit code: it fails with `the check script crashed: <last line of stderr>`. So a script should report problems as fail lines and exit 0, never crash on the learner's mistake.
 - The program can't be started: `couldn't run <program> — is it installed?`.
 - Its output can't be read to the end (a process it started left its process group with `setsid` and still holds stdout open, or a reader failed): `the check script's output couldn't be read`, within the timeout plus 500 ms. A check never passes on output it didn't see.
 
-**Background jobs end with the check.** On macOS and Linux the check runs in its own process group, and the whole group is killed when the check finishes: on timeout, and also after a normal exit. So a job the script left running (`sleep 60 &`, a server it started) is ended quietly, and a check that otherwise passed still passes. Output such a job would write after the script's main program exits is never read, because the job is ended then: print the verdict (the fail lines) from the main program, not from a background job. A process that escapes the group with `setsid` isn't ended, and fails the check as above if it holds stdout or stderr. The same goes for **Run** `cmd` and `python` in the local app (§6). On Windows only the program itself is killed on timeout, and its background jobs keep running, so don't leave any.
+**Background jobs end with the check.** On macOS and Linux the check runs in its own process group, and the whole group is killed when the check finishes: on timeout, and also after a normal exit. So a job the script left running (`sleep 60 &`, a server it started) is ended quietly, and a check that otherwise passed still passes. Output such a job would write after the script's main program exits is never read, because the job is ended then: print the verdict (the fail lines) from the main program, not from a background job. A process that escapes the group with `setsid` isn't ended, and fails the check as above if it holds stdout or stderr. The same goes for **Run** `cmd` and `python` in the local app (section 6). On Windows only the program itself is killed on timeout, and its background jobs keep running, so don't leave any.
 
 **A fail line must be exactly `{"fail": "<string>"}`.** One that doesn't parse, whose `fail` isn't a string, or that has extra keys fails the check with `the check script printed a malformed fail line: <the line, cut to 120 characters>`. That stops a broken script from passing, but the learner then sees a confusing message, so get the escaping right. A misspelt key (`{"fial": …}`) isn't a fail line at all and is ignored, so spell `fail` exactly. The same goes for spacing: a line must start with `{"fail"` exactly, so `{ "fail": "…"}` (a space after the brace) or `{'fail': …}` isn't a fail line and is ignored. Write fail lines exactly as `{"fail": "…"}`, ideally with `print(json.dumps({"fail": msg}))`, which always produces that shape. So:
 
@@ -286,13 +286,13 @@ It runs with:
 - inside the message, write `"` as `\"` and `\` as `\\`, and no raw newlines or tabs;
 - don't paste the learner's file contents into a message. Names you chose (file names, goal names) are fine once escaped.
 
-Python: `checkkit.report` (§10) uses `json.dumps`, which escapes everything. Shell: use this helper, which escapes `\` and `"` and flattens newlines and tabs:
+Python: `checkkit.report` (section 10) uses `json.dumps`, which escapes everything. Shell: use this helper, which escapes `\` and `"` and flattens newlines and tabs:
 
 ```sh
 fail() { printf '{"fail": "%s"}\n' "$(printf '%s' "$1" | tr '\n\t' '  ' | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 ```
 
-The simpler `fail() { printf '{"fail": "%s"}\n' "$1"; }` in the bundled `check.sh` (§12.4) is safe only because its messages are fixed text with no `"` or `\`.
+The simpler `fail() { printf '{"fail": "%s"}\n' "$1"; }` in the bundled `check.sh` (section 12.4) is safe only because its messages are fixed text with no `"` or `\`.
 
 A script mustn't change the working copy.
 
@@ -316,13 +316,13 @@ file = "practice.txt"
 expected = "…"
 ```
 
-Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (§11).
+Each `[[check.items]]` has a `name` (the goal the learner sees) and a `[check.items.check]` table holding any check above. All items run every time; the lesson passes when every required goal passes (see stretch goals below). The learner sees the goal names before the first Check and each one ticks off on its own; a failure shows as `<name>: <message>`. Projects use `criteria` (section 11).
 
 **One time budget for all the goals.** A `criteria` check has 20 s in all, across every goal, in the local app and on a server (where it keeps the response well inside the tunnel's 100 s and frees the run's slot). Each goal still has its own `timeout_secs`. When the 20 s run out, the goal that is running is stopped (on a server; locally it ends at its own `timeout_secs`) and it and every goal after it fail with `the check took longer than 20 s — is there an infinite loop?`, without running. So a learner's infinite loop costs 20 s, not 15 s for every goal in turn. Keep a project's goals well inside the budget on a slow machine: a few seconds in all.
 
 Name goals as outcomes, in a few words: "total calculated (not typed in)". Goal names are plain text (no Markdown); the app capitalises their first letter, so refer to them in messages exactly as named.
 
-A common shape: one check script that takes the goal as its first argument, with one item per goal (§12.4).
+A common shape: one check script that takes the goal as its first argument, with one item per goal (section 12.4).
 
 **Stretch goals.** Add `optional = true` to an item (next to its `name`, above `[check.items.check]`) to make it a stretch goal. The learner sees it marked *stretch*, with ✓ once it's met and ○ until then (never ✗). It never blocks a pass, and it's counted apart, from before the first Check: "4 of 4 · stretch 1 of 1". Its message still shows under it, but not in the top-level failures. At least one goal must be required (`validate` reports `every criteria goal is optional`). Use a stretch goal for an extra a keen learner can add, never for part of the task.
 
@@ -352,21 +352,21 @@ expected = "gratuity"
 optional = true
 ```
 
-One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (§5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (§11, phones).
+One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (section 5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (section 11, phones).
 
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `label` | yes | What the learner sees above the box and as the goal's name. Name the thing to type, in a few words: "Total bill". |
-| `expected` | yes | The right answer, as in §5.1. |
-| `match` | no | As in §5.1: `"exact"` (default), `"case_insensitive"`, `"regex"` or `"number"`. `mode` is accepted as another spelling. |
-| `hint` | no | As in §5.1, added after a wrong answer in this box. |
-| `optional` | no | `true` makes the box a stretch goal (§5.6): an empty or wrong answer never blocks a pass. An empty stretch box shows no message. |
+| `expected` | yes | The right answer, as in section 5.1. |
+| `match` | no | As in section 5.1: `"exact"` (default), `"case_insensitive"`, `"regex"` or `"number"`. `mode` is accepted as another spelling. |
+| `hint` | no | As in section 5.1, added after a wrong answer in this box. |
+| `optional` | no | `true` makes the box a stretch goal (section 5.6): an empty or wrong answer never blocks a pass. An empty stretch box shows no message. |
 
 Each box is trimmed and matched exactly as a single `answer`. An empty required box fails with "type an answer first"; if every box is empty, the UI says so and doesn't count it as an attempt. What the learner types is saved in their working copy as they type, one save at a time with the newest typing sent next, so a reload keeps it; **Reset** is a clean start: it clears the boxes, and nothing typed before it is saved after it. Write labels the learner can tell apart without the lesson text: the goals card repeats them.
 
 `validate` also reports an answers check with no items, a box with an empty `label`, a `regex` box whose pattern doesn't compile, and an answers check inside `criteria` (it must be the lesson's own check).
 
-Answers lessons need `solutions/<chapter>/<lesson>/answers.toml` holding one right answer per box, in order: `answers = ["84.50", "priya", "gratuity"]` (§9). Stretch boxes may be left out at the end; **Show answer** skips a stretch box the solution leaves empty. `validate` reports a malformed file at its own line (`solutions/…/answers.toml:2: write `answers = ["…", "…"]`, one string per box (…)`), a missing one, and one with more answers than boxes.
+Answers lessons need `solutions/<chapter>/<lesson>/answers.toml` holding one right answer per box, in order: `answers = ["84.50", "priya", "gratuity"]` (section 9). Stretch boxes may be left out at the end; **Show answer** skips a stretch box the solution leaves empty. `validate` reports a malformed file at its own line (`solutions/…/answers.toml:2: write `answers = ["…", "…"]`, one string per box (…)`), a missing one, and one with more answers than boxes.
 
 ### 5.8 `python`: a Python check script
 
@@ -381,9 +381,9 @@ args = ["q1"]
 | --- | --- |
 | `script` | The check script, **relative to the lesson folder**, like a `sql_rows` seed. It must stay inside the module folder and outside `solutions/`: `"check.py"` for one in the lesson folder, `"../../_lib/casecheck.py"` for a shared engine. `validate` reports one that leaves the module, reaches into `solutions/` or names no file (`script check.py isn't a file in the module`), at its line. `..` may climb to the chapter or the module folder, never above it, and an absolute path is refused. |
 | `args` | Optional. The script's arguments, e.g. the goal of a criteria item (`["q1"]`, `["rows", "counted-twice"]`). |
-| `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than N s — is there an infinite loop?`, where N is this value (on a server, at most 15). In `criteria`, the goals also share a 20 s budget (§5.6). |
+| `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than N s — is there an infinite loop?`, where N is this value (on a server, at most 15). In `criteria`, the goals also share a 20 s budget (section 5.6). |
 
-It reads the script's output exactly as `command` does (§5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the §5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there (§10, *On the server*). Use it for every Python check script, including `checkkit` (§10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
+It reads the script's output exactly as `command` does (section 5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the section 5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there (section 10, *On the server*). Use it for every Python check script, including `checkkit` (section 10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
 
 ## 6. `[run]`: the Run button
 
@@ -408,13 +408,13 @@ timeout_secs = 5
 ```
 
 - **Editor lessons only.** `[run]` on any other work area is a validation error, and so is a table with none of `python`, `sql` and `cmd`, or more than one. `sql` needs `seed`; `seed` and `echo` are only for `sql`. `timeout_secs` defaults to `5`.
-- **`python`** runs the file with `python3` in the learner's working copy, with the same environment as a `command` check (the §5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). On a server with the sandbox it runs there, with `/work` only, for at most `timeout_secs` capped at 10 s (§10, *On the server*).
-- **`sql`** loads `seed` (read from the module, never the working copy; the same rule as a `sql_rows` seed: inside the module, outside `solutions/`) into a fresh in-memory SQLite database, then runs the learner's file and prints each result as `sqlite3 -header -column -nullvalue NULL` prints it: a column as wide as its widest value or header, numbers right-aligned, text and `NULL` left-aligned, headers centred, columns two spaces apart, the header underlined with dashes. A statement with no rows prints nothing, and results follow each other with no blank line. With `echo = true`, each statement is printed before its result, as `.echo on` does (with comments and blank lines, as written). It needs no `sqlite3` program, and it can run on a server. The SQL is hardened as `sql_rows` is (§5.4): no `ATTACH`, values up to 1 MiB, a statement's result capped at 10,000 rows, at most 256 KiB of SQL text (the seed file as a whole, and the learner's file), and `timeout_secs` as a deadline that covers loading the seed (a seed that runs into it shows `the lesson's data took longer than N s to load`).
+- **`python`** runs the file with `python3` in the learner's working copy, with the same environment as a `command` check (the section 5.5 allowlist plus `MODULE_DIR`, `LESSON_DIR` and `WORK_DIR`; empty stdin; 1 MiB per stream). On a server with the sandbox it runs there, with `/work` only, for at most `timeout_secs` capped at 10 s (section 10, *On the server*).
+- **`sql`** loads `seed` (read from the module, never the working copy; the same rule as a `sql_rows` seed: inside the module, outside `solutions/`) into a fresh in-memory SQLite database, then runs the learner's file and prints each result as `sqlite3 -header -column -nullvalue NULL` prints it: a column as wide as its widest value or header, numbers right-aligned, text and `NULL` left-aligned, headers centred, columns two spaces apart, the header underlined with dashes. A statement with no rows prints nothing, and results follow each other with no blank line. With `echo = true`, each statement is printed before its result, as `.echo on` does (with comments and blank lines, as written). It needs no `sqlite3` program, and it can run on a server. The SQL is hardened as `sql_rows` is (section 5.4): no `ATTACH`, values up to 1 MiB, a statement's result capped at 10,000 rows, at most 256 KiB of SQL text (the seed file as a whole, and the learner's file), and `timeout_secs` as a deadline that covers loading the seed (a seed that runs into it shows `the lesson's data took longer than N s to load`).
   - Successful output is the same, byte for byte, as the `sqlite3` 3.54 CLI's: `tests/sql_run_format.rs` compares every bundled SQL Run with it.
   - Errors are the trainer's own: the first error prints `Error in statement N: <SQLite's message>` (for example `Error in statement 2: near "SELEC": syntax error`) and stops, where the CLI prints `Parse error near line N: …` and carries on with the next statement. A CLI dot-command such as `.tables` is an error too: Run takes SQL only.
   - Known difference: a real number that 15 significant digits don't capture exactly (`1.0/3`) shows with 15 digits locally (`0.333333333333333`), where the 3.54 CLI shows 17 (`0.33333333333333332`). Round shown values (`ROUND`, `printf`), as the bundled lessons do.
-  - On a server the SQL runs in the sandbox's SQLite 3.54.1 (§5.4) for at most `timeout_secs`, capped at 10 s, and its output is laid out by the same code. A real the SQL returns is shown as the local app shows it (15 digits), because the server formats it with the local app's SQLite; SQL that makes the text itself (`CAST(1.0/3 AS TEXT)`) shows the 17 digits of 3.54 there, the one difference in successful output. `tests/sandbox_sql.rs` compares every bundled SQL Run (starter, solution and mistakes) with the local app's.
-- **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment. It never runs on a server, and it keeps the **whole lesson** in the local app there (§8.3), so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
+  - On a server the SQL runs in the sandbox's SQLite 3.54.1 (section 5.4) for at most `timeout_secs`, capped at 10 s, and its output is laid out by the same code. A real the SQL returns is shown as the local app shows it (15 digits), because the server formats it with the local app's SQLite; SQL that makes the text itself (`CAST(1.0/3 AS TEXT)`) shows the 17 digits of 3.54 there, the one difference in successful output. `tests/sandbox_sql.rs` compares every bundled SQL Run (starter, solution and mistakes) with the local app's.
+- **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment. It never runs on a server, and it keeps the **whole lesson** in the local app there (section 8.3), so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
 - **On a server** the Run button shows only when the lesson runs there and its Run is `python` or `sql` (the lesson's JSON says so as `run_here`); otherwise `POST …/run` answers 409 "Do this in the local app".
 - Run saves the file first. Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.
@@ -439,7 +439,7 @@ timeout_secs = 5
 | Heading | Required | Learner sees it? | What goes in it |
 | --- | --- | --- | --- |
 | `# <Title>` | yes | yes | The lesson's name. The first `# ` heading becomes the title. |
-| `## Concept` | yes | yes | The one new idea (§11). |
+| `## Concept` | yes | yes | The one new idea (section 11). |
 | `## Example` | yes | yes | A worked example, close to the task but not its answer. |
 | `## Try it` | yes | yes | The task, and how to know it's finished. |
 | `## Hint` | no | behind a **Hint** button | One nudge for the most likely mistake. |
@@ -447,10 +447,10 @@ timeout_secs = 5
 
 - Headings must be written exactly like this: level 2 (`##`), this spelling and case. `## Example` is not `## Examples`. A missing one is a validation error (`lesson.md:11: missing `## Example` heading`). Headings inside code fences don't count.
 - A section runs from its heading to the next `#` or `##` heading. `###` sub-headings stay inside their section, so a `### …` under `## Check` stays hidden too.
-- The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed **Check**, a **Show answer** button appears; it asks first, then shows the solution read-only (§9), and the pass then earns no XP.
+- The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed **Check**, a **Show answer** button appears; it asks first, then shows the solution read-only (section 9), and the pass then earns no XP.
 - Any other `##` section (say `## Going further`) is shown to the learner as written.
 
-**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only when they start with `http:`, `https:` or `mailto:`; any other link, including a relative one such as `notes.html`, shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). `validate`, and an import's vetting (§14.2), also refuse a link with any other scheme (`javascript:`, `data:`, `vbscript:`, `file:` and the like, however it's spelt: `JavaScript:` and `java\tscript:` count too), at its line: ``link `javascript:alert(1)` uses the `javascript:` scheme, which a lesson can't: only https:, http: and mailto: links work``. A link with no scheme isn't refused: it only shows as plain text. Of the module folder, only images in `assets/` are served to the browser (below).
+**Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only when they start with `http:`, `https:` or `mailto:`; any other link, including a relative one such as `notes.html`, shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). `validate`, and an import's vetting (section 14.2), also refuse a link with any other scheme (`javascript:`, `data:`, `vbscript:`, `file:` and the like, however it's spelt: `JavaScript:` and `java\tscript:` count too), at its line: ``link `javascript:alert(1)` uses the `javascript:` scheme, which a lesson can't: only https:, http: and mailto: links work``. A link with no scheme isn't refused: it only shows as plain text. Of the module folder, only images in `assets/` are served to the browser (below).
 
 **Images.** Use one when a picture explains something faster than words: a diagram of modes, a screenshot of what the learner should see, a piece of evidence in a case. Don't use one for decoration.
 
@@ -487,14 +487,14 @@ One per lesson.
 
 | `work_area` | The learner sees | Use for | Check with |
 | --- | --- | --- | --- |
-| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (§5.7) |
+| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (section 5.7) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
-| `terminal` | A real shell, the clean **course shell** (§8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
-| `story` | A choose-your-own-adventure: scenes with two to four choices each, a notebook of facts found, and, after a good ending, a final question. | An adventure (§15). | `answer` only: the final question |
-| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal (with `nvim_config = "lesson"`, `nvim -n` in a sandbox: §8.2). **Reopen** after quitting. | Vim motions and editing; Neovim configuration (§8.2). | `file_equals`, or `criteria` for projects. Lesson mode: `command` with the §8.2 recipe |
+| `terminal` | A real shell, the clean **course shell** (section 8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
+| `story` | A choose-your-own-adventure: scenes with two to four choices each, a notebook of facts found, and, after a good ending, a final question. | An adventure (section 15). | `answer` only: the final question |
+| `neovim` | `nvim --clean -n -- <editable[0]>` in a terminal (with `nvim_config = "lesson"`, `nvim -n` in a sandbox: section 8.2). **Reopen** after quitting. | Vim motions and editing; Neovim configuration (section 8.2). | `file_equals`, or `criteria` for projects. Lesson mode: `command` with the section 8.2 recipe |
 
 - **Editor highlighting** comes from the file extension: `.py`, `.sql`, `.rs`, `.lua`, `.toml`, `.md`. Anything else is plain text.
-- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**. A lesson with `nvim_config = "lesson"` drops `--clean` and loads the working copy's config instead; the learner saves with `:wq` and presses **Reopen** to start Neovim again with the change, then **Check**. Its checks start a headless Neovim through the §8.2 recipe; try them with `trainer check`.
+- **Neovim** starts with `--clean` (the learner's own config never loads) and `-n` (no swap file). The learner saves with `:w` or `:wq`, then presses **Check**. A lesson with `nvim_config = "lesson"` drops `--clean` and loads the working copy's config instead; the learner saves with `:wq` and presses **Reopen** to start Neovim again with the change, then **Check**. Its checks start a headless Neovim through the section 8.2 recipe; try them with `trainer check`.
 - Terminal and Neovim open on phones with a notice that they work best on a computer with a keyboard.
 
 ### 8.1 Terminal lessons
@@ -505,9 +505,9 @@ One per lesson.
 
 - An empty folder can't be a starter. Give each folder at least one file; `editable = ["docs/notes.txt"]` creates `docs/`.
 - Order doesn't matter: the terminal opens in the working copy whatever the list says.
-- `editable` can be left out; the working copy then starts empty, and **Show answer** shows only the files the solution creates, marked "(new)" (§9). With none, it has nothing to show (the solution endpoint returns 404), so the Hint must carry the weight.
+- `editable` can be left out; the working copy then starts empty, and **Show answer** shows only the files the solution creates, marked "(new)" (section 9). With none, it has nothing to show (the solution endpoint returns 404), so the Hint must carry the weight.
 - The terminal UI doesn't show the list. The learner finds the files with the commands you teach.
-- Files the learner creates don't need to be listed: **Show answer** lists every file the solution adds, marked "(new)" (§9). If you do list one (with a starter, such as an empty placeholder), Show answer shows the solution's version of it in the starter's place. The placeholder must still fail the check.
+- Files the learner creates don't need to be listed: **Show answer** lists every file the solution adds, marked "(new)" (section 9). If you do list one (with a starter, such as an empty placeholder), Show answer shows the solution's version of it in the starter's place. The placeholder must still fail the check.
 - **Show answer shows every `editable` file**, fixtures included, then the solution's new files. Keep both short (two or three files each) so the answer stays readable. A project may list more when every file is one line (the shell `tidy-the-downloads` project lists six of each).
 - **No dotfiles in a solution** other than `.removed`: a module download carries no other dotfile, so a `.keep` placeholder would vanish. Hold an empty folder open with a plain file instead (`recipes/soups/keep.txt`).
 
@@ -516,7 +516,7 @@ One per lesson.
 - **Program:** `/bin/zsh -f` on macOS; elsewhere `bash --noprofile --norc` if bash is installed, else `/bin/sh`. None of them reads a startup file (`~/.zshrc`, `~/.bashrc`, `~/.profile`, `$ENV`), so there are no aliases (`ls` is the system's own `ls`: no icons, no colours), no custom key bindings and no plugins. It's not a login shell. zsh still reads `/etc/zshenv` if the machine's administrator created one (stock macOS has none), so a managed Mac may differ.
 - **Environment:** built from an allowlist, not inherited: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept. `TERM` is `xterm-256color`, `COLORTERM` is `truecolor` (the terminal draws 24-bit colour), `SHELL` names the course shell, and `PATH` is `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin` followed by the app's own `PATH` without its relative entries (`.`, `bin`). Everything else is dropped, including `EDITOR` and `VISUAL` (which would put zsh in vi mode), `CDPATH` (which would change where `cd` goes), `PROMPT_COMMAND` and `CLICOLOR_FORCE`. `INPUTRC` is `/dev/null`, macOS bash's "default shell is now zsh" notice is silenced, and `HISTFILE` is `/dev/null`, so the learner's real history is never written.
 - **Prompt:** the working folder's name then `$ ` (`apples $ `) in zsh and bash; just `$ ` in sh.
-- **Neovim lessons** get the same allowlist (plus the app's `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`), on top of `--clean`. `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS` point at `<working copy>/.xdg-none`, a folder that's never made, so no plugin from `/etc/xdg`, Homebrew's `share/nvim/site` or a terminal's own folder loads, and `NVIM_LOG_FILE` is `/dev/null`, so Neovim writes no log. With `nvim_config = "lesson"`, none of the app's `XDG_*` is kept: the sandbox's own six are set instead (§8.2). Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
+- **Neovim lessons** get the same allowlist (plus the app's `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`), on top of `--clean`. `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS` point at `<working copy>/.xdg-none`, a folder that's never made, so no plugin from `/etc/xdg`, Homebrew's `share/nvim/site` or a terminal's own folder loads, and `NVIM_LOG_FILE` is `/dev/null`, so Neovim writes no log. With `nvim_config = "lesson"`, none of the app's `XDG_*` is kept: the sandbox's own six are set instead (section 8.2). Neovim's `'shell'` is the course shell too (`/bin/zsh -f` on macOS), so `:!ls` and `:terminal` don't read the learner's startup files either.
 
 So:
 
@@ -546,7 +546,7 @@ The F-numbers in this section (F2, F12, …) name facts measured on Neovim 0.12.
 | `XDG_CACHE_HOME` | `cache/` | Neovim's own cache. Never a starter or solution file. |
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | `.xdg-none` (never created) | Nothing: no system or Homebrew folder joins the runtime path, so every machine sees the same one. |
 
-**Starters are `editable` files at those paths, and only `editable` files reach the sandbox.** The working copy is made by copying the files listed in `editable` (§9), and nothing else in the lesson folder, so every file Neovim must find at start is listed, plugin files included:
+**Starters are `editable` files at those paths, and only `editable` files reach the sandbox.** The working copy is made by copying the files listed in `editable` (section 9), and nothing else in the lesson folder, so every file Neovim must find at start is listed, plugin files included:
 
 ```toml
 editable = [
@@ -821,7 +821,7 @@ It also changes `width` in a temporary copy and runs that, so a typed-in `4` fai
 
 **Plugins: first-party only.** A plugin the lesson ships is written for the course, with a one-line header comment saying so (`-- greet: a tiny plugin written for this course.`). A third-party plugin needs Alex's approval first, and a vendored one carries its LICENSE file inside its own folder (`data/nvim/site/pack/vendor/opt/<name>/LICENSE`, listed in `editable` like its other files). No plugin manager: the course is offline.
 
-**Key replays in lesson mode** (§13). Replay the keys inside the sandbox form, never with `--clean`, because `--clean` skips the config being tested (F2):
+**Key replays in lesson mode** (section 13). Replay the keys inside the sandbox form, never with `--clean`, because `--clean` skips the config being tested (F2):
 
 ```sh
 W=/tmp/nvim-replay; env -i HOME="$W/home" PATH="$PATH" XDG_CONFIG_HOME="$W/config" XDG_DATA_HOME="$W/data" XDG_STATE_HOME="$W/state" XDG_CACHE_HOME="$W/cache" XDG_CONFIG_DIRS="$W/.xdg-none" XDG_DATA_DIRS="$W/.xdg-none" nvim --headless -n -i NONE -c 'call feedkeys("ihello jk:wq\r", "tx")' "$W/notes.txt"
@@ -835,7 +835,7 @@ with the starter copied into `$W` first, as above. A replay that types a mapping
 
 ### 8.3 Where lessons run
 
-The local app runs every lesson. On a server each lesson decides from its work area, its check and its `[run]`, and from whether the server was started with the sandbox (`trainer serve --sandbox-runtime …`, §10 *On the server*). The module's `requires` doesn't enter into it.
+The local app runs every lesson. On a server each lesson decides from its work area, its check and its `[run]`, and from whether the server was started with the sandbox (`trainer serve --sandbox-runtime …`, section 10 *On the server*). The module's `requires` doesn't enter into it.
 
 | Work area | Check | `[run]` | Server with the sandbox | Server without it |
 | --- | --- | --- | --- | --- |
@@ -846,7 +846,7 @@ The local app runs every lesson. On a server each lesson decides from its work a
 | `editor` | any | `cmd` | Local app only | Local app only |
 | `terminal`, `neovim` | any | (none) | Local app only | Local app only |
 
-- **Runs** means every acting route works: check, save files and boxes, hint, reveal, reset and, for an editor lesson with a `python` or `sql` Run, **Run**. Learner code runs only inside the sandbox (§5.4, §5.8, §6, §10).
+- **Runs** means every acting route works: check, save files and boxes, hint, reveal, reset and, for an editor lesson with a `python` or `sql` Run, **Run**. Learner code runs only inside the sandbox (sections 5.4, 5.8, 6, 10).
 - **A `command` check or a `[run] cmd` keeps the whole lesson local**: they start a program on the computer, which a server never does. So write Python checks as `python` checks and Python or SQL Runs as `[run] python` or `[run] sql`; keep `command` and `cmd` for shell and Neovim lessons.
 - **A local-only lesson** opens on the server with its text and a note to do it in the local app; every acting route on it (check, save, hint, reveal, reset, Run, the terminal) answers 409 "Do this in the local app". `preview-check` and the terminal are 409 on a server for every lesson.
 - **On a phone**, a terminal or Neovim lesson says it works best on a computer with a keyboard. A Python or SQL editor lesson on a server with the sandbox shows its editor, **Run** and **Check** with no such note.
@@ -860,7 +860,7 @@ The local app runs every lesson. On a server each lesson decides from its work a
 **Solutions** live under `solutions/`, mirroring the **folder names** (not keys): `solutions/02-calculations/02-arithmetic/`. Every lesson needs one, answer lessons included; a missing one is the error `no solution in solutions/<chapter>/<lesson>/`.
 
 - **Answer lessons:** `solutions/<chapter>/<lesson>/answer.txt` holding one right answer (spaces round it are trimmed). Leave `editable` out: the app writes the learner's answer itself.
-- **Answers lessons** (§5.7): `solutions/<chapter>/<lesson>/answers.toml` with `answers = ["…", "…"]`, one string per box in order. The learner's boxes are kept in the same file in their working copy.
+- **Answers lessons** (section 5.7): `solutions/<chapter>/<lesson>/answers.toml` with `answers = ["…", "…"]`, one string per box in order. The learner's boxes are kept in the same file in their working copy.
 - **Other lessons:** the files of a finished working copy. They're laid over a copy of the starter, so a file you don't include stays as the starter. Files that aren't in `editable` may be included too, e.g. a file a terminal task creates.
 - **Removed starter files: `.removed`.** The overlay can only add or replace files, so when the task deletes, moves or renames a starter file (`rm junk.txt`, `mv letter.txt archive/`), list what is gone in `solutions/<chapter>/<lesson>/.removed`, one path per line, relative to the working copy. A folder removes everything in it. `#` comments and blank lines are allowed:
 
@@ -871,7 +871,7 @@ The local app runs every lesson. On a server each lesson decides from its work a
 
   `validate` and preview delete these paths after laying the solution over the starter, then run the check. `.removed` itself is never copied into the working copy. `validate` reports, at the line in `.removed`, a path that leaves the working copy (`../x`, `/x`), one that isn't in the starter (it must be an `editable` file or a folder holding one), and `.removed` listing itself, and a path the solution also holds (the deletion would remove the solution's own file, or the files in its folder). `.removed` is the one dotfile a module download carries, at exactly `solutions/<chapter>/<lesson>/.removed`; install checks it the same way. A moved file needs both: its new place in the solution (`archive/letter.txt`) and its old place in `.removed`.
 
-**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. An `editable` file covered by `.removed` is listed as "(deleted)", with no content. After the `editable` files come the solution's other files, in path order, each marked "(new)" with its path, so a move shows where the file went (`letter.txt (deleted)`, then `archive/letter.txt (new)`). A new file that isn't UTF-8 text is marked "(new, not text)", with no content. `answer.txt`, `answers.toml`, `__pycache__` folders and names starting with `.` are never listed (see §8.1 for terminal lessons).
+**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. An `editable` file covered by `.removed` is listed as "(deleted)", with no content. After the `editable` files come the solution's other files, in path order, each marked "(new)" with its path, so a move shows where the file went (`letter.txt (deleted)`, then `archive/letter.txt (new)`). A new file that isn't UTF-8 text is marked "(new, not text)", with no content. `answer.txt`, `answers.toml`, `__pycache__` folders and names starting with `.` are never listed (see section 8.1 for terminal lessons).
 
 **What `validate` runs, for every lesson:**
 
@@ -883,11 +883,11 @@ The local app runs every lesson. On a server each lesson decides from its work a
 
 It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean.
 
-**In the sandbox:** `trainer validate --sandbox --sandbox-runtime DIR <modules…>` runs steps 3 and 4 of every lesson whose check runs code inside the server's sandbox (§10, On the server), as the server runs them: the learner's editable files as bytes, with the lesson folder standing in as the working copy. A lesson whose check runs code but can't be done on a server (a `command` check, a terminal or Neovim lesson, a `[run] cmd`: §8.3) is skipped and named, `note: <id>: <key> skipped in the sandbox: <reason>`. It needs no `local` build, so it's the one `validate` the server image has, and it keeps its scratch files in a temporary folder of its own. `tests/sandbox_parity.rs` checks that every bundled `python` and `sql_rows` lesson gives the same verdict there as in the local app, on its starter, its solution and its mistake variants.
+**In the sandbox:** `trainer validate --sandbox --sandbox-runtime DIR <modules…>` runs steps 3 and 4 of every lesson whose check runs code inside the server's sandbox (section 10, On the server), as the server runs them: the learner's editable files as bytes, with the lesson folder standing in as the working copy. A lesson whose check runs code but can't be done on a server (a `command` check, a terminal or Neovim lesson, a `[run] cmd`: section 8.3) is skipped and named, `note: <id>: <key> skipped in the sandbox: <reason>`. It needs no `local` build, so it's the one `validate` the server image has, and it keeps its scratch files in a temporary folder of its own. `tests/sandbox_parity.rs` checks that every bundled `python` and `sql_rows` lesson gives the same verdict there as in the local app, on its starter, its solution and its mistake variants.
 
 ## 10. Shared helpers in `_lib/`; `checkkit.py`
 
-Put code that several check scripts share in the module's `_lib/` folder, in any language: a Python library, a shell file of functions, and so on. The loader skips `_lib/` (§1), and every `python` and `command` check gets `MODULE_DIR`, so a script finds the helper by that path:
+Put code that several check scripts share in the module's `_lib/` folder, in any language: a Python library, a shell file of functions, and so on. The loader skips `_lib/` (section 1), and every `python` and `command` check gets `MODULE_DIR`, so a script finds the helper by that path:
 
 - shell: `. "$MODULE_DIR/_lib/pathcheck.sh"`
 - Python: `sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")`, then `import checkkit`
@@ -909,7 +909,7 @@ import checkkit  # noqa: E402
 path = os.path.join(os.environ["WORK_DIR"], "main.py")
 ```
 
-and is run as a `python` check (§5.8): `type = "python"` and `script = "check.py"`.
+and is run as a `python` check (section 5.8): `type = "python"` and `script = "check.py"`.
 
 | Function | Returns | Use it when |
 | --- | --- | --- |
@@ -984,7 +984,7 @@ Limits of `load_with` and `run_with`:
 - **Only constants can be swapped in**: numbers, strings, `True`/`False`, `None`, and lists, tuples and dicts of them. Sets and objects raise a `TypeError` in the check, so test them before you ship. Each run gets a fresh copy, so a learner's `prices.append(...)` never changes the list in your check.
 - **Only plain `name = value` lines are swapped**: the first top-level assignment with a single name on the left. `age: int = 15`, `age = height = 15`, `a, age = 1, 15` and assignments inside an `if` or a function aren't, and a missing line fails with "main.py should set age near the top". Keep each input as its own plain line at the top of the starter.
 - **The learner's code runs as `__name__ == "learner_code"`**, as with `load_module`, so an `if __name__ == "__main__":` block doesn't run. Use `run_script` if a lesson teaches that idiom.
-- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs. In a `while` lesson, call `run_script(path, timeout=3)` once before the swaps (after `has_node`, which has already stopped on a syntax error): a loop that never ends then fails in 3 s with "your script ran for more than 3 s — is there an infinite loop?", instead of the whole check timing out, which in a project would cost the first goal its 15 s and the rest of the 20 s budget (§5.6). A loop that ends for the starter's values but not for a swapped one still falls back on `timeout_secs`.
+- **There's no per-run timeout.** The code runs inside the check's own process, so an infinite loop is stopped only by the check's `timeout_secs` (the learner sees "the check took longer than 15 s"). Several runs share that budget; keep each check to a handful of runs. In a `while` lesson, call `run_script(path, timeout=3)` once before the swaps (after `has_node`, which has already stopped on a syntax error): a loop that never ends then fails in 3 s with "your script ran for more than 3 s — is there an infinite loop?", instead of the whole check timing out, which in a project would cost the first goal its 15 s and the rest of the 20 s budget (section 5.6). A loop that ends for the starter's values but not for a swapped one still falls back on `timeout_secs`.
 
 Swapping a list works the same way, and `has_node` makes the learner use a loop while the values still come from the swap:
 
@@ -1008,13 +1008,13 @@ Only a bare number or string counts as "typed in" (`total = -29` counts as calcu
 
 ### On the server
 
-On a server started with the sandbox (`trainer serve --sandbox-runtime DIR --sandbox-scratch DIR`), a `python` check runs inside it (Plan 2c), a WebAssembly build of the same CPython version, and sees only what it needs. A server started without it runs no learner code at all: its Python and SQL lessons stay in the local app (§8.3), and `/healthz` says `"sandbox": "off"`. With it, `/healthz` says `"sandbox": "ok"` only while the sandbox's self-test (Python and an in-memory `sqlite3` query, at start-up and every 5 minutes) passes. The check sees:
+On a server started with the sandbox (`trainer serve --sandbox-runtime DIR --sandbox-scratch DIR`), a `python` check runs inside it (Plan 2c), a WebAssembly build of the same CPython version, and sees only what it needs. A server started without it runs no learner code at all: its Python and SQL lessons stay in the local app (section 8.3), and `/healthz` says `"sandbox": "off"`. With it, `/healthz` says `"sandbox": "ok"` only while the sandbox's self-test (Python and an in-memory `sqlite3` query, at start-up and every 5 minutes) passes. The check sees:
 
 - `/work`: the learner's editable files, as last saved, or their starters for files they never touched. A file they deleted isn't there, as in a working copy, until a reset brings its starter back. The script runs there, and `WORK_DIR` is `/work`.
 - `/module`, read-only: the module's `_lib/` and `_data/`, the plain files of the lesson's chapter folder (`_chapter.md`) and the lesson's own folder. `MODULE_DIR` is `/module` and `LESSON_DIR` is `/module/<chapter>/<lesson>`. Nothing else of the module is there: no `solutions/`, no `assets/`, no other lesson and no file at the module root. Hidden names and `__pycache__` are left out, a symbolic link anywhere in those folders fails the check, and the module part may be at most 4 MiB and the run's files at most 256 in all.
 - `/tmp`, empty and writable (`tempfile` works), and the standard library. No network, no other process and none of the server's environment.
 
-The deadline is `timeout_secs`, at most 15 s for a check and 10 s for a **Run** (§6, which sees `/work` only). A run whose files (its inputs included) come to more than 16 MiB fails with `the check script crashed: the program wrote too much: …`.
+The deadline is `timeout_secs`, at most 15 s for a check and 10 s for a **Run** (section 6, which sees `/work` only). A run whose files (its inputs included) come to more than 16 MiB fails with `the check script crashed: the program wrote too much: …`.
 
 **There are no processes in the sandbox.** `subprocess`, `os.system` and the like raise `OSError: wasi does not support processes`, so a check script must do its work in-process. `checkkit` already does: on WASI (`sys.platform == "wasi"`) `run_script` runs the file with `runpy.run_path(path, run_name="__main__")` in the check's own process, with empty stdin, stdout and stderr captured, and `sys.argv` (`[path]`), `sys.path` (the file's folder first), `sys.modules["__main__"]` and the modules the file imported put back afterwards. `SystemExit` gives its exit code as the interpreter would, and an exception gives code 1 with `traceback.format_exception_only` as the last stderr line, so `your script stopped with an error: <last line>` reads exactly as it does locally. One message differs: there is **no per-call timeout** in-process, so a loop that never ends is stopped by the check's own deadline, and the learner sees `the check took longer than 15 s — is there an infinite loop?` instead of `your script ran for more than 3 s — …`. The verdict, a fail, is the same. Every other platform runs `run_script` as before, in a child process.
 
@@ -1033,7 +1033,7 @@ The sandbox's Python is our own WASI build of CPython 3.15.0 with `sqlite3` (SQL
 
 ### sqlcheck.py
 
-`modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Most single-query lessons don't need it: `sql_rows` (§5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Use `main_query` (below) for one that needs a text test (`require`, `forbid`), keyed nudges for typical wrong results, or `from_data`, as a single-value result does: one number is easy to type in, so it needs `from_data`, and its typical wrong numbers deserve their own nudges. Standard library only, one copy in the SQL module's `_lib/` (the case modules carry their own engine, `casecheck.py`: see below).
+`modules/sql/_lib/sqlcheck.py` grades a **project file that holds several queries**, each under a `-- Question N` comment line (the café report is the model). Most single-query lessons don't need it: `sql_rows` (section 5.4) already has `columns`, `column_order`, ordered rows and `where_hint`. Use `main_query` (below) for one that needs a text test (`require`, `forbid`), keyed nudges for typical wrong results, or `from_data`, as a single-value result does: one number is easy to type in, so it needs `from_data`, and its typical wrong numbers deserve their own nudges. Standard library only, one copy in the SQL module's `_lib/` (the case modules carry their own engine, `casecheck.py`: see below).
 
 A project's `check.py` is the question table plus one call:
 
@@ -1103,7 +1103,7 @@ A case module can be played as a scored team event on the server (README, "Event
 
 ## 11. The lesson standard
 
-The rules every lesson follows (design §3.7). The loader enforces the headings and `validate` enforces projects; the rest is for you and the reviewer.
+The rules every lesson follows (design section 3.7). The loader enforces the headings and `validate` enforces projects; the rest is for you and the reviewer.
 
 - **One new idea per lesson.** If it needs two Concept sections, split it.
 - **Assume no knowledge beyond earlier lessons.** Explain each new term the first time it appears. Anything an earlier lesson taught is assumed and not taught again. A lesson may use only ideas from earlier lessons in the module, or ideas its own Concept explains.
@@ -1111,14 +1111,14 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
 - **Syntax counts as an idea.** A symbol the learner must type, such as the shell's `>` (save output to a file) or `..` (the folder above), needs a home lesson before any task uses it. Either give it its own lesson, or teach it in the Concept of the lesson whose idea it belongs to (`..` in the `cd` lesson). After that, any later lesson may use it, in any work area, without explaining it again. A Try it never needs syntax that no earlier lesson and not its own Concept has taught.
 - **Concept lessons come first.** An idea that isn't specific to the tool (what a variable is, what a mode is, what a folder is) gets its own `answer` lesson first, checked by **predicting the result**: "after `x = 3` then `x = x + 2`, what is `x`?". The applied lesson after it spends its Concept only on the tool's syntax.
 - **Concept snippets never use the Try it's names or data.** A code line in the Concept (`for card in deck:`) uses neutral names and values, as the Example does. If the Concept's snippet reads `while saved < goal:` and the Try it asks for exactly that loop over `saved` and `goal`, the Concept is the answer.
-- **The Example is close to the task but not its answer.** Show exactly what the learner will see: code and its output, keys and the resulting file, a command and what it prints. In a concept (predict-the-result) lesson the Example's result must **differ** from the Try it's answer, and the Example must not be the Try it with the names swapped. Change a number so the result differs (`apples` gives 10 where `x` gives 5, §12.1), or show the contrasting case (`start/` where the Try it asks about `opt/`; one file where the Try it has two). If the learner could answer by copying the Example's bold result, or by swapping the names in it, rewrite it.
+- **The Example is close to the task but not its answer.** Show exactly what the learner will see: code and its output, keys and the resulting file, a command and what it prints. In a concept (predict-the-result) lesson the Example's result must **differ** from the Try it's answer, and the Example must not be the Try it with the names swapped. Change a number so the result differs (`apples` gives 10 where `x` gives 5, section 12.1), or show the contrasting case (`start/` where the Try it asks about `opt/`; one file where the Try it has two). If the learner could answer by copying the Example's bold result, or by swapping the names in it, rewrite it.
 - **A concept lesson's Try it isn't a later lesson's answer.** Its snippet shouldn't be the next applied lesson's answer with one key changed (`jj` in the concept, `jk` in the task): pick a visibly different case (`<F2>`), so the concept tests the idea and doesn't hand over the task.
 - **Try it says where, what, and how to know it's done** (press **Run**, save with `:wq`, then press **Check**) and mentions **Reset**.
 - **Hint:** one nudge for the most likely mistake, without giving the answer away.
 - **Check:** says in plain words what is tested. A project's Check also names the lessons it draws on, by title.
 - **Say the number's form.** Whenever an answer or a query result is a number the learner works out, the Try it (or the answers box's label) says what form is expected, as a slight hint: "a whole number", "to one decimal place", "as a percentage to one decimal place", "in minutes". It matters most where integer and float differ: SQLite's `7/2` gives `3`, and `AVG` gives a float. Never give the value, and choose a form that doesn't rule out the likely mistake: for an `AVG` that might be 6 or 3.6, say "to one decimal place", not "a whole number". A stored value shown unchanged (a column of prices) needs no hint. Checks still accept the equivalent forms where they can (`85` = `85.0`): `match = "number"`, `sql_rows` and `sqlcheck` already do, and so does a Python check with `exact_type=False`. A Python check that keeps the type exact (because the type is the lesson) does not, so there the hint must match what it tests. The hint is there so a learner who did the right thing is never failed for a form nobody asked for.
 - **Checks never fail correct work.** Accept every reasonable right answer (spacing, quotes, `10` versus `10.0`, any order the task doesn't fix) and reject the typical mistakes. Before handing over, try your check against several correct variants and several typical mistakes, and record what you tried.
-- **Every chapter ends in a project.** (Story lessons are exempt: an adventure is a lesson of its own, not a project, and a chapter of adventures needs no project at its end. A story pass earns project XP, 150, because the final question is only reachable by playing the story through.) The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, §5.7, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
+- **Every chapter ends in a project.** (Story lessons are exempt: an adventure is a lesson of its own, not a project, and a chapter of adventures needs no project at its end. A story pass earns project XP, 150, because the final question is only reachable by playing the story through.) The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, section 5.7, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
   - **The project's Example shows one step of the pattern on different data, never the whole flow.** The vim project shows one of each kind of fix on a different, smaller file; the Python project shows the receipt for a single different item, not the three items and the split. If copying the Example and changing the names would finish the task, it shows too much.
   - Goals should cover the whole task. A final "matches exactly" goal (as in the vim project) is good when the result is one exact file, but isn't required. It uses only ideas from its own and earlier chapters.
 - **A running project (recommended).** Each chapter's project extends the previous one where it can, so the module builds one useful thing; where it can't, keep the theme and say so honestly. In the Python module, Values to Calculations is a theme link: "Like the café order, this stores each item as a name, quantity and price in cents…" (the receipt is a new program). Calculations to Decisions is a true extension: the bill-discount project starts from the split-the-bill receipt and adds to it, and later chapters grow it into a full bill splitter.
@@ -1132,10 +1132,10 @@ The rules every lesson follows (design §3.7). The loader enforces the headings 
   | Module | 3–8 chapters | — | A module is a course you can name, such as "Python basics". A longer subject becomes a second module |
   | Concept lessons | about 1 in 3 lessons | — | A guide, not a quota |
   | Event case | 40 minutes as a breakout; 2–3 hours as a full-day case | — | |
-- **Phones: same requirements as desktop.** Every lesson and project must be completable on a phone. The exceptions are Vim/Neovim lessons and terminal lessons, which need keyboard shortcuts, Ctrl, Tab and arrow keys. So a project must not need an editor plus a script just to collect several answers: use an `answers` check (§5.7). Check each lesson at phone width before handing over (§13).
+- **Phones: same requirements as desktop.** Every lesson and project must be completable on a phone. The exceptions are Vim/Neovim lessons and terminal lessons, which need keyboard shortcuts, Ctrl, Tab and arrow keys. So a project must not need an editor plus a script just to collect several answers: use an `answers` check (section 5.7). Check each lesson at phone width before handing over (section 13).
 - **Language: Alation courses use Alation's terms.** The Alation track uses the product's own words, exactly as the product UI names them: "data quality rule" or "check", "steward", "trust flags", "domains", "data products" in Alation's sense. Foundations stays platform-neutral, because other catalogues may follow, but each foundations lesson names the Alation term once, e.g. "(in Alation, this is a *trust flag*)", so the two tracks connect.
 - **Keys:** written explicitly, no number prefix, unique in the module, `revision = 1` for new lessons. Never rename an existing key.
-- **Vim and Neovim tasks** must be solvable with the motions taught so far. Prove it with a headless key replay (§13).
+- **Vim and Neovim tasks** must be solvable with the motions taught so far. Prove it with a headless key replay (section 13).
 - **A module may build on another module's chapters.** It names them in `summary` and in its first lesson's Concept, and its lessons may then use those chapters' keys and ideas without teaching them again. Anything else still needs a home lesson in this module.
 - **Cases (`kind = "case"`) may hand learners scaffolded SQL.** A case is an applied event, not a course, and its audience may never have written SQL. So a clue's starter may use syntax no lesson has taught (a `JOIN`, `GROUP BY`, `COUNT(DISTINCT …)`), provided the clue's Concept explains in plain words what the query does ("Reading the query"). The edit the learner is asked to make must use only skills from SQL chapter 1 (`SELECT`, `WHERE`, comparisons, `AND`/`OR`, `ORDER BY`, `LIMIT`) or syntax spelled out in that case's own Concept. A case may also offer a no-SQL route: a sibling chapter of `answer` lessons over printed query output, which works on a phone.
 
@@ -1212,8 +1212,8 @@ Notes:
 - No `editable`: answer lessons don't have starter files.
 - `match = "number"` accepts `5`, `5.0` and ` 5 `.
 - The idea (a variable) isn't Python-specific, so it comes before the Python lesson that uses it. The task is "predict the result", testing understanding, not recall.
-- The Example uses `apples` and `+ 6`; the task uses `x` and `+ 2`: the same pattern, a different answer (10, not 5), as §11 requires. Swapping the names alone would not do.
-- The Concept's snippet uses `n`, never the Try it's `x` (§11).
+- The Example uses `apples` and `+ 6`; the task uses `x` and `+ 2`: the same pattern, a different answer (10, not 5), as section 11 requires. Swapping the names alone would not do.
+- The Concept's snippet uses `n`, never the Try it's `x` (section 11).
 - No `## Hint` here, so no **Hint** button. The check's `hint` still appears in the failure message.
 
 ### 12.2 Editor lesson with Run (`editor` + `python`): `python/02-calculations/02-arithmetic/`
@@ -1408,7 +1408,7 @@ Notes:
 
 - Neovim opens `editable[0]`, so the practice file is listed first.
 - `file_equals` ignores spaces at line ends and trailing blank lines, so an extra empty line left behind doesn't fail.
-- The task needs only `j` (taught earlier) and `dd` (this lesson). Its key replay: `jjdd:wq` (§13).
+- The task needs only `j` (taught earlier) and `dd` (this lesson). Its key replay: `jjdd:wq` (section 13).
 
 ### 12.4 Project (`criteria`): `vim/01-moving/12-tidy-the-file/`
 
@@ -1591,28 +1591,28 @@ Notes:
 
 Work through this list for each module.
 
-- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs a terminal or Neovim, or runs a `command` check or a `[run] cmd` (§2, a hint only: §8.3); `glyph` and `accent` if you want them.
+- [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs a terminal or Neovim, or runs a `command` check or a `[run] cmd` (section 2, a hint only: section 8.3); `glyph` and `accent` if you want them.
 - [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers`) check and `builds_on`.
 - [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
-- [ ] Every lesson has `# Title`, `## Concept`, `## Example`, `## Try it` and `## Check`, and follows §11: one idea, nothing used before it's taught, the Example isn't the answer, Try it mentions **Reset**, every button name is bold.
+- [ ] Every lesson has `# Title`, `## Concept`, `## Example`, `## Try it` and `## Check`, and follows section 11: one idea, nothing used before it's taught, the Example isn't the answer, Try it mentions **Reset**, every button name is bold.
 - [ ] No "on the right" or "on the left"; Australian English. `grep -rn -i "on the right\|on the left" <module folder>` prints nothing (use the path to your module, wherever it is).
-- [ ] Chapters are named by title, never by number: `grep -rn -i "chapter [0-9]\|\bch[0-9]" <module folder>` prints nothing (§7).
+- [ ] Chapters are named by title, never by number: `grep -rn -i "chapter [0-9]\|\bch[0-9]" <module folder>` prints nothing (section 7).
 - [ ] Top-level keys sit above `[check]`, and `[run]` comes last (`validate` reports an unknown or misplaced key; fix the file, don't rename the key to make it go away).
-- [ ] Every fail message is escaped (§5.5). Run each check script by hand on a broken working copy: no failure may read "the check script printed a malformed fail line".
-- [ ] Every image is in `assets/`, has alt text that says what it shows, and reads well on a dark and a light theme (solid background, no transparent one) (§7).
+- [ ] Every fail message is escaped (section 5.5). Run each check script by hand on a broken working copy: no failure may read "the check script printed a malformed fail line".
+- [ ] Every image is in `assets/`, has alt text that says what it shows, and reads well on a dark and a light theme (solid background, no transparent one) (section 7).
 - [ ] Every `editable` file has a starter; every lesson has a folder under `solutions/` (with `answer.txt` for answer lessons, `answers.toml` for answers lessons).
-- [ ] Every operator or symbol in a Try it snippet (`*`, `..`, `#`) appears in this lesson's Concept or an earlier one; list them per lesson (§11).
+- [ ] Every operator or symbol in a Try it snippet (`*`, `..`, `#`) appears in this lesson's Concept or an earlier one; list them per lesson (section 11).
 - [ ] No Concept snippet uses the Try it's names or data: compare the identifiers and numbers in each Concept's code with the Try it and the starter, and rename any overlap.
-- [ ] Concept lessons: the Example's result is not the Try it's answer. Write the two values side by side for every concept lesson; if they're equal, or the Example is the Try it with names swapped, rewrite the Example (§11).
-- [ ] No concept lesson's Try it is a later lesson's answer with one key or name changed (§11).
-- [ ] For each project goal that names a file or a location, a variant with that file empty and the effect produced elsewhere fails that goal (§8.2).
-- [ ] Every numeric answer or result the learner works out names its form in the Try it or the box label ("a whole number", "to one decimal place", "in minutes"), without giving the value, and its check accepts the equivalent forms (`85` and `85.0`) (§11).
-- [ ] For every `regex` answer, try `It's <answer>`, the answer with a short reason after it (`config/nvim, because it comes first`), and each shorter or longer correct form (§5.1).
+- [ ] Concept lessons: the Example's result is not the Try it's answer. Write the two values side by side for every concept lesson; if they're equal, or the Example is the Try it with names swapped, rewrite the Example (section 11).
+- [ ] No concept lesson's Try it is a later lesson's answer with one key or name changed (section 11).
+- [ ] For each project goal that names a file or a location, a variant with that file empty and the effect produced elsewhere fails that goal (section 8.2).
+- [ ] Every numeric answer or result the learner works out names its form in the Try it or the box label ("a whole number", "to one decimal place", "in minutes"), without giving the value, and its check accepts the equivalent forms (`85` and `85.0`) (section 11).
+- [ ] For every `regex` answer, try `It's <answer>`, the answer with a short reason after it (`config/nvim, because it comes first`), and each shorter or longer correct form (section 5.1).
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
-- [ ] Every check was tried with `trainer check` (§8.2) against the correct variants and the mistakes, on a folder made from the starter.
+- [ ] Every check was tried with `trainer check` (section 8.2) against the correct variants and the mistakes, on a folder made from the starter.
 - [ ] Lesson-mode checks (`nvim_config = "lesson"`) were run on a broken `init.lua`, once with a syntax error and once with a runtime error: each reports the start-up error first, and none reads "the check script printed a malformed fail line"; and once with an autocommand or mapping whose action errors (a function name in quotes): no check may crash.
-- [ ] No bare `nvim` was run: only `nvim --clean`, the sandbox form or `trainer check` (§8.2).
+- [ ] No bare `nvim` was run: only `nvim --clean`, the sandbox form or `trainer check` (section 8.2).
 - [ ] Every edge a task states (inclusive dates, `>=` thresholds) has a row on it in the seed, or the check can't fail the off-by-one. Look each edge up in the data before you write the question.
 - [ ] Neovim tasks: replay the expected keys headlessly on a copy of the starter, and compare the result with the solution:
 
@@ -1620,9 +1620,9 @@ Work through this list for each module.
   mkdir -p /tmp/replay && cp modules/vim/01-moving/05-delete-lines/practice.txt /tmp/replay/ && cd /tmp/replay && nvim --clean -n --headless -c 'call feedkeys("jjdd:wq\r", "tx")' practice.txt && diff practice.txt <repo>/modules/vim/solutions/01-moving/05-delete-lines/practice.txt
   ```
 
-  Use only keys taught by that lesson or earlier ones. In a lesson-mode lesson, replay inside the sandbox form instead, never with `--clean` (§8.2). Replay the Try it's test-drive steps too, starting from the solution (§8.2). A replay may differ from the solution by blank lines only.
+  Use only keys taught by that lesson or earlier ones. In a lesson-mode lesson, replay inside the sandbox form instead, never with `--clean` (section 8.2). Replay the Try it's test-drive steps too, starting from the solution (section 8.2). A replay may differ from the solution by blank lines only.
 - [ ] Preview a lesson in the app: `cargo run -- local --modules <dir> --port 4800`, open a lesson and add `?preview=1` to its route (e.g. `#/l/<id>/<key>?preview=1`) for a button that runs the check against the solution. Check that it reads well at phone width too (390×844: no sideways scroll, controls at least 44 px tall), and `document.documentElement.scrollWidth` is 390 on every answer and editor lesson (check each one, not a sample). If you have no browser, say so when you hand the module over: the reviewer does this check.
-- [ ] Adventures (§15): `trainer validate` is clean, with no story line in its output.
+- [ ] Adventures (section 15): `trainer validate` is clean, with no story line in its output.
 - [ ] Adventures: every fatal ending's `better` reads well on its own, as advice to someone who has just lost, and says why the better move is better.
 - [ ] Adventures: the story was played once to each ending, fatal and good, in the app (or the path replayed), and each fatal ending's "Go back" step is the one that really sealed it.
 - [ ] Finally:
@@ -1637,21 +1637,21 @@ Work through this list for each module.
 
 The starter module, `example-course`, is a small complete course to copy: one chapter of three lessons, one of each common kind. Download it from the course management screens (`GET /api/manage/starter.zip` gives `example-course.zip`), or copy the files below.
 
-**The download is made from this section.** Each file below is the fenced block on the line straight after a `<!-- starter: <path> -->` comment (the comment doesn't show on GitHub or in the app), and the server zips those blocks as `example-course/<path>`, with one more file: `_lib/checkkit.py`, a copy of the Python module's check library (§10), which the Python lesson's check uses. So the starter is always exactly what this reference shows, and `cargo test` (`tests/course_starter.rs`) checks that it passes `trainer validate`, `trainer validate --sandbox` and an import's dry run. A file block uses a longer fence than any fence inside it (four backticks around a `lesson.md`).
+**The download is made from this section.** Each file below is the fenced block on the line straight after a `<!-- starter: <path> -->` comment (the comment doesn't show on GitHub or in the app), and the server zips those blocks as `example-course/<path>`, with one more file: `_lib/checkkit.py`, a copy of the Python module's check library (section 10), which the Python lesson's check uses. So the starter is always exactly what this reference shows, and `cargo test` (`tests/course_starter.rs`) checks that it passes `trainer validate`, `trainer validate --sandbox` and an import's dry run. A file block uses a longer fence than any fence inside it (four backticks around a `lesson.md`).
 
 | Lesson | What it shows |
 | --- | --- |
-| `01-what-a-variable-holds` | A concept lesson: `answer`, `match = "number"`, predict the result (§5.1, §12.1) |
-| `02-work-it-out` | An editor lesson: a `python` check with `[run] python`, so it runs on a server with the sandbox (§5.8, §6, §8.3) |
-| `03-cafe-bill` | The chapter's project: an `answers` check with a stretch box, so it works on a phone (§5.7, §11) |
+| `01-what-a-variable-holds` | A concept lesson: `answer`, `match = "number"`, predict the result (sections 5.1, 12.1) |
+| `02-work-it-out` | An editor lesson: a `python` check with `[run] python`, so it runs on a server with the sandbox (sections 5.8, 6, 8.3) |
+| `03-cafe-bill` | The chapter's project: an `answers` check with a stretch box, so it works on a phone (sections 5.7, 11) |
 
 To start a course from it:
 
 1. Unzip it and rename the folder to your course's id.
 2. In `module.toml`, change `id` (the same as the folder), `title`, `summary` and `glyph`, and keep `version = "1.0.0"` until it is first imported.
-3. Replace the lessons with yours, keeping each kind's shape, and rename or add chapters (§1, §3). Every lesson keeps a folder under `solutions/` (§9).
-4. Run `trainer validate <folder>` until it prints `ok: <id> — N lessons`, and work through §13.
-5. Pack the folder with `trainer pack <folder> --out <id>.zip` (§14.2) and import it, with a dry run first.
+3. Replace the lessons with yours, keeping each kind's shape, and rename or add chapters (sections 1, 3). Every lesson keeps a folder under `solutions/` (section 9).
+4. Run `trainer validate <folder>` until it prints `ok: <id> — N lessons`, and work through section 13.
+5. Pack the folder with `trainer pack <folder> --out <id>.zip` (section 14.2) and import it, with a dry run first.
 
 ### 14.1 The files
 
@@ -1919,10 +1919,10 @@ answers = ["15", "6", "18"]
 
 Notes:
 
-- `_lib/checkkit.py` isn't shown here: it is `modules/python/_lib/checkkit.py`, copied into the download as §10 says a new Python module should. Write every Python check with it, as this one does.
-- **Don't run the learner's code yourself** with `runpy`, `exec` or `import`. It runs in the check's own process (the sandbox has no other processes, §10, *On the server*), so a `main.py` that calls `os._exit(0)` or replaces `print` would end or silence the check and pass it. `load_module` and `run_script` run it isolated: `os._exit` ends only the learner's run, and `builtins`, the streams and `sys.modules` are put back before `report` writes the fail lines. `tests/course_starter.rs` checks that both tricks fail.
-- The starter fails (`total = 0`) and the solution passes, as `validate` requires (§9). `expect_computed` also fails a `total = 12` typed in by hand. The answer is never in a fail message, which is why the printed output is checked with `split()` rather than `expect_output` (whose message names the expected lines).
-- On a server with the sandbox all three lessons run; without it, the two answer lessons still do (§8.3).
+- `_lib/checkkit.py` isn't shown here: it is `modules/python/_lib/checkkit.py`, copied into the download as section 10 says a new Python module should. Write every Python check with it, as this one does.
+- **Don't run the learner's code yourself** with `runpy`, `exec` or `import`. It runs in the check's own process (the sandbox has no other processes, section 10, *On the server*), so a `main.py` that calls `os._exit(0)` or replaces `print` would end or silence the check and pass it. `load_module` and `run_script` run it isolated: `os._exit` ends only the learner's run, and `builtins`, the streams and `sys.modules` are put back before `report` writes the fail lines. `tests/course_starter.rs` checks that both tricks fail.
+- The starter fails (`total = 0`) and the solution passes, as `validate` requires (section 9). `expect_computed` also fails a `total = 12` typed in by hand. The answer is never in a fail message, which is why the printed output is checked with `split()` rather than `expect_output` (whose message names the expected lines).
+- On a server with the sandbox all three lessons run; without it, the two answer lessons still do (section 8.3).
 
 ### 14.2 Importing a course
 
@@ -1938,7 +1938,7 @@ Each folder must pass `trainer validate` first, or nothing is written and the pr
 
 **Layout.** One wrapper folder at the top is stripped (GitHub's `<owner>-<repo>-<sha>/`, or the folder Finder zips). A course is a folder holding `module.toml`, at the top, in a folder at the top, or in a folder under `modules/`. For a GitHub source with a folder set, the same rules apply under that folder, and everything outside it is skipped. One zip may carry several courses.
 
-**Skipped, and listed in the import's report:** files outside every course folder (a repository's `README.md`, `LICENSE` and `.github/`), Finder's `__MACOSX/` and `.DS_Store`, and, inside a course folder, dotfiles and `__pycache__/` folders, except a solution's `.removed` (§9).
+**Skipped, and listed in the import's report:** files outside every course folder (a repository's `README.md`, `LICENSE` and `.github/`), Finder's `__MACOSX/` and `.DS_Store`, and, inside a course folder, dotfiles and `__pycache__/` folders, except a solution's `.removed` (section 9).
 
 **Refused:**
 
@@ -1955,19 +1955,19 @@ Each folder must pass `trainer validate` first, or nothing is written and the pr
 | The zip | 25 MB, with 8,000 entries (files and folders, skipped ones included) and names of 1,024 bytes |
 | The package's course files, all courses together | 2,000 files and 20 MB in all: a library zip or a GitHub repository holding several courses counts as one package. Each file at most 5 MB, with a path of 255 bytes |
 | A deflated file | 100 times its compressed size (files up to 64 KiB are exempt) |
-| A check's module inputs | 4 MiB and 256 files (§10, *On the server*): the module's `_lib/` and `_data/`, the chapter folder's plain files and the lesson folder. A check over it fails on a server, so vetting with the sandbox refuses the course |
+| A check's module inputs | 4 MiB and 256 files (section 10, *On the server*): the module's `_lib/` and `_data/`, the chapter folder's plain files and the lesson folder. A check over it fails on a server, so vetting with the sandbox refuses the course |
 
 The file and size caps are for the whole package, not each course: a package over them is refused as a whole, before any course is vetted. Split a bigger library into separate uploads, or separate GitHub sources each naming its own folder.
 
 **Versions.**
 
-- The `id` follows §2, and can't be `upload` (reserved: the manage screens' upload address is `/api/manage/courses/upload`). On a server started with `--modules` (a developer's or a test's; the deployed server has none, so this never applies there), the ids of the courses in that folder are reserved too.
-- `version` must be `MAJOR.MINOR.PATCH` exactly (§2).
+- The `id` follows section 2, and can't be `upload` (reserved: the manage screens' upload address is `/api/manage/courses/upload`). On a server started with `--modules` (a developer's or a test's; the deployed server has none, so this never applies there), the ids of the courses in that folder are reserved too.
+- `version` must be `MAJOR.MINOR.PATCH` exactly (section 2).
 - The same version with the same content changes nothing; the same version with different content is refused (bump the version); a version lower than one installed is refused (roll back to a kept version instead).
 - **Any change to a course's files is a version bump, `_lib/` included.** A shared helper such as `_lib/sqlcheck.py` or `_lib/casecheck.py` grades every lesson that calls it, so changing it changes the course: bump the `PATCH` at least (sql, case-0 and case-1 went to `0.1.1` when R4 changed how their helpers compare NULLs and blobs), then re-import the course on each server that has it. A server keeps grading with the version it has until then.
 - A course already imported from elsewhere (an upload, or another GitHub source) is refused: remove it there first, or pick another id. An id still held by a *removed* course from elsewhere is refused too, naming where it came from: restore it from there, or pick another id.
 
-**Vetting.** The course is loaded and given every check of `validate` that runs nothing: load errors, starters, images, link schemes (§7), check and seed paths (§5.4, §5.8) and answers files. On a server with the sandbox, every lesson whose check runs code then runs it there, as `trainer validate --sandbox` does: the solution must pass and the starter must fail. A lesson that can't run on a server (§8.3) gets the static checks only and is listed as checked statically only. A dry run (`?dry_run=true` on the upload or on a GitHub import) does all of this and installs nothing.
+**Vetting.** The course is loaded and given every check of `validate` that runs nothing: load errors, starters, images, link schemes (section 7), check and seed paths (sections 5.4, 5.8) and answers files. On a server with the sandbox, every lesson whose check runs code then runs it there, as `trainer validate --sandbox` does: the solution must pass and the starter must fail. A lesson that can't run on a server (section 8.3) gets the static checks only and is listed as checked statically only. A dry run (`?dry_run=true` on the upload or on a GitHub import) does all of this and installs nothing.
 
 **GitHub sources.** A source is a GitHub repository, `owner/name`, with an optional branch, tag or commit (the default branch without one) and an optional folder to look for courses in. Adding a source fetches nothing; an import does:
 
@@ -1989,7 +1989,7 @@ The file and size caps are for the whole package, not each course: a package ove
 
 An adventure is a choose-your-own-adventure lesson. The learner reads a scene, picks one of two to four choices, and learns facts as they go (a notebook called **What you know**). Wrong turns can end in a **fatal ending**: the story says what happened, names the decision that sealed it, and offers a better move. A **good ending** unlocks one final question, an ordinary `answer` check; a correct answer passes the lesson. Then a path review shows the learner's path against the best path.
 
-An adventure is a lesson with `work_area = "story"`, so it has progress, a pass, sync, assignments and a library card like any other lesson (design: `Adventure_Design.md` in the Nexus, `12_Personal_Projects/Offline_Course/`). A module of adventures has `kind = "adventure"` (§2); a story lesson may sit in a module of any kind. A story pass earns 150 XP, the same as a project (§11).
+An adventure is a lesson with `work_area = "story"`, so it has progress, a pass, sync, assignments and a library card like any other lesson (design: `Adventure_Design.md` in the Nexus, `12_Personal_Projects/Offline_Course/`). A module of adventures has `kind = "adventure"` (section 2); a story lesson may sit in a module of any kind. A story pass earns 150 XP, the same as a project (section 11).
 
 ### 15.1 The lesson folder
 
@@ -2011,10 +2011,10 @@ An adventure is a lesson with `work_area = "story"`, so it has progress, a pass,
 
 | File | Holds |
 | --- | --- |
-| `lesson.md` | Front matter: `key`, `work_area = "story"`, and a `[check]` that is an `answer` check (§5.1) for the final question. No `editable`, no `[run]`. Body: `# Title`, then `## Brief` (the situation, shown before step 1), `## Final question` (shown only after a good ending) and `## Hint` (also held back until a good ending). The loader reports any of the three headings that is missing. |
+| `lesson.md` | Front matter: `key`, `work_area = "story"`, and a `[check]` that is an `answer` check (section 5.1) for the final question. No `editable`, no `[run]`. Body: `# Title`, then `## Brief` (the situation, shown before step 1), `## Final question` (shown only after a good ending) and `## Hint` (also held back until a good ending). The loader reports any of the three headings that is missing. |
 | `facts.toml` | One `[[facts]]` table per notebook line, with `id` and `text`. |
 | `scenes/<id>.md` | One scene per file: TOML front matter between `+++` lines, then the story text in Markdown. The `id` must match the file name. |
-| `solutions/.../answer.txt` | The final question's answer, as for any `answer` lesson (§9). The check must pass on it. |
+| `solutions/.../answer.txt` | The final question's answer, as for any `answer` lesson (section 9). The check must pass on it. |
 
 Scene ids use letters, digits, `_` and `-` only (checked against the file name). Fact ids are not checked for characters or for duplicates, so keep each one short and unique within the lesson: a repeated id makes `reveals` and `needs` ambiguous. Story lessons have no starter files.
 
@@ -2038,7 +2038,7 @@ A choice has four keys:
 | --- | --- |
 | `text` | The button's label. |
 | `to` | The scene it leads to. Two choices in one scene can't lead to the same scene. |
-| `needs` | Fact ids. The choice is **hidden**, not greyed out, until the learner knows all of them (§15.3). |
+| `needs` | Fact ids. The choice is **hidden**, not greyed out, until the learner knows all of them (section 15.3). |
 | `cost` | One line shown in the path review when the learner took this choice and it was a detour from the best path. Say what it cost in time or trust. |
 
 ### 15.3 Hidden choices: `needs`
@@ -2066,7 +2066,7 @@ Going back is allowed at any time and costs nothing. **Back one step** drops the
 
 ### 15.7 The final question
 
-The final question is an ordinary `answer` check in `lesson.md`, and any `match` mode of §5.1 works. It, the hint and **Show answer** are refused until the learner's saved path ends at a good ending: the server answers `reach a good ending first`, and the lesson doesn't carry the question's text until then. Write the question so that it can only be answered well by a learner who found the facts the good endings rest on, and so that the facts the story gives (not outside knowledge) decide the answer. Keep `hint` in `[check]` and `## Hint` in the body, as for any lesson.
+The final question is an ordinary `answer` check in `lesson.md`, and any `match` mode of section 5.1 works. It, the hint and **Show answer** are refused until the learner's saved path ends at a good ending: the server answers `reach a good ending first`, and the lesson doesn't carry the question's text until then. Write the question so that it can only be answered well by a learner who found the facts the good endings rest on, and so that the facts the story gives (not outside knowledge) decide the answer. Keep `hint` in `[check]` and `## Hint` in the body, as for any lesson.
 
 ### 15.8 What `validate` checks
 
@@ -2107,11 +2107,11 @@ The story's map:
 | `no good ending can be reached` | Every ending a learner can reach is fatal. |
 | `too many fact combinations to check (over <limit>)` | The story has too many (scene, facts known) combinations to certify. Reduce the facts that vary the map: reveal fewer, or merge scenes. |
 
-The final question is validated like any `answer` lesson: its check must pass on `solutions/.../answer.txt` and fail on a wrong or empty answer (§5.1, §13).
+The final question is validated like any `answer` lesson: its check must pass on `solutions/.../answer.txt` and fail on a wrong or empty answer (sections 5.1, 13).
 
 ### 15.9 Writing rules
 
-These are the standard for every adventure (design §3.7). The loader and `validate` can't check them.
+These are the standard for every adventure (design section 3.7). The loader and `validate` can't check them.
 
 - **Brand-neutral.** No real companies or products. The story teaches what a data catalogue does (trusted sources, a glossary, lineage, owners, impact) without naming one.
 - **Two to four choices a step.** One choice isn't a decision. More than four isn't readable on a phone.

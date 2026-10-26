@@ -82,7 +82,7 @@ export function diagnosticsList(list) {
           {},
           ...g.items.map((i) => {
             const s = authoringSection(i.text);
-            return h("li", {}, h("code", { class: "diag-text" }, i.text), s ? h("a", { class: "diag-help", href: authoringHref(s) }, `AUTHORING §${s}`) : null);
+            return h("li", {}, h("code", { class: "diag-text" }, i.text), s ? h("a", { class: "diag-help", href: authoringHref(s) }, `AUTHORING section ${s}`) : null);
           }),
         ),
       ),
