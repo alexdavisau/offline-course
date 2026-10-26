@@ -25,6 +25,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - lesson opens, recorded when a learner's lesson is served;
   - the lesson revision, recorded on each attempt;
   - a notice on the invite and account pages that admins and facilitators can see course progress.
+- Adventures: choose-your-own-adventure lessons (Phase 6):
+  - a story lesson (`work_area = "story"`) in a module of `kind = "adventure"`, made of scenes, with hidden choices that appear once a fact is found;
+  - fatal endings that offer "go back to the step that sealed it", and a final question that stays locked until a good ending;
+  - a path review that compares the learner's route with the computed best path;
+  - `trainer validate` checks the story map;
+  - Insights for adventures: endings reached, common wrong turns, and abandoned (idle for 14 days). Fatal endings never make anyone Stuck;
+  - the first adventure, `governance-adventures` 0.1.0, "The number that doesn't match".
 
 ### Changed
 
