@@ -2052,6 +2052,7 @@ A scene can be reached with several different notebooks, and each must leave at 
 - A **good** ending (`ending = "good"`) leads to the final question. Any good ending counts.
 - A **fatal** ending (`ending = "fatal"`) must have `decisive` and `better`.
   - `decisive` is the scene whose choice made this ending certain, not just the last click. It must lie on **every** path to the ending, so that "the decision that sealed it" is always true.
+  - `decisive` names a scene with choices: never the ending itself, and never another ending. It must name a scene the story has.
   - `better` says what the better move was, and why, in Markdown. The learner sees it next to **Go back to step N** (the decisive step) and **Start again**.
 - A story needs at least one good ending.
 
@@ -2065,7 +2066,7 @@ Going back is allowed at any time and costs nothing. **Back one step** drops the
 
 ### 15.7 The final question
 
-The final question is an ordinary `answer` check in `lesson.md`, and any `match` mode of §5.1 works. It, the hint and **Show answer** are refused until the learner's saved path ends at a good ending: the server answers `reach a good ending first`. Write the question so that it can only be answered well by a learner who found the facts the good endings rest on, and so that the facts the story gives (not outside knowledge) decide the answer. Keep `hint` in `[check]` and `## Hint` in the body, as for any lesson.
+The final question is an ordinary `answer` check in `lesson.md`, and any `match` mode of §5.1 works. It, the hint and **Show answer** are refused until the learner's saved path ends at a good ending: the server answers `reach a good ending first`, and the lesson doesn't carry the question's text until then. Write the question so that it can only be answered well by a learner who found the facts the good endings rest on, and so that the facts the story gives (not outside knowledge) decide the answer. Keep `hint` in `[check]` and `## Hint` in the body, as for any lesson.
 
 ### 15.8 What `validate` checks
 
@@ -2094,7 +2095,10 @@ The story's map:
 | `choice leads to "<scene>", which has no scene` | A `to` names a scene with no file. |
 | `two choices lead to "<scene>"; give each choice its own scene` | One scene has two choices with the same `to`. |
 | `an ending scene can't have choices` | An `ending` scene also lists `[[choices]]`. |
-| `a fatal ending needs decisive and better` | A fatal ending lacks `decisive`, or its `better` is empty. |
+| `a fatal ending needs decisive and better` | A fatal ending lacks `decisive` (or it is blank), or its `better` is empty. |
+| `decisive "<scene>" names no scene` | `decisive` names a scene with no file. |
+| `decisive "<scene>" is this ending itself, not the choice that sealed it` | A fatal ending's `decisive` names its own id. |
+| `decisive "<scene>" is an ending, not the choice that sealed this one` | `decisive` names another ending scene, good or fatal. |
 | `decisive scene "<scene>" isn't on every path to this ending` | There is a way to this ending that avoids the `decisive` scene. |
 | `no path reaches this scene` | No route from `start`, with `needs` respected, arrives at the scene: an orphan. |
 | `a learner can arrive here with no visible choice` | On some route the scene has no choice whose `needs` are all met. When the cause is hidden choices, it ends ` (needs: <facts>)`, naming the missing facts. |

@@ -18,6 +18,10 @@ use std::path::Path;
 
 type Facts<'a> = BTreeSet<&'a str>;
 
+/// A story with no `start` scene: the validator's message, and the local
+/// app's answer when an unvalidated story is played.
+pub const NO_START: &str = "a story needs scenes/start.md";
+
 /// Every `(scene, facts)` state reachable from `start`, with the choices
 /// taken between them.
 struct Search<'a> {
@@ -89,6 +93,11 @@ fn explore<'a>(story: &'a Story, skip: Option<&str>) -> Search<'a> {
         }
     }
     search
+}
+
+/// A scene's `decisive`, unless it is missing or blank.
+fn decisive_of(scene: &super::Scene) -> Option<&str> {
+    scene.decisive.as_deref().filter(|d| !d.trim().is_empty())
 }
 
 fn diag(file: &Path, line: Option<usize>, message: impl Into<String>) -> Diagnostic {
@@ -175,7 +184,7 @@ pub fn story_problems(l: &Lesson, s: &Story) -> Vec<Diagnostic> {
             }
         }
         if scene.ending == Some(Ending::Fatal)
-            && (scene.decisive.is_none()
+            && (decisive_of(scene).is_none()
                 || scene
                     .better_md
                     .as_deref()
@@ -187,10 +196,28 @@ pub fn story_problems(l: &Lesson, s: &Story) -> Vec<Diagnostic> {
                 "a fatal ending needs decisive and better",
             ));
         }
+        // `decisive` names the scene whose choice sealed this ending: a
+        // scene with choices, never an ending (this one or another).
+        if let (Some(Ending::Fatal), Some(d)) = (scene.ending, decisive_of(scene)) {
+            let why = match s.scenes.get(d) {
+                None => Some(format!("decisive \"{d}\" names no scene")),
+                Some(_) if d == scene.id => Some(format!(
+                    "decisive \"{d}\" is this ending itself, not the choice that sealed it"
+                )),
+                Some(t) if t.ending.is_some() => Some(format!(
+                    "decisive \"{d}\" is an ending, not the choice that sealed this one"
+                )),
+                Some(_) => None,
+            };
+            if let Some(why) = why {
+                let line = find_line(&scene.file, |t| t.starts_with("decisive"));
+                out.push(diag(&scene.file, line, why));
+            }
+        }
     }
 
     if !s.scenes.contains_key("start") {
-        out.push(diag(&l.file, None, "a story needs scenes/start.md"));
+        out.push(diag(&l.file, None, NO_START));
         return out;
     }
 
@@ -332,13 +359,14 @@ pub fn story_problems(l: &Lesson, s: &Story) -> Vec<Diagnostic> {
     }
 
     // `decisive` must dominate its ending: with that scene taken away, the
-    // ending can no longer be reached.
+    // ending can no longer be reached. One that names no scene, or an
+    // ending, was reported above.
     let mut without: HashMap<&str, HashSet<&str>> = HashMap::new();
     for (id, scene) in &s.scenes {
-        let (Some(Ending::Fatal), Some(d)) = (scene.ending, scene.decisive.as_deref()) else {
+        let (Some(Ending::Fatal), Some(d)) = (scene.ending, decisive_of(scene)) else {
             continue;
         };
-        if !at.contains_key(id.as_str()) {
+        if !at.contains_key(id.as_str()) || s.scenes.get(d).is_none_or(|t| t.ending.is_some()) {
             continue;
         }
         let reach = without.entry(d).or_insert_with(|| {

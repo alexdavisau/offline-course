@@ -123,6 +123,38 @@ fn avoidable_decisive() {
 }
 
 #[test]
+fn decisive_names_the_ending_itself() {
+    expect(
+        "decisive_self",
+        "scenes/f.md:4: decisive \"f\" is this ending itself, not the choice that sealed it",
+    );
+}
+
+#[test]
+fn decisive_names_an_ending() {
+    expect(
+        "decisive_ending",
+        "scenes/f.md:4: decisive \"fix\" is an ending, not the choice that sealed this one",
+    );
+}
+
+#[test]
+fn decisive_names_no_scene() {
+    expect(
+        "decisive_missing",
+        "scenes/f.md:4: decisive \"nowhere\" names no scene",
+    );
+}
+
+#[test]
+fn decisive_empty_is_missing() {
+    expect(
+        "decisive_empty",
+        "scenes/f.md: a fatal ending needs decisive and better",
+    );
+}
+
+#[test]
 fn fact_never_revealed() {
     expect(
         "fact_never_revealed",
