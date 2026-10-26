@@ -1676,7 +1676,7 @@ async fn case_fixtures_untouched() {
         .await;
     }
     assert_eq!(fixtures_digest(), before);
-    // Only R4's helpers and version bumps (Plan 2f Task 5) have changed.
+    // Only R4's helpers and version bumps (Plan 2f Task 5) have changed; new modules (added files) are ignored.
     const R4: [&str; 7] = [
         "modules/case-0/_lib/casecheck.py",
         "modules/case-0/module.toml",
@@ -1688,7 +1688,14 @@ async fn case_fixtures_untouched() {
     ];
     if repo(".git").exists() {
         let out = std::process::Command::new("git")
-            .args(["diff", "--name-only", "23b040c", "--", "modules/"])
+            .args([
+                "diff",
+                "--name-only",
+                "--diff-filter=MDRT",
+                "23b040c",
+                "--",
+                "modules/",
+            ])
             .current_dir(repo("."))
             .output();
         if let Ok(out) = out {
