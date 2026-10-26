@@ -187,6 +187,10 @@ export const solution = (id, key) => request("POST", `${lessonPath(id, key)}/sol
 // The learner opened the hint: recorded so a later pass earns half XP. A
 // member of an event gets {hint_html} once their table's wrong answers open it.
 export const hint = (id, key) => request("POST", `${lessonPath(id, key)}/hint`);
+// A story lesson's player: the path walked so far (scene ids; empty means
+// the saved one). Answers the scene it reaches, its visible choices, the
+// notebook, the ending and whether the final question is open.
+export const story = (id, key, path) => request("POST", `${lessonPath(id, key)}/story`, { path });
 export const reset = (id, key) => request("POST", `${lessonPath(id, key)}/reset`);
 export const previewCheck = (id, key) => request("POST", `${lessonPath(id, key)}/preview-check`);
 
