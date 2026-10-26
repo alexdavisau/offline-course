@@ -1676,7 +1676,9 @@ async fn case_fixtures_untouched() {
         .await;
     }
     assert_eq!(fixtures_digest(), before);
-    // Only R4's helpers and version bumps (Plan 2f Task 5) have changed; new modules (added files) are ignored.
+    // Only R4's helpers and version bumps (Plan 2f Task 5) have changed.
+    // A module folder that didn't exist at 23b040c is new, not a fixture,
+    // and ignored; any change inside one that did, an added file too, counts.
     const R4: [&str; 7] = [
         "modules/case-0/_lib/casecheck.py",
         "modules/case-0/module.toml",
@@ -1687,25 +1689,33 @@ async fn case_fixtures_untouched() {
         "modules/sql/module.toml",
     ];
     if repo(".git").exists() {
-        let out = std::process::Command::new("git")
-            .args([
-                "diff",
-                "--name-only",
-                "--diff-filter=MDRT",
-                "23b040c",
-                "--",
-                "modules/",
-            ])
-            .current_dir(repo("."))
-            .output();
-        if let Ok(out) = out {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let changed: Vec<&str> = text.lines().filter(|l| !R4.contains(l)).collect();
-            assert!(
-                out.status.success() && changed.is_empty(),
-                "modules/ changed since 23b040c beyond R4: {changed:?}"
-            );
-        }
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo("."))
+                .output()
+        };
+        let (Ok(out), Ok(then)) = (
+            git(&["diff", "--name-only", "23b040c", "--", "modules/"]),
+            git(&["ls-tree", "--name-only", "23b040c", "modules/"]),
+        ) else {
+            return;
+        };
+        assert!(out.status.success() && then.status.success());
+        let then = String::from_utf8_lossy(&then.stdout);
+        let existed: Vec<&str> = then.lines().collect();
+        assert!(existed.contains(&"modules/case-0"), "{existed:?}");
+        let module_of = |path: &str| path.split('/').take(2).collect::<Vec<_>>().join("/");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let changed: Vec<&str> = text
+            .lines()
+            .filter(|l| existed.contains(&module_of(l).as_str()))
+            .filter(|l| !R4.contains(l))
+            .collect();
+        assert!(
+            changed.is_empty(),
+            "modules/ changed since 23b040c beyond R4: {changed:?}"
+        );
     }
 }
 
