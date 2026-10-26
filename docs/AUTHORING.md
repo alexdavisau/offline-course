@@ -69,7 +69,7 @@ glyph = "py"
 | `id` | yes | Letters, digits, `_` and `-` only. It's a URL segment and a folder name. Unique across installed modules (two modules with the same id are both dropped). An imported course can't use `upload`, which is reserved, nor, on a server started with `--modules` (for development; the deployed server has none), the id of a course in that folder (§14.2). |
 | `version` | yes | A string, `MAJOR.MINOR.PATCH` exactly (`"0.1.0"`): three whole numbers with no leading zeros, and no pre-release or build suffix (`"1.0.0-beta"`). Recorded with each progress event. An import refuses any other form, and each new import of a course needs a higher version (§14.2). |
 | `title` | yes | Shown on the library card and module page. |
-| `kind` | yes | A string. Use `"tech"` for technical modules, `"case"` for events (§11), and `"adventure"` for a module of choose-your-own-adventure stories (§15). Nothing branches on it: the behaviour hangs off the `story` work area (§8), so a story lesson may sit in a module of any kind. `"adventure"` only sets the wording in the library and the insights. |
+| `kind` | yes | A string. Use `"tech"` for technical modules, `"case"` for events (§11), and `"adventure"` for a module of choose-your-own-adventure stories (§15). `kind` is a free label: nothing branches on it. `"adventure"` is the convention for a module of story lessons; the behaviour comes from `work_area = "story"` (§8), so a story lesson may sit in a module of any kind. |
 | `summary` | no | One sentence for the library card and module page. Defaults to empty. |
 | `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer decides anything on a server: each lesson's work area, check and Run do, and whether the server has the sandbox (§8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
@@ -2016,7 +2016,7 @@ An adventure is a lesson with `work_area = "story"`, so it has progress, a pass,
 | `scenes/<id>.md` | One scene per file: TOML front matter between `+++` lines, then the story text in Markdown. The `id` must match the file name. |
 | `solutions/.../answer.txt` | The final question's answer, as for any `answer` lesson (§9). The check must pass on it. |
 
-Scene and fact ids use letters, digits, `_` and `-` only. Story lessons have no starter files.
+Scene ids use letters, digits, `_` and `-` only (checked against the file name). Fact ids are not checked for characters or for duplicates, so keep each one short and unique within the lesson: a repeated id makes `reveals` and `needs` ambiguous. Story lessons have no starter files.
 
 ### 15.2 Scene keys
 
@@ -2030,7 +2030,7 @@ Scene and fact ids use letters, digits, `_` and `-` only. Story lessons have no 
 | `decisive` | on a fatal ending | The id of the scene whose choice sealed this ending. |
 | `better` | on a fatal ending | The better move, in Markdown. |
 
-Unknown keys are errors, in scenes, choices and `facts.toml`: `unknown key "foo"`.
+Unknown keys are errors, in scenes, choices and `facts.toml`: `unknown key "foo"`. A missing required key (a scene without `id`, a choice without `to`, a fact without `text`) is reported with the TOML parser's own message.
 
 A choice has four keys:
 
@@ -2057,7 +2057,7 @@ A scene can be reached with several different notebooks, and each must leave at 
 
 ### 15.5 The best path is computed
 
-Never write the best path. The validator and the player compute it: the shortest path from `start` to any good ending that respects `needs`, with ties broken by choice order (the earlier choice wins). So it can't drift from the story. The path review compares the learner's path with it and lists each choice the learner took that wasn't the best path's move at that step and has a `cost`.
+Never write the best path. The player computes it, through the story route; the validator only checks that a good ending can be reached. It is the shortest path from `start` to any good ending that respects `needs`, with ties broken by choice order (the earlier choice wins). So it can't drift from the story. The path review compares the learner's path with it and lists each choice the learner took that wasn't the best path's move at that step and has a `cost`.
 
 ### 15.6 Going back
 
