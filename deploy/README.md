@@ -244,15 +244,13 @@ database and doesn't depend on the course being imported again (README,
 A rollback puts back the whole previous compose file, not only the image,
 so stack 39 stays byte for byte equal to the `infra-stacks` file
 (`stacks/trainer/docker-compose.yml`) and to `deploy/compose.prev.yml`.
-That file differs from `compose.yml` in its image line and, since Phase 5,
-its two `TZ` lines (the earlier stacks set `TZ=Australia/Sydney`; this one
-doesn't). Nothing in the product reads local time, so the time zone isn't
-a reason: log lines carry no timestamp, `iso_utc` is UTC, and a check or
-Run drops `TZ` from its environment.
+That file differs from `compose.yml` only in its image line. (Stacks
+before Phase 5 also set `TZ=Australia/Sydney`; nothing in the product reads
+local time, so none sets it now.)
 
 `compose.prev.yml` is the stack the current compose replaces. Its image is
 `PREV_IMAGE` in `tests/deploy_compose.rs`, which holds it to the current
-compose apart from the image line and the `TZ` lines. Keep that image on
+compose apart from the image line. Keep that image on
 Pinky until the latest deploy has settled. An older image is not a tag swap: the
 pre-sandbox `trainer-local:2026-10-19-77a72a2` doesn't know this compose's
 sandbox flags, and `serve` would exit at start and restart loop.
