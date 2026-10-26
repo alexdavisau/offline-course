@@ -65,7 +65,12 @@ fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
 #[test]
 fn parity_covers_every_python_and_sql_lesson() {
     let ms = modules();
-    assert!(!ms.is_empty(), "no bundled modules");
+    let folders = fs::read_dir("modules")
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .count();
+    assert_eq!(ms.len(), folders, "every course folder in modules/ loads");
     let ls = parity_lessons(&ms);
     let python = ls.iter().filter(|(_, l)| has_python(&l.check)).count();
     let sql = ls.iter().filter(|(_, l)| has_sql_rows(&l.check)).count();

@@ -617,14 +617,23 @@ async fn code_lessons_still_local_on_server() {
     assert!(!s.data.path().join("work").exists());
 }
 
-/// Over the bundled modules, the server runs every `answer` lesson (all of
-/// whose checks are answer checks) and no other.
+/// Over the bundled modules, the server runs exactly the lessons that
+/// `runs_on_server` admits (the predicate the API uses), and every answer
+/// lesson is among them. Nothing is counted from a fixed total, so a new
+/// course changes no expectation here.
 #[tokio::test]
 async fn bundled_answer_lessons_all_run_on_server() {
+    use trainer::check::runs_on_server;
     let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
     let s = server_over_with(&modules, None, &[ORIGIN]);
     let set = s.state.modules.snapshot();
-    let (mut here, mut local) = (0, 0);
+    let (on_disk, errors) = load_modules(&modules);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        set.modules.len(),
+        on_disk.len(),
+        "every bundled module is served"
+    );
     for m in set.modules.iter() {
         let path = format!("/api/modules/{}", m.id);
         let (status, detail) = send(&s.app, get(&path)).await;
@@ -638,12 +647,24 @@ async fn bundled_answer_lessons_all_run_on_server() {
         let mut module_local = 0;
         for (l, row) in m.lessons().zip(&rows) {
             assert_eq!(row["key"], l.key.as_str());
-            let answer = l.work_area == WorkArea::Answer;
-            assert_eq!(row["runs_here"], answer, "{}/{}", m.id, l.key);
-            if answer {
-                here += 1;
-            } else {
-                local += 1;
+            let here = runs_on_server(l, false).is_ok();
+            assert_eq!(row["runs_here"], here, "{}/{}", m.id, l.key);
+            // Only answer-style work runs on a server without a sandbox.
+            assert!(
+                !here || matches!(l.work_area, WorkArea::Answer | WorkArea::Story),
+                "{}/{}: {:?} runs here",
+                m.id,
+                l.key,
+                l.work_area
+            );
+            // Every answer lesson runs here.
+            assert!(
+                l.work_area != WorkArea::Answer || here,
+                "{}/{}: an answer lesson stays local",
+                m.id,
+                l.key
+            );
+            if !here {
                 module_local += 1;
             }
         }
@@ -652,21 +673,6 @@ async fn bundled_answer_lessons_all_run_on_server() {
         assert_eq!(c["local_lessons"], module_local, "{}", m.id);
         assert_eq!(c["runs_here"], module_local < rows.len(), "{}", m.id);
     }
-    // The totals come from the folders on disk, so a new course needs no edit here.
-    let (on_disk, errors) = load_modules(&modules);
-    assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(
-        set.modules.len(),
-        on_disk.len(),
-        "every bundled module is served"
-    );
-    let lessons: Vec<_> = on_disk.iter().flat_map(|m| m.lessons()).collect();
-    let answers = lessons
-        .iter()
-        .filter(|l| l.work_area == WorkArea::Answer)
-        .count();
-    assert_eq!(here, answers, "answer lessons");
-    assert_eq!(here + local, lessons.len(), "all lessons");
 }
 
 #[tokio::test]
@@ -1178,21 +1184,29 @@ async fn sandbox_server_runs_python_and_sql() {
     assert!(!s.data.path().join("work").exists());
 }
 
-/// Over the bundled modules on a sandbox server: every answer lesson and
-/// every Python or SQL editor lesson runs here; the terminal, Neovim and
-/// Neovim-Run lessons don't. The lists are derived from `modules/*`; the
-/// counts are the plan's.
+/// Over the bundled modules on a sandbox server, the lessons that run here
+/// are exactly those `runs_on_server` admits (the API's predicate). The
+/// spec's own cases are checked independently: terminal and Neovim lessons
+/// stay local, and an editor lesson stays local only when it has a host
+/// command (a `command` check or a `[run] cmd`).
 #[cfg(feature = "sandbox")]
 #[tokio::test(flavor = "multi_thread")]
 async fn bundled_placement() {
-    use trainer::check::CheckSpec;
+    use trainer::check::{runs_on_server, CheckSpec};
     use trainer::module::RunForm;
     let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
     let s = server_built(&modules, None, &[ORIGIN], |st| {
         st.sandbox = Some(shared_sandbox())
     });
     let set = s.state.modules.snapshot();
-    let (mut answer, mut code, mut local) = (0, 0, Vec::new());
+    let (on_disk, errors) = load_modules(&modules);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        set.modules.len(),
+        on_disk.len(),
+        "every bundled module is served"
+    );
+    let (mut here_count, mut local) = (0, Vec::new());
     for m in set.modules.iter() {
         let (_, detail) = send(&s.app, get(&format!("/api/modules/{}", m.id))).await;
         let rows: Vec<Value> = detail["chapters"]
@@ -1206,59 +1220,36 @@ async fn bundled_placement() {
         for (l, row) in m.lessons().zip(&rows) {
             let id = m.lesson_id(l);
             assert_eq!(row["key"], l.key.as_str());
-            // A host command anywhere keeps an editor lesson local.
-            let host_command = matches!(l.check, CheckSpec::Command { .. })
-                || matches!(l.run.as_ref().and_then(|r| r.form()), Some(RunForm::Cmd(_)));
-            let expect = match l.work_area {
-                WorkArea::Answer => true,
-                WorkArea::Editor => !host_command,
-                _ => false,
-            };
-            assert_eq!(row["runs_here"], expect, "{id}");
+            let here = runs_on_server(l, true).is_ok();
+            assert_eq!(row["runs_here"], here, "{id}");
             let (_, v) = send(&s.app, get(&format!("/api/lessons/{}/{}", m.id, l.key))).await;
-            assert_eq!(v["runs_here"], expect, "{id}");
+            assert_eq!(v["runs_here"], here, "{id}");
             // The Run button shows exactly when the lesson has a Run here.
-            assert_eq!(v["run_here"], expect && l.run.is_some(), "{id}");
-            if expect && l.work_area == WorkArea::Editor {
+            assert_eq!(v["run_here"], here && l.run.is_some(), "{id}");
+            if here && l.work_area == WorkArea::Editor {
                 assert!(l.run.is_some(), "{id}: every bundled code lesson has a Run");
             }
-            match (expect, l.work_area) {
-                (true, WorkArea::Answer) => answer += 1,
-                (true, _) => code += 1,
-                (false, _) => {
-                    local.push(id);
-                    module_local += 1;
-                }
+            // The spec's cases, independent of the predicate.
+            let host_command = matches!(l.check, CheckSpec::Command { .. })
+                || matches!(l.run.as_ref().and_then(|r| r.form()), Some(RunForm::Cmd(_)));
+            if matches!(l.work_area, WorkArea::Terminal | WorkArea::Neovim) {
+                assert!(!here, "{id}: a terminal or Neovim lesson runs here");
+            }
+            if l.work_area == WorkArea::Editor {
+                assert_eq!(!here, host_command, "{id}: an editor lesson's placement");
+            }
+            if here {
+                here_count += 1;
+            } else {
+                local.push(id);
+                module_local += 1;
             }
         }
         let c = card(&s.app, &m.id).await;
         assert_eq!(c["local_lessons"], module_local, "{}", m.id);
         assert_eq!(c["runs_here"], module_local < rows.len(), "{}", m.id);
     }
-    let (on_disk, _) = load_modules(&modules);
-    let lessons: Vec<_> = on_disk.iter().flat_map(|m| m.lessons()).collect();
-    let answers = lessons
-        .iter()
-        .filter(|l| l.work_area == WorkArea::Answer)
-        .count();
-    assert_eq!(answer, answers, "answer lessons here");
-    assert_eq!(
-        answer + code + local.len(),
-        lessons.len(),
-        "every lesson placed"
-    );
-    assert_eq!(local.len(), 45, "{local:?}");
-    // The 45: the terminal and Neovim lessons, and the one editor lesson
-    // whose check and Run run Neovim on the host.
-    let nvim_run = local
-        .iter()
-        .filter(|id| {
-            let (mid, key) = id.split_once('/').unwrap();
-            let m = set.modules.iter().find(|m| m.id == mid).unwrap();
-            m.lesson(key).unwrap().work_area == WorkArea::Editor
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(nvim_run, ["neovim-config/run-some-lua"], "{nvim_run:?}");
+    assert!(here_count > 0 && !local.is_empty(), "{local:?}");
 }
 
 /// A Check on a 7-goal project whose `main.py` never ends: the goals share
