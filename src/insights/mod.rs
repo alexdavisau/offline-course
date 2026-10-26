@@ -34,7 +34,7 @@ use crate::module::{Lesson, Module};
 use crate::progress::{
     attempt_revision, done_keys, event_revision, is_current_pass, is_team_id, Event, EventKind,
 };
-use crate::story::Ending;
+use crate::story::{Ending, Story};
 use crate::web::ModuleSet;
 
 pub use identity::Anomalies;
@@ -222,6 +222,10 @@ pub struct PersonLesson {
     /// each final answer was given at), one per attempt, oldest first.
     /// Only ids of ending scenes the loaded story defines (ruling S19).
     pub endings: Vec<String>,
+    /// A `story` lesson's fatal endings as `(decisive, ending)`, one per
+    /// attempt, oldest first: the decisive scene the event recorded, when
+    /// the loaded story defines that id; otherwise the ending isn't here.
+    pub wrong_turns: Vec<(String, String)>,
     /// The latest event or open on the lesson.
     pub last_activity_at: Option<i64>,
     /// A `story` lesson only: started (opened or attempted), no current
@@ -457,21 +461,32 @@ fn story_detail<'a>(e: &'a Event, key: &str) -> Option<&'a str> {
     e.detail.get("story")?.get(key)?.as_str()
 }
 
-/// A fatal ending in a `story` lesson (Adventure_Design §3.4): exploration,
-/// never a failed try (§3.5).
-fn is_fatal_ending(e: &Event) -> bool {
-    e.kind == EventKind::Attempt && story_detail(e, "kind") == Some("fatal")
+/// A fatal ending in a `story` lesson (Adventure_Design §3.4):
+/// exploration, never a try, everywhere in Insights (§3.5). The loaded
+/// `story` decides when the attempt names one of its scenes; otherwise the
+/// event's own `story.kind` does.
+fn is_fatal_ending(e: &Event, story: Option<&Story>) -> bool {
+    if e.kind != EventKind::Attempt {
+        return false;
+    }
+    let scene = story
+        .zip(story_detail(e, "ending"))
+        .and_then(|(s, id)| s.scenes.get(id));
+    match scene {
+        Some(scene) => scene.ending == Some(Ending::Fatal),
+        None => story_detail(e, "kind") == Some("fatal"),
+    }
 }
 
 /// A failed attempt: `passed: false`, and neither a fault (the server
 /// couldn't run the check), blank (nothing typed) (§3.3, OD-4) nor a
 /// story's fatal ending.
-fn is_failed(e: &Event) -> bool {
+fn is_failed(e: &Event, story: Option<&Story>) -> bool {
     e.kind == EventKind::Attempt
         && e.detail.get("passed").and_then(|v| v.as_bool()) == Some(false)
         && !flag(e, "fault")
         && !flag(e, "blank")
-        && !is_fatal_ending(e)
+        && !is_fatal_ending(e, story)
 }
 
 /// One person on lesson `l` (id `id`), from their events and opens, at
@@ -485,6 +500,7 @@ fn person_lesson(
     now: i64,
 ) -> PersonLesson {
     let current = u64::from(l.revision);
+    let story = l.story.as_deref();
     let on: Vec<&Event> = events.iter().filter(|e| e.lesson_id == id).collect();
     let of = |kind: EventKind| on.iter().copied().filter(move |e| e.kind == kind);
     let counted = |e: &Event| attempt_revision(e).is_none_or(|r| r == current);
@@ -493,7 +509,7 @@ fn person_lesson(
     let passes = || on.iter().filter(|e| is_current_pass(e, l)).map(|e| e.at);
     let current_pass_at = passes().min();
     let failed: Vec<&Event> = of(EventKind::Attempt)
-        .filter(|e| is_failed(e) && counted(e))
+        .filter(|e| is_failed(e, story) && counted(e))
         .collect();
     let mut failed_at: Vec<i64> = failed.iter().map(|e| e.at).collect();
     failed_at.sort_unstable();
@@ -504,9 +520,16 @@ fn person_lesson(
             // Only real tries count (controller ruling, fix round 1): a
             // fault is the server's failure, not the learner's (§3.3), and
             // a blank attempt is activity, not a try (OD-4), as the event
-            // board, score and hint rules already treat them.
+            // board, score and hint rules already treat them. A story's
+            // fatal ending is exploration (Adventure_Design §3.5).
             let before: Vec<&Event> = of(EventKind::Attempt)
-                .filter(|e| e.at <= p && counted(e) && !flag(e, "fault") && !flag(e, "blank"))
+                .filter(|e| {
+                    e.at <= p
+                        && counted(e)
+                        && !flag(e, "fault")
+                        && !flag(e, "blank")
+                        && !is_fatal_ending(e, story)
+                })
                 .collect();
             let n = u32::try_from(before.len()).unwrap_or(u32::MAX);
             let approximate = before.iter().any(|e| attempt_revision(e).is_none());
@@ -569,9 +592,11 @@ fn person_lesson(
     // A story's endings, one per attempt (a row read twice, by event id,
     // counts once), oldest first. Only an id the loaded story names as an
     // ending is kept, with the story's own kind: never a string the event
-    // carried (ruling S19).
-    let mut reached: Vec<(i64, String, Ending)> = Vec::new();
-    if let Some(story) = &l.story {
+    // carried (ruling S19). A fatal one keeps the event's own decisive
+    // scene (the story may have moved it since), when the story defines
+    // that scene id.
+    let mut reached: Vec<(i64, String, Ending, Option<String>)> = Vec::new();
+    if let Some(story) = story {
         let mut seen: HashSet<&str> = HashSet::new();
         for e in of(EventKind::Attempt) {
             let Some(scene) = story_detail(e, "ending").and_then(|s| story.scenes.get(s)) else {
@@ -581,7 +606,12 @@ fn person_lesson(
                 continue;
             };
             if seen.insert(e.event_id.as_str()) {
-                reached.push((e.at, scene.id.clone(), kind));
+                let decisive = (kind == Ending::Fatal)
+                    .then(|| story_detail(e, "decisive"))
+                    .flatten()
+                    .and_then(|d| story.scenes.get(d))
+                    .map(|d| d.id.clone());
+                reached.push((e.at, scene.id.clone(), kind, decisive));
             }
         }
         reached.sort_by_key(|r| r.0);
@@ -614,7 +644,11 @@ fn person_lesson(
         stuck_since,
         reasons: reasons_of(&failed, &goals(l)),
         fatal_endings: u32::try_from(fatal_endings).unwrap_or(u32::MAX),
-        endings: reached.into_iter().map(|(_, id, _)| id).collect(),
+        wrong_turns: reached
+            .iter()
+            .filter_map(|(_, id, _, d)| Some((d.clone()?, id.clone())))
+            .collect(),
+        endings: reached.into_iter().map(|(_, id, _, _)| id).collect(),
         last_activity_at,
         abandoned,
     }

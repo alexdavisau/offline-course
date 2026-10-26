@@ -42,13 +42,19 @@ fn decisive(ending: &str) -> &'static str {
 
 /// A fatal ending, as the story route records it.
 fn fatal(fx: &mut Fx, who: &str, ending: &str, ago_secs: i64) {
+    fatal_at(fx, who, ending, decisive(ending), ago_secs);
+}
+
+/// A fatal ending recorded with `decisive` as its sealing scene (as an
+/// earlier revision of the story may have had it).
+fn fatal_at(fx: &mut Fx, who: &str, ending: &str, decisive: &str, ago_secs: i64) {
     fx.event(
         who,
         STORY,
         EventKind::Attempt,
         json!({
             "passed": false, "blank": false, "fault": false, "revision": 1, "failures": [],
-            "story": {"ending": ending, "kind": "fatal", "decisive": decisive(ending), "steps": 3},
+            "story": {"ending": ending, "kind": "fatal", "decisive": decisive, "steps": 3},
         }),
         ago_secs,
     );
@@ -224,13 +230,16 @@ fn abandoned_after_14_idle_days() {
     fx.learner("ana");
     fx.learner("bob");
     fx.learner("cara");
+    fx.learner("eve");
     fatal(&mut fx, "ana", "waited", 13 * DAY);
     fatal(&mut fx, "bob", "waited", 15 * DAY);
+    fatal(&mut fx, "eve", "waited", 14 * DAY);
     // Cara only opened it, long ago: started, so she can abandon it.
     fx.open("cara", STORY, 30 * DAY);
     let f = fx.facts();
     assert!(!on(&f, "ana").abandoned, "13 idle days is not abandoned");
     assert!(on(&f, "bob").abandoned, "15 idle days is");
+    assert!(!on(&f, "eve").abandoned, "exactly 14 idle days is not, yet");
     assert!(on(&f, "cara").abandoned, "an open starts the lesson");
     assert_eq!(on(&f, "bob").last_activity_at, Some(NOW - 15 * DAY));
     assert_eq!(story(&f)["abandoned"]["people"], 2);
@@ -356,4 +365,85 @@ fn no_learner_text_in_story_block() {
         ["waited"],
         "an unknown ending is dropped"
     );
+}
+
+#[test]
+fn fatal_endings_are_not_tries_before_pass() {
+    let mut fx = fx();
+    fx.learner("ana");
+    fx.learner("bob");
+    fatal(&mut fx, "ana", "waited", 50);
+    fatal(&mut fx, "ana", "refresh", 40);
+    final_answer(&mut fx, "ana", true, 30);
+    fatal(&mut fx, "bob", "deleted", 50);
+    final_answer(&mut fx, "bob", false, 40);
+    final_answer(&mut fx, "bob", true, 30);
+    let f = fx.facts();
+    assert_eq!(on(&f, "ana").attempts_before_pass, Some(1));
+    assert_eq!(on(&f, "bob").attempts_before_pass, Some(2));
+    let v = detail(&f);
+    assert_eq!(
+        (v.first_time.n, v.first_time.d),
+        (1, 2),
+        "Ana passed first time"
+    );
+    assert_eq!(v.attempts_median, Some(1.5));
+}
+
+#[test]
+fn wrong_turns_from_the_event() {
+    let mut fx = fx();
+    fx.learner("ana");
+    fx.learner("bob");
+    // An earlier revision sealed `waited` at `start`; the story now says
+    // `channel`. Old endings stay credited to the scene they named.
+    fatal_at(&mut fx, "ana", "waited", "start", 60);
+    fatal_at(&mut fx, "bob", "waited", "start", 50);
+    fatal(&mut fx, "bob", "waited", 40);
+    // A decisive the story doesn't define is never shown.
+    fatal_at(&mut fx, "ana", "waited", ZEBRA, 30);
+    // A row read twice counts once.
+    let again = fx.events.last().cloned().unwrap();
+    fx.events.push(again.clone());
+    fatal_at(&mut fx, "ana", "refresh", "start", 20);
+    let dup = fx.events.last().cloned().unwrap();
+    fx.events.push(dup);
+    let f = fx.facts();
+    assert_eq!(
+        story(&f)["wrong_turns"],
+        json!([
+            {"decisive": "start", "ending": "waited", "times": 2},
+            {"decisive": "channel", "ending": "waited", "times": 1},
+            {"decisive": "start", "ending": "refresh", "times": 1},
+        ])
+    );
+    assert_eq!(
+        on(&f, "ana").fatal_endings,
+        3,
+        "the ZEBRA ending still counts as reached"
+    );
+}
+
+#[test]
+fn the_story_decides_which_endings_are_fatal() {
+    let mut fx = fx();
+    fx.learner("ana");
+    // A synced event calling the good ending fatal is a wrong final answer.
+    for ago in [3, 2, 1] {
+        fx.event(
+            "ana",
+            STORY,
+            EventKind::Attempt,
+            json!({
+                "passed": false, "blank": false, "fault": false, "revision": 1, "failures": ["wrong"],
+                "story": {"ending": "fix", "kind": "fatal", "decisive": "lineage", "steps": 4},
+            }),
+            ago * 3600,
+        );
+    }
+    let f = fx.facts();
+    let pl = on(&f, "ana");
+    assert_eq!(pl.stuck_since, Some(NOW - 3600));
+    assert_eq!(pl.fatal_endings, 0);
+    assert_eq!(story(&f)["wrong_turns"], json!([]));
 }

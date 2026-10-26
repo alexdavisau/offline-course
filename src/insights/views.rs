@@ -537,19 +537,23 @@ fn story_block(m: &StoryMeta, on: &[(&Person, &PersonLesson)]) -> StoryBlock {
     // Stable: ties keep the story's order.
     endings.sort_by(|a, b| b.people.cmp(&a.people).then(b.times.cmp(&a.times)));
 
-    let mut wrong_turns: Vec<WrongTurnRow> = m
-        .endings
-        .iter()
-        .filter(|e| e.kind == Ending::Fatal)
-        .filter_map(|e| {
-            let times = endings.iter().find(|r| r.id == e.id)?.times;
-            Some(WrongTurnRow {
-                decisive: e.decisive.clone()?,
-                ending: e.id.clone(),
-                times,
-            })
+    // From each event's own decisive scene (validated in the fold).
+    let mut turns: BTreeMap<(&str, &str), u32> = BTreeMap::new();
+    for (_, pl) in on {
+        for (decisive, ending) in &pl.wrong_turns {
+            let n = turns
+                .entry((decisive.as_str(), ending.as_str()))
+                .or_insert(0);
+            *n = n.saturating_add(1);
+        }
+    }
+    let mut wrong_turns: Vec<WrongTurnRow> = turns
+        .into_iter()
+        .map(|((decisive, ending), times)| WrongTurnRow {
+            decisive: decisive.to_string(),
+            ending: ending.to_string(),
+            times,
         })
-        .filter(|w| w.times > 0)
         .collect();
     wrong_turns.sort_by(|a, b| {
         b.times
