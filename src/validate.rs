@@ -893,6 +893,9 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
         out.extend(answers_solution_problem(m, l).map(|(d, _)| d));
         out.extend(removed_problems(m, l));
         out.extend(module_path_problems(m, l));
+        if let Some(story) = &l.story {
+            out.extend(crate::story::check::story_problems(l, story));
+        }
     }
     out
 }

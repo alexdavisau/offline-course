@@ -4,6 +4,7 @@
 //! files; whether the story makes sense (reachable scenes, sound `needs`)
 //! is the validator's job, so a half-written story still loads.
 
+pub mod check;
 pub mod engine;
 
 use crate::diag::Diagnostic;
