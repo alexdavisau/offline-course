@@ -102,7 +102,8 @@ pub fn level_for(xp: u32) -> (u32, u32, u32) {
 }
 
 fn base_xp(l: &Lesson) -> u32 {
-    if l.project {
+    // A story pass counts as a project (Adventure_Design D11).
+    if l.project || l.work_area == WorkArea::Story {
         150
     } else if l.work_area == WorkArea::Answer {
         20

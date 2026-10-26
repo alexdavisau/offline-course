@@ -1,0 +1,35 @@
+[[facts]]
+id = "builder"
+text = "Jordan Ellis built the CEO's dashboard and left last month. Nothing he built is described in the data inventory."
+
+[[facts]]
+id = "endorsed"
+text = "The data inventory marks finance.revenue_monthly as endorsed. Its September figure is $4.46m."
+
+[[facts]]
+id = "unendorsed"
+text = "The CEO's dashboard reads sales.rev_daily_v2, which nobody has endorsed. Its September total is $4.82m."
+
+[[facts]]
+id = "net"
+text = "The business glossary defines revenue as net: sales less refunds and credits."
+
+[[facts]]
+id = "owner"
+text = "Priya Raman in Finance owns the revenue glossary term and finance.revenue_monthly."
+
+[[facts]]
+id = "pipeline"
+text = "Lineage: rev_daily_v2 is built by the orders_to_revenue pipeline from the orders system and the refunds and credits ledger."
+
+[[facts]]
+id = "payroll"
+text = "Lineage: rev_daily_v2 also feeds payroll's monthly sales commission run."
+
+[[facts]]
+id = "change"
+text = "The pipeline change log: three weeks ago a change to orders_to_revenue stopped it subtracting refunds."
+
+[[facts]]
+id = "confirmed"
+text = "Priya confirms $4.46m is September's revenue, and she will own the pipeline fix."

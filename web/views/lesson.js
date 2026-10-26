@@ -16,6 +16,8 @@ import { openTerminal } from "../terminal.js";
 import { linkAction } from "../links.js";
 import { h, icon, errorBox, projectBadge, lessonHref, moduleHref } from "../ui.js";
 import { seatedText, LOBBY_LINE } from "./event_entry.js";
+import { storyArea } from "./story.js";
+import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
 
 // ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
@@ -431,6 +433,9 @@ function workArea(kind, id, key, l, ctx) {
     resume: () => {}, // an event's play resumed after a pause
     dispose: () => {},
   };
+
+  // A story: the player, with the final question's answer area inside it.
+  if (kind === "story") return storyArea(panel, workArea("answer", id, key, l, ctx), id, key, l, ctx);
 
   if (kind === "answer" && l.answer_boxes.length) return answerBoxes(panel, none, id, key, l, ctx);
 
@@ -1488,6 +1493,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   // `false` on the server for a lesson it can't run (a terminal or Neovim,
   // a host command, or Python and SQL without a sandbox): read-only, no actions.
   const here = l.runs_here !== false;
+  const isStory = l.story === true;
 
   // The server's lesson text; its `# ` title moves into the header row.
   const content = h("div", { class: "lesson-body" });
@@ -1588,7 +1594,7 @@ export async function lessonView({ id, key, preview }, ctx) {
       hintLabel,
     );
     drawMemberHint(l.hint);
-  } else if (l.hint_html && here) {
+  } else if (l.hint_html && here && !isStory) {
     hintBox.innerHTML = l.hint_html; // server-rendered and escaped, like `html`
     neuterLinks(hintBox);
     prepareImages(hintBox, viewer);
@@ -1672,7 +1678,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   // lesson's data while answering, so on phones they stack text and boxes in
   // one scrolling column. Every other work area gets Lesson and Work tabs.
   const phone = window.matchMedia("(max-width: 800px)");
-  const stacked = l.work_area === "answer";
+  const stacked = l.work_area === "answer" || l.work_area === "story";
   // In one column the boxes sit below the text: focusing one on load would
   // jump the page (and raise a phone's keyboard) before anything is read.
   const autofocus = () => !(stacked && phone.matches);
@@ -1680,10 +1686,48 @@ export async function lessonView({ id, key, preview }, ctx) {
   // later, each with Use it and Dismiss (I5).
   let notices = null;
   const showConflict = (copy) => notices && notices.add(copy);
+  // A story's final question opens at a good ending: only then do Check,
+  // Hint and Show answer exist on the page (the server refuses them before).
+  const helpRow = isStory ? h("div", { class: "help-row", hidden: true }) : null;
+  const actionBar = here ? h("div", { class: "action-bar", hidden: isStory }, null) : null;
+  let storyHint = false; // the hint button was built for this unlock
+  const storyUnlocked = async (on) => {
+    if (!actionBar) return;
+    actionBar.hidden = !on;
+    helpRow.hidden = !on;
+    if (!on) {
+      helpRow.replaceChildren();
+      hintBox.hidden = true;
+      return;
+    }
+    helpRow.append(answerBtn);
+    if (storyHint) {
+      if (hintBtn) helpRow.prepend(hintBtn);
+      return;
+    }
+    storyHint = true;
+    try {
+      // The hint comes with the lesson once the ending is reached.
+      const fresh = await api.lesson(id, key);
+      if (!ctx.live() || !fresh.hint_html) return;
+      hintBox.innerHTML = fresh.hint_html; // server-rendered and escaped, like `html`
+      neuterLinks(hintBox);
+      prepareImages(hintBox, viewer);
+      hintLabel = h("span", {}, "Show a hint");
+      hintBtn = h("button", { class: "outline hint", "aria-expanded": "false", "aria-controls": "lesson-hint", onclick: () => toggleHint() }, icon("bulb"), hintLabel);
+      helpRow.prepend(hintBtn);
+    } catch {
+      storyHint = false; // the next unlock asks again
+    }
+  };
+  const storyHooks = {
+    setUnlocked: (on) => storyUnlocked(on),
+    passed: () => !!(l.chapter.lessons.find((x) => x.key === key) || {}).done,
+  };
   const wa = here
-    ? workArea(l.work_area, id, key, l, { live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict })
+    ? workArea(l.work_area, id, key, l, { story: storyHooks, html: (el, html) => { el.innerHTML = html; neuterLinks(el); prepareImages(el, viewer); }, live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict })
     : localOnlyArea(l);
-  notices = here ? conflictNotices(id, key, l.conflicts, ctx, member, () => wa, (on) => busy(on, true)) : null;
+  notices = here ? conflictNotices(id, key, (l.conflicts || []).filter((n) => !hiddenFile(n)), ctx, member, () => wa, (on) => busy(on, true)) : null;
   // Closing the tab while a save is pending, in flight or failed asks first (M2).
   const onUnload = (ev) => {
     if (!wa.unsaved || !wa.unsaved()) return;
@@ -1990,7 +2034,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     member ? solved : null,
     uses,
     content,
-    hintBtn || answerBtn ? h("div", { class: "help-row" }, hintBtn, answerBtn) : null,
+    isStory ? helpRow : hintBtn || answerBtn ? h("div", { class: "help-row" }, hintBtn, answerBtn) : null,
     member ? hintMsg : null,
     hintBox,
   );
@@ -2008,7 +2052,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     h("div", { class: "outcome-region", "aria-live": "polite" }, goals, passBox),
     h("div", { class: "outcome-region", "aria-live": "polite" }, previewResult),
     status,
-    here ? h("div", { class: "action-bar" }, runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), resetBtn) : null,
+    here ? (actionBar.append(...present([runBtn, checkBtn, previewBtn, h("span", { class: "spacer" }), isStory ? null : resetBtn])), actionBar) : null,
   );
   // The panels are tab panels only while the tabs show (phones); on wider
   // screens both sit side by side and the hidden tabs must not label them.

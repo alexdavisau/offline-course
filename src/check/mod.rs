@@ -347,7 +347,7 @@ pub const CODE_REASON: &str = "this lesson runs code on your computer";
 pub fn runs_on_server(l: &Lesson, sandbox_on: bool) -> Result<(), &'static str> {
     match l.work_area {
         WorkArea::Terminal | WorkArea::Neovim => Err(TERMINAL_REASON),
-        WorkArea::Answer => {
+        WorkArea::Answer | WorkArea::Story => {
             let answers_only = match &l.check {
                 CheckSpec::Answer { .. } | CheckSpec::Answers { .. } => true,
                 CheckSpec::Criteria { items } => items

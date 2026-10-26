@@ -209,6 +209,8 @@ fn acting_requests(key: &str, answers_lesson: bool) -> Vec<Req> {
             ("DELETE", "/files/{*name}") => (format!("{base}/files/{file}.conflict"), None),
             ("POST", "/check") => (format!("{base}/check"), Some(check_body.clone())),
             ("PUT", "/answers") => (format!("{base}/answers"), Some(json!({"answers": ["x"]}))),
+            // Gated as a Check; past the gate, 404 on a lesson that isn't a story.
+            ("POST", "/story") => (format!("{base}/story"), Some(json!({"path": []}))),
             ("POST", "/hint" | "/reset" | "/run" | "/solution" | "/preview-check") => {
                 (format!("{base}{rest}"), None)
             }

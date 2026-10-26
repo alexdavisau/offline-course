@@ -179,6 +179,54 @@ impl Workspace {
             .map_err(|_| WorkspaceError::NotEditable(ANSWERS_FILE.to_string()))
     }
 
+    /// `story_path.txt` in the working copy of a story lesson; any other
+    /// lesson has none. Never a file route's name ([`target`](Self::target)):
+    /// only the story route writes it.
+    fn story_path_target(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<PathBuf, WorkspaceError> {
+        let name = crate::work_store::STORY_PATH_FILE;
+        if l.work_area != crate::module::WorkArea::Story {
+            return Err(WorkspaceError::NotEditable(name.to_string()));
+        }
+        safe_join_existing(&self.dir(learner_id, m, l)?, name)
+            .map_err(|_| WorkspaceError::NotEditable(name.to_string()))
+    }
+
+    /// The saved story path's text; `NotFound` before the first save.
+    pub fn read_story_path(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<String, WorkspaceError> {
+        Ok(fs::read_to_string(
+            self.story_path_target(learner_id, m, l)?,
+        )?)
+    }
+
+    /// Saves the story path's text.
+    pub fn write_story_path(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+        text: &str,
+    ) -> Result<(), WorkspaceError> {
+        let path = self.story_path_target(learner_id, m, l)?;
+        // The name is the story route's own: a folder there (never a link,
+        // `story_path_target` checked) would otherwise block every save.
+        // It is the learner's, so it is moved aside, never deleted.
+        if path.is_dir() {
+            fs::rename(&path, free_name(&path, "moved"))?;
+        }
+        fs::write(path, text)?;
+        Ok(())
+    }
+
     /// The saved boxes' file text; `NotFound` before the first save.
     pub fn read_answers(
         &self,
@@ -204,4 +252,18 @@ impl Workspace {
         fs::write(path, crate::check::answer::answers_file(answers))?;
         Ok(())
     }
+}
+
+/// `path` with `.<tag>` added, or `.<tag>-N` for the first N not taken.
+fn free_name(path: &Path, tag: &str) -> PathBuf {
+    let with = |suffix: String| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    std::iter::once(format!(".{tag}"))
+        .chain((1..).map(|n| format!(".{tag}-{n}")))
+        .map(with)
+        .find(|p| fs::symlink_metadata(p).is_err())
+        .expect("a free name")
 }

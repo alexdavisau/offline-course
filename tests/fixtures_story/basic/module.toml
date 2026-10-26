@@ -1,0 +1,5 @@
+id = "adventure_basic"
+version = "0.1.0"
+title = "Adventure basics"
+kind = "adventure"
+summary = "A tiny adventure fixture: the dashboard that disagrees with Finance."

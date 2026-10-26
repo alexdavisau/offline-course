@@ -35,13 +35,15 @@ use crate::eventmode::hints::{self, HintStatus};
 use crate::eventmode::EventError;
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
-use crate::module::{learner_sections, Lesson, Module, RunForm, WorkArea};
+use crate::module::{learner_sections, story_sections, Lesson, Module, RunForm, WorkArea};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{done_keys, Event, EventKind, Learner};
+use crate::story::engine::{best_path, detours, replay, ReplayError, StoryState};
+use crate::story::{Ending, Story};
 use crate::validate::{
     refused_link_scheme, removed_list, run_against_solution, run_in_with, with_context_exec,
 };
-use crate::work_store::{copy_digest, Saved, Seen, WorkError};
+use crate::work_store::{copy_digest, may_store, Saved, Seen, WorkError, ANSWER_FILE};
 
 type ApiResult = Result<Response, ApiError>;
 
@@ -68,6 +70,7 @@ pub fn routes(role: AppRole) -> Router<AppState> {
             get(read_answers).put(write_answers),
         )
         .route("/api/lessons/{id}/{key}/hint", post(hint))
+        .route("/api/lessons/{id}/{key}/story", post(story))
         .route("/api/progress", get(progress))
         .route("/api/lessons/{id}/{key}/reset", post(reset))
         .route("/api/lessons/{id}/{key}/run", post(run))
@@ -1025,12 +1028,16 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         Some(who) if game_off(&state, who)? => Value::Null,
         _ => json!(game::potential_xp(m, l, &events)),
     };
+    // A story lesson's brief and final question come on their own; its
+    // scenes only through the story route, one at a time (D13).
+    let story = (l.work_area == WorkArea::Story).then(|| story_sections(&shown));
+    let html = story.as_ref().map_or(shown.as_str(), |s| s.rest.as_str());
     let mut body = json!({
         "title": l.title,
         // `false`: the page shows "Do this in the local app" and `local_reason`.
         "runs_here": local_reason.is_none(),
         "local_reason": local_reason,
-        "html": render(&shown, &m.id),
+        "html": render(html, &m.id),
         "hint_html": hint.as_deref().map(|h| render(h, &m.id)),
         "work_area": l.work_area,
         "editable": l.editable,
@@ -1048,6 +1055,22 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         "conflicts": conflicts,
         "xp": xp,
     });
+    if let Some(s) = &story {
+        let section = |md: &Option<String>| md.as_deref().map(|md| render(md, &m.id));
+        body["story"] = json!(true);
+        body["brief_html"] = json!(section(&s.brief));
+        // The final question and its hint: not before a good ending
+        // (D12). The story route sends the question once there, and
+        // `POST …/hint` the hint.
+        let unlocked = match &g {
+            Some(g) if local_reason.is_none() => final_question_gate(&state, g, &t).is_ok(),
+            _ => false,
+        };
+        body["final_question_html"] = json!(section(&s.final_question).filter(|_| unlocked));
+        if !unlocked {
+            body["hint_html"] = Value::Null;
+        }
+    }
     // A member never gets the hint in the lesson JSON, only whether and
     // when it opens; `POST …/hint` serves it once it has.
     if let Some(Gate::Event(team)) = &g {
@@ -1102,6 +1125,15 @@ async fn read_file(
     let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::View)?;
     refuse_unless_runs_here(&state, &t)?;
+    // A story lesson's files (scenes, facts, its saved path) are not the
+    // learner's to read: only the final answer and a `.conflict` copy.
+    let l = t.lesson();
+    if l.work_area == WorkArea::Story
+        && name != ANSWER_FILE
+        && !(name.ends_with(crate::accounts::files::CONFLICT_SUFFIX) && may_store(l, &name))
+    {
+        return Err(error(StatusCode::NOT_FOUND, format!("there is no {name}")));
+    }
     let (content, seq) = state
         .work
         .read(g.learner_id(), t.module(), t.lesson(), &name)
@@ -1290,6 +1322,7 @@ async fn check(
     let g = gate(&state, &who, &t, event_gate::Action::Check)?;
     refuse_unless_runs_here(&state, &t)?;
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Check)?;
+    let story = final_question_gate(&state, &g, &t)?;
     let CheckBody {
         answer,
         answers,
@@ -1304,7 +1337,7 @@ async fn check(
     // Before the learner's files or the module's are read for it. The
     // quota and the run log are the person's, never their table's (P10).
     let (m, l) = (t.module(), t.lesson());
-    let runs_code = l.work_area != WorkArea::Answer && l.check.runs_code();
+    let runs_code = !l.work_area.keeps_answer() && l.check.runs_code();
     refuse_over_quota(&state, m, l, &who.id, "check", runs_code)?;
 
     // The work checked is the acting learner's (a member's table's).
@@ -1424,6 +1457,9 @@ async fn check(
             .is_some_and(|a| a.key == t.lesson().key);
     }
     attempt.detail["failures"] = json!(outcome.failures);
+    if let Some(story) = story {
+        attempt.detail["story"] = story;
+    }
     state.store.append(&attempt).map_err(internal)?;
     let mut xp_awarded = 0;
     if outcome.passed {
@@ -1551,6 +1587,7 @@ async fn hint(
     let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Hint)?;
     refuse_unless_runs_here(&state, &t)?;
+    let story = final_question_gate(&state, &g, &t)?.is_some();
     let detail = json!({"revision": t.lesson().revision});
     if let Gate::Event(team) = &g {
         let Some(text) = learner_sections(&t.lesson().body_md).1 else {
@@ -1573,11 +1610,313 @@ async fn hint(
             .map_err(internal)?;
         return Ok(Json(json!({"hint_html": render(&text, &t.module().id)})).into_response());
     }
+    // A story lesson's hint isn't in its lesson JSON before a good
+    // ending, so it comes back here, as an event's does.
+    let text = learner_sections(&t.lesson().body_md).1;
+    if story && text.is_none() {
+        return Err(error(StatusCode::NOT_FOUND, "this lesson has no hint"));
+    }
     state
         .store
         .append(&event(&state, &g, &t, EventKind::Hinted, detail))
         .map_err(internal)?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    match text {
+        Some(text) if story => {
+            Ok(Json(json!({"hint_html": render(&text, &t.module().id)})).into_response())
+        }
+        _ => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
+}
+
+/// Why a story lesson's final question, its hint and Show answer are
+/// refused before a good ending (D12).
+const REACH_GOOD_ENDING: &str = "reach a good ending first";
+
+/// The longest path the story route takes, or replays from a stored
+/// `story_path.txt` (a longer one is cut here): far past any real story's,
+/// so a stored path stays small.
+const MAX_STORY_STEPS: usize = 500;
+
+/// A stored story path as read: cut to [`MAX_STORY_STEPS`], with its
+/// `seq` and why it was cut.
+struct StoredPath {
+    path: Vec<String>,
+    seq: Option<i64>,
+    cut: Option<String>,
+}
+
+/// The acting learner's stored story path. A file that can't be read is
+/// empty.
+fn stored_story_path(
+    state: &AppState,
+    learner: &str,
+    m: &Module,
+    l: &Lesson,
+) -> Result<StoredPath, ApiError> {
+    let (path, seq) = state
+        .work
+        .read_story_path(learner, m, l)
+        .map_err(work_error)?;
+    let (path, cut) = capped(path);
+    Ok(StoredPath { path, seq, cut })
+}
+
+/// `path` cut to [`MAX_STORY_STEPS`], and why, if it was.
+fn capped(mut path: Vec<String>) -> (Vec<String>, Option<String>) {
+    if path.len() <= MAX_STORY_STEPS {
+        return (path, None);
+    }
+    path.truncate(MAX_STORY_STEPS);
+    let why = format!("a story path has at most {MAX_STORY_STEPS} steps");
+    (path, Some(why))
+}
+
+/// The text of each choice the best path takes, in order: one fewer than
+/// its scenes. Each is the first choice to the next scene whose `needs`
+/// are known by then, as the engine takes it.
+fn best_choices<'a>(story: &'a Story, best: &[String]) -> Vec<&'a str> {
+    let mut known: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for pair in best.windows(2) {
+        let Some(scene) = story.scenes.get(&pair[0]) else {
+            break;
+        };
+        known.extend(scene.reveals.iter().map(String::as_str));
+        let Some(c) = scene
+            .choices
+            .iter()
+            .find(|c| c.to == pair[1] && c.needs.iter().all(|n| known.contains(&n.as_str())))
+        else {
+            break;
+        };
+        out.push(c.text.as_str());
+    }
+    out
+}
+
+/// A story lesson's story; 404 for any other lesson.
+fn story_of(l: &Lesson) -> Result<&Story, ApiError> {
+    match (&l.story, l.work_area) {
+        (Some(s), WorkArea::Story) => Ok(s),
+        _ => Err(error(StatusCode::NOT_FOUND, "this lesson is not a story")),
+    }
+}
+
+/// The final-question gate (D12, D13): for a story lesson, the acting
+/// learner's saved path, replayed, must end at a good ending, or 409. It
+/// gives that path's `story` detail for the answer's attempt; `None` for
+/// a lesson that isn't a story.
+fn final_question_gate(state: &AppState, g: &Gate, t: &Target) -> Result<Option<Value>, ApiError> {
+    let l = t.lesson();
+    if l.work_area != WorkArea::Story {
+        return Ok(None);
+    }
+    let locked = || error(StatusCode::CONFLICT, REACH_GOOD_ENDING);
+    let story = story_of(l).map_err(|_| locked())?;
+    let path = stored_story_path(state, g.learner_id(), t.module(), l)?.path;
+    match replay(story, &path) {
+        Ok(at) if at.ending == Some(Ending::Good) => Ok(Some(json!({
+            "ending": at.path.last(),
+            "kind": "good",
+            "steps": at.path.len(),
+            "best_steps": best_path(story).map(|b| b.len()),
+        }))),
+        _ => Err(locked()),
+    }
+}
+
+/// `path` replayed, or the longest prefix of it that replays, with why the
+/// rest was cut. An empty path, or one with no valid step, is the start.
+fn replay_prefix(story: &Story, path: &[String]) -> Result<(StoryState, Option<String>), ApiError> {
+    let start = ["start".to_string()];
+    let asked = if path.is_empty() { &start[..] } else { path };
+    let (e, prefix) = match replay(story, asked) {
+        Ok(at) => return Ok((at, None)),
+        Err(cut) => cut,
+    };
+    let reason = match e {
+        ReplayError::UnknownScene { step } => {
+            format!("step {} is a scene this story doesn't have", step + 1)
+        }
+        ReplayError::NotAChoice { step: 0 } => "a path starts at the first scene".to_string(),
+        ReplayError::NotAChoice { step } => {
+            format!("step {} isn't a choice step {step} offers", step + 1)
+        }
+        ReplayError::PastEnding { step } => format!("the story ended at step {step}"),
+        ReplayError::Empty => "the path has no scenes".to_string(),
+    };
+    if !prefix.path.is_empty() {
+        return Ok((prefix, Some(reason)));
+    }
+    // Only an unvalidated story (the local app's `--modules`) gets here.
+    let at = replay(story, &start)
+        .map_err(|_| error(StatusCode::CONFLICT, crate::story::check::NO_START))?;
+    Ok((at, Some(reason)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoryBody {
+    /// The scene ids visited, from `start`; empty resumes the saved path.
+    #[serde(default)]
+    path: Vec<String>,
+}
+
+/// The story route (Adventure_Design §2, §3.3, D13): replays the posted
+/// path (empty: the saved one) against the story, saves what replays, and
+/// answers the scene it reaches. A path the story refuses is cut to its
+/// valid prefix, saved and answered with `truncated`, never an error. A
+/// fatal ending records one `attempt` when this POST moved the saved path
+/// onto it: a reload, or a resume of a path another device synced, never
+/// records, and every fresh arrival (after Start again too) does.
+async fn story(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+    ApiJson(body): ApiJson<StoryBody>,
+) -> ApiResult {
+    blocking(move || story_body(state, headers, id, key, body.path)).await
+}
+
+fn story_body(
+    state: AppState,
+    headers: HeaderMap,
+    id: String,
+    key: String,
+    asked: Vec<String>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
+    // It may record an ending's attempt, so it is gated as a Check is.
+    let g = gate(&state, &who, &t, event_gate::Action::Check)?;
+    refuse_unless_runs_here(&state, &t)?;
+    let (m, l) = (t.module(), t.lesson());
+    let story = story_of(l)?;
+    if asked.len() > MAX_STORY_STEPS {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            format!("a story path has at most {MAX_STORY_STEPS} steps"),
+        ));
+    }
+    let lid = g.learner_id();
+    let StoredPath {
+        path: saved,
+        seq,
+        cut,
+    } = stored_story_path(&state, lid, m, l)?;
+    let resume = asked.is_empty();
+    let asked = if resume { &saved } else { &asked };
+    let (mut at, mut truncated) = replay_prefix(story, asked)?;
+    if resume && truncated.is_none() {
+        truncated = cut.clone();
+    }
+    // Whether this POST moves the saved path: only then can it arrive at
+    // an ending. A resume replays the saved path and moves nothing, even
+    // when it cuts it.
+    let mut moved = false;
+    // A stored path that was cut is saved again, cut.
+    if at.path != saved || cut.is_some() {
+        let (stored, ours) = state
+            .work
+            .save_story_path(lid, m, l, &at.path, seq)
+            .map_err(work_error)?;
+        moved = ours && !resume && at.path != saved;
+        // Another writer got there first: answer from the path a later
+        // check will read, not from the one that lost.
+        if stored != at.path {
+            let (stored, cut) = capped(stored);
+            (at, truncated) = replay_prefix(story, &stored)?;
+            truncated = truncated.or(cut);
+        }
+    }
+    let here = at.path.last().expect("a replayed path has a scene");
+    let scene = &story.scenes[here];
+    let steps = at.path.len();
+
+    if moved && scene.ending == Some(Ending::Fatal) {
+        let detail = json!({
+            "passed": false,
+            "blank": false,
+            "fault": false,
+            "revision": l.revision,
+            "failures": [],
+            "story": {
+                "ending": here,
+                "kind": "fatal",
+                "decisive": scene.decisive,
+                "steps": steps,
+            },
+        });
+        state
+            .store
+            .append(&event(&state, &g, &t, EventKind::Attempt, detail))
+            .map_err(internal)?;
+    }
+
+    let choices: Vec<Value> = at
+        .visible
+        .iter()
+        .map(|&i| &scene.choices[i])
+        .map(|c| json!({"text": c.text, "to": c.to}))
+        .collect();
+    let facts: Vec<&str> = at
+        .facts
+        .iter()
+        .filter_map(|f| story.facts.iter().find(|x| x.id == *f))
+        .map(|f| f.text.as_str())
+        .collect();
+    let ending = scene.ending.map(|kind| {
+        // The decisive scene's last visit: the step to go back to.
+        let decisive_step = scene
+            .decisive
+            .as_ref()
+            .filter(|_| kind == Ending::Fatal)
+            .and_then(|d| at.path.iter().rposition(|s| s == d))
+            .map(|i| i + 1);
+        json!({
+            "kind": kind,
+            "decisive_step": decisive_step,
+            "better_html": scene.better_md.as_deref().map(|md| render(md, &m.id)),
+        })
+    });
+    let good = scene.ending == Some(Ending::Good);
+    // The final question is sent here, at a good ending, and in the lesson
+    // GET only once the saved path ends at one (D12).
+    let final_question_html = good
+        .then(|| story_sections(&learner_sections(&l.body_md).0).final_question)
+        .flatten()
+        .map(|md| render(&md, &m.id));
+    let review = match best_path(story) {
+        Some(best) if good => json!({
+            "steps": steps,
+            "best_steps": best.len(),
+            "detours": detours(story, &at.path, &best)
+                .into_iter()
+                .map(|(step, cost)| json!({"step": step, "cost": cost}))
+                .collect::<Vec<_>>(),
+            "best_choices": best_choices(story, &best),
+            "best": best,
+        }),
+        _ => Value::Null,
+    };
+    Ok(Json(json!({
+        "step": steps,
+        // The whole path as saved, so another device can draw it again.
+        "path": at.path,
+        "scene": {
+            "id": scene.id,
+            "html": render(&scene.text_md, &m.id),
+            "question": scene.question,
+        },
+        "choices": choices,
+        "facts": facts,
+        "ending": ending,
+        "final_unlocked": good,
+        "final_question_html": final_question_html,
+        "review": review,
+        "truncated": truncated.map(|reason| json!({"reason": reason})),
+    }))
+    .into_response())
 }
 
 /// The derived game state for the current learner (design §3.9).
@@ -1762,13 +2101,13 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
         return Ok(vec![json!({"name": "Answers", "content": content})]);
     }
     let names: Vec<&str> = match l.work_area {
-        WorkArea::Answer => vec!["answer.txt"],
+        WorkArea::Answer | WorkArea::Story => vec!["answer.txt"],
         _ => l.editable.iter().map(String::as_str).collect(),
     };
     let removed = removed_list(l, &sol);
     let mut files = Vec::new();
     for name in names {
-        if l.work_area != WorkArea::Answer && removed.covers(name) {
+        if !l.work_area.keeps_answer() && removed.covers(name) {
             files.push(json!({"name": name, "content": "", "deleted": true}));
             continue;
         }
@@ -1784,7 +2123,7 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
             files.push(json!({"name": name, "content": content}));
         }
     }
-    if l.work_area != WorkArea::Answer {
+    if !l.work_area.keeps_answer() {
         for name in new_solution_files(l, &sol)? {
             match String::from_utf8(std::fs::read(sol.join(&name))?) {
                 Ok(content) => files.push(json!({"name": name, "content": content, "new": true})),
@@ -1850,6 +2189,7 @@ async fn solution(
     let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Solution)?;
     refuse_unless_runs_here(&state, &t)?;
+    final_question_gate(&state, &g, &t)?;
     let files = solution_files(t.module(), t.lesson()).map_err(io_error)?;
     if files.is_empty() {
         return Err(error(

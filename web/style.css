@@ -1585,6 +1585,18 @@ select:focus-visible { border-color: var(--accent); }
 @media (max-width: 430px) {
   .signed-in .topbar nav a, body:not(.signed-in):not(.signed-out) .topbar nav a { padding: 0 5px; }
   .signed-in .compact-chip, body:not(.signed-in):not(.signed-out) .compact-chip { padding: 4px 7px; gap: 6px; }
+  /* With the streak and XP chip showing, the row's sides come in and the
+     chip drops its "XP" (still in its label for screen readers). */
+  .game-on .topbar:has(.compact-chip) { padding-left: 8px; padding-right: 8px; }
+  .game-on .compact-chip { padding: 4px 6px; gap: 4px; }
+  .compact-chip .xp-unit { display: none; }
+}
+/* Phones: whatever the chip and the links add up to, the header never
+   scrolls sideways. A row that still doesn't fit puts its end (chip and
+   account) on a line of its own, never off the screen. */
+@media (max-width: 480px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar-end { flex: none; }
 }
 
 /* ---------- facilitator console (Plan 2d, server role) ----------
@@ -2143,3 +2155,43 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 .insights-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .insights .stall-points { border: 1px solid var(--fail); border-radius: var(--r-md); padding: 8px 12px; background: var(--fail-tint); }
 .insights .stall-points h2 { font-size: 17px; margin: 4px 0; }
+
+/* ---- story player (Adventure_Design §2): scene, choices, notebook ---- */
+.story-card { gap: 16px; padding: 18px 20px; min-width: 0; overflow-wrap: anywhere; }
+.story-card > * { margin: 0; min-width: 0; }
+.story-card pre, .story-card table { max-width: 100%; overflow-x: auto; }
+.story-card img { max-width: 100%; height: auto; }
+.story-brief { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.story-scene { display: flex; flex-direction: column; gap: 12px; outline: none; }
+.story-scene > * { margin: 0; }
+.story-step { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.story-note { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); }
+.story-question { font-weight: 600; font-size: 17px; }
+.story-choices { display: flex; flex-direction: column; gap: 10px; }
+.story-choice { min-height: 44px; width: 100%; height: auto; padding: 10px 16px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.story-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.story-actions button { min-height: 44px; white-space: normal; }
+.story-fatal { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--r-md); background: var(--raised); }
+.story-fatal > * { margin: 0; }
+.story-better-head, .story-heading { margin: 0; font-size: 16px; }
+.story-good { font-weight: 600; }
+.story-final, .story-review { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.story-final[hidden], .story-review[hidden] { display: none; }
+.story-final > *, .story-review > * { margin: 0; }
+/* The final question's answer card sits inside the story card: no second frame. */
+.story-final .work-card { border: 0; border-radius: 0; background: none; overflow: visible; }
+.story-final .answer-card { padding: 0; }
+.story-detours { margin: 0; padding-left: 1.2rem; }
+.notebook { padding-top: 16px; border-top: 1px solid var(--line); }
+.notebook-head { margin: 0 0 8px; }
+.notebook-toggle { all: unset; font: inherit; font-weight: 600; cursor: pointer; }
+.notebook-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.notebook-list { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 4px; }
+/* On a phone the notebook folds into its heading. */
+@media (max-width: 480px) {
+  .story-card { padding: 16px; }
+  .notebook-toggle { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+  .notebook-toggle::after { content: "▾"; margin-left: 8px; }
+  .notebook[data-open="false"] .notebook-toggle::after { content: "▸"; }
+  .notebook[data-open="false"] .notebook-list { display: none; }
+}

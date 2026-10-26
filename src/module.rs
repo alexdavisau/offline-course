@@ -2,10 +2,12 @@ use crate::check::CheckSpec;
 use crate::diag::Diagnostic;
 use crate::frontmatter::split_front_matter;
 use crate::nvim::NvimConfig;
+use crate::story::{load_story, Story};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,6 +17,16 @@ pub enum WorkArea {
     Terminal,
     Neovim,
     Web,
+    /// An adventure (Adventure_Design §3.1): scenes and a final question.
+    Story,
+}
+
+impl WorkArea {
+    /// Whether the lesson's one stored file is the learner's `answer.txt`:
+    /// an answer lesson's answer, or a story lesson's final answer.
+    pub fn keeps_answer(self) -> bool {
+        matches!(self, WorkArea::Answer | WorkArea::Story)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +60,8 @@ pub struct Lesson {
     /// Which config a `neovim` lesson's Neovim starts with (`Clean` unless
     /// the lesson says `nvim_config = "lesson"`).
     pub nvim_config: NvimConfig,
+    /// The scenes and facts of a `story` lesson, loaded with the module.
+    pub story: Option<Arc<Story>>,
 }
 
 /// A lesson's `[run]` table: what the Run button executes in the working
@@ -290,6 +304,16 @@ fn one() -> u32 {
     1
 }
 
+/// The `work_area` names a lesson may use.
+const WORK_AREAS: [&str; 6] = ["answer", "editor", "terminal", "neovim", "web", "story"];
+
+/// The `work_area` a lesson's front matter declares, even when the rest of
+/// it doesn't parse.
+fn declared_work_area(toml: &str) -> Option<String> {
+    let table: toml::Table = toml::from_str(toml).ok()?;
+    table.get("work_area")?.as_str().map(str::to_string)
+}
+
 fn diag(file: &Path, line: Option<usize>, message: impl Into<String>) -> Diagnostic {
     Diagnostic {
         file: file.to_path_buf(),
@@ -306,7 +330,7 @@ pub fn is_identifier(s: &str) -> bool {
 }
 
 /// 1-based line (offset by `first`) of the first line of `toml` assigning `name`.
-fn key_line(toml: &str, name: &str, first: usize) -> usize {
+pub(crate) fn key_line(toml: &str, name: &str, first: usize) -> usize {
     toml.lines()
         .position(|l| {
             l.trim_start()
@@ -342,7 +366,12 @@ const LESSON_KEYS: [&str; 7] = [
 /// A TOML error as `(line, message)`. `toml` is the TOML text, whose first
 /// line is line `first`; `top` names its top level ("lesson front matter").
 /// Unknown keys get a plain message naming the table they landed in.
-fn toml_error(toml: &str, e: &toml::de::Error, first: usize, top: &str) -> (Option<usize>, String) {
+pub(crate) fn toml_error(
+    toml: &str,
+    e: &toml::de::Error,
+    first: usize,
+    top: &str,
+) -> (Option<usize>, String) {
     let at = e.span().map(|s| line_of(toml, s.start));
     let msg = e.message();
     let Some(name) = msg
@@ -594,12 +623,35 @@ fn load_lesson(
         ));
     }
 
+    let story = raw.as_ref().is_some_and(|r| r.work_area == WorkArea::Story);
+    if story
+        && raw
+            .as_ref()
+            .is_some_and(|r| !matches!(r.check, CheckSpec::Answer { .. }))
+    {
+        diags.push(diag(
+            &file,
+            Some(check_line),
+            "a story lesson's final question needs an answer check",
+        ));
+    }
+
     let body_line = fm.toml_first_line + fm.toml.lines().count() + 1;
     let title = first_heading(&fm.body);
     if title.is_none() {
         diags.push(diag(&file, Some(body_line), "missing `# ` title heading"));
     }
-    for h in ["Concept", "Example", "Try it", "Check"] {
+    // Without a parsed lesson the front matter still says which headings to
+    // expect, and an unrecognised work area is reported once, by name,
+    // rather than as every heading a lesson of some other kind would need.
+    let declared = declared_work_area(&fm.toml);
+    let required: &[&str] = match declared.as_deref() {
+        _ if story => &["Brief", "Final question", "Hint"],
+        Some("story") => &["Brief", "Final question", "Hint"],
+        Some(w) if raw.is_none() && !WORK_AREAS.contains(&w) => &[],
+        _ => &["Concept", "Example", "Try it", "Check"],
+    };
+    for h in required.iter().copied() {
         if !has_heading(&fm.body, h) {
             diags.push(diag(
                 &file,
@@ -645,6 +697,18 @@ fn load_lesson(
         }
     }
 
+    let story_data = if story {
+        match load_story(dir) {
+            Ok(s) => Some(Arc::new(s)),
+            Err(ds) => {
+                diags.extend(ds);
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     if diags.len() > before {
         return None;
     }
@@ -669,6 +733,7 @@ fn load_lesson(
         builds_on: raw.builds_on,
         builds_on_line: key_line(&fm.toml, "builds_on", fm.toml_first_line),
         nvim_config,
+        story: story_data,
     })
 }
 
@@ -1295,6 +1360,39 @@ pub fn learner_sections(body: &str) -> (String, Option<String>) {
         }
     }
     (shown, hint.filter(|h| !h.trim().is_empty()))
+}
+
+/// A story lesson's body as the player shows it (Adventure_Design §3.2):
+/// the shown body without its `## Brief` and `## Final question`, and each
+/// of those sections' text on its own (the final question waits for a
+/// good ending). Takes what [`learner_sections`] shows.
+pub struct StorySections {
+    pub rest: String,
+    pub brief: Option<String>,
+    pub final_question: Option<String>,
+}
+
+pub fn story_sections(shown: &str) -> StorySections {
+    let hs = headings(shown);
+    let mut out = StorySections {
+        rest: shown[..hs.first().map_or(shown.len(), |h| h.start)].to_string(),
+        brief: None,
+        final_question: None,
+    };
+    for (i, h) in hs.iter().enumerate() {
+        let next = hs.get(i + 1).map_or(shown.len(), |n| n.start);
+        let slot = match (h.level, h.text.as_str()) {
+            (2, "Brief") => &mut out.brief,
+            (2, "Final question") => &mut out.final_question,
+            _ => {
+                out.rest.push_str(&shown[h.start..next]);
+                continue;
+            }
+        };
+        slot.get_or_insert_with(String::new)
+            .push_str(&shown[h.end..next]);
+    }
+    out
 }
 
 #[cfg(test)]

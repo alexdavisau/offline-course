@@ -141,6 +141,10 @@ function env(over = {}) {
     openTerminal: () => {
       throw new Error("openTerminal isn't stubbed");
     },
+    // The story branch of workArea, never run here: loud if it is.
+    storyArea: () => {
+      throw new Error("storyArea isn't stubbed");
+    },
     pageScheme: () => "light",
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
     NEOVIM_TRUST: "Opening this lesson in Neovim runs the module's own Neovim config",

@@ -441,12 +441,13 @@ async fn hidden_course_acting_routes_404() {
         .iter()
         .filter(|(_, p)| p.starts_with("/api/lessons/{id}/"))
         .collect();
-    assert_eq!(lesson_routes.len(), 9, "{lesson_routes:?}");
+    assert_eq!(lesson_routes.len(), 10, "{lesson_routes:?}");
     for (method, path) in lesson_routes {
         // A body each route would take, so only the id decides.
         let body = match path.rsplit('/').next().unwrap() {
             "check" => Some(json!({"answer": "blue"})),
             "answers" => Some(json!({"answers": ["blue"]})),
+            "story" => Some(json!({"path": []})),
             "{*name}" if method == Method::PUT => Some(json!({"content": "x"})),
             _ => None,
         };

@@ -24,7 +24,7 @@ use events::{module, Ev, Server};
 /// Sam's local profile, linked to the account.
 const LOCAL: &str = "laptop-sam";
 
-/// Every module in `modules/`, the library the server has (8).
+/// Every module in `modules/`, the library the server has.
 fn all_modules() -> Vec<Module> {
     let mut dirs: Vec<_> = std::fs::read_dir(events::repo("modules"))
         .unwrap()
@@ -127,7 +127,11 @@ fn row<'a>(library: &'a Value, id: &str) -> &'a Value {
 async fn library_reads_history_once_per_acting_identity() {
     let f = Fixture::new(all_modules(), true).await;
     let (reads, library) = f.reads_of("/api/modules").await;
-    assert_eq!(library.as_array().unwrap().len(), 8, "{library}");
+    assert_eq!(
+        library.as_array().unwrap().len(),
+        all_modules().len(),
+        "{library}"
+    );
     assert_eq!(reads, 2, "own and team");
 
     // Fewer modules, same acting identities: still 2.
@@ -146,7 +150,11 @@ async fn library_reads_history_once_per_acting_identity() {
 async fn library_reads_history_once_for_own_view() {
     let f = Fixture::new(all_modules(), false).await;
     let (reads, library) = f.reads_of("/api/modules").await;
-    assert_eq!(library.as_array().unwrap().len(), 8, "{library}");
+    assert_eq!(
+        library.as_array().unwrap().len(),
+        all_modules().len(),
+        "{library}"
+    );
     assert_eq!(reads, 1);
 }
 

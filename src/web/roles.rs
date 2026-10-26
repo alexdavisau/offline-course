@@ -261,6 +261,9 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     (Method::POST, "/api/lessons/{id}/{key}/check"),
     (Method::PUT, "/api/lessons/{id}/{key}/answers"),
     (Method::POST, "/api/lessons/{id}/{key}/hint"),
+    // A story lesson's path (Adventure_Design D13); 404 for any other
+    // lesson, after the event gate, which treats it as a Check.
+    (Method::POST, "/api/lessons/{id}/{key}/story"),
     (Method::POST, "/api/lessons/{id}/{key}/reset"),
     // 409 on the server unless the lesson runs there, its Run is `[run]
     // python` or `[run] sql` and the server has a sandbox

@@ -36,17 +36,15 @@ const HOST: &str = "192.168.1.22:8747";
 const ORIGIN: &str = "http://192.168.1.22:8747";
 const BIN: &str = env!("CARGO_BIN_EXE_trainer");
 
-/// The ids of the repo's modules, as Pinky bundled them before Plan 2e.1.
-const REPO_IDS: [&str; 8] = [
-    "case-0",
-    "case-1",
-    "foundations",
-    "neovim-config",
-    "python",
-    "shell",
-    "sql",
-    "vim",
-];
+/// The ids of the repo's modules, from the folders in `modules/`, sorted.
+fn repo_ids() -> Vec<String> {
+    let mut ids: Vec<String> = repo_modules()
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    ids.sort();
+    ids
+}
 
 fn repo(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
@@ -90,7 +88,7 @@ fn copy_tree(from: &Path, to: &Path) {
 
 // ------------------------------------------------------------------ pack
 
-/// `trainer pack modules/* --out …` writes one package of all eight
+/// `trainer pack modules/* --out …` writes one package of every repo module
 /// modules that the package reader takes as it is: no file skipped, no
 /// `__pycache__` or `.DS_Store`, and the same bytes every time.
 #[test]
@@ -110,7 +108,10 @@ fn pack_writes_the_repo_library_as_one_package() {
         String::from_utf8_lossy(&o.stderr)
     );
     assert!(o.status.success(), "{text}");
-    assert!(text.starts_with("packed 8 courses ("), "{text}");
+    assert!(
+        text.starts_with(&format!("packed {} courses (", repo_modules().len())),
+        "{text}"
+    );
     let bytes = std::fs::read(&out).unwrap();
     assert_eq!(bytes, library_zip(), "pack is deterministic");
 
@@ -118,7 +119,7 @@ fn pack_writes_the_repo_library_as_one_package() {
     assert!(p.skipped.is_empty(), "{:?}", p.skipped);
     let mut ids: Vec<&str> = p.bundles.iter().map(|b| b.id.as_str()).collect();
     ids.sort_unstable();
-    assert_eq!(ids, REPO_IDS);
+    assert_eq!(ids, repo_ids());
     for b in &p.bundles {
         assert_eq!(b.folder, b.id);
         assert!(b.skipped.is_empty(), "{}: {:?}", b.id, b.skipped);
@@ -395,7 +396,7 @@ fn all_installed(job: &Job) -> Vec<String> {
 
 /// A server with no `--modules` starts empty: the library and the
 /// Courses list are empty and answer 200, and nothing is reserved, so
-/// the packed library vets (dry run) and installs all eight ids.
+/// the packed library vets (dry run) and installs every repo id.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_server_takes_the_packed_library() {
     let tmp = tempfile::tempdir().unwrap();
@@ -410,14 +411,14 @@ async fn an_empty_server_takes_the_packed_library() {
     assert_eq!(status, StatusCode::OK, "{mods}");
 
     let dry = env.upload(&ada, library_zip(), "?dry_run=true").await;
-    assert_eq!(all_installed(&dry), REPO_IDS);
+    assert_eq!(all_installed(&dry), repo_ids());
     assert!(env.loaded().is_empty(), "a dry run installs nothing");
     let done = env.upload(&ada, library_zip(), "").await;
-    assert_eq!(all_installed(&done), REPO_IDS);
-    assert_eq!(env.loaded(), REPO_IDS);
+    assert_eq!(all_installed(&done), repo_ids());
+    assert_eq!(env.loaded(), repo_ids());
     let (_, list) = env.get(&ada, "/api/manage/courses").await;
     let rows = list["courses"].as_array().unwrap();
-    assert_eq!(rows.len(), 8);
+    assert_eq!(rows.len(), repo_ids().len());
     assert!(rows.iter().all(|r| r["kind"] == "imported"), "{list}");
 
     // With no `--modules` folder nothing counts as bundled, so an import's
@@ -457,7 +458,7 @@ async fn the_packed_library_vets_in_the_sandbox() {
     let jobs = env.server().jobs.clone();
     let id = vet::run(&env.state, p, Origin::Upload, Some("u-admin"), true).unwrap();
     let job = jobs.wait(&id).await.unwrap();
-    assert_eq!(all_installed(&job), REPO_IDS);
+    assert_eq!(all_installed(&job), repo_ids());
 }
 
 /// Upgrade safety on Pinky: progress, working files, an assignment and a
@@ -474,7 +475,7 @@ async fn progress_and_boards_survive_the_move_from_bundled_to_imported() {
     // The old image: the repo's modules bundled.
     let (event, draft, kept, mel_progress, mel_answer, mel_assigned) = {
         let env = Env::start(&data, Some(repo("modules")), clock.clone());
-        assert_eq!(env.loaded(), REPO_IDS);
+        assert_eq!(env.loaded(), repo_ids());
         let ada = env.user("ada", &[UserRole::Admin]);
         let fay = env.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
         let mel = env.user("mel", &[UserRole::Learner]);
@@ -633,8 +634,8 @@ async fn progress_and_boards_survive_the_move_from_bundled_to_imported() {
 
     // Importing the same courses reconnects everything.
     let done = env.upload(&ada, library_zip(), "").await;
-    assert_eq!(all_installed(&done), REPO_IDS);
-    assert_eq!(env.loaded(), REPO_IDS);
+    assert_eq!(all_installed(&done), repo_ids());
+    assert_eq!(env.loaded(), repo_ids());
     let (_, progress) = env.get(&mel, "/api/progress").await;
     assert_eq!(progress, mel_progress, "Mel's progress is as it was");
     let (status, file) = env.get(&mel, &format!("{LESSON}/files/answer.txt")).await;

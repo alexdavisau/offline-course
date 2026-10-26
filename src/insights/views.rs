@@ -13,11 +13,13 @@ use serde::Serialize;
 
 use super::{
     active, median_f64, median_secs, Anomalies, AssignmentFact, CourseFacts, EventPlay, Facts,
-    Filter, LessonMeta, Person, PersonCourse, PersonLesson, Ratio, ReasonKey, RuleTag, TimeFrom,
-    ACTIVE_WINDOWS, MIN_FINISHERS_FOR_MEDIAN, MIN_PEOPLE, STALL_PASS_DROP, STALL_STUCK_SHARE,
+    Filter, LessonMeta, Person, PersonCourse, PersonLesson, Ratio, ReasonKey, RuleTag, StoryMeta,
+    TimeFrom, ACTIVE_WINDOWS, MIN_FINISHERS_FOR_MEDIAN, MIN_PEOPLE, STALL_PASS_DROP,
+    STALL_STUCK_SHARE,
 };
 use crate::courses::targets::Target;
 use crate::courses::visibility::Mode;
+use crate::story::Ending;
 
 /// How many failure reasons a lesson shows.
 pub const TOP_REASONS: usize = 5;
@@ -104,6 +106,10 @@ pub struct FunnelRow {
     /// People Stuck on the lesson.
     pub stuck: usize,
     pub stall: bool,
+    /// A `story` lesson only: people who have Abandoned it
+    /// (Adventure_Design §3.5). Other lessons don't carry the key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub abandoned: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -139,6 +145,58 @@ pub struct LessonView {
     pub timed_from_first_event: usize,
     /// The people Stuck here, by name.
     pub stuck: Vec<StuckRow>,
+    /// A `story` lesson only (Adventure_Design §3.5); other lessons don't
+    /// carry the key. Scene ids, the two kinds and counts: no learner text
+    /// (ruling S19).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub story: Option<StoryBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StoryBlock {
+    /// Every ending the story defines, most people first, then most
+    /// times, then story order.
+    pub endings: Vec<EndingRow>,
+    /// The decisive choices behind fatal endings that were reached, most
+    /// frequent first.
+    pub wrong_turns: Vec<WrongTurnRow>,
+    pub abandoned: AbandonedBlock,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EndingRow {
+    pub id: String,
+    pub kind: Ending,
+    /// Distinct people who reached it.
+    pub people: usize,
+    /// Attempts that reached it.
+    pub times: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WrongTurnRow {
+    /// The scene whose choice sealed the ending.
+    pub decisive: String,
+    pub ending: String,
+    pub times: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AbandonedBlock {
+    pub people: usize,
+    /// Fatal endings reached → abandoners who reached that many.
+    pub fatal_before: BTreeMap<u32, usize>,
+    /// Over the abandoners; 0 with none.
+    pub median_fatal_before: f64,
+    /// The last ending each abandoner reached, most common first; an
+    /// abandoner who reached none isn't counted here.
+    pub last_ending: Vec<LastEndingRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LastEndingRow {
+    pub id: String,
+    pub people: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -325,6 +383,10 @@ pub fn funnel_view(f: &Facts, id: &str, filter: &Filter) -> Option<FunnelView> {
             passed: Ratio::new(passed, starters.len()),
             stuck: count(lesson.iter(), |pl| pl.stuck_since.is_some()),
             stall: false,
+            abandoned: l
+                .story
+                .is_some()
+                .then(|| count(lesson.iter(), |pl| pl.abandoned)),
         };
         let attempters = count(lesson.iter(), |pl| pl.attempted);
         let stuck_attempters = count(lesson.iter(), |pl| pl.attempted && pl.stuck_since.is_some());
@@ -451,7 +513,89 @@ pub fn lesson_view(f: &Facts, id: &str, key: &str, filter: &Filter) -> Option<Le
         timed_from_open: timed_from(TimeFrom::Open),
         timed_from_first_event: timed_from(TimeFrom::FirstEvent),
         stuck,
+        story: l.story.as_ref().map(|m| story_block(m, &on)),
     })
+}
+
+/// A `story` lesson's Endings, Common wrong turns and Abandoned over `on`
+/// (Adventure_Design §3.5). Every id shown is one of `m`'s endings.
+fn story_block(m: &StoryMeta, on: &[(&Person, &PersonLesson)]) -> StoryBlock {
+    let mut endings: Vec<EndingRow> = m
+        .endings
+        .iter()
+        .map(|e| {
+            let reached = |pl: &PersonLesson| pl.endings.iter().filter(|id| **id == e.id).count();
+            EndingRow {
+                id: e.id.clone(),
+                kind: e.kind,
+                people: count(on.iter(), |(_, pl)| reached(pl) > 0),
+                times: u32::try_from(on.iter().map(|(_, pl)| reached(pl)).sum::<usize>())
+                    .unwrap_or(u32::MAX),
+            }
+        })
+        .collect();
+    // Stable: ties keep the story's order.
+    endings.sort_by(|a, b| b.people.cmp(&a.people).then(b.times.cmp(&a.times)));
+
+    // From each event's own decisive scene (validated in the fold).
+    let mut turns: BTreeMap<(&str, &str), u32> = BTreeMap::new();
+    for (_, pl) in on {
+        for (decisive, ending) in &pl.wrong_turns {
+            let n = turns
+                .entry((decisive.as_str(), ending.as_str()))
+                .or_insert(0);
+            *n = n.saturating_add(1);
+        }
+    }
+    let mut wrong_turns: Vec<WrongTurnRow> = turns
+        .into_iter()
+        .map(|((decisive, ending), times)| WrongTurnRow {
+            decisive: decisive.to_string(),
+            ending: ending.to_string(),
+            times,
+        })
+        .collect();
+    wrong_turns.sort_by(|a, b| {
+        b.times
+            .cmp(&a.times)
+            .then_with(|| a.decisive.cmp(&b.decisive))
+            .then_with(|| a.ending.cmp(&b.ending))
+    });
+
+    let abandoners: Vec<&PersonLesson> = on
+        .iter()
+        .map(|(_, pl)| *pl)
+        .filter(|pl| pl.abandoned)
+        .collect();
+    let mut fatal_before: BTreeMap<u32, usize> = BTreeMap::new();
+    for pl in &abandoners {
+        *fatal_before.entry(pl.fatal_endings).or_insert(0) += 1;
+    }
+    let mut fatal: Vec<u32> = abandoners.iter().map(|pl| pl.fatal_endings).collect();
+    let mut last: BTreeMap<&str, usize> = BTreeMap::new();
+    for pl in &abandoners {
+        if let Some(id) = pl.endings.last() {
+            *last.entry(id.as_str()).or_insert(0) += 1;
+        }
+    }
+    let mut last_ending: Vec<LastEndingRow> = last
+        .into_iter()
+        .map(|(id, people)| LastEndingRow {
+            id: id.to_string(),
+            people,
+        })
+        .collect();
+    last_ending.sort_by(|a, b| b.people.cmp(&a.people).then_with(|| a.id.cmp(&b.id)));
+    StoryBlock {
+        endings,
+        wrong_turns,
+        abandoned: AbandonedBlock {
+            people: abandoners.len(),
+            fatal_before,
+            median_fatal_before: median_f64(&mut fatal).unwrap_or(0.0),
+            last_ending,
+        },
+    }
 }
 
 /// The People table. With `filter.course`, only the people who started

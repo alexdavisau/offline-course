@@ -26,13 +26,14 @@ use trainer::web::sync_client::PROFILE_COOKIE;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
 const MODULES: &str = "tests/fixtures_sync";
+const STORY_FIXTURE: &str = "tests/fixtures_story/basic";
 const LOCAL_PORT: u16 = 4812;
 const LOCAL_HOST: &str = "127.0.0.1:4812";
 const LOCAL_ORIGIN: &str = "http://127.0.0.1:4812";
 const CODE: &str = "/api/lessons/sync/01-code";
 
-fn modules() -> Arc<SharedModules> {
-    let (loaded, errors) = load_modules(Path::new(MODULES));
+fn modules_in(dir: &str) -> Arc<SharedModules> {
+    let (loaded, errors) = load_modules(Path::new(dir));
     assert!(errors.is_empty(), "{errors:?}");
     Arc::new(SharedModules::new(loaded, errors))
 }
@@ -82,6 +83,11 @@ fn serve(state: AppState, listener: tokio::net::TcpListener) -> tokio::task::Joi
 
 impl Server {
     async fn start() -> Self {
+        Self::start_in(MODULES).await
+    }
+
+    /// A server whose modules folder is `dir`.
+    async fn start_in(dir: &str) -> Self {
         let data = tempfile::tempdir().unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -91,11 +97,11 @@ impl Server {
             trusted_proxies: vec![],
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
-            modules_dir: Some(MODULES.into()),
+            modules_dir: Some(dir.into()),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
         };
-        let state = AppState::server(modules(), config).unwrap();
+        let state = AppState::server(modules_in(dir), config).unwrap();
         let task = Some(serve(state.clone(), listener));
         Server {
             state,
@@ -167,8 +173,13 @@ struct Local {
 
 impl Local {
     fn new() -> Self {
+        Self::new_in(MODULES)
+    }
+
+    /// A local app whose modules folder is `dir`.
+    fn new_in(dir: &str) -> Self {
         let data = tempfile::tempdir().unwrap();
-        let state = AppState::local(modules(), data.path(), LOCAL_PORT).unwrap();
+        let state = AppState::local(modules_in(dir), data.path(), LOCAL_PORT).unwrap();
         Local {
             app: app(state.clone()),
             state,
@@ -2552,4 +2563,164 @@ async fn ex16_new_attempts_sync_both_ways() {
         trainer::sync::audit(two.data.path(), &you.id).unwrap(),
         server_audit
     );
+}
+
+// ---------- story lessons (Adventure_Design §3.3, §3.4) ----------
+
+/// A modules folder holding only the story fixture (its sibling folder
+/// holds deliberately broken modules).
+fn story_modules() -> tempfile::TempDir {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let p = entry.unwrap().path();
+            let dest = to.join(p.file_name().unwrap());
+            if p.is_dir() {
+                copy(&p, &dest);
+            } else {
+                std::fs::copy(&p, &dest).unwrap();
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    copy(Path::new(STORY_FIXTURE), &dir.path().join("basic"));
+    dir
+}
+
+const STORY: &str = "/api/lessons/adventure_basic/01-orders";
+
+/// A fatal ending as the story route records it.
+const FATAL_PATH: [&str; 3] = ["start", "channel", "waited"];
+
+async fn story_path(local: &Local, who: &Learner, path: &[&str]) -> Value {
+    let (status, v) = local
+        .send(
+            "POST",
+            &format!("{STORY}/story"),
+            Some(who),
+            true,
+            Some(json!({ "path": path })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    v
+}
+
+fn attempts_of(events: Vec<Event>) -> Vec<Event> {
+    events
+        .into_iter()
+        .filter(|e| e.kind == EventKind::Attempt)
+        .collect()
+}
+
+/// `story_path.txt` goes to the server and the other device like `answer.txt`.
+#[tokio::test(flavor = "multi_thread")]
+async fn story_path_file_syncs_mac_to_server() {
+    let modules = story_modules();
+    let dir = modules.path().to_str().unwrap();
+    let server = Server::start_in(dir).await;
+    let alex = server.user("alex");
+    let (a, b) = (Local::new_in(dir), Local::new_in(dir));
+    let (pa, pb) = (a.profile("Alex"), b.profile("Alex"));
+    a.pair(&server, &alex, &pa).await;
+    b.pair(&server, &alex, &pb).await;
+    // A non-fatal path: the route saves it as the learner's position.
+    story_path(&a, &pa, &["start", "channel"]).await;
+    let report = a.sync(&pa).await;
+    assert!(report.pushed_files >= 1, "{report:?}");
+    let stored = server
+        .server()
+        .files
+        .get(
+            &alex.id,
+            "adventure_basic",
+            "01-orders",
+            1,
+            "story_path.txt",
+        )
+        .unwrap()
+        .expect("the server holds the path");
+    assert_eq!(stored.content, "start\nchannel\n");
+
+    // The second device receives it, and resumes from it.
+    b.sync(&pb).await;
+    let on_b = b
+        .data
+        .path()
+        .join("work")
+        .join(&pb.id)
+        .join("adventure_basic/01-orders/story_path.txt");
+    assert_eq!(std::fs::read_to_string(on_b).unwrap(), "start\nchannel\n");
+    let resumed = story_path(&b, &pb, &[]).await;
+    assert_eq!(resumed["path"], json!(["start", "channel"]), "{resumed}");
+    // Nothing more to send.
+    assert_eq!(a.sync(&pa).await.pushed_files, 0);
+}
+
+/// A fatal ending's attempt, its `story` object included, reaches the
+/// server and the other device unchanged.
+#[tokio::test(flavor = "multi_thread")]
+async fn story_attempt_detail_round_trips() {
+    let modules = story_modules();
+    let dir = modules.path().to_str().unwrap();
+    let server = Server::start_in(dir).await;
+    let alex = server.user("alex");
+    let (a, b) = (Local::new_in(dir), Local::new_in(dir));
+    let (pa, pb) = (a.profile("Alex"), b.profile("Alex"));
+    a.pair(&server, &alex, &pa).await;
+    b.pair(&server, &alex, &pb).await;
+    story_path(&a, &pa, &FATAL_PATH).await;
+    let local = attempts_of(a.state.store.events_for(&pa.id).unwrap());
+    assert_eq!(local.len(), 1, "{local:?}");
+    let story = json!({"ending": "waited", "kind": "fatal", "decisive": "channel", "steps": 3});
+    assert_eq!(local[0].detail["story"], story);
+
+    a.sync(&pa).await;
+    let on_server = attempts_of(server.state.store.events_for(&alex.id).unwrap());
+    assert_eq!(on_server.len(), 1, "{on_server:?}");
+    assert_eq!(on_server[0].event_id, local[0].event_id);
+    assert_eq!(on_server[0].detail, local[0].detail, "pushed unchanged");
+
+    b.sync(&pb).await;
+    let on_b = attempts_of(b.state.store.events_for(&pb.id).unwrap());
+    assert_eq!(on_b.len(), 1, "{on_b:?}");
+    assert_eq!(on_b[0].detail, local[0].detail, "pulled unchanged");
+}
+
+/// The pull parser as it stands today (the one an older local app runs)
+/// takes an `attempt` whose detail has an extra `story` object, and keeps
+/// that object as sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn old_client_parses_story_attempt() {
+    let local = Local::new();
+    let me = local.profile("Alex");
+    let me_id = me.id.clone();
+    let story = json!({"ending": "waited", "kind": "fatal", "decisive": "channel", "steps": 3,
+        "future_key": {"nested": [1, 2]}});
+    let detail = json!({"passed": false, "blank": false, "fault": false, "revision": 1,
+        "story": story});
+    let sent = detail.clone();
+    let (url, _log) = scripted_server(
+        move |n, _| {
+            if n > 1 {
+                return page(json!([]), 1, 0, false);
+            }
+            let mut e = event(&me_id, "phone", EventKind::Attempt, "01-answer");
+            e.event_id = "e-story".into();
+            e.detail = sent.clone();
+            page(json!([e]), 1, 0, false)
+        },
+        Duration::ZERO,
+    )
+    .await;
+    local
+        .client()
+        .pair(&url, "KEY", &me, "laptop")
+        .await
+        .unwrap();
+    let report = local.sync(&me).await;
+    assert_eq!(report.pulled_events, 1, "{report:?}");
+    let stored = local.state.store.events_for(&me.id).unwrap();
+    let got = stored.iter().find(|e| e.event_id == "e-story").unwrap();
+    assert_eq!(got.detail, detail);
 }
