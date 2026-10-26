@@ -13,7 +13,7 @@ const steps = (n, opts) => `${formatNumber(n, opts)} ${n === 1 ? "step" : "steps
 
 /**
  * The path review's text: the two lengths, a line per detour, and a verdict
- * when no step was a detour. `best` is the best path's scene ids, for the chain.
+ * when no step was a detour. `best` is the choice texts along the best path, for the chain.
  */
 export function reviewLines(review, opts = {}) {
   if (!review) return null;
@@ -22,7 +22,7 @@ export function reviewLines(review, opts = {}) {
     summary: `Your path: ${steps(review.steps, opts)} · Best path: ${steps(review.best_steps, opts)}`,
     detours,
     verdict: review.steps === review.best_steps && !detours.length ? "You took the best path." : null,
-    best: review.best || [],
+    best: review.best_choices || [],
   };
 }
 
@@ -31,18 +31,3 @@ export const cutPath = (path, n) => path.slice(0, Math.max(0, n));
 
 /** The saved path is the server's; no file or conflict UI may list it. */
 export const hiddenFile = (name) => name === "story_path.txt" || name === "story_path.txt.conflict";
-
-/**
- * The learner's whole path after the server's answer `out` to the path
- * `sent`. The server answers with the step and the last scene, not the list,
- * so the path is the one sent, cut to the step the server kept, when that
- * agrees with the scene it answered. A path of its own (`out.path`) wins.
- * `null`: not known (another device moved on, or nothing is remembered).
- */
-export function knownPath(sent, out) {
-  if (Array.isArray(out.path)) return out.path;
-  if (out.step === 1) return [out.scene.id];
-  if (!sent) return null;
-  const cut = cutPath(sent, out.step);
-  return cut.length === out.step && cut[cut.length - 1] === out.scene.id ? cut : null;
-}

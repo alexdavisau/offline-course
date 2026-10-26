@@ -9,15 +9,11 @@
 
 import * as api from "../api.js";
 import { h, formatNumber } from "../ui.js";
-import { notebookItems, reviewLines, cutPath, knownPath } from "./story_view.js";
+import { notebookItems, reviewLines, cutPath } from "./story_view.js";
 
 const BACK = "Back one step";
 const START_AGAIN = "Start again";
 const SEALED = "The decision that sealed it";
-const LOST_PATH = "This device doesn't remember the way you got here, so you can only start again.";
-
-/** A scene id as a short phrase for the best-path chain. */
-const spoken = (id) => id.replace(/[_-]+/g, " ");
 
 /**
  * The story work area. `answer` is the answer area built for the final
@@ -30,18 +26,12 @@ export function storyArea(panel, answer, id, key, l, ctx) {
   panel.classList.add("story-card");
   const phone = window.matchMedia("(max-width: 480px)");
 
-  let path = null; // every scene id so far; null when this device doesn't know it
+  let path = []; // every scene id so far, as the server last said
   let last = null; // the server's latest answer
   let busy = false;
   let notebookOpen = !phone.matches;
   let note = ""; // a line above the scene: the story changed, or the path is lost
   let wasUnlocked = false;
-
-  const kept = ctx.keep("story-path");
-  const remembered = () => {
-    const v = kept.get();
-    return Array.isArray(v) && v.every((s) => typeof s === "string") ? v : null;
-  };
 
   const briefBox = h("div", { class: "story-brief lesson-body" });
   const scene = h("div", { class: "story-scene", tabindex: "-1" });
@@ -81,9 +71,7 @@ export function storyArea(panel, answer, id, key, l, ctx) {
     try {
       const out = await api.story(id, key, next || []);
       if (!ctx.live()) return;
-      path = knownPath(next || remembered(), out);
-      if (path) kept.set(path);
-      else kept.drop();
+      path = out.path;
       last = out;
       note = out.truncated ? `The story changed, so you're back at step ${formatNumber(out.step)}.` : "";
     } catch (e) {
@@ -115,7 +103,6 @@ export function storyArea(panel, answer, id, key, l, ctx) {
     const out = last;
     const kids = [];
     if (note) kids.push(h("p", { class: "story-note", role: "status" }, note));
-    if (!path && out.step > 1) kids.push(h("p", { class: "story-note", role: "status" }, LOST_PATH));
     const body = h("div", { class: "lesson-body story-text" });
     ctx.html(body, out.scene.html);
     kids.push(
@@ -123,7 +110,7 @@ export function storyArea(panel, answer, id, key, l, ctx) {
         "div",
         { class: "story-step" },
         h("span", { class: "meta" }, `Step ${formatNumber(out.step)}`),
-        path && out.step > 1 && !busy ? h("button", { type: "button", class: "text-button", onclick: () => back(out.step - 1) }, BACK) : null,
+        out.step > 1 && !busy ? h("button", { type: "button", class: "text-button", onclick: () => back(out.step - 1) }, BACK) : null,
       ),
       body,
     );
@@ -135,10 +122,9 @@ export function storyArea(panel, answer, id, key, l, ctx) {
         h(
           "div",
           { class: "story-choices" },
-          out.choices.map((c) => h("button", { type: "button", class: "outline story-choice", disabled: busy || !path, onclick: () => step(c.to) }, c.text)),
+          out.choices.map((c) => h("button", { type: "button", class: "outline story-choice", disabled: busy, onclick: () => step(c.to) }, c.text)),
         ),
       );
-      if (!path) kids.push(h("div", { class: "story-actions" }, h("button", { type: "button", class: "outline", disabled: busy, onclick: restart }, START_AGAIN)));
     }
     scene.replaceChildren(...kids);
 
@@ -164,7 +150,7 @@ export function storyArea(panel, answer, id, key, l, ctx) {
       kids.push(h("h3", { class: "story-better-head" }, "Better"), better);
     }
     const actions = [];
-    if (path && e.decisive_step) actions.push(h("button", { type: "button", class: "primary", disabled: busy, onclick: () => back(e.decisive_step) }, `Go back to step ${formatNumber(e.decisive_step)}`));
+    if (e.decisive_step) actions.push(h("button", { type: "button", class: "primary", disabled: busy, onclick: () => back(e.decisive_step) }, `Go back to step ${formatNumber(e.decisive_step)}`));
     actions.push(h("button", { type: "button", class: "outline", disabled: busy, onclick: restart }, START_AGAIN));
     kids.push(h("div", { class: "story-actions" }, actions));
     return h("div", { class: "story-fatal" }, kids);
@@ -180,7 +166,7 @@ export function storyArea(panel, answer, id, key, l, ctx) {
       h("p", { class: "story-summary" }, lines.summary),
       lines.verdict ? h("p", {}, lines.verdict) : null,
       lines.detours.length ? h("ul", { class: "story-detours" }, lines.detours.map((d) => h("li", {}, d))) : null,
-      lines.best.length ? h("p", { class: "story-best" }, h("strong", {}, "Best path: "), lines.best.map(spoken).join(" → ")) : null,
+      lines.best.length ? h("p", { class: "story-best" }, h("strong", {}, "Best path: "), lines.best.join(" → ")) : null,
     );
   }
 
