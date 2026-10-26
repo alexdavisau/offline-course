@@ -68,6 +68,11 @@ impl Server {
     fn new() -> Self {
         let modules = tempfile::tempdir().unwrap();
         copy_dir(Path::new("tests/fixtures_server"), modules.path());
+        // The story fixture, for the story path and detail tests.
+        copy_dir(
+            Path::new("tests/fixtures_story/basic"),
+            &modules.path().join("adventure_basic"),
+        );
         let data = tempfile::tempdir().unwrap();
         let (loaded, errors) = load_modules(modules.path());
         assert!(errors.is_empty(), "{errors:?}");
@@ -1334,4 +1339,56 @@ async fn pushed_deletions_apply_only_from_the_seen_version() {
         (status, &v["files"][0]["outcome"]),
         (StatusCode::OK, &json!("unchanged"))
     );
+}
+
+/// A story lesson's `story_path.txt` is stored and pulled back like any
+/// lesson file, while a lesson without a story refuses it; a fatal
+/// ending's attempt keeps its `story` object through push and pull.
+#[tokio::test]
+async fn story_path_and_attempt_detail_push_and_pull() {
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let token = s.pair(&alex, "local-a").await;
+    let at = s.now() - 60;
+    let path_file = |module: &str, key: &str| {
+        json!({"module_id": module, "lesson_key": key, "revision": 1,
+            "name": "story_path.txt", "content": "start\nchannel\n", "edited_at": at})
+    };
+    // Only a story lesson keeps the file.
+    let (status, v) = s
+        .push(&token, json!({"files": [path_file("mem", "01-answer")]}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+
+    let story = json!({"ending": "waited", "kind": "fatal", "decisive": "channel", "steps": 3});
+    let detail = json!({"passed": false, "blank": false, "fault": false, "revision": 1,
+        "story": story});
+    let mut attempt = event("a1", "local-a", "attempt", detail.clone());
+    attempt["module_id"] = json!("adventure_basic");
+    attempt["lesson_id"] = json!("adventure_basic/01-orders");
+    let (status, v) = s
+        .push(
+            &token,
+            json!({"events": [link("l1", "local-a", &alex.id), attempt],
+                "files": [path_file("adventure_basic", "01-orders")]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["accepted"], 2, "{v}");
+    assert_eq!(v["files"][0]["outcome"], "stored", "{v}");
+
+    // A second device pulls both, unchanged.
+    let other = s.pair(&alex, "local-b").await;
+    let (status, v) = s.pull(&other, "").await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let pulled = v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["event_id"] == "a1")
+        .expect("the attempt is in the page");
+    assert_eq!(pulled["detail"], detail);
+    let file = &v["files"][0];
+    assert_eq!(file["name"], "story_path.txt", "{v}");
+    assert_eq!(file["content"], "start\nchannel\n");
 }
