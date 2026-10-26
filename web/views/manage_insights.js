@@ -15,10 +15,14 @@ import {
   NO_ATTEMPTS_TEXT,
   NO_PEOPLE_TEXT,
   NO_STARTERS_TEXT,
+  abandonedText,
   attemptsText,
   assignmentText,
+  countText,
   emptyNote,
+  endingKindText,
   eventPlayText,
+  fatalBeforeRows,
   formatDuration,
   formatWhen,
   freshnessLine,
@@ -251,6 +255,8 @@ export async function insightsFunnelView({ course }, ctx) {
     draw: (v) => {
       const byKey = new Map(v.rows.map((r) => [r.key, r]));
       const stalls = v.stall_points.map((k) => byKey.get(k)).filter(Boolean);
+      // Abandoned is a story lesson's figure: the column shows only when one is here.
+      const story = v.rows.some((r) => r.abandoned != null);
       const rows = v.rows.map((r) =>
         h(
           "tr",
@@ -258,6 +264,7 @@ export async function insightsFunnelView({ course }, ctx) {
           h("td", { class: "name-cell" }, h("span", { class: "meta" }, `${r.chapter_title} / `), h("a", { href: lessonHref(v.course.id, r.key) }, r.title)),
           h("td", {}, h("span", { class: "bar-cell" }, bar(r.passed), h("span", { class: "num" }, ratioText(r.passed)))),
           h("td", { class: "num" }, String(r.stuck)),
+          story ? h("td", { class: "num" }, r.abandoned == null ? DASH : countText(r.abandoned)) : null,
           h("td", {}, r.stall ? h("span", { class: "tag tag-stall" }, "Possible stall") : ""),
         ),
       );
@@ -280,6 +287,7 @@ export async function insightsFunnelView({ course }, ctx) {
               ["Lesson"],
               ["Passed"],
               ["Stuck", true],
+              ...(story ? [["Abandoned", true]] : []),
               ["Stall"],
             ],
             rows,
@@ -349,11 +357,74 @@ export async function insightsLessonView({ course, key }, ctx) {
               )
             : note("No one is stuck here"),
           h("div", { class: "insights-actions" }, csvLink("lesson", { ...params, part: "stuck" }, "Download CSV (stuck)")),
+          ...(v.story ? storySections(v.story) : []),
         ],
       };
     },
   });
   return s.node;
+}
+
+/**
+ * A story lesson's Endings, Common wrong turns and Abandoned
+ * (Adventure_Design §3.5). Scene ids are set as text and wrap in their
+ * cells; every count is in the viewer's digits.
+ */
+function storySections(st) {
+  const name = (text) => h("td", { class: "name-cell" }, text);
+  const num = (n) => h("td", { class: "num" }, countText(n));
+  const endings = st.endings.map((e) => h("tr", {}, name(e.id), h("td", {}, endingKindText(e.kind)), num(e.people), num(e.times)));
+  const turns = st.wrong_turns.map((w) => h("tr", {}, name(w.decisive), name(w.ending), num(w.times)));
+  const a = st.abandoned;
+  const before = fatalBeforeRows(a.fatal_before).map((r) => h("tr", {}, num(r.fatal), num(r.people)));
+  const last = a.last_ending.map((r) => h("tr", {}, name(r.id), num(r.people)));
+  return [
+    h("h2", {}, "Endings"),
+    plainTable(
+      [
+        ["Ending"],
+        ["Kind"],
+        ["People", true],
+        ["Times", true],
+      ],
+      endings,
+      "Endings",
+    ),
+    h("h2", {}, "Common wrong turns"),
+    turns.length
+      ? plainTable(
+          [
+            ["Decisive scene"],
+            ["Ending"],
+            ["Times", true],
+          ],
+          turns,
+          "Common wrong turns",
+        )
+      : note("No fatal endings yet"),
+    h("h2", {}, "Abandoned"),
+    h("p", { class: "meta" }, abandonedText(a)),
+    before.length
+      ? plainTable(
+          [
+            ["Fatal endings before giving up", true],
+            ["People", true],
+          ],
+          before,
+          "Fatal endings before giving up",
+        )
+      : null,
+    last.length
+      ? plainTable(
+          [
+            ["Where they gave up"],
+            ["People", true],
+          ],
+          last,
+          "Where they gave up",
+        )
+      : null,
+  ];
 }
 
 // ---------- People ----------

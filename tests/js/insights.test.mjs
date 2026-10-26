@@ -536,6 +536,70 @@ test("lesson detail at the first revision and with exact figures says neither", 
   assert.ok(t.includes("No one is stuck here"));
 });
 
+// ---------- adventures (Phase 6 Task 7) ----------
+
+function storyBlock(over = {}) {
+  return {
+    endings: [
+      { id: "waited", kind: "fatal", people: 1200, times: 3400 },
+      { id: "fix", kind: "good", people: 2, times: 3 },
+      { id: "deleted", kind: "fatal", people: 0, times: 0 },
+    ],
+    wrong_turns: [{ decisive: "channel", ending: "waited", times: 3400 }],
+    abandoned: { people: 3, fatal_before: { 10: 1, 2: 2 }, median_fatal_before: 2, last_ending: [{ id: "waited", people: 2 }] },
+    ...over,
+  };
+}
+
+test("a story lesson's detail shows Endings, Common wrong turns and Abandoned", async () => {
+  const { node } = await render(() => insightsLessonView({ course: "adv", key: "01" }, ctx()), { lesson: lessonBody({ story: storyBlock() }) });
+  const t = textOf(node);
+  for (const heading of ["Endings", "Common wrong turns", "Abandoned"]) {
+    assert.ok(byTag(node, "h2").some((x) => x.textContent === heading), heading);
+  }
+  const row = (first) => rowsOf(node).find((tr) => tr.children[0].textContent === first);
+  const nf = new Intl.NumberFormat();
+  assert.deepEqual(row("waited").children.map(textOf), ["waited", "Fatal", nf.format(1200), nf.format(3400)]);
+  assert.deepEqual(row("fix").children.map(textOf), ["fix", "Good", "2", "3"]);
+  assert.deepEqual(row("channel").children.map(textOf), ["channel", "waited", nf.format(3400)]);
+  assert.ok(t.includes("3 people abandoned it, after a median of 2 fatal endings"));
+  // The distribution in number order, 2 before 10.
+  const fatalRows = rowsOf(node).filter((tr) => tr.children.length === 2 && /^\d/.test(tr.children[0].textContent));
+  assert.deepEqual(fatalRows.map((tr) => tr.children.map(textOf)), [["2", "2"], ["10", "1"]]);
+  // Every new table scrolls in its own box, and the scene ids wrap.
+  const tables = byTag(node, "table");
+  assert.ok(tables.length >= 7, `${tables.length} tables`);
+  assert.ok(byTag(node, "table").every((tb) => find(node, (x) => x.className === "table-scroll" && x.children.includes(tb))));
+  assert.equal(row("waited").children[0].className, "name-cell");
+});
+
+test("a story lesson nobody abandoned or failed says so", async () => {
+  const story = storyBlock({ wrong_turns: [], abandoned: { people: 0, fatal_before: {}, median_fatal_before: 0, last_ending: [] } });
+  const { node } = await render(() => insightsLessonView({ course: "adv", key: "01" }, ctx()), { lesson: lessonBody({ story }) });
+  const t = textOf(node);
+  assert.ok(t.includes("No fatal endings yet"));
+  assert.ok(t.includes("No one has abandoned this lesson"));
+});
+
+test("an ordinary lesson's detail has no story sections", async () => {
+  const { node } = await render(() => insightsLessonView({ course: "demo", key: "L2" }, ctx()), { lesson: lessonBody() });
+  assert.ok(!byTag(node, "h2").some((x) => ["Endings", "Common wrong turns", "Abandoned"].includes(x.textContent)));
+});
+
+test("the funnel shows Abandoned only when a story lesson is in it", async () => {
+  const rows = [
+    { key: "01", title: "Orders", chapter_title: "Case", passed: ratio(1, 6), stuck: 0, stall: false, abandoned: 1234 },
+    { key: "L2", title: "Lesson L2", chapter_title: "Start", passed: ratio(2, 6), stuck: 3, stall: false },
+  ];
+  let r = await render(() => insightsFunnelView({ course: "adv" }, ctx()), { funnel: funnelBody({ rows, stall_points: [] }) });
+  assert.ok(byTag(r.node, "th").some((x) => x.textContent === "Abandoned"));
+  const cells = rowsOf(r.node).map((tr) => tr.children.map(textOf));
+  assert.equal(cells[0][3], new Intl.NumberFormat().format(1234));
+  assert.equal(cells[1][3], "—", "an ordinary lesson has no abandoned figure");
+  r = await render(() => insightsFunnelView({ course: "demo" }, ctx()), { funnel: funnelBody() });
+  assert.ok(!byTag(r.node, "th").some((x) => x.textContent === "Abandoned"));
+});
+
 test("People sorts by name, filters by course, and shows assignments with overdue", async () => {
   const { node, calls } = await render(() => insightsPeopleView({}, ctx()), { people: peopleBody(), courses: coursesBody() });
   assert.deepEqual(

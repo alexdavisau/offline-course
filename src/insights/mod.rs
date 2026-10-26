@@ -34,6 +34,7 @@ use crate::module::{Lesson, Module};
 use crate::progress::{
     attempt_revision, done_keys, event_revision, is_current_pass, is_team_id, Event, EventKind,
 };
+use crate::story::Ending;
 use crate::web::ModuleSet;
 
 pub use identity::Anomalies;
@@ -44,6 +45,9 @@ pub type ReasonKey = (Option<GoalLabel>, Reason);
 
 /// Started, not Finished, and no activity for this long (§3.3, OD-1).
 pub const STOPPED_AFTER: i64 = 14 * 86_400;
+/// A started `story` lesson with no current pass and nothing done on it
+/// for this many days is Abandoned (Adventure_Design §3.5).
+pub const ABANDONED_AFTER_DAYS: i64 = 14;
 /// Failed attempts on a lesson, without a current pass, that make a
 /// person Stuck (§3.3).
 pub const STUCK_FAILED_ATTEMPTS: u32 = 3;
@@ -211,6 +215,18 @@ pub struct PersonLesson {
     /// attempt per bucket (ruling S2). Plan 2g Task 3 fills it.
     #[serde(serialize_with = "reasons_as_list")]
     pub reasons: BTreeMap<ReasonKey, u32>,
+    /// A `story` lesson's fatal endings reached, at any revision: one per
+    /// attempt.
+    pub fatal_endings: u32,
+    /// A `story` lesson's endings reached (fatal ones, and the good one
+    /// each final answer was given at), one per attempt, oldest first.
+    /// Only ids of ending scenes the loaded story defines (ruling S19).
+    pub endings: Vec<String>,
+    /// The latest event or open on the lesson.
+    pub last_activity_at: Option<i64>,
+    /// A `story` lesson only: started (opened or attempted), no current
+    /// pass, and nothing on it for [`ABANDONED_AFTER_DAYS`].
+    pub abandoned: bool,
 }
 
 /// What a lesson time is measured from.
@@ -313,6 +329,40 @@ pub struct LessonMeta {
     /// check's labels), in order: the only goal names a failure reason
     /// may keep (§3.5.2, ruling B3).
     pub goals: Vec<String>,
+    /// A `story` lesson's endings; `None` for any other lesson.
+    pub story: Option<StoryMeta>,
+}
+
+/// A `story` lesson's ending scenes, by id (Adventure_Design §3.5): the
+/// only scene ids its Insights may show.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StoryMeta {
+    pub endings: Vec<EndingMeta>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EndingMeta {
+    pub id: String,
+    pub kind: Ending,
+    /// On a fatal ending: the scene whose choice sealed it.
+    pub decisive: Option<String>,
+}
+
+/// Lesson `l`'s story endings, when it is a `story` lesson.
+fn story_meta(l: &Lesson) -> Option<StoryMeta> {
+    let story = l.story.as_ref()?;
+    let endings = story
+        .scenes
+        .values()
+        .filter_map(|s| {
+            Some(EndingMeta {
+                id: s.id.clone(),
+                kind: s.ending?,
+                decisive: s.decisive.clone(),
+            })
+        })
+        .collect();
+    Some(StoryMeta { endings })
 }
 
 /// Play by event tables (`team:` ids) on a course: never a person's.
@@ -402,18 +452,38 @@ fn flag(e: &Event, key: &str) -> bool {
     e.detail.get(key).and_then(|v| v.as_bool()) == Some(true)
 }
 
+/// The `story` block of an attempt's detail, when it has one.
+fn story_detail<'a>(e: &'a Event, key: &str) -> Option<&'a str> {
+    e.detail.get("story")?.get(key)?.as_str()
+}
+
+/// A fatal ending in a `story` lesson (Adventure_Design §3.4): exploration,
+/// never a failed try (§3.5).
+fn is_fatal_ending(e: &Event) -> bool {
+    e.kind == EventKind::Attempt && story_detail(e, "kind") == Some("fatal")
+}
+
 /// A failed attempt: `passed: false`, and neither a fault (the server
-/// couldn't run the check) nor blank (nothing typed) (§3.3, OD-4).
+/// couldn't run the check), blank (nothing typed) (§3.3, OD-4) nor a
+/// story's fatal ending.
 fn is_failed(e: &Event) -> bool {
     e.kind == EventKind::Attempt
         && e.detail.get("passed").and_then(|v| v.as_bool()) == Some(false)
         && !flag(e, "fault")
         && !flag(e, "blank")
+        && !is_fatal_ending(e)
 }
 
-/// One person on lesson `l` (id `id`), from their events and opens.
-/// `stuck_since` ignores Stopped here; [`person_course`] clears it.
-fn person_lesson(l: &Lesson, id: &str, events: &[Event], opens: &[&Open]) -> PersonLesson {
+/// One person on lesson `l` (id `id`), from their events and opens, at
+/// time `now`. `stuck_since` ignores Stopped here; [`person_course`]
+/// clears it.
+fn person_lesson(
+    l: &Lesson,
+    id: &str,
+    events: &[Event],
+    opens: &[&Open],
+    now: i64,
+) -> PersonLesson {
     let current = u64::from(l.revision);
     let on: Vec<&Event> = events.iter().filter(|e| e.lesson_id == id).collect();
     let of = |kind: EventKind| on.iter().copied().filter(move |e| e.kind == kind);
@@ -496,8 +566,40 @@ fn person_lesson(l: &Lesson, id: &str, events: &[Event], opens: &[&Open]) -> Per
         Some(_) => None,
         None => [third_failure, stuck_reveal].into_iter().flatten().min(),
     };
+    // A story's endings, one per attempt (a row read twice, by event id,
+    // counts once), oldest first. Only an id the loaded story names as an
+    // ending is kept, with the story's own kind: never a string the event
+    // carried (ruling S19).
+    let mut reached: Vec<(i64, String, Ending)> = Vec::new();
+    if let Some(story) = &l.story {
+        let mut seen: HashSet<&str> = HashSet::new();
+        for e in of(EventKind::Attempt) {
+            let Some(scene) = story_detail(e, "ending").and_then(|s| story.scenes.get(s)) else {
+                continue;
+            };
+            let Some(kind) = scene.ending else {
+                continue;
+            };
+            if seen.insert(e.event_id.as_str()) {
+                reached.push((e.at, scene.id.clone(), kind));
+            }
+        }
+        reached.sort_by_key(|r| r.0);
+    }
+    let fatal_endings = reached.iter().filter(|r| r.2 == Ending::Fatal).count();
+    let opened: Vec<i64> = opens
+        .iter()
+        .filter(|o| o.lesson_id == id)
+        .map(|o| o.at)
+        .collect();
+    let attempted = of(EventKind::Attempt).next().is_some();
+    let last_activity_at = on.iter().map(|e| e.at).chain(opened.iter().copied()).max();
+    let abandoned = l.story.is_some()
+        && (attempted || !opened.is_empty())
+        && current_pass_at.is_none()
+        && last_activity_at.is_some_and(|t| t.saturating_add(ABANDONED_AFTER_DAYS * 86_400) < now);
     PersonLesson {
-        attempted: of(EventKind::Attempt).next().is_some(),
+        attempted,
         failed: u32::try_from(failed_at.len()).unwrap_or(u32::MAX),
         current_pass_at,
         hinted_current: at_current(EventKind::Hinted),
@@ -511,6 +613,10 @@ fn person_lesson(l: &Lesson, id: &str, events: &[Event], opens: &[&Open]) -> Per
         time,
         stuck_since,
         reasons: reasons_of(&failed, &goals(l)),
+        fatal_endings: u32::try_from(fatal_endings).unwrap_or(u32::MAX),
+        endings: reached.into_iter().map(|(_, id, _)| id).collect(),
+        last_activity_at,
+        abandoned,
     }
 }
 
@@ -579,7 +685,7 @@ fn person_course(m: &Module, events: &[Event], opens: &[&Open], now: i64) -> Opt
         if !touched {
             continue;
         }
-        lessons.insert(l.key.clone(), person_lesson(l, &id, events, &opened));
+        lessons.insert(l.key.clone(), person_lesson(l, &id, events, &opened, now));
     }
     // Finished means every lesson has a current pass, so each has an
     // entry in `lessons`.
@@ -788,6 +894,7 @@ pub fn facts(input: &Input, now: i64) -> Facts {
                     revision: l.revision,
                     revision_since: revision_since[c][i],
                     goals: goals(l),
+                    story: story_meta(l),
                 })
                 .collect(),
             event_play: EventPlay {

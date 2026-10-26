@@ -6,6 +6,7 @@
 // time zone at all, read and shown as that same date. No DOM here.
 
 import { STATUS_LABELS, dueLabel, localToday } from "./reminders.js";
+import { formatNumber } from "../ui.js";
 
 /** Said to a learner when they set up an account from an invite. */
 export const PROGRESS_NOTICE = "Admins and facilitators can see your course progress: which lessons you've started and finished, and when.";
@@ -211,4 +212,35 @@ export function revisionNote(revision, since, opts = {}) {
 export function attemptsText(median) {
   if (median == null) return DASH;
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(median);
+}
+
+// ---------- adventures (Adventure_Design §3.5) ----------
+
+/** A count in the viewer's digits; none reads as 0. */
+export function countText(n, opts = {}) {
+  return formatNumber(n ?? 0, opts);
+}
+
+/** A story ending's kind as a word: "Fatal" or "Good"; "—" for anything else. */
+export function endingKindText(kind) {
+  return kind === "fatal" ? "Fatal" : kind === "good" ? "Good" : DASH;
+}
+
+/**
+ * The fatal-endings-before-giving-up distribution (`{"0": n, "2": n}`,
+ * JSON's string keys) as `{fatal, people}` rows in number order, so 10
+ * comes after 2.
+ */
+export function fatalBeforeRows(dist) {
+  return Object.entries(dist || {})
+    .map(([k, people]) => ({ fatal: Number(k), people }))
+    .sort((a, b) => a.fatal - b.fatal);
+}
+
+/** The Abandoned line: how many people gave up, after a median of how many fatal endings. */
+export function abandonedText(a, opts = {}) {
+  if (!a || !a.people) return "No one has abandoned this lesson";
+  const who = `${countText(a.people, opts)} ${a.people === 1 ? "person" : "people"}`;
+  const m = a.median_fatal_before ?? 0;
+  return `${who} abandoned it, after a median of ${countText(m, opts)} ${m === 1 ? "fatal ending" : "fatal endings"}`;
 }
