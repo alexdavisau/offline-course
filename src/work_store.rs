@@ -13,7 +13,7 @@ use crate::accounts::files::{conflict_name, FileError, FileStore, PutOutcome, CO
 use crate::check::answer::{answers_file, parse_answers_file, ANSWERS_FILE};
 use crate::check::files::{safe_join, safe_join_existing};
 use crate::check::CheckSpec;
-use crate::module::{Lesson, Module, WorkArea};
+use crate::module::{Lesson, Module};
 use crate::workspace::{Workspace, WorkspaceError};
 
 /// The single-answer lesson's draft.
@@ -130,7 +130,7 @@ impl CheckInputs {
                 .as_ref()
                 .is_some_and(|a| a.iter().all(|x| x.trim().is_empty()));
         }
-        if l.work_area == WorkArea::Answer {
+        if l.work_area.keeps_answer() {
             return self.answer.as_deref().is_none_or(|a| a.trim().is_empty());
         }
         l.editable.iter().all(|name| {
@@ -179,7 +179,7 @@ pub fn stored_names(l: &Lesson) -> Vec<&str> {
     let mut names: Vec<&str> = l.editable.iter().map(String::as_str).collect();
     if is_answers(l) {
         names.push(ANSWERS_FILE);
-    } else if l.work_area == WorkArea::Answer {
+    } else if l.work_area.keeps_answer() {
         names.push(ANSWER_FILE);
     }
     names
@@ -562,7 +562,7 @@ impl WorkStore {
             WorkStore::Disk(ws) => ws.ensure(learner, m, l)?,
             WorkStore::Db(_) => l.dir.clone(),
         };
-        if matches!(self, WorkStore::Db(_)) && l.work_area != WorkArea::Answer {
+        if matches!(self, WorkStore::Db(_)) && !l.work_area.keeps_answer() {
             // The page saves the files through the file routes before a
             // Check, so nothing comes with it; the stored files are checked.
             return Ok(CheckInputs {

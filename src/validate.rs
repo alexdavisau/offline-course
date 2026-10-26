@@ -331,7 +331,7 @@ pub fn check_lesson(
     let saved = || fs::read_to_string(work.join("answer.txt")).ok();
     let answer = match answer {
         Some(a) => Some(a.to_string()),
-        None if l.work_area == WorkArea::Answer => saved(),
+        None if l.work_area.keeps_answer() => saved(),
         None => None,
     };
     Ok(run_in(&m, l, work, answer.as_deref(), None))
@@ -649,7 +649,7 @@ fn editable_line(l: &Lesson) -> Option<usize> {
 fn missing_starters(l: &Lesson) -> Vec<&str> {
     l.editable
         .iter()
-        .filter(|name| !(l.work_area == WorkArea::Answer && name.as_str() == "answer.txt"))
+        .filter(|name| !(l.work_area.keeps_answer() && name.as_str() == "answer.txt"))
         .filter(|name| !safe_join(&l.dir, name).is_ok_and(|p| p.is_file()))
         .map(String::as_str)
         .collect()
@@ -662,7 +662,7 @@ fn missing_projects(m: &Module) -> Vec<Diagnostic> {
     m.chapters
         .iter()
         .filter_map(|c| c.lessons.last())
-        .filter(|l| !l.project)
+        .filter(|l| !l.project && l.work_area != WorkArea::Story)
         .map(|l| Diagnostic {
             file: l.file.clone(),
             line: Some(l.project_line),

@@ -1,0 +1,15 @@
+[[facts]]
+id = "owner"
+text = "The orders tables are owned by Priya in Finance."
+
+[[facts]]
+id = "lineage"
+text = "The dashboard reads orders_v2, not orders_clean."
+
+[[facts]]
+id = "dupes"
+text = "orders_v2 counts refunds as extra sales."
+
+[[facts]]
+id = "stale"
+text = "The refresh job last ran three days ago."

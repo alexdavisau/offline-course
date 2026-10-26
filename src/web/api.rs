@@ -1304,7 +1304,7 @@ async fn check(
     // Before the learner's files or the module's are read for it. The
     // quota and the run log are the person's, never their table's (P10).
     let (m, l) = (t.module(), t.lesson());
-    let runs_code = l.work_area != WorkArea::Answer && l.check.runs_code();
+    let runs_code = !l.work_area.keeps_answer() && l.check.runs_code();
     refuse_over_quota(&state, m, l, &who.id, "check", runs_code)?;
 
     // The work checked is the acting learner's (a member's table's).
@@ -1762,13 +1762,13 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
         return Ok(vec![json!({"name": "Answers", "content": content})]);
     }
     let names: Vec<&str> = match l.work_area {
-        WorkArea::Answer => vec!["answer.txt"],
+        WorkArea::Answer | WorkArea::Story => vec!["answer.txt"],
         _ => l.editable.iter().map(String::as_str).collect(),
     };
     let removed = removed_list(l, &sol);
     let mut files = Vec::new();
     for name in names {
-        if l.work_area != WorkArea::Answer && removed.covers(name) {
+        if !l.work_area.keeps_answer() && removed.covers(name) {
             files.push(json!({"name": name, "content": "", "deleted": true}));
             continue;
         }
@@ -1784,7 +1784,7 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
             files.push(json!({"name": name, "content": content}));
         }
     }
-    if l.work_area != WorkArea::Answer {
+    if !l.work_area.keeps_answer() {
         for name in new_solution_files(l, &sol)? {
             match String::from_utf8(std::fs::read(sol.join(&name))?) {
                 Ok(content) => files.push(json!({"name": name, "content": content, "new": true})),
