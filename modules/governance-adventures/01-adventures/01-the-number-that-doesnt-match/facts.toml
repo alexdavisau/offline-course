@@ -1,6 +1,6 @@
 [[facts]]
 id = "builder"
-text = "Jordan Ellis built the CEO's dashboard and left last month. Nothing he made is documented."
+text = "Jordan Ellis built the CEO's dashboard and left last month. Nothing he built is described in the data inventory."
 
 [[facts]]
 id = "endorsed"
@@ -20,7 +20,7 @@ text = "Priya Raman in Finance owns the revenue glossary term and finance.revenu
 
 [[facts]]
 id = "pipeline"
-text = "Lineage: rev_daily_v2 is built by the orders_to_revenue pipeline from the orders and refunds sources."
+text = "Lineage: rev_daily_v2 is built by the orders_to_revenue pipeline from the orders system and the refunds and credits ledger."
 
 [[facts]]
 id = "payroll"

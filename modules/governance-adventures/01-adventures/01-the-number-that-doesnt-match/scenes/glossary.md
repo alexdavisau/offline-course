@@ -13,6 +13,10 @@ to = "change-log"
 needs = ["pipeline"]
 
 [[choices]]
+text = "Put both in the pack: gross $4.82m for Sales, net $4.46m for Finance"
+to = "both-figures"
+
+[[choices]]
 text = "Edit the glossary entry to say gross, so it matches the CEO's dashboard"
 to = "glossary-changed"
 +++
