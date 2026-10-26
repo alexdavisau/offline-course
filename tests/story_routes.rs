@@ -41,7 +41,7 @@ struct Local {
     state: AppState,
     learner: String,
     modules: tempfile::TempDir,
-    _data: tempfile::TempDir,
+    data: tempfile::TempDir,
 }
 
 impl Local {
@@ -63,7 +63,7 @@ impl Local {
             state,
             learner,
             modules,
-            _data: data,
+            data,
         }
     }
 
@@ -76,6 +76,15 @@ impl Local {
 
     fn lesson_dir(&self) -> std::path::PathBuf {
         self.modules.path().join("basic/01-case/01-orders")
+    }
+
+    /// The learner's working copy of the story lesson.
+    fn work_dir(&self) -> std::path::PathBuf {
+        self.data
+            .path()
+            .join("work")
+            .join(&self.learner)
+            .join("adventure_basic/01-orders")
     }
 
     async fn send(&self, req: Request<Body>) -> (StatusCode, Value) {
@@ -326,6 +335,11 @@ async fn good_path_then_right_answer_passes() {
             "steps": 6,
             "best_steps": 4,
             "best": ["start", "channel", "lineage", "fix"],
+            "best_choices": [
+                "Ask in the team channel who owns the orders tables",
+                "Open the lineage view for the dashboard",
+                "Point the dashboard at orders_clean and tell Priya",
+            ],
             "detours": [{"step": 3, "cost": "Half a day waiting for replies"}],
         })
     );
@@ -600,4 +614,146 @@ async fn server_keeps_the_path_as_a_stored_file() {
         .await;
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(v["passed"], true, "{v}");
+}
+
+#[tokio::test]
+async fn response_carries_the_saved_path() {
+    let l = Local::new();
+    let path = ["start", "channel", "start"];
+    let (_, v) = l.story(&path).await;
+    assert_eq!(v["path"], json!(path), "{v}");
+    let (_, v) = l.story(&[]).await;
+    assert_eq!(v["path"], json!(path), "{v}");
+    // A refused path answers with the prefix it saved.
+    let (_, v) = l.story(&["start", "channel", "nowhere"]).await;
+    assert_eq!(v["path"], json!(["start", "channel"]), "{v}");
+    let (_, v) = l.story(&[]).await;
+    assert_eq!(v["path"], json!(["start", "channel"]), "{v}");
+}
+
+#[tokio::test]
+async fn best_choices_name_the_best_path() {
+    let l = Local::new();
+    let (_, v) = l.story(&["start", "channel", "lineage", "fix"]).await;
+    assert_eq!(
+        v["review"]["best"],
+        json!(["start", "channel", "lineage", "fix"])
+    );
+    assert_eq!(
+        v["review"]["best_choices"],
+        json!([
+            "Ask in the team channel who owns the orders tables",
+            "Open the lineage view for the dashboard",
+            "Point the dashboard at orders_clean and tell Priya",
+        ])
+    );
+    assert_eq!(v["review"]["detours"], json!([]));
+}
+
+#[tokio::test]
+async fn save_conflict_answers_from_the_stored_path() {
+    let s = Server::new();
+    let (status, _) = s
+        .json(
+            &format!("{LESSON}/story"),
+            json!({"path": ["start", "channel"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let files = &s.state.server.as_ref().unwrap().files;
+    let (user, module, key) = (&s.user_id, "adventure_basic", "01-orders");
+    let seq = files
+        .get(user, module, key, 1, "story_path.txt")
+        .unwrap()
+        .map(|f| f.seq);
+    // Another device saves first, from the same base, a little later.
+    let later = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        + 60;
+    let theirs = "start\nchannel\nlineage\n";
+    files
+        .put(
+            user,
+            module,
+            key,
+            1,
+            "story_path.txt",
+            theirs,
+            later,
+            "other",
+            seq,
+        )
+        .unwrap();
+    // A save from the stale base keeps theirs, and answers with it.
+    let set = s.state.modules.snapshot();
+    let m = set.modules.iter().find(|m| m.id == module).unwrap();
+    let l = m.lesson(key).unwrap();
+    let stored = s
+        .state
+        .work
+        .save_story_path(user, m, l, &["start".to_string()], seq)
+        .unwrap();
+    assert_eq!(stored, ["start", "channel", "lineage"]);
+    assert_eq!(s.stored_path().as_deref(), Some(theirs));
+    let (_, v) = s
+        .json(&format!("{LESSON}/story"), json!({"path": []}))
+        .await;
+    assert_eq!(v["path"], json!(["start", "channel", "lineage"]), "{v}");
+    assert_eq!(v["scene"]["id"], "lineage");
+}
+
+#[tokio::test]
+async fn stored_path_over_the_cap_is_truncated() {
+    let l = Local::new();
+    l.story(&[]).await;
+    let long: Vec<&str> = (0..600)
+        .map(|i| if i % 2 == 0 { "start" } else { "channel" })
+        .collect();
+    let file = l.work_dir().join("story_path.txt");
+    std::fs::write(&file, long.join("\n")).unwrap();
+    let (status, v) = l.story(&[]).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["step"], 500, "{v}");
+    assert_eq!(v["path"].as_array().unwrap().len(), 500);
+    assert!(v["truncated"]["reason"].is_string(), "{v}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 500);
+    let (_, v) = l.story(&[]).await;
+    assert_eq!(v["truncated"], Value::Null, "{v}");
+    // A posted path over the cap is refused outright.
+    let (status, _) = l.story(&long).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn unreadable_stored_path_is_empty_not_500() {
+    let l = Local::new();
+    l.story(&[]).await;
+    let file = l.work_dir().join("story_path.txt");
+    for unreadable in ["folder", "not utf-8"] {
+        let _ = std::fs::remove_file(&file);
+        if unreadable == "folder" {
+            std::fs::create_dir(&file).unwrap();
+            std::fs::write(file.join("inside"), "x").unwrap();
+        } else {
+            std::fs::write(&file, [0xff, 0xfe, b'\n']).unwrap();
+        }
+        let (status, v) = l.get(LESSON).await;
+        assert_eq!(status, StatusCode::OK, "{unreadable}: {v}");
+        assert_eq!(v["hint_html"], Value::Null);
+        for (route, body) in [
+            ("check", Some(json!({"answer": "orders_clean"}))),
+            ("hint", None),
+            ("solution", None),
+        ] {
+            let (status, v) = l.post(&format!("{LESSON}/{route}"), body).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{unreadable} {route}: {v}");
+            assert_eq!(v["error"], LOCKED);
+        }
+        let (status, v) = l.story(&[]).await;
+        assert_eq!(status, StatusCode::OK, "{unreadable}: {v}");
+        assert_eq!(v["path"], json!(["start"]), "{v}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "start\n");
+    }
 }

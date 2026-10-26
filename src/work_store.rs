@@ -681,7 +681,9 @@ impl WorkStore {
     }
 
     /// A story lesson's saved path, unreplayed, and the `seq` it is stored
-    /// at (`None` on disk, or before the first save). Empty before then.
+    /// at (`None` on disk, or before the first save). Empty before then,
+    /// and when the working copy's file can't be read (not UTF-8, or not a
+    /// file): whatever reads it replays it, so empty only means `start`.
     pub fn read_story_path(
         &self,
         learner: &str,
@@ -694,9 +696,7 @@ impl WorkStore {
                 ws.ensure(learner, m, l)?;
                 match ws.read_story_path(learner, m, l) {
                     Ok(text) => Ok((parse_story_path(&text), None)),
-                    Err(WorkspaceError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
-                        Ok((vec![], None))
-                    }
+                    Err(WorkspaceError::Io(_)) => Ok((vec![], None)),
                     Err(e) => Err(e.into()),
                 }
             }
@@ -707,6 +707,27 @@ impl WorkStore {
                     None => (vec![], None),
                 })
             }
+        }
+    }
+
+    /// Saves a replayed story path, from a read at `base_seq`, and gives
+    /// the path now stored. When another writer got there first (a sync, a
+    /// second tab), its path is kept and returned, unreplayed, so the
+    /// caller answers from what a later check will read.
+    pub fn save_story_path(
+        &self,
+        learner: &str,
+        m: &Module,
+        l: &Lesson,
+        path: &[String],
+        base_seq: Option<i64>,
+    ) -> Result<Vec<String>, WorkError> {
+        match self.write_story_path(learner, m, l, path, base_seq) {
+            Ok(Saved { conflict: None, .. }) => Ok(path.to_vec()),
+            Ok(_) | Err(WorkError::UnresolvedConflict(_)) => {
+                Ok(self.read_story_path(learner, m, l)?.0)
+            }
+            Err(e) => Err(e),
         }
     }
 

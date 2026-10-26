@@ -216,7 +216,13 @@ impl Workspace {
         l: &Lesson,
         text: &str,
     ) -> Result<(), WorkspaceError> {
-        fs::write(self.story_path_target(learner_id, m, l)?, text)?;
+        let path = self.story_path_target(learner_id, m, l)?;
+        // The name is the story route's own: a folder there (never a link,
+        // `story_path_target` checked) would otherwise block every save.
+        if path.is_dir() {
+            fs::remove_dir_all(&path)?;
+        }
+        fs::write(path, text)?;
         Ok(())
     }
 

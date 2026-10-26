@@ -1631,9 +1631,67 @@ async fn hint(
 /// refused before a good ending (D12).
 const REACH_GOOD_ENDING: &str = "reach a good ending first";
 
-/// The longest path the story route takes: far past any real story's,
+/// The longest path the story route takes, or replays from a stored
+/// `story_path.txt` (a longer one is cut here): far past any real story's,
 /// so a stored path stays small.
 const MAX_STORY_STEPS: usize = 500;
+
+/// A stored story path as read: cut to [`MAX_STORY_STEPS`], with its
+/// `seq` and why it was cut.
+struct StoredPath {
+    path: Vec<String>,
+    seq: Option<i64>,
+    cut: Option<String>,
+}
+
+/// The acting learner's stored story path. A file that can't be read is
+/// empty.
+fn stored_story_path(
+    state: &AppState,
+    learner: &str,
+    m: &Module,
+    l: &Lesson,
+) -> Result<StoredPath, ApiError> {
+    let (path, seq) = state
+        .work
+        .read_story_path(learner, m, l)
+        .map_err(work_error)?;
+    let (path, cut) = capped(path);
+    Ok(StoredPath { path, seq, cut })
+}
+
+/// `path` cut to [`MAX_STORY_STEPS`], and why, if it was.
+fn capped(mut path: Vec<String>) -> (Vec<String>, Option<String>) {
+    if path.len() <= MAX_STORY_STEPS {
+        return (path, None);
+    }
+    path.truncate(MAX_STORY_STEPS);
+    let why = format!("a story path has at most {MAX_STORY_STEPS} steps");
+    (path, Some(why))
+}
+
+/// The text of each choice the best path takes, in order: one fewer than
+/// its scenes. Each is the first choice to the next scene whose `needs`
+/// are known by then, as the engine takes it.
+fn best_choices<'a>(story: &'a Story, best: &[String]) -> Vec<&'a str> {
+    let mut known: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for pair in best.windows(2) {
+        let Some(scene) = story.scenes.get(&pair[0]) else {
+            break;
+        };
+        known.extend(scene.reveals.iter().map(String::as_str));
+        let Some(c) = scene
+            .choices
+            .iter()
+            .find(|c| c.to == pair[1] && c.needs.iter().all(|n| known.contains(&n.as_str())))
+        else {
+            break;
+        };
+        out.push(c.text.as_str());
+    }
+    out
+}
 
 /// A story lesson's story; 404 for any other lesson.
 fn story_of(l: &Lesson) -> Result<&Story, ApiError> {
@@ -1654,10 +1712,7 @@ fn final_question_gate(state: &AppState, g: &Gate, t: &Target) -> Result<Option<
     }
     let locked = || error(StatusCode::CONFLICT, REACH_GOOD_ENDING);
     let story = story_of(l).map_err(|_| locked())?;
-    let (path, _) = state
-        .work
-        .read_story_path(g.learner_id(), t.module(), l)
-        .map_err(work_error)?;
+    let path = stored_story_path(state, g.learner_id(), t.module(), l)?.path;
     match replay(story, &path) {
         Ok(at) if at.ending == Some(Ending::Good) => Ok(Some(json!({
             "ending": at.path.last(),
@@ -1752,14 +1807,30 @@ fn story_body(
         ));
     }
     let lid = g.learner_id();
-    let (saved, seq) = state.work.read_story_path(lid, m, l).map_err(work_error)?;
-    let asked = if asked.is_empty() { &saved } else { &asked };
-    let (at, truncated) = replay_prefix(story, asked)?;
-    if at.path != saved {
-        state
+    let StoredPath {
+        path: saved,
+        seq,
+        cut,
+    } = stored_story_path(&state, lid, m, l)?;
+    let resume = asked.is_empty();
+    let asked = if resume { &saved } else { &asked };
+    let (mut at, mut truncated) = replay_prefix(story, asked)?;
+    if resume && truncated.is_none() {
+        truncated = cut.clone();
+    }
+    // A stored path that was cut is saved again, cut.
+    if at.path != saved || cut.is_some() {
+        let stored = state
             .work
-            .write_story_path(lid, m, l, &at.path, seq)
+            .save_story_path(lid, m, l, &at.path, seq)
             .map_err(work_error)?;
+        // Another writer got there first: answer from the path a later
+        // check will read, not from the one that lost.
+        if stored != at.path {
+            let (stored, cut) = capped(stored);
+            (at, truncated) = replay_prefix(story, &stored)?;
+            truncated = truncated.or(cut);
+        }
     }
     let here = at.path.last().expect("a replayed path has a scene");
     let scene = &story.scenes[here];
@@ -1823,12 +1894,15 @@ fn story_body(
                 .into_iter()
                 .map(|(step, cost)| json!({"step": step, "cost": cost}))
                 .collect::<Vec<_>>(),
+            "best_choices": best_choices(story, &best),
             "best": best,
         }),
         _ => Value::Null,
     };
     Ok(Json(json!({
         "step": steps,
+        // The whole path as saved, so another device can draw it again.
+        "path": at.path,
         "scene": {
             "id": scene.id,
             "html": render(&scene.text_md, &m.id),
