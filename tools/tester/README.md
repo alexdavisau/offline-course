@@ -1,3 +1,121 @@
 # Course tester
 
-A Playwright tester for the offline-course trainer app. Stub: filled in by later Phase 7 tasks.
+A learner robot for every course. It plays each course in a real browser the way a learner does, once cleanly and once making mistakes, and reports what broke and how long each step took. Use it before a deploy: one command says "every course finished, no problems, nothing slower than usual", or names what broke, where, with a replay.
+
+It is a Node script driving Playwright (a dev-only dependency, never shipped in the server image). On the Mac it uses the installed Chrome, so no browser download. The design is in the Nexus, `12_Personal_Projects/Offline_Course/Tester_Design.md`.
+
+## Running it
+
+Needs Node 22.13 or later (for `node:sqlite` without a flag), Rust, Chrome, and the Python WASI runtime at `third_party/python-wasi/runtime` (a linked worktree falls back to the main checkout's). Install once, without a browser download:
+
+```sh
+cd tools/tester && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci
+```
+
+Then, from `tools/tester/`:
+
+```sh
+node run.mjs                      # quick run: every course, clean once plus messy (about 20 minutes)
+node run.mjs --mode full          # clean three times, messy, monkey; feeds the history
+node run.mjs --course sql         # one course, while working on it (repeatable)
+```
+
+`npm run tester -- --mode full` does the same.
+
+| Flag | Meaning |
+| --- | --- |
+| `--mode quick` | The default and the deploy check: every playable lesson clean once, then the messy pass. No monkey. Timings are reported, not added to the history. About 20 minutes on the Mac. |
+| `--mode full` | Clean three times (the history takes the middle value of each step), messy, then the monkey at desktop width and again at 390 px. The only mode whose clean timings enter `history.db`. Much longer than quick: three clean passes, and 30 seconds per monkey screen at each width. |
+| `--mode clean`, `messy`, `monkey` | One pass only, for working on the tester. |
+| `--course ID` | Only this course. Give it more than once for several. |
+| `--seed N` | The seed for the messy and monkey passes. Without it, one is taken from the clock and printed. |
+| `--results DIR` | Where results go. Default `~/.local/share/trainer-tester/`. Never inside the repo (refused). |
+| `--machine NAME` | The machine name in the run folder and history. Default: the short host name. |
+| `--modules DIR` | Another modules folder (the tests use `tests/fixtures_courses`). Default: the repo's `modules/`. |
+| `--headed` | Show the browser. |
+| `--target URL` | Use an already running scratch server instead of building one (see below). |
+
+Exit codes: `0` no problems; `1` problems found (including the server dying mid-run); `2` the harness itself failed (bad arguments, build, server start, setup) or the run was interrupted.
+
+At the end it prints one block: lessons played, lessons not played (with the server's reasons), problems by pass and kind, run-limit waits, the comparison headline and the path of `report.html`.
+
+## What it does
+
+1. Builds the server-role binary with the sandbox (`cargo build --no-default-features --features sandbox`, into `target/tester/`).
+2. Starts `trainer serve` on a free loopback port with a fresh temporary data dir, a random admin password and the sandbox on. If the sandbox runtime is missing, the run fails: it never falls back to no sandbox.
+3. Packs and imports every module through the API, and computes each adventure's best path with a separate setup learner.
+4. Plays the passes. Each course in each pass gets a fresh learner (the run limit is per learner), who signs in through the invite page; after that everything is clicks and typing.
+5. Writes the run folder, adds a full run's clean timings to the history, compares, writes the report.
+6. Stops the server and deletes its data, also on Ctrl-C or a crash.
+
+### The passes
+
+- **Clean**: every lesson in the order the learner sees it, with the right answer from the module's `solutions/` folder, then Check, which must pass. Adventures follow the best path, then answer the final question. After each course, its page must show exactly the lessons passed as done.
+- **Messy**: every lesson again, first making one to four seeded mistakes: empty, near-miss, junk, 10 000 characters, emoji and other scripts, HTML and `<script>`, SQL and shell metacharacters; broken code, an infinite loop and a print flood in editor lessons; Hint and Show answer; reload, Back and Forward, leave and return, a double-clicked Check; phone width; in adventures, fatal endings, Go back and Start again. Then the right answer must still pass.
+- **Monkey** (full only): on each screen type (library, each course page, one lesson of each work area, an adventure, My progress, the account page), random clicks, typing and key presses for 30 seconds, seeded. It never presses sign out, delete, remove or reset password, and never follows a link off the server. It doesn't try to finish anything.
+
+Terminal and Neovim lessons, and any lesson the server says doesn't run there, are **not played**: counted and listed with the server's reason, never skipped silently.
+
+### What counts as a problem
+
+Each is recorded with its course, lesson, pass, step and seed, plus a screenshot and a Playwright trace of that step:
+
+- an uncaught page error or a `console.error`;
+- a response of 500 or above, a request that doesn't complete, or a 4xx that isn't the app's expected answer (the list is `lib/expected.mjs`);
+- the app's own error text where an outcome should be;
+- no next screen within the step limit (15 s; a Check that runs code: its own time limit plus 5 s);
+- a right answer marked wrong, or a wrong answer marked right;
+- a lesson that couldn't be finished, or a course page that doesn't show it finished;
+- sideways scroll at 390 px;
+- a lesson with no readable solution;
+- the scratch server exiting, or a panic line in its log.
+
+A Check turned away by the per-learner run limit (429) is waited out and tried again, as a learner would; the waits are counted and shown, not hidden.
+
+## Results
+
+```
+~/.local/share/trainer-tester/
+  history.db                         one row per step per full run's clean pass (SQLite)
+  runs/
+    2026-10-27T04-52-40Z-Alexs-MBP/  one folder per run, UTC start time and machine
+      summary.json                   status, seed, commit, courses, problems, steps, waits
+      report.html                    problems, run-limit waits, comparison, trend charts
+      artifacts/                     a screenshot and trace for each step with a problem
+```
+
+The last 30 run folders are kept, and the last 30 runs per machine in `history.db`. `status` in `summary.json` is one of `ok`, `problems`, `server-died`, `harness-failed` or `interrupted`. Only a full run that finished (`ok` or `problems`) enters the history.
+
+Open `report.html` in a browser; it needs no server. Times are stored in UTC and shown in the viewer's own time zone. To replay a problem's trace: `npx playwright show-trace <run folder>/artifacts/<name>.trace.zip`.
+
+### The comparison
+
+A full run's clean steps are compared with the median of the last 5 full runs **on the same machine**. A step, lesson or course is slower (or faster) only when it is more than 20 % **and** at least 100 ms off, so tiny steps don't cry wolf; any change in a click count is flagged. Until 5 earlier full runs exist on that machine, the report says "baseline building (n of 5)" and makes no claims. Timing changes are reported but never fail the exit code; correctness problems do.
+
+## Never the live server
+
+The tester refuses, before any request, any target on port `8747` or `4747`, or on `trainer.herpaderpa.cc` or `192.168.1.22` (`lib/guard.mjs`), and exits 2. The setup client and the browser's address both go through that check. It only ever plays against a scratch server with its own data, so nobody's progress or Insights are touched.
+
+`--target URL` is for an already running scratch server (a container on a private network, later). It skips the build and the server start, and still imports the courses, so it needs the target's admin in `TESTER_ADMIN_USER` and `TESTER_ADMIN_PASSWORD`, and a `trainer` binary to pack with (`TRAINER_BIN`, else `target/tester/debug/trainer`).
+
+## Replaying a messy run
+
+Every mistake comes from the seed, and each lesson draws from its own seed (the run's seed with the course and lesson), so a lesson's mistakes are the same whatever ran before it. To replay a problem, take the seed from the summary or the problem's row in the report and run that course alone:
+
+```sh
+node run.mjs --mode messy --course python --seed 2075398520 --headed
+```
+
+The monkey replays the same way (`--mode monkey`): each screen draws from the seed and its address.
+
+## Ctrl-C
+
+Ctrl-C (or SIGTERM) stops the scratch server, deletes its data, marks the run folder `interrupted` and exits 2. An interrupted run never enters the history.
+
+## Tests
+
+```sh
+cd tools/tester
+node --test $(ls test/*.test.mjs | grep -v e2e)       # pure, fast
+node --test --test-concurrency=1 test/*.e2e.test.mjs  # real binary and Chrome
+```
