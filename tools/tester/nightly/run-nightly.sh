@@ -61,7 +61,21 @@ cleanup() {
   rm -f "$NIGHTLY_ENV_FILE"
 }
 trap cleanup EXIT
-on_signal() { say "interrupted by $1"; push down "$MODE run interrupted by $1${step:+ during $step}"; exit 130; }
+# A trapped signal runs only once bash's foreground command ends, so the
+# tester runs in the background (bounded) and is waited for: the wait ends at
+# the signal, which stops the tester before the push and the cleanup.
+child=""
+on_signal() {
+  say "interrupted by $1"
+  if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; fi
+  push down "$MODE run interrupted by $1${step:+ during $step}"
+  exit 130
+}
+bounded() { # COMMAND...: in the background, stopped after $limit
+  timeout --signal=TERM --kill-after=60s "$limit" "$@" &
+  child=$!
+  wait "$child"
+}
 for sig in INT TERM HUP; do trap "on_signal $sig" "$sig"; done
 printf 'TESTER_ADMIN_PASSWORD=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)" >"$NIGHTLY_ENV_FILE"
 
@@ -90,7 +104,7 @@ nightly() {
   fi
   # Only the tester is attached: init exiting 0 once the admin exists must
   # not count as "a container exited" and abort the run.
-  run "tester" timeout --signal=TERM --kill-after=60s "$limit" docker compose -p trainer-nightly -f "$here/compose.yml" up --abort-on-container-exit --exit-code-from tester tester
+  run "tester" bounded docker compose -p trainer-nightly -f "$here/compose.yml" up --abort-on-container-exit --exit-code-from tester tester
 }
 nightly
 
