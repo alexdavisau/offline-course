@@ -44,7 +44,7 @@ const MONKEY_SECS = 30;
 const KEEP_RUNS = 30;
 
 export const USAGE = `usage: node run.mjs [--mode quick|full|clean|messy|monkey] [--course ID]... [--seed N]
-                   [--target URL] [--results DIR] [--machine NAME] [--headed] [--modules DIR]`;
+                   [--target URL [--allow-remote-target]] [--results DIR] [--machine NAME] [--headed] [--modules DIR]`;
 
 class Usage extends Error {}
 class ServerDied extends Error {
@@ -55,7 +55,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The command line as options; throws a usage error on anything unknown. */
 export function parseArgs(argv, { cwd = process.cwd(), hostname = os.hostname() } = {}) {
   const o = {
-    mode: "quick", courses: [], seed: null, target: null, results: DEFAULT_RESULTS,
+    mode: "quick", courses: [], seed: null, target: null, allowRemote: false, results: DEFAULT_RESULTS,
     machine: hostname.split(".")[0] || "unknown", headed: false, modules: path.join(REPO, "modules"), help: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -72,6 +72,7 @@ export function parseArgs(argv, { cwd = process.cwd(), hostname = os.hostname() 
       if (!/^\d+$/.test(v) || Number(v) > 0xffffffff) throw new Usage(`--seed wants a whole number from 0 to 4294967295, not ${v}`);
       o.seed = Number(v);
     } else if (a === "--target") o.target = value();
+    else if (a === "--allow-remote-target") o.allowRemote = true;
     else if (a === "--results") o.results = path.resolve(cwd, value());
     else if (a === "--machine") o.machine = value();
     else if (a === "--modules") o.modules = path.resolve(cwd, value());
@@ -130,7 +131,8 @@ export async function main(argv) {
     opts = parseArgs(argv);
     if (opts.help) { console.log(USAGE); return 0; }
     // Before anything is built, written or requested (design A1).
-    if (opts.target) assertScratchTarget(opts.target);
+    if (opts.allowRemote && !opts.target) throw new Usage("--allow-remote-target needs --target");
+    if (opts.target) assertScratchTarget(opts.target, { allowRemote: opts.allowRemote });
     if (insideRepo(opts.results)) throw new Usage(`results must not go inside the repo: ${opts.results}`);
   } catch (e) {
     console.error(`run.mjs: ${e.message}`);
@@ -138,6 +140,7 @@ export async function main(argv) {
     return 2;
   }
   const mode = MODES[opts.mode];
+  const allowRemote = opts.allowRemote; // only ever with --target: the scratch server is loopback
   const seed = opts.seed ?? Date.now() % 0x7fffffff;
 
   // Which courses: every module, or those named.
@@ -185,14 +188,14 @@ export async function main(argv) {
       admin = { username: state.server.adminUser, password: state.server.adminPassword };
       console.log(`scratch server ${url} (pid ${state.server.pid}, data ${state.server.dataDir})`);
     }
-    const setup = await setupCourses({ url, admin, bin, modules: catalogue });
+    const setup = await setupCourses({ url, admin, bin, modules: catalogue, allowRemote });
     installed = new Set(setup.installed);
     for (const p of setup.problems) summary.problems.push({ ...p, pass: "setup", seed, lesson: null, step: "import" });
     // An adventure's best path, from its scene files as the engine reads them.
     if (mode.clean || mode.messy) {
       for (const c of catalogue.filter((x) => installed.has(x.id))) {
         for (const l of c.lessons.filter((x) => x.workArea === "story")) {
-          try { bestPaths[`${c.id}/${l.key}`] = await storyBestPath({ url, admin, moduleId: c.id, key: l.key }); }
+          try { bestPaths[`${c.id}/${l.key}`] = await storyBestPath({ url, admin, moduleId: c.id, key: l.key, allowRemote }); }
           catch (e) { summary.problems.push({ kind: "no best path", pass: "setup", seed, course: c.id, lesson: l.key, step: "best path", detail: String(e?.message ?? e) }); }
         }
       }
@@ -229,11 +232,11 @@ export async function main(argv) {
   async function session({ pass, label, throttleKey, course, viewport, fn, repeat = null }) {
     const username = `tester-${pass}-${++learners}-${crypto.randomBytes(3).toString("hex")}`;
     const password = crypto.randomBytes(18).toString("base64url");
-    const invite = await createLearner({ url, admin, username });
+    const invite = await createLearner({ url, admin, username, allowRemote });
     const context = await state.browser.newContext(viewport ? { viewport } : {});
     const page = await context.newPage();
     const recorder = new Recorder().attach(page, { pass: label, seed: pass === "clean" ? null : seed, artifactsDir });
-    const act = new Act(page, recorder, { baseUrl: url });
+    const act = new Act(page, recorder, { baseUrl: url, allowRemote });
     const work = (async () => {
       await recorder.begin("sign in", { course: course ?? null });
       try { await signIn(act, invite, password); } finally { await recorder.end(); }
@@ -347,14 +350,9 @@ export async function main(argv) {
   state.final = true; // from here an interrupt changes nothing: the run is complete
   save();
 
-  const history = new History(path.join(opts.results, "history.db"));
-  let comparison = null, trend = null;
-  try {
-    const added = history.addRun(summary); // 0 unless a full run that finished
-    if (opts.mode === "full") comparison = compare(summary, history, opts.machine);
-    trend = history.trend(opts.machine);
-    summary.history_rows = added;
-  } finally { history.close(); }
+  const { added, comparison, trend, error } = recordHistory(path.join(opts.results, "history.db"), summary, opts.machine);
+  summary.history_rows = added;
+  if (error) summary.history_error = error;
   summary.comparison = comparison;
   writeSummary(state.dir, summary);
   const report = path.join(state.dir, "report.html");
@@ -364,6 +362,26 @@ export async function main(argv) {
 
   printSummary(summary, results, comparison, report);
   return summary.status === "ok" ? 0 : summary.status === "problems" || summary.status === "server-died" ? 1 : 2;
+}
+
+/**
+ * Adds a finished run to history.db, then compares (a full run) and reads
+ * the trend. The run is final by now, so a history that can't be opened or
+ * written (say, locked past its busy timeout by another run) is `error`, a
+ * warning: the run keeps its status and its report.
+ */
+export function recordHistory(dbPath, summary, machine) {
+  let history = null;
+  try {
+    history = new History(dbPath);
+    const added = history.addRun(summary); // 0 unless a full run that finished
+    const comparison = summary.mode === "full" ? compare(summary, history, machine) : null;
+    return { added, comparison, trend: history.trend(machine), error: null };
+  } catch (e) {
+    return { added: 0, comparison: null, trend: null, error: `history.db: ${e?.message ?? e}` };
+  } finally {
+    try { history?.close(); } catch { /* already reported */ }
+  }
 }
 
 async function shutdown() {
@@ -416,10 +434,11 @@ function printSummary(s, results, comparison, report) {
   if (waits.length) out.push(`run limit   ${waits.map(([k, t]) => `${k} waited ${t.seconds} s (${t.waits} checks)`).join("; ")}`);
   let head;
   if (s.mode !== "full") head = `${s.mode} run: not compared or added to the history`;
-  else if (!comparison) head = "not compared";
+  else if (!comparison) head = s.history_error ? "not compared: the history couldn't be read" : "not compared";
   else if (comparison.building) head = `baseline building (${comparison.baseline} of ${NEEDED})`;
   else head = `${comparison.regressions.length} slower, ${comparison.speedups.length} faster, ${comparison.clickChanges.length} click changes (against the last ${comparison.baseline} full runs)`;
   out.push(`comparison  ${head}`);
+  if (s.history_error) out.push(`warning     ${s.history_error}; this run isn't in the history`);
   out.push(`report      ${report}`);
   console.log(out.join("\n"));
 }

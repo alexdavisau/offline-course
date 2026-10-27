@@ -13,7 +13,6 @@ import { enterSolution, press, showPanel, openLesson, isStory, MAX_THROTTLED } f
 import { runPass } from "./clean.mjs";
 
 const PHONE = { width: 390, height: 844 }; // §4.2
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- what is typed ----------
 
@@ -100,8 +99,7 @@ async function pressThrough(act, ctx, opts) {
     }
     const secs = Number(resp.headers()["retry-after"]);
     const wait = Number.isFinite(secs) && secs > 0 ? secs : 1;
-    act.recorder.throttled(ctx.course, wait);
-    await sleep(wait * 1000);
+    await act.recorder.waitOut(ctx.course, wait); // left out of the mistake's time
   }
 }
 

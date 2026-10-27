@@ -60,3 +60,14 @@ test("charts are inline SVG; courses table lists what wasn't played; empty input
   assert.match(bare, /None\./);
   assert.match(bare, /No history yet/);
 });
+
+test("the run-limit section says the waits are not in the step times", () => {
+  assert.match(html, /These waits are not in the step times below\./);
+  assert.ok(!/waits are inside the step times/.test(html));
+});
+
+test("history that couldn't be written is shown, and the rest of the report still renders", () => {
+  const h = renderReport({ ...summary, history_error: "history.db: database is locked" }, null, null);
+  assert.match(h, /Not compared: history\.db: database is locked\. This run isn't in the history\./);
+  assert.match(h, /id="problems"/);
+});

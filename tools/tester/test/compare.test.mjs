@@ -103,3 +103,9 @@ test("a step with fewer than 3 baseline samples gets no claim", () => {
   const c = compare(cur2(500, 5000), h, "a");
   assert.ok(!c.regressions.some((r) => r.level === "step" && r.step === "check"));
 });
+
+test("a throttled Check attempt in the current run is not compared", () => {
+  const throttled = { pass: "clean", course: "c", lesson: "l", step: "check-throttled", throttled: true, clicks: 1, ms: 67, serverMs: 0.5, ok: true };
+  const c = compare(current(1000, 3, { steps: [throttled, ...current(1000).steps] }), hist(5), "a");
+  assert.deepEqual([c.regressions, c.speedups, c.clickChanges, c.notComparable], [[], [], [], []]);
+});

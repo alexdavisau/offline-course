@@ -12,6 +12,9 @@ const MAIN = /\/(check|run|story)$/;
 // aren't the app's, and the response listener covers the same ground.
 const NETWORK_LOG = /^Failed to load resource: /;
 
+// A Check attempt the run limit turned away (markThrottled).
+export const THROTTLED_STEP = "check-throttled";
+
 const round = (ms) => Math.round(ms * 10) / 10;
 const slug = (s) => String(s ?? "none").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60);
 
@@ -99,7 +102,7 @@ export class Recorder {
   async begin(step, { course, lesson = null }) {
     if (this.open) throw new Error(`step ${this.open.step} is still open`);
     this.context({ course, lesson });
-    this.open = { step, course, lesson, clicks: 0, t0: 0, serverMs: null, ok: true, mine: [] };
+    this.open = { step, course, lesson, clicks: 0, t0: 0, waited: 0, serverMs: null, ok: true, mine: [] };
     if (this.artifactsDir) {
       const tr = this.page.context().tracing;
       if (!this.tracing) {
@@ -121,8 +124,20 @@ export class Recorder {
   throttled(course, seconds) {
     const t = this.throttle;
     const c = (t.byCourse[course] ??= { waits: 0, seconds: 0 });
-    t.waits += 1; t.seconds += seconds;
-    c.waits += 1; c.seconds += seconds;
+    t.waits += 1; t.seconds = round(t.seconds + seconds);
+    c.waits += 1; c.seconds = round(c.seconds + seconds);
+  }
+
+  /**
+   * Waits out a run-limit refusal of `seconds` and counts it (throttled).
+   * Inside a step (the messy pass's mistakes) the wait is left out of the
+   * step's time, so no step time ever holds one.
+   */
+  async waitOut(course, seconds) {
+    this.throttled(course, seconds);
+    const t0 = performance.now();
+    await new Promise((r) => setTimeout(r, seconds * 1000));
+    if (this.open) this.open.waited += performance.now() - t0;
   }
 
   /**
@@ -132,7 +147,7 @@ export class Recorder {
   async end() {
     const o = this.open;
     if (!o) throw new Error("no step is open");
-    const ms = round(performance.now() - o.t0);
+    const ms = round(performance.now() - o.t0 - o.waited); // a run-limit wait isn't time to ready
     while (this.pending.size) await Promise.allSettled([...this.pending]);
     const mine = o.mine;
     try {
@@ -160,6 +175,19 @@ export class Recorder {
     return rec;
   }
 
+  /**
+   * Marks the step just ended as a Check the run limit turned away: it is
+   * renamed `check-throttled` and flagged, so neither history, comparison
+   * nor the click and time totals take it for the Check that got a verdict.
+   * It stays in `steps`; the waits themselves are on `throttle`.
+   */
+  markThrottled() {
+    const s = this.steps[this.steps.length - 1];
+    if (!s) throw new Error("no step has ended");
+    s.step = THROTTLED_STEP;
+    s.throttled = true;
+  }
+
   /** Stops tracing; call once the pass is over. */
   async close() {
     if (this.tracing) await this.page.context().tracing.stop();
@@ -177,9 +205,9 @@ export class Recorder {
     this.problems.push(rec);
   }
 
-  /** Steps rolled up per lesson, in the order first met. */
+  /** Steps rolled up per lesson, in the order first met; turned-away Checks aren't counted. */
   lessons() {
-    return rollUp(this.steps, (s) => `${s.course}\n${s.lesson}`, (s) => ({ pass: s.pass, course: s.course, lesson: s.lesson }), "steps");
+    return rollUp(this.steps.filter((s) => !s.throttled), (s) => `${s.course}\n${s.lesson}`, (s) => ({ pass: s.pass, course: s.course, lesson: s.lesson }), "steps");
   }
 
   /** Lessons rolled up per course, in the order first met. */

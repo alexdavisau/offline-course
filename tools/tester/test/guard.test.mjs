@@ -25,3 +25,30 @@ test("accepts a scratch port on loopback", () => {
 test("refuses live ports on https defaults", () => {
   assert.throws(() => assertScratchTarget("https://127.0.0.1:4747/"), /refusing/);
 });
+
+// A1 hardening: off loopback is refused unless allowRemote; the live list always.
+for (const url of ["http://[::ffff:192.168.1.22]:443", "http://[::ffff:c0a8:116]:18747", "http://[::192.168.1.22]:18747", "http://[::ffff:0:c0a8:116]/"]) {
+  test(`refuses the live address in IPv6 form ${url}, even with allowRemote`, () => {
+    assert.throws(() => assertScratchTarget(url), /refusing .*live address/);
+    assert.throws(() => assertScratchTarget(url, { allowRemote: true }), /refusing .*live address/);
+  });
+}
+
+test("a remote scratch server is refused without allowRemote, accepted with it", () => {
+  for (const url of ["http://10.0.0.5:18747", "http://tester-scratch:18747", "http://[fd00::5]:18747", "http://0.0.0.0:18747"]) {
+    assert.throws(() => assertScratchTarget(url), /refusing .*not a loopback address/, url);
+    assert.doesNotThrow(() => assertScratchTarget(url, { allowRemote: true }), url);
+  }
+});
+
+test("the live list is refused even with allowRemote", () => {
+  for (const url of ["http://192.168.1.22:18747", "https://trainer.herpaderpa.cc", "http://10.0.0.5:8747"]) {
+    assert.throws(() => assertScratchTarget(url, { allowRemote: true }), /refusing/, url);
+  }
+});
+
+test("every loopback form is accepted without allowRemote", () => {
+  for (const url of ["http://127.0.0.1:18799", "http://127.3.4.5:18799", "http://127.1:18799", "http://localhost:18799", "http://LOCALHOST.:18799", "http://[::1]:18799", "http://[0:0::1]:18799", "http://[::ffff:127.0.0.1]:18799"]) {
+    assert.doesNotThrow(() => assertScratchTarget(url), url);
+  }
+});

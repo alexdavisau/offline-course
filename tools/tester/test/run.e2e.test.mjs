@@ -72,7 +72,7 @@ test("a quick run over greet exits 0 with an ok summary and a report", { timeout
 });
 
 test("a live or :4747 target is refused with exit 2 before anything is made", { timeout: 60_000 }, async () => {
-  for (const target of ["http://127.0.0.1:8747", "http://localhost:4747/", "https://trainer.herpaderpa.cc", "http://192.168.1.22:9999"]) {
+  for (const target of ["http://127.0.0.1:8747", "http://localhost:4747/", "https://trainer.herpaderpa.cc", "http://192.168.1.22:9999", "http://[::ffff:192.168.1.22]:443", "http://10.0.0.5:18747"]) {
     const results = tmp();
     const t0 = Date.now();
     const r = await run(["--target", target, "--results", results]);
@@ -81,6 +81,12 @@ test("a live or :4747 target is refused with exit 2 before anything is made", { 
     assert.ok(Date.now() - t0 < 10_000, `${target} took ${Date.now() - t0} ms`);
     assert.deepEqual(fs.readdirSync(results), [], `${target} wrote results`);
   }
+  // --allow-remote-target lets a remote scratch server through, never a live one.
+  const results = tmp();
+  const r = await run(["--target", "http://192.168.1.22:18747", "--allow-remote-target", "--results", results]);
+  assert.equal(r.code, 2, r.out + r.err);
+  assert.match(r.err, /refusing .*live address/);
+  assert.deepEqual(fs.readdirSync(results), []);
 });
 
 test("Ctrl-C mid-run: run folder interrupted, scratch server gone, its data deleted, no history", { timeout: 1_800_000 }, async () => {

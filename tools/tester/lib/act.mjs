@@ -13,8 +13,12 @@ export class Hang extends Error {}
 const readyNow = () => document.getElementById("view")?.dataset.ready ?? null;
 
 export class Act {
-  /** `baseUrl` is the scratch server; without it, the page's own origin. */
-  constructor(page, recorder, { baseUrl = null, stepMs = STEP_MS } = {}) {
+  /**
+   * `baseUrl` is the scratch server; without it, the page's own origin.
+   * `allowRemote`: it may be off loopback (--allow-remote-target, guard.mjs).
+   */
+  constructor(page, recorder, { baseUrl = null, stepMs = STEP_MS, allowRemote = false } = {}) {
+    this.allowRemote = allowRemote;
     this.page = page;
     this.recorder = recorder;
     this.baseUrl = baseUrl ? baseUrl.replace(/\/$/, "") : null;
@@ -45,7 +49,7 @@ export class Act {
   /** Opens `hash` (`#/…`): the first time by URL, then as the address bar would. */
   goto(hash, opts) {
     const base = this.baseUrl ?? new URL(this.page.url()).origin;
-    assertScratchTarget(base);
+    assertScratchTarget(base, { allowRemote: this.allowRemote });
     const there = this.page.url().startsWith(base + "/");
     return this.#act(`goto ${hash}`, (timeout) => (there
       ? this.page.evaluate((h) => {

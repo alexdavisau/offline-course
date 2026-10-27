@@ -1,9 +1,11 @@
 // The clean pass (design §4.1): library, then each course, then each lesson
-// in the order the learner sees them, with the right answer; after each
-// course, its page must show what was finished.
+// in the order the learner sees them, with the right answer, Check, pass,
+// then Next to the following lesson (the course page when the one before
+// didn't pass, and at the course's end); after each course, its page must
+// show what was finished.
 import { readSolution } from "../lib/catalogue.mjs";
 import { Act, Hang } from "../lib/act.mjs";
-import { playLesson, toCourse, moduleHash } from "../lib/play.mjs";
+import { playLesson, toCourse, moduleHash, lessonHash, passLinkHref } from "../lib/play.mjs";
 
 /**
  * Every lesson's solution, keyed `course/key`. A solution that can't be read
@@ -32,16 +34,17 @@ export function readSolutions(catalogue, recorder) {
  * The page starts signed in. Returns who was played, not played and failed.
  */
 export function runClean(opts) {
-  return runPass(opts);
+  return runPass({ ...opts, useNext: true });
 }
 
 /**
  * The walk both passes share: each course from the library, each lesson in
  * order, then the course's progress. `lessonHooks(ctx)` (the messy pass)
  * gives playLesson's hooks for one lesson, plus `after(result)`, run once
- * it is played, whatever happened.
+ * it is played, whatever happened. `useNext` (the clean pass): a lesson
+ * after one that passed is opened by its Next link.
  */
-export async function runPass({ page, recorder, catalogue, solutions, bestPaths = {}, act, lessonHooks = null }) {
+export async function runPass({ page, recorder, catalogue, solutions, bestPaths = {}, act, lessonHooks = null, useNext = false }) {
   act ??= new Act(page, recorder);
   const played = [], notPlayed = [], failed = [];
   for (const c of catalogue) {
@@ -59,16 +62,19 @@ export async function runPass({ page, recorder, catalogue, solutions, bestPaths 
     }
 
     const passed = [];
+    let prev = null; // the lesson just played and its result
     for (const l of c.lessons) {
       const lctx = { course: c.id, key: l.key, workArea: l.workArea, editable: l.editable, checkType: l.checkType, checkTimeoutSecs: l.checkTimeoutSecs, bestPath: bestPaths[`${c.id}/${l.key}`] };
       const solution = solutions[`${c.id}/${l.key}`] ?? { kind: "none", reason: "no solution" };
       const hooks = lessonHooks ? lessonHooks(lctx, solution) : {};
+      const via = useNext && prev?.r.status === "passed" ? await viaNext(act, c.id, prev.key, l.key) : undefined;
       let r;
       try {
-        r = await playLesson(act, lctx, solution, hooks);
+        r = await playLesson(act, lctx, solution, { ...hooks, via });
       } finally {
         await hooks.after?.(r);
       }
+      prev = { key: l.key, r };
       const row = { course: c.id, lesson: l.key, ...(r.reason ? { reason: r.reason } : {}) };
       if (r.status === "passed") { played.push(row); passed.push(l.key); }
       else if (r.status === "not played") notPlayed.push(row);
@@ -77,6 +83,16 @@ export async function runPass({ page, recorder, catalogue, solutions, bestPaths 
     await checkProgress(act, c, passed);
   }
   return { played, notPlayed, failed };
+}
+
+// "next" when the passed lesson's Next link goes to `key`, the next lesson in
+// learner order; else the course page. A link to anywhere else is a problem.
+async function viaNext(act, course, from, key) {
+  let href;
+  try { href = await passLinkHref(act); } catch { return undefined; }
+  if (href === lessonHash(course, key)) return "next";
+  act.recorder.problem({ kind: "next lesson wrong", course, lesson: from, step: "next", detail: `the pass moment's link goes to ${href ?? "nowhere"}, the next lesson is ${key}` });
+  return undefined;
 }
 
 // The course page counts every lesson, and shows done exactly those passed.

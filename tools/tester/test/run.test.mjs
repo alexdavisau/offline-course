@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { parseArgs, insideRepo, MODES, DEFAULT_RESULTS } from "../run.mjs";
+import { parseArgs, insideRepo, MODES, DEFAULT_RESULTS, recordHistory } from "../run.mjs";
 
 test("defaults: quick, every course, time seed, results under ~/.local/share, short host name", () => {
   const o = parseArgs([], { cwd: "/x", hostname: "Alexs-MBP.local" });
@@ -17,7 +17,12 @@ test("defaults: quick, every course, time seed, results under ~/.local/share, sh
 
 test("every flag, paths resolved against the working directory", () => {
   const o = parseArgs(["--mode", "full", "--course", "a", "--course", "b", "--seed", "42", "--target", "http://127.0.0.1:9", "--results", "r", "--machine", "m", "--headed", "--modules", "mods"], { cwd: "/w" });
-  assert.deepEqual(o, { mode: "full", courses: ["a", "b"], seed: 42, target: "http://127.0.0.1:9", results: "/w/r", machine: "m", headed: true, modules: "/w/mods", help: false });
+  assert.deepEqual(o, { mode: "full", courses: ["a", "b"], seed: 42, target: "http://127.0.0.1:9", allowRemote: false, results: "/w/r", machine: "m", headed: true, modules: "/w/mods", help: false });
+});
+
+test("--allow-remote-target sets allowRemote; it is off by default", () => {
+  assert.equal(parseArgs(["--target", "http://10.0.0.5:18747", "--allow-remote-target"]).allowRemote, true);
+  assert.equal(parseArgs(["--target", "http://10.0.0.5:18747"]).allowRemote, false);
 });
 
 test("bad arguments are refused", () => {
@@ -36,4 +41,21 @@ test("results inside the repo are refused", () => {
   assert.equal(insideRepo("/r/out", "/r"), true);
   assert.equal(insideRepo("/r2/out", "/r"), false);
   assert.equal(insideRepo(path.resolve("/elsewhere"), "/r"), false);
+});
+
+test("recordHistory: history that can't be written is a warning, not a crash", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tester-rec-"));
+  fs.mkdirSync(path.join(dir, "history.db")); // a folder where the db should be
+  const s = { run_id: "r", machine: "m", mode: "full", status: "ok", ended_ms: 1, steps: [{ pass: "clean", course: "c", lesson: "l", step: "check", clicks: 1, ms: 5, serverMs: null, ok: true }] };
+  const out = recordHistory(path.join(dir, "history.db"), s, "m");
+  assert.equal(s.status, "ok");
+  assert.match(out.error, /\S/);
+  assert.deepEqual([out.added, out.comparison, out.trend], [0, null, null]);
+  const good = recordHistory(path.join(dir, "ok.db"), s, "m");
+  assert.equal(good.error, null);
+  assert.equal(good.added, 1);
+  assert.equal(good.comparison.building, true);
+  fs.rmSync(dir, { recursive: true });
 });

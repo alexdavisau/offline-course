@@ -53,17 +53,36 @@ export async function showPanel(act, name) {
   });
 }
 
+// The pass moment's link on a passed lesson: "Next lesson", or at the
+// course's end "Back to the module" (lesson.js `nextLink`).
+export const PASS_LINK = "#view .pass-moment:not([hidden]) a.button.primary";
+
+/** Where the shown pass moment's link goes (its hash), or null when none shows. */
+export async function passLinkHref(act) {
+  await showPanel(act, "work"); // the outcome is on the Work tab on a phone
+  return act.page.evaluate((sel) => document.querySelector(sel)?.getAttribute("href") ?? null, PASS_LINK);
+}
+
 /**
- * From the course page (going there first), opens the lesson by its row.
- * Returns `{notPlayed}` with the server's reason when it can't be played
- * here, else `{story}`: a story's first answer, or null.
+ * Opens the lesson: from the course page (going there first) by its row,
+ * or with `next`, by the previous lesson's "Next lesson" link (design
+ * §4.1). Returns `{notPlayed}` with the server's reason when it can't be
+ * played here, else `{story}`: a story's first answer, or null.
  */
-export async function openLesson(act, ctx) {
+export async function openLesson(act, ctx, { next = false } = {}) {
   const page = act.page;
-  await toCourse(act, ctx.course);
+  const href = lessonHash(ctx.course, ctx.key);
+  let link;
+  if (next) {
+    await showPanel(act, "work");
+    link = page.locator(`${PASS_LINK}[href="${href}"]`);
+  } else {
+    await toCourse(act, ctx.course);
+    link = page.locator(`ol.lessons a[href="${href}"]`);
+  }
   const first = ctx.workArea === "story" ? page.waitForResponse(isStory, { timeout: act.stepMs }) : null;
   first?.catch(() => {}); // awaited below; a lesson that never opens mustn't leave it unhandled
-  await act.click(page.locator(`ol.lessons a[href="${lessonHash(ctx.course, ctx.key)}"]`));
+  await act.click(link);
   // The server's answer to "can it be played here" (design §11).
   const card = page.locator("#view .local-only-card");
   if (await card.count()) {
@@ -80,19 +99,22 @@ export async function openLesson(act, ctx) {
 /**
  * `ctx` is `{course, key, workArea, editable, checkType, checkTimeoutSecs, bestPath?}`; `solution` is readSolution's.
  * Returns `{status: "passed" | "failed" | "not played", reason?}`; problems
- * go to the recorder. Two hooks for the messy pass: `beforePath(act, ctx,
+ * go to the recorder. `via: "next"` (the clean pass) opens it by the
+ * previous lesson's Next link, as the step `next`; else by the course page,
+ * as `open`. Two hooks for the messy pass: `beforePath(act, ctx,
  * story)` runs on a story before its best path and returns the story's
  * latest answer (its path a prefix of the best path); `wrongFirst(act, ctx)`
  * runs before the right answer is entered (a story's: at its final question).
  */
-export async function playLesson(act, ctx, solution, { beforePath, wrongFirst } = {}) {
+export async function playLesson(act, ctx, solution, { beforePath, wrongFirst, via } = {}) {
   const rec = act.recorder;
   const page = act.page;
   rec.context({ course: ctx.course, lesson: ctx.key });
-  let at = "open";
+  const opening = via === "next" ? "next" : "open";
+  let at = opening;
   try {
     let story = null; // the story route's latest answer
-    const opened = await step(rec, "open", ctx, () => openLesson(act, ctx));
+    const opened = await step(rec, opening, ctx, () => openLesson(act, ctx, { next: via === "next" }));
     if (opened.notPlayed) return { status: "not played", reason: opened.notPlayed };
     story = opened.story;
 
@@ -150,17 +172,18 @@ export async function playLesson(act, ctx, solution, { beforePath, wrongFirst } 
     // A Check the run limit turns away (429, designed behaviour) is tried
     // again after its Retry-After, as a learner would. The wait is outside
     // any step, so it isn't time to ready; it is counted on recorder.throttle.
+    // The turned-away attempt is its own step (markThrottled), never `check`.
     // A 5xx is never retried: it is a problem (the recorder's) and the step fails.
     at = "check";
     for (let tries = 0; ; tries++) {
       const out = await step(rec, "check", ctx, () => check(act, ctx));
       if (out.status !== "throttled") return out;
+      rec.markThrottled();
       if (tries >= MAX_THROTTLED) {
         rec.problem({ kind: "throttled", course: ctx.course, lesson: ctx.key, step: "check", detail: `turned away ${tries + 1} times: ${out.detail}` });
         return { status: "failed", reason: "throttled" };
       }
-      rec.throttled(ctx.course, out.retryAfter);
-      await sleep(out.retryAfter * 1000);
+      await rec.waitOut(ctx.course, out.retryAfter);
     }
   } catch (e) {
     if (e instanceof Hang) return { status: "failed", reason: `hang at ${at}` };

@@ -255,3 +255,28 @@ test("during a mistake, a 4xx with the app's friendly text is expected and noted
   await r.end();
   assert.equal(r.problems.length, 2);
 });
+
+test("a Check turned away by the run limit is its own step, left out of the click and time totals", async () => {
+  const { r } = setup();
+  await r.begin("open", { course: "c", lesson: "l" }); r.click(); await r.end();
+  await r.begin("check", { course: "c", lesson: "l" }); r.click(); await r.end();
+  r.markThrottled();
+  await r.begin("check", { course: "c", lesson: "l" }); r.click(); await r.end();
+  assert.deepEqual(r.steps.map((s) => [s.step, !!s.throttled]), [["open", false], ["check-throttled", true], ["check", false]]);
+  const [l] = r.lessons();
+  assert.equal(l.clicks, 2);
+  assert.equal(l.steps, 2);
+  assert.equal(l.ms, Math.round((r.steps[0].ms + r.steps[2].ms) * 10) / 10);
+  assert.equal(r.courses()[0].clicks, 2);
+  assert.throws(() => new Recorder().markThrottled(), /no step/);
+});
+
+test("a run-limit wait inside a step (the messy pass) is left out of its time, and counted", async () => {
+  const { r } = setup();
+  await r.begin("mistake empty", { course: "c", lesson: "l" });
+  await r.waitOut("c", 0.3);
+  const s = await r.end();
+  assert.ok(s.ms < 150, `${s.ms} ms`);
+  await r.waitOut("c", 0.1); // between steps: only counted
+  assert.deepEqual(r.throttle, { waits: 2, seconds: 0.4, byCourse: { c: { waits: 2, seconds: 0.4 } } });
+});

@@ -35,7 +35,7 @@ function throttleSection(s) {
     return `<li>${pass === "all" ? "" : `<b>${esc(pass)}</b>: `}waited ${n1(v.seconds)} s for the run limit (${v.waits} ${v.waits === 1 ? "check" : "checks"} turned away)${by ? `<br><small>${by}</small>` : ""}</li>`;
   });
   if (!lines.length) return `<section id="throttle"><h2>Run limit</h2><p>No waits for the run limit.</p></section>`;
-  return `<section id="throttle"><h2>Run limit</h2><p>These waits are inside the step times below.</p><ul>${lines.join("")}</ul></section>`;
+  return `<section id="throttle"><h2>Run limit</h2><p>These waits are not in the step times below.</p><ul>${lines.join("")}</ul></section>`;
 }
 
 function itemRows(items) {
@@ -43,6 +43,7 @@ function itemRows(items) {
 }
 
 function comparisonSection(s, c) {
+  if (s.history_error) return `<section id="comparison"><h2>Comparison</h2><p class="bad">Not compared: ${esc(s.history_error)}. This run isn't in the history.</p></section>`;
   if (s.mode !== "full") return `<section id="comparison"><h2>Comparison</h2><p>A ${esc(s.mode)} run isn't compared or added to the history.</p></section>`;
   if (!c) return "";
   if (c.building) return `<section id="comparison"><h2>Comparison</h2><p>Baseline building (${c.baseline} of ${NEEDED}). No slower or faster claims until ${NEEDED} earlier full runs exist on this machine.</p></section>`;

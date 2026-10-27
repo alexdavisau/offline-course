@@ -17,6 +17,7 @@ export function cleanRows(summary) {
   const groups = new Map();
   for (const s of summary.steps ?? []) {
     if (s.pass !== "clean" || !s.ok) continue; // a step that raised a problem isn't a clean timing
+    if (s.throttled) continue; // a Check the run limit turned away isn't the Check's timing
     const k = JSON.stringify([s.course, s.lesson, s.step]);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(s);
@@ -27,10 +28,14 @@ export function cleanRows(summary) {
   }));
 }
 
+// How long a write waits for another run's lock on history.db before failing.
+export const BUSY_MS = 10_000;
+
 export class History {
-  constructor(dbPath) {
+  constructor(dbPath, { busyMs = BUSY_MS } = {}) {
     if (dbPath !== ":memory:") fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
+    this.db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(busyMs))}`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS steps (
       run_id TEXT NOT NULL, machine TEXT NOT NULL, "commit" TEXT, ended_ms INTEGER NOT NULL,
       course TEXT, lesson TEXT, step TEXT, clicks REAL, ms REAL, server_ms REAL);

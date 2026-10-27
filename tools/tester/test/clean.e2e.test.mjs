@@ -63,10 +63,20 @@ test("the clean pass plays every greet lesson the server runs, with no problems"
   assert.deepEqual(out.notPlayed.map((n) => [n.course, n.lesson]), [["greet", "tidy"]]);
   assert.match(out.notPlayed[0].reason, /\S/);
   assert.deepEqual(out.failed, []);
-  for (const l of recorder.lessons().filter((x) => x.lesson)) assert.ok(l.clicks >= 2, `${l.lesson}: ${l.clicks} clicks`);
+  // A played lesson is at least its opening and a Check; tidy, not played, only its Next.
+  for (const l of recorder.lessons().filter((x) => x.lesson)) assert.ok(l.clicks >= (l.lesson === "tidy" ? 1 : 2), `${l.lesson}: ${l.clicks} clicks`);
   for (const s of recorder.steps) assert.ok(s.ms > 0, `${s.step} of ${s.lesson}: ${s.ms} ms`);
   const check = recorder.steps.find((s) => s.lesson === "hello" && s.step === "check");
   assert.ok(check.serverMs > 0, `check serverMs ${check.serverMs}`);
+  // Check, pass, then Next (§4.1): the first lesson from the course page,
+  // each after a pass by its Next link, a timed step of its own with one click.
+  const opening = (lesson) => recorder.steps.filter((s) => s.lesson === lesson && ["open", "next"].includes(s.step)).map((s) => [s.step, s.clicks]);
+  assert.deepEqual(opening("hello"), [["open", 1]]);
+  assert.deepEqual(opening("word"), [["next", 1]]);
+  assert.deepEqual(opening("tidy"), [["next", 1]]);
+  assert.ok(recorder.steps.find((s) => s.lesson === "word" && s.step === "next").ms > 0);
+  // The course's end: back by the course page, where the progress shows.
+  assert.equal(recorder.steps.at(-1).step, "progress");
 });
 
 test("a wrong reference answer is one 'right answer marked wrong'", { timeout: 300_000 }, async () => {
@@ -85,4 +95,6 @@ test("a wrong reference answer is one 'right answer marked wrong'", { timeout: 3
   assert.deepEqual(fs.readdirSync(art).sort(), [path.basename(wrong[0].screenshot), path.basename(wrong[0].trace)].sort());
   assert.deepEqual(recorder.problems.filter((p) => p.kind !== "right answer marked wrong"), []);
   assert.deepEqual(out.failed.map((f) => f.lesson), ["word"]);
+  // After a lesson that didn't pass, the next one is opened from the course page.
+  assert.deepEqual(recorder.steps.filter((s) => ["open", "next"].includes(s.step)).map((s) => [s.lesson, s.step]), [["hello", "open"], ["word", "next"], ["tidy", "open"]]);
 });

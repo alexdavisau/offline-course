@@ -14,8 +14,9 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A tiny fetch wrapper with a cookie jar and the Origin header writes need.
+// `allowRemote`: a scratch server off loopback (--allow-remote-target, guard.mjs).
 export class Client {
-  constructor(url) { assertScratchTarget(url); this.url = url; this.cookies = new Map(); }
+  constructor(url, { allowRemote = false } = {}) { assertScratchTarget(url, { allowRemote }); this.url = url; this.cookies = new Map(); }
   async req(method, p, { json, body, headers = {} } = {}) {
     const h = { Origin: this.url, ...headers };
     if (this.cookies.size) h.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
@@ -37,14 +38,14 @@ export class Client {
   }
 }
 
-async function adminClient(url, admin) {
-  const c = new Client(url);
+async function adminClient(url, admin, allowRemote) {
+  const c = new Client(url, { allowRemote });
   await c.must("POST", "/api/login", { json: { username: admin.username, password: admin.password } });
   return c;
 }
 
-export async function setupCourses({ url, admin, bin, modules }) {
-  const c = await adminClient(url, admin);
+export async function setupCourses({ url, admin, bin, modules, allowRemote = false }) {
+  const c = await adminClient(url, admin, allowRemote);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "trainer-tester-packs-"));
   const installed = [], problems = [];
   try {
@@ -75,21 +76,21 @@ export async function setupCourses({ url, admin, bin, modules }) {
   return { installed, problems };
 }
 
-export async function createLearner({ url, admin, username }) {
-  const c = await adminClient(url, admin);
+export async function createLearner({ url, admin, username, allowRemote = false }) {
+  const c = await adminClient(url, admin, allowRemote);
   const r = await c.must("POST", "/api/admin/users", { json: { username } });
   return r.invite_url;
 }
 
 // Shortest good ending of a story lesson, by BFS over (scene, facts); ties go
 // to the earlier choice. A separate setup learner so the walker stays fresh.
-export async function storyBestPath({ url, admin, moduleId, key, maxDepth = 40 }) {
-  const c = await adminClient(url, admin);
+export async function storyBestPath({ url, admin, moduleId, key, maxDepth = 40, allowRemote = false }) {
+  const c = await adminClient(url, admin, allowRemote);
   // A fresh setup learner per call, so any number of calls work on one server.
   const username = `tester-setup-${crypto.randomBytes(4).toString("hex")}`;
   const password = crypto.randomBytes(18).toString("base64url");
-  const invite = await createLearner({ url, admin, username });
-  const l = new Client(url);
+  const invite = await createLearner({ url, admin, username, allowRemote });
+  const l = new Client(url, { allowRemote });
   await l.must("POST", "/api/invite/redeem", { json: { secret: invite.split("#/invite/")[1], password } });
   const story = `/api/lessons/${moduleId}/${key}/story`;
   const seen = new Set();

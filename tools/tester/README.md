@@ -34,6 +34,7 @@ node run.mjs --course sql         # one course, while working on it (repeatable)
 | `--modules DIR` | Another modules folder (the tests use `tests/fixtures_courses`). Default: the repo's `modules/`. |
 | `--headed` | Show the browser. |
 | `--target URL` | Use an already running scratch server instead of building one (see below). |
+| `--allow-remote-target` | With `--target`: let it be off this machine's loopback, for a scratch container on a private network. The live addresses are still refused. |
 
 Exit codes: `0` no problems; `1` problems found (including the server dying mid-run); `2` the harness itself failed (bad arguments, build, server start, setup) or the run was interrupted.
 
@@ -50,7 +51,7 @@ At the end it prints one block: lessons played, lessons not played (with the ser
 
 ### The passes
 
-- **Clean**: every lesson in the order the learner sees it, with the right answer from the module's `solutions/` folder, then Check, which must pass. Adventures follow the best path, then answer the final question. After each course, its page must show exactly the lessons passed as done.
+- **Clean**: every lesson in the order the learner sees it, with the right answer from the module's `solutions/` folder, then Check, which must pass, then the pass moment's **Next lesson** link to the following lesson (its own timed step, `next`). The first lesson, and one after a lesson that didn't pass, is opened from the course page (`open`); a Next link that goes anywhere but the next lesson is a problem. Adventures follow the best path, then answer the final question. After each course, its page must show exactly the lessons passed as done.
 - **Messy**: every lesson again, first making one to four seeded mistakes: empty, near-miss, junk, 10 000 characters, emoji and other scripts, HTML and `<script>`, SQL and shell metacharacters; broken code, an infinite loop and a print flood in editor lessons; Hint and Show answer; reload, Back and Forward, leave and return, a double-clicked Check; phone width; in adventures, fatal endings, Go back and Start again. Then the right answer must still pass.
 - **Monkey** (full only): on each screen type (library, each course page, one lesson of each work area, an adventure, My progress, the account page), random clicks, typing and key presses for 30 seconds, seeded. It never presses sign out, delete, remove or reset password, and never follows a link off the server. It doesn't try to finish anything.
 
@@ -70,7 +71,7 @@ Each is recorded with its course, lesson, pass, step and seed, plus a screenshot
 - a lesson with no readable solution;
 - the scratch server exiting, or a panic line in its log.
 
-A Check turned away by the per-learner run limit (429) is waited out and tried again, as a learner would; the waits are counted and shown, not hidden.
+A Check turned away by the per-learner run limit (429) is waited out and tried again, as a learner would; the waits are counted and shown, not hidden. The waits are left out of every step's time, and a turned-away attempt is its own step (`check-throttled`), so it never enters the history, the comparison or the click and time totals: only the Check that got a verdict does.
 
 ## Results
 
@@ -84,7 +85,7 @@ A Check turned away by the per-learner run limit (429) is waited out and tried a
       artifacts/                     a screenshot and trace for each step with a problem
 ```
 
-The last 30 run folders are kept, and the last 30 runs per machine in `history.db`. `status` in `summary.json` is one of `ok`, `problems`, `server-died`, `harness-failed` or `interrupted`. Only a full run that finished (`ok` or `problems`) enters the history.
+The last 30 run folders are kept, and the last 30 runs per machine in `history.db`. A write to `history.db` waits up to 10 seconds for another run's lock; if it still can't be written, the run keeps its status and its report, and the summary and report say it isn't in the history. `status` in `summary.json` is one of `ok`, `problems`, `server-died`, `harness-failed` or `interrupted`. Only a full run that finished (`ok` or `problems`) enters the history.
 
 Open `report.html` in a browser; it needs no server. Times are stored in UTC and shown in the viewer's own time zone. To replay a problem's trace: `npx playwright show-trace <run folder>/artifacts/<name>.trace.zip`.
 
@@ -94,9 +95,9 @@ A full run's clean steps are compared with the median of the last 5 full runs **
 
 ## Never the live server
 
-The tester refuses, before any request, any target on port `8747` or `4747`, or on `trainer.herpaderpa.cc` or `192.168.1.22` (`lib/guard.mjs`), and exits 2. The setup client and the browser's address both go through that check. It only ever plays against a scratch server with its own data, so nobody's progress or Insights are touched.
+The tester refuses, before any request, any target on port `8747` or `4747`, or on `trainer.herpaderpa.cc` or `192.168.1.22` (also written as IPv6, such as `[::ffff:192.168.1.22]`), and exits 2 (`lib/guard.mjs`). It also refuses any address that isn't this machine's loopback (`127.0.0.0/8`, `::1`, `localhost`) unless `--allow-remote-target` is given; the live addresses are refused even then. The setup client and the browser's address both go through that check. It only ever plays against a scratch server with its own data, so nobody's progress or Insights are touched.
 
-`--target URL` is for an already running scratch server (a container on a private network, later). It skips the build and the server start, and still imports the courses, so it needs the target's admin in `TESTER_ADMIN_USER` and `TESTER_ADMIN_PASSWORD`, and a `trainer` binary to pack with (`TRAINER_BIN`, else `target/tester/debug/trainer`).
+`--target URL` is for an already running scratch server. On loopback it needs nothing more; a scratch container on a private network (the Pinky container, later) needs `--allow-remote-target` as well. Another name for a live server behind a proxy can't be told apart, so only point a remote target at a scratch server. `--target` skips the build and the server start, and still imports the courses, so it needs the target's admin in `TESTER_ADMIN_USER` and `TESTER_ADMIN_PASSWORD`, and a `trainer` binary to pack with (`TRAINER_BIN`, else `target/tester/debug/trainer`).
 
 ## Replaying a messy run
 

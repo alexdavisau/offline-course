@@ -120,3 +120,31 @@ test("markInterrupted leaves a final server-died or harness-failed status alone"
   }
   fs.rmSync(dir, { recursive: true });
 });
+
+test("a Check turned away by the run limit adds no row of its own and isn't in the median", () => {
+  const h = new History(":memory:");
+  const throttled = (ms) => step(ms, { step: "check-throttled", throttled: true, serverMs: 0.5 });
+  // Three repeats, each throttled once: the real Checks are 1070, 1074, 1080.
+  const s = summary({ steps: [throttled(67), step(1070), throttled(68), step(1074), throttled(66), step(1080)] });
+  assert.equal(h.addRun(s), 1);
+  const [row] = h.recentRuns("a", 5)[0].rows;
+  assert.deepEqual([row.step, row.ms, row.server_ms], ["check", 1074, 10]);
+  // Flagged but named check (an older summary): still left out.
+  assert.equal(h.addRun(summary({ run_id: "r2", steps: [step(60, { throttled: true }), step(1000)] })), 1);
+  assert.equal(h.recentRuns("a", 5)[0].rows[0].ms, 1000);
+});
+
+test("history.db waits for a concurrent run's lock rather than failing at once", () => {
+  const dir = tmp();
+  const file = path.join(dir, "history.db");
+  const a = new History(file);
+  assert.equal(a.db.prepare("PRAGMA busy_timeout").get().timeout, 10_000);
+  const b = new History(file, { busyMs: 300 });
+  a.db.exec("BEGIN EXCLUSIVE");
+  const t0 = Date.now();
+  assert.throws(() => b.addRun(summary()), /locked|busy/i);
+  assert.ok(Date.now() - t0 >= 250, `gave up after ${Date.now() - t0} ms`);
+  a.db.exec("COMMIT");
+  assert.equal(b.addRun(summary()), 1);
+  a.close(); b.close(); fs.rmSync(dir, { recursive: true });
+});
