@@ -103,8 +103,9 @@ The tester refuses, before any request, any target on port `8747` or `4747`, or 
 
 `nightly/run-nightly.sh` runs on Pinky from cron. It tests the image the live `trainer` container runs (`docker container inspect`), never the live container itself: the `trainer-nightly` compose project (`nightly/compose.yml`) starts a scratch trainer from that image on port 8800, with its own volume, the live service's limits and sandbox slots, no published ports and a private network. An `init` service creates the admin `nightly-admin` with a random password, kept only in a 0600 file under `$XDG_RUNTIME_DIR` that is deleted at the end. The tester image (`Dockerfile`: Playwright's `v1.64.0-noble` image, the trainer binary from the image under test, `modules/` and this folder) then runs a full run against `http://trainer:8800` as machine `pinky-nightly`. Every run starts and ends with `docker compose -p trainer-nightly down -v`, so nothing is left behind.
 
-- Results: `/home/alex/trainer-tester/` (run folders under `runs/`, plus `history.db`), owned by the image's `pwuser` (uid 1001).
-- Log: `~/.local/state/trainer-nightly.log`.
+- Results: `/home/alex/trainer-tester/` (run folders under `runs/`, plus `history.db`), owned by the image's `pwuser` (uid 1001). On Pinky uid 1001 is also the host account `gemini-viewer`, so `ls -l` shows that name; alex can read the runs but not delete them without docker. The tester keeps the last 30 itself.
+- Log: `~/.local/state/trainer-nightly.log`, cut to its last 50 000 lines once it passes 10 MB.
+- One run at a time: a second run while one holds `~/.local/state/trainer-nightly.lock` logs "another run is already running" and exits 75 without touching anything. The tester is stopped after 90 minutes (quick) or 6 hours (full; `NIGHTLY_TIMEOUT` overrides) and reported down, exit 124.
 - Kuma: the push monitor "Trainer: course tester nightly" gets `up` with the tester's summary line, or `down` with the exit code and the report path. Without its token in `/home/alex/n8n/state/kuma_push_tokens.json` the push is skipped and logged.
 
 By hand, from a checkout on Pinky (about 20 minutes; the summary's commit is that checkout's):

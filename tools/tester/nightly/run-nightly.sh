@@ -4,32 +4,43 @@
 # `trainer` container runs, in a throwaway stack (compose.yml), then pushes
 # the outcome to the Kuma monitor "Trainer: course tester nightly".
 #   MODE=quick tools/tester/nightly/run-nightly.sh   # by hand, about 20 min
-# Exit: the tester's own code (0 no problems, 1 problems, 2 harness failure),
-# or the failing step's code.
+# Exit: the tester's own code (0 no problems, 1 problems, 2 harness failure);
+# 2 when the stack never got as far as the tester; 124 when the run timed
+# out; 130 when interrupted; 75 when another run holds the lock (nothing done);
+# otherwise the failing step's code.
 set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 export MODE=${MODE:-full}
 export RESULTS_DIR=/home/alex/trainer-tester
-log=$HOME/.local/state/trainer-nightly.log
+state=$HOME/.local/state
+log=$state/trainer-nightly.log
+lock=$state/trainer-nightly.lock
 kuma_tokens=/home/alex/n8n/state/kuma_push_tokens.json
 kuma_monitor="Trainer: course tester nightly"
 tester_uid=1001 # pwuser in mcr.microsoft.com/playwright:v1.64.0-noble
+# The longest the tester may run before it is stopped and reported down: a
+# quick run takes about 20 min, a full one several hours. NIGHTLY_TIMEOUT
+# (timeout(1) syntax, such as 90m or 6h) overrides it.
+if [ "$MODE" = full ]; then limit=${NIGHTLY_TIMEOUT:-6h}; else limit=${NIGHTLY_TIMEOUT:-90m}; fi
+log_keep_lines=50000 # the log is cut to its last lines once over 10 MB
 
-mkdir -p "$(dirname "$log")" "$RESULTS_DIR"
+mkdir -p "$state" "$RESULTS_DIR"
+if [ "$(stat -c %s "$log" 2>/dev/null || echo 0)" -gt 10485760 ]; then
+  tail -n "$log_keep_lines" "$log" >"$log.tmp" && mv "$log.tmp" "$log"
+fi
 exec >>"$log" 2>&1
 say() { echo "$(date '+%Y-%m-%d %H:%M:%S %Z') $*"; }
 compose() { docker compose -p trainer-nightly -f "$here/compose.yml" "$@"; }
 
-# The admin password lives only in this 0600 file, read by compose's env_file.
-envdir=${XDG_RUNTIME_DIR:-$HOME/.cache}
-mkdir -p "$envdir"
-export NIGHTLY_ENV_FILE=$(umask 077 && mktemp "$envdir/trainer-nightly.XXXXXX")
-cleanup() { compose down -v --remove-orphans >/dev/null 2>&1; rm -f "$NIGHTLY_ENV_FILE"; }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
-printf 'TESTER_ADMIN_PASSWORD=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)" >"$NIGHTLY_ENV_FILE"
+code=0; step=""
+
+# One run at a time: every run shares the trainer-nightly project, and its
+# clean start and its exit would tear down another run's stack. Taken before
+# any trap is set, so a run that is turned away touches nothing.
+exec 9>"$lock"
+if ! flock -n 9; then say "another run is already running (lock $lock held); skipped, nothing done"; exit 75; fi
 
 push() { # STATUS MSG
   local tok
@@ -39,18 +50,39 @@ push() { # STATUS MSG
   curl -fsS -m 15 -G "http://192.168.1.12:3001/api/push/$tok" --data-urlencode "status=$1" --data-urlencode "msg=$2" >/dev/null && say "kuma: pushed $1" || say "kuma: push failed"
 }
 
-code=0; step=""
+# The admin password lives only in this 0600 file, read by compose's env_file.
+envdir=${XDG_RUNTIME_DIR:-$HOME/.cache}
+mkdir -p "$envdir"
+NIGHTLY_ENV_FILE=$(umask 077 && mktemp "$envdir/trainer-nightly.XXXXXX") || { say "cannot make the env file in $envdir; nothing started"; push down "$MODE run failed: cannot make the env file in $envdir"; exit 1; }
+export NIGHTLY_ENV_FILE
+cleanup() {
+  # compose needs TRAINER_IMAGE to load the project, even to take it down.
+  TRAINER_IMAGE=${TRAINER_IMAGE:-unused} compose down -v --remove-orphans >/dev/null 2>&1 || say "cleanup: down -v failed; trainer-nightly containers or its volume may be left behind"
+  rm -f "$NIGHTLY_ENV_FILE"
+}
+trap cleanup EXIT
+on_signal() { say "interrupted by $1"; push down "$MODE run interrupted by $1${step:+ during $step}"; exit 130; }
+for sig in INT TERM HUP; do trap "on_signal $sig" "$sig"; done
+printf 'TESTER_ADMIN_PASSWORD=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)" >"$NIGHTLY_ENV_FILE"
+
 run() { step=$1; shift; "$@" || { code=$?; say "$step failed (exit $code)"; return 1; }; }
 
 nightly() {
-  say "start: $MODE run"
-  run "inspect the live trainer" eval 'TRAINER_IMAGE=$(docker container inspect -f "{{.Config.Image}}" trainer)' || return
+  say "start: $MODE run (time limit $limit)"
+  local id tagged
+  run "inspect the live trainer" eval 'TRAINER_IMAGE=$(docker container inspect -f "{{.Config.Image}}" trainer) && id=$(docker container inspect -f "{{.Image}}" trainer)' || return
+  # The tag must still name the image the container runs: a moved tag would
+  # test something else.
+  tagged=$(docker image inspect -f '{{.Id}}' "$TRAINER_IMAGE" 2>/dev/null)
+  if [ "$tagged" != "$id" ]; then step="inspect the live trainer"; code=2; say "$TRAINER_IMAGE is now $tagged, but the live trainer runs $id; not tested"; return; fi
   TESTER_COMMIT=$(git -C "$repo" rev-parse --short HEAD 2>/dev/null) || TESTER_COMMIT=""
   if [ -n "$TESTER_COMMIT" ] && [ -n "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ]; then TESTER_COMMIT+="+dirty"; fi
   export TRAINER_IMAGE TESTER_COMMIT
-  say "trainer image $TRAINER_IMAGE, tester commit ${TESTER_COMMIT:-unknown}"
+  say "trainer image $TRAINER_IMAGE ($id), tester commit ${TESTER_COMMIT:-unknown}"
   run "clean start" compose down -v --remove-orphans || return
   run "build" compose build || return
+  # Only this script's own superseded tester images, never anyone else's.
+  docker image prune -f --filter label=org.offline-course.role=nightly-tester >/dev/null || say "prune of old tester images failed; carrying on"
   # The results folder must be the tester's (pwuser's) to write. No sudo
   # here, so a one-off root container from the image just built hands it over.
   if [ "$(stat -c %u "$RESULTS_DIR")" != "$tester_uid" ]; then
@@ -58,7 +90,7 @@ nightly() {
   fi
   # Only the tester is attached: init exiting 0 once the admin exists must
   # not count as "a container exited" and abort the run.
-  run "tester" compose up --abort-on-container-exit --exit-code-from tester tester
+  run "tester" timeout --signal=TERM --kill-after=60s "$limit" docker compose -p trainer-nightly -f "$here/compose.yml" up --abort-on-container-exit --exit-code-from tester tester
 }
 nightly
 
@@ -66,12 +98,19 @@ nightly
 out=$(compose logs --no-log-prefix --no-color tester 2>/dev/null)
 summary=$(grep -m1 '^== course tester:' <<<"$out" | sed 's/^== //; s/ ==$//')
 report=$(grep -m1 '^report ' <<<"$out" | sed "s|^report *||; s|^/results|$RESULTS_DIR|")
+if [ "$step" = tester ] && [ "$code" -eq 124 ]; then
+  step="tester (timed out after $limit)"
+elif [ "$step" = tester ] && [ "$code" -ne 0 ] && [ -z "$summary" ]; then
+  # No summary line: init, the trainer or the tester's start failed, not the courses.
+  say "no tester summary: the stack failed before the tester finished (compose exit $code)"
+  step="stack start"; code=2
+fi
 if [ "$code" -eq 0 ]; then
   say "ok: $summary"
   push up "${summary:-course tester: ok}"
 else
   say "failed at $step, exit $code; report ${report:-none}; the scratch trainer's last lines:"
-  compose logs --no-color --tail 40 init trainer 2>/dev/null
+  TRAINER_IMAGE=${TRAINER_IMAGE:-unused} compose logs --no-color --tail 40 init trainer 2>/dev/null
   push down "$MODE run failed at $step, exit $code; report ${report:-none}${summary:+; $summary}"
 fi
 exit "$code"

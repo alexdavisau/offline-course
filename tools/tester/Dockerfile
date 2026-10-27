@@ -10,6 +10,8 @@ ARG TRAINER_IMAGE
 FROM ${TRAINER_IMAGE} AS trainer
 
 FROM mcr.microsoft.com/playwright:v1.64.0-noble
+# run-nightly.sh prunes superseded images by this label, and no others.
+LABEL org.offline-course.role=nightly-tester
 COPY --from=trainer /trainer /usr/local/bin/trainer
 WORKDIR /app/tools/tester
 # The lockfile only, and no install scripts.
