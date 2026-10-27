@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The course tester's nightly run on Pinky (cron calls this; see
+# tools/tester/README.md, "Nightly on Pinky"). It tests the image the live
+# `trainer` container runs, in a throwaway stack (compose.yml), then pushes
+# the outcome to the Kuma monitor "Trainer: course tester nightly".
+#   MODE=quick tools/tester/nightly/run-nightly.sh   # by hand, about 20 min
+# Exit: the tester's own code (0 no problems, 1 problems, 2 harness failure),
+# or the failing step's code.
+set -uo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd "$here/../../.." && pwd)
+export MODE=${MODE:-full}
+export RESULTS_DIR=/home/alex/trainer-tester
+log=$HOME/.local/state/trainer-nightly.log
+kuma_tokens=/home/alex/n8n/state/kuma_push_tokens.json
+kuma_monitor="Trainer: course tester nightly"
+tester_uid=1001 # pwuser in mcr.microsoft.com/playwright:v1.64.0-noble
+
+mkdir -p "$(dirname "$log")" "$RESULTS_DIR"
+exec >>"$log" 2>&1
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S %Z') $*"; }
+compose() { docker compose -p trainer-nightly -f "$here/compose.yml" "$@"; }
+
+# The admin password lives only in this 0600 file, read by compose's env_file.
+envdir=${XDG_RUNTIME_DIR:-$HOME/.cache}
+mkdir -p "$envdir"
+export NIGHTLY_ENV_FILE=$(umask 077 && mktemp "$envdir/trainer-nightly.XXXXXX")
+cleanup() { compose down -v --remove-orphans >/dev/null 2>&1; rm -f "$NIGHTLY_ENV_FILE"; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+printf 'TESTER_ADMIN_PASSWORD=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)" >"$NIGHTLY_ENV_FILE"
+
+push() { # STATUS MSG
+  local tok
+  if ! tok=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$kuma_tokens" "$kuma_monitor" 2>/dev/null); then
+    say "kuma: no push token for \"$kuma_monitor\" in $kuma_tokens; not pushed"; return 0
+  fi
+  curl -fsS -m 15 -G "http://192.168.1.12:3001/api/push/$tok" --data-urlencode "status=$1" --data-urlencode "msg=$2" >/dev/null && say "kuma: pushed $1" || say "kuma: push failed"
+}
+
+code=0; step=""
+run() { step=$1; shift; "$@" || { code=$?; say "$step failed (exit $code)"; return 1; }; }
+
+nightly() {
+  say "start: $MODE run"
+  run "inspect the live trainer" eval 'TRAINER_IMAGE=$(docker container inspect -f "{{.Config.Image}}" trainer)' || return
+  TESTER_COMMIT=$(git -C "$repo" rev-parse --short HEAD 2>/dev/null) || TESTER_COMMIT=""
+  if [ -n "$TESTER_COMMIT" ] && [ -n "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ]; then TESTER_COMMIT+="+dirty"; fi
+  export TRAINER_IMAGE TESTER_COMMIT
+  say "trainer image $TRAINER_IMAGE, tester commit ${TESTER_COMMIT:-unknown}"
+  run "clean start" compose down -v --remove-orphans || return
+  run "build" compose build || return
+  # The results folder must be the tester's (pwuser's) to write. No sudo
+  # here, so a one-off root container from the image just built hands it over.
+  if [ "$(stat -c %u "$RESULTS_DIR")" != "$tester_uid" ]; then
+    run "chown the results" docker run --rm --network none --user 0 -v "$RESULTS_DIR:/results" --entrypoint chown trainer-nightly-tester:latest "$tester_uid:$tester_uid" /results || return
+  fi
+  run "tester" compose up --abort-on-container-exit --exit-code-from tester
+}
+nightly
+
+# The tester's summary line and report, from its own output.
+out=$(compose logs --no-log-prefix --no-color tester 2>/dev/null)
+summary=$(grep -m1 '^== course tester:' <<<"$out" | sed 's/^== //; s/ ==$//')
+report=$(grep -m1 '^report ' <<<"$out" | sed "s|^report *||; s|^/results|$RESULTS_DIR|")
+if [ "$code" -eq 0 ]; then
+  say "ok: $summary"
+  push up "${summary:-course tester: ok}"
+else
+  say "failed at $step, exit $code; report ${report:-none}"
+  push down "$MODE run failed at $step, exit $code; report ${report:-none}${summary:+; $summary}"
+fi
+exit "$code"

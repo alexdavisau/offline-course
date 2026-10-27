@@ -1,0 +1,108 @@
+# The course tester's nightly run on Pinky: a scratch trainer from the image
+# the live `trainer` container runs, with its own throwaway data, and the
+# tester playing every course against it over a private network. Started by
+# run-nightly.sh, which sets TRAINER_IMAGE, RESULTS_DIR, NIGHTLY_ENV_FILE (a
+# 0600 file holding TESTER_ADMIN_PASSWORD), TESTER_COMMIT and MODE, and runs
+# `down -v` before and after, so nothing outlives a run.
+#
+# Never the live service: no ports published, its own volume, and the
+# tester's guard refuses port 8747 anyway, so the scratch trainer listens on 8800.
+name: trainer-nightly
+
+services:
+  # Creates the admin in the fresh volume, then exits. The tester image has a
+  # shell (the trainer image doesn't), so it feeds the password on stdin.
+  init:
+    # Built by the tester service; never pulled.
+    image: trainer-nightly-tester:latest
+    pull_policy: never
+    user: "1000:1000"
+    env_file: ${NIGHTLY_ENV_FILE:?set NIGHTLY_ENV_FILE}
+    entrypoint: ["sh", "-c", 'printf "%s\n" "$$TESTER_ADMIN_PASSWORD" | trainer serve --data-dir /data --create-admin nightly-admin --password-stdin >/dev/null']
+    volumes:
+      - nightly-data:/data
+    networks: [nightly]
+
+  trainer:
+    image: ${TRAINER_IMAGE:?set TRAINER_IMAGE}
+    pull_policy: never
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    # As the live service in deploy/compose.yml: user, init, limits, the
+    # sandbox's 8 tmpfs slots and its flags. Not its ports, public origins,
+    # trusted proxy, container name or restart policy.
+    user: "1000:1000"
+    init: true
+    mem_limit: 3g
+    cpus: "6"
+    entrypoint:
+      - /trainer
+      - serve
+      - --data-dir
+      - /data
+      - --bind
+      - 0.0.0.0:8800
+      - --sandbox-runtime
+      - /app/python
+      - --sandbox-scratch
+      - /sandbox
+      - --public-origin
+      - http://trainer:8800
+      - --sandbox-slots
+      - "8"
+      - --sandbox-slot-memory-mb
+      - "256"
+      - --sandbox-slot-scratch-mb
+      - "24"
+    volumes:
+      - nightly-data:/data
+    tmpfs:
+      - /sandbox/0:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/1:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/2:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/3:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/4:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/5:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/6:size=24m,mode=0700,uid=1000,gid=1000
+      - /sandbox/7:size=24m,mode=0700,uid=1000,gid=1000
+    # deploy/compose.yml sets none and takes the image's, which probes 8747.
+    # The same probe at 8800; the tester starts once it passes, because with
+    # --target it doesn't wait for /healthz itself.
+    healthcheck:
+      test: ["CMD", "/trainer", "healthcheck", "--url", "http://127.0.0.1:8800/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    networks: [nightly]
+
+  tester:
+    build:
+      context: ../../..
+      dockerfile: tools/tester/Dockerfile
+      args:
+        TRAINER_IMAGE: ${TRAINER_IMAGE:?set TRAINER_IMAGE}
+        TESTER_COMMIT: ${TESTER_COMMIT:-}
+    image: trainer-nightly-tester:latest
+    pull_policy: never
+    depends_on:
+      trainer:
+        condition: service_healthy
+    init: true
+    # Chromium wants more shared memory than Docker's 64 MB default.
+    shm_size: 1gb
+    env_file: ${NIGHTLY_ENV_FILE:?set NIGHTLY_ENV_FILE}
+    environment:
+      TESTER_ADMIN_USER: nightly-admin
+    command: ["--mode", "${MODE:-full}", "--target", "http://trainer:8800", "--allow-remote-target", "--results", "/results", "--machine", "pinky-nightly"]
+    # Owned by pwuser's uid in the image, 1001 (run-nightly.sh sees to it).
+    volumes:
+      - ${RESULTS_DIR:?set RESULTS_DIR}:/results
+    networks: [nightly]
+
+volumes:
+  nightly-data:
+
+networks:
+  nightly:
+    internal: true

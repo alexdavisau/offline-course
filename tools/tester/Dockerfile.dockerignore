@@ -1,0 +1,15 @@
+# The tester image's build context is the repo root, which holds tens of GB
+# under target/. Send only what the Dockerfile copies.
+*
+!modules/
+!tools/tester/
+modules/**/__pycache__
+modules/**/*.pyc
+tools/tester/node_modules/
+tools/tester/nightly/
+target/
+.worktrees/
+.git/
+node_modules/
+third_party/
+.superpowers/
