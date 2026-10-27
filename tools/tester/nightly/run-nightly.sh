@@ -71,8 +71,11 @@ on_signal() {
   push down "$MODE run interrupted by $1${step:+ during $step}"
   exit 130
 }
+# GNU timeout where Ubuntu ships it under another name: the default on
+# Ubuntu 25.10 (uutils 0.2.2) exits 125, not 124, on a timeout with --kill-after.
+timeout_bin=$(command -v gnutimeout || command -v timeout)
 bounded() { # COMMAND...: in the background, stopped after $limit
-  timeout --signal=TERM --kill-after=60s "$limit" "$@" &
+  "$timeout_bin" --signal=TERM --kill-after=60s "$limit" "$@" &
   child=$!
   wait "$child"
 }
