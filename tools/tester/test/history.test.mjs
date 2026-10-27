@@ -100,3 +100,23 @@ test("markInterrupted keeps what was written and flips the status; works with no
   assert.equal(JSON.parse(fs.readFileSync(path.join(b, "summary.json"), "utf8")).status, "interrupted");
   fs.rmSync(dir, { recursive: true });
 });
+
+test("addRun keeps only the last 30 runs per machine", () => {
+  const h = new History(":memory:");
+  for (let i = 1; i <= 33; i++) h.addRun(summary({ run_id: `a${i}`, ended_ms: i }));
+  h.addRun(summary({ run_id: "b1", machine: "b", ended_ms: 1 }));
+  assert.equal(h.recentRuns("a", 100).length, 30);
+  assert.equal(h.recentRuns("a", 100).at(-1).run_id, "a4");
+  assert.equal(h.recentRuns("b", 100).length, 1);
+});
+
+test("markInterrupted leaves a final server-died or harness-failed status alone", () => {
+  const dir = tmp();
+  for (const status of ["server-died", "harness-failed"]) {
+    const a = newRunFolder(dir, status);
+    writeSummary(a, summary({ status }));
+    markInterrupted(a);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(a, "summary.json"), "utf8")).status, status);
+  }
+  fs.rmSync(dir, { recursive: true });
+});

@@ -47,6 +47,8 @@ export class History {
     try {
       this.db.prepare("DELETE FROM steps WHERE run_id = ?").run(summary.run_id); // re-adding a run replaces it
       for (const r of rows) ins.run(summary.run_id, summary.machine, summary.commit ?? null, summary.ended_ms, r.course, r.lesson, r.step, r.clicks, r.ms, r.server_ms);
+      // Keep the last 30 runs per machine, as the run folders are.
+      this.db.prepare(`DELETE FROM steps WHERE machine = ? AND run_id NOT IN (SELECT run_id FROM steps WHERE machine = ? GROUP BY run_id ORDER BY MAX(ended_ms) DESC, run_id DESC LIMIT 30)`).run(summary.machine, summary.machine);
       this.db.exec("COMMIT");
     } catch (e) { this.db.exec("ROLLBACK"); throw e; }
     return rows.length;

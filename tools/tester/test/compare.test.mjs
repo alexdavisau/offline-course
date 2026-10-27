@@ -74,3 +74,32 @@ test("a quick current run has nothing to compare", () => {
   const c = compare(current(5000, 3, { mode: "quick" }), hist(5), "a");
   assert.deepEqual([c.regressions, c.speedups, c.clickChanges], [[], [], []]);
 });
+
+// Two-step lesson helpers for the comparable-set rules.
+const two = (a, b) => [row(a, 3, { step: "open" }), row(b, 3, { step: "check" })];
+const hist2 = (n = 5) => Array.from({ length: n }, (_, i) => ({ run_id: `h${i}`, machine: "a", ended_ms: i + 1, rows: two(500, 500) }));
+const cur2 = (a, b) => current(0, 3, { steps: [["open", a], ["check", b]].filter(([, m]) => m !== null).map(([step, ms]) => ({ pass: "clean", course: "c", lesson: "l", step, clicks: 3, ms, serverMs: null, ok: true })) });
+
+test("a failing step in the current run: no false speed-up, lesson and course not comparable", () => {
+  const c = compare(cur2(500, null), hist2(), "a"); // check dropped (ok:false rows are not kept)
+  assert.deepEqual(c.speedups, []);
+  assert.deepEqual(c.notComparable.map((n) => n.level).sort(), ["course", "lesson"]);
+  assert.deepEqual(c.clickChanges, []);
+});
+
+test("a step missing from the baseline: no false slowdown, not comparable", () => {
+  const h = hist2().map((r, i) => (i < 2 ? { ...r, rows: [r.rows[0]] } : r)); // two older runs lacked check
+  const c = compare(cur2(500, 500), h, "a");
+  assert.deepEqual(c.regressions, []);
+  assert.deepEqual(c.notComparable.map((n) => n.level).sort(), ["course", "lesson"]);
+});
+
+test("same step sets still compare at lesson level", () => {
+  assert.equal(compare(cur2(900, 900), hist2(), "a").regressions.filter((r) => r.level === "lesson").length, 1);
+});
+
+test("a step with fewer than 3 baseline samples gets no claim", () => {
+  const h = hist2().map((r, i) => (i < 3 ? { ...r, rows: [r.rows[0]] } : r)); // check seen in 2 of 5
+  const c = compare(cur2(500, 5000), h, "a");
+  assert.ok(!c.regressions.some((r) => r.level === "step" && r.step === "check"));
+});

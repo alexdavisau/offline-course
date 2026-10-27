@@ -7,13 +7,20 @@ import { cleanRows, median } from "./history.mjs";
 export const NEEDED = 5;
 export const PCT = 0.2;
 export const MIN_MS = 100;
+export const MIN_SAMPLES = 3; // a step needs this many of the baseline runs to have a median
+
+// A lesson or course is only comparable when it holds the same steps in the
+// current run and in every baseline run (a failed or new step would otherwise
+// make a false speed-up or slowdown); else it is reported as not comparable.
+const sig = (g) => [...g.steps].sort().join("|");
 
 // Totals per level for a list of {course, lesson, step, clicks, ms} rows.
 function levels(rows) {
   const m = new Map();
   const add = (k, level, row, r) => {
-    const g = m.get(k) ?? m.set(k, { level, course: row.course, lesson: level === "course" ? null : row.lesson, step: level === "step" ? row.step : null, ms: 0, clicks: 0 }).get(k);
+    const g = m.get(k) ?? m.set(k, { level, course: row.course, lesson: level === "course" ? null : row.lesson, step: level === "step" ? row.step : null, ms: 0, clicks: 0, steps: [] }).get(k);
     g.ms += r.ms; g.clicks += r.clicks;
+    g.steps.push(JSON.stringify([r.lesson, r.step]));
   };
   for (const r of rows) {
     add(JSON.stringify(["step", r.course, r.lesson, r.step]), "step", r, r);
@@ -31,13 +38,18 @@ export function compare(current, history, machine) {
   const runs = (typeof history?.recentRuns === "function" ? history.recentRuns(machine, NEEDED + 1) : history ?? [])
     .filter((r) => r.machine === machine && r.run_id !== current.run_id)
     .sort((a, b) => b.ended_ms - a.ended_ms).slice(0, NEEDED);
-  const out = { baseline: runs.length, building: runs.length < NEEDED, regressions: [], speedups: [], clickChanges: [] };
+  const out = { baseline: runs.length, building: runs.length < NEEDED, regressions: [], speedups: [], clickChanges: [], notComparable: [] };
   if (out.building) return out;
   const past = new Map();
   for (const run of runs) for (const [k, g] of levels(run.rows)) (past.get(k) ?? past.set(k, []).get(k)).push(g);
   for (const [k, now] of levels(cleanRows(current))) {
     const was = past.get(k);
     if (!was) continue; // new since the baseline: nothing to compare
+    if (now.level === "step") { if (was.length < MIN_SAMPLES) continue; }
+    else if (was.length < runs.length || was.some((g) => sig(g) !== sig(now))) {
+      out.notComparable.push({ level: now.level, course: now.course, lesson: now.lesson, step: null });
+      continue;
+    }
     const base = median(was.map((g) => g.ms)), baseClicks = median(was.map((g) => g.clicks));
     const { level, course, lesson, step } = now;
     const diff = now.ms - base;

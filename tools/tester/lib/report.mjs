@@ -51,8 +51,10 @@ function comparisonSection(s, c) {
   const clicks = c.clickChanges.length
     ? `<h3>Click changes (${c.clickChanges.length})</h3><table><tr><th>Level</th><th>Where</th><th>Was</th><th>Now</th></tr>${c.clickChanges.map((i) => `<tr><td>${esc(i.level)}</td><td>${where(i)}</td><td>${n1(i.base)}</td><td>${n1(i.now)}</td></tr>`).join("")}</table>`
     : "<h3>Click changes</h3><p>None.</p>";
+  const nc = c.notComparable?.length
+    ? `<h3>Not comparable (${c.notComparable.length})</h3><p>These lessons or courses had a different set of steps from the baseline (a step failed or is new), so no faster or slower claim is made.</p><ul>${c.notComparable.map((i) => `<li>${i.level}: ${where(i)}</li>`).join("")}</ul>` : "";
   const cols = "<th>Median of last 5 (ms)</th><th>Now (ms)</th><th>Change</th>";
-  return `<section id="comparison"><h2>Comparison</h2><p>Against the median of the last ${c.baseline} full runs on this machine. Slower or faster means over 20 % and at least 100 ms.</p>${table("Slower", c.regressions, cols)}${table("Faster", c.speedups, cols)}${clicks}</section>`;
+  return `<section id="comparison"><h2>Comparison</h2><p>Against the median of the last ${c.baseline} full runs on this machine. Slower or faster means over 20 % and at least 100 ms.</p>${table("Slower", c.regressions, cols)}${table("Faster", c.speedups, cols)}${clicks}${nc}</section>`;
 }
 
 // One small line chart: points are {ended_ms, ms}, left to right oldest to newest.

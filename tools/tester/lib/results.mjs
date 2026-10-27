@@ -34,6 +34,7 @@ export function markInterrupted(dir) {
   const file = path.join(dir, "summary.json");
   let s = {};
   try { s = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* none yet, or unreadable */ }
+  if (["server-died", "harness-failed"].includes(s.status)) return; // already final: that is the truer status
   writeJson(file, { courses: [], problems: [], steps: [], ...s, status: "interrupted" });
 }
 
