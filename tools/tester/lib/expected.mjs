@@ -31,6 +31,12 @@ export const EXPECTED_CLIENT_ERRORS = [
     method: "POST", status: 429, path: new RegExp(`^${LESSON}/(check|run)$`),
     why: "the per-learner run limit",
   },
+  {
+    // Too many open pairing keys (DeviceError::TooManyKeys, src/web/sync.rs):
+    // designed, and what a monkey pressing "Make a pairing key" meets.
+    method: "POST", status: 429, path: /^\/api\/account\/pairing-keys$/,
+    why: "too many open pairing keys",
+  },
 ];
 
 // A stack frame (`at f (file.js:1:2)`) or a Rust panic: never a friendly message.

@@ -15,6 +15,7 @@ const U = "http://127.0.0.1:1";
 test("the unconditional 4xx entries still hold", () => {
   assert.equal(isExpectedClientError({ method: "GET", url: `${U}/api/lessons/greet/hello/files/main.py`, status: 404 }), true);
   assert.equal(isExpectedClientError({ method: "POST", url: `${U}/api/lessons/greet/hello/check`, status: 429 }), true);
+  assert.equal(isExpectedClientError({ method: "POST", url: `${U}/api/account/pairing-keys`, status: 429 }), true);
   assert.equal(isExpectedClientError({ method: "GET", url: `${U}/api/lessons/greet/hello`, status: 403 }), false);
 });
 
