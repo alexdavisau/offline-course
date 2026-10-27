@@ -1126,12 +1126,12 @@ The rules every lesson follows (design section 3.7). The loader enforces the hea
 
   | Unit | Target | Hard limit | Notes |
   | --- | --- | --- | --- |
-  | Lesson | 3–8 minutes | — | Concept of 150 words or fewer, counting prose and code alike. One idea. A concept (answer) lesson takes about 2–3 minutes |
+  | Lesson | 3–8 minutes | none | Concept of 150 words or fewer, counting prose and code alike. One idea. A concept (answer) lesson takes about 2–3 minutes |
   | Chapter | 6–10 lessons including the project, about 45–60 minutes | 12 lessons | Over 12, split at an idea boundary. Each chapter still ends in a project |
-  | Chapter project | 15–30 minutes | — | Combines the chapter's main ideas |
-  | Module | 3–8 chapters | — | A module is a course you can name, such as "Python basics". A longer subject becomes a second module |
-  | Concept lessons | about 1 in 3 lessons | — | A guide, not a quota |
-  | Event case | 40 minutes as a breakout; 2–3 hours as a full-day case | — | |
+  | Chapter project | 15–30 minutes | none | Combines the chapter's main ideas |
+  | Module | 3–8 chapters | none | A module is a course you can name, such as "Python basics". A longer subject becomes a second module |
+  | Concept lessons | about 1 in 3 lessons | none | A guide, not a quota |
+  | Event case | 40 minutes as a breakout; 2–3 hours as a full-day case | none | |
 - **Phones: same requirements as desktop.** Every lesson and project must be completable on a phone. The exceptions are Vim/Neovim lessons and terminal lessons, which need keyboard shortcuts, Ctrl, Tab and arrow keys. So a project must not need an editor plus a script just to collect several answers: use an `answers` check (section 5.7). Check each lesson at phone width before handing over (section 13).
 - **Language: Alation courses use Alation's terms.** The Alation track uses the product's own words, exactly as the product UI names them: "data quality rule" or "check", "steward", "trust flags", "domains", "data products" in Alation's sense. Foundations stays platform-neutral, because other catalogues may follow, but each foundations lesson names the Alation term once, e.g. "(in Alation, this is a *trust flag*)", so the two tracks connect.
 - **Keys:** written explicitly, no number prefix, unique in the module, `revision = 1` for new lessons. Never rename an existing key.
