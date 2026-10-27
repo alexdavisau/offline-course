@@ -24,6 +24,11 @@ export class Act {
   click(locator, opts) {
     return this.#act(`click ${locator}`, (timeout) => locator.click({ timeout }), opts);
   }
+  /** A double click counts as two. */
+  dblclick(locator, opts) {
+    this.recorder.click();
+    return this.#act(`double-click ${locator}`, (timeout) => locator.dblclick({ timeout }), opts);
+  }
   fill(locator, text, opts) {
     return this.#act(`fill ${locator}`, (timeout) => locator.fill(text, { timeout }), opts);
   }
@@ -48,6 +53,13 @@ export class Act {
         else location.hash = h;
       }, hash)
       : this.page.goto(`${base}/${hash}`, { timeout })), opts);
+  }
+  /** The browser's Back and Forward buttons (the hash routes stay in one document). */
+  back(opts) {
+    return this.#act("back", (timeout) => this.page.goBack({ timeout }), opts);
+  }
+  forward(opts) {
+    return this.#act("forward", (timeout) => this.page.goForward({ timeout }), opts);
   }
   /** A reload starts a new document, so any `data-ready` is the next one. */
   reload(opts) {
@@ -94,6 +106,7 @@ export async function signIn(act, inviteUrl, password) {
   await act.click(page.locator("form.invite button[type=submit]"));
   const at = await page.evaluate(() => location.hash);
   if (at !== "#/") throw new Error(`signing in ended at ${at}, not the library`);
+  act.recorder.signedIn = true; // from now on, a 401 from /api/me is a lost session
 }
 
 /** Sideways scroll on the page (§5). */

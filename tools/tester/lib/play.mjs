@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const enc = encodeURIComponent; // as web/ui.js builds hrefs
 export const moduleHash = (course) => `#/m/${enc(course)}`;
 export const lessonHash = (course, key) => `#/l/${enc(course)}/${enc(key)}`;
-const isStory = (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/story");
+export const isStory = (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/story");
 
 /** Runs `fn` as the recorder's step `name`; the step ends whatever happens. */
 async function step(rec, name, ctx, fn) {
@@ -32,41 +32,69 @@ export async function toCourse(act, course) {
   const want = moduleHash(course);
   if (await page.evaluate(() => location.hash) === want) return;
   const crumb = page.locator(`.lesson-meta .crumbs a[href="${want}"]`);
-  if (await crumb.count()) await act.click(crumb);
-  else await act.goto(want);
+  if (await crumb.count()) {
+    await showPanel(act, "lesson"); // on a phone the crumb is on the Lesson tab
+    await act.click(crumb);
+  } else await act.goto(want);
 }
 
 /**
- * `ctx` is `{course, key, workArea, checkType, checkTimeoutSecs, bestPath?}`; `solution` is readSolution's.
- * Returns `{status: "passed" | "failed" | "not played", reason?}`; problems
- * go to the recorder. `wrongFirst(act, ctx)` runs before the right answer.
+ * On a phone a lesson shows one panel at a time, Lesson or Work, behind its
+ * tab (lesson.js `setTab`): selects `name` when it isn't showing. A no-op on
+ * wider screens and in one-column (answer, story) lessons.
  */
-export async function playLesson(act, ctx, solution, { wrongFirst } = {}) {
+export async function showPanel(act, name) {
+  const page = act.page;
+  const tab = page.locator(`#view .lesson-tabs #tab-${name}`);
+  if (!(await tab.isVisible())) return;
+  if (await page.locator("#view section.lesson").getAttribute("data-tab") === name) return;
+  await act.click(tab, {
+    waitFor: ({ timeout }) => page.waitForFunction((n) => document.querySelector("#view section.lesson")?.dataset.tab === n, name, { timeout }),
+  });
+}
+
+/**
+ * From the course page (going there first), opens the lesson by its row.
+ * Returns `{notPlayed}` with the server's reason when it can't be played
+ * here, else `{story}`: a story's first answer, or null.
+ */
+export async function openLesson(act, ctx) {
+  const page = act.page;
+  await toCourse(act, ctx.course);
+  const first = ctx.workArea === "story" ? page.waitForResponse(isStory, { timeout: act.stepMs }) : null;
+  first?.catch(() => {}); // awaited below; a lesson that never opens mustn't leave it unhandled
+  await act.click(page.locator(`ol.lessons a[href="${lessonHash(ctx.course, ctx.key)}"]`));
+  // The server's answer to "can it be played here" (design §11).
+  const card = page.locator("#view .local-only-card");
+  if (await card.count()) {
+    const text = (await card.innerText()).replace(/\s+/g, " ");
+    const m = /You can read it here, but (.*?)\.?$/.exec(text);
+    return { notPlayed: m ? m[1] : text };
+  }
+  if (!first) return { story: null };
+  const story = await (await first).json();
+  await page.locator("#view .story-step").waitFor({ timeout: act.stepMs });
+  return { story };
+}
+
+/**
+ * `ctx` is `{course, key, workArea, editable, checkType, checkTimeoutSecs, bestPath?}`; `solution` is readSolution's.
+ * Returns `{status: "passed" | "failed" | "not played", reason?}`; problems
+ * go to the recorder. Two hooks for the messy pass: `beforePath(act, ctx,
+ * story)` runs on a story before its best path and returns the story's
+ * latest answer (its path a prefix of the best path); `wrongFirst(act, ctx)`
+ * runs before the right answer is entered (a story's: at its final question).
+ */
+export async function playLesson(act, ctx, solution, { beforePath, wrongFirst } = {}) {
   const rec = act.recorder;
   const page = act.page;
   rec.context({ course: ctx.course, lesson: ctx.key });
   let at = "open";
   try {
     let story = null; // the story route's latest answer
-    const opened = await step(rec, "open", ctx, async () => {
-      await toCourse(act, ctx.course);
-      const first = ctx.workArea === "story" ? page.waitForResponse(isStory, { timeout: act.stepMs }) : null;
-      first?.catch(() => {}); // awaited below; a lesson that never opens mustn't leave it unhandled
-      await act.click(page.locator(`ol.lessons a[href="${lessonHash(ctx.course, ctx.key)}"]`));
-      // The server's answer to "can it be played here" (design §11).
-      const card = page.locator("#view .local-only-card");
-      if (await card.count()) {
-        const text = (await card.innerText()).replace(/\s+/g, " ");
-        const m = /You can read it here, but (.*?)\.?$/.exec(text);
-        return { status: "not played", reason: m ? m[1] : text };
-      }
-      if (first) {
-        story = await (await first).json();
-        await page.locator("#view .story-step").waitFor({ timeout: act.stepMs });
-      }
-      return null;
-    });
-    if (opened) return opened;
+    const opened = await step(rec, "open", ctx, () => openLesson(act, ctx));
+    if (opened.notPlayed) return { status: "not played", reason: opened.notPlayed };
+    story = opened.story;
 
     if (solution.kind === "none") {
       if (!solution.reported) rec.problem({ kind: "no solution", course: ctx.course, lesson: ctx.key, step: "open", detail: solution.detail ?? solution.reason });
@@ -77,16 +105,15 @@ export async function playLesson(act, ctx, solution, { wrongFirst } = {}) {
       if (solution.removed.length) return { status: "not played", reason: "needs a file removed" };
     }
 
-    if (wrongFirst) {
-      at = "wrong first";
-      await wrongFirst(act, ctx);
-    }
-
     if (ctx.workArea === "story") {
       const path = ctx.bestPath;
       if (!path) {
         rec.problem({ kind: "no best path", course: ctx.course, lesson: ctx.key, step: "open", detail: "no best path was computed for this adventure" });
         return { status: "not played", reason: "no best path" };
+      }
+      if (beforePath) {
+        at = "before path";
+        story = (await beforePath(act, ctx, story)) ?? story;
       }
       // Each best-path step: the choice whose target is that scene, by its
       // place in the story answer the page drew.
@@ -109,6 +136,11 @@ export async function playLesson(act, ctx, solution, { wrongFirst } = {}) {
           });
         });
       }
+    }
+
+    if (wrongFirst) {
+      at = "wrong first";
+      await wrongFirst(act, ctx);
     }
 
     at = "answer";
@@ -137,9 +169,13 @@ export async function playLesson(act, ctx, solution, { wrongFirst } = {}) {
   }
 }
 
-// Puts the solution on the page; a result only when it can't be played.
-async function enterSolution(act, ctx, solution) {
+/**
+ * Puts `solution` (readSolution's shape; the messy pass passes wrong ones
+ * too) on the page; a result only when it can't be played.
+ */
+export async function enterSolution(act, ctx, solution) {
   const page = act.page;
+  await showPanel(act, "work");
   const scope = ctx.workArea === "story" ? "#view section.story-final" : "#view";
   if (solution.kind === "answer") {
     await act.fill(page.locator(`${scope} #answer`), solution.text, { waitFor: null });
@@ -167,23 +203,44 @@ async function enterSolution(act, ctx, solution) {
   return null;
 }
 
+/**
+ * Presses Check (or Run: `run`; `double`: a double click) and waits until it
+ * is done. Returns the request's response, or null when none was sent (an
+ * empty answer is refused on the page).
+ */
+export async function press(act, ctx, { run = false, double = false } = {}) {
+  const page = act.page;
+  await showPanel(act, "work");
+  // A Run's own limit is the sandbox's 10 s, as a Check's least (§5).
+  const limit = checkLimitMs(run ? { ...ctx, checkTimeoutSecs: Math.max(10, ctx.checkTimeoutSecs ?? 0) } : ctx);
+  const route = run ? "/run" : "/check";
+  const button = run ? "#view .action-bar button.secondary" : "#view button.primary.check";
+  const sent = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(route), { timeout: limit });
+  sent.catch(() => {}); // awaited below; a click that fails mustn't leave it unhandled
+  const opts = {
+    timeoutMs: limit,
+    // Done: the button is enabled again (it is disabled while the request
+    // runs) and the status line no longer says "Checking…" or "Running…".
+    waitFor: ({ timeout }) => page.waitForFunction((sel) => {
+      const b = document.querySelector(sel);
+      const s = document.querySelector("#view p.status")?.textContent ?? "";
+      return b && !b.disabled && !/…$/.test(s.trim());
+    }, button, { timeout }),
+  };
+  const loc = page.locator(button);
+  if (double) await act.dblclick(loc, opts);
+  else await act.click(loc, opts);
+  // Done means its answer is in, so a request sent has had its response by
+  // now; one never sent (an empty answer, refused on the page) needn't be
+  // waited for until the limit.
+  return Promise.race([sent.catch(() => null), sleep(SENT_GRACE_MS).then(() => null)]);
+}
+const SENT_GRACE_MS = 1000;
+
 // Check, then the outcome: the pass moment, or what the page said instead.
 async function check(act, ctx) {
   const page = act.page;
-  const limit = checkLimitMs(ctx);
-  const sent = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/check"), { timeout: limit });
-  sent.catch(() => {}); // awaited below; a click that fails mustn't leave it unhandled
-  await act.click(page.locator("#view button.primary.check"), {
-    timeoutMs: limit,
-    // Done: the button is enabled again (it is disabled while the Check runs)
-    // and the status line no longer says "Checking…".
-    waitFor: ({ timeout }) => page.waitForFunction(() => {
-      const b = document.querySelector("#view button.primary.check");
-      const s = document.querySelector("#view p.status")?.textContent ?? "";
-      return b && !b.disabled && !/…$/.test(s.trim());
-    }, null, { timeout }),
-  });
-  const resp = await sent.catch(() => null);
+  const resp = await press(act, ctx);
   // Already a server-error problem (the recorder's listener): no verdict.
   if (resp && resp.status() >= 500) return { status: "failed", reason: `server error ${resp.status()} on Check` };
   if (resp && resp.status() === 429) {

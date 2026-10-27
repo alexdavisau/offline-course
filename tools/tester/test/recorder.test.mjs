@@ -186,3 +186,72 @@ test("without artifactsDir nothing is traced or saved", async () => {
   assert.equal(r.problems[0].screenshot, undefined);
   assert.equal(r.problems[0].trace, undefined);
 });
+
+test("a failing stopChunk doesn't mask the step: it ends, keeps its screenshot and no trace", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recorder-test-"));
+  try {
+    const tracing = {
+      start: async () => {}, startChunk: async () => {}, stop: async () => {},
+      stopChunk: async () => { throw new Error("tracing broke"); },
+    };
+    const page = new EventEmitter();
+    page.context = () => ({ tracing });
+    page.screenshot = async ({ path: p }) => fs.writeFileSync(p, "png");
+    const r = new Recorder().attach(page, { pass: "messy", seed: 3, artifactsDir: dir });
+    await r.begin("check", { course: "greet", lesson: "word" });
+    r.problem({ kind: "right answer marked wrong", detail: "no" });
+    const rec = await r.end();
+    assert.equal(rec.ok, false);
+    assert.equal(r.open, null);
+    assert.ok(fs.existsSync(r.problems[0].screenshot));
+    assert.equal(r.problems[0].trace, undefined);
+    await r.begin("open", { course: "greet", lesson: "hello" });
+    assert.equal((await r.end()).ok, true, "a clean step's failing stopChunk is ignored too");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a 401 from /api/me is expected before sign-in, and a lost session after it", async () => {
+  const { page, r } = setup();
+  await r.begin("sign in", { course: null });
+  page.emit("response", response("http://127.0.0.1:1/api/me", 401));
+  r.signedIn = true;
+  await r.end();
+  assert.deepEqual(r.problems, []);
+  await r.begin("open", { course: "greet", lesson: "word" });
+  page.emit("response", response("http://127.0.0.1:1/api/me", 401));
+  await r.end();
+  assert.deepEqual(r.problems.map((p) => [p.kind, p.step]), [["client-error", "open"]]);
+});
+
+// A response whose body is `{"error": text}`, read asynchronously as Playwright does.
+const errorResponse = (url, status, text, method = "POST") => ({
+  ...response(url, status, method),
+  text: () => new Promise((res) => setTimeout(() => res(JSON.stringify({ error: text })), 5)),
+});
+
+test("during a mistake, a 4xx with the app's friendly text is expected and noted; other text is a client-error", async (t) => {
+  const { EXPECTED_CLIENT_ERRORS } = await import("../lib/expected.mjs");
+  const entry = { method: "POST", status: 413, path: /\/check$/, text: /^Your answer is too long/, example: "Your answer is too long", why: "test" };
+  EXPECTED_CLIENT_ERRORS.push(entry);
+  t.after(() => EXPECTED_CLIENT_ERRORS.splice(EXPECTED_CLIENT_ERRORS.indexOf(entry), 1));
+  const { status, example } = entry;
+  const url = "http://127.0.0.1:1/api/lessons/greet/word/check";
+  const { page, r } = setup();
+  await r.begin("mistake huge", { course: "greet", lesson: "word" });
+  r.mistake = "huge";
+  page.emit("response", errorResponse(url, status, example));
+  page.emit("response", errorResponse(url, status, "thread 'main' panicked at src/x.rs:1:1"));
+  const rec = await r.end(); // waits for both bodies
+  r.mistake = null;
+  assert.equal(rec.ok, false);
+  assert.deepEqual(r.problems.map((p) => [p.kind, p.step]), [["client-error", "mistake huge"]]);
+  assert.match(r.problems[0].detail, /panicked/);
+  assert.deepEqual(r.expected.map((e) => [e.status, e.text, e.mistake]), [[status, example, "huge"]]);
+  // The same answer without a mistake under way is a valid input refused.
+  await r.begin("check", { course: "greet", lesson: "word" });
+  page.emit("response", errorResponse(url, status, example));
+  await r.end();
+  assert.equal(r.problems.length, 2);
+});

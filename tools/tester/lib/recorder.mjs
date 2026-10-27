@@ -4,7 +4,7 @@
 // It only listens to a page's events and, given `artifactsDir`, saves files.
 import fs from "node:fs";
 import path from "node:path";
-import { isExpectedClientError } from "./expected.mjs";
+import { isExpectedClientError, isExpectedError } from "./expected.mjs";
 
 // A step's main request: Check, Run or the story route (§6).
 const MAIN = /\/(check|run|story)$/;
@@ -30,6 +30,10 @@ export class Recorder {
     this.artifactsDir = null;
     this.tracing = false; // the context's tracing is started (first begin)
     this.saved = 0; // artifacts saved, for unique names
+    this.signedIn = false; // the learner has finished signing in (signIn sets it)
+    this.mistake = null; // the messy mistake under way, by name
+    this.expected = []; // deliberate mistakes' friendly refusals met: {status, text, mistake, course, lesson}
+    this.pending = new Set(); // error bodies still being read; a step's end waits for them
   }
 
   /**
@@ -52,7 +56,10 @@ export class Recorder {
       const method = r.request().method();
       const what = `${status} from ${method} ${r.url()}`;
       if (status >= 500) this.problem({ kind: "server-error", detail: what });
-      else if (status >= 400 && !isExpectedClientError({ method, url: r.url(), status })) this.problem({ kind: "client-error", detail: what });
+      else if (status >= 400 && !isExpectedClientError({ method, url: r.url(), status, signedIn: this.signedIn })) {
+        if (this.mistake) this.#judge(r, status, what);
+        else this.problem({ kind: "client-error", detail: what });
+      }
     });
     page.on("requestfailed", (q) => {
       this.problem({ kind: "request-failed", detail: `${q.method()} ${q.url()}: ${q.failure()?.errorText ?? "failed"}` });
@@ -64,6 +71,23 @@ export class Recorder {
       if (t && t.requestStart >= 0 && t.responseStart >= 0) this.open.serverMs = round(t.responseStart - t.requestStart);
     });
     return this;
+  }
+
+  // A 4xx during a deliberate mistake: expected with the app's friendly
+  // message, else a client-error. The body is read first, and the step
+  // waits for it (end), so the problem is still that step's.
+  #judge(r, status, what) {
+    const mistake = this.mistake;
+    const at = { ...this.at };
+    const read = (async () => {
+      const body = await r.text().catch(() => "");
+      let text = body;
+      try { text = JSON.parse(body)?.error ?? body; } catch { /* not JSON: as sent */ }
+      if (isExpectedError(status, text, mistake)) this.expected.push({ status, text, mistake, ...at });
+      else this.problem({ kind: "client-error", detail: `${what}: ${String(text).slice(0, 300)}` });
+    })();
+    this.pending.add(read);
+    read.finally(() => this.pending.delete(read));
   }
 
   /** Where the run is now, for problems raised between steps. */
@@ -109,6 +133,7 @@ export class Recorder {
     const o = this.open;
     if (!o) throw new Error("no step is open");
     const ms = round(performance.now() - o.t0);
+    while (this.pending.size) await Promise.allSettled([...this.pending]);
     const mine = o.mine;
     try {
       if (this.artifactsDir) {
@@ -117,13 +142,15 @@ export class Recorder {
           const base = path.join(this.artifactsDir, `${String(++this.saved).padStart(4, "0")}-${slug(o.course)}-${slug(o.lesson)}-${slug(o.step)}`);
           const screenshot = `${base}.png`;
           const trace = `${base}.trace.zip`;
+          // Neither a failed screenshot nor a failed trace may hide the
+          // step's own result: the problem just goes without that file.
           const shot = await this.page.screenshot({ path: screenshot, fullPage: true }).then(() => true, () => false);
-          await tr.stopChunk({ path: trace });
+          const traced = await tr.stopChunk({ path: trace }).then(() => true, () => false);
           for (const p of mine) {
             if (shot) p.screenshot = screenshot;
-            p.trace = trace;
+            if (traced) p.trace = trace;
           }
-        } else await tr.stopChunk();
+        } else await tr.stopChunk().catch(() => {});
       }
     } finally {
       this.open = null;

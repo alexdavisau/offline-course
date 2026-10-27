@@ -1,0 +1,54 @@
+// Pure: which mistakes a lesson draws, and how a near miss is made.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MISTAKES, validMistakes, drawMistakes, nearMissText } from "../passes/messy.mjs";
+
+const answer = { course: "greet", key: "word", workArea: "answer", editable: [] };
+const py = { course: "greet", key: "hello", workArea: "editor", editable: ["main.py"] };
+const sql = { course: "sql", key: "q", workArea: "editor", editable: ["query.sql"] };
+const txt = { course: "c", key: "t", workArea: "editor", editable: ["notes.txt"] };
+const story = { course: "g", key: "s", workArea: "story", editable: [] };
+
+test("every named mistake in the brief exists and is a function", () => {
+  for (const n of ["empty", "nearMiss", "junk", "huge", "unicode", "html", "sqlShell", "brokenCode", "infiniteLoop", "printFlood",
+    "hint", "showAnswer", "reload", "backForward", "leaveAndReturn", "doubleCheck", "phoneWidth", "fatalThenBack", "startAgain"]) {
+    assert.equal(typeof MISTAKES[n], "function", n);
+  }
+});
+
+test("a lesson draws only the mistakes valid for its work area", () => {
+  const code = ["brokenCode", "infiniteLoop", "printFlood"];
+  const storyOnly = ["fatalThenBack", "startAgain"];
+  for (const n of [...code, ...storyOnly]) assert.ok(!validMistakes(answer).includes(n), n);
+  for (const n of code) assert.ok(validMistakes(py).includes(n) && validMistakes(sql).includes(n), n);
+  for (const n of code) assert.ok(!validMistakes(txt).includes(n), `${n} on a text file`);
+  for (const n of storyOnly) assert.ok(validMistakes(story).includes(n), n);
+  for (const n of code) assert.ok(!validMistakes(story).includes(n), n);
+  for (const n of ["empty", "junk", "hint", "reload", "phoneWidth"]) assert.ok(validMistakes(answer).includes(n), n);
+  assert.deepEqual(validMistakes({ ...answer, workArea: "terminal" }), []);
+});
+
+test("the same seed draws the same 1 to 4 distinct valid mistakes; another seed differs somewhere", () => {
+  const lessons = Array.from({ length: 60 }, (_, i) => ({ ...[answer, py, sql, story][i % 4], key: `k${i}` }));
+  const counts = new Set();
+  let differs = false;
+  for (const l of lessons) {
+    const a = drawMistakes(l, 7);
+    assert.deepEqual(a, drawMistakes(l, 7));
+    assert.ok(a.length >= 1 && a.length <= 4, String(a.length));
+    assert.equal(new Set(a).size, a.length, "distinct");
+    for (const n of a) assert.ok(validMistakes(l).includes(n), n);
+    counts.add(a.length);
+    if (JSON.stringify(a) !== JSON.stringify(drawMistakes(l, 8))) differs = true;
+  }
+  assert.deepEqual([...counts].sort(), [1, 2, 3, 4]);
+  assert.ok(differs);
+  assert.deepEqual(drawMistakes({ ...answer, workArea: "terminal" }, 7), []);
+});
+
+test("a near miss changes exactly one letter or digit, and not just its case", () => {
+  for (const [from, to] of [["hello", "qello"], ["Green Blue", "qreen Blue"], ["752 customers", "852 customers"], ["(b)", "(q)"], ["quick", "zuick"], ["9", "0"], ["Q", "z"]]) {
+    assert.equal(nearMissText(from), to, from);
+  }
+  assert.equal(nearMissText("  ...  "), "  ...  x", "nothing to change: one character added");
+});

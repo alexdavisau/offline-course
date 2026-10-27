@@ -31,7 +31,17 @@ export function readSolutions(catalogue, recorder) {
  * readSolutions; `bestPaths`: `{"course/key": ["start", …]}` for adventures.
  * The page starts signed in. Returns who was played, not played and failed.
  */
-export async function runClean({ page, recorder, catalogue, solutions, bestPaths = {}, act }) {
+export function runClean(opts) {
+  return runPass(opts);
+}
+
+/**
+ * The walk both passes share: each course from the library, each lesson in
+ * order, then the course's progress. `lessonHooks(ctx)` (the messy pass)
+ * gives playLesson's hooks for one lesson, plus `after(result)`, run once
+ * it is played, whatever happened.
+ */
+export async function runPass({ page, recorder, catalogue, solutions, bestPaths = {}, act, lessonHooks = null }) {
   act ??= new Act(page, recorder);
   const played = [], notPlayed = [], failed = [];
   for (const c of catalogue) {
@@ -50,8 +60,15 @@ export async function runClean({ page, recorder, catalogue, solutions, bestPaths
 
     const passed = [];
     for (const l of c.lessons) {
-      const lctx = { course: c.id, key: l.key, workArea: l.workArea, checkType: l.checkType, checkTimeoutSecs: l.checkTimeoutSecs, bestPath: bestPaths[`${c.id}/${l.key}`] };
-      const r = await playLesson(act, lctx, solutions[`${c.id}/${l.key}`] ?? { kind: "none", reason: "no solution" });
+      const lctx = { course: c.id, key: l.key, workArea: l.workArea, editable: l.editable, checkType: l.checkType, checkTimeoutSecs: l.checkTimeoutSecs, bestPath: bestPaths[`${c.id}/${l.key}`] };
+      const solution = solutions[`${c.id}/${l.key}`] ?? { kind: "none", reason: "no solution" };
+      const hooks = lessonHooks ? lessonHooks(lctx, solution) : {};
+      let r;
+      try {
+        r = await playLesson(act, lctx, solution, hooks);
+      } finally {
+        await hooks.after?.(r);
+      }
       const row = { course: c.id, lesson: l.key, ...(r.reason ? { reason: r.reason } : {}) };
       if (r.status === "passed") { played.push(row); passed.push(l.key); }
       else if (r.status === "not played") notPlayed.push(row);
