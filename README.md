@@ -7,9 +7,9 @@ A browser-first training framework. Self-contained modules slot in, and one Rust
 
 The local app serves the repo's `modules/` (eight modules: `case-0`, `case-1`, `foundations`, `neovim-config`, `python`, `shell`, `sql`, `vim`). A clean server ships with no courses: they are imported after install ([Server role](#server-role)). Screens: the library, a module page, the lesson (instructions beside an editor, terminal or Neovim; tabs on a phone), **My progress**, and **Theme** (the configurator). See [Themes](#themes).
 
-Every lesson follows the lesson standard in design §3.7 ("Lesson standard"): a `## Concept` section that assumes no knowledge beyond earlier lessons, a worked `## Example`, a `## Try it` task, an optional `## Hint`, and a `## Check` that says in plain words what is checked. The loader rejects a lesson that is missing a required heading. Ideas that aren't specific to the tool get their own short concept lesson first, checked by predicting a result.
+Every lesson follows the lesson standard in design section 3.7 ("Lesson standard"): a `## Concept` section that assumes no knowledge beyond earlier lessons, a worked `## Example`, a `## Try it` task, an optional `## Hint`, and a `## Check` that says in plain words what is checked. The loader rejects a lesson that is missing a required heading. Ideas that aren't specific to the tool get their own short concept lesson first, checked by predicting a result.
 
-Editor lessons can declare a Run command in their front matter (`[run] cmd = ["python3", "main.py"]`, optional `timeout_secs`). The lesson then shows a **Run** button that saves the file, runs the command in the learner's working copy and shows its output. Run is practice: it records no progress. On macOS and Linux, a Run or a `command` check runs in its own process group, which is ended when it finishes, so background jobs it left behind are ended quietly; on Windows they are not ([AUTHORING §5.5](docs/AUTHORING.md#55-command-a-check-script)).
+Editor lessons can declare a Run command in their front matter (`[run] cmd = ["python3", "main.py"]`, optional `timeout_secs`). The lesson then shows a **Run** button that saves the file, runs the command in the learner's working copy and shows its output. Run is practice: it records no progress. On macOS and Linux, a Run or a `command` check runs in its own process group, which is ended when it finishes, so background jobs it left behind are ended quietly; on Windows they are not ([AUTHORING section 5.5](docs/AUTHORING.md#55-command-a-check-script)).
 
 Learners never see the `## Check` section; it is for authors and reviewers. `## Hint` sits behind a **Hint** button. After a failed Check, a **Show answer** button asks for confirmation and then shows the solution read-only, without touching the learner's work. Revealing is recorded as a `revealed` progress event.
 
@@ -156,7 +156,7 @@ At `#/settings/theme`:
 - **Dismissing a copy in the local app has a tiny race.** On disk, Dismiss compares the copy's digest and then removes it, so a sync pull that rewrites the copy in that microsecond window can still be removed.
 - **"The copy shown" means the copy as read.** **Use it** and **Dismiss** act on the copy the notice read when it was drawn (or re-read after the page's own save named a new one); its content isn't displayed, so that read is what the person was told about.
 - **`/healthz` can slow under heavy library loads.** Several concurrent library requests for learners with very long histories (around 100,000 events) can delay `/healthz` while they hold the database: about 400 ms with four at once, measured on the development Mac (Plan 2f bench, `tests/history_bench.rs`). The image's health check allows 5 s.
-- **Windows command checks don't end background jobs.** Process groups are ended on macOS and Linux only; on Windows a check's or Run's leftover background job keeps running ([AUTHORING §5.5](docs/AUTHORING.md#55-command-a-check-script)).
+- **Windows command checks don't end background jobs.** Process groups are ended on macOS and Linux only; on Windows a check's or Run's leftover background job keeps running ([AUTHORING section 5.5](docs/AUTHORING.md#55-command-a-check-script)).
 
 ## Event mode
 
@@ -235,7 +235,7 @@ Course management (Plan 2e) lets admins and facilitators bring courses into a ru
 trainer pack modules/* --out library.zip
 ```
 
-Each folder must pass `trainer validate` (nothing is written otherwise); dotfiles and `__pycache__/` are left out, a symbolic link or a repeated id refuses the package, and the zip is read back with the server's own package reader before it is written, so it is one an import takes. The same files give the same bytes. All eight repo modules fit in one package. Details: [AUTHORING §14.2](docs/AUTHORING.md#142-importing-a-course).
+Each folder must pass `trainer validate` (nothing is written otherwise); dotfiles and `__pycache__/` are left out, a symbolic link or a repeated id refuses the package, and the zip is read back with the server's own package reader before it is written, so it is one an import takes. The same files give the same bytes. All eight repo modules fit in one package. Details: [AUTHORING section 14.2](docs/AUTHORING.md#142-importing-a-course).
 
 ### Moving a server off bundled courses
 
@@ -274,7 +274,7 @@ Import the same versions the image bundled: an event records its course's versio
 
 ### Package format and caps
 
-The package layout, what is skipped and refused, the caps and the version rules are in [AUTHORING §14.2](docs/AUTHORING.md#142-importing-a-course). In short: one `.zip` of up to 25 MB holding one course or several (at the top or under `modules/`, one wrapper folder stripped); the courses in it together at most 2,000 files and 20 MB (a library zip or a GitHub repository counts as one package, so split a bigger library into separate uploads or sources), 5 MB a file; plain ASCII file paths; no symbolic links; versions exactly `MAJOR.MINOR.PATCH`. An upload's body must arrive within two minutes (408 otherwise).
+The package layout, what is skipped and refused, the caps and the version rules are in [AUTHORING section 14.2](docs/AUTHORING.md#142-importing-a-course). In short: one `.zip` of up to 25 MB holding one course or several (at the top or under `modules/`, one wrapper folder stripped); the courses in it together at most 2,000 files and 20 MB (a library zip or a GitHub repository counts as one package, so split a bigger library into separate uploads or sources), 5 MB a file; plain ASCII file paths; no symbolic links; versions exactly `MAJOR.MINOR.PATCH`. An upload's body must arrive within two minutes (408 otherwise).
 
 ### GitHub sources and tokens
 
@@ -347,7 +347,7 @@ Plan 2g. **Manage → Insights** shows how people are getting on. It is in the s
 - **Lesson detail**: the lesson's figures, its most common failure reasons, and who is Stuck on it.
 - **People** (`#/manage/insights/people`): one row per person, for all courses or one.
 
-Four terms, one line each. The full definitions are in Analytics_Design §3.3, and the screens are in §3.2.
+Four terms, one line each. The full definitions are in Analytics_Design section 3.3, and the screens are in section 3.2.
 
 - **Started**: a person with at least one attempt on any lesson of the course.
 - **Finished**: a current pass on every lesson of the active version. A course update that raises a lesson's revision un-finishes people until they pass it again.
@@ -387,7 +387,7 @@ modules/<id>/
 
 **Writing a module:** [docs/AUTHORING.md](docs/AUTHORING.md) is the format reference for people and AI: every `module.toml` and front-matter key, the check types, the lesson standard, annotated examples and a pre-hand-over checklist.
 
-**Adventures:** a module with `kind = "adventure"` holds choose-your-own-adventure lessons (`work_area = "story"`), written as scenes with choices, endings and a final question. `trainer validate` checks the story map. The format is in [docs/AUTHORING.md](docs/AUTHORING.md) §15.
+**Adventures:** a module with `kind = "adventure"` holds choose-your-own-adventure lessons (`work_area = "story"`), written as scenes with choices, endings and a final question. `trainer validate` checks the story map. The format is in [docs/AUTHORING.md](docs/AUTHORING.md) section 15.
 
 The design behind it is in the design doc in the Nexus, `12_Personal_Projects/Offline_Course/Framework_Design.md`. The build plan is `Plan_1a_Local_Core.md`, in the same folder. `docs/SPEC.md` is the earlier v2 spec and has been superseded.
 
