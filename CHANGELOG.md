@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-10-27
+
+First tagged version. Everything up to Phase 7 (the course tester); earlier phases were never tagged. From here each finished phase bumps the minor version and fixes bump the patch.
+
 ### Added
 
 - Event mode for facilitators: team events with QR table cards, a gate, hints, accusations, scoring by solve order with a first-or-fastest bonus mode, frozen final boards and auto-close (Plan 2d).
