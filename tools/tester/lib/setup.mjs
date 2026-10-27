@@ -7,6 +7,10 @@ import os from "node:os";
 import path from "node:path";
 import { assertScratchTarget } from "./guard.mjs";
 
+// Longest one import job may run, and one request may take (a stuck job or
+// connection must fail the harness, not hang it).
+export const JOB_TIMEOUT_MS = 10 * 60_000;
+const REQUEST_TIMEOUT_MS = 60_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A tiny fetch wrapper with a cookie jar and the Origin header writes need.
@@ -16,7 +20,7 @@ export class Client {
     const h = { Origin: this.url, ...headers };
     if (this.cookies.size) h.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
     if (json !== undefined) { body = JSON.stringify(json); h["content-type"] = "application/json"; }
-    const r = await fetch(this.url + p, { method, headers: h, body, redirect: "manual" });
+    const r = await fetch(this.url + p, { method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     for (const c of r.headers.getSetCookie()) {
       const [kv] = c.split(";"); const i = kv.indexOf("=");
       this.cookies.set(kv.slice(0, i), kv.slice(i + 1));
@@ -52,9 +56,11 @@ export async function setupCourses({ url, admin, bin, modules }) {
         if (pk.status !== 0) { bad(`pack failed: ${(pk.stderr || pk.stdout).trim().slice(-300)}`); continue; }
         const up = await c.must("POST", "/api/manage/courses/upload", { body: fs.readFileSync(zip), headers: { "content-type": "application/zip" } });
         let job;
+        const deadline = Date.now() + JOB_TIMEOUT_MS;
         for (;;) {
           job = await c.must("GET", `/api/manage/jobs/${up.job}`);
           if (["done", "failed", "refused", "interrupted"].includes(job.state)) break;
+          if (Date.now() > deadline) throw new Error(`import job still ${job.state} after ${JOB_TIMEOUT_MS / 1000}s`);
           await sleep(1000);
         }
         if (job.state !== "done") { bad(`import job ${job.state}`); continue; }
@@ -79,18 +85,12 @@ export async function createLearner({ url, admin, username }) {
 // to the earlier choice. A separate setup learner so the walker stays fresh.
 export async function storyBestPath({ url, admin, moduleId, key, maxDepth = 40 }) {
   const c = await adminClient(url, admin);
-  const username = "tester-setup";
+  // A fresh setup learner per call, so any number of calls work on one server.
+  const username = `tester-setup-${crypto.randomBytes(4).toString("hex")}`;
   const password = crypto.randomBytes(18).toString("base64url");
-  const invite = await createLearner({ url, admin, username }).catch(async (e) => {
-    if (!/409|exists|taken/i.test(String(e.message))) throw e;
-    return null;
-  });
+  const invite = await createLearner({ url, admin, username });
   const l = new Client(url);
-  if (invite) {
-    await l.must("POST", "/api/invite/redeem", { json: { secret: invite.split("#/invite/")[1], password } });
-  } else {
-    throw new Error("tester-setup already exists and its password is not known");
-  }
+  await l.must("POST", "/api/invite/redeem", { json: { secret: invite.split("#/invite/")[1], password } });
   const story = `/api/lessons/${moduleId}/${key}/story`;
   const seen = new Set();
   const queue = [["start"]];

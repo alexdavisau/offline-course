@@ -9,6 +9,8 @@ for (const url of [
   "http://127.0.0.1:8747",
   "http://localhost:4747",
   "http://TRAINER.herpaderpa.cc:80/x",
+  "https://trainer.herpaderpa.cc./",
+  "http://192.168.1.22.:80",
   "not a url",
 ]) {
   test(`refuses ${url}`, () => {

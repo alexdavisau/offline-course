@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listLessons } from "../lib/catalogue.mjs";
 import { buildTrainer, startScratchServer } from "../lib/server.mjs";
-import { setupCourses, createLearner, storyBestPath } from "../lib/setup.mjs";
+import { setupCourses, createLearner, storyBestPath, Client } from "../lib/setup.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 let bin;
@@ -53,6 +53,13 @@ test("storyBestPath finds a shortest good ending of a real adventure", { timeout
     const p = await storyBestPath({ url: s.url, admin, moduleId: "governance-adventures", key: lesson.key });
     assert.equal(p[0], "start");
     assert.ok(p.length > 1);
+    // A second call on the same server works, and agrees.
+    assert.deepEqual(await storyBestPath({ url: s.url, admin, moduleId: "governance-adventures", key: lesson.key }), p);
+    // Replaying the path as a learner ends in a good ending.
+    const c = new Client(s.url);
+    await c.must("POST", "/api/login", { json: admin });
+    const end = await c.must("POST", `/api/lessons/governance-adventures/${lesson.key}/story`, { json: { path: p } });
+    assert.equal(end.ending?.kind, "good");
   } finally {
     await s.stop();
   }

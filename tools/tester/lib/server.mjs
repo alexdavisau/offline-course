@@ -43,9 +43,12 @@ function freePort() {
   });
 }
 
+// Longest we wait for /healthz to answer ok, and for one health request.
+export const HEALTH_TIMEOUT_MS = 60_000;
+const HEALTH_REQUEST_MS = 5_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function startScratchServer({ bin, repo, healthTimeoutMs = 60_000 }) {
+export async function startScratchServer({ bin, repo, healthTimeoutMs = HEALTH_TIMEOUT_MS }) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "trainer-tester-"));
   const adminUser = "tester-admin";
   const adminPassword = crypto.randomBytes(18).toString("base64url");
@@ -68,7 +71,10 @@ export async function startScratchServer({ bin, repo, healthTimeoutMs = 60_000 }
   })();
   // `exit` handlers are synchronous: kill and delete without awaiting.
   const onExit = () => { try { child?.kill("SIGKILL"); } catch {} fs.rmSync(dataDir, { recursive: true, force: true }); };
-  const onSignal = (sig) => { onExit(); process.exit(sig === "SIGINT" ? 130 : 143); };
+  // Cleans up synchronously but exits only when nobody else listens for the
+  // signal, so a run command's own SIGINT handler (marking the run folder
+  // `interrupted`) still runs and decides when to exit; it may await stop().
+  const onSignal = (sig) => { onExit(); if (process.listenerCount(sig) <= 1) process.exit(sig === "SIGINT" ? 130 : 143); };
   process.on("exit", onExit); process.on("SIGINT", onSignal); process.on("SIGTERM", onSignal);
 
   try {
@@ -86,7 +92,11 @@ export async function startScratchServer({ bin, repo, healthTimeoutMs = 60_000 }
       "--sandbox-runtime", runtime, "--sandbox-scratch", path.join(dataDir, "scratch"), "--sandbox-dev-scratch",
     ];
     child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
-    const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+    // A spawn failure (ENOENT, EACCES) emits `error` and never `exit`.
+    const exited = new Promise((resolve) => {
+      child.once("exit", (code, signal) => resolve({ code, signal }));
+      child.once("error", (e) => { tail.push(String(e.message)); resolve({ code: null, signal: null }); });
+    });
     // Keep only lines worth reading later (panics); the rest is noise.
     for (const stream of [child.stdout, child.stderr]) {
       let buf = "";
@@ -106,7 +116,7 @@ export async function startScratchServer({ bin, repo, healthTimeoutMs = 60_000 }
     for (;;) {
       if (died) throw new Error(`server exited during start-up (code ${died.code}, signal ${died.signal}): ${tail.slice(-5).join(" | ")}`);
       try {
-        const r = await fetch(`${url}/healthz`);
+        const r = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(HEALTH_REQUEST_MS) });
         const j = await r.json().catch(() => null);
         if (r.ok && j?.ok === true && j.sandbox === "ok") break;
       } catch { /* not listening yet */ }
