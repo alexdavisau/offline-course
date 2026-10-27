@@ -1,0 +1,204 @@
+// Plays one lesson as a learner would: open it from the course page, enter
+// the reference solution (typed answer, answer boxes, editor files, or a
+// story's best path and final answer), Check, and expect the pass moment.
+import { Hang, STEP_MS } from "./act.mjs";
+
+// A Check that runs code waits for its own time limit plus 5 s (§5). The
+// lesson's `timeout_secs` isn't in the catalogue, so this assumes the
+// largest the courses use (30 s).
+export const CODE_CHECK_MS = 35_000;
+
+// Retries of a Check turned away for pace before it is a problem.
+export const MAX_THROTTLED = 5;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const enc = encodeURIComponent; // as web/ui.js builds hrefs
+export const moduleHash = (course) => `#/m/${enc(course)}`;
+export const lessonHash = (course, key) => `#/l/${enc(course)}/${enc(key)}`;
+const isStory = (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/story");
+
+/** Runs `fn` as the recorder's step `name`; the step ends whatever happens. */
+async function step(rec, name, ctx, fn) {
+  rec.begin(name, { course: ctx.course, lesson: ctx.key });
+  try { return await fn(); } finally { rec.end(); }
+}
+
+/** To the course page: already there, its crumb on a lesson page, or by address. */
+export async function toCourse(act, course) {
+  const page = act.page;
+  const want = moduleHash(course);
+  if (await page.evaluate(() => location.hash) === want) return;
+  const crumb = page.locator(`.lesson-meta .crumbs a[href="${want}"]`);
+  if (await crumb.count()) await act.click(crumb);
+  else await act.goto(want);
+}
+
+/**
+ * `ctx` is `{course, key, workArea, bestPath?}`; `solution` is readSolution's.
+ * Returns `{status: "passed" | "failed" | "not played", reason?}`; problems
+ * go to the recorder. `wrongFirst(act, ctx)` runs before the right answer.
+ */
+export async function playLesson(act, ctx, solution, { wrongFirst } = {}) {
+  const rec = act.recorder;
+  const page = act.page;
+  let at = "open";
+  try {
+    let story = null; // the story route's latest answer
+    const opened = await step(rec, "open", ctx, async () => {
+      await toCourse(act, ctx.course);
+      const first = ctx.workArea === "story" ? page.waitForResponse(isStory, { timeout: act.stepMs }) : null;
+      first?.catch(() => {}); // awaited below; a lesson that never opens mustn't leave it unhandled
+      await act.click(page.locator(`ol.lessons a[href="${lessonHash(ctx.course, ctx.key)}"]`));
+      // The server's answer to "can it be played here" (design §11).
+      const card = page.locator("#view .local-only-card");
+      if (await card.count()) {
+        const text = (await card.innerText()).replace(/\s+/g, " ");
+        const m = /You can read it here, but (.*?)\.?$/.exec(text);
+        return { status: "not played", reason: m ? m[1] : text };
+      }
+      if (first) {
+        story = await (await first).json();
+        await page.locator("#view .story-step").waitFor({ timeout: act.stepMs });
+      }
+      return null;
+    });
+    if (opened) return opened;
+
+    if (solution.kind === "none") {
+      if (!solution.reported) rec.problem({ kind: "no solution", course: ctx.course, lesson: ctx.key, step: "open", detail: solution.detail ?? solution.reason });
+      return { status: "not played", reason: "no solution" };
+    }
+    if (solution.kind === "files") {
+      if (ctx.workArea !== "editor") return { status: "not played", reason: `a ${ctx.workArea} lesson can't be played in the browser` };
+      if (solution.removed.length) return { status: "not played", reason: "needs a file removed" };
+    }
+
+    if (wrongFirst) {
+      at = "wrong first";
+      await wrongFirst(act, ctx);
+    }
+
+    if (ctx.workArea === "story") {
+      const path = ctx.bestPath;
+      if (!path) {
+        rec.problem({ kind: "no best path", course: ctx.course, lesson: ctx.key, step: "open", detail: "no best path was computed for this adventure" });
+        return { status: "not played", reason: "no best path" };
+      }
+      // Each best-path step: the choice whose target is that scene, by its
+      // place in the story answer the page drew.
+      for (let i = story.path.length; i < path.length; i++) {
+        at = `choice ${i}`;
+        const idx = story.choices.findIndex((c) => c.to === path[i]);
+        if (idx < 0) {
+          rec.problem({ kind: "story path lost", course: ctx.course, lesson: ctx.key, step: at, detail: `no choice leads to ${path[i]} after ${story.path.join(" > ")}` });
+          return { status: "failed", reason: "story path lost" };
+        }
+        await step(rec, at, ctx, async () => {
+          const next = page.waitForResponse(isStory, { timeout: act.stepMs });
+          next.catch(() => {});
+          await act.click(page.locator("#view .story-choice").nth(idx), {
+            waitFor: async ({ timeout }) => {
+              story = await (await next).json();
+              // Drawn: the busy (disabled) buttons gave way to the new scene.
+              await page.locator("#view .story-choice:not([disabled]), #view .story-good, #view .story-fatal").first().waitFor({ timeout });
+            },
+          });
+        });
+      }
+    }
+
+    at = "answer";
+    const entered = await step(rec, "answer", ctx, () => enterSolution(act, ctx, solution));
+    if (entered) return entered;
+
+    // A Check the server turns away for pace (its run limit, 429, or busy,
+    // 503) is tried again after its Retry-After, as a learner would; the
+    // wait is outside any step, so it isn't counted as time to ready.
+    at = "check";
+    for (let tries = 0; ; tries++) {
+      const out = await step(rec, "check", ctx, () => check(act, ctx));
+      if (out.status !== "throttled") return out;
+      if (tries >= MAX_THROTTLED) {
+        rec.problem({ kind: "throttled", course: ctx.course, lesson: ctx.key, step: "check", detail: `turned away ${tries + 1} times: ${out.detail}` });
+        return { status: "failed", reason: "throttled" };
+      }
+      rec.throttled += 1;
+      await sleep(out.retryAfter * 1000);
+    }
+  } catch (e) {
+    if (e instanceof Hang) return { status: "failed", reason: `hang at ${at}` };
+    rec.problem({ kind: "tester-error", course: ctx.course, lesson: ctx.key, step: at, detail: String(e?.message ?? e) });
+    return { status: "failed", reason: `tester error at ${at}` };
+  }
+}
+
+// Puts the solution on the page; a result only when it can't be played.
+async function enterSolution(act, ctx, solution) {
+  const page = act.page;
+  const scope = ctx.workArea === "story" ? "#view section.story-final" : "#view";
+  if (solution.kind === "answer") {
+    await act.fill(page.locator(`${scope} #answer`), solution.text, { waitFor: null });
+    return null;
+  }
+  if (solution.kind === "answers") {
+    for (let i = 0; i < solution.list.length; i++) await act.fill(page.locator(`${scope} #answer-${i}`), solution.list[i], { waitFor: null });
+    return null;
+  }
+  // Editor: the stored file must be in before it is replaced, or the load
+  // would overwrite it. The page shows one file (its tab names it).
+  const state = page.locator("#view .editor-card .save-state");
+  await page.waitForFunction(() => /Saved/.test(document.querySelector("#view .editor-card .save-state")?.textContent ?? ""), null, { timeout: act.stepMs })
+    .catch((e) => { if (e?.name === "TimeoutError") { act.recorder.problem({ kind: "hang", detail: "the editor's file didn't load" }); throw new Hang("editor load"); } throw e; });
+  const shown = (await page.locator("#view .editor-card .file-tab").innerText()).trim();
+  for (const [name, content] of Object.entries(solution.files)) {
+    if (name !== shown) return { status: "not played", reason: `the editor shows only ${shown}, and the solution changes ${name}` };
+    // One paste: setValue isn't an edit the saver sends by itself; the
+    // Check saves what is on screen first (beforeCheck, lesson.js).
+    await act.evaluate(`paste ${name}`, (c) => document.querySelector("#view .editor .CodeMirror").CodeMirror.setValue(c), content, { waitFor: null });
+    const now = await page.evaluate(() => document.querySelector("#view .editor .CodeMirror").CodeMirror.getValue());
+    if (now !== content) throw new Error(`the editor holds something other than ${name} after the paste`);
+    if (!/Saved/.test(await state.innerText())) throw new Error(`${name}: the editor says "${await state.innerText()}" after the paste`);
+  }
+  return null;
+}
+
+// Check, then the outcome: the pass moment, or what the page said instead.
+async function check(act, ctx) {
+  const page = act.page;
+  const runsCode = ctx.workArea === "editor";
+  const sent = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/check"), { timeout: runsCode ? CODE_CHECK_MS : STEP_MS });
+  sent.catch(() => {}); // awaited below; a click that fails mustn't leave it unhandled
+  await act.click(page.locator("#view button.primary.check"), {
+    timeoutMs: runsCode ? CODE_CHECK_MS : STEP_MS,
+    // Done: the button is enabled again (it is disabled while the Check runs)
+    // and the status line no longer says "Checking…".
+    waitFor: ({ timeout }) => page.waitForFunction(() => {
+      const b = document.querySelector("#view button.primary.check");
+      const s = document.querySelector("#view p.status")?.textContent ?? "";
+      return b && !b.disabled && !/…$/.test(s.trim());
+    }, null, { timeout }),
+  });
+  const resp = await sent.catch(() => null);
+  if (resp && (resp.status() === 429 || resp.status() === 503)) {
+    const secs = Number(resp.headers()["retry-after"]);
+    const detail = (await page.locator("#view p.status").innerText().catch(() => "")).trim();
+    return { status: "throttled", retryAfter: Number.isFinite(secs) && secs > 0 ? secs : 1, detail };
+  }
+  const passed = await page.locator("#view .pass-moment:not([hidden]) .pass-word").count();
+  if (passed) return { status: "passed" };
+  // The app's own error (errorBox) in place of an outcome is not a verdict.
+  const error = await page.locator("#view p.status .error, #view p.error[role=alert]:not([hidden])").first();
+  if (await error.count()) {
+    act.recorder.problem({ kind: "app error", detail: (await error.innerText()).trim() });
+    return { status: "failed", reason: "app error on Check" };
+  }
+  const why = await page.evaluate(() => {
+    const v = document.getElementById("view");
+    const fails = [...v.querySelectorAll("ul.goal-failures li")].map((x) => x.textContent.trim());
+    const goals = [...v.querySelectorAll("li.goal-fail .goal-text")].map((x) => x.textContent.trim());
+    const status = v.querySelector("p.status")?.textContent.trim();
+    return (fails.length ? fails : goals).join(" | ") || status || "no pass moment";
+  });
+  act.recorder.problem({ kind: "right answer marked wrong", detail: why });
+  return { status: "failed", reason: "right answer marked wrong" };
+}
