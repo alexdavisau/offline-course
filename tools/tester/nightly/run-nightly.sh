@@ -28,7 +28,7 @@ mkdir -p "$envdir"
 export NIGHTLY_ENV_FILE=$(umask 077 && mktemp "$envdir/trainer-nightly.XXXXXX")
 cleanup() { compose down -v --remove-orphans >/dev/null 2>&1; rm -f "$NIGHTLY_ENV_FILE"; }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP
 printf 'TESTER_ADMIN_PASSWORD=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)" >"$NIGHTLY_ENV_FILE"
 
 push() { # STATUS MSG
@@ -56,7 +56,9 @@ nightly() {
   if [ "$(stat -c %u "$RESULTS_DIR")" != "$tester_uid" ]; then
     run "chown the results" docker run --rm --network none --user 0 -v "$RESULTS_DIR:/results" --entrypoint chown trainer-nightly-tester:latest "$tester_uid:$tester_uid" /results || return
   fi
-  run "tester" compose up --abort-on-container-exit --exit-code-from tester
+  # Only the tester is attached: init exiting 0 once the admin exists must
+  # not count as "a container exited" and abort the run.
+  run "tester" compose up --abort-on-container-exit --exit-code-from tester tester
 }
 nightly
 
@@ -68,7 +70,8 @@ if [ "$code" -eq 0 ]; then
   say "ok: $summary"
   push up "${summary:-course tester: ok}"
 else
-  say "failed at $step, exit $code; report ${report:-none}"
+  say "failed at $step, exit $code; report ${report:-none}; the scratch trainer's last lines:"
+  compose logs --no-color --tail 40 init trainer 2>/dev/null
   push down "$MODE run failed at $step, exit $code; report ${report:-none}${summary:+; $summary}"
 fi
 exit "$code"
