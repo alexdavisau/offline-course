@@ -37,11 +37,11 @@ export async function runClean({ page, recorder, catalogue, solutions, bestPaths
   for (const c of catalogue) {
     const ctx = { course: c.id };
     try {
-      recorder.begin("open course", { course: c.id });
+      await recorder.begin("open course", { course: c.id });
       try {
         if (await page.evaluate(() => location.hash) !== "#/") await act.goto("#/");
         await act.click(page.locator(`#view a[href="${moduleHash(c.id)}"]`).first());
-      } finally { recorder.end(); }
+      } finally { await recorder.end(); }
     } catch (e) {
       if (!(e instanceof Hang)) recorder.problem({ kind: "tester-error", ...ctx, step: "open course", detail: String(e?.message ?? e) });
       for (const l of c.lessons) failed.push({ course: c.id, lesson: l.key, reason: "the course didn't open" });
@@ -50,7 +50,7 @@ export async function runClean({ page, recorder, catalogue, solutions, bestPaths
 
     const passed = [];
     for (const l of c.lessons) {
-      const lctx = { course: c.id, key: l.key, workArea: l.workArea, bestPath: bestPaths[`${c.id}/${l.key}`] };
+      const lctx = { course: c.id, key: l.key, workArea: l.workArea, checkType: l.checkType, checkTimeoutSecs: l.checkTimeoutSecs, bestPath: bestPaths[`${c.id}/${l.key}`] };
       const r = await playLesson(act, lctx, solutions[`${c.id}/${l.key}`] ?? { kind: "none", reason: "no solution" });
       const row = { course: c.id, lesson: l.key, ...(r.reason ? { reason: r.reason } : {}) };
       if (r.status === "passed") { played.push(row); passed.push(l.key); }
@@ -66,7 +66,7 @@ export async function runClean({ page, recorder, catalogue, solutions, bestPaths
 async function checkProgress(act, c, passed) {
   const rec = act.recorder;
   const page = act.page;
-  rec.begin("progress", { course: c.id });
+  await rec.begin("progress", { course: c.id });
   try {
     await toCourse(act, c.id);
     const seen = await page.evaluate(() => {
@@ -88,6 +88,6 @@ async function checkProgress(act, c, passed) {
   } catch (e) {
     if (!(e instanceof Hang)) rec.problem({ kind: "tester-error", detail: String(e?.message ?? e) });
   } finally {
-    rec.end();
+    await rec.end();
   }
 }

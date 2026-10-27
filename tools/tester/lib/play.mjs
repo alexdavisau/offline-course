@@ -3,12 +3,15 @@
 // story's best path and final answer), Check, and expect the pass moment.
 import { Hang, STEP_MS } from "./act.mjs";
 
-// A Check that runs code waits for its own time limit plus 5 s (§5). The
-// lesson's `timeout_secs` isn't in the catalogue, so this assumes the
-// largest the courses use (30 s).
-export const CODE_CHECK_MS = 35_000;
+// Checks that run code (a script, a command, SQL, or items that may) wait
+// for their own time limit plus 5 s (§5); the others, the step limit.
+const RUNS_CODE = new Set(["python", "command", "sql_rows", "criteria"]);
+export function checkLimitMs(ctx) {
+  if (!RUNS_CODE.has(ctx.checkType)) return STEP_MS;
+  return ((ctx.checkTimeoutSecs ?? (ctx.checkType === "python" ? 15 : 5)) + 5) * 1000;
+}
 
-// Retries of a Check turned away for pace before it is a problem.
+// Retries of a Check turned away by the run limit before it is a problem.
 export const MAX_THROTTLED = 5;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -19,8 +22,8 @@ const isStory = (r) => r.request().method() === "POST" && new URL(r.url()).pathn
 
 /** Runs `fn` as the recorder's step `name`; the step ends whatever happens. */
 async function step(rec, name, ctx, fn) {
-  rec.begin(name, { course: ctx.course, lesson: ctx.key });
-  try { return await fn(); } finally { rec.end(); }
+  await rec.begin(name, { course: ctx.course, lesson: ctx.key });
+  try { return await fn(); } finally { await rec.end(); }
 }
 
 /** To the course page: already there, its crumb on a lesson page, or by address. */
@@ -34,13 +37,14 @@ export async function toCourse(act, course) {
 }
 
 /**
- * `ctx` is `{course, key, workArea, bestPath?}`; `solution` is readSolution's.
+ * `ctx` is `{course, key, workArea, checkType, checkTimeoutSecs, bestPath?}`; `solution` is readSolution's.
  * Returns `{status: "passed" | "failed" | "not played", reason?}`; problems
  * go to the recorder. `wrongFirst(act, ctx)` runs before the right answer.
  */
 export async function playLesson(act, ctx, solution, { wrongFirst } = {}) {
   const rec = act.recorder;
   const page = act.page;
+  rec.context({ course: ctx.course, lesson: ctx.key });
   let at = "open";
   try {
     let story = null; // the story route's latest answer
@@ -111,9 +115,10 @@ export async function playLesson(act, ctx, solution, { wrongFirst } = {}) {
     const entered = await step(rec, "answer", ctx, () => enterSolution(act, ctx, solution));
     if (entered) return entered;
 
-    // A Check the server turns away for pace (its run limit, 429, or busy,
-    // 503) is tried again after its Retry-After, as a learner would; the
-    // wait is outside any step, so it isn't counted as time to ready.
+    // A Check the run limit turns away (429, designed behaviour) is tried
+    // again after its Retry-After, as a learner would. The wait is outside
+    // any step, so it isn't time to ready; it is counted on recorder.throttle.
+    // A 5xx is never retried: it is a problem (the recorder's) and the step fails.
     at = "check";
     for (let tries = 0; ; tries++) {
       const out = await step(rec, "check", ctx, () => check(act, ctx));
@@ -122,7 +127,7 @@ export async function playLesson(act, ctx, solution, { wrongFirst } = {}) {
         rec.problem({ kind: "throttled", course: ctx.course, lesson: ctx.key, step: "check", detail: `turned away ${tries + 1} times: ${out.detail}` });
         return { status: "failed", reason: "throttled" };
       }
-      rec.throttled += 1;
+      rec.throttled(ctx.course, out.retryAfter);
       await sleep(out.retryAfter * 1000);
     }
   } catch (e) {
@@ -165,11 +170,11 @@ async function enterSolution(act, ctx, solution) {
 // Check, then the outcome: the pass moment, or what the page said instead.
 async function check(act, ctx) {
   const page = act.page;
-  const runsCode = ctx.workArea === "editor";
-  const sent = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/check"), { timeout: runsCode ? CODE_CHECK_MS : STEP_MS });
+  const limit = checkLimitMs(ctx);
+  const sent = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/check"), { timeout: limit });
   sent.catch(() => {}); // awaited below; a click that fails mustn't leave it unhandled
   await act.click(page.locator("#view button.primary.check"), {
-    timeoutMs: runsCode ? CODE_CHECK_MS : STEP_MS,
+    timeoutMs: limit,
     // Done: the button is enabled again (it is disabled while the Check runs)
     // and the status line no longer says "Checking…".
     waitFor: ({ timeout }) => page.waitForFunction(() => {
@@ -179,7 +184,9 @@ async function check(act, ctx) {
     }, null, { timeout }),
   });
   const resp = await sent.catch(() => null);
-  if (resp && (resp.status() === 429 || resp.status() === 503)) {
+  // Already a server-error problem (the recorder's listener): no verdict.
+  if (resp && resp.status() >= 500) return { status: "failed", reason: `server error ${resp.status()} on Check` };
+  if (resp && resp.status() === 429) {
     const secs = Number(resp.headers()["retry-after"]);
     const detail = (await page.locator("#view p.status").innerText().catch(() => "")).trim();
     return { status: "throttled", retryAfter: Number.isFinite(secs) && secs > 0 ? secs : 1, detail };

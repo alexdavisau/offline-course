@@ -1,15 +1,19 @@
 // The recorder: one record per step (clicks, time to ready, the server time
 // of its main request) and every problem, tagged with the step it happened
-// in (design §5, §6). Pure: it only listens to a page's events.
+// in, with a screenshot and a Playwright trace of that step (design §5, §6).
+// It only listens to a page's events and, given `artifactsDir`, saves files.
+import fs from "node:fs";
+import path from "node:path";
+import { isExpectedClientError } from "./expected.mjs";
 
 // A step's main request: Check, Run or the story route (§6).
 const MAIN = /\/(check|run|story)$/;
 // Chrome logs every 4xx/5xx it loads as a console error of its own. Those
-// aren't the app's: 5xx and failed requests are caught by their own
-// listeners, and a 4xx is often expected (an answer not saved yet).
+// aren't the app's, and the response listener covers the same ground.
 const NETWORK_LOG = /^Failed to load resource: /;
 
 const round = (ms) => Math.round(ms * 10) / 10;
+const slug = (s) => String(s ?? "none").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60);
 
 export class Recorder {
   constructor() {
@@ -17,21 +21,38 @@ export class Recorder {
     this.problems = [];
     this.pass = null;
     this.seed = null;
-    this.throttled = 0; // Checks the server turned away for pace, then tried again
-    this.open = null; // the step under way: {step, course, lesson, clicks, t0, serverMs, ok}
+    // Checks the server turned away with its run limit (429), waited for and
+    // tried again: per pass, and per course.
+    this.throttle = { waits: 0, seconds: 0, byCourse: {} };
+    this.at = { course: null, lesson: null }; // where the run is, inside a step or not
+    this.open = null; // the step under way: {step, course, lesson, clicks, t0, serverMs, ok, mine}
+    this.page = null;
+    this.artifactsDir = null;
+    this.tracing = false; // the context's tracing is started (first begin)
+    this.saved = 0; // artifacts saved, for unique names
   }
 
-  /** Listens to `page` for the problems a page can raise by itself. */
-  attach(page, { pass, seed = null }) {
+  /**
+   * Listens to `page` for the problems a page can raise by itself. With
+   * `artifactsDir`, each step is a trace chunk, and one that ends with
+   * problems leaves a screenshot and its trace there.
+   */
+  attach(page, { pass, seed = null, artifactsDir = null }) {
+    this.page = page;
     this.pass = pass;
     this.seed = seed;
+    this.artifactsDir = artifactsDir;
     page.on("pageerror", (e) => this.problem({ kind: "page-error", detail: String(e && e.message ? e.message : e) }));
     page.on("console", (m) => {
       if (m.type() !== "error" || NETWORK_LOG.test(m.text())) return;
       this.problem({ kind: "console-error", detail: m.text() });
     });
     page.on("response", (r) => {
-      if (r.status() >= 500) this.problem({ kind: "server-error", detail: `${r.status()} from ${r.request().method()} ${r.url()}` });
+      const status = r.status();
+      const method = r.request().method();
+      const what = `${status} from ${method} ${r.url()}`;
+      if (status >= 500) this.problem({ kind: "server-error", detail: what });
+      else if (status >= 400 && !isExpectedClientError({ method, url: r.url(), status })) this.problem({ kind: "client-error", detail: what });
     });
     page.on("requestfailed", (q) => {
       this.problem({ kind: "request-failed", detail: `${q.method()} ${q.url()}: ${q.failure()?.errorText ?? "failed"}` });
@@ -45,10 +66,26 @@ export class Recorder {
     return this;
   }
 
-  /** Starts a step of `ctx.lesson` in `ctx.course`. */
-  begin(step, { course, lesson = null }) {
+  /** Where the run is now, for problems raised between steps. */
+  context({ course = null, lesson = null }) {
+    this.at = { course, lesson };
+  }
+
+  /** Starts a step of `ctx.lesson` in `ctx.course` (and its trace chunk). */
+  async begin(step, { course, lesson = null }) {
     if (this.open) throw new Error(`step ${this.open.step} is still open`);
-    this.open = { step, course, lesson, clicks: 0, t0: performance.now(), serverMs: null, ok: true };
+    this.context({ course, lesson });
+    this.open = { step, course, lesson, clicks: 0, t0: 0, serverMs: null, ok: true, mine: [] };
+    if (this.artifactsDir) {
+      const tr = this.page.context().tracing;
+      if (!this.tracing) {
+        fs.mkdirSync(this.artifactsDir, { recursive: true });
+        await tr.start({ screenshots: true, snapshots: true });
+        this.tracing = true;
+      }
+      await tr.startChunk({ title: `${course ?? ""}/${lesson ?? ""}/${step}` });
+    }
+    this.open.t0 = performance.now(); // the chunk's start isn't the step's time
   }
 
   /** One press, tap or key press the tester made in the step under way. */
@@ -56,21 +93,61 @@ export class Recorder {
     if (this.open) this.open.clicks += n;
   }
 
-  /** Ends the step under way and returns its record. */
-  end() {
+  /** A Check turned away by the run limit, waited for `seconds`. */
+  throttled(course, seconds) {
+    const t = this.throttle;
+    const c = (t.byCourse[course] ??= { waits: 0, seconds: 0 });
+    t.waits += 1; t.seconds += seconds;
+    c.waits += 1; c.seconds += seconds;
+  }
+
+  /**
+   * Ends the step under way and returns its record. A step with problems
+   * leaves its screenshot and trace in `artifactsDir`, named on each problem.
+   */
+  async end() {
     const o = this.open;
     if (!o) throw new Error("no step is open");
-    this.open = null;
-    const rec = { pass: this.pass, course: o.course, lesson: o.lesson, step: o.step, clicks: o.clicks, ms: round(performance.now() - o.t0), serverMs: o.serverMs, ok: o.ok };
+    const ms = round(performance.now() - o.t0);
+    const mine = o.mine;
+    try {
+      if (this.artifactsDir) {
+        const tr = this.page.context().tracing;
+        if (mine.length) {
+          const base = path.join(this.artifactsDir, `${String(++this.saved).padStart(4, "0")}-${slug(o.course)}-${slug(o.lesson)}-${slug(o.step)}`);
+          const screenshot = `${base}.png`;
+          const trace = `${base}.trace.zip`;
+          const shot = await this.page.screenshot({ path: screenshot, fullPage: true }).then(() => true, () => false);
+          await tr.stopChunk({ path: trace });
+          for (const p of mine) {
+            if (shot) p.screenshot = screenshot;
+            p.trace = trace;
+          }
+        } else await tr.stopChunk();
+      }
+    } finally {
+      this.open = null;
+    }
+    const rec = { pass: this.pass, course: o.course, lesson: o.lesson, step: o.step, clicks: o.clicks, ms, serverMs: o.serverMs, ok: o.ok };
     this.steps.push(rec);
     return rec;
+  }
+
+  /** Stops tracing; call once the pass is over. */
+  async close() {
+    if (this.tracing) await this.page.context().tracing.stop();
+    this.tracing = false;
   }
 
   /** Records a problem; inside a step it is that step's, and the step is not ok. */
   problem(p) {
     const o = this.open;
-    if (o) o.ok = false;
-    this.problems.push({ ...p, pass: this.pass, seed: this.seed, course: p.course ?? o?.course ?? null, lesson: p.lesson ?? o?.lesson ?? null, step: p.step ?? o?.step ?? null });
+    const rec = {
+      ...p, pass: this.pass, seed: this.seed,
+      course: p.course ?? o?.course ?? this.at.course, lesson: p.lesson ?? o?.lesson ?? this.at.lesson, step: p.step ?? o?.step ?? null,
+    };
+    if (o) { o.ok = false; o.mine.push(rec); }
+    this.problems.push(rec);
   }
 
   /** Steps rolled up per lesson, in the order first met. */

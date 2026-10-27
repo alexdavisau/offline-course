@@ -84,3 +84,14 @@ test("parseAnswersToml rejects bad shapes", () => {
   assert.throws(() => parseAnswersToml('answers = ["x"'), /bad answers\.toml/);
   assert.throws(() => parseAnswersToml('nope = ["x"]'), /bad answers\.toml/);
 });
+
+test("each lesson carries its check type and time limit, with the engine's defaults", () => {
+  const greet = fileURLToPath(new URL("../../../tests/fixtures_courses/greet/", import.meta.url));
+  assert.deepEqual(listLessons(greet).map((l) => [l.key, l.checkType, l.checkTimeoutSecs]), [
+    ["hello", "python", 15], ["word", "answer", 5], ["tidy", "command", 5],
+  ]);
+  // A criteria check runs its items in turn: their limits summed.
+  const shell = listLessons(path.join(modules, "shell"));
+  const crit = shell.find((l) => l.checkType === "criteria");
+  assert.ok(crit && crit.checkTimeoutSecs >= 10, JSON.stringify(crit));
+});

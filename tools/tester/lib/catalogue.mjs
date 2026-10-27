@@ -34,7 +34,39 @@ function frontMatter(file) {
   if (lines[0] !== "+++") throw new Error(`${file}: missing opening +++ fence`);
   const end = lines.indexOf("+++", 1);
   if (end < 0) throw new Error(`${file}: front matter has no closing +++ fence`);
-  return parseTopLevel(lines.slice(1, end).join("\n"));
+  const text = lines.slice(1, end).join("\n");
+  return { ...parseTopLevel(text), check: checkTable(text) };
+}
+
+// The check's `type` and its own time limit in seconds, as src/check/mod.rs
+// reads it: `timeout_secs`, else python 15 and others 5. A `criteria` check
+// runs its items one after another, so its limit is theirs summed. Only
+// these keys are read, line by line, so other values needn't parse.
+const DEFAULT_SECS = { python: 15 };
+function checkTable(text) {
+  // Each table: its header and its lines up to the next header.
+  const tables = [];
+  for (const line of text.split("\n")) {
+    const h = /^\s*(\[\[?[^\]]+\]\]?)\s*$/.exec(line);
+    if (h) tables.push({ head: h[1].replace(/\s+/g, ""), lines: [] });
+    else if (tables.length) tables[tables.length - 1].lines.push(line);
+  }
+  const keys = (t) => {
+    const body = t.lines.join("\n");
+    const type = /^\s*type\s*=\s*["']([^"']+)["']/m.exec(body);
+    const secs = /^\s*timeout_secs\s*=\s*(\d+)/m.exec(body);
+    return { type: type ? type[1] : null, secs: secs ? Number(secs[1]) : null };
+  };
+  const check = tables.find((t) => t.head === "[check]");
+  if (!check) return { type: null, timeoutSecs: null };
+  const { type, secs } = keys(check);
+  const own = (k) => k.secs ?? DEFAULT_SECS[k.type] ?? 5;
+  if (type === "criteria") {
+    // Each item's check is its `[check.items.check]` table.
+    const items = tables.filter((t) => t.head === "[check.items.check]").map(keys);
+    return { type, timeoutSecs: items.reduce((n, k) => n + own(k), 0) || 5 };
+  }
+  return { type, timeoutSecs: own({ type, secs }) };
 }
 
 // Lessons in learner order: chapters, then lessons, each sorted by folder name.
@@ -53,6 +85,8 @@ export function listLessons(moduleDir) {
         key: fm.key,
         workArea: fm.work_area,
         editable: Array.isArray(fm.editable) ? fm.editable : [],
+        checkType: fm.check.type,
+        checkTimeoutSecs: fm.check.timeoutSecs,
       });
     }
   }

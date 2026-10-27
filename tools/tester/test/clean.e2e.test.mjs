@@ -36,19 +36,20 @@ test.after(async () => {
 });
 
 // A fresh learner, signed in through the UI, then the clean pass.
-async function cleanPass(username, moduleDir) {
+async function cleanPass(username, moduleDir, artifactsDir = null) {
   const invite = await createLearner({ url: server.url, admin, username });
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
-    const recorder = new Recorder().attach(page, { pass: "clean", seed: null });
+    const recorder = new Recorder().attach(page, { pass: "clean", seed: null, artifactsDir });
     const act = new Act(page, recorder, { baseUrl: server.url });
-    recorder.begin("sign in", { course: null });
+    await recorder.begin("sign in", { course: null });
     await signIn(act, invite, crypto.randomBytes(18).toString("base64url"));
-    recorder.end();
+    await recorder.end();
     const catalogue = [{ id: "greet", dir: moduleDir, lessons: listLessons(moduleDir) }];
     const solutions = readSolutions(catalogue, recorder);
     const out = await runClean({ page, act, recorder, catalogue, solutions, bestPaths: {} });
+    await recorder.close();
     return { out, recorder };
   } finally {
     await context.close();
@@ -72,11 +73,16 @@ test("a wrong reference answer is one 'right answer marked wrong'", { timeout: 3
   const copy = path.join(tmp, "greet");
   fs.cpSync(greetDir, copy, { recursive: true });
   fs.writeFileSync(path.join(copy, "solutions/01-basics/02-word/answer.txt"), "goodbye\n");
-  const { out, recorder } = await cleanPass("walker-wrong", copy);
+  const art = path.join(tmp, "artifacts");
+  const { out, recorder } = await cleanPass("walker-wrong", copy, art);
   const wrong = recorder.problems.filter((p) => p.kind === "right answer marked wrong");
   assert.equal(wrong.length, 1, JSON.stringify(recorder.problems));
   assert.equal(wrong[0].lesson, "word");
   assert.equal(wrong[0].step, "check");
+  // Its screenshot and trace, and nothing for the steps that went well.
+  assert.ok(fs.statSync(wrong[0].screenshot).size > 0, wrong[0].screenshot);
+  assert.ok(fs.statSync(wrong[0].trace).size > 0, wrong[0].trace);
+  assert.deepEqual(fs.readdirSync(art).sort(), [path.basename(wrong[0].screenshot), path.basename(wrong[0].trace)].sort());
   assert.deepEqual(recorder.problems.filter((p) => p.kind !== "right answer marked wrong"), []);
   assert.deepEqual(out.failed.map((f) => f.lesson), ["word"]);
 });
