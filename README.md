@@ -397,6 +397,8 @@ The design behind it is in the design doc in the Nexus, `12_Personal_Projects/Of
 cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 ```
 
+The course tester plays every course in a real browser against a scratch server and reports problems and timings: see [tools/tester/README.md](tools/tester/README.md).
+
 ## Community
 
 Questions, ideas and bug reports are welcome on Discord: [chat about Trainersaurus](https://discord.com/channels/1562238953594298560/1562292563606765568).

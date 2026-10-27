@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-10-27
+
+First tagged version. Everything up to Phase 7 (the course tester); earlier phases were never tagged. From here each finished phase bumps the minor version and fixes bump the patch.
+
 ### Added
 
 - Event mode for facilitators: team events with QR table cards, a gate, hints, accusations, scoring by solve order with a first-or-fastest bonus mode, frozen final boards and auto-close (Plan 2d).
@@ -32,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - `trainer validate` checks the story map;
   - Insights for adventures: endings reached, common wrong turns, and abandoned (idle for 14 days). Fatal endings never make anyone Stuck;
   - the first adventure, `governance-adventures` 0.1.0, "The number that doesn't match".
+- A course tester, `tools/tester/` (Phase 7): one command builds and starts a scratch server, imports every course and plays it in Chrome as a learner, cleanly and with seeded mistakes, plus a monkey pass in full runs. It reports crashes, server errors, hangs, wrong verdicts and sideways scroll with a screenshot and trace, keeps per-step clicks and timings in a local history, and flags slowdowns against the last five full runs on the same machine. It never targets the live server. See [tools/tester/README.md](tools/tester/README.md).
 
 ### Changed
 

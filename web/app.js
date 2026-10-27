@@ -425,9 +425,12 @@ async function route() {
   showMemberChrome();
   const token = ++seq;
   const live = () => token === seq;
+  // The tester's signal: absent while this route loads, the route's number once drawn.
+  delete view.dataset.ready;
   const show = (...nodes) => {
     if (!live()) return;
     view.replaceChildren(...nodes);
+    view.dataset.ready = String(token);
     // A new page starts at the top; a re-render of the same page keeps its place.
     if (location.hash !== shownHash) window.scrollTo(0, 0);
     shownHash = location.hash;

@@ -1,0 +1,37 @@
+// The tester only ever drives a scratch server: refuse the live addresses
+// before any request is made (design A1). Anything off this machine's
+// loopback is refused too, unless `allowRemote` (--allow-remote-target, for
+// a scratch container on a private network); the live list never passes.
+const LIVE_PORTS = new Set(["8747", "4747"]);
+const LIVE_HOSTS = new Set(["trainer.herpaderpa.cc", "192.168.1.22"]);
+
+// An IPv6 address with an IPv4 inside, as the URL parser writes it
+// (`::ffff:hhhh:hhhh` mapped, `::ffff:0:hhhh:hhhh` translated, `::hhhh:hhhh`
+// the old compatible form): that IPv4 as dotted text, else null.
+function embeddedIPv4(host) {
+  const m = /^\[::(?:ffff:(?:0:)?)?([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/.exec(host);
+  if (!m) return null;
+  const [a, b] = [parseInt(m[1], 16), parseInt(m[2], 16)];
+  return `${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`;
+}
+
+const isLoopbackV4 = (h) => /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+
+/** Whether `host` (a URL's hostname, lower case, no trailing dot) is this machine's loopback. */
+export function isLoopback(host) {
+  if (host === "localhost" || host === "[::1]" || isLoopbackV4(host)) return true;
+  const v4 = embeddedIPv4(host);
+  return !!v4 && isLoopbackV4(v4);
+}
+
+export function assertScratchTarget(url, { allowRemote = false } = {}) {
+  const refuse = (why) => { throw new Error(`refusing ${url}: ${why}`); };
+  let u;
+  try { u = new URL(url); } catch { return refuse("not a valid URL"); }
+  const host = u.hostname.toLowerCase().replace(/\.+$/, ""); // `x.cc.` is `x.cc`
+  const v4 = embeddedIPv4(host);
+  if (LIVE_HOSTS.has(host) || (v4 && LIVE_HOSTS.has(v4))) refuse(`${host} is a live address`);
+  // An omitted port is the scheme's default, never a live port.
+  if (LIVE_PORTS.has(u.port)) refuse(`port ${u.port} is a live port`);
+  if (!allowRemote && !isLoopback(host)) refuse(`${host} is not a loopback address (--allow-remote-target allows a remote scratch server)`);
+}

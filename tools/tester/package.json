@@ -1,0 +1,12 @@
+{
+  "name": "offline-course-tester",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "tester": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.64.0"
+  }
+}
