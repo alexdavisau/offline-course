@@ -152,10 +152,12 @@ async function roam(page, act, recorder, { screen, rnd, until, origin, done }) {
   };
   await act.goto(screen);
   while (Date.now() < until) {
-    await back();
-    const typable = await page.evaluate(tagTargets, arg);
     const roll = rnd.next();
     try {
+      // Inside the try: a full navigation (a link, a reload) can destroy the
+      // page's context mid-look, which is the page changing, not a problem.
+      await back();
+      const typable = await page.evaluate(tagTargets, arg);
       if (!typable.length || roll >= 0.8) {
         // A key press where the focus is, but never Enter on a denied control.
         let key = rnd.pick(KEYS);
@@ -165,7 +167,9 @@ async function roam(page, act, recorder, { screen, rnd, until, origin, done }) {
         const i = rnd.int(typable.length);
         const target = page.locator(`[data-monkey="${i}"]`);
         await target.click({ timeout: CLICK_MS });
-        if (typable[i] && roll >= 0.55) await page.keyboard.type(text(rnd));
+        // The click may have moved the focus (a dialog's button, a new
+        // view): typing a space into a denied control would press it.
+        if (typable[i] && roll >= 0.55 && !(await page.evaluate(focusDenied, arg))) await page.keyboard.type(text(rnd));
       }
     } catch (e) {
       // A target that moved, was covered or went away is the page changing
