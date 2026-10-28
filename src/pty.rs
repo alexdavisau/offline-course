@@ -15,94 +15,13 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 /// holds the child) keeps `kill` usable from another thread at any time.
 const WAIT_POLL: Duration = Duration::from_millis(20);
 
-/// How long `kill` waits after SIGHUP before sending SIGKILL.
+/// How long `kill` waits after SIGHUP before sending SIGKILL (on Windows,
+/// for the terminated Job Object to empty).
 const KILL_GRACE: Duration = Duration::from_millis(300);
 
-/// Which shell a terminal lesson runs. Lessons get a fixed course shell, never
-/// the learner's own `$SHELL` with its startup files, so prompts, aliases (an
-/// `ls` that adds icons) and key bindings are the same for everyone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShellKind {
-    Zsh,
-    Bash,
-    Sh,
-}
-
-/// The course shell: its program, arguments and kind.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CourseShell {
-    pub kind: ShellKind,
-    pub program: String,
-    pub args: Vec<String>,
-}
-
-impl CourseShell {
-    /// Program then arguments, as `PtySession::spawn_clean` takes them.
-    pub fn command(&self) -> Vec<String> {
-        std::iter::once(self.program.clone())
-            .chain(self.args.iter().cloned())
-            .collect()
-    }
-
-    /// The prompt: the working folder's name then `$ ` (sh can only show `$ `).
-    pub fn prompt(&self) -> &'static str {
-        match self.kind {
-            ShellKind::Zsh => "%1~ $ ",
-            ShellKind::Bash => "\\W $ ",
-            ShellKind::Sh => "$ ",
-        }
-    }
-}
-
-/// `/bin/zsh -f` on macOS (no startup files at all); elsewhere `bash
-/// --noprofile --norc` when bash is installed, else `/bin/sh` (which reads only
-/// `$ENV`, and that is never passed on).
-pub fn course_shell() -> CourseShell {
-    let shell = |kind, program: &str, args: &[&str]| CourseShell {
-        kind,
-        program: program.to_string(),
-        args: args.iter().map(|a| a.to_string()).collect(),
-    };
-    if cfg!(target_os = "macos") && Path::new("/bin/zsh").is_file() {
-        return shell(ShellKind::Zsh, "/bin/zsh", &["-f"]);
-    }
-    match find_program("bash") {
-        Some(bash) => shell(ShellKind::Bash, &bash, &["--noprofile", "--norc"]),
-        None => shell(ShellKind::Sh, "/bin/sh", &[]),
-    }
-}
-
-/// The first executable `name` on the course PATH (see `clean_env`).
-fn find_program(name: &str) -> Option<String> {
-    find_in(&course_path(), name)
-}
-
-/// The first file `name` in the absolute folders of `path`. A relative entry
-/// would resolve against the server's own working folder, so it is skipped.
-fn find_in(path: &str, name: &str) -> Option<String> {
-    path.split(':')
-        .filter(|d| Path::new(d).is_absolute())
-        .map(|d| Path::new(d).join(name))
-        .find(|p| p.is_file())
-        .map(|p| p.to_string_lossy().into_owned())
-}
-
-/// Searched first, so the course's tools come from the usual places; the
-/// app's own PATH follows, so NixOS and Guix systems still find theirs.
-const MIN_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
-
-/// The minimal list, then the app's PATH without its relative entries (`.`
-/// or `bin` would resolve against whatever folder the shell is in).
-fn course_path() -> String {
-    path_from(&std::env::var("PATH").unwrap_or_default())
-}
-
-fn path_from(app: &str) -> String {
-    std::iter::once(MIN_PATH)
-        .chain(app.split(':').filter(|d| Path::new(d).is_absolute()))
-        .collect::<Vec<_>>()
-        .join(":")
-}
+use crate::platform::shell::course_path;
+/// The course shell lives with the rest of what differs by OS.
+pub use crate::platform::shell::{course_shell, CourseShell, ShellKind};
 
 /// The environment for a lesson's terminal or Neovim, built from an allowlist
 /// rather than inherited (see `crate::process::allowlisted`): EDITOR and VISUAL, which put zsh
@@ -316,30 +235,5 @@ impl Write for SharedWriter {
 
     fn flush(&mut self) -> io::Result<()> {
         lock(&self.0).flush()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{find_in, path_from, MIN_PATH};
-
-    #[test]
-    fn relative_path_entries_are_dropped() {
-        assert_eq!(path_from(""), MIN_PATH);
-        assert_eq!(
-            path_from("bin:.::/opt/tools/bin:./x"),
-            format!("{MIN_PATH}:/opt/tools/bin")
-        );
-    }
-
-    #[test]
-    fn programs_are_only_found_in_absolute_folders() {
-        // Tests run in the crate root, which holds Cargo.toml.
-        assert_eq!(find_in(".:", "Cargo.toml"), None);
-        let root = env!("CARGO_MANIFEST_DIR");
-        assert_eq!(
-            find_in(&format!(".:{root}"), "Cargo.toml"),
-            Some(format!("{root}/Cargo.toml"))
-        );
     }
 }

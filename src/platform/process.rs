@@ -1,6 +1,7 @@
 //! Ending a child together with everything it started, and asking whether a
 //! process is alive and which terminal it is on. No absolute program paths:
-//! Linux reads `/proc`, macOS finds `ps` on `PATH`.
+//! Linux reads `/proc`, macOS finds `ps` on `PATH`. Windows puts each tree in
+//! a Job Object.
 
 use std::io;
 use std::process::{Child, Command};
@@ -11,13 +12,17 @@ use std::time::Duration;
 /// (the child leads it) and, when the child leads a session with its own
 /// terminal (a pseudo-terminal's shell), every process on that terminal,
 /// which takes in background jobs that job control moved to groups of their
-/// own.
+/// own. On Windows: a Job Object holding the child, which every process it
+/// starts joins too, set to `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` so dropping
+/// the tree also ends whatever is left in it.
 ///
 /// The owner of the leader's `Child` handle reaps it, and must call
 /// [`ProcessTree::mark_reaped`] as soon as that handle reports an exit
 /// status (from `wait` or `try_wait`). Once marked, `end` never signals the
 /// leader's group again: the kernel may already have given that id to an
-/// unrelated process.
+/// unrelated process. On Windows the mark changes nothing: the tree reaches
+/// its processes through handles (the job's, the leader's), which can never
+/// name a reused id, so `end` ends the job whether or not it is marked.
 pub struct ProcessTree {
     inner: imp::Tree,
     reaped: AtomicBool,
@@ -28,16 +33,29 @@ impl ProcessTree {
     /// group), so `end` reaches its descendants too. Safe to call holding
     /// `crate::process::spawn_lock`: such a child leads no session, so no
     /// `ps` is run to find its terminal.
+    ///
+    /// On Windows the child starts suspended, joins a new Job Object and only
+    /// then runs, so nothing it starts can escape the job; its creation flags
+    /// are set here (`CREATE_SUSPENDED | CREATE_NO_WINDOW`), replacing any
+    /// the caller set. If the job cannot be set up, the child is killed
+    /// before it ran and the error returned.
     pub fn spawn(command: &mut Command) -> io::Result<(Child, ProcessTree)> {
-        imp::new_group(command);
-        let child = command.spawn()?;
-        let tree = ProcessTree::adopt(child.id());
+        let (child, inner) = imp::spawn(command)?;
+        let tree = ProcessTree {
+            inner,
+            reaped: AtomicBool::new(false),
+        };
         Ok((child, tree))
     }
 
     /// The tree of a child that something else spawned as a group or session
     /// leader, such as a pseudo-terminal's shell. Call it while the child is
     /// unreaped, so `pid` is still the child's own.
+    ///
+    /// On Windows the child joins a new Job Object here, after it started:
+    /// a process it started before this call is not in the job (see
+    /// `imp::Tree::new`). If the job cannot be set up, `end` ends the
+    /// leader alone.
     pub fn adopt(pid: u32) -> ProcessTree {
         ProcessTree {
             inner: imp::Tree::new(pid),
@@ -75,26 +93,39 @@ impl ProcessTree {
     /// is re-signalled only while it is still the same process (on Linux,
     /// the same start time). Our own process and process group are never
     /// signalled.
+    ///
+    /// On Windows there is no hang-up to send: the whole job is terminated
+    /// at once, then `end` waits up to `grace` for its processes to go.
     pub fn end(&self, grace: Duration) {
         self.inner.end(grace, !self.reaped.load(Ordering::SeqCst))
+    }
+
+    /// The pids of the processes now in the tree's Job Object; empty when
+    /// it has none or cannot be read. For tests and diagnostics.
+    #[cfg(windows)]
+    pub fn job_pids(&self) -> Vec<u32> {
+        self.inner.job_pids()
     }
 }
 
 /// Whether a process with this pid exists (on Unix, `kill(pid, 0)`; an
-/// unreaped zombie counts as alive).
+/// unreaped zombie counts as alive). On Windows, whether it has not exited
+/// (`OpenProcess` then `GetExitCodeProcess`); one that exited with code 259
+/// (`STILL_ACTIVE`) reads as alive.
 pub fn is_alive(pid: u32) -> bool {
     imp::is_alive(pid)
 }
 
 /// The name of `pid`'s controlling terminal: `pts/N` or `ttyN` on Linux
 /// (from `tty_nr` in `/proc/<pid>/stat`), `ttysNNN` on macOS (from `ps`).
-/// `None` when it has none or cannot be read.
+/// `None` when it has none or cannot be read, and always on Windows, where
+/// the tree's Job Object takes in a terminal's processes.
 pub fn terminal_of(pid: u32) -> Option<String> {
     imp::terminal_of(pid)
 }
 
 /// The pids of the processes whose controlling terminal is `tty` (a name
-/// as [`terminal_of`] gives it).
+/// as [`terminal_of`] gives it). Always empty on Windows.
 pub fn processes_on_terminal(tty: &str) -> Vec<u32> {
     imp::processes_on_terminal(tty)
 }
@@ -236,6 +267,14 @@ mod imp {
     /// Makes the child the leader of a new process group.
     pub fn new_group(command: &mut Command) {
         std::os::unix::process::CommandExt::process_group(command, 0);
+    }
+
+    /// Spawns the child as the leader of a new process group.
+    pub fn spawn(command: &mut Command) -> io::Result<(Child, Tree)> {
+        new_group(command);
+        let child = command.spawn()?;
+        let tree = Tree::new(child.id());
+        Ok((child, tree))
     }
 
     /// Exited, and never reaped here.
@@ -513,35 +552,318 @@ mod imp {
     }
 }
 
-/// A stub that compiles until the Windows half (Job Objects) lands: it ends
-/// nothing itself, so callers also kill their direct child, and it knows of
-/// no terminals.
+/// Job Objects. Every handle is an `OwnedHandle`, so it is closed on drop;
+/// closing the job's last handle ends whatever is still in it
+/// (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`). The job handle is created
+/// non-inheritable, so no child holds it open.
 #[cfg(windows)]
 mod imp {
+    use std::ffi::c_void;
     use std::io;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+    use std::os::windows::process::CommandExt;
     use std::process::{Child, Command};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE,
+        STILL_ACTIVE,
+    };
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+    };
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
+        JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, OpenThread, ResumeThread, TerminateProcess,
+        WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, THREAD_SUSPEND_RESUME,
+    };
 
-    pub struct Tree;
+    const POLL: Duration = Duration::from_millis(20);
 
-    impl Tree {
-        pub fn new(_pid: u32) -> Tree {
-            Tree
-        }
+    /// The exit code the tree's processes get when `end` terminates them.
+    const ENDED: u32 = 1;
 
-        pub fn end(&self, _grace: Duration, _group_allowed: bool) {}
+    pub struct Tree {
+        /// `None` only for an adopted child whose job could not be set up.
+        job: Option<OwnedHandle>,
+        /// An adopted leader's own handle, so `end` can still terminate it
+        /// without a job. Holding it also keeps its pid from being reused.
+        leader: Option<OwnedHandle>,
     }
 
-    pub fn new_group(_command: &mut Command) {}
+    fn raw(h: &OwnedHandle) -> HANDLE {
+        h.as_raw_handle() as HANDLE
+    }
 
-    /// `try_wait` reaps what it finds exited.
+    /// Takes ownership of a handle a Win32 call returned, or the call's
+    /// error when it returned null.
+    fn owned(h: HANDLE) -> io::Result<OwnedHandle> {
+        if h.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `h` is a valid handle just returned to us, owned by nothing else.
+        Ok(unsafe { OwnedHandle::from_raw_handle(h as RawHandle) })
+    }
+
+    /// A Win32 BOOL result as `io::Result`.
+    fn check(ok: i32) -> io::Result<()> {
+        if ok == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// A new, unnamed, non-inheritable job that ends its processes when its
+    /// last handle closes.
+    fn new_job() -> io::Result<OwnedHandle> {
+        // SAFETY: null attributes (not inheritable) and a null name are valid.
+        let job = owned(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) })?;
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `info` is a valid JOBOBJECT_EXTENDED_LIMIT_INFORMATION of the
+        // size passed, matching the information class.
+        check(unsafe {
+            SetInformationJobObject(
+                raw(&job),
+                JobObjectExtendedLimitInformation,
+                (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast::<c_void>(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        })?;
+        Ok(job)
+    }
+
+    fn assign(job: &OwnedHandle, process: HANDLE) -> io::Result<()> {
+        // SAFETY: both handles are valid for the duration of the call.
+        check(unsafe { AssignProcessToJobObject(raw(job), process) })
+    }
+
+    /// Spawns suspended, assigns to a new job, then resumes the main thread,
+    /// so the job holds the child before it can start anything. (A child
+    /// assigned after it runs could start grandchildren first, and those
+    /// would not be in the job.)
+    pub fn spawn(command: &mut Command) -> io::Result<(Child, Tree)> {
+        command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+        let mut child = command.spawn()?;
+        let started = new_job().and_then(|job| {
+            assign(&job, child.as_raw_handle() as HANDLE)?;
+            resume_threads(child.id())?;
+            Ok(job)
+        });
+        match started {
+            Ok(job) => Ok((
+                child,
+                Tree {
+                    job: Some(job),
+                    leader: None,
+                },
+            )),
+            Err(e) => {
+                // Still suspended (or held by the job, which closes with it):
+                // it never ran anything.
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(e)
+            }
+        }
+    }
+
+    /// Resumes the threads of `pid`, a child of ours created suspended: just
+    /// its main thread, as nothing else runs in it before that thread does.
+    /// The handle std holds for that thread is not exposed on stable Rust
+    /// (`ChildExt::main_thread_handle` is unstable), so the thread is found
+    /// in a Toolhelp snapshot. The child is unreaped (its `Child` holds a
+    /// handle), so `pid` is still its own.
+    fn resume_threads(pid: u32) -> io::Result<()> {
+        // SAFETY: plain flags; the result is checked below.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let snapshot = owned(snapshot)?;
+        let mut entry = THREADENTRY32 {
+            dwSize: size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        let mut resumed = 0;
+        // SAFETY: `snapshot` is valid and `entry` writable with dwSize set.
+        let mut walk = check(unsafe { Thread32First(raw(&snapshot), &mut entry) });
+        while walk.is_ok() {
+            if entry.th32OwnerProcessID == pid {
+                // SAFETY: plain values; a null result is an error.
+                let thread =
+                    owned(unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) })?;
+                // SAFETY: `thread` is valid with THREAD_SUSPEND_RESUME;
+                // ResumeThread returns u32::MAX on failure.
+                if unsafe { ResumeThread(raw(&thread)) } == u32::MAX {
+                    return Err(io::Error::last_os_error());
+                }
+                resumed += 1;
+            }
+            // SAFETY: as for Thread32First.
+            walk = check(unsafe { Thread32Next(raw(&snapshot), &mut entry) });
+        }
+        // ERROR_NO_MORE_FILES ends the walk; anything else is a failure.
+        if let Err(e) = walk {
+            if e.raw_os_error() != Some(ERROR_NO_MORE_FILES as i32) {
+                return Err(e);
+            }
+        }
+        if resumed == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the new process has no thread to resume",
+            ));
+        }
+        Ok(())
+    }
+
+    impl Tree {
+        /// Opens the leader and assigns it to a new job. Used for a
+        /// pseudo-terminal's shell, which portable-pty spawns (ConPTY) with
+        /// no hook to start it suspended: it runs before it is assigned, so
+        /// a process it starts in that gap stays outside the job. A shell
+        /// reads no input before its terminal is served, which happens only
+        /// after this, so usually nothing has started yet (a helper such as
+        /// one `wsl.exe` starts on its own can still slip out). Any failure
+        /// leaves the tree without a job, and `end` terminates the leader
+        /// alone.
+        pub fn new(pid: u32) -> Tree {
+            let access = PROCESS_SET_QUOTA
+                | PROCESS_TERMINATE
+                | PROCESS_SYNCHRONIZE
+                | PROCESS_QUERY_LIMITED_INFORMATION;
+            // SAFETY: OpenProcess takes plain values; a null result is an error.
+            let leader = owned(unsafe { OpenProcess(access, 0, pid) }).ok();
+            let job = leader.as_ref().and_then(|l| {
+                let job = new_job().ok()?;
+                assign(&job, raw(l)).ok()?;
+                Some(job)
+            });
+            Tree { job, leader }
+        }
+
+        /// The job is ended whether or not the leader was reaped: its handle
+        /// cannot reach a reused pid.
+        pub fn end(&self, grace: Duration, _group_allowed: bool) {
+            let deadline = Instant::now() + grace;
+            if let Some(job) = &self.job {
+                // SAFETY: `job` is a valid job handle.
+                if check(unsafe { TerminateJobObject(raw(job), ENDED) }).is_err() {
+                    // Nothing more to do here: closing the job (on drop)
+                    // still ends what is left in it.
+                    return;
+                }
+                while active_processes(job).is_some_and(|n| n > 0) && Instant::now() < deadline {
+                    std::thread::sleep(POLL);
+                }
+            } else if let Some(leader) = &self.leader {
+                // SAFETY: `leader` is a valid process handle with
+                // PROCESS_TERMINATE. Failing means it has already exited.
+                let _ = unsafe { TerminateProcess(raw(leader), ENDED) };
+                let ms = u32::try_from(grace.as_millis()).unwrap_or(u32::MAX - 1);
+                // SAFETY: `leader` has PROCESS_SYNCHRONIZE. A timeout or
+                // failure only ends the wait early.
+                let _ = unsafe { WaitForSingleObject(raw(leader), ms) };
+            }
+        }
+
+        pub fn job_pids(&self) -> Vec<u32> {
+            self.job.as_ref().map(job_pids).unwrap_or_default()
+        }
+    }
+
+    /// How many processes are in `job` now; `None` if it cannot be read.
+    fn active_processes(job: &OwnedHandle) -> Option<u32> {
+        let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: `info` is a writable JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+        // of the size passed, matching the information class.
+        check(unsafe {
+            QueryInformationJobObject(
+                raw(job),
+                JobObjectBasicAccountingInformation,
+                (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast::<c_void>(),
+                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            )
+        })
+        .ok()?;
+        Some(info.ActiveProcesses)
+    }
+
+    /// The pids in `job`, growing the buffer while the list does not fit.
+    fn job_pids(job: &OwnedHandle) -> Vec<u32> {
+        let header = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
+        let mut room = 64usize;
+        for _ in 0..4 {
+            // usize words, so the buffer is aligned for the struct; the list
+            // of pids (usize each) follows the header.
+            let words = header.div_ceil(size_of::<usize>()) + room;
+            let mut buf = vec![0usize; words];
+            let bytes = u32::try_from(words * size_of::<usize>()).unwrap_or(u32::MAX);
+            // SAFETY: `buf` is writable, aligned for the struct and `bytes`
+            // long, matching the information class.
+            let r = check(unsafe {
+                QueryInformationJobObject(
+                    raw(job),
+                    JobObjectBasicProcessIdList,
+                    buf.as_mut_ptr().cast::<c_void>(),
+                    bytes,
+                    std::ptr::null_mut(),
+                )
+            });
+            if let Err(e) = r {
+                if e.raw_os_error() == Some(ERROR_MORE_DATA as i32) {
+                    room *= 4;
+                    continue;
+                }
+                return Vec::new();
+            }
+            // SAFETY: the call filled in the header at the start of `buf`.
+            let list = unsafe { &*buf.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+            let (assigned, listed) = (
+                list.NumberOfAssignedProcesses as usize,
+                list.NumberOfProcessIdsInList as usize,
+            );
+            if listed < assigned {
+                room = assigned + 16;
+                continue;
+            }
+            let first = header / size_of::<usize>();
+            return buf[first..first + listed.min(room)]
+                .iter()
+                .filter_map(|&p| u32::try_from(p).ok())
+                .collect();
+        }
+        Vec::new()
+    }
+
+    /// `try_wait` reaps what it finds exited (on Windows, only reads its
+    /// exit code: the handle stays open until the `Child` is dropped).
     pub fn has_exited(child: &mut Child) -> io::Result<(bool, bool)> {
         let exited = child.try_wait()?.is_some();
         Ok((exited, exited))
     }
 
-    pub fn is_alive(_pid: u32) -> bool {
-        false
+    pub fn is_alive(pid: u32) -> bool {
+        // SAFETY: OpenProcess takes plain values; a null result is an error.
+        let process = match owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })
+        {
+            Ok(p) => p,
+            // It exists but belongs to someone we may not query.
+            Err(e) => return e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32),
+        };
+        let mut code = 0u32;
+        // SAFETY: `process` is valid with query access; `code` is writable.
+        let ok = check(unsafe { GetExitCodeProcess(raw(&process), &mut code) });
+        ok.is_ok() && code == STILL_ACTIVE as u32
     }
 
     pub fn terminal_of(_pid: u32) -> Option<String> {

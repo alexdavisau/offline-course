@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Phase 10 gates. Runs every gate, continues past failures, prints a summary table.
 # Exit non-zero if any gate failed. GATES_SKIP_WINDOWS=1 skips the Windows cargo check.
+# GATES_REQUIRE_WINDOWS=1 turns any Windows-check skip (no target, no cross compiler or zig,
+# or GATES_SKIP_WINDOWS) into a FAIL; by default a skip does not fail the run.
 # Per-gate logs go to $GATES_LOG_DIR (default: a fresh temp dir, path printed at the end).
 cd "$(dirname "$0")/.." || exit 2
 LOG_DIR="${GATES_LOG_DIR:-$(mktemp -d)}"
@@ -58,6 +60,15 @@ gate() {
   return 0
 }
 skip() { NAMES+=("$1"); RESULTS+=("SKIP"); COUNTS+=("$2"); DETAILS+=(""); echo ">> $1: SKIPPED ($2)"; }
+# skip_windows REASON: a skip, or a FAIL under GATES_REQUIRE_WINDOWS=1.
+skip_windows() {
+  if [ "${GATES_REQUIRE_WINDOWS:-0}" = 1 ]; then
+    NAMES+=("windows check"); RESULTS+=("FAIL"); COUNTS+=("$1"); DETAILS+=("GATES_REQUIRE_WINDOWS=1: a skip fails")
+    FAILED=1; echo ">> windows check: FAIL (GATES_REQUIRE_WINDOWS=1, would skip: $1)"
+  else
+    skip "windows check" "$1"
+  fi
+}
 
 gate "fmt" none cargo fmt --check
 gate "clippy default" none cargo clippy --all-targets -- -D warnings
@@ -81,11 +92,11 @@ fi
 gate "validate modules" none bash -c 'cargo run -q -- validate modules/*'
 
 if [ "${GATES_SKIP_WINDOWS:-0}" = 1 ]; then
-  skip "windows check" "GATES_SKIP_WINDOWS=1"
+  skip_windows "GATES_SKIP_WINDOWS=1"
 elif ! command -v rustup >/dev/null || ! rustup target list --installed | grep -qx x86_64-pc-windows-gnu; then
-  skip "windows check" "target x86_64-pc-windows-gnu not installed"
+  skip_windows "target x86_64-pc-windows-gnu not installed"
 elif [ -z "${CC_x86_64_pc_windows_gnu:-}" ] && ! command -v x86_64-w64-mingw32-gcc >/dev/null && ! command -v zig >/dev/null; then
-  skip "windows check" "no mingw-w64 gcc and no zig (ring needs a C cross compiler)"
+  skip_windows "no mingw-w64 gcc and no zig (ring needs a C cross compiler)"
 else
   if [ -z "${CC_x86_64_pc_windows_gnu:-}" ] && ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
     ZW="$LOG_DIR/zigwrap"; mkdir -p "$ZW"

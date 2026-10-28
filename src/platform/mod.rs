@@ -1,12 +1,13 @@
 //! The one place that knows which OS it is on: the home folder, the browser
-//! launcher, the SSH tunnel hint and processes. Everything else asks this
-//! module.
+//! launcher, the SSH tunnel hint, processes, the course shell and WSL.
+//! Everything else asks this module.
 
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 pub mod process;
+pub mod shell;
 
 #[cfg(unix)]
 mod unix;
@@ -31,12 +32,16 @@ pub fn browser_command(url: &str) -> Vec<String> {
 /// Starts the default browser on `url` and does not wait for it.
 pub fn open_browser(url: &str) -> io::Result<()> {
     let argv = browser_command(url);
-    let mut child = Command::new(&argv[0])
+    let mut command = Command::new(&argv[0]);
+    command
         .args(&argv[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
+    // On Windows, `cmd` gets CREATE_NO_WINDOW, so no console window flashes
+    // when the app runs without a console of its own.
+    os::no_console_window(&mut command);
+    let mut child = command.spawn()?;
     // Reap the launcher so it never lingers as a zombie.
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -57,4 +62,20 @@ pub fn ssh_tunnel_hint(env: &dyn Fn(&str) -> Option<String>, port: u16) -> Optio
     Some(format!(
         "No browser here? From your own machine run:\n  ssh -L {port}:127.0.0.1:{port} {user}@{host}\nthen browse http://127.0.0.1:{port}"
     ))
+}
+
+/// Whether WSL is set up: `wsl.exe --status` exits 0 within 5 s. Always
+/// false off Windows. A yes is remembered for the app's lifetime; a no is
+/// asked again next time, as the learner may install WSL meanwhile.
+pub fn wsl_available() -> bool {
+    os::wsl_available()
+}
+
+/// Whether a lesson's processes keep the app's variable `name` because the
+/// OS needs it, beyond `crate::process::allowlisted`'s own list: on Windows
+/// `SystemRoot`, `ComSpec`, `TEMP` and the like (compared ignoring case, as
+/// Windows does), without which PowerShell and many programs fail. None
+/// elsewhere.
+pub fn os_keeps_env(name: &str) -> bool {
+    os::KEPT_ENV.iter().any(|k| k.eq_ignore_ascii_case(name))
 }

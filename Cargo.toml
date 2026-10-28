@@ -63,6 +63,13 @@ webpki-roots = "1.0.10"
 # A3: promoted from Cargo.lock. The no-echo password prompt (termios).
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# A1 (Alex 2026-10-28): Job Objects for process trees, process and thread
+# calls, and CREATE_NO_WINDOW. Already in Cargo.lock; only the API families
+# used are enabled (Win32_Security for CreateJobObjectW's attributes type,
+# ToolHelp to find a suspended child's thread).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
 [features]
 default = ["local"]
 # Learner-code paths: the PTY, Run, `command` and `sql_rows` checks and

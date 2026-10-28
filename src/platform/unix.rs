@@ -1,4 +1,22 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use super::shell::{find_program, CourseShell, ShellKind};
+
+/// Searched first by a lesson's terminal (see `shell::course_path`).
+pub const MIN_PATH: &[&str] = &[
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+];
+
+pub const PATH_SEPARATOR: &str = ":";
+
+/// No variables beyond `crate::process::allowlisted`'s own.
+pub const KEPT_ENV: &[&str] = &[];
 
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -13,4 +31,20 @@ pub fn browser_command(url: &str) -> Vec<String> {
         "xdg-open"
     };
     vec![program.to_string(), url.to_string()]
+}
+
+pub fn no_console_window(_command: &mut Command) {}
+
+pub fn wsl_available() -> bool {
+    false
+}
+
+pub fn course_shell() -> CourseShell {
+    if cfg!(target_os = "macos") && Path::new("/bin/zsh").is_file() {
+        return CourseShell::new(ShellKind::Zsh, "/bin/zsh", &["-f"]);
+    }
+    match find_program("bash") {
+        Some(bash) => CourseShell::new(ShellKind::Bash, &bash, &["--noprofile", "--norc"]),
+        None => CourseShell::new(ShellKind::Sh, "/bin/sh", &[]),
+    }
 }

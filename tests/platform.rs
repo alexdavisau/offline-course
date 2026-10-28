@@ -168,3 +168,73 @@ fn tree_end_kills_hup_ignorer() {
     }
     run.armed = false;
 }
+
+/// A grandchild that outlives its parent (`start /b` detaches `ping` from
+/// `cmd`, which then exits) is still in the tree's Job Object, so ending
+/// the tree ends it. Runs in CI (Task 12); not executable on Linux.
+#[cfg(windows)]
+#[test]
+fn job_end_kills_children() {
+    use platform::process::{is_alive, ProcessTree};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mut command = Command::new("cmd");
+    command
+        .args(["/c", "start", "/b", "ping", "-n", "60", "127.0.0.1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let (mut child, tree) = ProcessTree::spawn(&mut command).unwrap();
+    let leader = child.id();
+
+    // Wait for ping to join the job (anything other than cmd itself).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let others = loop {
+        let others: Vec<u32> = tree
+            .job_pids()
+            .into_iter()
+            .filter(|&p| p != leader)
+            .collect();
+        if !others.is_empty() {
+            break others;
+        }
+        assert!(Instant::now() < deadline, "ping never started in the job");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(others.iter().any(|&p| is_alive(p)), "{others:?}");
+
+    tree.end(Duration::from_millis(500));
+    let _ = child.wait();
+    tree.mark_reaped();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    for pid in others {
+        while is_alive(pid) {
+            assert!(Instant::now() < deadline, "{pid} still alive");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    assert!(tree.job_pids().is_empty(), "{:?}", tree.job_pids());
+}
+
+/// Terminal lessons on Windows run WSL when it is set up, else PowerShell
+/// without its profile. Runs in CI (Task 12).
+#[cfg(all(windows, feature = "local"))]
+#[test]
+fn course_shell_on_windows_is_wsl_or_powershell() {
+    let shell = trainer::pty::course_shell();
+    if platform::wsl_available() {
+        assert_eq!(shell.program, "wsl.exe");
+        assert!(shell.args.is_empty(), "{:?}", shell.args);
+    } else {
+        assert_eq!(shell.program, "powershell.exe");
+        assert_eq!(shell.args, ["-NoLogo", "-NoProfile"]);
+    }
+}
+
+/// Off Windows there is never a `wsl.exe` to use.
+#[cfg(not(windows))]
+#[test]
+fn wsl_is_never_available_off_windows() {
+    assert!(!platform::wsl_available());
+}
