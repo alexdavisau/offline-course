@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-10-28
+
+### Fixed
+
+- Two tests assumed macOS and failed on Linux: the check-environment test now looks at exported variables (dash sets `PS1` itself), and the tmpfs test uses a folder on disk instead of `/tmp`.
+
 ## [0.7.0] - 2026-10-27
 
 First tagged version. Everything up to Phase 7 (the course tester); earlier phases were never tagged. From here each finished phase bumps the minor version and fixes bump the patch.

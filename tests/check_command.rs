@@ -419,10 +419,11 @@ fn process_environment_is_allowlisted() {
         return;
     }
     let app_path = std::env::var("PATH").unwrap();
+    // Looks in the exported environment, not at shell variables: dash (Linux
+    // /bin/sh) sets PS1 itself even when the environment is empty.
     let script = r#"
         for v in COURSE_TEST_SECRET PYTHONPATH CDPATH PS1 COURSE_ENV_TEST_CHILD; do
-            eval "set=\${$v+x}"
-            [ -n "$set" ] && echo "{\"fail\": \"$v reached the check\"}"
+            env | grep -q "^$v=" && echo "{\"fail\": \"$v reached the check\"}"
         done
         [ "$TERM" = dumb ] || echo '{"fail": "TERM is not dumb"}'
         [ "$PATH" = "$WANT_PATH" ] || echo '{"fail": "PATH is not the app PATH"}'

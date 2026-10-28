@@ -1434,8 +1434,10 @@ mod tests {
     }
 
     #[test]
-    fn this_macs_temp_folder_is_not_a_tmpfs() {
-        let d = tempfile::tempdir().unwrap();
+    fn a_disk_folder_is_not_a_tmpfs() {
+        // Under the crate, not the system temp folder: on Linux /tmp is often
+        // a tmpfs itself.
+        let d = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let fs = scratch_fs(d.path()).unwrap();
         assert_ne!(fs.kind, "tmpfs");
         assert!(fs.bytes > 0);
