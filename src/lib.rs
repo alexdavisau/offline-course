@@ -11,6 +11,7 @@ pub mod image;
 pub mod insights;
 pub mod module;
 pub mod nvim;
+pub mod platform;
 pub mod process;
 pub mod progress;
 #[cfg(feature = "local")]

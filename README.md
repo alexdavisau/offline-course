@@ -31,6 +31,16 @@ cargo run -- validate modules/python modules/vim
 
 Author preview: add `?preview=1` to a lesson route, e.g. `#/l/python/hello?preview=1`. This shows a button that runs the lesson's check against its stored solution.
 
+## Using the app on a machine without a browser
+
+For a server you reach over SSH, run the app there and view it from your own machine. Progress syncs, so you can still read lessons anywhere.
+
+1. On the remote machine, run `trainer local`. Over SSH it prints the tunnel command for you.
+2. On your laptop, open the tunnel: `ssh -L 4747:127.0.0.1:4747 you@host`.
+3. On your laptop, browse <http://127.0.0.1:4747>.
+
+Use the same port on both sides (`--port` changes it). Lessons are marked on the machine running the app.
+
 ## Themes
 
 The look is a theme: colours, fonts, corner radius, an optional logo, and whether the game layer (XP, levels, streaks) shows. Built-ins: Arcade (default, dark), Playground and Studio (light). Change them at `#/settings/theme` (the **Theme** link in the header).

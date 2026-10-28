@@ -347,9 +347,9 @@ impl ValidateSandbox {
 }
 
 fn expand_home(p: &str) -> PathBuf {
-    match (p.strip_prefix("~"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
-            PathBuf::from(home).join(rest.trim_start_matches('/'))
+    match (p.strip_prefix("~"), trainer::platform::home_dir()) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            home.join(rest.trim_start_matches(['/', '\\']))
         }
         _ => PathBuf::from(p),
     }
@@ -424,8 +424,11 @@ fn run_local(
         }
         let url = format!("http://127.0.0.1:{port}/");
         println!("Training is running at {url}");
+        if let Some(hint) = trainer::platform::ssh_tunnel_hint(&|k| std::env::var(k).ok(), port) {
+            println!("{hint}");
+        }
         if open {
-            if let Err(e) = std::process::Command::new("open").arg(&url).spawn() {
+            if let Err(e) = trainer::platform::open_browser(&url) {
                 eprintln!("could not open a browser: {e}");
             }
         }
