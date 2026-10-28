@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { parseArgs, insideRepo, MODES, DEFAULT_RESULTS, recordHistory } from "../run.mjs";
+import { parseArgs, insideRepo, MODES, DEFAULT_RESULTS, recordHistory, gitCommit } from "../run.mjs";
 
 test("defaults: quick, every course, time seed, results under ~/.local/share, short host name", () => {
   const o = parseArgs([], { cwd: "/x", hostname: "Alexs-MBP.local" });
@@ -58,4 +58,15 @@ test("recordHistory: history that can't be written is a warning, not a crash", a
   assert.equal(good.added, 1);
   assert.equal(good.comparison.building, true);
   fs.rmSync(dir, { recursive: true });
+});
+
+test("gitCommit: TESTER_COMMIT wins; outside a git checkout it is null, not a crash", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  assert.equal(gitCommit({ env: { TESTER_COMMIT: " abc1234 " } }), "abc1234");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tester-nogit-"));
+  try {
+    assert.equal(gitCommit({ env: {}, repo: dir }), null);
+    assert.equal(gitCommit({ env: { TESTER_COMMIT: "  " }, repo: dir }), null);
+  } finally { fs.rmSync(dir, { recursive: true }); }
 });

@@ -89,10 +89,16 @@ export function insideRepo(dir, repo = REPO) {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
-function gitCommit() {
-  const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: REPO, encoding: "utf8" });
+/**
+ * The commit for the summary: `TESTER_COMMIT` when set (the nightly image has
+ * no `.git`), else the repo's short HEAD (`+dirty` with tracked changes),
+ * else null.
+ */
+export function gitCommit({ env = process.env, repo = REPO } = {}) {
+  if (env.TESTER_COMMIT?.trim()) return env.TESTER_COMMIT.trim();
+  const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: repo, encoding: "utf8" });
   if (head.status !== 0) return null;
-  const dirty = spawnSync("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: REPO, encoding: "utf8" });
+  const dirty = spawnSync("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: repo, encoding: "utf8" });
   return head.stdout.trim() + (dirty.stdout?.trim() ? "+dirty" : "");
 }
 
