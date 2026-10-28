@@ -2,6 +2,7 @@ use super::{CheckContext, CheckOutcome};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "local")]
 use {
+    crate::platform::process::{has_exited, ProcessTree},
     crate::process::{allowlisted, spawn_lock},
     std::io::{self, Read},
     std::process::{Child, Command, ExitStatus, Stdio},
@@ -93,66 +94,16 @@ fn collect(
     }
 }
 
-/// Whether the child has exited, without reaping it: it stays a zombie, so
-/// its pid, which is also its process group's id, can't be reused before
-/// [`end_group`] has run.
-#[cfg(all(feature = "local", unix))]
-fn exited_unreaped(pid: i32) -> io::Result<bool> {
-    loop {
-        // SAFETY: `info` is a plain C struct that waitid fills in; zeroed is
-        // a valid value for it, and si_pid stays 0 when nothing has exited.
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
-        // SAFETY: `info` is a valid, writable siginfo_t for the call.
-        let r = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) };
-        if r == 0 {
-            // SAFETY: waitid succeeded, so si_pid is set (0 if still running).
-            return Ok(unsafe { info.si_pid() } != 0);
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
-        }
-    }
-}
-
-/// Ends every process in the group `pgid` with SIGKILL. A group with nothing
-/// left in it but the unreaped leader may answer ESRCH (or EPERM on macOS);
-/// either way there is nothing more to end, so the result is ignored.
-#[cfg(all(feature = "local", unix))]
-fn end_group(pgid: i32) {
-    // SAFETY: killpg takes plain integers and has no memory effects.
-    let _ = unsafe { libc::killpg(pgid, libc::SIGKILL) };
-}
-
-/// Whether the child has exited. On Unix it is left unreaped (see
-/// [`exited_unreaped`]); elsewhere `try_wait` reaps it.
-#[cfg(feature = "local")]
-fn has_exited(child: &mut Child) -> io::Result<bool> {
-    #[cfg(unix)]
-    {
-        exited_unreaped(child.id() as i32)
-    }
-    #[cfg(not(unix))]
-    {
-        child.try_wait().map(|s| s.is_some())
-    }
-}
-
-/// Ends the child and, on Unix, its whole process group (its background
+/// Ends the child's whole tree (on Unix its process group: its background
 /// jobs, and a foreground grandchild that would outlive a killed shell),
-/// then reaps it. The group is ended while the leader is still unreaped, so
-/// its id can't have been reused. Called on timeout and after a normal exit
-/// alike: a check's leftover job is ended quietly. Elsewhere only the child
-/// itself is killed, and only when it is still running.
+/// then the child itself, and reaps it. The tree is ended while the leader
+/// is still unreaped, so its id can't have been reused. Called on timeout
+/// and after a normal exit alike: a check's leftover job is ended quietly,
+/// with no grace after SIGHUP.
 #[cfg(feature = "local")]
-fn end_and_reap(child: &mut Child) -> io::Result<ExitStatus> {
-    #[cfg(unix)]
-    end_group(child.id() as i32);
-    #[cfg(not(unix))]
-    if child.try_wait()?.is_none() {
-        let _ = child.kill();
-    }
+fn end_and_reap(child: &mut Child, tree: &ProcessTree) -> io::Result<ExitStatus> {
+    tree.end(Duration::ZERO);
+    let _ = child.kill();
     child.wait()
 }
 
@@ -239,11 +190,7 @@ fn spawn_and_wait(
         let (var, value) = crate::nvim::NO_LOG;
         command.env(var, value);
     }
-    // Its own process group, so the check's descendants can be ended
-    // together (`end_and_reap`).
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command
+    command
         .args(&cmd[1..])
         .current_dir(ctx.work_dir)
         .env("MODULE_DIR", ctx.module_dir)
@@ -251,9 +198,10 @@ fn spawn_and_wait(
         .env("WORK_DIR", ctx.work_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| not_installed())?;
+        .stderr(Stdio::piped());
+    // A tree of its own, so the check's descendants can be ended together
+    // (`end_and_reap`).
+    let (mut child, tree) = ProcessTree::spawn(&mut command).map_err(|_| not_installed())?;
     drop(spawned);
     let readers = (|| {
         let out = child.stdout.take().map(|p| spawn_reader("check-stdout", p));
@@ -263,7 +211,7 @@ fn spawn_and_wait(
     let (stdout_rx, stderr_rx) = match readers {
         Ok(r) => r,
         Err(_) => {
-            let _ = end_and_reap(&mut child);
+            let _ = end_and_reap(&mut child, &tree);
             return Err("couldn't read the program's output".to_string());
         }
     };
@@ -271,17 +219,17 @@ fn spawn_and_wait(
     let deadline = Instant::now() + Duration::from_secs(timeout_secs);
     let status = loop {
         match has_exited(&mut child) {
-            Ok(true) => match end_and_reap(&mut child) {
+            Ok(true) => match end_and_reap(&mut child, &tree) {
                 Ok(status) => break Some(status),
                 Err(_) => return Err(lost_track()),
             },
             Ok(false) if Instant::now() >= deadline => {
-                let _ = end_and_reap(&mut child);
+                let _ = end_and_reap(&mut child, &tree);
                 break None;
             }
             Ok(false) => thread::sleep(POLL),
             Err(_) => {
-                let _ = end_and_reap(&mut child);
+                let _ = end_and_reap(&mut child, &tree);
                 return Err(lost_track());
             }
         }

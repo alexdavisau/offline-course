@@ -1,9 +1,12 @@
 //! The one place that knows which OS it is on: the home folder, the browser
-//! launcher and the SSH tunnel hint. Everything else asks this module.
+//! launcher, the SSH tunnel hint and processes. Everything else asks this
+//! module.
 
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+
+pub mod process;
 
 #[cfg(unix)]
 mod unix;

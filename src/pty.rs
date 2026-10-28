@@ -1,13 +1,13 @@
-//! Pseudo-terminal sessions. All OS-specific process and terminal code lives here.
+//! Pseudo-terminal sessions. Ending what runs on one is `crate::platform::process`'s job.
 
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{anyhow, Context};
 
+use crate::platform::process::ProcessTree;
 use crate::process::{allowlisted, spawn_lock};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
@@ -138,8 +138,9 @@ pub fn clean_env(
 pub struct PtySession {
     master: Mutex<Box<dyn MasterPty + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
-    /// The slave's name, for finding background jobs on this terminal.
-    tty: Option<String>,
+    /// The child, its group and every process on this terminal (its
+    /// background jobs), for `kill`.
+    tree: Option<ProcessTree>,
     reader: Arc<Mutex<Box<dyn Read + Send>>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
 }
@@ -202,13 +203,13 @@ impl PtySession {
         drop(pair.slave);
         drop(spawned);
         // Read now, while the child is certainly unreaped (its pid cannot be reused yet).
-        let tty = child.process_id().and_then(tty_of);
+        let tree = child.process_id().map(ProcessTree::adopt);
         let reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
         Ok(PtySession {
             master: Mutex::new(pair.master),
             child: Mutex::new(child),
-            tty,
+            tree,
             reader: Arc::new(Mutex::new(reader)),
             writer: Arc::new(Mutex::new(writer)),
         })
@@ -241,43 +242,19 @@ impl PtySession {
     }
 
     /// Ends everything running on this terminal: the child and any background
-    /// jobs it left behind. Sends SIGHUP, waits up to 300 ms, then SIGKILL.
-    ///
-    /// Jobs are the processes whose controlling terminal is this one, listed
-    /// once up front: when the child (the session leader) exits, the terminal
-    /// is revoked and they can no longer be found that way. The terminal
-    /// cannot be reassigned while this session holds the master side.
-    /// The child's process group (its pid: portable-pty makes it a session
-    /// leader) is signalled only while the child is unreaped, checked under
-    /// the same lock, and a job is only re-signalled while it is seen alive,
-    /// so a reused pid is not hit. May reap the child; `wait` still reports
-    /// its status afterwards.
+    /// jobs it left behind. Sends SIGHUP, waits up to 300 ms, then SIGKILL
+    /// (see `ProcessTree::end`), under the child's lock so `wait` cannot reap
+    /// it meanwhile; then kills the child itself if it still runs. The
+    /// terminal cannot be reassigned to another session while this one holds
+    /// the master side. May reap the child; `wait` still reports its status
+    /// afterwards.
     pub fn kill(&self) {
         let mut child = lock(&self.child);
-        let own = child.process_id().map(|p| p.to_string());
-        let mut jobs = self.tty.as_deref().map(on_terminal).unwrap_or_default();
-        jobs.retain(|p| Some(p) != own.as_ref());
-        for signal in ["-HUP", "-KILL"] {
-            if let (Ok(None), Some(pid)) = (child.try_wait(), &own) {
-                quiet("/bin/kill", &[signal, "--", &format!("-{pid}")]);
-            }
-            jobs.retain(|p| alive(p));
-            if !jobs.is_empty() {
-                let pids: Vec<&str> = jobs.iter().map(String::as_str).collect();
-                quiet("/bin/kill", &[&[signal, "--"][..], &pids].concat());
-            }
-            let deadline = Instant::now() + KILL_GRACE;
-            loop {
-                let reaped = !matches!(child.try_wait(), Ok(None));
-                jobs.retain(|p| alive(p));
-                if reaped && jobs.is_empty() {
-                    return;
-                }
-                if Instant::now() >= deadline {
-                    break;
-                }
-                std::thread::sleep(WAIT_POLL);
-            }
+        if let Some(tree) = &self.tree {
+            tree.end(KILL_GRACE);
+        }
+        if let Ok(None) = child.try_wait() {
+            let _ = child.kill();
         }
     }
 }
@@ -287,62 +264,6 @@ impl Drop for PtySession {
         self.kill();
         let _ = lock(&self.child).wait();
     }
-}
-
-/// Runs a signalling helper, ignoring its output; true if it exited 0.
-/// "No such process" is an expected outcome, not an error.
-fn quiet(program: &str, args: &[&str]) -> bool {
-    Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-fn alive(pid: &str) -> bool {
-    quiet("/bin/kill", &["-0", pid])
-}
-
-/// Runs `/bin/ps` with `args`. Its stdout pipe is created under the spawn
-/// lock (see `spawn_lock`), which is released before the output is read.
-fn ps(args: &[&str]) -> Option<std::process::Output> {
-    let child = {
-        let _spawned = spawn_lock();
-        Command::new("/bin/ps")
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?
-    };
-    child.wait_with_output().ok()
-}
-
-/// Pids of the processes whose controlling terminal is `tty`. (`ps` rather
-/// than `pgrep -t`, which matches nothing on current macOS.)
-fn on_terminal(tty: &str) -> Vec<String> {
-    let Some(out) = ps(&["-ax", "-o", "pid=,tty="]) else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| {
-            let mut cols = line.split_whitespace();
-            let (pid, t) = (cols.next()?, cols.next()?);
-            (t == tty).then(|| pid.to_string())
-        })
-        .collect()
-}
-
-/// The name of `pid`'s controlling terminal as `ps` gives it (e.g. `ttys012`).
-fn tty_of(pid: u32) -> Option<String> {
-    let out = ps(&["-o", "tty=", "-p", &pid.to_string()])?;
-    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let valid = name.starts_with("tty") && name.bytes().all(|b| b.is_ascii_alphanumeric());
-    valid.then_some(name)
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {

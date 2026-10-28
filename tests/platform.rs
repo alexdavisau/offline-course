@@ -58,3 +58,99 @@ fn ssh_hint_fallbacks() {
     let short = hint(&[("SSH_CONNECTION", "10.0.0.2 5000")]);
     assert!(short.contains("@<this host>"), "{short}");
 }
+
+/// A process spawned under a pseudo-terminal reports that terminal: `pts/N`
+/// on Linux (where `ps`-style `tty` names never appear), `ttysNNN` on macOS.
+#[cfg(all(unix, feature = "local"))]
+#[test]
+fn terminal_of_parses_pts_names() {
+    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+    let pair = native_pty_system()
+        .openpty(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .unwrap();
+    let mut builder = CommandBuilder::new("sleep");
+    builder.arg("60");
+    let mut child = pair.slave.spawn_command(builder).unwrap();
+    let pid = child.process_id().unwrap();
+    let name = platform::process::terminal_of(pid);
+    let _ = child.kill();
+    let _ = child.wait();
+    let name = name.expect("sleep under a pty has a terminal");
+    let prefix = if cfg!(target_os = "macos") {
+        "tty"
+    } else {
+        "pts/"
+    };
+    assert!(name.starts_with(prefix), "{name}");
+}
+
+/// Ends the shell and its job if the test fails part-way, so a failing
+/// assertion never leaves `sleep 60` behind.
+#[cfg(unix)]
+struct Cleanup {
+    child: std::process::Child,
+    job: Option<u32>,
+    armed: bool,
+}
+
+#[cfg(unix)]
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Some(pid) = self.job {
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn tree_end_kills_hup_ignorer() {
+    use platform::process::{is_alive, ProcessTree};
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", r#"trap "" HUP; sleep 60 & echo $!; wait"#])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped());
+    let (child, tree) = ProcessTree::spawn(&mut command).unwrap();
+    let mut run = Cleanup {
+        child,
+        job: None,
+        armed: true,
+    };
+    let shell = run.child.id();
+    let mut line = String::new();
+    BufReader::new(run.child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let sleep: u32 = line.trim().parse().expect("the job's pid");
+    run.job = Some(sleep);
+    assert!(is_alive(shell) && is_alive(sleep));
+
+    tree.end(Duration::from_millis(500));
+    let _ = run.child.wait();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    for pid in [shell, sleep] {
+        while is_alive(pid) {
+            assert!(Instant::now() < deadline, "{pid} still alive (or unreaped)");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    run.armed = false;
+}
