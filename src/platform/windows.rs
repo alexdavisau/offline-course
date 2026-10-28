@@ -1,14 +1,17 @@
 use std::path::PathBuf;
 
 pub fn home_dir() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("USERPROFILE") {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+    if let Some(p) = var("USERPROFILE") {
         return Some(PathBuf::from(p));
     }
-    let mut p = PathBuf::from(std::env::var_os("HOMEDRIVE")?);
-    p.push(std::env::var_os("HOMEPATH")?);
+    let mut p = PathBuf::from(var("HOMEDRIVE")?);
+    p.push(var("HOMEPATH")?);
     Some(p)
 }
 
+/// The URL must not contain cmd metacharacters (& ^ % and so on); fine for the
+/// app's 127.0.0.1 URLs.
 pub fn browser_command(url: &str) -> Vec<String> {
     ["cmd", "/c", "start", "", url]
         .iter()

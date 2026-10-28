@@ -35,3 +35,26 @@ fn ssh_hint_only_over_ssh() {
     );
     assert!(hint.contains("http://127.0.0.1:4747"), "{hint}");
 }
+
+#[test]
+fn ssh_hint_fallbacks() {
+    let hint = |pairs: &[(&str, &str)]| {
+        let env = |k: &str| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| v.to_string())
+        };
+        platform::ssh_tunnel_hint(&env, 4747).unwrap()
+    };
+    let conn = ("SSH_CONNECTION", "10.0.0.2 5000 10.0.0.9 22");
+
+    let no_user = hint(&[conn]);
+    assert!(no_user.contains("<user>@10.0.0.9"), "{no_user}");
+
+    let windows = hint(&[conn, ("USERNAME", "sam")]);
+    assert!(windows.contains("sam@10.0.0.9"), "{windows}");
+
+    let short = hint(&[("SSH_CONNECTION", "10.0.0.2 5000")]);
+    assert!(short.contains("@<this host>"), "{short}");
+}

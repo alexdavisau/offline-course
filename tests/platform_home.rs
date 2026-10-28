@@ -8,4 +8,14 @@ fn home_dir_reads_the_platform_variable() {
         std::env::set_var("HOME", &dir);
     }
     assert_eq!(trainer::platform::home_dir(), Some(dir));
+
+    // Empty values count as unset (sequential in this one test: no race).
+    if cfg!(windows) {
+        std::env::set_var("USERPROFILE", "");
+        std::env::set_var("HOMEDRIVE", "");
+        std::env::set_var("HOMEPATH", "");
+    } else {
+        std::env::set_var("HOME", "");
+    }
+    assert_eq!(trainer::platform::home_dir(), None);
 }

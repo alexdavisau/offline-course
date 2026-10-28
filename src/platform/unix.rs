@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    std::env::var_os("HOME")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
 }
 
 pub fn browser_command(url: &str) -> Vec<String> {
