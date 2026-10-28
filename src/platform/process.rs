@@ -4,6 +4,7 @@
 
 use std::io;
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// A spawned child and what it starts. On Unix: the child's process group
@@ -11,8 +12,15 @@ use std::time::Duration;
 /// terminal (a pseudo-terminal's shell), every process on that terminal,
 /// which takes in background jobs that job control moved to groups of their
 /// own.
+///
+/// The owner of the leader's `Child` handle reaps it, and must call
+/// [`ProcessTree::mark_reaped`] as soon as that handle reports an exit
+/// status (from `wait` or `try_wait`). Once marked, `end` never signals the
+/// leader's group again: the kernel may already have given that id to an
+/// unrelated process.
 pub struct ProcessTree {
     inner: imp::Tree,
+    reaped: AtomicBool,
 }
 
 impl ProcessTree {
@@ -33,27 +41,43 @@ impl ProcessTree {
     pub fn adopt(pid: u32) -> ProcessTree {
         ProcessTree {
             inner: imp::Tree::new(pid),
+            reaped: AtomicBool::new(false),
         }
+    }
+
+    /// Records that the leader has been reaped (its `Child` handle reported
+    /// an exit status), so its group id is no longer ours to signal.
+    pub fn mark_reaped(&self) {
+        self.reaped.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether `child`, this tree's leader, has exited. On Unix it is left
+    /// unreaped (a zombie), so its pid, which is also the group id, stays
+    /// reserved until `end` has run; where the OS reaps it here, the tree is
+    /// marked reaped.
+    pub fn has_exited(&self, child: &mut Child) -> io::Result<bool> {
+        let (exited, reaped) = imp::has_exited(child)?;
+        if reaped {
+            self.mark_reaped();
+        }
+        Ok(exited)
     }
 
     /// Ends the tree: SIGHUP on Unix, then SIGKILL once everything has gone
     /// or after `grace`, to the whole group and every process on the
-    /// terminal. Waits up to `grace` again for them to die. The leader is
-    /// left unreaped for its owner's `wait`, and its group is signalled only
-    /// while it is unreaped, so a reused id is never hit; the caller must not
-    /// reap it concurrently. Terminal processes are listed once, up front
-    /// (the terminal is revoked when the leader exits), and each is
-    /// re-signalled only while it is seen alive.
+    /// terminal; with a zero `grace`, SIGKILL follows SIGHUP at once. Waits
+    /// up to `grace` again for them to die. The leader is left unreaped for
+    /// its owner's `wait`. Its group is signalled only while the tree is not
+    /// marked reaped and the leader is still an unreaped child of ours, so a
+    /// reused id is never hit; the caller must not reap it concurrently.
+    /// Terminal processes are listed once, up front (the terminal is revoked
+    /// when the leader exits), and that half runs even after the reap: each
+    /// is re-signalled only while it is still the same process (on Linux,
+    /// the same start time). Our own process and process group are never
+    /// signalled.
     pub fn end(&self, grace: Duration) {
-        self.inner.end(grace)
+        self.inner.end(grace, !self.reaped.load(Ordering::SeqCst))
     }
-}
-
-/// Whether `child` has exited. On Unix it is left unreaped (a zombie), so
-/// its pid, which is also its tree's group id, cannot be reused before
-/// [`ProcessTree::end`] has run.
-pub fn has_exited(child: &mut Child) -> io::Result<bool> {
-    imp::has_exited(child)
 }
 
 /// Whether a process with this pid exists (on Unix, `kill(pid, 0)`; an
@@ -75,13 +99,15 @@ pub fn processes_on_terminal(tty: &str) -> Vec<u32> {
     imp::processes_on_terminal(tty)
 }
 
-/// Terminal names are `tty` plus letters and digits, or `pts/` plus digits.
+/// Terminal names are `tty` plus at least one letter or digit, or `pts/`
+/// plus digits.
 #[cfg_attr(not(unix), allow(dead_code))]
 fn valid_terminal_name(name: &str) -> bool {
     if let Some(n) = name.strip_prefix("pts/") {
         return !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
     }
-    name.starts_with("tty") && name.bytes().all(|b| b.is_ascii_alphanumeric())
+    name.strip_prefix("tty")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 #[cfg(unix)]
@@ -126,7 +152,11 @@ mod imp {
             }
         }
 
-        fn leader(&self) -> Leader {
+        /// `group_allowed` is false once the owner has reaped the leader.
+        fn leader(&self, group_allowed: bool) -> Leader {
+            if !group_allowed {
+                return Leader::Gone;
+            }
             match exited_unreaped(self.leader) {
                 Ok(false) => Leader::Running,
                 Ok(true) => Leader::Exited,
@@ -134,25 +164,36 @@ mod imp {
             }
         }
 
-        pub fn end(&self, grace: Duration) {
+        pub fn end(&self, grace: Duration, group_allowed: bool) {
+            self.end_with(grace, group_allowed, &mut send);
+        }
+
+        /// `end`, with the signalling passed in so tests can record it.
+        fn end_with(
+            &self,
+            grace: Duration,
+            group_allowed: bool,
+            signal_to: &mut dyn FnMut(Target, libc::c_int),
+        ) {
+            let me = std::process::id();
             let mut jobs = self
                 .tty
                 .as_deref()
-                .map(super::processes_on_terminal)
+                .map(jobs_on_terminal)
                 .unwrap_or_default();
-            jobs.retain(|&p| p != self.leader);
+            jobs.retain(|j| j.pid != self.leader && j.pid != me);
             for signal in [libc::SIGHUP, libc::SIGKILL] {
-                if self.leader() != Leader::Gone {
-                    signal_group(self.leader, signal);
+                if self.leader(group_allowed) != Leader::Gone {
+                    signal_to(Target::Group(self.leader), signal);
                 }
-                jobs.retain(|&p| is_alive(p));
-                for &p in &jobs {
-                    signal_pid(p, signal);
+                jobs.retain(Job::unchanged);
+                for j in &jobs {
+                    signal_to(Target::Pid(j.pid), signal);
                 }
                 let deadline = Instant::now() + grace;
                 loop {
-                    jobs.retain(|&p| is_alive(p));
-                    if jobs.is_empty() && self.leader() != Leader::Running {
+                    jobs.retain(Job::unchanged);
+                    if jobs.is_empty() && self.leader(group_allowed) != Leader::Running {
                         break;
                     }
                     if Instant::now() >= deadline {
@@ -164,13 +205,42 @@ mod imp {
         }
     }
 
+    /// What a signal is sent to.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Target {
+        Group(u32),
+        Pid(u32),
+    }
+
+    fn send(target: Target, signal: libc::c_int) {
+        match target {
+            Target::Group(pgid) => signal_group(pgid, signal),
+            Target::Pid(pid) => signal_pid(pid, signal),
+        }
+    }
+
+    /// A process found on the terminal, with what identifies it beyond its
+    /// pid (see `identity`).
+    struct Job {
+        pid: u32,
+        identity: u64,
+    }
+
+    impl Job {
+        /// Whether `pid` still names the same, living (or unreaped) process.
+        fn unchanged(&self) -> bool {
+            identity(self.pid) == Some(self.identity)
+        }
+    }
+
     /// Makes the child the leader of a new process group.
     pub fn new_group(command: &mut Command) {
         std::os::unix::process::CommandExt::process_group(command, 0);
     }
 
-    pub fn has_exited(child: &mut Child) -> io::Result<bool> {
-        exited_unreaped(child.id())
+    /// Exited, and never reaped here.
+    pub fn has_exited(child: &mut Child) -> io::Result<(bool, bool)> {
+        Ok((exited_unreaped(child.id())?, false))
     }
 
     /// Whether our child `pid` has exited, without reaping it. An error
@@ -211,8 +281,9 @@ mod imp {
     }
 
     /// "No such process" is an expected outcome, so the result is ignored.
+    /// Never our own process.
     fn signal_pid(pid: u32, signal: libc::c_int) {
-        if let Some(pid) = to_pid(pid) {
+        if let Some(pid) = to_pid(pid).filter(|_| pid != std::process::id()) {
             // SAFETY: kill takes plain integers and has no memory effects.
             let _ = unsafe { libc::kill(pid, signal) };
         }
@@ -220,28 +291,50 @@ mod imp {
 
     /// A group with nothing left in it but the unreaped leader may answer
     /// ESRCH (or EPERM on macOS); either way there is nothing more to end.
+    /// Never group 1 (init's) nor our own group.
     fn signal_group(pgid: u32, signal: libc::c_int) {
-        // Group 1 would be init's; never ours.
-        if let Some(pgid) = to_pid(pgid).filter(|&p| p > 1) {
+        // SAFETY: getpgrp takes no arguments and has no memory effects.
+        let own = unsafe { libc::getpgrp() };
+        if let Some(pgid) = to_pid(pgid).filter(|&p| p > 1 && p != own) {
             // SAFETY: killpg takes plain integers and has no memory effects.
             let _ = unsafe { libc::killpg(pgid, signal) };
         }
     }
 
+    /// `tty_nr` and `starttime` (fields 7 and 22) of `pid`'s stat line.
+    #[cfg(target_os = "linux")]
+    fn read_stat(pid: u32) -> Option<(u32, u64)> {
+        parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    }
+
+    /// Fields after the command name, which is in parentheses and may itself
+    /// contain spaces and parentheses: `tty_nr` is the fifth, `starttime`
+    /// the twentieth.
+    #[cfg(target_os = "linux")]
+    fn parse_stat(stat: &str) -> Option<(u32, u64)> {
+        let rest = &stat[stat.rfind(')')? + 1..];
+        let fields: Vec<&str> = rest.split_whitespace().collect();
+        let tty_nr: i64 = fields.get(4)?.parse().ok()?;
+        let start: u64 = fields.get(19)?.parse().ok()?;
+        Some((u32::try_from(tty_nr).ok()?, start))
+    }
+
     #[cfg(target_os = "linux")]
     pub fn terminal_of(pid: u32) -> Option<String> {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        let name = terminal_name(stat_tty_nr(&stat)?)?;
+        checked_name(read_stat(pid)?.0)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn checked_name(tty_nr: u32) -> Option<String> {
+        let name = terminal_name(tty_nr)?;
         valid_terminal_name(&name).then_some(name)
     }
 
-    /// `tty_nr`, the fifth field after the command name; that name is in
-    /// parentheses and may itself contain spaces and parentheses.
+    /// A process's start time (clock ticks after boot): a pid reused by a
+    /// new process gets a different one.
     #[cfg(target_os = "linux")]
-    fn stat_tty_nr(stat: &str) -> Option<u32> {
-        let rest = &stat[stat.rfind(')')? + 1..];
-        let nr: i64 = rest.split_whitespace().nth(4)?.parse().ok()?;
-        u32::try_from(nr).ok()
+    fn identity(pid: u32) -> Option<u64> {
+        read_stat(pid).map(|(_, start)| start)
     }
 
     /// The `/dev` name of a terminal device number, as `ps` would print it:
@@ -262,12 +355,24 @@ mod imp {
 
     #[cfg(target_os = "linux")]
     pub fn processes_on_terminal(tty: &str) -> Vec<u32> {
+        jobs_on_terminal(tty).into_iter().map(|j| j.pid).collect()
+    }
+
+    /// Each process on `tty` with its start time, from one read of its stat.
+    #[cfg(target_os = "linux")]
+    fn jobs_on_terminal(tty: &str) -> Vec<Job> {
         let Ok(entries) = std::fs::read_dir("/proc") else {
             return Vec::new();
         };
         entries
             .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
-            .filter(|&pid| terminal_of(pid).as_deref() == Some(tty))
+            .filter_map(|pid| {
+                let (tty_nr, start) = read_stat(pid)?;
+                (checked_name(tty_nr).as_deref() == Some(tty)).then_some(Job {
+                    pid,
+                    identity: start,
+                })
+            })
             .collect()
     }
 
@@ -298,6 +403,21 @@ mod imp {
         valid_terminal_name(&name).then_some(name)
     }
 
+    /// Without `/proc`, only whether the pid exists: a reused pid is not
+    /// told apart here (as before; `ps -o lstart` could, at a spawn per check).
+    #[cfg(not(target_os = "linux"))]
+    fn identity(pid: u32) -> Option<u64> {
+        is_alive(pid).then_some(0)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn jobs_on_terminal(tty: &str) -> Vec<Job> {
+        processes_on_terminal(tty)
+            .into_iter()
+            .map(|pid| Job { pid, identity: 0 })
+            .collect()
+    }
+
     /// `ps` rather than `pgrep -t`, which matches nothing on current macOS.
     #[cfg(not(target_os = "linux"))]
     pub fn processes_on_terminal(tty: &str) -> Vec<u32> {
@@ -313,14 +433,70 @@ mod imp {
             .collect()
     }
 
+    #[cfg(test)]
+    mod group_tests {
+        use super::*;
+
+        /// A `sleep 60` leading its own group, killed and reaped on drop.
+        struct Leader(std::process::Child);
+
+        impl Leader {
+            fn spawn() -> Leader {
+                let mut command = Command::new("sleep");
+                command.arg("60");
+                new_group(&mut command);
+                Leader(command.spawn().unwrap())
+            }
+        }
+
+        impl Drop for Leader {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        fn recorded(group_allowed: bool) -> (u32, Vec<Target>) {
+            let leader = Leader::spawn();
+            let pid = leader.0.id();
+            let tree = Tree::new(pid);
+            let mut sent = Vec::new();
+            tree.end_with(Duration::ZERO, group_allowed, &mut |t, _| sent.push(t));
+            (pid, sent)
+        }
+
+        /// The leader still runs and is unreaped, so only the reaped mark can
+        /// stop the group being signalled: it stands in for a reaped leader
+        /// whose id was reused.
+        #[test]
+        fn group_never_signalled_once_marked_reaped() {
+            let (pid, sent) = recorded(false);
+            assert!(!sent.contains(&Target::Group(pid)), "{sent:?}");
+        }
+
+        #[test]
+        fn unreaped_leader_group_is_signalled() {
+            let (pid, sent) = recorded(true);
+            assert_eq!(sent, [Target::Group(pid), Target::Group(pid)]);
+        }
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     mod tests {
         use super::*;
 
         #[test]
-        fn tty_nr_after_a_command_name_with_spaces_and_parens() {
-            let stat = "42 (a b) (c)) S 1 42 42 34820 42 4194560";
-            assert_eq!(stat_tty_nr(stat), Some(34820));
+        fn stat_fields_after_a_command_name_with_spaces_and_parens() {
+            let stat = "42 (a b) (c)) S 1 42 42 34820 42 4194560 1 0 0 0 0 0 0 0 20 0 1 0 98765 0";
+            assert_eq!(parse_stat(stat), Some((34820, 98765)));
+        }
+
+        #[test]
+        fn identity_is_stable_for_a_living_process() {
+            let me = std::process::id();
+            assert!(identity(me).is_some());
+            assert_eq!(identity(me), identity(me));
+            assert_eq!(identity(0), None);
         }
 
         #[test]
@@ -353,13 +529,15 @@ mod imp {
             Tree
         }
 
-        pub fn end(&self, _grace: Duration) {}
+        pub fn end(&self, _grace: Duration, _group_allowed: bool) {}
     }
 
     pub fn new_group(_command: &mut Command) {}
 
-    pub fn has_exited(child: &mut Child) -> io::Result<bool> {
-        child.try_wait().map(|s| s.is_some())
+    /// `try_wait` reaps what it finds exited.
+    pub fn has_exited(child: &mut Child) -> io::Result<(bool, bool)> {
+        let exited = child.try_wait()?.is_some();
+        Ok((exited, exited))
     }
 
     pub fn is_alive(_pid: u32) -> bool {
@@ -384,7 +562,7 @@ mod tests {
         for ok in ["pts/0", "pts/12", "ttys012", "tty1", "ttyS0"] {
             assert!(valid_terminal_name(ok), "{ok}");
         }
-        for bad in ["", "?", "pts/", "pts/a", "console", "tty/1", "-"] {
+        for bad in ["", "?", "tty", "pts/", "pts/a", "console", "tty/1", "-"] {
             assert!(!valid_terminal_name(bad), "{bad}");
         }
     }

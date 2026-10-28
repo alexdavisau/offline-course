@@ -2,7 +2,7 @@ use super::{CheckContext, CheckOutcome};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "local")]
 use {
-    crate::platform::process::{has_exited, ProcessTree},
+    crate::platform::process::ProcessTree,
     crate::process::{allowlisted, spawn_lock},
     std::io::{self, Read},
     std::process::{Child, Command, ExitStatus, Stdio},
@@ -99,12 +99,14 @@ fn collect(
 /// then the child itself, and reaps it. The tree is ended while the leader
 /// is still unreaped, so its id can't have been reused. Called on timeout
 /// and after a normal exit alike: a check's leftover job is ended quietly,
-/// with no grace after SIGHUP.
+/// SIGHUP then SIGKILL at once (zero grace).
 #[cfg(feature = "local")]
 fn end_and_reap(child: &mut Child, tree: &ProcessTree) -> io::Result<ExitStatus> {
     tree.end(Duration::ZERO);
     let _ = child.kill();
-    child.wait()
+    let status = child.wait();
+    tree.mark_reaped();
+    status
 }
 
 fn fail(msg: impl Into<String>) -> CheckOutcome {
@@ -218,7 +220,7 @@ fn spawn_and_wait(
 
     let deadline = Instant::now() + Duration::from_secs(timeout_secs);
     let status = loop {
-        match has_exited(&mut child) {
+        match tree.has_exited(&mut child) {
             Ok(true) => match end_and_reap(&mut child, &tree) {
                 Ok(status) => break Some(status),
                 Err(_) => return Err(lost_track()),

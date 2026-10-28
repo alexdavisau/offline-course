@@ -115,6 +115,20 @@ impl Drop for Cleanup {
     }
 }
 
+/// Whether `pid` is gone: no such process, or (Linux) a zombie, which a
+/// container without a reaping init may never collect.
+#[cfg(unix)]
+fn gone(pid: u32) -> bool {
+    let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|s| Some(s[s.rfind(')')? + 1..].split_whitespace().next()? == "Z"))
+        .unwrap_or(false);
+    !platform::process::is_alive(pid) || zombie
+}
+
+/// The process-group half of `ProcessTree::end`. The terminal-jobs half
+/// (issue #27) is covered by `ws_close_kills_background_job` in
+/// `tests/pty.rs`.
 #[cfg(unix)]
 #[test]
 fn tree_end_kills_hup_ignorer() {
@@ -147,7 +161,7 @@ fn tree_end_kills_hup_ignorer() {
     let _ = run.child.wait();
     let deadline = Instant::now() + Duration::from_secs(2);
     for pid in [shell, sleep] {
-        while is_alive(pid) {
+        while !gone(pid) {
             assert!(Instant::now() < deadline, "{pid} still alive (or unreaped)");
             std::thread::sleep(Duration::from_millis(20));
         }

@@ -232,7 +232,7 @@ impl PtySession {
     /// Blocks until the child exits, reaping it; `None` if its status is unavailable.
     pub fn wait(&self) -> Option<u32> {
         loop {
-            match lock(&self.child).try_wait() {
+            match self.try_wait(&mut lock(&self.child)) {
                 Ok(Some(status)) => return Some(status.exit_code()),
                 Ok(None) => {}
                 Err(_) => return None,
@@ -247,15 +247,35 @@ impl PtySession {
     /// it meanwhile; then kills the child itself if it still runs. The
     /// terminal cannot be reassigned to another session while this one holds
     /// the master side. May reap the child; `wait` still reports its status
-    /// afterwards.
+    /// afterwards. After a reap only the terminal's jobs are signalled, never
+    /// the child's old group id.
     pub fn kill(&self) {
         let mut child = lock(&self.child);
         if let Some(tree) = &self.tree {
             tree.end(KILL_GRACE);
         }
-        if let Ok(None) = child.try_wait() {
+        if let Ok(None) = self.try_wait(&mut child) {
             let _ = child.kill();
+            let _ = self.try_wait(&mut child);
         }
+    }
+
+    /// The child's `try_wait`, which reaps it once it has exited. The tree
+    /// is marked reaped as soon as an exit status is reported (later calls
+    /// report the same, cached status) or the child can no longer be waited
+    /// for, so `ProcessTree::end` never signals a group id that may have
+    /// been reused. Every wait on the child goes through here.
+    fn try_wait(
+        &self,
+        child: &mut Box<dyn Child + Send + Sync>,
+    ) -> io::Result<Option<portable_pty::ExitStatus>> {
+        let result = child.try_wait();
+        if !matches!(result, Ok(None)) {
+            if let Some(tree) = &self.tree {
+                tree.mark_reaped();
+            }
+        }
+        result
     }
 }
 

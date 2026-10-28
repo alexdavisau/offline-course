@@ -24,7 +24,7 @@ if [ ! -d tools/tester/node_modules ] && [ -d "$MAIN/tools/tester/node_modules" 
 fi
 NAMES=(); RESULTS=(); COUNTS=(); DETAILS=(); FAILED=0
 # Failures that are environment or scheduled-fix issues, not regressions (test names, last path segment).
-KNOWN_FAILURES=(lesson_link_rules ws_close_kills_background_job)
+KNOWN_FAILURES=(lesson_link_rules)
 
 # count_cargo: sum "N passed; M failed" over all "test result:" lines.
 count_cargo() { awk '/^test result:/{p+=$4; f+=$6; i+=$8} END{printf "%d passed, %d failed, %d ignored", p, f, i}' "$1"; }
