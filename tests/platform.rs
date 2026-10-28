@@ -217,7 +217,7 @@ fn job_end_kills_children() {
     assert!(tree.job_pids().is_empty(), "{:?}", tree.job_pids());
 }
 
-/// Terminal lessons on Windows run WSL when it is set up, else PowerShell
+/// Terminal lessons on Windows run a usable WSL distribution, else PowerShell
 /// without its profile. Runs in CI (Task 12).
 #[cfg(all(windows, feature = "local"))]
 #[test]
@@ -225,7 +225,13 @@ fn course_shell_on_windows_is_wsl_or_powershell() {
     let shell = trainer::pty::course_shell();
     if platform::wsl_available() {
         assert_eq!(shell.program, "wsl.exe");
-        assert!(shell.args.is_empty(), "{:?}", shell.args);
+        assert_eq!(shell.args.len(), 2, "{:?}", shell.args);
+        assert_eq!(shell.args[0], "-d");
+        assert!(
+            !shell.args[1].starts_with("docker-desktop"),
+            "{:?}",
+            shell.args
+        );
     } else {
         assert_eq!(shell.program, "powershell.exe");
         assert_eq!(shell.args, ["-NoLogo", "-NoProfile"]);

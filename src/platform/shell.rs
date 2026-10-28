@@ -12,7 +12,7 @@ pub enum ShellKind {
     Zsh,
     Bash,
     Sh,
-    /// Windows: `wsl.exe`, the learner's default WSL distribution's shell.
+    /// Windows: `wsl.exe -d <name>`, a usable WSL distribution's shell.
     Wsl,
     /// Windows without WSL: Windows PowerShell, without its profile.
     PowerShell,
@@ -57,8 +57,9 @@ impl CourseShell {
 /// The shell terminal lessons run on this OS: `/bin/zsh -f` on macOS (no
 /// startup files at all); on Linux `bash --noprofile --norc` when bash is
 /// installed, else `/bin/sh` (which reads only `$ENV`, and that is never
-/// passed on); on Windows `wsl.exe` when [`super::wsl_available`], else
-/// `powershell.exe -NoLogo -NoProfile`.
+/// passed on); on Windows `wsl.exe -d <distribution>` when
+/// [`super::wsl_available`], else `powershell.exe -NoLogo -NoProfile`. May
+/// run `wsl.exe` on Windows, so async code calls it through `spawn_blocking`.
 pub fn course_shell() -> CourseShell {
     super::os::course_shell()
 }

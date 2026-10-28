@@ -1,7 +1,8 @@
+use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -37,12 +38,14 @@ pub const KEPT_ENV: &[&str] = &[
     "CommonProgramFiles",
     "CommonProgramFiles(x86)",
     "CommonProgramW6432",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
     "NUMBER_OF_PROCESSORS",
     "PROCESSOR_ARCHITECTURE",
     "OS",
 ];
 
-/// How long `wsl.exe --status` may take.
+/// How long each `wsl.exe --list` may take.
 const WSL_PROBE: Duration = Duration::from_secs(5);
 
 pub fn home_dir() -> Option<PathBuf> {
@@ -68,58 +71,99 @@ pub fn no_console_window(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
+pub fn set_dir_mode(_b: &mut std::fs::DirBuilder, _mode: u32) {}
+
 pub fn wsl_available() -> bool {
-    static FOUND: AtomicBool = AtomicBool::new(false);
-    if FOUND.load(Ordering::Relaxed) {
-        return true;
+    wsl_distro().is_some()
+}
+
+/// How long a "no usable distribution" answer is trusted before asking
+/// `wsl.exe` again: the learner may be installing one right now.
+const WSL_RETRY: Duration = Duration::from_secs(60);
+
+/// The distribution terminal lessons run (see `super::wsl::pick`). A name
+/// is remembered for the app's lifetime, a `None` for `WSL_RETRY`. The
+/// lock is held while `wsl.exe` runs, so concurrent callers wait for one
+/// answer rather than each starting `wsl.exe`.
+pub fn wsl_distro() -> Option<String> {
+    static CACHE: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((asked, found)) = &*cache {
+        if found.is_some() || asked.elapsed() < WSL_RETRY {
+            return found.clone();
+        }
     }
-    let found = wsl_status_ok(WSL_PROBE);
-    if found {
-        FOUND.store(true, Ordering::Relaxed);
-    }
+    let found = probe_distro();
+    *cache = Some((Instant::now(), found.clone()));
     found
 }
 
-/// Runs `wsl.exe --status` (found in System32 by CreateProcess's own
-/// search), killing it after `limit`. A missing `wsl.exe` fails to spawn.
-fn wsl_status_ok(limit: Duration) -> bool {
+/// `wsl.exe --list --quiet` for the usable names, then `--list --verbose`
+/// for which one is the default.
+fn probe_distro() -> Option<String> {
+    let quiet = run_wsl(&["--list", "--quiet"], WSL_PROBE)?;
+    let usable = super::wsl::usable_distros(&super::wsl::decode(&quiet));
+    if usable.is_empty() {
+        return None;
+    }
+    let verbose = run_wsl(&["--list", "--verbose"], WSL_PROBE).map(|b| super::wsl::decode(&b));
+    super::wsl::pick(&usable, verbose.as_deref())
+}
+
+/// Runs `wsl.exe` (found in System32 by CreateProcess's own search) with
+/// `args` and returns its stdout, or `None` if it cannot start, exits
+/// non-zero or outlives `limit` (it is then killed and reaped). Stdout is
+/// read on a thread, so a full pipe never stops it exiting or being killed.
+fn run_wsl(args: &[&str], limit: Duration) -> Option<Vec<u8>> {
     let mut command = Command::new("wsl.exe");
     command
-        .arg("--status")
+        .args(args)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
     no_console_window(&mut command);
-    let Ok(mut child) = command.spawn() else {
-        return false;
-    };
+    let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let read = stdout.read_to_end(&mut out).map(|_| out);
+        let _ = tx.send(read);
+    });
     let deadline = Instant::now() + limit;
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
+            Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return false;
+                return None;
             }
         }
+    };
+    if !status.success() {
+        return None;
     }
+    // Exited, so the pipe closes unless something it started holds it.
+    let left = deadline.saturating_duration_since(Instant::now());
+    rx.recv_timeout(left.max(Duration::from_millis(500)))
+        .ok()?
+        .ok()
 }
 
-/// WSL when it is set up (the Shell course teaches installing it), else
-/// Windows PowerShell, which every supported Windows has, without its
-/// profile or banner.
+/// WSL when it has a usable distribution (the Shell course teaches
+/// installing one), run as `wsl.exe -d <name>`; else Windows PowerShell,
+/// which every supported Windows has, without its profile or banner.
 pub fn course_shell() -> CourseShell {
-    if wsl_available() {
-        CourseShell::new(ShellKind::Wsl, "wsl.exe", &[])
-    } else {
-        CourseShell::new(
+    match wsl_distro() {
+        Some(name) => CourseShell::new(ShellKind::Wsl, "wsl.exe", &["-d", &name]),
+        None => CourseShell::new(
             ShellKind::PowerShell,
             "powershell.exe",
             &["-NoLogo", "-NoProfile"],
-        )
+        ),
     }
 }

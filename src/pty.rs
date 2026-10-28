@@ -8,6 +8,9 @@ use std::time::Duration;
 use anyhow::{anyhow, Context};
 
 use crate::platform::process::ProcessTree;
+use crate::platform::shell::course_path;
+/// The course shell lives with the rest of what differs by OS.
+pub use crate::platform::shell::{course_shell, CourseShell, ShellKind};
 use crate::process::{allowlisted, spawn_lock};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
@@ -18,10 +21,6 @@ const WAIT_POLL: Duration = Duration::from_millis(20);
 /// How long `kill` waits after SIGHUP before sending SIGKILL (on Windows,
 /// for the terminated Job Object to empty).
 const KILL_GRACE: Duration = Duration::from_millis(300);
-
-use crate::platform::shell::course_path;
-/// The course shell lives with the rest of what differs by OS.
-pub use crate::platform::shell::{course_shell, CourseShell, ShellKind};
 
 /// The environment for a lesson's terminal or Neovim, built from an allowlist
 /// rather than inherited (see `crate::process::allowlisted`): EDITOR and VISUAL, which put zsh

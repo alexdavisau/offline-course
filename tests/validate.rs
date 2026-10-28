@@ -986,6 +986,7 @@ fn a_starter_through_a_symbolic_link_is_refused() {
     assert!(find_named(data.path(), "secret.txt").is_empty());
 }
 
+#[cfg(unix)]
 fn find_named(dir: &Path, name: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {

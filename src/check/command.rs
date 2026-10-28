@@ -203,7 +203,13 @@ fn spawn_and_wait(
         .stderr(Stdio::piped());
     // A tree of its own, so the check's descendants can be ended together
     // (`end_and_reap`).
-    let (mut child, tree) = ProcessTree::spawn(&mut command).map_err(|_| not_installed())?;
+    let (mut child, tree) = ProcessTree::spawn(&mut command).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            not_installed()
+        } else {
+            format!("couldn't start {program}")
+        }
+    })?;
     drop(spawned);
     let readers = (|| {
         let out = child.stdout.take().map(|p| spawn_reader("check-stdout", p));

@@ -9,7 +9,9 @@ use std::sync::Arc;
 use trainer::accounts::SystemClock;
 use trainer::courses::secrets::{Secret, SecretStore};
 use trainer::courses::{layout, CourseStore, InstallPlan, Origin, Refusal, VersionState};
-use trainer::module::{load_module, STALE_STAGING};
+use trainer::module::load_module;
+#[cfg(unix)]
+use trainer::module::STALE_STAGING;
 use trainer::sync::bundle;
 use trainer::web::{LibrarySource, SharedModules};
 

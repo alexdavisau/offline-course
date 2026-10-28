@@ -25,7 +25,7 @@ use super::trust::{refuse_untrusted, Action};
 use super::{error, ApiError, AppState};
 use crate::module::{Lesson, WorkArea};
 use crate::nvim::{lesson_env, no_system_dirs, NvimConfig, NO_LOG};
-use crate::pty::{clean_env, course_shell, PtySession};
+use crate::pty::{clean_env, course_shell, CourseShell, PtySession};
 
 /// How long, in total, to keep forwarding output after the child exits. A
 /// background job may never stop writing; the exit frame must still go out.
@@ -38,7 +38,12 @@ const DRAIN: Duration = Duration::from_millis(500);
 /// else, so Neovim loads the working copy's config (see `environment`).
 /// Those `-c` commands run after `init.lua`, so in lesson mode they still
 /// override a learner's colour scheme in the pane.
-pub(super) fn nvim_command(file: &str, bg: Option<&str>, cfg: NvimConfig) -> Vec<String> {
+pub(super) fn nvim_command(
+    file: &str,
+    bg: Option<&str>,
+    cfg: NvimConfig,
+    shell: &CourseShell,
+) -> Vec<String> {
     let mut cmd = vec!["nvim".to_string()];
     // `--clean`: the learner's own config can't remap what a lesson
     // teaches. A lesson-mode config is the lesson's own, so it's loaded.
@@ -50,7 +55,7 @@ pub(super) fn nvim_command(file: &str, bg: Option<&str>, cfg: NvimConfig) -> Vec
     // `:!` and `:terminal` run the course shell too (Neovim splits 'shell' on
     // spaces), so the learner's zshrc and aliases stay out of those as well.
     cmd.push("--cmd".to_string());
-    cmd.push(shell_setting(&course_shell().command().join(" ")));
+    cmd.push(shell_setting(&shell.command().join(" ")));
     if let Some(bg) = bg.filter(|b| matches!(*b, "light" | "dark")) {
         for c in [
             format!("set background={bg}"),
@@ -72,8 +77,8 @@ fn shell_setting(shell: &str) -> String {
 
 /// A terminal lesson's command: the course shell (never a login shell, never
 /// the learner's own `$SHELL`), so no startup file runs.
-pub(super) fn terminal_command() -> Vec<String> {
-    course_shell().command()
+pub(super) fn terminal_command(shell: &CourseShell) -> Vec<String> {
+    shell.command()
 }
 
 /// The child's environment: the allowlist from `clean_env`. A terminal gets
@@ -85,17 +90,20 @@ pub(super) fn terminal_command() -> Vec<String> {
 /// lesson-mode Neovim keeps none of the app's XDG_* and gets the sandbox in
 /// its working copy `cwd` instead (`crate::nvim::lesson_env`, the same
 /// folders its checks see).
-fn environment(l: &Lesson, cwd: &std::path::Path) -> std::io::Result<Vec<(String, String)>> {
-    let shell = course_shell();
+fn environment(
+    l: &Lesson,
+    cwd: &std::path::Path,
+    shell: &CourseShell,
+) -> std::io::Result<Vec<(String, String)>> {
     Ok(match (l.work_area, l.nvim_config) {
-        (WorkArea::Terminal, _) => clean_env(&shell, true, &[]),
+        (WorkArea::Terminal, _) => clean_env(shell, true, &[]),
         (WorkArea::Neovim, NvimConfig::Lesson) => {
-            let mut env = clean_env(&shell, false, &[]);
+            let mut env = clean_env(shell, false, &[]);
             env.extend(lesson_env(cwd)?);
             env
         }
         _ => {
-            let mut env = clean_env(&shell, false, &["XDG_"]);
+            let mut env = clean_env(shell, false, &["XDG_"]);
             env.retain(|(k, _)| k != "XDG_CONFIG_DIRS" && k != "XDG_DATA_DIRS");
             env.extend(no_system_dirs(&std::path::absolute(cwd)?));
             let (var, value) = NO_LOG;
@@ -106,11 +114,11 @@ fn environment(l: &Lesson, cwd: &std::path::Path) -> std::io::Result<Vec<(String
 }
 
 /// The command behind a lesson's work area; 400 for lessons without a PTY.
-fn command(l: &Lesson, bg: Option<&str>) -> Result<Vec<String>, ApiError> {
+fn command(l: &Lesson, bg: Option<&str>, shell: &CourseShell) -> Result<Vec<String>, ApiError> {
     match l.work_area {
-        WorkArea::Terminal => Ok(terminal_command()),
+        WorkArea::Terminal => Ok(terminal_command(shell)),
         WorkArea::Neovim => match l.editable.first() {
-            Some(file) => Ok(nvim_command(file, bg, l.nvim_config)),
+            Some(file) => Ok(nvim_command(file, bg, l.nvim_config, shell)),
             None => Err(error(
                 StatusCode::BAD_REQUEST,
                 "this Neovim lesson has no editable file",
@@ -145,7 +153,12 @@ pub(super) async fn session(
     // defence behind `ready`, since a browser can't read a refused
     // upgrade's 409.
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Neovim)?;
-    let cmd = command(t.lesson(), q.bg.as_deref())?;
+    // Resolved once per session; on Windows it may run `wsl.exe`, so off
+    // the async workers.
+    let shell = tokio::task::spawn_blocking(course_shell)
+        .await
+        .map_err(internal)?;
+    let cmd = command(t.lesson(), q.bg.as_deref(), &shell)?;
     let ws = match ws {
         Ok(ws) => ws,
         Err(rejection) => return Ok(rejection.into_response()),
@@ -155,7 +168,7 @@ pub(super) async fn session(
         .ensure(&who.id, t.module(), t.lesson())
         .map_err(io_error)?;
     // Spawn before upgrading so a missing program is a plain HTTP error.
-    let env = environment(t.lesson(), &cwd).map_err(internal)?;
+    let env = environment(t.lesson(), &cwd, &shell).map_err(internal)?;
     let pty = PtySession::spawn_clean(&cmd, &cwd, 80, 24, &env).map_err(internal)?;
     Ok(ws.on_upgrade(move |socket| bridge(socket, pty)))
 }
@@ -285,6 +298,7 @@ mod tests {
     use super::{environment, nvim_command, shell_setting, terminal_command};
     use crate::module::{load_module, WorkArea};
     use crate::nvim::{lesson_env, NvimConfig};
+    use crate::pty::course_shell;
     use std::path::Path;
 
     fn course_shell_setting() -> String {
@@ -293,7 +307,7 @@ mod tests {
 
     #[test]
     fn neovim_runs_the_course_shell_for_bang_and_terminal() {
-        let cmd = nvim_command("notes.txt", None, NvimConfig::Clean);
+        let cmd = nvim_command("notes.txt", None, NvimConfig::Clean, &course_shell());
         let at = cmd
             .iter()
             .position(|a| *a == course_shell_setting())
@@ -310,7 +324,7 @@ mod tests {
 
     #[test]
     fn terminal_runs_the_course_shell_not_a_login_shell() {
-        let cmd = terminal_command();
+        let cmd = terminal_command(&course_shell());
         assert_eq!(cmd, crate::pty::course_shell().command());
         assert!(!cmd.iter().any(|a| a == "-l"), "{cmd:?}");
     }
@@ -318,7 +332,7 @@ mod tests {
     #[test]
     fn neovim_follows_the_page_background() {
         for bg in ["light", "dark"] {
-            let cmd = nvim_command("notes.txt", Some(bg), NvimConfig::Clean);
+            let cmd = nvim_command("notes.txt", Some(bg), NvimConfig::Clean, &course_shell());
             let set = format!("set background={bg}");
             let at = cmd.iter().position(|a| *a == set).expect("background set");
             assert_eq!(cmd[at - 1], "-c");
@@ -334,7 +348,7 @@ mod tests {
     #[test]
     fn unknown_background_is_left_to_neovim() {
         for bg in [None, Some("blue"), Some("light|set shell=x")] {
-            let cmd = nvim_command("notes.txt", bg, NvimConfig::Clean);
+            let cmd = nvim_command("notes.txt", bg, NvimConfig::Clean, &course_shell());
             let shell = course_shell_setting();
             assert_eq!(
                 cmd,
@@ -351,10 +365,10 @@ mod tests {
         let shell = course_shell_setting();
         let file = "config/nvim/init.lua";
         assert_eq!(
-            nvim_command(file, None, NvimConfig::Lesson),
+            nvim_command(file, None, NvimConfig::Lesson, &course_shell()),
             ["nvim", "-n", "--cmd", &shell, "--", file]
         );
-        let cmd = nvim_command(file, Some("dark"), NvimConfig::Lesson);
+        let cmd = nvim_command(file, Some("dark"), NvimConfig::Lesson, &course_shell());
         assert_eq!(
             cmd,
             [
@@ -387,7 +401,7 @@ mod tests {
     #[test]
     fn lesson_mode_environment_is_the_sandbox() {
         let work = Path::new("work/learner/m/k");
-        let env = environment(&neovim_lesson(NvimConfig::Lesson), work).unwrap();
+        let env = environment(&neovim_lesson(NvimConfig::Lesson), work, &course_shell()).unwrap();
         let mut xdg: Vec<_> = env
             .iter()
             .filter(|(k, _)| k.starts_with("XDG_"))
@@ -411,7 +425,7 @@ mod tests {
         let (log, off) = crate::nvim::NO_LOG;
         want.push((log.to_string(), off.to_string()));
         assert_eq!(
-            environment(&neovim_lesson(NvimConfig::Clean), work).unwrap(),
+            environment(&neovim_lesson(NvimConfig::Clean), work, &course_shell()).unwrap(),
             want
         );
     }
@@ -421,7 +435,12 @@ mod tests {
     #[test]
     fn clean_mode_drops_the_app_s_system_folders() {
         let work = tempfile::tempdir().unwrap();
-        let env = environment(&neovim_lesson(NvimConfig::Clean), work.path()).unwrap();
+        let env = environment(
+            &neovim_lesson(NvimConfig::Clean),
+            work.path(),
+            &course_shell(),
+        )
+        .unwrap();
         let get = |var: &str| -> Vec<&str> {
             env.iter()
                 .filter(|(k, _)| k == var)
@@ -439,7 +458,7 @@ mod tests {
         // A terminal is not Neovim, and keeps no XDG_* at all.
         let mut l = neovim_lesson(NvimConfig::Clean);
         l.work_area = WorkArea::Terminal;
-        let env = environment(&l, work.path()).unwrap();
+        let env = environment(&l, work.path(), &course_shell()).unwrap();
         assert!(!env.iter().any(|(k, _)| k.starts_with("XDG_")), "{env:?}");
     }
 }

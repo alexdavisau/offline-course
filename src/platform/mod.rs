@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 
 pub mod process;
 pub mod shell;
+mod wsl;
 
 #[cfg(unix)]
 mod unix;
@@ -64,9 +65,19 @@ pub fn ssh_tunnel_hint(env: &dyn Fn(&str) -> Option<String>, port: u16) -> Optio
     ))
 }
 
-/// Whether WSL is set up: `wsl.exe --status` exits 0 within 5 s. Always
-/// false off Windows. A yes is remembered for the app's lifetime; a no is
-/// asked again next time, as the learner may install WSL meanwhile.
+/// A `DirBuilder` that creates folders with Unix permission bits `mode`
+/// (before the umask). Windows has no such bits, so `mode` is ignored there.
+pub fn dir_builder(mode: u32) -> std::fs::DirBuilder {
+    let mut b = std::fs::DirBuilder::new();
+    os::set_dir_mode(&mut b, mode);
+    b
+}
+
+/// Whether WSL has a distribution a learner can work in: `wsl.exe --list
+/// --quiet` exits 0 within 5 s and names one other than Docker Desktop's.
+/// Always false off Windows. A yes is remembered for the app's lifetime; a
+/// no for 60 s, as the learner may be installing one meanwhile. May run
+/// `wsl.exe`, so async code calls it through `spawn_blocking`.
 pub fn wsl_available() -> bool {
     os::wsl_available()
 }

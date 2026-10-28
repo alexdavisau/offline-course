@@ -35,6 +35,10 @@ pub fn browser_command(url: &str) -> Vec<String> {
 
 pub fn no_console_window(_command: &mut Command) {}
 
+pub fn set_dir_mode(b: &mut std::fs::DirBuilder, mode: u32) {
+    std::os::unix::fs::DirBuilderExt::mode(b, mode);
+}
+
 pub fn wsl_available() -> bool {
     false
 }

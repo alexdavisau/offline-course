@@ -836,7 +836,8 @@ async fn solution_needs_learner_and_origin() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
-#[cfg(feature = "local")]
+// Unix only: the data dir is reached through a Unix symlink.
+#[cfg(all(feature = "local", unix))]
 #[tokio::test]
 async fn run_output_names_files_relative_to_the_working_copy() {
     let root = tempfile::tempdir().unwrap();
@@ -1959,11 +1960,11 @@ async fn module_assets_serve_images_with_a_fixed_type() {
 
 #[tokio::test]
 async fn module_assets_reject_traversal_bad_types_and_missing_files() {
-    let (f, t) = image_fixture("");
+    let (f, _t) = image_fixture("");
     #[cfg(unix)]
     std::os::unix::fs::symlink(
-        t.path().join("mini/secret.txt"),
-        t.path().join("mini/assets/link.png"),
+        _t.path().join("mini/secret.txt"),
+        _t.path().join("mini/assets/link.png"),
     )
     .unwrap();
     for bad in [

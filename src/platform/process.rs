@@ -110,8 +110,8 @@ impl ProcessTree {
 
 /// Whether a process with this pid exists (on Unix, `kill(pid, 0)`; an
 /// unreaped zombie counts as alive). On Windows, whether it has not exited
-/// (`OpenProcess` then `GetExitCodeProcess`); one that exited with code 259
-/// (`STILL_ACTIVE`) reads as alive.
+/// (`OpenProcess` then a zero-timeout `WaitForSingleObject`); one we may not
+/// open counts as alive.
 pub fn is_alive(pid: u32) -> bool {
     imp::is_alive(pid)
 }
@@ -566,7 +566,7 @@ mod imp {
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{
         ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE,
-        STILL_ACTIVE,
+        WAIT_TIMEOUT,
     };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
@@ -579,9 +579,9 @@ mod imp {
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
     use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, OpenThread, ResumeThread, TerminateProcess,
-        WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, THREAD_SUSPEND_RESUME,
+        OpenProcess, OpenThread, ResumeThread, TerminateProcess, WaitForSingleObject,
+        CREATE_NO_WINDOW, CREATE_SUSPENDED, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+        PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, THREAD_SUSPEND_RESUME,
     };
 
     const POLL: Duration = Duration::from_millis(20);
@@ -852,18 +852,19 @@ mod imp {
         Ok((exited, exited))
     }
 
+    /// Not yet signalled: a process object is signalled when it exits, so
+    /// an exit code of 259 (`STILL_ACTIVE`) cannot fool this.
     pub fn is_alive(pid: u32) -> bool {
         // SAFETY: OpenProcess takes plain values; a null result is an error.
-        let process = match owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })
-        {
+        let opened = owned(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) });
+        let process = match opened {
             Ok(p) => p,
-            // It exists but belongs to someone we may not query.
+            // It exists but belongs to someone we may not open.
             Err(e) => return e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32),
         };
-        let mut code = 0u32;
-        // SAFETY: `process` is valid with query access; `code` is writable.
-        let ok = check(unsafe { GetExitCodeProcess(raw(&process), &mut code) });
-        ok.is_ok() && code == STILL_ACTIVE as u32
+        // SAFETY: `process` is valid with PROCESS_SYNCHRONIZE; a zero
+        // timeout only polls.
+        unsafe { WaitForSingleObject(raw(&process), 0) == WAIT_TIMEOUT }
     }
 
     pub fn terminal_of(_pid: u32) -> Option<String> {

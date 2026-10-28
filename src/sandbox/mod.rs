@@ -122,9 +122,12 @@ pub const MAX_HANDLES: usize = 256;
 const DISK_CHECK: Duration = Duration::from_millis(100);
 /// What each file or folder costs against the budget beyond its bytes: a
 /// tmpfs page. It also bounds one check's walk to budget / 4 KiB entries.
+// Only Unix walks the run folder (`tree_usage`).
+#[cfg_attr(not(unix), allow(dead_code))]
 const ENTRY_COST: u64 = 4096;
 /// Folders nested deeper than this in a run folder count as over budget, so
 /// one walk holds at most this many directory handles.
+#[cfg_attr(not(unix), allow(dead_code))]
 const MAX_WALK_DEPTH: usize = 64;
 /// Linux's `TMPFS_MAGIC`.
 #[cfg(target_os = "linux")]
@@ -918,10 +921,8 @@ struct RunDir {
 impl RunDir {
     fn create(scratch: &Path) -> Result<Self, SandboxError> {
         let path = scratch.join(uuid::Uuid::new_v4().to_string());
-        let mut b = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-        b.create(&path)
+        crate::platform::dir_builder(0o700)
+            .create(&path)
             .map_err(|e| SandboxError::Setup(format!("could not make a scratch folder: {e}")))?;
         Ok(Self { path })
     }
