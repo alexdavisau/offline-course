@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Phase 10 gates. Runs every gate, continues past failures, prints a summary table.
+# Exit non-zero if any gate failed. GATES_SKIP_WINDOWS=1 skips the Windows cargo check.
+# Per-gate logs go to $GATES_LOG_DIR (default: a fresh temp dir, path printed at the end).
+cd "$(dirname "$0")/.." || exit 2
+LOG_DIR="${GATES_LOG_DIR:-$(mktemp -d)}"
+mkdir -p "$LOG_DIR"
+MAIN="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+# The Python sandbox runtime is untracked, so a worktree lacks it. Fall back to the main checkout's.
+if [ -z "${TRAINER_PYTHON_WASI:-}" ] && [ ! -f third_party/python-wasi/runtime/python.wasm ]; then
+  if [ -f "$MAIN/third_party/python-wasi/runtime/python.wasm" ]; then
+    export TRAINER_PYTHON_WASI="$MAIN/third_party/python-wasi/runtime"
+    echo "using sandbox runtime from $TRAINER_PYTHON_WASI"
+  fi
+fi
+# tools/tester/node_modules (playwright) is untracked too; link the main checkout's copy if the worktree lacks it.
+if [ ! -d tools/tester/node_modules ] && [ -d "$MAIN/tools/tester/node_modules" ]; then
+  ln -s "$MAIN/tools/tester/node_modules" tools/tester/node_modules
+  echo "linked tools/tester/node_modules from $MAIN"
+fi
+NAMES=(); RESULTS=(); COUNTS=(); FAILED=0
+
+# count_cargo: sum "N passed; M failed" over all "test result:" lines.
+count_cargo() { awk '/^test result:/{p+=$4; f+=$6; i+=$8} END{printf "%d passed, %d failed, %d ignored", p, f, i}' "$1"; }
+count_node() { awk '/^(# |ℹ )pass /{p=$NF} /^(# |ℹ )fail /{f=$NF} END{printf "%d passed, %d failed", p, f}' "$1"; }
+
+# gate NAME COUNTER CMD...   (COUNTER: cargo | node | none)
+gate() {
+  local name="$1" counter="$2"; shift 2
+  local log="$LOG_DIR/$(echo "$name" | tr -c 'A-Za-z0-9\n' '_').log"
+  echo ">> $name"
+  if "$@" >"$log" 2>&1; then r=PASS; else r=FAIL; FAILED=1; fi
+  case "$counter" in cargo) c=$(count_cargo "$log");; node) c=$(count_node "$log");; *) c="-";; esac
+  NAMES+=("$name"); RESULTS+=("$r"); COUNTS+=("$c")
+  echo "   $r ($c) log: $log"
+}
+skip() { NAMES+=("$1"); RESULTS+=("SKIP"); COUNTS+=("$2"); echo ">> $1: SKIPPED ($2)"; }
+
+gate "fmt" none cargo fmt --check
+gate "clippy default" none cargo clippy --all-targets -- -D warnings
+gate "clippy sandbox" none cargo clippy --all-targets --features sandbox -- -D warnings
+gate "clippy no-default+sandbox" none cargo clippy --all-targets --no-default-features --features sandbox -- -D warnings
+gate "test default" cargo cargo test --no-fail-fast
+gate "test sandbox" cargo cargo test --no-fail-fast --features sandbox
+gate "test no-default+sandbox" cargo cargo test --no-fail-fast --no-default-features --features sandbox
+gate "pty (ignored)" cargo cargo test --no-fail-fast --test pty -- --ignored
+gate "node tests/js" node node --test tests/js/*.test.mjs
+UNIT=$(ls tools/tester/test/*.test.mjs | grep -v '\.e2e\.test\.mjs$')
+# shellcheck disable=SC2086
+gate "node tester unit" node node --test $UNIT
+gate "validate modules" none bash -c 'cargo run -q -- validate modules/*'
+
+if [ "${GATES_SKIP_WINDOWS:-0}" = 1 ]; then
+  skip "windows check" "GATES_SKIP_WINDOWS=1"
+elif ! command -v rustup >/dev/null || ! rustup target list --installed | grep -qx x86_64-pc-windows-gnu; then
+  skip "windows check" "target x86_64-pc-windows-gnu not installed"
+elif [ -z "${CC_x86_64_pc_windows_gnu:-}" ] && ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+  skip "windows check" "no mingw-w64 C compiler (ring needs x86_64-w64-mingw32-gcc)"
+else
+  gate "windows check" none cargo check --target x86_64-pc-windows-gnu --features local,sandbox
+fi
+
+echo; echo "== Gates summary =="
+printf '%-28s %-5s %s\n' GATE RESULT COUNTS
+for i in "${!NAMES[@]}"; do printf '%-28s %-5s %s\n' "${NAMES[$i]}" "${RESULTS[$i]}" "${COUNTS[$i]}"; done
+echo "logs: $LOG_DIR"
+exit $FAILED
