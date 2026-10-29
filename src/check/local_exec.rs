@@ -6,96 +6,271 @@
 //! Run on their own Python, SQL through rusqlite, and `command` checks,
 //! which have to look at the real machine.
 //!
+//! The app listens first and starts the sandbox in the background
+//! ([`BuiltInPython::start`]): compiling `python.wasm` takes about 30 s, so
+//! the compiled module is cached in `<data dir>/sandbox-cache`, and a check
+//! that arrives before it is ready waits for it.
+//!
 //! The sandbox runs with `dev_scratch`: macOS and Windows have no tmpfs to
 //! cap each slot, so the scratch budget walk is the only limit on a run's
 //! disk use.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use super::command::ProcessOutput;
 use super::exec::{Exec, NativeExec, SqlFailure, SqlResult};
 use super::sqlrun::SqlRunOutput;
 use super::CheckContext;
-use crate::sandbox::{RunOutcome, Sandbox, SandboxConfig, SandboxExec};
+use crate::module::{Lesson, Module};
+use crate::sandbox::{LessonInputs, RunOutcome, Sandbox, SandboxConfig, SandboxExec, FETCH_HINT};
 
 /// What a `python` check says when the app has no built-in Python.
 pub const MISSING_RUNTIME: &str = "the built-in Python is missing: reinstall the app";
 
+/// How a `python` check starts when the built-in Python is there but its
+/// sandbox couldn't start; the reason follows.
+pub const COULD_NOT_START: &str = "the built-in Python could not start";
+
+/// The variable a development checkout (and the tests) names its runtime
+/// with.
+pub const RUNTIME_VAR: &str = "TRAINER_PYTHON_WASI";
+
 /// Run folders under the data folder.
 pub const SCRATCH_DIR: &str = "sandbox-scratch";
+
+/// The compiled `python.wasm` under the data folder.
+pub const CACHE_DIR: &str = "sandbox-cache";
 
 /// Runs at once in the local app: one learner, and a second for a check
 /// started while another is still going.
 pub const LOCAL_SLOTS: usize = 2;
 
-/// Where the built-in Python is looked for, first match wins: the
-/// `--sandbox-runtime` flag; `$TRAINER_PYTHON_WASI` (a development
-/// checkout, the tests); then beside the program, as each package lays it
-/// out: `<exe dir>/python-wasi/runtime` (Windows and the plain archives),
-/// `<exe dir>/../share/offline-course/python-wasi/runtime` (Linux packages)
-/// and `<exe dir>/../Resources/python-wasi/runtime` (the macOS app). The
-/// flag is taken as given, so a wrong one is reported, not passed over;
-/// any other candidate counts when it holds `python.wasm`.
-pub fn find_runtime(
+/// Why the app has no built-in Python: what a `python` check says
+/// (`learner`, never developer instructions), and the whole story for the
+/// console (`detail`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unavailable {
+    pub learner: String,
+    pub detail: String,
+}
+
+impl Unavailable {
+    fn missing(why: impl std::fmt::Display) -> Self {
+        Self {
+            learner: MISSING_RUNTIME.to_string(),
+            detail: format!("{MISSING_RUNTIME} ({why})"),
+        }
+    }
+}
+
+/// The built-in Python's runtime folder, first match wins:
+/// - the `--sandbox-runtime` flag, taken as given: a wrong one is
+///   reported, never passed over;
+/// - `$TRAINER_PYTHON_WASI` (a development checkout, the tests), when it
+///   holds `python.wasm` and passes `verify`; otherwise the next ones are
+///   tried, and the console says why it was passed over;
+/// - beside the program, as each package lays it out, the first that
+///   holds `python.wasm`: `<exe dir>/python-wasi/runtime` (Windows and the
+///   plain archives), `<exe dir>/../share/offline-course/python-wasi/runtime`
+///   (Linux packages), `<exe dir>/../Resources/python-wasi/runtime` (the
+///   macOS app).
+///
+/// `verify` is the check against the hashes this build records
+/// ([`crate::sandbox::verify_runtime`]).
+pub fn choose_runtime(
     flag: Option<&Path>,
     env: &dyn Fn(&str) -> Option<String>,
     exe: Option<&Path>,
-) -> Option<PathBuf> {
+    verify: &dyn Fn(&Path) -> anyhow::Result<()>,
+) -> Result<PathBuf, Unavailable> {
     if let Some(flag) = flag {
-        return Some(flag.to_path_buf());
+        return match verify(flag) {
+            Ok(()) => Ok(flag.to_path_buf()),
+            Err(e) => Err(Unavailable::missing(format_args!(
+                "--sandbox-runtime {}: {e:#}",
+                flag.display()
+            ))),
+        };
     }
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    candidates.extend(
-        env("TRAINER_PYTHON_WASI")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from),
-    );
-    if let Some(dir) = exe.and_then(Path::parent) {
-        candidates.push(dir.join("python-wasi/runtime"));
-        candidates.push(dir.join("../share/offline-course/python-wasi/runtime"));
-        candidates.push(dir.join("../Resources/python-wasi/runtime"));
+    let mut passed_over = Vec::new();
+    if let Some(dir) = env(RUNTIME_VAR)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        let why = if dir.join("python.wasm").is_file() {
+            match verify(&dir) {
+                Ok(()) => return Ok(dir),
+                Err(e) => format!("{e:#}"),
+            }
+        } else {
+            "it holds no python.wasm".to_string()
+        };
+        passed_over.push(format!(
+            "{RUNTIME_VAR}={} was passed over: {why}",
+            dir.display()
+        ));
     }
-    candidates
+    let packaged = exe.and_then(Path::parent).map(|dir| {
+        [
+            dir.join("python-wasi/runtime"),
+            dir.join("../share/offline-course/python-wasi/runtime"),
+            dir.join("../Resources/python-wasi/runtime"),
+        ]
+    });
+    let found = packaged
         .into_iter()
-        .find(|d| d.join("python.wasm").is_file())
+        .flatten()
+        .find(|d| d.join("python.wasm").is_file());
+    let why = match found {
+        Some(dir) => match verify(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) => format!("{e:#}"),
+        },
+        None => "none was installed with the app".to_string(),
+    };
+    passed_over.push(why);
+    Err(Unavailable::missing(passed_over.join("; ")))
 }
 
-/// The local app's sandbox: the runtime [`find_runtime`] finds, checked
+/// What a check says when the sandbox's own start failed with `e`: the
+/// missing runtime when the runtime is at fault (its message carries
+/// [`FETCH_HINT`], which is for developers), otherwise
+/// [`COULD_NOT_START`] and the reason.
+fn could_not_start(e: &anyhow::Error) -> Unavailable {
+    let detail = format!("{e:#}");
+    if detail.contains(FETCH_HINT) {
+        return Unavailable {
+            learner: MISSING_RUNTIME.to_string(),
+            detail,
+        };
+    }
+    Unavailable {
+        learner: format!("{COULD_NOT_START}: {detail}"),
+        detail: format!("{COULD_NOT_START}: {detail}"),
+    }
+}
+
+/// The local app's sandbox: the runtime [`choose_runtime`] finds, checked
 /// against the hashes this build records (as `serve` checks it), with
-/// [`LOCAL_SLOTS`] slots in `<data_dir>/sandbox-scratch`. `Err` is why
-/// there is none, for the console; the app still starts, and each `python`
-/// check then fails with [`MISSING_RUNTIME`].
-pub fn start_sandbox(flag: Option<&Path>, data_dir: &Path) -> Result<Arc<Sandbox>, String> {
+/// [`LOCAL_SLOTS`] slots in `<data_dir>/sandbox-scratch` and its compiled
+/// module cached in `<data_dir>/sandbox-cache`. Blocking: it sweeps the
+/// scratch folder and compiles or loads `python.wasm`.
+pub fn start_sandbox(flag: Option<&Path>, data_dir: &Path) -> Result<Arc<Sandbox>, Unavailable> {
     let exe = std::env::current_exe().ok();
-    let runtime = find_runtime(flag, &|k| std::env::var(k).ok(), exe.as_deref())
-        .ok_or_else(|| MISSING_RUNTIME.to_string())?;
-    crate::sandbox::verify_runtime(&runtime).map_err(|e| format!("{MISSING_RUNTIME} ({e:#})"))?;
+    let runtime = choose_runtime(
+        flag,
+        &|k| std::env::var(k).ok(),
+        exe.as_deref(),
+        &crate::sandbox::verify_runtime,
+    )?;
     let scratch = data_dir.join(SCRATCH_DIR);
     crate::platform::dir_builder(0o700)
         .recursive(true)
         .create(&scratch)
-        .map_err(|e| format!("could not make {}: {e}", scratch.display()))?;
+        .map_err(|e| {
+            could_not_start(&anyhow::anyhow!(
+                "could not make {}: {e}",
+                scratch.display()
+            ))
+        })?;
     let mut cfg = SandboxConfig::new(&runtime, &scratch);
     cfg.slots = LOCAL_SLOTS;
     cfg.dev_scratch = true;
-    Sandbox::new(cfg).map_err(|e| format!("{e:#}"))
+    cfg.module_cache = Some(data_dir.join(CACHE_DIR));
+    Sandbox::new(cfg).map_err(|e| could_not_start(&e))
+}
+
+/// The local app's built-in Python, which starts after the app is
+/// listening: starting, then ready or unavailable for good. A check waits
+/// for it ([`BuiltInPython::wait`]).
+pub struct BuiltInPython {
+    state: Mutex<Option<Result<Arc<Sandbox>, String>>>,
+    done: Condvar,
+}
+
+impl BuiltInPython {
+    /// One that is still starting; [`finish`](Self::finish) settles it.
+    pub fn starting() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(None),
+            done: Condvar::new(),
+        })
+    }
+
+    /// One that is ready with `sandbox`.
+    pub fn ready(sandbox: Arc<Sandbox>) -> Arc<Self> {
+        let p = Self::starting();
+        p.finish(Ok(sandbox));
+        p
+    }
+
+    /// Settles a starting one: the sandbox, or what a check says instead.
+    /// Only the first call counts.
+    pub fn finish(&self, result: Result<Arc<Sandbox>, String>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.is_none() {
+            *state = Some(result);
+            self.done.notify_all();
+        }
+    }
+
+    /// The sandbox, once it has started, or what a check says instead.
+    /// Blocks while it is starting: call it off the async workers.
+    pub fn wait(&self) -> Result<Arc<Sandbox>, String> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(r) = state.as_ref() {
+                return r.clone();
+            }
+            state = self.done.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Starts the sandbox ([`start_sandbox`]) on its own thread and says
+    /// on the console when it is ready, or why there is none.
+    pub fn start(flag: Option<PathBuf>, data_dir: PathBuf) -> Arc<Self> {
+        let p = Self::starting();
+        let q = p.clone();
+        let spawned = std::thread::Builder::new()
+            .name("built-in-python".into())
+            .spawn(move || {
+                let began = Instant::now();
+                match start_sandbox(flag.as_deref(), &data_dir) {
+                    Ok(sandbox) => {
+                        println!(
+                            "The built-in Python is ready ({:.1} s)",
+                            began.elapsed().as_secs_f64()
+                        );
+                        q.finish(Ok(sandbox));
+                    }
+                    Err(u) => {
+                        println!("note: {}", u.detail);
+                        q.finish(Err(u.learner));
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            println!("note: {COULD_NOT_START}: {e}");
+            p.finish(Err(format!("{COULD_NOT_START}: {e}")));
+        }
+        p
+    }
 }
 
 /// `python` checks in the sandbox; everything else as [`NativeExec`].
 pub struct LocalExec {
     native: NativeExec,
-    /// `None` when the app has no built-in Python, or the request runs no
-    /// check script.
-    sandbox: Option<SandboxExec>,
+    /// The sandbox, or what a `python` check says instead.
+    sandbox: Result<SandboxExec, String>,
     /// A `python` check found no built-in Python.
     missing: AtomicBool,
 }
 
 impl LocalExec {
-    pub fn new(sandbox: Option<SandboxExec>) -> Self {
+    pub fn new(sandbox: Result<SandboxExec, String>) -> Self {
         Self {
             native: NativeExec,
             sandbox,
@@ -103,7 +278,39 @@ impl LocalExec {
         }
     }
 
-    /// Whether a run couldn't be set up, or found no built-in Python: the
+    /// For a request that runs no check script (Run): native only, so it
+    /// never waits for the built-in Python.
+    pub fn native_only() -> Self {
+        Self::new(Err(MISSING_RUNTIME.to_string()))
+    }
+
+    /// For a check of `l` on the files `files` gives: when the check runs
+    /// a check script, the sandbox, waiting for `python` to start if it is
+    /// still starting, given those files and the lesson's own; with no
+    /// built-in Python, every `python` check fails with the reason. `Err`
+    /// is a run that couldn't be set up (the files couldn't be read).
+    pub fn for_check(
+        python: Option<&BuiltInPython>,
+        m: &Module,
+        l: &Lesson,
+        files: impl FnOnce() -> Result<Vec<(String, Vec<u8>)>, String>,
+    ) -> Result<Self, String> {
+        if !l.check.runs_python() {
+            return Ok(Self::native_only());
+        }
+        let sandbox = match python.map(BuiltInPython::wait) {
+            None => Err(MISSING_RUNTIME.to_string()),
+            Some(Err(why)) => Err(why),
+            Some(Ok(sandbox)) => {
+                let inputs = LessonInputs::new(m, l, files()?)?;
+                Ok(SandboxExec::new(sandbox, inputs))
+            }
+        };
+        Ok(Self::new(sandbox))
+    }
+
+    /// Whether a run couldn't be set up, or found no built-in Python (or
+    /// one that couldn't start): the
     /// app's fault, not the learner's, so the attempt never counts as a
     /// wrong answer.
     pub fn fault(&self) -> bool {
@@ -111,7 +318,7 @@ impl LocalExec {
             || self
                 .sandbox
                 .as_ref()
-                .is_some_and(|s| s.outcome() == Some(RunOutcome::Error))
+                .is_ok_and(|s| s.outcome() == Some(RunOutcome::Error))
     }
 }
 
@@ -124,23 +331,26 @@ impl Exec for LocalExec {
         timeout_secs: u64,
     ) -> Result<ProcessOutput, String> {
         match &self.sandbox {
-            Some(s) => s.python(ctx, script, args, timeout_secs),
-            None => {
+            Ok(s) => s.python(ctx, script, args, timeout_secs),
+            Err(why) => {
                 self.missing.store(true, Ordering::Relaxed);
-                Err(MISSING_RUNTIME.to_string())
+                Err(why.clone())
             }
         }
     }
 
     fn check_secs(&self, timeout_secs: u64) -> u64 {
         match &self.sandbox {
-            Some(s) => s.check_secs(timeout_secs),
-            None => timeout_secs,
+            Ok(s) => s.check_secs(timeout_secs),
+            Err(_) => timeout_secs,
         }
     }
 
     fn set_deadline(&self, deadline: Option<Instant>) -> Option<Instant> {
-        self.sandbox.as_ref().and_then(|s| s.set_deadline(deadline))
+        self.sandbox
+            .as_ref()
+            .ok()
+            .and_then(|s| s.set_deadline(deadline))
     }
 
     // `work_files` stays `None`: SQL checks and Run read the working copy.
@@ -190,6 +400,10 @@ mod tests {
         dir.to_path_buf()
     }
 
+    fn ok(_: &Path) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     #[test]
     fn runtime_lookup_order() {
         let t = tempfile::tempdir().unwrap();
@@ -197,36 +411,74 @@ mod tests {
         let exe = root.join("app/bin/trainer");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         let none = |_: &str| None;
-        assert_eq!(find_runtime(None, &none, Some(&exe)), None);
-        assert_eq!(find_runtime(None, &none, None), None);
+        let find = |flag: Option<&Path>, env: &dyn Fn(&str) -> Option<String>| {
+            choose_runtime(flag, env, Some(&exe), &ok)
+        };
+        let e = find(None, &none).unwrap_err();
+        assert_eq!(e.learner, MISSING_RUNTIME);
+        assert!(choose_runtime(None, &none, None, &ok).is_err());
 
         let mac = runtime_at(&root.join("app/Resources/python-wasi/runtime"));
-        let found = find_runtime(None, &none, Some(&exe)).unwrap();
+        let found = find(None, &none).unwrap();
         assert_eq!(found, root.join("app/bin/../Resources/python-wasi/runtime"));
         assert_eq!(found.canonicalize().unwrap(), mac.canonicalize().unwrap());
 
         runtime_at(&root.join("app/share/offline-course/python-wasi/runtime"));
         assert_eq!(
-            find_runtime(None, &none, Some(&exe)).unwrap(),
+            find(None, &none).unwrap(),
             root.join("app/bin/../share/offline-course/python-wasi/runtime")
         );
 
         let beside = runtime_at(&root.join("app/bin/python-wasi/runtime"));
-        assert_eq!(find_runtime(None, &none, Some(&exe)).unwrap(), beside);
+        assert_eq!(find(None, &none).unwrap(), beside);
 
         let env_dir = runtime_at(&root.join("env"));
         let env_s = env_dir.to_string_lossy().into_owned();
-        let env = move |k: &str| (k == "TRAINER_PYTHON_WASI").then(|| env_s.clone());
-        assert_eq!(find_runtime(None, &env, Some(&exe)).unwrap(), env_dir);
+        let env = move |k: &str| (k == RUNTIME_VAR).then(|| env_s.clone());
+        assert_eq!(find(None, &env).unwrap(), env_dir);
         // An empty variable is no setting.
         let empty = |_: &str| Some(String::new());
-        assert_eq!(find_runtime(None, &empty, Some(&exe)).unwrap(), beside);
+        assert_eq!(find(None, &empty).unwrap(), beside);
 
         let flag = runtime_at(&root.join("flag"));
-        assert_eq!(find_runtime(Some(&flag), &env, Some(&exe)).unwrap(), flag);
-        // The flag is taken as given, so a wrong one is reported.
-        let bare = root.join("bare");
-        assert_eq!(find_runtime(Some(&bare), &env, Some(&exe)).unwrap(), bare);
+        assert_eq!(find(Some(&flag), &env).unwrap(), flag);
+    }
+
+    /// The flag is strict; the variable falls through to the packaged
+    /// runtime, and the console names it.
+    #[test]
+    fn a_bad_variable_falls_through_but_a_bad_flag_does_not() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        let exe = root.join("app/trainer");
+        let beside = runtime_at(&root.join("app/python-wasi/runtime"));
+        let bad = runtime_at(&root.join("bad"));
+        let bad_s = bad.to_string_lossy().into_owned();
+        let env = move |k: &str| (k == RUNTIME_VAR).then(|| bad_s.clone());
+        let verify = |d: &Path| {
+            if d.ends_with("bad") {
+                anyhow::bail!("not the recorded runtime")
+            }
+            Ok(())
+        };
+        assert_eq!(
+            choose_runtime(None, &env, Some(&exe), &verify).unwrap(),
+            beside
+        );
+        // Nothing packaged: the error names the variable.
+        let e = choose_runtime(None, &env, None, &verify).unwrap_err();
+        assert_eq!(e.learner, MISSING_RUNTIME);
+        assert!(e.detail.contains(RUNTIME_VAR), "{e:?}");
+        assert!(e.detail.contains("not the recorded runtime"), "{e:?}");
+        // A variable naming a folder without python.wasm says so.
+        let gone = root.join("gone").to_string_lossy().into_owned();
+        let env = move |k: &str| (k == RUNTIME_VAR).then(|| gone.clone());
+        let e = choose_runtime(None, &env, None, &verify).unwrap_err();
+        assert!(e.detail.contains("holds no python.wasm"), "{e:?}");
+        // A bad flag never falls through.
+        let e = choose_runtime(Some(&bad), &|_| None, Some(&exe), &verify).unwrap_err();
+        assert_eq!(e.learner, MISSING_RUNTIME);
+        assert!(e.detail.contains("--sandbox-runtime"), "{e:?}");
     }
 
     #[test]
@@ -234,7 +486,36 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let flag = t.path().join("nowhere");
         let e = start_sandbox(Some(&flag), t.path()).err().unwrap();
-        assert!(e.starts_with(MISSING_RUNTIME), "{e}");
-        assert!(e.contains("nowhere"), "{e}");
+        assert_eq!(e.learner, MISSING_RUNTIME);
+        assert!(e.detail.starts_with(MISSING_RUNTIME), "{e:?}");
+        assert!(e.detail.contains("nowhere"), "{e:?}");
+    }
+
+    /// A start that fails for another reason says so, without the
+    /// developers' fetch instructions.
+    #[test]
+    fn start_failures_read_plainly() {
+        let e = could_not_start(&anyhow::anyhow!("could not make /x: denied"));
+        assert_eq!(
+            e.learner,
+            format!("{COULD_NOT_START}: could not make /x: denied")
+        );
+        let e = could_not_start(&anyhow::anyhow!("could not compile x ({FETCH_HINT})"));
+        assert_eq!(e.learner, MISSING_RUNTIME);
+        assert!(e.detail.contains(FETCH_HINT));
+    }
+
+    #[test]
+    fn a_check_waits_for_the_start() {
+        let p = BuiltInPython::starting();
+        let q = p.clone();
+        let waiter = std::thread::spawn(move || q.wait().err());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!waiter.is_finished());
+        p.finish(Err("why".into()));
+        assert_eq!(waiter.join().unwrap().as_deref(), Some("why"));
+        // Only the first settles it.
+        p.finish(Err("other".into()));
+        assert_eq!(p.wait().err().as_deref(), Some("why"));
     }
 }

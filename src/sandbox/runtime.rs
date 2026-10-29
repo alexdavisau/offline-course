@@ -40,7 +40,7 @@ pub fn recorded_runtime() -> anyhow::Result<(&'static str, &'static str)> {
     ))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

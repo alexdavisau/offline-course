@@ -413,7 +413,6 @@ fn run_local(
     );
     drop(set);
     let modules = Arc::new(modules);
-    let sandbox = local_sandbox(sandbox_runtime.as_deref(), data_dir);
 
     let rt = tokio::runtime::Runtime::new()?;
     let modules_dir = modules_dir.to_path_buf();
@@ -423,6 +422,9 @@ fn run_local(
             .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
+        // Listening already: the built-in Python starts in the background,
+        // and a check that comes before it is ready waits for it.
+        let sandbox = local_sandbox(sandbox_runtime, data_dir);
         let state = AppState::local(modules.clone(), data_dir, port, sandbox)?;
         // Paired profiles sync at start, every minute and after changes.
         if let Some(sync) = &state.sync {
@@ -450,22 +452,19 @@ fn run_local(
     })
 }
 
-/// The built-in Python for the local app's check scripts, or none, said
-/// on the console: the app starts either way.
+/// The built-in Python for the local app's check scripts, starting in the
+/// background; the console says when it is ready, or why there is none.
 #[cfg(all(feature = "local", feature = "sandbox"))]
-fn local_sandbox(runtime: Option<&Path>, data_dir: &Path) -> trainer::web::LocalSandbox {
-    match trainer::check::local_exec::start_sandbox(runtime, data_dir) {
-        Ok(sandbox) => Some(sandbox),
-        Err(why) => {
-            println!("note: {why}");
-            None
-        }
-    }
+fn local_sandbox(runtime: Option<PathBuf>, data_dir: &Path) -> trainer::web::LocalSandbox {
+    Some(trainer::check::local_exec::BuiltInPython::start(
+        runtime,
+        data_dir.to_path_buf(),
+    ))
 }
 
 /// No built-in Python in this build: the local app has no sandbox.
 #[cfg(not(all(feature = "local", feature = "sandbox")))]
-fn local_sandbox(runtime: Option<&Path>, data_dir: &Path) -> trainer::web::LocalSandbox {
+fn local_sandbox(runtime: Option<PathBuf>, data_dir: &Path) -> trainer::web::LocalSandbox {
     let _ = (runtime, data_dir);
     None
 }

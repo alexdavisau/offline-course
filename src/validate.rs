@@ -463,7 +463,7 @@ impl Runner for InSandbox<'_> {
 /// The lesson's editable files in `work`, as the server stores a learner's
 /// (missing ones left out).
 #[cfg(feature = "sandbox")]
-fn editable_files(l: &Lesson, work: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
+pub fn editable_files(l: &Lesson, work: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
     let mut out = Vec::new();
     for name in &l.editable {
         let path = safe_join_existing(work, name).map_err(std::io::Error::other)?;
@@ -610,6 +610,48 @@ fn removed_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
 
 pub fn run_against_solution(m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
     solution_with(&Here, m, l)
+}
+
+/// The executor [`run_against_solution_with`] makes for the copied
+/// working folder, or why the check couldn't be set up.
+pub type ExecFor<'a> = dyn Fn(&Path) -> Result<Box<dyn Exec>, String> + 'a;
+
+/// [`run_against_solution`] with Python and SQL run by the executor
+/// `exec_for` makes for the copied working folder (the local app's preview,
+/// whose check scripts run in the built-in Python). A setup failure fails
+/// the check with its reason.
+pub fn run_against_solution_with(
+    m: &Module,
+    l: &Lesson,
+    exec_for: &ExecFor<'_>,
+) -> Result<CheckOutcome, String> {
+    solution_with(&WithExec(exec_for), m, l)
+}
+
+struct WithExec<'a, 'b>(&'a ExecFor<'b>);
+
+impl Runner for WithExec<'_, '_> {
+    fn skip(&self, _: &Lesson) -> Option<&'static str> {
+        None
+    }
+
+    fn run(
+        &self,
+        m: &Module,
+        l: &Lesson,
+        work: &Path,
+        answer: Option<&str>,
+        answers: Option<&[String]>,
+    ) -> CheckOutcome {
+        match (self.0)(work) {
+            Ok(exec) => run_in_with(m, l, work, answer, answers, exec.as_ref()),
+            Err(why) => CheckOutcome::from_failures(vec![why]),
+        }
+    }
+
+    fn notes(&self, _: &[(&str, &str)]) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {

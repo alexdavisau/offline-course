@@ -213,13 +213,15 @@ impl AppRole {
     }
 }
 
-/// The local app's sandbox for [`AppState::local`]: `None` in a build
-/// without the `sandbox` feature, which has none to give.
-#[cfg(feature = "sandbox")]
-pub type LocalSandbox = Option<Arc<crate::sandbox::Sandbox>>;
-/// The local app's sandbox for [`AppState::local`]: `None` in a build
-/// without the `sandbox` feature, which has none to give.
-#[cfg(not(feature = "sandbox"))]
+/// The local app's built-in Python for [`AppState::local`]: `None` when it
+/// has none, and always in a build without both the `local` and `sandbox`
+/// features, which has none to give.
+#[cfg(all(feature = "local", feature = "sandbox"))]
+pub type LocalSandbox = Option<Arc<crate::check::local_exec::BuiltInPython>>;
+/// The local app's built-in Python for [`AppState::local`]: `None` when it
+/// has none, and always in a build without both the `local` and `sandbox`
+/// features, which has none to give.
+#[cfg(not(all(feature = "local", feature = "sandbox")))]
 pub type LocalSandbox = Option<std::convert::Infallible>;
 
 #[derive(Clone)]
@@ -242,16 +244,20 @@ pub struct AppState {
     pub server: Option<Arc<ServerState>>,
     /// The local app's sync client; `None` in the server role.
     pub sync: Option<Arc<SyncClient>>,
-    /// The sandbox for learner Python (Plan 2c). With `None` the server
-    /// runs no learner code at all, and the local app's `python` checks
-    /// fail, saying the built-in Python is missing (Plan 10).
+    /// The server's sandbox for learner Python (Plan 2c). With `None` the
+    /// server runs no learner code at all.
     #[cfg(feature = "sandbox")]
     pub sandbox: Option<Arc<crate::sandbox::Sandbox>>,
+    /// The local app's built-in Python for check scripts (Plan 10), which
+    /// may still be starting. With `None` its `python` checks fail, saying
+    /// it is missing.
+    #[cfg(all(feature = "local", feature = "sandbox"))]
+    pub python: LocalSandbox,
 }
 
 impl AppState {
     /// The local app on `port`, keeping its data in `data_dir`, running
-    /// `python` check scripts in `sandbox`.
+    /// `python` check scripts in the built-in Python `sandbox`.
     pub fn local(
         modules: Arc<SharedModules>,
         data_dir: &Path,
@@ -259,9 +265,12 @@ impl AppState {
         sandbox: LocalSandbox,
     ) -> anyhow::Result<Self> {
         let state = Self::open(modules, data_dir, port, AppRole::Local, None)?;
-        #[cfg(feature = "sandbox")]
-        return Ok(AppState { sandbox, ..state });
-        #[cfg(not(feature = "sandbox"))]
+        #[cfg(all(feature = "local", feature = "sandbox"))]
+        return Ok(AppState {
+            python: sandbox,
+            ..state
+        });
+        #[cfg(not(all(feature = "local", feature = "sandbox")))]
         {
             let _ = sandbox;
             Ok(state)
@@ -334,6 +343,8 @@ impl AppState {
             server,
             #[cfg(feature = "sandbox")]
             sandbox: None,
+            #[cfg(all(feature = "local", feature = "sandbox"))]
+            python: None,
         })
     }
 

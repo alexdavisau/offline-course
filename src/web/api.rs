@@ -40,9 +40,7 @@ use crate::process::LOCAL_ONLY;
 use crate::progress::{done_keys, Event, EventKind, Learner};
 use crate::story::engine::{best_path, detours, replay, ReplayError, StoryState};
 use crate::story::{Ending, Story};
-use crate::validate::{
-    refused_link_scheme, removed_list, run_against_solution, run_in_with, with_context_exec,
-};
+use crate::validate::{refused_link_scheme, removed_list, run_in_with, with_context_exec};
 use crate::work_store::{copy_digest, may_store, Saved, Seen, WorkError, ANSWER_FILE};
 
 type ApiResult = Result<Response, ApiError>;
@@ -382,10 +380,10 @@ fn role_exec(
 }
 
 /// The local app's executor for `user`'s check or Run of `l`. With both
-/// features, `LocalExec`: a check with a check script gets the sandbox,
-/// given the working copy's editable files (as the server stores them;
-/// locally everyone acts as themselves) and the lesson's own, when the app
-/// has one. Otherwise this build's default.
+/// features, `LocalExec`: a check with a check script gets the built-in
+/// Python's sandbox (waiting for it while it starts), given the working
+/// copy's editable files (as the server stores them; locally everyone acts
+/// as themselves) and the lesson's own. Otherwise this build's default.
 fn local_exec(
     state: &AppState,
     m: &Module,
@@ -395,18 +393,17 @@ fn local_exec(
 ) -> Result<RoleExec, String> {
     #[cfg(all(feature = "local", feature = "sandbox"))]
     {
-        let sandbox = match &state.sandbox {
-            Some(sandbox) if kind == "check" && l.check.runs_python() => {
-                let files = state
+        use crate::check::local_exec::LocalExec;
+        let exec = if kind == "check" {
+            LocalExec::for_check(state.python.as_deref(), m, l, || {
+                state
                     .work
                     .work_files(user, m, l)
-                    .map_err(|e| format!("the working files can't be read: {e}"))?;
-                let inputs = crate::sandbox::LessonInputs::new(m, l, files)?;
-                Some(crate::sandbox::SandboxExec::new(sandbox.clone(), inputs))
-            }
-            _ => None,
+                    .map_err(|e| format!("the working files can't be read: {e}"))
+            })?
+        } else {
+            LocalExec::native_only()
         };
-        let exec = crate::check::local_exec::LocalExec::new(sandbox);
         Ok(RoleExec::LocalExec(Box::new(exec)))
     }
     #[cfg(not(all(feature = "local", feature = "sandbox")))]
@@ -2272,6 +2269,28 @@ async fn reset(
     Ok(Json(json!({"ok": true})).into_response())
 }
 
+/// Preview's check of `l` against its solution: with both features, check
+/// scripts run in the built-in Python's sandbox, as a learner's check does
+/// (design section 3.3); otherwise this build's default.
+fn preview_run(state: &AppState, m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
+    #[cfg(all(feature = "local", feature = "sandbox"))]
+    {
+        use crate::check::local_exec::LocalExec;
+        crate::validate::run_against_solution_with(m, l, &|work| {
+            let exec = LocalExec::for_check(state.python.as_deref(), m, l, || {
+                crate::validate::editable_files(l, work)
+                    .map_err(|e| format!("cannot read the working copy: {e}"))
+            })?;
+            Ok(Box::new(exec) as Box<dyn Exec>)
+        })
+    }
+    #[cfg(not(all(feature = "local", feature = "sandbox")))]
+    {
+        let _ = state;
+        crate::validate::run_against_solution(m, l)
+    }
+}
+
 /// Preview mode (design §3.7): runs the lesson's check against its shipped solution.
 async fn preview_check(
     State(state): State<AppState>,
@@ -2284,7 +2303,7 @@ async fn preview_check(
         return Err(local_only());
     }
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Preview)?;
-    let res = tokio::task::spawn_blocking(move || run_against_solution(t.module(), t.lesson()))
+    let res = tokio::task::spawn_blocking(move || preview_run(&state, t.module(), t.lesson()))
         .await
         .map_err(join_error)?;
     match res {
