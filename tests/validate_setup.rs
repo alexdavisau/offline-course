@@ -234,3 +234,18 @@ fn needs_setup_names_a_missing_key() {
     let m = module(TOOL, "", OK_ANSWER, "needs_setup = \"get-ready\"");
     one_problem(m.path(), "`needs_setup` names \"get-ready\"");
 }
+
+#[test]
+fn os_markers_indented_four_spaces_are_code() {
+    // An indented code block that shows the markers is text, not a block.
+    let body =
+        "Write it like this:\n\n    <!-- os: freebsd -->\n    steps\n    <!-- /os -->\n\nDone.\n";
+    let m = module(TOOL, body, OK_ANSWER, "");
+    let p = problems(m.path());
+    assert!(p.is_empty(), "{p:#?}");
+    // Up to three spaces is still a marker.
+    let body = "   <!-- os: freebsd -->\nx\n   <!-- /os -->\n";
+    let m = module(TOOL, body, OK_ANSWER, "");
+    let p = problems(m.path());
+    assert!(p.iter().any(|p| p.contains("freebsd")), "{p:#?}");
+}

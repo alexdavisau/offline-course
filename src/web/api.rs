@@ -27,7 +27,7 @@ use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
-use crate::check::tool::TOOL_TIMEOUT_SECS;
+use crate::check::tool::{cap_output, TOOL_TIMEOUT_SECS};
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
@@ -1120,11 +1120,14 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         "xp": xp,
     });
     // A setup lesson's `tool` check (design section 3.4): the command the
-    // learner runs, and whether this app may run it itself (the local app
-    // only; the page still picks pasted output for another computer).
+    // learner runs, whether this app may run it itself (the local app
+    // only), and the OS family it runs on, which the page compares with
+    // the practice OS: a browser on another computer (an SSH tunnel) may
+    // not share it. The server sends no OS of its own.
     if let CheckSpec::Tool { command, .. } = &l.check {
         let direct_ok = !state.is_server() && cfg!(feature = "local");
-        body["tool"] = json!({"command": command, "direct_ok": direct_ok});
+        let app_os = (!state.is_server()).then(crate::platform::os_family);
+        body["tool"] = json!({"command": command, "direct_ok": direct_ok, "app_os": app_os});
     }
     // The course's setup lesson: while it isn't passed, the page says
     // "Finish Get set up first". It never locks this one.
@@ -1596,10 +1599,12 @@ struct ToolBody {
 /// lesson's command on this computer, mapped for the OS
 /// (`platform::prepare_command`, through `run_process`), for at most
 /// [`TOOL_TIMEOUT_SECS`], its whole process tree ended after; then its
-/// stdout and stderr are checked and recorded exactly as pasted output
-/// would be, and answered with the outcome and `output`. A program that
-/// can't start or doesn't finish in time is a failed outcome with the
-/// reason, not recorded: no output was read. 404 for any other lesson.
+/// stdout and stderr, at most 64 KiB ([`cap_output`], saying so when cut),
+/// are checked and recorded exactly as pasted output would be, and
+/// answered with the outcome and `output`. A program that can't start,
+/// doesn't finish in time or whose output couldn't be read in full is a
+/// failed outcome with the reason, not recorded. 404 for any other lesson.
+/// A downloaded module asks for trust first ([`Action::Tool`]).
 async fn tool(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1616,7 +1621,8 @@ async fn tool(
     };
     let command = command.clone();
     let g = gate(&state, &who, &t, event_gate::Action::Check)?;
-    refuse_untrusted(&state, t.module(), t.lesson(), Action::Check)?;
+    // It starts the module's program: a download asks first, always.
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Tool)?;
     let (st, argv) = (state.clone(), command.clone());
     let ran = tokio::task::spawn_blocking(move || {
         let (m, l) = (t.module(), t.lesson());
@@ -1643,9 +1649,17 @@ async fn tool(
                 command.join(" ")
             ))
         }
+        // A pipe read only in part may have lost the version: not checked.
+        Ok(p) if p.output_lost => {
+            return failed(format!(
+                "what {} printed couldn't be read in full: run it yourself and paste what it prints",
+                command.join(" ")
+            ))
+        }
         Ok(p) => {
             let gap = !p.stdout.is_empty() && !p.stderr.is_empty() && !p.stdout.ends_with('\n');
-            format!("{}{}{}", p.stdout, if gap { "\n" } else { "" }, p.stderr)
+            let joined = format!("{}{}{}", p.stdout, if gap { "\n" } else { "" }, p.stderr);
+            cap_output(joined, p.truncated)
         }
         Err(why) => return failed(why),
     };

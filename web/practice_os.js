@@ -43,6 +43,20 @@ export function checkMode({ isLocalApp, sameOsAsApp, differentComputer } = {}) {
 }
 
 /**
+ * How the lesson JSON's `tool` ({direct_ok, app_os}) runs for a learner
+ * practising on `os`: the same OS means the app's own OS family, which
+ * the server sends, never the browser's, so a Mac browser on a Linux
+ * app (an SSH tunnel) pastes.
+ */
+export function toolCheckMode(tool, os, prefs = {}) {
+  return checkMode({
+    isLocalApp: !!(tool && tool.direct_ok),
+    sameOsAsApp: !!(tool && tool.app_os) && osFamily(os) === tool.app_os,
+    differentComputer: !!prefs && prefs.different_computer === true,
+  });
+}
+
+/**
  * Shows the lesson's block for `os` and hides the others. A Linux variant
  * with no block of its own shows `linux-other`; with no block either way
  * only the unmarked text shows. Returns the name shown, or null.

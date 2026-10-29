@@ -185,8 +185,13 @@ async fn lesson_api_describes_the_tool_and_the_setup_lesson() {
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(
         v["tool"],
-        json!({"command": ["nvim", "--version"], "direct_ok": cfg!(feature = "local")})
+        json!({
+            "command": ["nvim", "--version"],
+            "direct_ok": cfg!(feature = "local"),
+            "app_os": trainer::platform::os_family(),
+        })
     );
+    assert!(["windows", "macos", "linux"].contains(&trainer::platform::os_family()));
     // A lesson without a tool check has none.
     let (_, v) = send(&f.app, get("/api/lessons/setup/next")).await;
     assert_eq!(v["tool"], Value::Null, "{v}");
@@ -329,6 +334,80 @@ async fn direct_run_kills_a_hung_program_after_ten_seconds() {
     );
 }
 
+#[cfg(feature = "local")]
+#[tokio::test]
+async fn direct_run_output_is_capped_at_64_kib() {
+    // The version first, then 100,000 more bytes: checked, saved and
+    // answered at most 64 KiB, saying it was cut.
+    let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'; head -c 100000 /dev/zero | tr '\\0' x"]"#);
+    let (status, v) = send(
+        &f.app,
+        post("/api/lessons/setup/get-set-up/tool", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    let output = v["output"].as_str().unwrap();
+    assert!(output.starts_with("NVIM v0.11.2\n"), "{}", &output[..40]);
+    assert!(
+        output.ends_with(trainer::check::tool::OUTPUT_CUT_NOTE),
+        "{}",
+        &output[output.len() - 80..]
+    );
+    assert!(
+        output.len()
+            <= trainer::check::tool::TOOL_OUTPUT_CAP + trainer::check::tool::OUTPUT_CUT_NOTE.len(),
+        "{}",
+        output.len()
+    );
+    let (_, saved) = send(
+        &f.app,
+        get("/api/lessons/setup/get-set-up/files/answer.txt"),
+    )
+    .await;
+    assert_eq!(
+        saved["content"].as_str(),
+        Some(output),
+        "the saved answer is the capped output"
+    );
+    // Short output is kept whole, with no note.
+    let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'"]"#);
+    let (_, v) = send(
+        &f.app,
+        post("/api/lessons/setup/get-set-up/tool", json!({})),
+    )
+    .await;
+    assert_eq!(v["output"], "NVIM v0.11.2\n", "{v}");
+}
+
+#[cfg(feature = "local")]
+#[tokio::test]
+async fn direct_run_with_lost_output_is_not_checked() {
+    // A job that left the process group holds the pipe past the 10 s
+    // deadline: the output can't be read in full, so nothing is checked
+    // or recorded, even though the version was printed.
+    let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'; setsid sleep 12 &"]"#);
+    let (status, v) = send(
+        &f.app,
+        post("/api/lessons/setup/get-set-up/tool", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], false, "{v}");
+    assert!(
+        v["failures"][0]
+            .as_str()
+            .unwrap()
+            .contains("couldn't be read in full"),
+        "{v}"
+    );
+    let learner = f.state.store.learners().unwrap().remove(0);
+    assert!(
+        f.state.store.events_for(&learner.id).unwrap().is_empty(),
+        "not recorded"
+    );
+}
+
 #[tokio::test]
 async fn direct_run_is_404_for_a_lesson_without_a_tool() {
     let f = local(r#"["nvim", "--version"]"#);
@@ -395,6 +474,7 @@ async fn server_has_no_direct_run() {
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(v["runs_here"], true, "{v}");
     assert_eq!(v["tool"]["direct_ok"], false, "{v}");
+    assert_eq!(v["tool"]["app_os"], Value::Null, "{v}");
     let (status, _) = send(
         &app,
         req(

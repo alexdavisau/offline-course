@@ -1444,7 +1444,13 @@ enum Marker<'a> {
     Close,
 }
 
+/// Indented four spaces or more (or by a tab) a line is code in an
+/// indented code block, never a marker.
 fn marker(line: &str) -> Option<Marker<'_>> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    if indent >= 4 || line.trim_start_matches(' ').starts_with('\t') {
+        return None;
+    }
     let inner = line
         .trim()
         .strip_prefix("<!--")?

@@ -23,6 +23,20 @@ mod windows;
 #[cfg(windows)]
 use windows as os;
 
+/// The OS family this app runs on, as a setup lesson's page compares it
+/// with the learner's practice OS (design section 3.4): `windows`, `macos`,
+/// or `linux` for every other Unix (the browser can't tell the Linux
+/// distributions apart either).
+pub fn os_family() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    }
+}
+
 /// The learner's home folder: `HOME` on Unix; `USERPROFILE`, then
 /// `HOMEDRIVE` plus `HOMEPATH`, on Windows.
 pub fn home_dir() -> Option<PathBuf> {

@@ -8,6 +8,31 @@ use regex::Regex;
 /// How long the local app's direct run of a tool's command may take.
 pub const TOOL_TIMEOUT_SECS: u64 = 10;
 
+/// How much of a direct run's output is checked, saved and shown: a
+/// version is printed near the top, so 64 KiB is plenty.
+pub const TOOL_OUTPUT_CAP: usize = 64 * 1024;
+
+/// What ends a direct run's output that was cut short.
+pub const OUTPUT_CUT_NOTE: &str = "\n[the output was longer than 64 KiB, so it was cut here]";
+
+/// A direct run's output at most [`TOOL_OUTPUT_CAP`] bytes (cut at a
+/// character boundary), ending with [`OUTPUT_CUT_NOTE`] when anything was
+/// left off: by this cap, or already (`cut`, the run's own 1 MiB caps).
+pub fn cap_output(mut text: String, cut: bool) -> String {
+    let over = text.len() > TOOL_OUTPUT_CAP;
+    if over {
+        let mut end = TOOL_OUTPUT_CAP;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    if over || cut {
+        text.push_str(OUTPUT_CUT_NOTE);
+    }
+    text
+}
+
 /// Reads the version from `text` and compares it with the minimum. `\r` is
 /// dropped first (Windows output pasted as is); the first match of
 /// `version` decides. Versions compare as dotted numbers, part by part,
@@ -126,6 +151,22 @@ pub(super) fn problems(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_is_capped_at_a_character_boundary() {
+        assert_eq!(cap_output("short".into(), false), "short");
+        assert_eq!(
+            cap_output("short".into(), true),
+            format!("short{OUTPUT_CUT_NOTE}")
+        );
+        // A two-byte character straddling the cap is left off whole.
+        let text = format!("{}é", "x".repeat(TOOL_OUTPUT_CAP - 1));
+        let out = cap_output(text, false);
+        assert_eq!(
+            out,
+            format!("{}{OUTPUT_CUT_NOTE}", "x".repeat(TOOL_OUTPUT_CAP - 1))
+        );
+    }
 
     #[test]
     fn dotted_versions_compare_part_by_part() {

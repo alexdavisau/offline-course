@@ -19,7 +19,7 @@ import { seatedText, LOBBY_LINE } from "./event_entry.js";
 import { storyArea } from "./story.js";
 import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
-import { checkMode, detectOs, osFamily, practiceOs, showOsBlocks } from "../practice_os.js";
+import { practiceOs, showOsBlocks, toolCheckMode } from "../practice_os.js";
 
 // ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
 
@@ -261,7 +261,7 @@ function trustDialog() {
      */
     ask(
       t,
-      why = "This course runs commands on your computer when you run lessons or check terminal and Neovim work. Python checks run in the app's built-in Python, which can only see this lesson's files.",
+      why = "This course runs commands on your computer when you run lessons, check your setup or check terminal and Neovim work. Python checks run in the app's built-in Python, which can only see this lesson's files.",
     ) {
       const from = t.origin === "unknown" ? "a server this app has no record of" : t.origin;
       heading.textContent = `Trust \u201c${t.title}\u201d v${t.version} from ${from}?`;
@@ -1528,9 +1528,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   const prefs = (ctx.prefs && ctx.prefs()) || {};
   const os = practiceOs(prefs, navigator);
   showOsBlocks(content, os);
-  const toolMode = l.tool
-    ? checkMode({ isLocalApp: !!l.tool.direct_ok, sameOsAsApp: osFamily(os) === osFamily(detectOs(navigator)), differentComputer: prefs.different_computer === true })
-    : null;
+  const toolMode = l.tool ? toolCheckMode(l.tool, os, prefs) : null;
   const direct = toolMode === "direct";
   // A lesson that names the course's setup lesson, not yet passed: a
   // pointer to it above the body. It never locks this lesson.

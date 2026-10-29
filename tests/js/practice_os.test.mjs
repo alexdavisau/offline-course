@@ -2,7 +2,7 @@
 // sections 3.4 and 3.5). Task 8 adds storing and the settings control.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectOs, practiceOs, checkMode, osFamily } from "../../web/practice_os.js";
+import { detectOs, practiceOs, checkMode, osFamily, toolCheckMode } from "../../web/practice_os.js";
 
 const nav = (platform, userAgent = "", uaPlatform) => ({ platform, userAgent, userAgentData: uaPlatform ? { platform: uaPlatform } : undefined });
 
@@ -46,4 +46,19 @@ test("checkMode follows the design's table", () => {
   // Server or phone: pasted, whatever else.
   assert.equal(checkMode({ isLocalApp: false, sameOsAsApp: true, differentComputer: false }), "pasted");
   assert.equal(checkMode({}), "pasted");
+});
+
+test("toolCheckMode compares with the app's OS, not the browser's", () => {
+  const linuxApp = { direct_ok: true, app_os: "linux" };
+  // A Mac browser on a Linux app (an SSH tunnel): the Mac's OS is detected.
+  assert.equal(toolCheckMode(linuxApp, practiceOs({}, nav("MacIntel", "Macintosh")), {}), "pasted");
+  // Practising on the app's own Linux, any variant: direct.
+  assert.equal(toolCheckMode(linuxApp, "linux-other", {}), "direct");
+  assert.equal(toolCheckMode(linuxApp, "linux-dnf", {}), "direct");
+  assert.equal(toolCheckMode(linuxApp, "linux-dnf", { different_computer: true }), "pasted");
+  assert.equal(toolCheckMode({ direct_ok: true, app_os: "macos" }, "macos", {}), "direct");
+  assert.equal(toolCheckMode({ direct_ok: true, app_os: "windows" }, "macos"), "pasted");
+  // The server: no direct run and no app OS.
+  assert.equal(toolCheckMode({ direct_ok: false, app_os: null }, "linux-other", {}), "pasted");
+  assert.equal(toolCheckMode(undefined, "macos", {}), "pasted");
 });
