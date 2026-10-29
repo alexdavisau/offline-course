@@ -493,7 +493,7 @@ async function route() {
       reminder.show();
     }
     if (!live()) return;
-    const ctx = { theme, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
+    const ctx = { theme, prefs: () => prefs, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
 
     const { parts, params } = parseHash();
     // A member of a live event starts in it: the landing until the case

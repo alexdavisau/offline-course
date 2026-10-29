@@ -1,0 +1,140 @@
+//! The `tool` check (design section 3.4): a program's version, read from
+//! what `command` prints. The same expression reads output the learner
+//! pasted (any role) and output of the local app's direct run.
+
+use super::{CheckOutcome, CheckSpec};
+use regex::Regex;
+
+/// How long the local app's direct run of a tool's command may take.
+pub const TOOL_TIMEOUT_SECS: u64 = 10;
+
+/// Reads the version from `text` and compares it with the minimum. `\r` is
+/// dropped first (Windows output pasted as is); the first match of
+/// `version` decides. Versions compare as dotted numbers, part by part,
+/// with missing parts counting as 0 (`0.10` is `0.10.0`, later than `0.9.5`).
+/// Any spec other than `tool` fails: it has no version to read.
+pub fn check_tool_output(spec: &CheckSpec, text: &str) -> CheckOutcome {
+    let CheckSpec::Tool {
+        name,
+        command,
+        version,
+        min_version,
+    } = spec
+    else {
+        return fail("this lesson's check isn't a tool check".to_string());
+    };
+    let Ok(re) = Regex::new(version) else {
+        return fail("this lesson's version expression doesn't compile".to_string());
+    };
+    let text = text.replace('\r', "");
+    let found = re
+        .captures(&text)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .filter(|v| parse_dotted(v).is_some());
+    let Some(found) = found else {
+        return fail(format!(
+            "no version found in that output: run {} and paste everything it prints",
+            command.join(" ")
+        ));
+    };
+    match (parse_dotted(&found), parse_dotted(min_version)) {
+        (Some(have), Some(need)) if at_least(&have, &need) => CheckOutcome::from_failures(vec![]),
+        (Some(_), Some(_)) => fail(format!(
+            "found {name} {found}; this course needs {min_version} or later"
+        )),
+        _ => fail("this lesson's minimum version isn't a dotted number".to_string()),
+    }
+}
+
+fn fail(msg: String) -> CheckOutcome {
+    CheckOutcome::from_failures(vec![msg])
+}
+
+/// `1.2.3` as `[1, 2, 3]`. Each part is read up to its first non-digit, so
+/// `3.12.0rc1` is `[3, 12, 0]`; a part with no leading digit (or an empty
+/// one) makes it no version at all.
+fn parse_dotted(v: &str) -> Option<Vec<u64>> {
+    v.trim()
+        .split('.')
+        .map(|part| {
+            let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        })
+        .collect()
+}
+
+/// Whether `have` is `need` or later, part by part, missing parts as 0.
+fn at_least(have: &[u64], need: &[u64]) -> bool {
+    let n = have.len().max(need.len());
+    let at = |v: &[u64], i: usize| v.get(i).copied().unwrap_or(0);
+    for i in 0..n {
+        match at(have, i).cmp(&at(need, i)) {
+            std::cmp::Ordering::Greater => return true,
+            std::cmp::Ordering::Less => return false,
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+    true
+}
+
+/// A tool check's authoring mistakes (reported by `validate`): an empty
+/// field, a `version` that doesn't compile or hasn't exactly one capture
+/// group, and a `min_version` that isn't dotted numbers.
+pub(super) fn problems(
+    name: &str,
+    command: &[String],
+    version: &str,
+    min_version: &str,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if name.trim().is_empty() {
+        out.push(
+            "a tool check needs a `name`: the program as the learner knows it, such as \"Neovim\""
+                .to_string(),
+        );
+    }
+    if command.first().is_none_or(|p| p.trim().is_empty()) {
+        out.push(
+            "a tool check needs a `command`: the program and its arguments, such as [\"nvim\", \"--version\"]"
+                .to_string(),
+        );
+    }
+    match Regex::new(version) {
+        _ if version.trim().is_empty() => out.push(
+            "a tool check needs a `version`: an expression with one capture group around the version number".to_string(),
+        ),
+        Err(_) => out.push(format!("tool `version` {version:?} doesn't compile as a regular expression")),
+        Ok(re) if re.captures_len() != 2 => out.push(format!(
+            "tool `version` must have exactly one capture group (…) around the version number; it has {}",
+            re.captures_len() - 1
+        )),
+        Ok(_) => {}
+    }
+    let dotted = !min_version.is_empty()
+        && min_version
+            .split('.')
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    if !dotted {
+        out.push(format!(
+            "tool `min_version` {min_version:?} must be dotted numbers, such as \"0.10\""
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dotted_versions_compare_part_by_part() {
+        let v = |s| parse_dotted(s).unwrap();
+        assert!(at_least(&v("0.10"), &v("0.9.5")));
+        assert!(!at_least(&v("0.9.5"), &v("0.10")));
+        assert!(at_least(&v("0.10"), &v("0.10.0")));
+        assert!(at_least(&v("3.12.0rc1"), &v("3.12")));
+        assert!(parse_dotted("v1.2").is_none());
+        assert!(parse_dotted("1..2").is_none());
+    }
+}

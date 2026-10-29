@@ -13,6 +13,7 @@ pub mod files;
 pub mod local_exec;
 pub mod sql;
 pub mod sqlrun;
+pub mod tool;
 
 /// The whole time a `criteria` check (a lesson's goals) may take, across
 /// every goal: well under the 100 s a tunnel waits for a response. Once it
@@ -88,6 +89,17 @@ pub enum CheckSpec {
     /// its own and shown as a goal (design §3.7, phones).
     Answers {
         items: Vec<AnswerItem>,
+    },
+    /// A program's version (design section 3.4), read from what `command`
+    /// prints: pasted by the learner, or run directly by the local app.
+    /// `version` is a regular expression with one capture group around the
+    /// version number; `min_version` the oldest that passes, dotted.
+    Tool {
+        /// The program as the learner knows it, such as "Neovim".
+        name: String,
+        command: Vec<String>,
+        version: String,
+        min_version: String,
     },
 }
 
@@ -329,7 +341,8 @@ impl CheckSpec {
             CheckSpec::Answer { .. }
             | CheckSpec::Answers { .. }
             | CheckSpec::FileEquals { .. }
-            | CheckSpec::FileContains { .. } => false,
+            | CheckSpec::FileContains { .. }
+            | CheckSpec::Tool { .. } => false,
         }
     }
 
@@ -384,11 +397,23 @@ impl CheckSpec {
                             i.name
                         ));
                     }
+                    if matches!(i.check, CheckSpec::Tool { .. }) {
+                        out.push(format!(
+                            "goal \"{}\": a tool check can't sit inside criteria — make it the lesson's own check",
+                            i.name
+                        ));
+                    }
                     out.extend(i.check.problems());
                 }
                 out
             }
             CheckSpec::Answers { items } => answer::problems(items),
+            CheckSpec::Tool {
+                name,
+                command,
+                version,
+                min_version,
+            } => tool::problems(name, command, version, min_version),
             CheckSpec::Command { env, .. } => {
                 env.keys().filter_map(|k| env_key_problem(k)).collect()
             }
@@ -410,7 +435,8 @@ pub const CODE_REASON: &str = "this lesson runs code on your computer";
 /// error is the reason the lesson card gives for sending the learner to the
 /// local app.
 /// - `terminal` and `neovim` work areas: never.
-/// - An `answer` work area whose check is `answer`, `answers`, or
+/// - An `answer` work area whose check is `answer`, `answers`, `tool`
+///   (pasted output only: the direct run is the local app's), or
 ///   `criteria` made only of `answer` checks: always, sandbox or not.
 /// - An `editor` whose check is `python`, `sql_rows`, or `criteria` made
 ///   only of `python`, `sql_rows` and `answer` checks, and whose Run is
@@ -423,7 +449,9 @@ pub fn runs_on_server(l: &Lesson, sandbox_on: bool) -> Result<(), &'static str> 
         WorkArea::Terminal | WorkArea::Neovim => Err(TERMINAL_REASON),
         WorkArea::Answer | WorkArea::Story => {
             let answers_only = match &l.check {
-                CheckSpec::Answer { .. } | CheckSpec::Answers { .. } => true,
+                CheckSpec::Answer { .. } | CheckSpec::Answers { .. } | CheckSpec::Tool { .. } => {
+                    true
+                }
                 CheckSpec::Criteria { items } => items
                     .iter()
                     .all(|i| matches!(i.check, CheckSpec::Answer { .. })),
@@ -510,6 +538,7 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
         } => command::run_python(script, args, *timeout_secs, ctx),
         CheckSpec::Criteria { items } => run_criteria(items, ctx),
         CheckSpec::Answers { items } => answer::check_answers(items, ctx),
+        CheckSpec::Tool { .. } => tool::check_tool_output(spec, ctx.answer.unwrap_or("")),
     }
 }
 

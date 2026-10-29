@@ -60,6 +60,11 @@ pub struct Lesson {
     /// Which config a `neovim` lesson's Neovim starts with (`Clean` unless
     /// the lesson says `nvim_config = "lesson"`).
     pub nvim_config: NvimConfig,
+    /// The key of the course's setup lesson (design section 3.4): until it
+    /// is passed, this lesson shows a notice linking to it. Never locks.
+    pub needs_setup: Option<String>,
+    /// Line of the `needs_setup` key, or of the first front-matter line if absent.
+    pub needs_setup_line: usize,
     /// The scenes and facts of a `story` lesson, loaded with the module.
     pub story: Option<Arc<Story>>,
 }
@@ -238,7 +243,7 @@ pub const MODULE_TOML_KEYS: [&str; 8] = [
 
 /// The top-level keys of a lesson's front matter (AUTHORING §4), the
 /// `[check]` and `[run]` tables included, as [`RawLesson`] names them.
-pub const LESSON_FRONT_MATTER_KEYS: [&str; 9] = [
+pub const LESSON_FRONT_MATTER_KEYS: [&str; 10] = [
     "key",
     "revision",
     "work_area",
@@ -248,6 +253,7 @@ pub const LESSON_FRONT_MATTER_KEYS: [&str; 9] = [
     "project",
     "builds_on",
     "nvim_config",
+    "needs_setup",
 ];
 
 #[derive(Deserialize)]
@@ -298,6 +304,9 @@ struct RawLesson {
     /// default) or "lesson", the working copy's own `config/` (§3.3).
     #[serde(default)]
     nvim_config: Option<String>,
+    /// The key of the course's setup lesson (section 3.4 of the design).
+    #[serde(default)]
+    needs_setup: Option<String>,
 }
 
 fn one() -> u32 {
@@ -353,7 +362,7 @@ fn line_of(text: &str, offset: usize) -> usize {
 
 /// Top-level lesson keys: one of these inside a table was almost certainly
 /// meant for the top level and got swallowed by the table header above it.
-const LESSON_KEYS: [&str; 7] = [
+const LESSON_KEYS: [&str; 8] = [
     "key",
     "revision",
     "work_area",
@@ -361,6 +370,7 @@ const LESSON_KEYS: [&str; 7] = [
     "project",
     "builds_on",
     "nvim_config",
+    "needs_setup",
 ];
 
 /// A TOML error as `(line, message)`. `toml` is the TOML text, whose first
@@ -622,6 +632,15 @@ fn load_lesson(
             "an answers check needs work_area = \"answer\"",
         ));
     }
+    if raw.as_ref().is_some_and(|r| {
+        matches!(r.check, CheckSpec::Tool { .. }) && r.work_area != WorkArea::Answer
+    }) {
+        diags.push(diag(
+            &file,
+            Some(check_line),
+            "a tool check needs work_area = \"answer\"",
+        ));
+    }
 
     let story = raw.as_ref().is_some_and(|r| r.work_area == WorkArea::Story);
     if story
@@ -733,6 +752,8 @@ fn load_lesson(
         builds_on: raw.builds_on,
         builds_on_line: key_line(&fm.toml, "builds_on", fm.toml_first_line),
         nvim_config,
+        needs_setup: raw.needs_setup,
+        needs_setup_line: key_line(&fm.toml, "needs_setup", fm.toml_first_line),
         story: story_data,
     })
 }
@@ -1393,6 +1414,177 @@ pub fn story_sections(shown: &str) -> StorySections {
             .push_str(&shown[h.end..next]);
     }
     out
+}
+
+/// The OS names a lesson body's blocks may use (design section 3.4).
+pub const OS_NAMES: [&str; 6] = [
+    "windows",
+    "macos",
+    "linux-apt",
+    "linux-dnf",
+    "linux-pacman",
+    "linux-other",
+];
+
+/// A lesson body cut at its OS block markers ([`os_blocks`]).
+#[derive(Debug, Default)]
+pub struct OsBlocks {
+    /// The body in order: unmarked text (`None`) and each block's text with
+    /// its OS name, markers left out.
+    pub segments: Vec<(Option<String>, String)>,
+    /// Authoring mistakes, as (0-based line of the body, message).
+    pub problems: Vec<(usize, String)>,
+}
+
+/// What a marker line is: `<!-- os: <name> -->` opens a block, `<!-- /os
+/// -->` closes it. HTML comments, so the markers read as nothing on
+/// GitHub and survive the loader's heading rules.
+enum Marker<'a> {
+    Open(&'a str),
+    Close,
+}
+
+fn marker(line: &str) -> Option<Marker<'_>> {
+    let inner = line
+        .trim()
+        .strip_prefix("<!--")?
+        .strip_suffix("-->")?
+        .trim();
+    if inner == "/os" {
+        return Some(Marker::Close);
+    }
+    let name = inner.strip_prefix("os:")?.trim();
+    (!name.is_empty() && !name.contains(char::is_whitespace)).then_some(Marker::Open(name))
+}
+
+/// The fence a line opens or closes: its character and length (``` or ~~~,
+/// three or more, indented at most three spaces).
+fn fence(line: &str) -> Option<(char, usize)> {
+    let t = line.trim_end_matches(['\n', '\r']);
+    let indent = t.len() - t.trim_start_matches(' ').len();
+    let t = t.trim_start_matches(' ');
+    let c = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (indent <= 3 && n >= 3).then_some((c, n))
+}
+
+/// Cuts `md` at its OS block markers (design section 3.4). A block may
+/// not nest or hold a heading; markers inside a code fence are text.
+/// Problems: an unknown name, a nested, unclosed or unopened block, a
+/// heading inside a block, and a body with blocks that doesn't cover
+/// `windows`, `macos` and either `linux-other` or all three other Linux
+/// names. However broken, the segments are what the page shows: an
+/// unknown name is a block no OS picks, a nested marker is dropped, and an
+/// unclosed block runs to the end.
+pub fn os_blocks(md: &str) -> OsBlocks {
+    let mut out = OsBlocks::default();
+    let mut text = String::new();
+    // The open block: its name and the line it opened at.
+    let mut open: Option<(String, usize)> = None;
+    let mut fenced: Option<(char, usize)> = None;
+    let mut used = HashSet::new();
+    // Each block's opening line and text, in order.
+    let mut blocks: Vec<(usize, String)> = Vec::new();
+    for (i, line) in md.split_inclusive('\n').enumerate() {
+        if let Some((c, n)) = fenced {
+            let closes = fence(line).is_some_and(|(c2, n2)| c2 == c && n2 >= n)
+                && line.trim().chars().all(|x| x == c);
+            if closes {
+                fenced = None;
+            }
+            text.push_str(line);
+            continue;
+        }
+        if let Some(f) = fence(line) {
+            fenced = Some(f);
+            text.push_str(line);
+            continue;
+        }
+        match marker(line) {
+            None => text.push_str(line),
+            Some(Marker::Open(name)) => {
+                if let Some((outer, at)) = &open {
+                    out.problems.push((
+                        i,
+                        format!(
+                            "nested OS block: `<!-- os: {name} -->` is inside the {outer} block opened at body line {} — close that one with `<!-- /os -->` first",
+                            at + 1
+                        ),
+                    ));
+                    continue;
+                }
+                if OS_NAMES.contains(&name) {
+                    used.insert(name.to_string());
+                } else {
+                    out.problems.push((
+                        i,
+                        format!(
+                            "unknown OS `{name}` in an OS block — use {}",
+                            OS_NAMES.join(", ")
+                        ),
+                    ));
+                }
+                out.segments.push((None, std::mem::take(&mut text)));
+                open = Some((name.to_string(), i));
+            }
+            Some(Marker::Close) => match open.take() {
+                Some((name, at)) => {
+                    blocks.push((at, text.clone()));
+                    out.segments.push((Some(name), std::mem::take(&mut text)));
+                }
+                None => out.problems.push((
+                    i,
+                    "`<!-- /os -->` with no open block: each block starts with `<!-- os: <name> -->`".to_string(),
+                )),
+            },
+        }
+    }
+    match open {
+        Some((name, at)) => {
+            out.problems.push((
+                at,
+                format!("the {name} OS block isn't closed: end it with `<!-- /os -->`"),
+            ));
+            // Its headings are the sections after it, not its own: not reported.
+            out.segments.push((Some(name), text));
+        }
+        None => out.segments.push((None, text)),
+    }
+    out.segments.retain(|(os, t)| os.is_some() || !t.is_empty());
+    for (at, t) in &blocks {
+        if headings_any(t) {
+            out.problems.push((
+                *at,
+                "heading inside an OS block: a block holds steps for one OS, never a section — put the heading outside it".to_string(),
+            ));
+        }
+    }
+    if !used.is_empty() {
+        let mut missing: Vec<&str> = ["windows", "macos"]
+            .into_iter()
+            .filter(|n| !used.contains(*n))
+            .collect();
+        let linux = ["linux-apt", "linux-dnf", "linux-pacman"];
+        if !used.contains("linux-other") && !linux.iter().all(|n| used.contains(*n)) {
+            missing.push("linux-other");
+        }
+        if !missing.is_empty() {
+            out.problems.push((
+                0,
+                format!(
+                    "a body with OS blocks needs windows, macos and either linux-other or all of linux-apt, linux-dnf and linux-pacman; missing: {}",
+                    missing.join(", ")
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// Whether `md` has a heading of any level.
+fn headings_any(md: &str) -> bool {
+    use pulldown_cmark::{Event, Parser, Tag};
+    Parser::new(md).any(|e| matches!(e, Event::Start(Tag::Heading { .. })))
 }
 
 #[cfg(test)]

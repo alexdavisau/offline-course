@@ -24,8 +24,10 @@ use super::{
 use crate::accounts::files::conflict_name;
 use crate::accounts::{unix_seconds, User, UserRole};
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
+use crate::check::command::run_process;
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
+use crate::check::tool::TOOL_TIMEOUT_SECS;
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
@@ -35,7 +37,9 @@ use crate::eventmode::hints::{self, HintStatus};
 use crate::eventmode::EventError;
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
-use crate::module::{learner_sections, story_sections, Lesson, Module, RunForm, WorkArea};
+use crate::module::{
+    learner_sections, os_blocks, story_sections, Lesson, Module, RunForm, WorkArea,
+};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{done_keys, Event, EventKind, Learner};
 use crate::story::engine::{best_path, detours, replay, ReplayError, StoryState};
@@ -53,7 +57,7 @@ pub fn routes(role: AppRole) -> Router<AppState> {
         AppRole::Local => get(get_learner).post(create_learner),
         AppRole::Server => get(get_learner),
     };
-    Router::new()
+    let router = Router::new()
         .route("/api/learner", learner)
         .route("/api/modules", get(list_modules))
         .route("/api/modules/{id}", get(module_detail))
@@ -74,7 +78,13 @@ pub fn routes(role: AppRole) -> Router<AppState> {
         .route("/api/lessons/{id}/{key}/run", post(run))
         .route("/api/lessons/{id}/{key}/solution", post(solution))
         .route("/api/lessons/{id}/{key}/preview-check", post(preview_check))
-        .merge(super::prefs::routes())
+        .merge(super::prefs::routes());
+    match role {
+        // The direct run of a setup lesson's tool runs a program on this
+        // computer: the local app's alone (404 on the server).
+        AppRole::Local => router.route("/api/lessons/{id}/{key}/tool", post(tool)),
+        AppRole::Server => router,
+    }
 }
 
 /// Lesson images need no session: the module texts are not secret.
@@ -863,9 +873,20 @@ async fn module_detail(
 /// image shows its alt text as plain text. A link whose scheme isn't
 /// `https:`, `http:`, `mailto:` or none (relative) shows only its text, in
 /// every module ([`refused_link_scheme`]; validation refuses them too).
+/// Each OS block (`<!-- os: windows -->` … `<!-- /os -->`, design section
+/// 3.4) becomes `<div data-os="windows">…</div>`, rendered on its own; the
+/// page shows the one for the learner's practice OS.
 pub(crate) fn render(md: &str, module_id: &str) -> String {
     let mut out = String::new();
-    html::push_html(&mut out, render_events(md, Some(module_id)).into_iter());
+    for (os, text) in os_blocks(md).segments {
+        let Some(os) = os else {
+            html::push_html(&mut out, render_events(&text, Some(module_id)).into_iter());
+            continue;
+        };
+        out.push_str(&format!("<div data-os=\"{}\">\n", escape_html(&os)));
+        html::push_html(&mut out, render_events(&text, Some(module_id)).into_iter());
+        out.push_str("</div>\n");
+    }
     out
 }
 
@@ -1098,6 +1119,19 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         "conflicts": conflicts,
         "xp": xp,
     });
+    // A setup lesson's `tool` check (design section 3.4): the command the
+    // learner runs, and whether this app may run it itself (the local app
+    // only; the page still picks pasted output for another computer).
+    if let CheckSpec::Tool { command, .. } = &l.check {
+        let direct_ok = !state.is_server() && cfg!(feature = "local");
+        body["tool"] = json!({"command": command, "direct_ok": direct_ok});
+    }
+    // The course's setup lesson: while it isn't passed, the page says
+    // "Finish Get set up first". It never locks this one.
+    if let Some(s) = l.needs_setup.as_deref().and_then(|k| m.lesson(k)) {
+        body["needs_setup"] =
+            json!({"key": s.key, "title": s.title, "done": done.contains(&s.key)});
+    }
     if let Some(s) = &story {
         let section = |md: &Option<String>| md.as_deref().map(|md| render(md, &m.id));
         body["story"] = json!(true);
@@ -1360,6 +1394,19 @@ async fn check(
     Path((id, key)): Path<(String, String)>,
     OptionalJson(body): OptionalJson<CheckBody>,
 ) -> ApiResult {
+    let body = check_and_record(state, headers, id, key, body.unwrap_or_default()).await?;
+    Ok(Json(body).into_response())
+}
+
+/// [`check`]'s work: runs the lesson's check on `body` (or the stored
+/// work), records the attempt and any pass, and answers the outcome.
+async fn check_and_record(
+    state: AppState,
+    headers: HeaderMap,
+    id: String,
+    key: String,
+    body: CheckBody,
+) -> Result<Value, ApiError> {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Check)?;
@@ -1370,7 +1417,7 @@ async fn check(
         answer,
         answers,
         base_seq,
-    } = body.unwrap_or_default();
+    } = body;
     // `answers` belongs to answers lessons only; other lessons ignore it.
     let answers = answers.filter(|_| answer_items(t.lesson()).is_some());
     if let Some(a) = &answers {
@@ -1533,7 +1580,84 @@ async fn check(
         body["seq"] = json!(saved.seq);
         body["conflict"] = json!(saved.conflict);
     }
-    Ok(Json(body).into_response())
+    Ok(body)
+}
+
+/// A direct run's body: the `seq` of the answer the page read, as a Check
+/// sends it.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ToolBody {
+    #[serde(default)]
+    base_seq: Option<i64>,
+}
+
+/// `POST …/tool`, the local app only (design section 3.4): runs a `tool`
+/// lesson's command on this computer, mapped for the OS
+/// (`platform::prepare_command`, through `run_process`), for at most
+/// [`TOOL_TIMEOUT_SECS`], its whole process tree ended after; then its
+/// stdout and stderr are checked and recorded exactly as pasted output
+/// would be, and answered with the outcome and `output`. A program that
+/// can't start or doesn't finish in time is a failed outcome with the
+/// reason, not recorded: no output was read. 404 for any other lesson.
+async fn tool(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+    OptionalJson(body): OptionalJson<ToolBody>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
+    let CheckSpec::Tool { command, .. } = &t.lesson().check else {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "this lesson has no tool to check",
+        ));
+    };
+    let command = command.clone();
+    let g = gate(&state, &who, &t, event_gate::Action::Check)?;
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Check)?;
+    let (st, argv) = (state.clone(), command.clone());
+    let ran = tokio::task::spawn_blocking(move || {
+        let (m, l) = (t.module(), t.lesson());
+        let dir = st
+            .workspace
+            .ensure(g.learner_id(), m, l)
+            .map_err(io_error)?;
+        let exec = role_exec(&st, m, l, None, &who.id, "run").map_err(internal)?;
+        with_context_exec(m, l, &dir, None, None, exec.get(), |ctx| {
+            run_process(&argv, TOOL_TIMEOUT_SECS, ctx)
+        })
+        .map_err(internal)
+    })
+    .await
+    .map_err(join_error)??;
+    let failed = |why: String| {
+        let out = json!({"passed": false, "failures": [why], "criteria": null, "output": null});
+        Ok(Json(out).into_response())
+    };
+    let output = match ran {
+        Ok(p) if p.timed_out => {
+            return failed(format!(
+                "{} didn't finish within {TOOL_TIMEOUT_SECS} s: run it yourself and paste what it prints",
+                command.join(" ")
+            ))
+        }
+        Ok(p) => {
+            let gap = !p.stdout.is_empty() && !p.stderr.is_empty() && !p.stdout.ends_with('\n');
+            format!("{}{}{}", p.stdout, if gap { "\n" } else { "" }, p.stderr)
+        }
+        Err(why) => return failed(why),
+    };
+    let base_seq = body.unwrap_or_default().base_seq;
+    let check = CheckBody {
+        answer: Some(output.clone()),
+        answers: None,
+        base_seq,
+    };
+    let mut out = check_and_record(state, headers, id, key, check).await?;
+    out["output"] = json!(output);
+    Ok(Json(out).into_response())
 }
 
 #[derive(Deserialize)]

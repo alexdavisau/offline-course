@@ -9,7 +9,7 @@ use crate::check::files::{safe_join, safe_join_existing};
 use crate::check::{run_check, CheckContext, CheckOutcome, CheckSpec};
 use crate::diag::Diagnostic;
 use crate::image::{alt_text, image_ref, lesson_image, AssetProblem, ImageRef};
-use crate::module::{load_module, Lesson, Module, WorkArea};
+use crate::module::{load_module, os_blocks, Lesson, Module, WorkArea};
 use crate::nvim::NvimConfig;
 
 pub struct ValidationReport {
@@ -834,6 +834,37 @@ fn link_problems(l: &Lesson) -> Vec<Diagnostic> {
         .collect()
 }
 
+/// Setup lessons (design section 3.4): the body's OS blocks
+/// ([`os_blocks`]), each at its line, and a `needs_setup` that names no
+/// other lesson of the module.
+fn setup_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
+    let at = |line: usize, message: String| Diagnostic {
+        file: l.file.clone(),
+        line: Some(line),
+        message,
+    };
+    let mut out: Vec<Diagnostic> = os_blocks(&l.body_md)
+        .problems
+        .into_iter()
+        .map(|(i, message)| at(l.body_line + i, message))
+        .collect();
+    if let Some(k) = &l.needs_setup {
+        let problem = if *k == l.key {
+            Some(format!(
+                "`needs_setup` names \"{k}\": a lesson can't be its own setup lesson"
+            ))
+        } else if m.lesson(k).is_none() {
+            Some(format!(
+                "`needs_setup` names \"{k}\", but there is no lesson \"{k}\" in this module"
+            ))
+        } else {
+            None
+        };
+        out.extend(problem.map(|p| at(l.needs_setup_line, p)));
+    }
+    out
+}
+
 /// Problems with an `answers` lesson's `solutions/…/answers.toml`, reported
 /// at that file's own line. The flag says whether running the solution is
 /// pointless (no file, or one that can't be read).
@@ -901,7 +932,8 @@ fn answers_solution_problem(m: &Module, l: &Lesson) -> Option<(Diagnostic, bool)
 }
 
 /// The checks of [`validate_module`] that run nothing: editable files have
-/// starters, images are sound, links use an allowed scheme, checks are well formed and an answers
+/// starters, images are sound, links use an allowed scheme, OS blocks and
+/// `needs_setup` are sound, checks are well formed and an answers
 /// solution parses. A downloaded module gets only these (design §3.12:
 /// its checks, starters and solutions are code from elsewhere).
 pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
@@ -925,6 +957,7 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
         }
         out.extend(image_problems(m, l));
         out.extend(link_problems(l));
+        out.extend(setup_problems(m, l));
         for msg in l.check.problems() {
             out.push(Diagnostic {
                 file: l.file.clone(),
@@ -1183,6 +1216,7 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
         }
         diagnostics.extend(image_problems(&m, l));
         diagnostics.extend(link_problems(l));
+        diagnostics.extend(setup_problems(&m, l));
         for msg in l.check.problems() {
             diagnostics.push(diag(Some(l.check_line), msg));
         }

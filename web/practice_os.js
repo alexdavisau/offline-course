@@ -1,0 +1,57 @@
+// The OS the learner practises on (design sections 3.4 and 3.5): it picks
+// a setup lesson's OS blocks and whether its tool check runs directly or
+// reads pasted output. Pure functions: Task 8 adds storing the choice and
+// the settings control, and reuses these.
+
+/** The OS names a lesson's blocks may use, as the server renders them. */
+export const OS_NAMES = ["windows", "macos", "linux-apt", "linux-dnf", "linux-pacman", "linux-other"];
+
+/**
+ * The OS this browser runs on. A browser can't tell Linux distributions
+ * apart, so any Linux (or a platform it can't read) is `linux-other`.
+ */
+export function detectOs(nav) {
+  if (!nav) return "linux-other";
+  const hint = (nav.userAgentData && nav.userAgentData.platform) || "";
+  const text = `${hint} ${nav.platform || ""} ${nav.userAgent || ""}`;
+  if (/windows|win32|win64/i.test(text)) return "windows";
+  // iPhones and iPads read "like Mac OS X": they practise nowhere locally,
+  // and a Mac's blocks are the nearest fit.
+  if (/mac|iphone|ipad/i.test(text)) return "macos";
+  return "linux-other";
+}
+
+/**
+ * The OS the learner practises on: their choice in `prefs.practice_os`
+ * when it is one of OS_NAMES, otherwise the one detected from `nav`.
+ */
+export function practiceOs(prefs, nav) {
+  const chosen = prefs && prefs.practice_os;
+  return OS_NAMES.includes(chosen) ? chosen : detectOs(nav);
+}
+
+/** `windows`, `macos` or `linux`: the Linux variants are one OS to the app. */
+export const osFamily = (os) => (String(os).startsWith("linux") ? "linux" : os);
+
+/**
+ * How a tool check runs (design section 3.4): directly only in the local
+ * app, practising on the app's own OS with "different computer" unticked;
+ * from pasted output everywhere else.
+ */
+export function checkMode({ isLocalApp, sameOsAsApp, differentComputer } = {}) {
+  return isLocalApp && sameOsAsApp && !differentComputer ? "direct" : "pasted";
+}
+
+/**
+ * Shows the lesson's block for `os` and hides the others. A Linux variant
+ * with no block of its own shows `linux-other`; with no block either way
+ * only the unmarked text shows. Returns the name shown, or null.
+ */
+export function showOsBlocks(root, os) {
+  const blocks = Array.from(root.querySelectorAll("[data-os]"));
+  const names = blocks.map((b) => b.getAttribute("data-os"));
+  let pick = names.includes(os) ? os : null;
+  if (!pick && osFamily(os) === "linux" && names.includes("linux-other")) pick = "linux-other";
+  for (const b of blocks) b.hidden = b.getAttribute("data-os") !== pick;
+  return pick;
+}

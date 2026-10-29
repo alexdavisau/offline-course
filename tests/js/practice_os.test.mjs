@@ -1,0 +1,49 @@
+// The practice OS and the tool check's mode (Plan 10 Task 7, design
+// sections 3.4 and 3.5). Task 8 adds storing and the settings control.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { detectOs, practiceOs, checkMode, osFamily } from "../../web/practice_os.js";
+
+const nav = (platform, userAgent = "", uaPlatform) => ({ platform, userAgent, userAgentData: uaPlatform ? { platform: uaPlatform } : undefined });
+
+test("detectOs reads the browser's platform", () => {
+  assert.equal(detectOs(nav("Win32", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")), "windows");
+  assert.equal(detectOs(nav("MacIntel", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)")), "macos");
+  assert.equal(detectOs(nav("Linux x86_64", "Mozilla/5.0 (X11; Linux x86_64)")), "linux-other");
+  assert.equal(detectOs(nav("", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0")), "linux-other");
+  // Client hints win where the browser has them.
+  assert.equal(detectOs(nav("", "", "Windows")), "windows");
+  assert.equal(detectOs(nav("", "", "macOS")), "macos");
+  assert.equal(detectOs(nav("", "", "Linux")), "linux-other");
+  // Nothing to go on: no guess is a Linux one.
+  assert.equal(detectOs(undefined), "linux-other");
+  assert.equal(detectOs({}), "linux-other");
+});
+
+test("practiceOs prefers the learner's choice, else detects", () => {
+  const mac = nav("MacIntel", "Macintosh");
+  assert.equal(practiceOs({}, mac), "macos");
+  assert.equal(practiceOs(undefined, mac), "macos");
+  assert.equal(practiceOs({ practice_os: "windows" }, mac), "windows");
+  assert.equal(practiceOs({ practice_os: "linux-pacman" }, mac), "linux-pacman");
+  // A value the app doesn't know is ignored.
+  assert.equal(practiceOs({ practice_os: "beos" }, mac), "macos");
+});
+
+test("osFamily groups the Linux variants", () => {
+  assert.equal(osFamily("linux-apt"), "linux");
+  assert.equal(osFamily("linux-other"), "linux");
+  assert.equal(osFamily("windows"), "windows");
+  assert.equal(osFamily("macos"), "macos");
+});
+
+test("checkMode follows the design's table", () => {
+  // Local app, same OS, not ticked: direct.
+  assert.equal(checkMode({ isLocalApp: true, sameOsAsApp: true, differentComputer: false }), "direct");
+  // Local app, a different OS chosen or the box ticked: pasted.
+  assert.equal(checkMode({ isLocalApp: true, sameOsAsApp: false, differentComputer: false }), "pasted");
+  assert.equal(checkMode({ isLocalApp: true, sameOsAsApp: true, differentComputer: true }), "pasted");
+  // Server or phone: pasted, whatever else.
+  assert.equal(checkMode({ isLocalApp: false, sameOsAsApp: true, differentComputer: false }), "pasted");
+  assert.equal(checkMode({}), "pasted");
+});

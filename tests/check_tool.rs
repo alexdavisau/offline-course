@@ -1,0 +1,420 @@
+//! The `tool` check (Plan 10 Task 7, design section 3.4): the version read
+//! from pasted output, and the local app's direct run of the command.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use trainer::check::tool::check_tool_output;
+use trainer::check::CheckSpec;
+use trainer::module::load_modules;
+use trainer::web::{app, AppState, SharedModules};
+
+fn spec(name: &str, version: &str, min: &str) -> CheckSpec {
+    toml::from_str(&format!(
+        "type = \"tool\"\nname = {name:?}\ncommand = [\"nvim\", \"--version\"]\nversion = {version:?}\nmin_version = {min:?}\n"
+    ))
+    .unwrap()
+}
+
+fn nvim() -> CheckSpec {
+    spec("Neovim", r"NVIM v(\d+\.\d+\.\d+)", "0.10")
+}
+
+#[test]
+fn tool_reads_version_from_pasted_output() {
+    let o = check_tool_output(&nvim(), "NVIM v0.11.2\r\nBuild type: Release");
+    assert!(o.passed, "{:?}", o.failures);
+    assert!(o.failures.is_empty());
+}
+
+#[test]
+fn tool_too_old() {
+    let o = check_tool_output(&nvim(), "NVIM v0.9.5\nBuild type: Release\n");
+    assert!(!o.passed);
+    assert_eq!(
+        o.failures,
+        vec!["found Neovim 0.9.5; this course needs 0.10 or later".to_string()]
+    );
+}
+
+#[test]
+fn tool_no_version() {
+    let o = check_tool_output(&nvim(), "command not found");
+    assert!(!o.passed);
+    assert_eq!(
+        o.failures,
+        vec![
+            "no version found in that output: run nvim --version and paste everything it prints"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
+fn tool_two_versions_uses_first() {
+    // The first match decides, even when a later one would pass.
+    let o = check_tool_output(&nvim(), "NVIM v0.9.5\nLuaJIT 2.1\nNVIM v0.11.0\n");
+    assert_eq!(
+        o.failures,
+        vec!["found Neovim 0.9.5; this course needs 0.10 or later".to_string()]
+    );
+    let o = check_tool_output(&nvim(), "NVIM v0.11.0\nNVIM v0.9.5\n");
+    assert!(o.passed, "{:?}", o.failures);
+}
+
+#[test]
+fn tool_compares_components_as_numbers() {
+    // 0.10 is later than 0.9, and missing parts count as 0.
+    let s = spec("Neovim", r"v(\d+(?:\.\d+)*)", "0.10.0");
+    assert!(check_tool_output(&s, "v0.10").passed);
+    assert!(!check_tool_output(&s, "v0.9.99").passed);
+    assert!(check_tool_output(&s, "v1").passed);
+}
+
+#[test]
+fn tool_check_reads_the_answer_through_run_check() {
+    // A tool lesson's Check reads the pasted text as its answer.
+    let dir = tempfile::tempdir().unwrap();
+    let exec = trainer::check::exec::NoExec;
+    let ctx = trainer::check::CheckContext {
+        module_dir: dir.path(),
+        lesson_dir: dir.path(),
+        work_dir: dir.path(),
+        answer: Some("NVIM v0.11.2"),
+        answers: None,
+        nvim_lesson: false,
+        exec: &exec,
+    };
+    assert!(trainer::check::run_check(&nvim(), &ctx).passed);
+}
+
+// ---- the lesson API and the direct run ----
+
+const HOST: &str = "127.0.0.1:4747";
+const ORIGIN: &str = "http://127.0.0.1:4747";
+const BODY: &str =
+    "# Get set up\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nChecked.\n";
+
+/// Module `setup`: a tool lesson whose command prints `out`, and a later
+/// lesson that names it as its setup lesson.
+fn module(root: &Path, command: &str) {
+    let m = root.join("setup");
+    let ch = m.join("01-ch");
+    std::fs::create_dir_all(ch.join("01-get-set-up")).unwrap();
+    std::fs::create_dir_all(ch.join("02-next")).unwrap();
+    std::fs::write(
+        m.join("module.toml"),
+        "id = \"setup\"\nversion = \"0.1.0\"\ntitle = \"Setup\"\nkind = \"tech\"\n",
+    )
+    .unwrap();
+    std::fs::write(ch.join("_chapter.md"), "# Ch\n").unwrap();
+    std::fs::write(
+        ch.join("01-get-set-up/lesson.md"),
+        format!(
+            "+++\nkey = \"get-set-up\"\nwork_area = \"answer\"\n\n[check]\ntype = \"tool\"\nname = \"Neovim\"\ncommand = {command}\nversion = 'NVIM v(\\d+\\.\\d+\\.\\d+)'\nmin_version = \"0.10\"\n+++\n{BODY}"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        ch.join("02-next/lesson.md"),
+        format!(
+            "+++\nkey = \"next\"\nwork_area = \"answer\"\nproject = true\nneeds_setup = \"get-set-up\"\n\n[check]\ntype = \"answer\"\nexpected = \"x\"\n+++\n{BODY}"
+        ),
+    )
+    .unwrap();
+}
+
+struct Local {
+    app: Router,
+    state: AppState,
+    _dirs: (tempfile::TempDir, tempfile::TempDir),
+}
+
+fn local(command: &str) -> Local {
+    let modules = tempfile::tempdir().unwrap();
+    module(modules.path(), command);
+    let data = tempfile::tempdir().unwrap();
+    let (loaded, errors) = load_modules(modules.path());
+    assert!(errors.is_empty(), "{errors:?}");
+    let shared = Arc::new(SharedModules::new(loaded, errors));
+    let state = AppState::local(shared, data.path(), 4747, None).unwrap();
+    state.store.create_learner("Alex").unwrap();
+    Local {
+        app: app(state.clone()),
+        state,
+        _dirs: (modules, data),
+    }
+}
+
+async fn send(app: &Router, req: Request<Body>) -> (StatusCode, Value) {
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+fn get(path: &str) -> Request<Body> {
+    Request::get(path)
+        .header("host", HOST)
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn post(path: &str, body: Value) -> Request<Body> {
+    Request::post(path)
+        .header("host", HOST)
+        .header("origin", ORIGIN)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn lesson_api_describes_the_tool_and_the_setup_lesson() {
+    let f = local(r#"["nvim", "--version"]"#);
+    let (status, v) = send(&f.app, get("/api/lessons/setup/get-set-up")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["tool"],
+        json!({"command": ["nvim", "--version"], "direct_ok": cfg!(feature = "local")})
+    );
+    // A lesson without a tool check has none.
+    let (_, v) = send(&f.app, get("/api/lessons/setup/next")).await;
+    assert_eq!(v["tool"], Value::Null, "{v}");
+    // Its setup lesson, not passed yet.
+    assert_eq!(
+        v["needs_setup"],
+        json!({"key": "get-set-up", "title": "Get set up", "done": false})
+    );
+    // Pasted output passes the setup lesson; the notice then says done.
+    let (_, out) = send(
+        &f.app,
+        post(
+            "/api/lessons/setup/get-set-up/check",
+            json!({"answer": "NVIM v0.11.2\nBuild type: Release"}),
+        ),
+    )
+    .await;
+    assert_eq!(out["passed"], true, "{out}");
+    let (_, v) = send(&f.app, get("/api/lessons/setup/next")).await;
+    assert_eq!(v["needs_setup"]["done"], true, "{v}");
+}
+
+#[tokio::test]
+async fn os_blocks_render_as_marked_divs() {
+    let f = local(r#"["nvim", "--version"]"#);
+    let lesson = f.state.modules.snapshot().modules[0]
+        .root
+        .join("01-ch/01-get-set-up/lesson.md");
+    let text = std::fs::read_to_string(&lesson).unwrap();
+    let blocks = "Install it.\n\n<!-- os: windows -->\nRun `winget install Neovim.Neovim`.\n<!-- /os -->\n\n<!-- os: macos -->\nRun `brew install neovim`.\n<!-- /os -->\n\n<!-- os: linux-other -->\nSee your distribution's docs.\n<!-- /os -->\n\nThen check.\n\n## Concept";
+    std::fs::write(&lesson, text.replacen("## Concept", blocks, 1)).unwrap();
+    let (loaded, errors) = load_modules(lesson.ancestors().nth(4).unwrap());
+    assert!(errors.is_empty(), "{errors:?}");
+    let shared = Arc::new(SharedModules::new(loaded, errors));
+    let data = tempfile::tempdir().unwrap();
+    let state = AppState::local(shared, data.path(), 4747, None).unwrap();
+    state.store.create_learner("Alex").unwrap();
+    let (status, v) = send(&app(state), get("/api/lessons/setup/get-set-up")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let html = v["html"].as_str().unwrap();
+    assert!(
+        html.contains("<div data-os=\"windows\">\n<p>Run <code>winget install Neovim.Neovim</code>.</p>\n</div>"),
+        "{html}"
+    );
+    assert!(html.contains("<div data-os=\"macos\">"), "{html}");
+    assert!(html.contains("<div data-os=\"linux-other\">"), "{html}");
+    assert!(html.contains("<p>Install it.</p>"), "{html}");
+    assert!(html.contains("<p>Then check.</p>"), "{html}");
+    assert!(!html.contains("os:"), "{html}");
+    assert!(!html.contains("/os"), "{html}");
+}
+
+#[cfg(feature = "local")]
+#[tokio::test]
+async fn direct_run_checks_the_command_output() {
+    let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'; echo 'Build type: Release' >&2"]"#);
+    let (status, v) = send(
+        &f.app,
+        post("/api/lessons/setup/get-set-up/tool", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    let output = v["output"].as_str().unwrap();
+    assert!(output.contains("NVIM v0.11.2"), "{output}");
+    assert!(output.contains("Build type: Release"), "{output}");
+    // Recorded like any Check: the lesson is done.
+    let learner = f.state.store.learners().unwrap().remove(0);
+    let events = f.state.store.events_for(&learner.id).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|e| e.lesson_id == "setup/get-set-up"
+                && e.kind == trainer::progress::EventKind::Passed),
+        "{events:?}"
+    );
+}
+
+#[cfg(feature = "local")]
+#[tokio::test]
+async fn direct_run_too_old_fails_with_the_version() {
+    let f = local(r#"["sh", "-c", "echo 'NVIM v0.9.5'"]"#);
+    let (status, v) = send(
+        &f.app,
+        post("/api/lessons/setup/get-set-up/tool", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], false, "{v}");
+    assert_eq!(
+        v["failures"],
+        json!(["found Neovim 0.9.5; this course needs 0.10 or later"])
+    );
+}
+
+#[cfg(feature = "local")]
+#[tokio::test]
+async fn direct_run_of_a_missing_program_says_so() {
+    let f = local(r#"["trainer-no-such-program-7", "--version"]"#);
+    let (status, v) = send(
+        &f.app,
+        post("/api/lessons/setup/get-set-up/tool", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], false, "{v}");
+    let first = v["failures"][0].as_str().unwrap();
+    assert!(first.contains("trainer-no-such-program-7"), "{first}");
+    assert!(first.contains("installed"), "{first}");
+}
+
+#[cfg(feature = "local")]
+#[tokio::test]
+async fn direct_run_kills_a_hung_program_after_ten_seconds() {
+    let pids = tempfile::tempdir().unwrap();
+    let pid_file = pids.path().join("pid");
+    let f = local(&format!(
+        r#"["sh", "-c", "echo $$ > '{}'; exec sleep 60"]"#,
+        pid_file.display()
+    ));
+    let started = std::time::Instant::now();
+    let (status, v) = send(
+        &f.app,
+        post("/api/lessons/setup/get-set-up/tool", json!({})),
+    )
+    .await;
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], false, "{v}");
+    assert!(v["failures"][0].as_str().unwrap().contains("10 s"), "{v}");
+    assert!(took < std::time::Duration::from_secs(15), "{took:?}");
+    let pid: u32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(
+        !trainer::platform::process::is_alive(pid),
+        "pid {pid} leaked"
+    );
+}
+
+#[tokio::test]
+async fn direct_run_is_404_for_a_lesson_without_a_tool() {
+    let f = local(r#"["nvim", "--version"]"#);
+    let (status, _) = send(&f.app, post("/api/lessons/setup/next/tool", json!({}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// ---- the server: pasted only ----
+
+const SRV_HOST: &str = "192.168.1.22:8747";
+const SRV_ORIGIN: &str = "http://192.168.1.22:8747";
+
+#[tokio::test]
+async fn server_has_no_direct_run() {
+    use axum::http::{header, HeaderValue};
+    use trainer::accounts::UserRole;
+    use trainer::server::{CookieSecure, ServerConfig};
+
+    let modules = tempfile::tempdir().unwrap();
+    module(modules.path(), r#"["sh", "-c", "echo 'NVIM v0.11.2'"]"#);
+    let data = tempfile::tempdir().unwrap();
+    let (loaded, errors) = load_modules(modules.path());
+    assert!(errors.is_empty(), "{errors:?}");
+    let shared = Arc::new(SharedModules::new(loaded, errors));
+    let config = ServerConfig {
+        bind: "0.0.0.0:8747".parse().unwrap(),
+        public_origins: vec![SRV_ORIGIN.parse().unwrap()],
+        trusted_proxies: vec![],
+        cookie_secure: CookieSecure::Auto,
+        data_dir: data.path().to_path_buf(),
+        modules_dir: Some(modules.path().to_path_buf()),
+        facilitator_course_scope: Default::default(),
+        update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+    };
+    let state = AppState::server(shared, config).unwrap();
+    let server = state.server.as_ref().unwrap();
+    let user = server
+        .accounts
+        .create_user("alex", "Alex", None, &[UserRole::Learner])
+        .unwrap();
+    let (secret, _) = server.sessions.create(&user.id).unwrap();
+    let cookie: HeaderValue = format!("trainer_session={secret}").parse().unwrap();
+    let app = app(state.clone()).layer(axum::middleware::map_request(
+        move |mut req: Request<Body>| {
+            let cookie = cookie.clone();
+            async move {
+                req.headers_mut().insert(header::COOKIE, cookie);
+                req
+            }
+        },
+    ));
+    let req = |method: &str, path: &str, body: Option<Value>| {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", SRV_HOST)
+            .header("origin", SRV_ORIGIN)
+            .header("content-type", "application/json");
+        b.body(body.map_or(Body::empty(), |v| Body::from(v.to_string())))
+            .unwrap()
+    };
+
+    let (status, v) = send(&app, req("GET", "/api/lessons/setup/get-set-up", None)).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["runs_here"], true, "{v}");
+    assert_eq!(v["tool"]["direct_ok"], false, "{v}");
+    let (status, _) = send(
+        &app,
+        req(
+            "POST",
+            "/api/lessons/setup/get-set-up/tool",
+            Some(json!({})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Pasted output is checked on the server.
+    let (status, v) = send(
+        &app,
+        req(
+            "POST",
+            "/api/lessons/setup/get-set-up/check",
+            Some(json!({"answer": "NVIM v0.11.2"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+}

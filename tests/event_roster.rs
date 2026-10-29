@@ -631,6 +631,17 @@ async fn every_lesson_route_acts_for_the_team() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     covered.push((Method::POST, "/api/lessons/{id}/{key}/preview-check"));
+    // A tool's direct run is the local app's alone: no such route here.
+    let (status, _) = s
+        .send_as(
+            Some(&a),
+            Method::POST,
+            &format!("{}/tool", lesson(key)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    covered.push((Method::POST, "/api/lessons/{id}/{key}/tool"));
     // story: the case has no story lesson, so a member gets past the gate
     // to the route's own 404, and nothing is recorded. The route reads and
     // writes the path, and records an ending, as the gate's learner, as

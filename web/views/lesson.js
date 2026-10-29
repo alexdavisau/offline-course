@@ -19,6 +19,7 @@ import { seatedText, LOBBY_LINE } from "./event_entry.js";
 import { storyArea } from "./story.js";
 import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
+import { checkMode, detectOs, osFamily, practiceOs, showOsBlocks } from "../practice_os.js";
 
 // ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
 
@@ -444,26 +445,39 @@ function workArea(kind, id, key, l, ctx) {
 
   if (kind === "answer") {
     const name = "answer.txt";
-    const input = h("input", {
+    // A setup lesson's tool check (design section 3.4): pasted output goes
+    // in a box of many lines; a direct run fills it with what ran.
+    const tool = ctx.tool;
+    const input = h(tool ? "textarea" : "input", {
       id: "answer",
-      class: "answer",
+      class: tool ? "answer tool-paste" : "answer",
       autocomplete: "off",
       spellcheck: false,
+      rows: tool ? 6 : undefined,
       oninput: () => {
         if (!saver.held()) state.textContent = "";
         saver.touched(); // counted, not saved: a Check saves it
       },
       onkeydown: (ev) => {
-        if (ev.key === "Enter") {
+        if (ev.key === "Enter" && !tool) {
           ev.preventDefault();
           ctx.runCheck();
         }
       },
     });
     const state = h("span", { class: "save-state", role: "status" });
+    const command = tool ? h("code", {}, tool.command.join(" ")) : null;
+    // A direct run's output, shown under the button after each run.
+    const ranOutput = tool && tool.mode === "direct" ? h("pre", { class: "tool-output", hidden: true }) : null;
     panel.classList.add("answer-card");
-    panel.append(h("label", { for: "answer" }, "Your answer"), input, h("p", { class: "muted" }, "Press Enter to check. ", state));
-    queueMicrotask(() => ctx.autofocus() && input.focus());
+    if (!tool) panel.append(h("label", { for: "answer" }, "Your answer"), input, h("p", { class: "muted" }, "Press Enter to check. ", state));
+    else if (tool.mode === "pasted") panel.append(h("label", { for: "answer" }, "Run ", command, " on the computer you'll practise on and paste what it prints"), input, h("p", { class: "muted" }, "Then press ", h("strong", {}, "Check"), ". ", state));
+    else {
+      // Kept for the saver, out of sight: the run's output is what is checked.
+      input.hidden = true;
+      panel.append(h("p", {}, h("strong", {}, "Check my computer"), " runs ", command, " here and reads the version it prints."), input, ranOutput, h("p", { class: "muted" }, state));
+    }
+    queueMicrotask(() => ctx.autofocus() && !input.hidden && input.focus());
     // Kept on this device, with the seq it was based on: a member's answer
     // not yet checked when the event paused, or a Check refused while
     // paused (M-2), kept until a Check or a save takes it; and a save the
@@ -608,6 +622,12 @@ function workArea(kind, id, key, l, ctx) {
         if (saver.held() || localDraft()) saver.save();
       },
       afterCheck: (out) => {
+        // A direct run checked (and saved) what the command printed.
+        if (ranOutput && typeof out.output === "string") {
+          input.value = out.output;
+          ranOutput.textContent = out.output.trim() || "(it printed nothing)";
+          ranOutput.hidden = false;
+        }
         // The Check saved the answer: what was kept is taken, and its seq,
         // and its conflict, are the saver's.
         kept.drop();
@@ -623,6 +643,7 @@ function workArea(kind, id, key, l, ctx) {
       afterReset: async () => {
         note = null;
         input.value = "";
+        if (ranOutput) ranOutput.hidden = true;
         state.textContent = "";
         kept.drop();
         // Reset re-stamped the answer: pick up its new seq only.
@@ -1502,6 +1523,21 @@ export async function lessonView({ id, key, preview }, ctx) {
   const content = h("div", { class: "lesson-body" });
   content.innerHTML = l.html; // server-rendered and escaped; see api.rs `lesson`
   neuterLinks(content);
+  // The OS the learner practises on picks the body's OS blocks and how a
+  // tool check runs (design sections 3.4 and 3.5).
+  const prefs = (ctx.prefs && ctx.prefs()) || {};
+  const os = practiceOs(prefs, navigator);
+  showOsBlocks(content, os);
+  const toolMode = l.tool
+    ? checkMode({ isLocalApp: !!l.tool.direct_ok, sameOsAsApp: osFamily(os) === osFamily(detectOs(navigator)), differentComputer: prefs.different_computer === true })
+    : null;
+  const direct = toolMode === "direct";
+  // A lesson that names the course's setup lesson, not yet passed: a
+  // pointer to it above the body. It never locks this lesson.
+  const setupNotice =
+    l.needs_setup && !l.needs_setup.done
+      ? h("p", { class: "setup-notice", role: "note" }, icon("info"), "Finish ", h("a", { href: lessonHref(id, l.needs_setup.key) }, h("strong", {}, l.needs_setup.title)), " first.")
+      : null;
   const viewer = imageViewer();
   const trust = trustDialog();
   ctx.onLeave(() => trust.dispose());
@@ -1559,7 +1595,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   if (l.goals.length) renderGoals(goals, l.goals, l.stretch, null);
   const passBox = h("div", { class: "pass-moment", hidden: true });
   const previewResult = h("section", { class: "goals preview-result", hidden: true });
-  const checkBtn = h("button", { class: "primary check", onclick: () => runCheck() }, "Check");
+  const checkBtn = h("button", { class: "primary check", onclick: () => runCheck() }, direct ? "Check my computer" : "Check");
   const resetBtn = h("button", { class: "text-button", onclick: () => runReset() }, "Reset");
   // `run_here`: the Run works here (on the server, a Python or SQL Run in
   // its sandbox; never a `[run] cmd`).
@@ -1601,6 +1637,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     hintBox.innerHTML = l.hint_html; // server-rendered and escaped, like `html`
     neuterLinks(hintBox);
     prepareImages(hintBox, viewer);
+    showOsBlocks(hintBox, os);
     hintLabel = h("span", {}, "Show a hint");
     hintBtn = h(
       "button",
@@ -1728,7 +1765,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     passed: () => !!(l.chapter.lessons.find((x) => x.key === key) || {}).done,
   };
   const wa = here
-    ? workArea(l.work_area, id, key, l, { story: storyHooks, html: (el, html) => { el.innerHTML = html; neuterLinks(el); prepareImages(el, viewer); }, live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict })
+    ? workArea(l.work_area, id, key, l, { story: storyHooks, html: (el, html) => { el.innerHTML = html; neuterLinks(el); prepareImages(el, viewer); }, live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), tool: l.tool ? { mode: toolMode, command: l.tool.command } : null, autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict })
     : localOnlyArea(l);
   notices = here ? conflictNotices(id, key, (l.conflicts || []).filter((n) => !hiddenFile(n)), ctx, member, () => wa, (on) => busy(on, true)) : null;
   // Closing the tab while a save is pending, in flight or failed asks first (M2).
@@ -1798,7 +1835,8 @@ export async function lessonView({ id, key, preview }, ctx) {
     // An empty answer isn't an attempt: say so here, so it never counts as
     // the failed Check that offers Show answer.
     const typed = wa.answer();
-    const blank = Array.isArray(typed) ? typed.every((a) => !a.trim()) : typed !== undefined && !typed.trim();
+    // A direct tool run checks what the command prints, not the box.
+    const blank = !direct && (Array.isArray(typed) ? typed.every((a) => !a.trim()) : typed !== undefined && !typed.trim());
     if (blank) {
       status.textContent = "Type an answer first.";
       return;
@@ -1811,11 +1849,11 @@ export async function lessonView({ id, key, preview }, ctx) {
       // a conflict's refresh may have shown another version meanwhile, and
       // the base sent is that version's (M-4).
       const sent = wa.answer();
-      if (Array.isArray(sent) ? sent.every((a) => !a.trim()) : sent !== undefined && !sent.trim()) {
+      if (!direct && (Array.isArray(sent) ? sent.every((a) => !a.trim()) : sent !== undefined && !sent.trim())) {
         status.textContent = "Type an answer first.";
         return;
       }
-      const out = await checkWithRetries(sent);
+      const out = direct ? await trusted(() => api.toolCheck(id, key, wa.baseSeq())) : await checkWithRetries(sent);
       if (out === null) return; // left the page while waiting to retry
       if (out === UNTRUSTED) {
         status.textContent = NOT_TRUSTED;
@@ -2035,6 +2073,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     h("div", { class: "lesson-meta" }, crumbs, strip),
     titleRow,
     member ? solved : null,
+    setupNotice,
     uses,
     content,
     isStory ? helpRow : hintBtn || answerBtn ? h("div", { class: "help-row" }, hintBtn, answerBtn) : null,

@@ -180,6 +180,10 @@ export const check = (id, key, answer, baseSeq = null) =>
 // A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
 export const readAnswers = (id, key, timeoutMs = 0) => request("GET", `${lessonPath(id, key)}/answers`, undefined, undefined, undefined, timeoutMs);
 export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(JSON.stringify(answers))));
+// A setup lesson's direct tool run (local app only): runs its command on
+// this computer and checks what it prints, as a Check of pasted output;
+// answers the outcome with `output`.
+export const toolCheck = (id, key, baseSeq = null) => request("POST", `${lessonPath(id, key)}/tool`, { base_seq: baseSeq });
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.

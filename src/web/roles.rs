@@ -273,6 +273,9 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
     // 409 on the server for every lesson.
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
+    // A setup lesson's direct tool run (design section 3.4): local role
+    // only, 404 on the server; 404 for a lesson without a `tool` check.
+    (Method::POST, "/api/lessons/{id}/{key}/tool"),
     // Local role only: the server's learners are accounts.
     (Method::POST, "/api/learner"),
     // Server role only.

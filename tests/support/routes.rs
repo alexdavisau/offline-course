@@ -47,6 +47,8 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/lessons/{id}/{key}/run"),
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
+    // A setup lesson's direct tool run (local role only).
+    (Method::POST, "/api/lessons/{id}/{key}/tool"),
     (Method::GET, "/api/pty/{id}/{key}"),
     // The pane's trust preflight: in both roles, like the socket.
     (Method::POST, "/api/pty/{id}/{key}/ready"),
