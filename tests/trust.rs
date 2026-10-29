@@ -150,7 +150,7 @@ impl Local {
             modules_dir: dev.map(Path::to_path_buf).unwrap_or(empty),
             data_dir: Some(data.path().to_path_buf()),
         });
-        let state = AppState::local(Arc::new(modules), data.path(), PORT).unwrap();
+        let state = AppState::local(Arc::new(modules), data.path(), PORT, None).unwrap();
         let who = state.store.create_learner("Alex").unwrap();
         Local {
             app: app(state.clone()),
@@ -240,7 +240,7 @@ fn asks(status: StatusCode, v: &Value, id: &str, version: &str, origin: &str) {
         v["error"]
             .as_str()
             .unwrap()
-            .contains("runs the module's code"),
+            .contains("This course runs commands on your computer when you run lessons or check terminal and Neovim work. Python checks run in the app's built-in Python, which can only see this lesson's files."),
         "{v}"
     );
 }

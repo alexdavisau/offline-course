@@ -122,12 +122,9 @@ pub const MAX_HANDLES: usize = 256;
 const DISK_CHECK: Duration = Duration::from_millis(100);
 /// What each file or folder costs against the budget beyond its bytes: a
 /// tmpfs page. It also bounds one check's walk to budget / 4 KiB entries.
-// Only Unix walks the run folder (`tree_usage`).
-#[cfg_attr(not(unix), allow(dead_code))]
 const ENTRY_COST: u64 = 4096;
 /// Folders nested deeper than this in a run folder count as over budget, so
 /// one walk holds at most this many directory handles.
-#[cfg_attr(not(unix), allow(dead_code))]
 const MAX_WALK_DEPTH: usize = 64;
 /// Linux's `TMPFS_MAGIC`.
 #[cfg(target_os = "linux")]
@@ -1015,7 +1012,9 @@ impl Drop for Slot {
     }
 }
 
-/// The device a folder is on; `None` where that can't be told.
+/// The device a folder is on; `None` where that can't be told. Windows has
+/// no device numbers here: every folder there is device 0, and
+/// [`unlinked_open_bytes`] counts nothing.
 fn device_of(dir: &Path) -> Option<u64> {
     #[cfg(unix)]
     {
@@ -1025,7 +1024,7 @@ fn device_of(dir: &Path) -> Option<u64> {
     #[cfg(not(unix))]
     {
         let _ = dir;
-        None
+        Some(0)
     }
 }
 
@@ -1121,9 +1120,41 @@ fn tree_usage(root: &Path, limit: u64) -> Option<u64> {
     Some(total)
 }
 
+/// Off Unix (the local app on Windows, Plan 10): [`walk_usage`].
 #[cfg(not(unix))]
-fn tree_usage(_root: &Path, _limit: u64) -> Option<u64> {
-    None
+fn tree_usage(root: &Path, limit: u64) -> Option<u64> {
+    walk_usage(root, limit)
+}
+
+/// [`tree_usage`] by paths, with only the standard library: each entry's
+/// bytes plus `ENTRY_COST`, never following links, stopping once past
+/// `limit`; `None` on any error and on nesting deeper than
+/// `MAX_WALK_DEPTH`. The walk off Unix, where there are no directory
+/// handles to walk from; on Unix only the tests use it.
+#[cfg_attr(unix, allow(dead_code))]
+fn walk_usage(root: &Path, limit: u64) -> Option<u64> {
+    if !std::fs::symlink_metadata(root).ok()?.is_dir() {
+        return None;
+    }
+    let mut todo = vec![(root.to_path_buf(), 1usize)];
+    let mut total = 0u64;
+    while let Some((dir, depth)) = todo.pop() {
+        for e in std::fs::read_dir(&dir).ok()? {
+            let path = e.ok()?.path();
+            let meta = std::fs::symlink_metadata(&path).ok()?;
+            total = total.saturating_add(meta.len()).saturating_add(ENTRY_COST);
+            if total > limit {
+                return Some(total);
+            }
+            if meta.is_dir() {
+                if depth >= MAX_WALK_DEPTH {
+                    return None;
+                }
+                todo.push((path, depth + 1));
+            }
+        }
+    }
+    Some(total)
 }
 
 #[cfg(target_os = "macos")]
@@ -1179,9 +1210,13 @@ fn unlinked_open_bytes(dev: u64) -> Option<u64> {
     Some(total)
 }
 
+/// Windows lists no open files by device, so nothing is added: a guest
+/// that deletes a file it keeps writing escapes the walk there, and the
+/// local app's `dev_scratch` budget is looser than on Unix (design section
+/// 3.3).
 #[cfg(not(unix))]
 fn unlinked_open_bytes(_dev: u64) -> Option<u64> {
-    None
+    Some(0)
 }
 
 /// The slot folders in `scratch`: the subfolders named by a slot number
@@ -1467,6 +1502,39 @@ mod tests {
             let n = tree_usage(d.path(), u64::MAX).unwrap();
             assert!(n < dir_len + 1000 + 103 * ENTRY_COST + 4096, "{n}");
         }
+    }
+
+    /// The walk by paths (Windows) measures as the walk by handles does,
+    /// and fails closed the same ways.
+    #[cfg(unix)]
+    #[test]
+    fn the_path_walk_matches_the_handle_walk() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("a/b")).unwrap();
+        std::fs::write(d.path().join("a/f"), vec![0u8; 1000]).unwrap();
+        std::fs::write(d.path().join("a/b/g"), vec![0u8; 5000]).unwrap();
+        std::os::unix::fs::symlink("/", d.path().join("root")).unwrap();
+        for limit in [u64::MAX, 2 * ENTRY_COST] {
+            assert_eq!(
+                walk_usage(d.path(), limit),
+                tree_usage(d.path(), limit),
+                "{limit}"
+            );
+        }
+        assert_eq!(walk_usage(&d.path().join("gone"), u64::MAX), None);
+        assert_eq!(walk_usage(&d.path().join("root"), u64::MAX), None);
+        // `n` and below it MAX_WALK_DEPTH - 1 folders: deep enough.
+        let mut p = d.path().join("n");
+        for _ in 1..MAX_WALK_DEPTH {
+            p.push("d");
+        }
+        std::fs::create_dir_all(&p).unwrap();
+        assert!(walk_usage(&d.path().join("n"), u64::MAX).is_some());
+        assert!(tree_usage(&d.path().join("n"), u64::MAX).is_some());
+        p.push("d");
+        std::fs::create_dir_all(&p).unwrap();
+        assert_eq!(walk_usage(&d.path().join("n"), u64::MAX), None);
+        assert_eq!(tree_usage(&d.path().join("n"), u64::MAX), None);
     }
 
     #[cfg(unix)]

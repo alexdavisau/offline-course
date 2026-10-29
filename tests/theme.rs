@@ -118,7 +118,7 @@ fn user_theme_may_not_reuse_a_builtin_name() {
 fn router(data: &Path) -> axum::Router {
     let (modules, load_errors) = load_modules(Path::new("tests/fixtures"));
     let modules = Arc::new(SharedModules::new(modules, load_errors));
-    app(AppState::local(modules, data, 4747).unwrap())
+    app(AppState::local(modules, data, 4747, None).unwrap())
 }
 
 async fn fetch(app: &axum::Router, path: &str) -> (StatusCode, String, String) {

@@ -3,8 +3,10 @@
 //!
 //! A module downloaded from a server can run commands on this computer, as
 //! its user: `command` and `sql_rows` checks, `[run]`, and the author
-//! preview. Before any of that runs, the person agrees once per module
-//! version and the server it came from. Modules from `--modules` (bundled,
+//! preview. Its `python` check scripts run in the built-in sandbox, which
+//! sees only the lesson's files (Plan 10), but a lesson that has one still
+//! asks, as its Run is native. Before any of that runs, the person agrees
+//! once per module version and the server it came from. Modules from `--modules` (bundled,
 //! or an author's folder) never ask, and lessons whose check only compares
 //! answers or reads files never ask. The record lives in `progress.db`
 //! (`module_sources`, `module_trust`), which a bundle can't write.
@@ -29,6 +31,11 @@ use super::api::internal;
 use super::{error, ApiError, AppState};
 use crate::module::{downloads_dir, Lesson, Module, WorkArea};
 use crate::nvim::NvimConfig;
+
+/// What the trust question says the module's code can do: what still runs
+/// natively, and where check scripts run. `web/views/lesson.js` shows the
+/// same words.
+pub(super) const TRUST_TEXT: &str = "This course runs commands on your computer when you run lessons or check terminal and Neovim work. Python checks run in the app's built-in Python, which can only see this lesson's files.";
 
 /// What is about to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +130,7 @@ pub(super) fn refuse_untrusted(
     Err(error(
         StatusCode::CONFLICT,
         format!(
-            "This module came from {from}. {} runs the module's code on your computer.",
+            "This module came from {from}. {} needs your trust first. {TRUST_TEXT}",
             action.doing()
         ),
     )

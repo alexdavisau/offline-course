@@ -309,13 +309,17 @@ fn refusal_error(r: &crate::sandbox::Refusal) -> ApiError {
 }
 
 /// The executor a check or Run gets in this role; the only place the web
-/// layer picks one. The local app gets this build's default (`NativeExec`
-/// with the `local` feature). The server gets [`server_exec`] when it has
-/// the learner's `files` to run, and [`NoExec`] otherwise (an answer
-/// check, which runs nothing): never the local app's executor, even in a
-/// build that has it.
+/// layer picks one. The local app gets [`local_exec`]: `LocalExec` in a
+/// build with both features (`python` check scripts in the sandbox, the
+/// rest native), else this build's default. The server gets
+/// [`server_exec`] when it has the learner's `files` to run, and [`NoExec`]
+/// otherwise (an answer check, which runs nothing): never the local app's
+/// executor, even in a build that has it.
 enum RoleExec {
+    #[cfg(not(all(feature = "local", feature = "sandbox")))]
     Local(&'static dyn Exec),
+    #[cfg(all(feature = "local", feature = "sandbox"))]
+    LocalExec(Box<crate::check::local_exec::LocalExec>),
     Server(Box<dyn Exec>),
     #[cfg(feature = "sandbox")]
     Sandbox(Box<crate::sandbox::SandboxExec>),
@@ -324,7 +328,10 @@ enum RoleExec {
 impl RoleExec {
     fn get(&self) -> &dyn Exec {
         match self {
+            #[cfg(not(all(feature = "local", feature = "sandbox")))]
             RoleExec::Local(e) => *e,
+            #[cfg(all(feature = "local", feature = "sandbox"))]
+            RoleExec::LocalExec(e) => e.as_ref(),
             RoleExec::Server(e) => e.as_ref(),
             #[cfg(feature = "sandbox")]
             RoleExec::Sandbox(e) => e.as_ref(),
@@ -334,6 +341,10 @@ impl RoleExec {
     /// Whether a run couldn't be set up: the server's fault, not the
     /// learner's (M7), so the attempt never counts as a wrong answer.
     fn fault(&self) -> bool {
+        #[cfg(all(feature = "local", feature = "sandbox"))]
+        if let RoleExec::LocalExec(e) = self {
+            return e.fault();
+        }
         #[cfg(feature = "sandbox")]
         if let RoleExec::Sandbox(e) = self {
             return e.outcome() == Some(crate::sandbox::RunOutcome::Error);
@@ -362,11 +373,46 @@ fn role_exec(
     kind: &'static str,
 ) -> Result<RoleExec, String> {
     if !state.is_server() {
-        return Ok(RoleExec::Local(crate::check::exec::default_exec()));
+        return local_exec(state, m, l, user, kind);
     }
     match files {
         Some(files) => server_exec(state, m, l, files, user, kind),
         None => Ok(RoleExec::Server(Box::new(NoExec))),
+    }
+}
+
+/// The local app's executor for `user`'s check or Run of `l`. With both
+/// features, `LocalExec`: a check with a check script gets the sandbox,
+/// given the working copy's editable files (as the server stores them;
+/// locally everyone acts as themselves) and the lesson's own, when the app
+/// has one. Otherwise this build's default.
+fn local_exec(
+    state: &AppState,
+    m: &Module,
+    l: &Lesson,
+    user: &str,
+    kind: &'static str,
+) -> Result<RoleExec, String> {
+    #[cfg(all(feature = "local", feature = "sandbox"))]
+    {
+        let sandbox = match &state.sandbox {
+            Some(sandbox) if kind == "check" && l.check.runs_python() => {
+                let files = state
+                    .work
+                    .work_files(user, m, l)
+                    .map_err(|e| format!("the working files can't be read: {e}"))?;
+                let inputs = crate::sandbox::LessonInputs::new(m, l, files)?;
+                Some(crate::sandbox::SandboxExec::new(sandbox.clone(), inputs))
+            }
+            _ => None,
+        };
+        let exec = crate::check::local_exec::LocalExec::new(sandbox);
+        Ok(RoleExec::LocalExec(Box::new(exec)))
+    }
+    #[cfg(not(all(feature = "local", feature = "sandbox")))]
+    {
+        let _ = (state, m, l, user, kind);
+        Ok(RoleExec::Local(crate::check::exec::default_exec()))
     }
 }
 
@@ -2303,7 +2349,7 @@ mod tests {
             }
         }
         let local_dir = tempfile::tempdir().unwrap();
-        let local = AppState::local(shared(), local_dir.path(), 4747).unwrap();
+        let local = AppState::local(shared(), local_dir.path(), 4747, None).unwrap();
         let l = m.lessons().next().unwrap();
         let exec = role_exec(&local, &m, l, None, "u", "run").unwrap();
         assert_eq!(exec.get().runs_host_programs(), cfg!(feature = "local"));

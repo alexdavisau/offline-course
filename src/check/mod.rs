@@ -9,6 +9,8 @@ pub mod answer;
 pub mod command;
 pub mod exec;
 pub mod files;
+#[cfg(all(feature = "local", feature = "sandbox"))]
+pub mod local_exec;
 pub mod sql;
 pub mod sqlrun;
 
@@ -328,6 +330,16 @@ impl CheckSpec {
             | CheckSpec::Answers { .. }
             | CheckSpec::FileEquals { .. }
             | CheckSpec::FileContains { .. } => false,
+        }
+    }
+
+    /// Whether checking runs a `python` check script: this check, or one of
+    /// its goals.
+    pub fn runs_python(&self) -> bool {
+        match self {
+            CheckSpec::Python { .. } => true,
+            CheckSpec::Criteria { items } => items.iter().any(|i| i.check.runs_python()),
+            _ => false,
         }
     }
 

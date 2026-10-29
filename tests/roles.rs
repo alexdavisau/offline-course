@@ -166,7 +166,7 @@ fn local_app(data: &Path, modules: &Path) -> Router {
     let (loaded, errors) = load_modules(modules);
     let shared = Arc::new(SharedModules::new(loaded, errors));
     user_theme(data);
-    app(AppState::local(shared, data, LOCAL_PORT).unwrap()).layer(MockConnectInfo(peer()))
+    app(AppState::local(shared, data, LOCAL_PORT, None).unwrap()).layer(MockConnectInfo(peer()))
 }
 
 async fn send(

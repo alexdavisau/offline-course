@@ -32,6 +32,12 @@ enum Command {
         /// Reload modules from disk when they change, without a restart
         #[arg(long)]
         watch: bool,
+        /// The built-in Python that runs check scripts: python.wasm and
+        /// lib/, checked against the hashes this build records. Without it,
+        /// $TRAINER_PYTHON_WASI, then the folder the app was installed with
+        #[cfg(feature = "sandbox")]
+        #[arg(long, value_name = "DIR")]
+        sandbox_runtime: Option<PathBuf>,
     },
     /// Run the shared training server (no learner code runs on it)
     Serve(trainer::server::ServeArgs),
@@ -176,8 +182,13 @@ fn main() {
             data_dir,
             open,
             watch,
+            #[cfg(feature = "sandbox")]
+            sandbox_runtime,
         } => {
-            if let Err(e) = run_local(port, &modules, &expand_home(&data_dir), open, watch) {
+            #[cfg(not(feature = "sandbox"))]
+            let sandbox_runtime: Option<PathBuf> = None;
+            let data_dir = expand_home(&data_dir);
+            if let Err(e) = run_local(port, &modules, &data_dir, open, watch, sandbox_runtime) {
                 eprintln!("error: {e:#}");
                 std::process::exit(1);
             }
@@ -378,6 +389,7 @@ fn run_local(
     data_dir: &Path,
     open: bool,
     watch: bool,
+    sandbox_runtime: Option<PathBuf>,
 ) -> anyhow::Result<()> {
     use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
@@ -401,6 +413,7 @@ fn run_local(
     );
     drop(set);
     let modules = Arc::new(modules);
+    let sandbox = local_sandbox(sandbox_runtime.as_deref(), data_dir);
 
     let rt = tokio::runtime::Runtime::new()?;
     let modules_dir = modules_dir.to_path_buf();
@@ -410,7 +423,7 @@ fn run_local(
             .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
-        let state = AppState::local(modules.clone(), data_dir, port)?;
+        let state = AppState::local(modules.clone(), data_dir, port, sandbox)?;
         // Paired profiles sync at start, every minute and after changes.
         if let Some(sync) = &state.sync {
             tokio::spawn(sync.clone().run_loop());
@@ -435,6 +448,26 @@ fn run_local(
         axum::serve(listener, app(state)).await?;
         Ok(())
     })
+}
+
+/// The built-in Python for the local app's check scripts, or none, said
+/// on the console: the app starts either way.
+#[cfg(all(feature = "local", feature = "sandbox"))]
+fn local_sandbox(runtime: Option<&Path>, data_dir: &Path) -> trainer::web::LocalSandbox {
+    match trainer::check::local_exec::start_sandbox(runtime, data_dir) {
+        Ok(sandbox) => Some(sandbox),
+        Err(why) => {
+            println!("note: {why}");
+            None
+        }
+    }
+}
+
+/// No built-in Python in this build: the local app has no sandbox.
+#[cfg(not(all(feature = "local", feature = "sandbox")))]
+fn local_sandbox(runtime: Option<&Path>, data_dir: &Path) -> trainer::web::LocalSandbox {
+    let _ = (runtime, data_dir);
+    None
 }
 
 fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {

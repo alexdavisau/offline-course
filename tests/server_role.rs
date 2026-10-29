@@ -857,7 +857,7 @@ async fn local_role_unchanged() {
     let data = tempfile::tempdir().unwrap();
     let (loaded, errors) = load_modules(modules.path());
     let shared = Arc::new(SharedModules::new(loaded, errors));
-    let state = AppState::local(shared, data.path(), 4747).unwrap();
+    let state = AppState::local(shared, data.path(), 4747, None).unwrap();
     assert_eq!(state.role, AppRole::Local);
     assert!(state.server.is_none());
     state.store.create_learner("Alex").unwrap();

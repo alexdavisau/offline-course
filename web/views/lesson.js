@@ -258,7 +258,10 @@ function trustDialog() {
      * Resolves true when the person trusts `t` ({id, version, title, origin}).
      * `why` says what the module's code would do.
      */
-    ask(t, why = "This course runs commands on your computer when you check or run lessons.") {
+    ask(
+      t,
+      why = "This course runs commands on your computer when you run lessons or check terminal and Neovim work. Python checks run in the app's built-in Python, which can only see this lesson's files.",
+    ) {
       const from = t.origin === "unknown" ? "a server this app has no record of" : t.origin;
       heading.textContent = `Trust \u201c${t.title}\u201d v${t.version} from ${from}?`;
       body.textContent = why;

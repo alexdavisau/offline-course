@@ -1546,7 +1546,7 @@ async fn event_routes_not_mounted_in_local_role() {
         vec![module("tests/fixtures_events/events")],
         Vec::new(),
     ));
-    let state = AppState::local(shared, data.path(), 4800).unwrap();
+    let state = AppState::local(shared, data.path(), 4800, None).unwrap();
     let peer: std::net::SocketAddr = "127.0.0.1:50000".parse().unwrap();
     let app = app(state).layer(MockConnectInfo(peer));
     for (method, path, body) in [

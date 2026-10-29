@@ -28,7 +28,7 @@ fn fixture_from(modules_dir: &Path) -> Fixture {
     let data = tempfile::tempdir().unwrap();
     let (modules, load_errors) = load_modules(modules_dir);
     let modules = Arc::new(SharedModules::new(modules, load_errors));
-    let mut state = AppState::local(modules, data.path(), PORT).unwrap();
+    let mut state = AppState::local(modules, data.path(), PORT, None).unwrap();
     state.device_id = "dev-test".into();
     Fixture {
         app: app(state.clone()),
@@ -867,7 +867,7 @@ async fn run_output_names_files_relative_to_the_working_copy() {
     let (modules, load_errors) = load_modules(root.path());
     assert!(load_errors.is_empty(), "{load_errors:?}");
     let modules = Arc::new(SharedModules::new(modules, load_errors));
-    let state = AppState::local(modules, &link, PORT).unwrap();
+    let state = AppState::local(modules, &link, PORT, None).unwrap();
     state.store.create_learner("Alex").unwrap();
     let app = app(state);
     let (status, v) = send(

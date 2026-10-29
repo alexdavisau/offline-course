@@ -26,7 +26,7 @@ fn apps(data: &tempfile::TempDir) -> Vec<(Router, &'static str)> {
     let server_dir = data.path().join("server");
     std::fs::create_dir_all(&local_dir).unwrap();
     std::fs::create_dir_all(&server_dir).unwrap();
-    let local = AppState::local(modules(), &local_dir, 4747).unwrap();
+    let local = AppState::local(modules(), &local_dir, 4747, None).unwrap();
     let config = ServerConfig {
         bind: "0.0.0.0:8747".parse().unwrap(),
         public_origins: vec![format!("http://{SERVER_HOST}").parse().unwrap()],

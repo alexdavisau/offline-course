@@ -55,7 +55,7 @@ impl Local {
         let (loaded, errors) = load_modules(modules.path());
         assert!(errors.is_empty(), "{errors:?}");
         let shared = Arc::new(SharedModules::new(loaded, errors));
-        let mut state = AppState::local(shared, data.path(), 4747).unwrap();
+        let mut state = AppState::local(shared, data.path(), 4747, None).unwrap();
         state.device_id = "dev-test".into();
         let learner = state.store.create_learner("Alex").unwrap().id;
         Local {

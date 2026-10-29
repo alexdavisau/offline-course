@@ -751,6 +751,7 @@ async fn sync_routes_not_mounted_in_local_role() {
         Arc::new(SharedModules::new(loaded, errors)),
         data.path(),
         4800,
+        None,
     )
     .unwrap();
     let app = app(state);

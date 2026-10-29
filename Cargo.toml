@@ -71,12 +71,13 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [features]
-default = ["local"]
+default = ["local", "sandbox"]
 # Learner-code paths: the PTY, Run, `command` and `sql_rows` checks and
 # author preview. The server image is built without it.
 local = ["dep:portable-pty"]
 # Learner Python (and, from Task 5, SQL) in a wasmtime WebAssembly sandbox.
-# The server image is built with `--no-default-features --features sandbox`.
+# The server image is built with `--no-default-features --features sandbox`;
+# the local app runs its `python` check scripts in it too (Plan 10).
 sandbox = ["dep:wasmtime", "dep:wasmtime-wasi", "dep:wasmtime-wasi-io"]
 
 [dev-dependencies]

@@ -65,7 +65,7 @@ const ORIGIN: &str = "http://127.0.0.1:4747";
 fn state(modules_dir: &Path, data: &Path, port: u16) -> AppState {
     let (modules, load_errors) = load_modules(modules_dir);
     let modules = Arc::new(SharedModules::new(modules, load_errors));
-    AppState::local(modules, data, port).unwrap()
+    AppState::local(modules, data, port, None).unwrap()
 }
 
 fn upgrade(path: &str, origin: &str) -> Request<Body> {

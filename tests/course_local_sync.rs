@@ -262,7 +262,7 @@ impl Local {
             modules_dir: dev,
             data_dir: Some(data.path().to_path_buf()),
         });
-        let state = AppState::local(Arc::new(modules), data.path(), LOCAL_PORT).unwrap();
+        let state = AppState::local(Arc::new(modules), data.path(), LOCAL_PORT, None).unwrap();
         let who = state.store.create_learner("Alex").unwrap();
         let local = Local {
             app: app(state.clone()),

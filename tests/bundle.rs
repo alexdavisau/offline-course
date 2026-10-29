@@ -413,7 +413,7 @@ async fn removed_lists_survive_download() {
 
     // Show answer marks the moved file deleted and lists where it went.
     let shared = Arc::new(SharedModules::new(vec![m], vec![]));
-    let state = AppState::local(shared, data.path(), 4747).unwrap();
+    let state = AppState::local(shared, data.path(), 4747, None).unwrap();
     state.store.create_learner("Alex").unwrap();
     let res = app(state)
         .oneshot(

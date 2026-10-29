@@ -213,6 +213,15 @@ impl AppRole {
     }
 }
 
+/// The local app's sandbox for [`AppState::local`]: `None` in a build
+/// without the `sandbox` feature, which has none to give.
+#[cfg(feature = "sandbox")]
+pub type LocalSandbox = Option<Arc<crate::sandbox::Sandbox>>;
+/// The local app's sandbox for [`AppState::local`]: `None` in a build
+/// without the `sandbox` feature, which has none to give.
+#[cfg(not(feature = "sandbox"))]
+pub type LocalSandbox = Option<std::convert::Infallible>;
+
 #[derive(Clone)]
 pub struct AppState {
     pub modules: Arc<SharedModules>,
@@ -233,16 +242,30 @@ pub struct AppState {
     pub server: Option<Arc<ServerState>>,
     /// The local app's sync client; `None` in the server role.
     pub sync: Option<Arc<SyncClient>>,
-    /// The server's sandbox for learner Python (Plan 2c). With `None` the
-    /// server runs no learner code at all.
+    /// The sandbox for learner Python (Plan 2c). With `None` the server
+    /// runs no learner code at all, and the local app's `python` checks
+    /// fail, saying the built-in Python is missing (Plan 10).
     #[cfg(feature = "sandbox")]
     pub sandbox: Option<Arc<crate::sandbox::Sandbox>>,
 }
 
 impl AppState {
-    /// The local app on `port`, keeping its data in `data_dir`.
-    pub fn local(modules: Arc<SharedModules>, data_dir: &Path, port: u16) -> anyhow::Result<Self> {
-        Self::open(modules, data_dir, port, AppRole::Local, None)
+    /// The local app on `port`, keeping its data in `data_dir`, running
+    /// `python` check scripts in `sandbox`.
+    pub fn local(
+        modules: Arc<SharedModules>,
+        data_dir: &Path,
+        port: u16,
+        sandbox: LocalSandbox,
+    ) -> anyhow::Result<Self> {
+        let state = Self::open(modules, data_dir, port, AppRole::Local, None)?;
+        #[cfg(feature = "sandbox")]
+        return Ok(AppState { sandbox, ..state });
+        #[cfg(not(feature = "sandbox"))]
+        {
+            let _ = sandbox;
+            Ok(state)
+        }
     }
 
     /// The server role, keeping its data in `config.data_dir`.

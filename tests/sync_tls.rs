@@ -230,7 +230,7 @@ impl Local {
         connector: Arc<dyn Connector>,
         data: tempfile::TempDir,
     ) -> Self {
-        let mut state = AppState::local(modules, data.path(), LOCAL_PORT).unwrap();
+        let mut state = AppState::local(modules, data.path(), LOCAL_PORT, None).unwrap();
         let client = SyncClient::open(
             &data.path().join("progress.db"),
             state.store.clone(),

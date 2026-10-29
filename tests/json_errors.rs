@@ -41,7 +41,7 @@ fn peer() -> SocketAddr {
 
 fn local() -> App {
     let data = tempfile::tempdir().unwrap();
-    let state = AppState::local(modules(), data.path(), 4814).unwrap();
+    let state = AppState::local(modules(), data.path(), 4814, None).unwrap();
     let who = state.store.create_learner("Alex").unwrap();
     App {
         app: app(state).layer(MockConnectInfo(peer())),
