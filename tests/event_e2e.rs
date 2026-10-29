@@ -1711,6 +1711,9 @@ async fn case_fixtures_untouched() {
             .lines()
             .filter(|l| existed.contains(&module_of(l).as_str()))
             .filter(|l| !R4.contains(l))
+            // Phase 10 Task 6: the Vim and Neovim-config checks lost their
+            // shell. Those two modules are not case fixtures.
+            .filter(|l| !l.starts_with("modules/vim/") && !l.starts_with("modules/neovim-config/"))
             .collect();
         assert!(
             changed.is_empty(),

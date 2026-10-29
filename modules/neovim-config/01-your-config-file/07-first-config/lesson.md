@@ -13,28 +13,32 @@ type = "criteria"
 name = "starts without errors"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=start NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "start", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "line numbers on"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=numbers NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "numbers", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "tabs are four spaces"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=tabs NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "tabs", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "sign column always shown"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=signs NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "signs", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 +++
 # Project: your first config

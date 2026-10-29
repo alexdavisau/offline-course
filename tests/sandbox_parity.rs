@@ -31,7 +31,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use trainer::check::{runs_on_server, CheckOutcome};
-use trainer::module::{Lesson, Module};
+use trainer::module::{Lesson, Module, WorkArea};
 
 #[path = "support/runtime.rs"]
 mod support;
@@ -51,10 +51,13 @@ mod mutants;
 mod case_mistakes;
 
 /// The lessons the oracle covers: a check that involves `python` or
-/// `sql_rows`, criteria goals included.
+/// `sql_rows`, criteria goals included. A Neovim lesson (the Vim module's
+/// two projects) is left out: it is local-only, so no server verdict exists
+/// to compare with.
 fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
     ms.iter()
         .flat_map(|m| m.lessons().map(move |l| (m, l)))
+        .filter(|(_, l)| l.work_area != WorkArea::Neovim)
         .filter(|(_, l)| has_python(&l.check) || has_sql_rows(&l.check))
         .collect()
 }

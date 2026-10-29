@@ -18,42 +18,48 @@ type = "criteria"
 name = "starts without errors"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=start NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "start", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "settings in lua/settings.lua"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=settings NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "settings", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "greet loaded with packadd"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=packadd NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "packadd", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "greet set up"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=setup NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "setup", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "<leader>g greets"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=greets NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "greets", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "earlier keys still work"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=earlier NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "earlier", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
@@ -61,7 +67,8 @@ name = "a plugin of your own under pack/mine/start"
 optional = true
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=own-plugin NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "own-plugin", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 +++
 # Project: a small config of your own

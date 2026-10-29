@@ -11,20 +11,23 @@ type = "criteria"
 [[check.items]]
 name = "extra lines deleted"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" extra-lines"]
+type = "python"
+script = "check.py"
+args = ["extra-lines"]
 
 [[check.items]]
 name = "doubled and stray words trimmed"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" trimmed"]
+type = "python"
+script = "check.py"
+args = ["trimmed"]
 
 [[check.items]]
 name = "typo fixed"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" typo"]
+type = "python"
+script = "check.py"
+args = ["typo"]
 
 [[check.items]]
 name = "file matches the target exactly"

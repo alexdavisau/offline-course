@@ -5,7 +5,8 @@ editable = ["main.lua"]
 
 [check]
 type = "command"
-run = ["sh", "-c", "NVIM_LOG_FILE=/dev/null exec nvim --clean -l \"$LESSON_DIR/check.lua\""]
+run = ["nvim", "--clean", "-l", "$LESSON_DIR/check.lua"]
+env = { NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [run]
