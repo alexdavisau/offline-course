@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX v4 or later. Per-user install (no administrator rights): %LOCALAPPDATA%\Programs\Offline Course.
+     Built by scripts/package/windows.ps1, which passes Version, ExeFile, RuntimeDir and ModulesDir. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Offline Course" Manufacturer="Alex Davis" Version="$(Version)"
+           UpgradeCode="6f1d2a9e-3b7c-4c58-9a41-5d0e8b2f7c13" Scope="perUser" InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Offline Course is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Offline Course">
+          <Component Id="TrainerExe">
+            <File Id="TrainerExe" Source="$(ExeFile)" Name="trainer.exe" KeyPath="yes" />
+          </Component>
+          <!-- Task 5's lookup: python-wasi\runtime beside the exe. -->
+          <Directory Id="PythonWasiDir" Name="python-wasi">
+            <Directory Id="RuntimeDir" Name="runtime">
+              <Files Include="$(RuntimeDir)\**" />
+            </Directory>
+          </Directory>
+          <Directory Id="ModulesDir" Name="modules">
+            <Files Include="$(ModulesDir)\**" />
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- The Start menu entry starts the local app on the installed lessons and opens the browser. -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="AppShortcut" Name="Offline Course" Target="[INSTALLFOLDER]trainer.exe"
+                  Arguments="local --open --modules &quot;[INSTALLFOLDER]modules&quot;"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\AlexDavis\OfflineCourse" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <!-- No Feature element: WiX v4 puts every component in an implicit default feature. -->
+  </Package>
+</Wix>

@@ -2,6 +2,9 @@
 name = "trainer"
 version = "0.7.1"
 edition = "2021"
+description = "Offline course trainer: the local training app and the shared server"
+license = "0BSD"
+authors = ["Alex Davis"]
 
 [lib]
 name = "trainer"
@@ -91,3 +94,33 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.wasmtime-internal-cranelift]
 opt-level = 3
+
+# Task 10 (Plan 10): Linux packages. scripts/package/linux.sh stages the
+# built-in Python at target/package-stage/python-wasi/runtime first, so these
+# paths hold wherever the runtime was fetched from. The binary goes to
+# /usr/bin and the runtime to /usr/share/offline-course/python-wasi/runtime,
+# which is the app's fourth runtime lookup (<exe>/../share/offline-course/...).
+[package.metadata.deb]
+name = "offline-course"
+maintainer = "Alex Davis <alex.davis.au@gmail.com>"
+section = "education"
+priority = "optional"
+extended-description = "The local app for the offline course: lessons, practice and checks in your browser."
+depends = "libc6 (>= 2.28)"
+assets = [
+    ["target/release/trainer", "usr/bin/trainer", "755"],
+    ["target/package-stage/python-wasi/runtime/**/*", "usr/share/offline-course/python-wasi/runtime/", "644"],
+    ["LICENSE", "usr/share/doc/offline-course/LICENSE", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "offline-course"
+license = "0BSD"
+assets = [
+    { source = "target/release/trainer", dest = "/usr/bin/trainer", mode = "755" },
+    { source = "target/package-stage/python-wasi/runtime/**/*", dest = "/usr/share/offline-course/python-wasi/runtime/", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/doc/offline-course/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+glibc = ">= 2.28"

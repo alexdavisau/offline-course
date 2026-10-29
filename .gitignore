@@ -4,3 +4,4 @@ __pycache__/
 target/
 .superpowers/
 third_party/python-wasi/runtime/
+dist/
