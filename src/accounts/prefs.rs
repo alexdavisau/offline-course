@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -26,6 +26,15 @@ pub const OS_NAMES: [&str; 6] = [
 /// The keys an app older than 0.10.0 knows. It reads preferences with
 /// `deny_unknown_fields`, so it is sent these and nothing else.
 pub const LEGACY_KEYS: [&str; 3] = ["game", "editor_font_px", "reduced_motion"];
+
+/// Every key [`Prefs`] has. A `null` on any other key removes it.
+pub const KNOWN_KEYS: [&str; 5] = [
+    "game",
+    "editor_font_px",
+    "reduced_motion",
+    "practice_os",
+    "other_computer",
+];
 
 /// The first app version that reads keys it doesn't know.
 pub const READS_NEW_KEYS_FROM: (u64, u64, u64) = (0, 10, 0);
@@ -51,9 +60,15 @@ pub struct Prefs {
     #[serde(default)]
     pub practice_os: Option<String>,
     /// "I'm practising on a different computer": tool checks read pasted
-    /// output even on the app's own OS.
-    #[serde(default)]
+    /// output even on the app's own OS. A stored `null` (a cleared key)
+    /// reads as `false`.
+    #[serde(default, deserialize_with = "null_is_false")]
     pub other_computer: bool,
+}
+
+/// A bool where `null` means `false`.
+fn null_is_false<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(Option::<bool>::deserialize(d)?.unwrap_or(false))
 }
 
 impl Prefs {
@@ -131,8 +146,18 @@ pub fn merge(
         None => Map::new(),
     };
     for (k, v) in incoming {
-        merged.insert(k.clone(), v.clone());
+        if v.is_null() && !KNOWN_KEYS.contains(&k.as_str()) {
+            // A key this app doesn't know, cleared: gone, not kept as null.
+            merged.remove(k);
+        } else {
+            // A known key keeps an explicit `null`: it clears the choice.
+            merged.insert(k.clone(), v.clone());
+        }
     }
+    // Keys unknown here are stored with any value. When a later version
+    // gives one of them a type, an invalid stored value for that key must be
+    // dropped (as if never saved) before this check, not fail the whole
+    // row: otherwise every later save of that user's preferences is refused.
     Ok(check(&Value::Object(merged))?)
 }
 
@@ -226,10 +251,14 @@ impl PrefsStore {
     /// [`PrefsProblem`], nothing stored.
     pub fn set(&self, user: &str, incoming: &Value, updated_at: i64) -> anyhow::Result<Prefs> {
         let (incoming, _) = check(incoming)?;
-        let conn = self.conn();
-        let stored = Self::row(&conn, user)?.map(|(j, _)| j);
+        let mut conn = self.conn();
+        // One IMMEDIATE transaction from read to write: a sync push on
+        // another connection can't land in between and be written over.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stored = Self::row(&tx, user)?.map(|(j, _)| j);
         let (merged, prefs) = merge(stored.as_deref(), &incoming)?;
-        write(&conn, user, &merged, updated_at, false)?;
+        write(&tx, user, &merged, updated_at, false)?;
+        tx.commit()?;
         Ok(prefs)
     }
 
@@ -241,7 +270,12 @@ impl PrefsStore {
         incoming: &Value,
         updated_at: i64,
     ) -> anyhow::Result<bool> {
-        set_if_newer_in(&self.conn(), user, incoming, updated_at)
+        let mut conn = self.conn();
+        // Read and write in one IMMEDIATE transaction, as [`Self::set`].
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stored = set_if_newer_in(&tx, user, incoming, updated_at)?;
+        tx.commit()?;
+        Ok(stored)
     }
 }
 

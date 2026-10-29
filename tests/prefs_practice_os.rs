@@ -568,3 +568,97 @@ fn os_names_match_the_page() {
         .collect();
     assert!(line.contains(&format!("[{}]", quoted.join(", "))), "{line}");
 }
+
+// ---------- fix round 1 ----------
+
+#[tokio::test]
+async fn other_computer_null_means_false() {
+    let p: Prefs = serde_json::from_value(json!({"other_computer": null})).unwrap();
+    assert!(!p.other_computer);
+    let s = Server::new();
+    let alex = s.user("alex");
+    s.prefs(&alex, "PUT", Some(json!({"other_computer": true})))
+        .await;
+    let (status, v) = s
+        .prefs(&alex, "PUT", Some(json!({"other_computer": null})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["other_computer"], false);
+    let (_, v) = s.prefs(&alex, "GET", None).await;
+    assert_eq!(v["other_computer"], false);
+}
+
+#[test]
+fn null_removes_an_unknown_key_and_keeps_a_known_one() {
+    use trainer::accounts::prefs::merge;
+    let stored = r#"{"colour":"red","shape":"round","practice_os":"macos","game":false}"#;
+    let incoming = json!({"colour": null, "practice_os": null});
+    let (merged, prefs) = merge(Some(stored), incoming.as_object().unwrap()).unwrap();
+    assert!(!merged.contains_key("colour"), "{merged:?}");
+    assert_eq!(merged["shape"], "round", "an unknown key not sent stays");
+    // A known key set to null stays as an explicit null (it clears it).
+    assert_eq!(merged.get("practice_os"), Some(&Value::Null));
+    assert_eq!(prefs.practice_os, None);
+    assert_eq!(merged["game"], false);
+    // An unknown key never stored, sent as null, isn't added.
+    let (merged, _) = merge(None, json!({"size": null}).as_object().unwrap()).unwrap();
+    assert!(merged.is_empty(), "{merged:?}");
+}
+
+#[test]
+fn known_keys_are_the_prefs_fields() {
+    let fields = serde_json::to_value(Prefs::default()).unwrap();
+    let mut fields: Vec<&str> = fields
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|k| k.as_str())
+        .collect();
+    let mut known = trainer::accounts::prefs::KNOWN_KEYS.to_vec();
+    fields.sort_unstable();
+    known.sort_unstable();
+    assert_eq!(fields, known);
+}
+
+/// `PrefsStore::set` reads, merges and writes in one IMMEDIATE transaction:
+/// a sync push holding the write lock (another connection, as the push's
+/// `store.write` is) is waited for, and its change is merged, not lost.
+/// The save starts while the push holds the lock; with the read outside
+/// the transaction it would read the row before the push and write that
+/// back over it. With the transaction it passes whatever the timing.
+#[test]
+fn set_waits_for_a_concurrent_push() {
+    use trainer::accounts::prefs::{set_if_newer_in, PrefsStore};
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("progress.db");
+    let store = Arc::new(PrefsStore::open(&db).unwrap());
+    store.set("u1", &json!({"game": false}), 100).unwrap();
+
+    let mut push = trainer::db::open(&db).unwrap();
+    let tx = push
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    let saver = {
+        let store = store.clone();
+        std::thread::spawn(move || {
+            store
+                .set("u1", &json!({"editor_font_px": 18}), 300)
+                .unwrap()
+        })
+    };
+    // Long enough for the save to be waiting on the lock.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(set_if_newer_in(&tx, "u1", &json!({"practice_os": "windows"}), 200).unwrap());
+    tx.commit().unwrap();
+    let saved = saver.join().unwrap();
+    assert_eq!(
+        saved.practice_os.as_deref(),
+        Some("windows"),
+        "the push's change was lost"
+    );
+    assert_eq!(saved.editor_font_px, Some(18));
+    let (now, at) = store.get("u1").unwrap().unwrap();
+    assert_eq!(now.practice_os.as_deref(), Some("windows"));
+    assert_eq!(now.game, Some(false));
+    assert_eq!(at, 300);
+}
