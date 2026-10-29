@@ -1,10 +1,23 @@
 // The OS the learner practises on (design sections 3.4 and 3.5): it picks
 // a setup lesson's OS blocks and whether its tool check runs directly or
-// reads pasted output. Pure functions: Task 8 adds storing the choice and
-// the settings control, and reuses these.
+// reads pasted output. Pure functions. The choice is kept with the
+// preferences (`practice_os`, `other_computer`); the control that sets it
+// is `practiceOsControl` in views/account.js.
 
 /** The OS names a lesson's blocks may use, as the server renders them. */
 export const OS_NAMES = ["windows", "macos", "linux-apt", "linux-dnf", "linux-pacman", "linux-other"];
+
+/** What the control calls each OS name. */
+export const OS_LABELS = {
+  windows: "Windows",
+  macos: "macOS",
+  "linux-apt": "Linux: Ubuntu, Debian or Mint",
+  "linux-dnf": "Linux: Fedora",
+  "linux-pacman": "Linux: Arch",
+  "linux-other": "Linux: another distribution",
+};
+
+const FAMILY_LABELS = { windows: "Windows", macos: "macOS", linux: "Linux" };
 
 /**
  * The OS this browser runs on. A browser can't tell Linux distributions
@@ -43,6 +56,17 @@ export function checkMode({ isLocalApp, sameOsAsApp, differentComputer } = {}) {
 }
 
 /**
+ * The OS detected from `nav`, as "Detect automatically" names it: a browser
+ * can't tell the Linux distributions apart, so any Linux is just "Linux".
+ */
+export function detectedLabel(nav) {
+  return FAMILY_LABELS[osFamily(detectOs(nav))];
+}
+
+/** The app's OS family (`/api/me`'s or a lesson tool's `app_os`) by name; null for none. */
+export const appOsLabel = (family) => FAMILY_LABELS[family] || null;
+
+/**
  * How the lesson JSON's `tool` ({direct_ok, app_os}) runs for a learner
  * practising on `os`: the same OS means the app's own OS family, which
  * the server sends, never the browser's, so a Mac browser on a Linux
@@ -52,7 +76,7 @@ export function toolCheckMode(tool, os, prefs = {}) {
   return checkMode({
     isLocalApp: !!(tool && tool.direct_ok),
     sameOsAsApp: !!(tool && tool.app_os) && osFamily(os) === tool.app_os,
-    differentComputer: !!prefs && prefs.different_computer === true,
+    differentComputer: !!prefs && prefs.other_computer === true,
   });
 }
 

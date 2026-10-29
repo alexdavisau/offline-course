@@ -2,7 +2,7 @@
 // sections 3.4 and 3.5). Task 8 adds storing and the settings control.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectOs, practiceOs, checkMode, osFamily, toolCheckMode } from "../../web/practice_os.js";
+import { detectOs, practiceOs, checkMode, osFamily, toolCheckMode, OS_NAMES, OS_LABELS, detectedLabel, appOsLabel } from "../../web/practice_os.js";
 
 const nav = (platform, userAgent = "", uaPlatform) => ({ platform, userAgent, userAgentData: uaPlatform ? { platform: uaPlatform } : undefined });
 
@@ -55,10 +55,44 @@ test("toolCheckMode compares with the app's OS, not the browser's", () => {
   // Practising on the app's own Linux, any variant: direct.
   assert.equal(toolCheckMode(linuxApp, "linux-other", {}), "direct");
   assert.equal(toolCheckMode(linuxApp, "linux-dnf", {}), "direct");
-  assert.equal(toolCheckMode(linuxApp, "linux-dnf", { different_computer: true }), "pasted");
+  assert.equal(toolCheckMode(linuxApp, "linux-dnf", { other_computer: true }), "pasted");
   assert.equal(toolCheckMode({ direct_ok: true, app_os: "macos" }, "macos", {}), "direct");
   assert.equal(toolCheckMode({ direct_ok: true, app_os: "windows" }, "macos"), "pasted");
   // The server: no direct run and no app OS.
   assert.equal(toolCheckMode({ direct_ok: false, app_os: null }, "linux-other", {}), "pasted");
   assert.equal(toolCheckMode(undefined, "macos", {}), "pasted");
+});
+
+// ---------- Task 8: the stored setting ----------
+
+test("checkMode: the six rows of the design's table", () => {
+  // [where the course runs, practice machine, "different computer" ticked] -> check
+  const rows = [
+    [true, true, false, "direct"],
+    [true, false, false, "pasted"],
+    [true, true, true, "pasted"],
+    [true, false, true, "pasted"],
+    [false, true, false, "pasted"],
+    [false, false, true, "pasted"],
+  ];
+  for (const [isLocalApp, sameOsAsApp, differentComputer, want] of rows) {
+    assert.equal(checkMode({ isLocalApp, sameOsAsApp, differentComputer }), want, JSON.stringify({ isLocalApp, sameOsAsApp, differentComputer }));
+  }
+});
+
+test("toolCheckMode reads the stored other_computer key", () => {
+  const app = { direct_ok: true, app_os: "macos" };
+  assert.equal(toolCheckMode(app, "macos", { other_computer: true }), "pasted");
+  assert.equal(toolCheckMode(app, "macos", { other_computer: false }), "direct");
+  assert.equal(toolCheckMode(app, "macos", {}), "direct");
+});
+
+test("every OS name has a label, and the detected one reads plainly", () => {
+  for (const os of OS_NAMES) assert.ok(OS_LABELS[os], os);
+  assert.equal(detectedLabel(nav("MacIntel", "Macintosh")), "macOS");
+  assert.equal(detectedLabel(nav("Win32", "Windows NT")), "Windows");
+  assert.equal(detectedLabel(nav("Linux x86_64", "X11; Linux")), "Linux");
+  assert.equal(appOsLabel("linux"), "Linux");
+  assert.equal(appOsLabel("macos"), "macOS");
+  assert.equal(appOsLabel(null), null);
 });

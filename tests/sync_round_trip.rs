@@ -583,7 +583,7 @@ async fn prefs_last_writer_wins() {
     server
         .server()
         .prefs
-        .set(&alex.id, &newer, now() + 2)
+        .set(&alex.id, &serde_json::to_value(&newer).unwrap(), now() + 2)
         .unwrap();
     local.sync(&me).await;
     let (status, got) = local.send("GET", "/api/prefs", None, false, None).await;

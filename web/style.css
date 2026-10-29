@@ -1595,6 +1595,19 @@ select:focus-visible { border-color: var(--accent); }
 .prefs-form { display: flex; flex-direction: column; gap: 8px; }
 .prefs-form .font-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .prefs-form select { width: auto; }
+/* "Doing it on" (design section 3.5): in the preferences card, and above a setup lesson's text. */
+.practice-os { display: flex; flex-direction: column; gap: 8px; }
+.practice-os .font-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; }
+.practice-os select { width: auto; max-width: 100%; }
+.practice-os .meta { margin: 0; }
+.practice-os-bar {
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+}
+.practice-os-bar > .meta:empty { display: none; }
 
 /* The narrowest phones (390 px) with a sign-out button: tighten the header row. */
 /* Signed in on the server, and always in the local app (whose header also

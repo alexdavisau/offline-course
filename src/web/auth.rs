@@ -305,10 +305,13 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
         return Ok(Json(body).into_response());
     }
     let learner = resolve_learner(&state, &headers).map_err(internal)?;
+    // The OS this app runs on (design section 3.5): the "doing it on"
+    // control names it. The server runs nobody's practice, so names none.
     Ok(Json(json!({
         "role": "local",
         "roles": ["learner", "admin"],
         "display_name": learner.map(|l| l.name),
+        "os": crate::platform::os_family(),
     }))
     .into_response())
 }

@@ -493,7 +493,9 @@ async function route() {
       reminder.show();
     }
     if (!live()) return;
-    const ctx = { theme, prefs: () => prefs, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
+    // `onPrefs` and `rerender`: a setup lesson's "doing it on" control saves
+    // a preference and, when the tool check's mode changes, draws the page again.
+    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
 
     const { parts, params } = parseHash();
     // A member of a live event starts in it: the landing until the case

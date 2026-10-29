@@ -50,7 +50,6 @@ use crate::accounts::files::{
     conflict_name, PutOutcome, WorkFile, BAD_CLOCK, CONFLICT_SUFFIX, MAX_EDIT_AGE_SECS,
     MAX_FILE_BYTES,
 };
-use crate::accounts::prefs::Prefs;
 use crate::accounts::token::digest;
 use crate::check::files::safe_join;
 use crate::diag::Diagnostic;
@@ -1064,7 +1063,10 @@ impl SyncClient {
     async fn push_prefs(&self, local: &str, report: &mut SyncReport) -> Result<(), SyncError> {
         let st = self.state(local).await?;
         let id = local.to_string();
-        let Some((prefs, updated_at, pushed)) = self.blocking(move |i| i.sync.prefs(&id)).await?
+        // The stored JSON, keys this app doesn't know included: the server
+        // keeps them for the apps that do.
+        let Some((prefs, updated_at, pushed)) =
+            self.blocking(move |i| i.sync.prefs_json(&id)).await?
         else {
             return Ok(());
         };
@@ -1263,9 +1265,9 @@ impl Inner {
             self.apply_one(local, f, &mut out)?;
         }
         if let Some(PrefsPush { json, updated_at }) = &page.prefs {
-            if let Ok(prefs) = serde_json::from_value::<Prefs>(json.clone()) {
-                self.sync.take_server_prefs(local, &prefs, *updated_at)?;
-            }
+            // Merged here, so keys the server didn't send (it took this app
+            // for an older one) stay; invalid ones are left out.
+            self.sync.take_server_prefs(local, json, *updated_at)?;
         }
         self.sync
             .set_cursors(local, page.events_next, page.files_next)?;

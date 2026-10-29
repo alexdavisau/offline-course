@@ -30,7 +30,7 @@ use crate::accounts::devices::{Device, DeviceError, MAX_DEVICE_NAME_CHARS};
 use crate::accounts::files::{
     check_edited_at, FileError, BAD_CLOCK, CONFLICT_SUFFIX, MAX_CLOCK_AHEAD_SECS, MAX_FILE_BYTES,
 };
-use crate::accounts::prefs::{set_if_newer_in, Prefs};
+use crate::accounts::prefs::{self, set_if_newer_in, PrefsProblem};
 use crate::accounts::{unix_seconds, User};
 use crate::courses::visibility::Viewer;
 use crate::progress::{
@@ -84,6 +84,15 @@ fn device_error(e: DeviceError) -> ApiError {
     match e {
         DeviceError::TooManyKeys => error(StatusCode::TOO_MANY_REQUESTS, e.to_string()),
         DeviceError::Db(e) => internal(e),
+    }
+}
+
+/// A preferences store error: the person's reason as a 422 when the
+/// merged preferences were refused, else a 500.
+pub(super) fn prefs_error(e: anyhow::Error) -> ApiError {
+    match e.downcast_ref::<PrefsProblem>() {
+        Some(p) => error(StatusCode::UNPROCESSABLE_ENTITY, p.0.clone()),
+        None => internal(e),
     }
 }
 
@@ -311,7 +320,7 @@ fn check_push(
     now: i64,
     files: &[FilePush],
     prefs: Option<&PrefsPush>,
-) -> Result<Option<Prefs>, ApiError> {
+) -> Result<Option<Value>, ApiError> {
     let set = state.modules.snapshot();
     let viewer = Viewer::load(state, Some(user));
     for f in files {
@@ -360,16 +369,9 @@ fn check_push(
         return Ok(None);
     };
     check_edited_at(p.updated_at, now).map_err(|_| error(StatusCode::BAD_REQUEST, BAD_CLOCK))?;
-    let parsed: Prefs = serde_json::from_value(p.json.clone()).map_err(|_| {
-        error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "The preferences have a field they shouldn't",
-        )
-    })?;
-    if let Some(problem) = parsed.problem() {
-        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, problem));
-    }
-    Ok(Some(parsed))
+    // Keys this server doesn't know are kept, for the apps that do.
+    prefs::check(&p.json).map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, e.0))?;
+    Ok(Some(p.json.clone()))
 }
 
 /// The push body as the server reads it: events one by one, so a kind
@@ -559,7 +561,7 @@ fn apply_push(
     server: &ServerState,
     auth: &DeviceAuth,
     body: PushBody,
-    prefs: Option<Prefs>,
+    prefs: Option<Value>,
     now: i64,
 ) -> Result<PushResponse, ApiError> {
     let user = &auth.user;
@@ -623,7 +625,7 @@ fn apply_push(
         let prefs = match (prefs, &body.prefs) {
             (Some(p), Some(pushed)) => {
                 let stored =
-                    set_if_newer_in(conn, &user.id, &p, pushed.updated_at).map_err(internal)?;
+                    set_if_newer_in(conn, &user.id, &p, pushed.updated_at).map_err(prefs_error)?;
                 Some(if stored {
                     PrefsOutcome::Stored
                 } else {
@@ -695,6 +697,7 @@ fn number(q: &HashMap<String, String>, name: &str, default: i64) -> Result<i64, 
 async fn pull(
     State(state): State<AppState>,
     auth: DeviceAuth,
+    headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
     let server = server(&state)?;
@@ -721,17 +724,21 @@ async fn pull(
         .files
         .since(&user.id, files_after, limit)
         .map_err(file_error)?;
+    // The sync client names its version in `User-Agent` (`sync::http`):
+    // an app older than 0.10.0 refuses keys it doesn't know, so it gets
+    // only its own. No header counts as older.
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok());
+    let reads_new_keys = prefs::reads_new_keys(agent);
     let prefs = server
         .prefs
-        .get(&user.id)
+        .get_json(&user.id)
         .map_err(internal)?
-        .map(|(p, updated_at)| -> Result<PrefsPush, ApiError> {
-            Ok(PrefsPush {
-                json: serde_json::to_value(p).map_err(internal)?,
-                updated_at,
-            })
-        })
-        .transpose()?;
+        .map(|(json, updated_at)| PrefsPush {
+            json: Value::Object(prefs::for_client(json, reads_new_keys)),
+            updated_at,
+        });
     Ok(Json(PullResponse {
         more: page.read == limit || files.len() == limit,
         events_next: page.last_seq.unwrap_or(events_after),

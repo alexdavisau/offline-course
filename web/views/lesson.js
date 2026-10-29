@@ -20,6 +20,49 @@ import { storyArea } from "./story.js";
 import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
 import { practiceOs, showOsBlocks, toolCheckMode } from "../practice_os.js";
+import { practiceOsControl } from "./account.js";
+
+// ---------- "doing it on" (tested in tests/js/practice_os_control.test.mjs) ----------
+
+/**
+ * A setup lesson's "doing it on" control (design section 3.5). A change is
+ * saved with the preferences (`save`, then `onPrefs` with what was kept)
+ * and the OS blocks in `roots` show for the new practice OS at once. The
+ * tool check's mode decides how the work area is built, so only when it
+ * changes does `rebuild` draw the lesson again (no page reload). A failed
+ * save puts the control back and says so. `prefs` reads the current ones.
+ */
+export function practiceOsBar({ prefs, tool, appOs, roots, mode, nav = globalThis.navigator, save, onPrefs, rebuild }) {
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  let shownMode = mode;
+  const control = practiceOsControl({
+    prefs: prefs(),
+    appOs,
+    nav,
+    onChange: async (change) => {
+      const before = prefs();
+      status.textContent = "Saving…";
+      let saved;
+      try {
+        saved = await save({ ...before, ...change });
+      } catch (e) {
+        control.show(before);
+        status.textContent = `Not saved: ${e.message}`;
+        return;
+      }
+      status.textContent = "Saved";
+      onPrefs(saved);
+      const os = practiceOs(saved, nav);
+      for (const root of roots) if (root) showOsBlocks(root, os);
+      const next = tool ? toolCheckMode(tool, os, saved) : null;
+      if (next !== shownMode) {
+        shownMode = next;
+        rebuild();
+      }
+    },
+  });
+  return h("div", { class: "practice-os-bar", role: "group", "aria-label": "Doing it on" }, control.el, status);
+}
 
 // ---------- event mode (pure, tested in tests/js/member.test.mjs) ----------
 
@@ -2065,6 +2108,24 @@ export async function lessonView({ id, key, preview }, ctx) {
     pos >= 0 ? ` · lesson ${pos + 1} of ${ch.lessons.length}` : "",
   );
 
+  // A setup lesson (a tool check, or OS blocks in its body): the "doing it
+  // on" control, above the text it changes. The app's OS is the lesson
+  // tool's, else /api/me's (the local app only).
+  const setupLesson = !!l.tool || content.querySelectorAll("[data-os]").length > 0;
+  const osBar =
+    setupLesson && ctx.onPrefs
+      ? practiceOsBar({
+          prefs: () => (ctx.prefs && ctx.prefs()) || {},
+          tool: l.tool,
+          appOs: (l.tool && l.tool.app_os) || (ctx.me && ctx.me.os) || null,
+          roots: [content, hintBox],
+          mode: toolMode,
+          save: api.savePrefs,
+          onPrefs: ctx.onPrefs,
+          rebuild: () => ctx.live() && ctx.rerender(),
+        })
+      : null;
+
   const left = h(
     "div",
     { class: "lesson-text" },
@@ -2072,6 +2133,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     titleRow,
     member ? solved : null,
     setupNotice,
+    osBar,
     uses,
     content,
     isStory ? helpRow : hintBtn || answerBtn ? h("div", { class: "help-row" }, hintBtn, answerBtn) : null,

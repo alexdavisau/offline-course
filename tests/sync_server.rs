@@ -1061,13 +1061,23 @@ async fn prefs_push_last_writer_wins_and_pull_returns_them() {
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // A key this server doesn't know is a later app's: kept, not refused
+    // (Plan 10 Task 8). A wrong type is still refused.
     let (status, _) = s
+        .push(
+            &token,
+            json!({"prefs": {"json": {"game": "off"}, "updated_at": now}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, v) = s
         .push(
             &token,
             json!({"prefs": {"json": {"colour": "red"}, "updated_at": now}}),
         )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["prefs"], "stored");
     // No prefs in a push: `null`.
     let (_, v) = s.push(&token, json!({"events": []})).await;
     assert_eq!(v["prefs"], Value::Null);

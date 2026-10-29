@@ -1,19 +1,43 @@
-//! Per-user preferences (design §3.11): one JSON row per user in
-//! `progress.db`, replaced whole on every save.
+//! Per-user preferences (design section 3.11): one JSON row per user in
+//! `progress.db`. A save merges into the stored row, key by key, so an
+//! older app's save (which knows fewer keys) never drops a newer app's.
 
 use std::path::Path;
 use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// The editor font sizes a learner may pick, in CSS pixels.
 pub const EDITOR_FONT_PX: std::ops::RangeInclusive<u8> = 12..=24;
 
+/// The OS names a learner may practise on (design sections 3.4 and 3.5),
+/// as `web/practice_os.js` names them.
+pub const OS_NAMES: [&str; 6] = [
+    "windows",
+    "macos",
+    "linux-apt",
+    "linux-dnf",
+    "linux-pacman",
+    "linux-other",
+];
+
+/// The keys an app older than 0.10.0 knows. It reads preferences with
+/// `deny_unknown_fields`, so it is sent these and nothing else.
+pub const LEGACY_KEYS: [&str; 3] = ["game", "editor_font_px", "reduced_motion"];
+
+/// The first app version that reads keys it doesn't know.
+pub const READS_NEW_KEYS_FROM: (u64, u64, u64) = (0, 10, 0);
+
+/// The most a user's stored preferences may hold, as JSON: room for every
+/// key there is many times over, but not a store for anything else.
+pub const MAX_PREFS_BYTES: usize = 4096;
+
 /// What a learner can choose. `None` follows the default (the theme, the
-/// stylesheet, the system). Unknown keys are refused.
+/// stylesheet, the system, the browser's OS). Keys it doesn't know are read
+/// past here and kept in the stored JSON (a later app's).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Prefs {
     /// `Some(false)` turns the theme's game layer off for this user only.
     #[serde(default)]
@@ -22,16 +46,32 @@ pub struct Prefs {
     pub editor_font_px: Option<u8>,
     #[serde(default)]
     pub reduced_motion: Option<bool>,
+    /// The OS the learner practises on, one of [`OS_NAMES`]; `None` detects
+    /// it from the browser.
+    #[serde(default)]
+    pub practice_os: Option<String>,
+    /// "I'm practising on a different computer": tool checks read pasted
+    /// output even on the app's own OS.
+    #[serde(default)]
+    pub other_computer: bool,
 }
 
 impl Prefs {
     /// The problem with these preferences, for the person; `None` when valid.
     pub fn problem(&self) -> Option<String> {
-        match self.editor_font_px {
-            Some(px) if !EDITOR_FONT_PX.contains(&px) => Some(format!(
-                "The editor font size is {} to {} pixels",
-                EDITOR_FONT_PX.start(),
-                EDITOR_FONT_PX.end()
+        if let Some(px) = self.editor_font_px {
+            if !EDITOR_FONT_PX.contains(&px) {
+                return Some(format!(
+                    "The editor font size is {} to {} pixels",
+                    EDITOR_FONT_PX.start(),
+                    EDITOR_FONT_PX.end()
+                ));
+            }
+        }
+        match self.practice_os.as_deref() {
+            Some(os) if !OS_NAMES.contains(&os) => Some(format!(
+                "The practice OS is one of {}, or none to detect it",
+                OS_NAMES.join(", ")
             )),
             _ => None,
         }
@@ -41,6 +81,81 @@ impl Prefs {
     pub fn game_off(&self) -> bool {
         self.game == Some(false)
     }
+}
+
+/// Preferences refused, with the reason for the person (a 422).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrefsProblem(pub String);
+
+impl std::fmt::Display for PrefsProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PrefsProblem {}
+
+/// A save's JSON, or the stored JSON after one, checked: an object of at
+/// most [`MAX_PREFS_BYTES`] whose known keys have the right types and
+/// values. Returns it and what it means.
+pub fn check(json: &Value) -> Result<(Map<String, Value>, Prefs), PrefsProblem> {
+    let Value::Object(map) = json else {
+        return Err(PrefsProblem(
+            "The preferences are a JSON object".to_string(),
+        ));
+    };
+    if json.to_string().len() > MAX_PREFS_BYTES {
+        return Err(PrefsProblem(format!(
+            "The preferences are over {MAX_PREFS_BYTES} bytes"
+        )));
+    }
+    let prefs: Prefs = serde_json::from_value(json.clone())
+        .map_err(|_| PrefsProblem("The preferences have a value of the wrong type".to_string()))?;
+    if let Some(problem) = prefs.problem() {
+        return Err(PrefsProblem(problem));
+    }
+    Ok((map.clone(), prefs))
+}
+
+/// `stored` (JSON text, `None` before the first save) with each key of
+/// `incoming` put over it, checked as a whole.
+pub fn merge(
+    stored: Option<&str>,
+    incoming: &Map<String, Value>,
+) -> anyhow::Result<(Map<String, Value>, Prefs)> {
+    let mut merged = match stored {
+        Some(text) => match serde_json::from_str(text)? {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        },
+        None => Map::new(),
+    };
+    for (k, v) in incoming {
+        merged.insert(k.clone(), v.clone());
+    }
+    Ok(check(&Value::Object(merged))?)
+}
+
+/// The stored JSON as an app sends it: whole to one that reads keys it
+/// doesn't know, only [`LEGACY_KEYS`] to an older one.
+pub fn for_client(mut json: Map<String, Value>, reads_new_keys: bool) -> Map<String, Value> {
+    if !reads_new_keys {
+        json.retain(|k, _| LEGACY_KEYS.contains(&k.as_str()));
+    }
+    json
+}
+
+/// Whether the app that sent `User-Agent: trainer/<version>` (the sync
+/// client's, `crate::sync::http`) reads keys it doesn't know: 0.10.0 or
+/// later. No header, another agent or an unreadable version is an older
+/// app, which is sent less rather than refusing everything.
+pub fn reads_new_keys(user_agent: Option<&str>) -> bool {
+    let Some(version) = user_agent.and_then(|a| a.strip_prefix("trainer/")) else {
+        return false;
+    };
+    // A pre-release or build suffix (`0.10.0-rc.1`) is that version's.
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    crate::module::parse_version(core).is_some_and(|v| v >= READS_NEW_KEYS_FROM)
 }
 
 pub struct PrefsStore {
@@ -68,19 +183,35 @@ impl PrefsStore {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The user's preferences and when they were saved (Unix seconds);
-    /// `None` before the first save.
-    pub fn get(&self, user: &str) -> anyhow::Result<Option<(Prefs, i64)>> {
-        let row: Option<(String, i64)> = self
-            .conn()
+    /// The user's stored JSON and when it was saved (Unix seconds); `None`
+    /// before the first save.
+    fn row(conn: &Connection, user: &str) -> anyhow::Result<Option<(String, i64)>> {
+        Ok(conn
             .query_row(
                 "SELECT json, updated_at FROM prefs WHERE user_id = ?1",
                 [user],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
-            .optional()?;
-        match row {
+            .optional()?)
+    }
+
+    /// The user's preferences and when they were saved (Unix seconds);
+    /// `None` before the first save.
+    pub fn get(&self, user: &str) -> anyhow::Result<Option<(Prefs, i64)>> {
+        match Self::row(&self.conn(), user)? {
             Some((json, at)) => Ok(Some((serde_json::from_str(&json)?, at))),
+            None => Ok(None),
+        }
+    }
+
+    /// The user's stored JSON, keys this app doesn't know included, and when
+    /// it was saved; `None` before the first save.
+    pub fn get_json(&self, user: &str) -> anyhow::Result<Option<(Map<String, Value>, i64)>> {
+        match Self::row(&self.conn(), user)? {
+            Some((json, at)) => match serde_json::from_str(&json)? {
+                Value::Object(m) => Ok(Some((m, at))),
+                _ => Ok(Some((Map::new(), at))),
+            },
             None => Ok(None),
         }
     }
@@ -90,24 +221,49 @@ impl PrefsStore {
         Ok(self.get(user)?.map(|(p, _)| p).unwrap_or_default())
     }
 
-    /// Replaces the user's preferences. Invalid ones are refused.
-    pub fn set(&self, user: &str, prefs: &Prefs, updated_at: i64) -> anyhow::Result<()> {
-        if let Some(problem) = prefs.problem() {
-            anyhow::bail!(problem);
-        }
-        self.conn().execute(
-            "INSERT INTO prefs (user_id, json, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
-            params![user, serde_json::to_string(prefs)?, updated_at],
-        )?;
-        Ok(())
+    /// Merges a save (a JSON object) into the user's preferences and
+    /// returns what they now are. Invalid ones are refused with a
+    /// [`PrefsProblem`], nothing stored.
+    pub fn set(&self, user: &str, incoming: &Value, updated_at: i64) -> anyhow::Result<Prefs> {
+        let (incoming, _) = check(incoming)?;
+        let conn = self.conn();
+        let stored = Self::row(&conn, user)?.map(|(j, _)| j);
+        let (merged, prefs) = merge(stored.as_deref(), &incoming)?;
+        write(&conn, user, &merged, updated_at, false)?;
+        Ok(prefs)
     }
 
-    /// Replaces the user's preferences only when `updated_at` is later than
-    /// the stored ones' (sync: the last writer wins). `true` when stored.
-    pub fn set_if_newer(&self, user: &str, prefs: &Prefs, updated_at: i64) -> anyhow::Result<bool> {
-        set_if_newer_in(&self.conn(), user, prefs, updated_at)
+    /// Merges a save only when `updated_at` is later than the stored one's
+    /// (sync: the last writer wins, key by key). `true` when stored.
+    pub fn set_if_newer(
+        &self,
+        user: &str,
+        incoming: &Value,
+        updated_at: i64,
+    ) -> anyhow::Result<bool> {
+        set_if_newer_in(&self.conn(), user, incoming, updated_at)
     }
+}
+
+/// Stores `json` as the user's row; `only_if_newer` keeps a stored row at
+/// or after `updated_at`. `true` when stored.
+fn write(
+    conn: &Connection,
+    user: &str,
+    json: &Map<String, Value>,
+    updated_at: i64,
+    only_if_newer: bool,
+) -> anyhow::Result<bool> {
+    let sql = if only_if_newer {
+        "INSERT INTO prefs (user_id, json, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
+         WHERE excluded.updated_at > prefs.updated_at"
+    } else {
+        "INSERT INTO prefs (user_id, json, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at"
+    };
+    let n = conn.execute(sql, params![user, serde_json::to_string(json)?, updated_at])?;
+    Ok(n == 1)
 }
 
 /// [`PrefsStore::set_if_newer`] on any connection to `progress.db`, inside
@@ -115,17 +271,14 @@ impl PrefsStore {
 pub fn set_if_newer_in(
     conn: &Connection,
     user: &str,
-    prefs: &Prefs,
+    incoming: &Value,
     updated_at: i64,
 ) -> anyhow::Result<bool> {
-    if let Some(problem) = prefs.problem() {
-        anyhow::bail!(problem);
+    let (incoming, _) = check(incoming)?;
+    let stored = PrefsStore::row(conn, user)?;
+    if stored.as_ref().is_some_and(|(_, at)| *at >= updated_at) {
+        return Ok(false);
     }
-    let n = conn.execute(
-        "INSERT INTO prefs (user_id, json, updated_at) VALUES (?1, ?2, ?3)
-         ON CONFLICT (user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-         WHERE excluded.updated_at > prefs.updated_at",
-        params![user, serde_json::to_string(prefs)?, updated_at],
-    )?;
-    Ok(n == 1)
+    let (merged, _) = merge(stored.as_ref().map(|(j, _)| j.as_str()), &incoming)?;
+    write(conn, user, &merged, updated_at, true)
 }

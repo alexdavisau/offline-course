@@ -288,14 +288,28 @@ impl Local {
     }
 
     async fn send(&self, method: &str, path: &str) -> (StatusCode, Value) {
+        self.send_json(method, path, None).await
+    }
+
+    async fn send_json(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let req = Request::builder()
             .method(method)
             .uri(path)
             .header("host", LOCAL_HOST)
             .header("origin", LOCAL_ORIGIN)
-            .header("cookie", format!("{PROFILE_COOKIE}={}", self.who.id))
-            .body(Body::empty())
-            .unwrap();
+            .header("cookie", format!("{PROFILE_COOKIE}={}", self.who.id));
+        let req = match body {
+            Some(b) => req
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
         let res = self.app.clone().oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
@@ -519,4 +533,51 @@ async fn hide_from(server: &Server, user: &User) {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["visibility"]["mode"], "except", "{body}");
+}
+
+/// Plan 10 Task 8 (Review Focus 1): the practice OS chosen in a paired
+/// local app survives a round trip through a server that an older app
+/// also saves to. The older app's save (only the keys it knows) merges on
+/// the server, and whatever the server sends back, to an app of any
+/// version, merges here: nothing a newer app stored is dropped.
+#[tokio::test(flavor = "multi_thread")]
+async fn practice_os_survives_an_older_apps_save_and_a_sync() {
+    let server = Server::start().await;
+    let sam = server.learner("sam");
+    let local = Local::paired(&server, &sam).await;
+    let (status, v) = local
+        .send_json(
+            "PUT",
+            "/api/prefs",
+            Some(json!({"practice_os": "windows", "other_computer": true})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    local.sync().await;
+    let (on_server, _) = server.server().prefs.get(&sam.id).unwrap().unwrap();
+    assert_eq!(on_server.practice_os.as_deref(), Some("windows"));
+    assert!(on_server.other_computer);
+
+    // An older app saves later, with only the keys it knows.
+    let later = trainer::accounts::unix_seconds(std::time::SystemTime::now()) + 5;
+    server
+        .server()
+        .prefs
+        .set(
+            &sam.id,
+            &json!({"game": false, "editor_font_px": 18, "reduced_motion": null}),
+            later,
+        )
+        .unwrap();
+    let (on_server, _) = server.server().prefs.get(&sam.id).unwrap().unwrap();
+    assert_eq!(on_server.practice_os.as_deref(), Some("windows"));
+    assert_eq!(on_server.editor_font_px, Some(18));
+
+    // This app takes the newer save and keeps its own choice.
+    local.sync().await;
+    let (_, got) = local.send("GET", "/api/prefs").await;
+    assert_eq!(got["editor_font_px"], 18);
+    assert_eq!(got["game"], false);
+    assert_eq!(got["practice_os"], "windows");
+    assert_eq!(got["other_computer"], true);
 }
