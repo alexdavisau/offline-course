@@ -6,10 +6,12 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+mod launch;
 pub mod process;
 pub mod shell;
 mod wsl;
 
+pub use launch::{plan_native, plan_windows, Dirs, Launch, WINDOWS_KEPT_ENV};
 pub use wsl::to_wsl_path;
 
 #[cfg(unix)]
@@ -97,8 +99,24 @@ pub fn os_keeps_env(name: &str) -> bool {
 /// `python3` becomes `py -3` (or `python` without the launcher on PATH), and
 /// `sh` runs in the course's WSL distribution as `wsl.exe -d <name> sh`, with
 /// absolute Windows path arguments translated by [`to_wsl_path`]; with no
-/// usable distribution `sh` is left as it is and fails to start. May run
-/// `wsl.exe` the first time, so async code calls it through `spawn_blocking`.
+/// usable distribution `sh` is left as it is. Deliberately, any absolute
+/// drive path is translated, not only those under the working copy, as the
+/// function takes no folder to compare with. May run `wsl.exe` the first
+/// time, so async code calls it through `spawn_blocking`.
 pub fn resolve_program(argv: &[String]) -> Vec<String> {
     os::resolve_program(argv)
+}
+
+/// What to spawn for a command check or Run: the program mapped for this OS
+/// ([`resolve_program`]) and `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR`
+/// expanded in the arguments and in `env`'s values. When `sh` is routed to
+/// WSL the folders are in WSL form and `WSLENV` carries the check's `env`
+/// keys and the three folder variables across. Same `wsl.exe` caveat as
+/// [`resolve_program`].
+pub fn prepare_command(
+    argv: &[String],
+    env: &std::collections::BTreeMap<String, String>,
+    dirs: Dirs,
+) -> Launch {
+    os::prepare_command(argv, env, dirs)
 }

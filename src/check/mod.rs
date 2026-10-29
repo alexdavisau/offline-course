@@ -265,8 +265,9 @@ pub(crate) fn all_optional(what: &str) -> String {
 
 /// Variables the framework sets for a command check or Run (the allowlist
 /// kept from the app's own environment, `TERM`, `PATH`, the three folders,
-/// and the Neovim sandbox's six XDG variables) plus those Windows needs
-/// kept (compared in capitals, as keys must be capitals). `LC_*` is
+/// and the Neovim sandbox's six XDG variables) plus the variables Windows
+/// programs need ([`crate::platform::WINDOWS_KEPT_ENV`], compared ignoring
+/// case, so the two can't drift). `LC_*` is
 /// reserved as a prefix. `NVIM_LOG_FILE` is deliberately not here: a check
 /// may point it elsewhere.
 const RESERVED_ENV: &[&str] = &[
@@ -282,35 +283,15 @@ const RESERVED_ENV: &[&str] = &[
     "WORK_DIR",
     "XDG_CONFIG_DIRS",
     "XDG_DATA_DIRS",
-    "SYSTEMROOT",
-    "SYSTEMDRIVE",
-    "WINDIR",
-    "COMSPEC",
-    "PATHEXT",
-    "TEMP",
-    "TMP",
-    "USERPROFILE",
-    "USERNAME",
-    "HOMEDRIVE",
-    "HOMEPATH",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "PROGRAMDATA",
-    "PROGRAMFILES",
-    "COMMONPROGRAMFILES",
-    "COMMONPROGRAMW6432",
-    "PROGRAMW6432",
-    "ALLUSERSPROFILE",
-    "PUBLIC",
-    "NUMBER_OF_PROCESSORS",
-    "PROCESSOR_ARCHITECTURE",
-    "OS",
 ];
 
 /// Whether the framework sets `key` itself (see [`RESERVED_ENV`]).
 pub fn reserved_env_key(key: &str) -> bool {
     key.starts_with("LC_")
         || RESERVED_ENV.contains(&key)
+        || crate::platform::WINDOWS_KEPT_ENV
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(key))
         || crate::nvim::SANDBOX.iter().any(|(var, _)| *var == key)
 }
 
@@ -322,11 +303,11 @@ fn env_key_problem(key: &str) -> Option<String> {
         && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
     if !shaped {
         Some(format!(
-            "command env key \"{key}\" must be capitals, digits and underscores, not starting with a digit"
+            "command `env` key \"{key}\" must be capitals, digits and underscores, not starting with a digit"
         ))
     } else if reserved_env_key(key) {
         Some(format!(
-            "command env key {key} is set by the framework, so a check can't set it"
+            "command `env` key \"{key}\" is set by the framework, so a check can't set it"
         ))
     } else {
         None

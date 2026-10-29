@@ -17,33 +17,7 @@ pub const PATH_SEPARATOR: &str = ";";
 
 /// What Windows programs expect to find set; PowerShell and Winsock fail
 /// without `SystemRoot`.
-pub const KEPT_ENV: &[&str] = &[
-    "SystemRoot",
-    "SystemDrive",
-    "windir",
-    "ComSpec",
-    "PATHEXT",
-    "TEMP",
-    "TMP",
-    "USERPROFILE",
-    "USERNAME",
-    "HOMEDRIVE",
-    "HOMEPATH",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "ProgramData",
-    "ProgramFiles",
-    "ProgramFiles(x86)",
-    "ProgramW6432",
-    "CommonProgramFiles",
-    "CommonProgramFiles(x86)",
-    "CommonProgramW6432",
-    "ALLUSERSPROFILE",
-    "PUBLIC",
-    "NUMBER_OF_PROCESSORS",
-    "PROCESSOR_ARCHITECTURE",
-    "OS",
-];
+pub const KEPT_ENV: &[&str] = super::WINDOWS_KEPT_ENV;
 
 /// How long each `wsl.exe --list` may take.
 const WSL_PROBE: Duration = Duration::from_secs(5);
@@ -168,14 +142,39 @@ pub fn course_shell() -> CourseShell {
     }
 }
 
-/// See [`super::resolve_program`]. The launcher is looked for on PATH once.
-pub fn resolve_program(argv: &[String]) -> Vec<String> {
+/// Whether the `py` launcher is on PATH, looked for once.
+fn has_py() -> bool {
     static HAS_PY: OnceLock<bool> = OnceLock::new();
-    let has_py = *HAS_PY.get_or_init(|| super::shell::find_program("py.exe").is_some());
-    let distro = if argv.first().map(String::as_str) == Some("sh") {
+    *HAS_PY.get_or_init(|| super::shell::find_program("py.exe").is_some())
+}
+
+/// The distribution `sh` would run in; only asked for when `argv` is `sh`.
+fn sh_distro(argv: &[String]) -> Option<String> {
+    if argv.first().map(String::as_str) == Some("sh") {
         wsl_distro()
     } else {
         None
-    };
-    super::wsl::map_for_windows(argv, has_py, distro.as_deref())
+    }
+}
+
+/// See [`super::resolve_program`]. The launcher is looked for on PATH once.
+pub fn resolve_program(argv: &[String]) -> Vec<String> {
+    super::wsl::map_for_windows(argv, has_py(), sh_distro(argv).as_deref())
+}
+
+/// See [`super::prepare_command`].
+pub fn prepare_command(
+    argv: &[String],
+    env: &std::collections::BTreeMap<String, String>,
+    dirs: super::Dirs,
+) -> super::Launch {
+    let inherited = std::env::var("WSLENV").ok();
+    super::plan_windows(
+        argv,
+        env,
+        dirs,
+        has_py(),
+        sh_distro(argv).as_deref(),
+        inherited.as_deref(),
+    )
 }

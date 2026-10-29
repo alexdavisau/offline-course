@@ -56,3 +56,11 @@ pub fn course_shell() -> CourseShell {
 pub fn resolve_program(argv: &[String]) -> Vec<String> {
     argv.to_vec()
 }
+
+pub fn prepare_command(
+    argv: &[String],
+    env: &std::collections::BTreeMap<String, String>,
+    dirs: super::Dirs,
+) -> super::Launch {
+    super::plan_native(argv, env, dirs)
+}

@@ -154,7 +154,7 @@ pub fn run_process(
 /// [`run_process`] with a `command` check's `env` table: its values (and
 /// every argument) have `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR`
 /// expanded, nothing else, and no shell is involved. The program is then
-/// mapped for the OS (`crate::platform::resolve_program`).
+/// mapped for the OS (`crate::platform::prepare_command`).
 pub fn run_process_env(
     cmd: &[String],
     env: &BTreeMap<String, String>,
@@ -182,14 +182,23 @@ fn spawn_and_wait(
     timeout_secs: u64,
     ctx: &CheckContext,
 ) -> Result<ProcessOutput, String> {
-    let expanded: Vec<String> = cmd.iter().map(|a| expand_vars(a, ctx)).collect();
-    let cmd = crate::platform::resolve_program(&expanded);
-    let Some(program) = cmd.first() else {
+    let launch = crate::platform::prepare_command(
+        cmd,
+        env,
+        crate::platform::Dirs {
+            module: ctx.module_dir,
+            lesson: ctx.lesson_dir,
+            work: ctx.work_dir,
+        },
+    );
+    let Some(program) = launch.argv.first() else {
         return Err("there is no command to run".to_string());
     };
-    let not_installed = || format!("couldn't run {program} — is it installed?");
+    let program_name = program.to_string_lossy().into_owned();
+    let program_name = &program_name;
+    let not_installed = || format!("couldn't run {program_name} — is it installed?");
     // Once it has started, a failure to wait for it isn't a missing program.
-    let lost_track = || format!("couldn't wait for {program} to finish");
+    let lost_track = || format!("couldn't wait for {program_name} to finish");
     let spawned = spawn_lock();
     let mut command = Command::new(program);
     command
@@ -209,17 +218,12 @@ fn spawn_and_wait(
         let (var, value) = crate::nvim::NO_LOG;
         command.env(var, value);
     }
-    // After the defaults, so a check may move `NVIM_LOG_FILE`; before the
-    // three folders, which no `env` key may name (validated).
-    for (key, value) in env {
-        command.env(key, expand_vars(value, ctx));
-    }
+    // After the defaults, so a check may move `NVIM_LOG_FILE`; the three
+    // folders last (no `env` key may name them: validated).
+    command.envs(launch.env);
     command
-        .args(&cmd[1..])
+        .args(&launch.argv[1..])
         .current_dir(ctx.work_dir)
-        .env("MODULE_DIR", ctx.module_dir)
-        .env("LESSON_DIR", ctx.lesson_dir)
-        .env("WORK_DIR", ctx.work_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -229,7 +233,7 @@ fn spawn_and_wait(
         if e.kind() == io::ErrorKind::NotFound {
             not_installed()
         } else {
-            format!("couldn't start {program}")
+            format!("couldn't start {program_name}")
         }
     })?;
     drop(spawned);
@@ -283,40 +287,6 @@ fn spawn_and_wait(
         truncated: out_cut || err_cut,
         output_lost: out_lost || err_lost,
     })
-}
-
-/// `s` with `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` replaced by the
-/// context's folders. A `$NAME` is the longest run of letters, digits and
-/// underscores, so `$LESSON_DIRS` is another variable; any other name, and
-/// a lone `$`, stays as written.
-#[cfg(feature = "local")]
-fn expand_vars(s: &str, ctx: &CheckContext) -> String {
-    expand_with(s, &|name| match name {
-        "LESSON_DIR" => Some(ctx.lesson_dir.to_string_lossy().into_owned()),
-        "MODULE_DIR" => Some(ctx.module_dir.to_string_lossy().into_owned()),
-        "WORK_DIR" => Some(ctx.work_dir.to_string_lossy().into_owned()),
-        _ => None,
-    })
-}
-
-#[cfg(feature = "local")]
-fn expand_with(s: &str, value: &dyn Fn(&str) -> Option<String>) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(at) = rest.find('$') {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + 1..];
-        let len = after
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .unwrap_or(after.len());
-        match value(&after[..len]) {
-            Some(v) if len > 0 => out.push_str(&v),
-            _ => out.push_str(&rest[at..at + 1 + len]),
-        }
-        rest = &after[len..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// How many characters of a malformed fail line the failure quotes.
@@ -459,31 +429,4 @@ fn crash_line(stderr: &str) -> &str {
     last(end)
         .or_else(|| last(lines.len()))
         .unwrap_or("no error output")
-}
-
-#[cfg(all(test, feature = "local"))]
-mod tests {
-    use super::expand_with;
-
-    fn lookup(name: &str) -> Option<String> {
-        (name == "LESSON_DIR").then(|| "/l d".to_string())
-    }
-
-    #[test]
-    fn only_the_named_variables_expand_anywhere_in_a_string() {
-        assert_eq!(
-            expand_with("luafile $LESSON_DIR/check.lua", &lookup),
-            "luafile /l d/check.lua"
-        );
-        assert_eq!(
-            expand_with("a=$LESSON_DIR:$LESSON_DIR", &lookup),
-            "a=/l d:/l d"
-        );
-        assert_eq!(
-            expand_with("$OTHER $LESSON_DIRS $ $", &lookup),
-            "$OTHER $LESSON_DIRS $ $"
-        );
-        assert_eq!(expand_with("cost$", &lookup), "cost$");
-        assert_eq!(expand_with("é$LESSON_DIR€", &lookup), "é/l d€");
-    }
 }

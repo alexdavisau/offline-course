@@ -32,8 +32,8 @@ fn usable(name: &str) -> bool {
 
 /// An absolute Windows path (`C:\Users\a`, `C:/Users/a`) as WSL sees it
 /// (`/mnt/c/Users/a`): drive letter lower-cased, backslashes to slashes.
-/// Any other path comes back unchanged, UNC paths and relative ones
-/// included. Pure, so tested on every OS.
+/// A `\\?\` verbatim prefix is dropped first. Any other path comes back
+/// unchanged, UNC paths (`\\?\UNC\...` too) and relative ones included. Pure, so tested on every OS.
 pub fn to_wsl_path(p: &std::path::Path) -> String {
     let s = p.to_string_lossy();
     match drive_rest(&s) {
@@ -48,6 +48,8 @@ pub fn to_wsl_path(p: &std::path::Path) -> String {
 /// `("C", "\\Users\\a")` for `C:\Users\a` or `C:/Users/a`; `None` unless a
 /// drive letter, a colon and a separator (or the end) start `s`.
 fn drive_rest(s: &str) -> Option<(char, &str)> {
+    // `\\?\C:\x` is the same file; `\\?\UNC\...` has no drive and falls out below.
+    let s = s.strip_prefix(r"\\?\").unwrap_or(s);
     let mut chars = s.chars();
     let drive = chars.next().filter(char::is_ascii_alphabetic)?;
     if chars.next()? != ':' {
@@ -167,6 +169,13 @@ mod tests {
 
     fn v(a: &[&str]) -> Vec<String> {
         names(a)
+    }
+
+    #[test]
+    fn verbatim_drive_paths_translate_and_unc_does_not() {
+        let t = |s: &str| to_wsl_path(std::path::Path::new(s));
+        assert_eq!(t(r"\\?\C:\Users\a"), "/mnt/c/Users/a");
+        assert_eq!(t(r"\\?\UNC\srv\share\x"), r"\\?\UNC\srv\share\x");
     }
 
     #[test]

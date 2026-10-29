@@ -761,6 +761,19 @@ fn command_env_rejects_framework_keys() {
         assert_eq!(problems.len(), 1, "{key}: {problems:?}");
         assert!(problems[0].contains("set by the framework"), "{problems:?}");
     }
+    for name in trainer::platform::WINDOWS_KEPT_ENV {
+        let key = name.to_ascii_uppercase();
+        if key
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        {
+            let p = env_spec(&["true"], &[(key.as_str(), "x")]).problems();
+            assert!(
+                p.iter().any(|m| m.contains("set by the framework")),
+                "{key}: {p:?}"
+            );
+        }
+    }
     for key in ["lower", "1ST", "A-B", ""] {
         assert_eq!(
             env_spec(&["true"], &[(key, "x")]).problems().len(),
