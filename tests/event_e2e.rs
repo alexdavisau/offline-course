@@ -1688,6 +1688,32 @@ async fn case_fixtures_untouched() {
         "modules/sql/_lib/test_sqlcheck.py",
         "modules/sql/module.toml",
     ];
+    // Phase 10 Task 6: the Vim and Neovim-config checks lost their shell.
+    // Exactly these paths; any other edit to those modules trips the guard.
+    const P10_T6: [&str; 22] = [
+        "modules/neovim-config/01-your-config-file/04-run-some-lua/lesson.md",
+        "modules/neovim-config/01-your-config-file/06-options/lesson.md",
+        "modules/neovim-config/01-your-config-file/07-first-config/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/02-keymaps/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/03-leader-key/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/05-insert-mappings/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/07-autocommands/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/08-keys-and-autocmds/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/02-require-a-file/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/04-pack-start/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/05-setup/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/06-packadd/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/08-small-config/lesson.md",
+        "modules/neovim-config/module.toml",
+        "modules/vim/01-moving/12-tidy-the-file/check.py",
+        "modules/vim/01-moving/12-tidy-the-file/check.sh",
+        "modules/vim/01-moving/12-tidy-the-file/lesson.md",
+        "modules/vim/02-changing/08-tidy-the-config/check.py",
+        "modules/vim/02-changing/08-tidy-the-config/check.sh",
+        "modules/vim/02-changing/08-tidy-the-config/lesson.md",
+        "modules/vim/_lib/checkkit.py",
+        "modules/vim/module.toml",
+    ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1711,13 +1737,11 @@ async fn case_fixtures_untouched() {
             .lines()
             .filter(|l| existed.contains(&module_of(l).as_str()))
             .filter(|l| !R4.contains(l))
-            // Phase 10 Task 6: the Vim and Neovim-config checks lost their
-            // shell. Those two modules are not case fixtures.
-            .filter(|l| !l.starts_with("modules/vim/") && !l.starts_with("modules/neovim-config/"))
+            .filter(|l| !P10_T6.contains(l))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4: {changed:?}"
+            "modules/ changed since 23b040c beyond R4 and Phase 10 Task 6: {changed:?}"
         );
     }
 }
