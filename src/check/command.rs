@@ -1,5 +1,6 @@
 use super::{CheckContext, CheckOutcome};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 #[cfg(feature = "local")]
 use {
     crate::platform::process::ProcessTree,
@@ -147,9 +148,22 @@ pub fn run_process(
     timeout_secs: u64,
     ctx: &CheckContext,
 ) -> Result<ProcessOutput, String> {
+    run_process_env(cmd, &BTreeMap::new(), timeout_secs, ctx)
+}
+
+/// [`run_process`] with a `command` check's `env` table: its values (and
+/// every argument) have `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR`
+/// expanded, nothing else, and no shell is involved. The program is then
+/// mapped for the OS (`crate::platform::resolve_program`).
+pub fn run_process_env(
+    cmd: &[String],
+    env: &BTreeMap<String, String>,
+    timeout_secs: u64,
+    ctx: &CheckContext,
+) -> Result<ProcessOutput, String> {
     #[cfg(not(feature = "local"))]
     {
-        let _ = (cmd, timeout_secs, ctx);
+        let _ = (cmd, env, timeout_secs, ctx);
         Err(crate::process::LOCAL_ONLY.to_string())
     }
     #[cfg(feature = "local")]
@@ -157,16 +171,19 @@ pub fn run_process(
         if !ctx.exec.runs_host_programs() {
             return Err(crate::process::LOCAL_ONLY.to_string());
         }
-        spawn_and_wait(cmd, timeout_secs, ctx)
+        spawn_and_wait(cmd, env, timeout_secs, ctx)
     }
 }
 
 #[cfg(feature = "local")]
 fn spawn_and_wait(
     cmd: &[String],
+    env: &BTreeMap<String, String>,
     timeout_secs: u64,
     ctx: &CheckContext,
 ) -> Result<ProcessOutput, String> {
+    let expanded: Vec<String> = cmd.iter().map(|a| expand_vars(a, ctx)).collect();
+    let cmd = crate::platform::resolve_program(&expanded);
     let Some(program) = cmd.first() else {
         return Err("there is no command to run".to_string());
     };
@@ -191,6 +208,11 @@ fn spawn_and_wait(
         // so it would open its log under the learner's HOME.
         let (var, value) = crate::nvim::NO_LOG;
         command.env(var, value);
+    }
+    // After the defaults, so a check may move `NVIM_LOG_FILE`; before the
+    // three folders, which no `env` key may name (validated).
+    for (key, value) in env {
+        command.env(key, expand_vars(value, ctx));
     }
     command
         .args(&cmd[1..])
@@ -263,6 +285,40 @@ fn spawn_and_wait(
     })
 }
 
+/// `s` with `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` replaced by the
+/// context's folders. A `$NAME` is the longest run of letters, digits and
+/// underscores, so `$LESSON_DIRS` is another variable; any other name, and
+/// a lone `$`, stays as written.
+#[cfg(feature = "local")]
+fn expand_vars(s: &str, ctx: &CheckContext) -> String {
+    expand_with(s, &|name| match name {
+        "LESSON_DIR" => Some(ctx.lesson_dir.to_string_lossy().into_owned()),
+        "MODULE_DIR" => Some(ctx.module_dir.to_string_lossy().into_owned()),
+        "WORK_DIR" => Some(ctx.work_dir.to_string_lossy().into_owned()),
+        _ => None,
+    })
+}
+
+#[cfg(feature = "local")]
+fn expand_with(s: &str, value: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let len = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        match value(&after[..len]) {
+            Some(v) if len > 0 => out.push_str(&v),
+            _ => out.push_str(&rest[at..at + 1 + len]),
+        }
+        rest = &after[len..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// How many characters of a malformed fail line the failure quotes.
 const MALFORMED_SHOWN: usize = 120;
 
@@ -286,11 +342,16 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> CheckOutcome {
+pub fn run_command(
+    run: &[String],
+    env: &BTreeMap<String, String>,
+    timeout_secs: u64,
+    ctx: &CheckContext,
+) -> CheckOutcome {
     if run.is_empty() {
         return fail("this lesson's check has no command to run");
     }
-    match run_process(run, timeout_secs, ctx) {
+    match run_process_env(run, env, timeout_secs, ctx) {
         Ok(p) => interpret(&p, timeout_secs, ctx),
         Err(e) => fail(e),
     }
@@ -398,4 +459,31 @@ fn crash_line(stderr: &str) -> &str {
     last(end)
         .or_else(|| last(lines.len()))
         .unwrap_or("no error output")
+}
+
+#[cfg(all(test, feature = "local"))]
+mod tests {
+    use super::expand_with;
+
+    fn lookup(name: &str) -> Option<String> {
+        (name == "LESSON_DIR").then(|| "/l d".to_string())
+    }
+
+    #[test]
+    fn only_the_named_variables_expand_anywhere_in_a_string() {
+        assert_eq!(
+            expand_with("luafile $LESSON_DIR/check.lua", &lookup),
+            "luafile /l d/check.lua"
+        );
+        assert_eq!(
+            expand_with("a=$LESSON_DIR:$LESSON_DIR", &lookup),
+            "a=/l d:/l d"
+        );
+        assert_eq!(
+            expand_with("$OTHER $LESSON_DIRS $ $", &lookup),
+            "$OTHER $LESSON_DIRS $ $"
+        );
+        assert_eq!(expand_with("cost$", &lookup), "cost$");
+        assert_eq!(expand_with("é$LESSON_DIR€", &lookup), "é/l d€");
+    }
 }

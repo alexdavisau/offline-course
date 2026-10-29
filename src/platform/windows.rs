@@ -2,7 +2,7 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -166,4 +166,16 @@ pub fn course_shell() -> CourseShell {
             &["-NoLogo", "-NoProfile"],
         ),
     }
+}
+
+/// See [`super::resolve_program`]. The launcher is looked for on PATH once.
+pub fn resolve_program(argv: &[String]) -> Vec<String> {
+    static HAS_PY: OnceLock<bool> = OnceLock::new();
+    let has_py = *HAS_PY.get_or_init(|| super::shell::find_program("py.exe").is_some());
+    let distro = if argv.first().map(String::as_str) == Some("sh") {
+        wsl_distro()
+    } else {
+        None
+    };
+    super::wsl::map_for_windows(argv, has_py, distro.as_deref())
 }

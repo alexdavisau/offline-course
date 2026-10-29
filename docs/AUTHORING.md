@@ -257,13 +257,15 @@ timeout_secs = 15
 
 | Field | Meaning |
 | --- | --- |
-| `run` | The program and its arguments, run directly, **not through a shell**. `$VARIABLES` are not expanded unless you wrap the command in `sh -c`, as above. |
+| `run` | The program and its arguments, run directly, **not through a shell**. The framework replaces `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` anywhere inside an argument (`luafile $LESSON_DIR/check.lua`); no other `$NAME` is expanded, and an unknown one stays as written. Prefer this shell-less form for new checks: it runs the same on macOS, Linux and Windows. `sh -c` stays supported on macOS and Linux, and on Windows through WSL (below). |
+| `env` | Optional table of extra environment variables for the program, for example `env = { NVIM_LOG_FILE = "$LESSON_DIR/log" }`. Values may use the same three variables. Keys are capitals, digits and underscores, not starting with a digit. `validate` refuses a key the framework sets itself: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR`, `TERM`, `PATH`, `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`, the Neovim sandbox's `XDG_*` variables, and the variables Windows programs need (`SYSTEMROOT`, `TEMP`, `USERPROFILE` and the like). `NVIM_LOG_FILE` may be set. |
 | `timeout_secs` | Defaults to `5`. The check is killed after this many seconds and fails with `the check took longer than N s — is there an infinite loop?`, where N is this value. In `criteria`, the goals also share a 20 s budget (section 5.6). |
 
 It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
 - **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (section 8.2); in every other lesson it gets `NVIM_LOG_FILE=/dev/null`, so a `nvim --clean` that a check or **Run** starts writes no log into the learner's home folder;
+- **on Windows:** `python3` runs as `py -3` (or `python` when the `py` launcher isn't on `PATH`), and `sh` runs inside the learner's WSL distribution, as `wsl.exe -d <name> sh ...`, with each absolute Windows path argument translated to its `/mnt/c/...` form. Without a usable WSL distribution an `sh` check fails with the usual `couldn't run sh — is it installed?`. Environment variables don't cross into WSL, so in an `sh -c` string rely on the framework's expansion of `$LESSON_DIR` and the others, not on the variables;
 - **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped, and a check whose output was cut short fails with `the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?`, since a fail line may have been in what was dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:

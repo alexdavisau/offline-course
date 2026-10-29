@@ -52,3 +52,7 @@ pub fn course_shell() -> CourseShell {
         None => CourseShell::new(ShellKind::Sh, "/bin/sh", &[]),
     }
 }
+
+pub fn resolve_program(argv: &[String]) -> Vec<String> {
+    argv.to_vec()
+}

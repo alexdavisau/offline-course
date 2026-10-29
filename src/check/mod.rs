@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -61,6 +62,12 @@ pub enum CheckSpec {
         run: Vec<String>,
         #[serde(default = "five")]
         timeout_secs: u64,
+        /// Extra variables for the program. Values may use `$LESSON_DIR`,
+        /// `$MODULE_DIR` and `$WORK_DIR` (expanded by the framework, no
+        /// shell). Keys are `[A-Z_][A-Z0-9_]*` and none the framework sets
+        /// itself ([`reserved_env_key`]).
+        #[serde(default)]
+        env: BTreeMap<String, String>,
     },
     /// A Python check script, run with the `command` fail-line protocol.
     /// `script` is relative to the lesson folder and stays inside the
@@ -256,6 +263,76 @@ pub(crate) fn all_optional(what: &str) -> String {
     format!("{what} — at least one must be required, or nothing can be checked")
 }
 
+/// Variables the framework sets for a command check or Run (the allowlist
+/// kept from the app's own environment, `TERM`, `PATH`, the three folders,
+/// and the Neovim sandbox's six XDG variables) plus those Windows needs
+/// kept (compared in capitals, as keys must be capitals). `LC_*` is
+/// reserved as a prefix. `NVIM_LOG_FILE` is deliberately not here: a check
+/// may point it elsewhere.
+const RESERVED_ENV: &[&str] = &[
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "TMPDIR",
+    "TERM",
+    "PATH",
+    "MODULE_DIR",
+    "LESSON_DIR",
+    "WORK_DIR",
+    "XDG_CONFIG_DIRS",
+    "XDG_DATA_DIRS",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "USERNAME",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "COMMONPROGRAMFILES",
+    "COMMONPROGRAMW6432",
+    "PROGRAMW6432",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OS",
+];
+
+/// Whether the framework sets `key` itself (see [`RESERVED_ENV`]).
+pub fn reserved_env_key(key: &str) -> bool {
+    key.starts_with("LC_")
+        || RESERVED_ENV.contains(&key)
+        || crate::nvim::SANDBOX.iter().any(|(var, _)| *var == key)
+}
+
+fn env_key_problem(key: &str) -> Option<String> {
+    let mut chars = key.chars();
+    let shaped = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_uppercase() || c == '_')
+        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    if !shaped {
+        Some(format!(
+            "command env key \"{key}\" must be capitals, digits and underscores, not starting with a digit"
+        ))
+    } else if reserved_env_key(key) {
+        Some(format!(
+            "command env key {key} is set by the framework, so a check can't set it"
+        ))
+    } else {
+        None
+    }
+}
+
 impl CheckSpec {
     /// Whether the check runs anything: `command`, `python`, `sql_rows`, or
     /// criteria holding one. Answers and file comparisons only read.
@@ -318,6 +395,9 @@ impl CheckSpec {
                 out
             }
             CheckSpec::Answers { items } => answer::problems(items),
+            CheckSpec::Command { env, .. } => {
+                env.keys().filter_map(|k| env_key_problem(k)).collect()
+            }
             CheckSpec::Python { script, .. } if script.trim().is_empty() => {
                 vec!["a python check needs a `script`: the check file, relative to the lesson folder".to_string()]
             }
@@ -424,7 +504,11 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
             },
             ctx,
         ),
-        CheckSpec::Command { run, timeout_secs } => command::run_command(run, *timeout_secs, ctx),
+        CheckSpec::Command {
+            run,
+            timeout_secs,
+            env,
+        } => command::run_command(run, env, *timeout_secs, ctx),
         CheckSpec::Python {
             script,
             args,

@@ -23,9 +23,71 @@ pub(super) fn decode(bytes: &[u8]) -> String {
 }
 
 /// Whether `name` is a distribution a learner can work in: Docker
-/// Desktop's own (`docker-desktop`, `docker-desktop-data`) are not.
+/// Desktop's own (`docker-desktop`, `docker-desktop-data`) are not, nor is a
+/// line with whitespace (a sentence such as "Windows Subsystem for Linux has
+/// no installed distributions", as no distribution's name holds a space).
 fn usable(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with("docker-desktop")
+    !name.is_empty() && !name.starts_with("docker-desktop") && !name.contains(char::is_whitespace)
+}
+
+/// An absolute Windows path (`C:\Users\a`, `C:/Users/a`) as WSL sees it
+/// (`/mnt/c/Users/a`): drive letter lower-cased, backslashes to slashes.
+/// Any other path comes back unchanged, UNC paths and relative ones
+/// included. Pure, so tested on every OS.
+pub fn to_wsl_path(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy();
+    match drive_rest(&s) {
+        Some((drive, rest)) => {
+            let rest = rest.replace('\\', "/");
+            format!("/mnt/{}{}", drive.to_ascii_lowercase(), rest)
+        }
+        None => s.into_owned(),
+    }
+}
+
+/// `("C", "\\Users\\a")` for `C:\Users\a` or `C:/Users/a`; `None` unless a
+/// drive letter, a colon and a separator (or the end) start `s`.
+fn drive_rest(s: &str) -> Option<(char, &str)> {
+    let mut chars = s.chars();
+    let drive = chars.next().filter(char::is_ascii_alphabetic)?;
+    if chars.next()? != ':' {
+        return None;
+    }
+    let rest = &s[2..];
+    (rest.is_empty() || rest.starts_with(['\\', '/'])).then_some((drive, rest))
+}
+
+/// What a Windows command check runs instead of `argv`: `python3` becomes
+/// `py -3` when `has_py` (the launcher is on PATH), else `python`; `sh`
+/// becomes `wsl.exe -d <distro> sh` with each absolute Windows path argument
+/// translated, and is left alone when there is no `distro` (the spawn then
+/// fails with the usual not-installed message). Anything else is unchanged.
+/// Pure, so tested on every OS.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn map_for_windows(argv: &[String], has_py: bool, distro: Option<&str>) -> Vec<String> {
+    let rest = || argv[1..].iter().cloned();
+    match argv.first().map(String::as_str) {
+        Some("python3") if has_py => ["py", "-3"]
+            .map(String::from)
+            .into_iter()
+            .chain(rest())
+            .collect(),
+        Some("python3") => std::iter::once("python".to_string())
+            .chain(rest())
+            .collect(),
+        Some("sh") => match distro {
+            Some(name) => ["wsl.exe", "-d", name, "sh"]
+                .map(String::from)
+                .into_iter()
+                .chain(rest().map(|a| match drive_rest(&a) {
+                    Some(_) => to_wsl_path(std::path::Path::new(&a)),
+                    None => a,
+                }))
+                .collect(),
+            None => argv.to_vec(),
+        },
+        _ => argv.to_vec(),
+    }
 }
 
 /// The usable names in `wsl.exe --list --quiet` output (one per line).
@@ -101,6 +163,59 @@ mod tests {
         let found = usable_distros(&out);
         assert!(found.is_empty(), "{found:?}");
         assert_eq!(pick(&found, None), None);
+    }
+
+    fn v(a: &[&str]) -> Vec<String> {
+        names(a)
+    }
+
+    #[test]
+    fn python3_maps_to_the_launcher_or_python() {
+        let argv = v(&["python3", "c.py", "x"]);
+        assert_eq!(
+            map_for_windows(&argv, true, None),
+            v(&["py", "-3", "c.py", "x"])
+        );
+        assert_eq!(
+            map_for_windows(&argv, false, Some("U")),
+            v(&["python", "c.py", "x"])
+        );
+        assert_eq!(
+            map_for_windows(&v(&["python3"]), true, None),
+            v(&["py", "-3"])
+        );
+    }
+
+    #[test]
+    fn sh_runs_in_the_picked_distribution() {
+        let argv = v(&["sh", r"C:\w\check.sh", "-c", "/mnt/x", "$LESSON_DIR"]);
+        assert_eq!(
+            map_for_windows(&argv, true, Some("Debian")),
+            v(&[
+                "wsl.exe",
+                "-d",
+                "Debian",
+                "sh",
+                "/mnt/c/w/check.sh",
+                "-c",
+                "/mnt/x",
+                "$LESSON_DIR"
+            ])
+        );
+        assert_eq!(map_for_windows(&argv, true, None), argv);
+    }
+
+    #[test]
+    fn other_programs_and_empty_argv_are_unchanged() {
+        let argv = v(&["nvim", "--clean"]);
+        assert_eq!(map_for_windows(&argv, true, Some("U")), argv);
+        assert!(map_for_windows(&[], true, Some("U")).is_empty());
+    }
+
+    #[test]
+    fn a_sentence_is_not_a_distribution() {
+        let out = "Windows Subsystem for Linux has no installed distributions.\r\nUbuntu\r\n";
+        assert_eq!(usable_distros(out), names(&["Ubuntu"]));
     }
 
     #[test]

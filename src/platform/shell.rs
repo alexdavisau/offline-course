@@ -66,14 +66,12 @@ pub fn course_shell() -> CourseShell {
 
 /// The first executable `name` on the course PATH (see [`course_path`]).
 /// Only Unix looks for its shell by name.
-#[cfg_attr(not(unix), allow(dead_code))]
 pub(super) fn find_program(name: &str) -> Option<String> {
     find_in(OsStr::new(&course_path()), name)
 }
 
 /// The first file `name` in the absolute folders of `path`. A relative entry
 /// would resolve against the server's own working folder, so it is skipped.
-#[cfg_attr(not(unix), allow(dead_code))]
 fn find_in(path: &OsStr, name: &str) -> Option<String> {
     std::env::split_paths(path)
         .filter(|d| d.is_absolute())

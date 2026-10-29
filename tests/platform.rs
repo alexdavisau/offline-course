@@ -244,3 +244,27 @@ fn course_shell_on_windows_is_wsl_or_powershell() {
 fn wsl_is_never_available_off_windows() {
     assert!(!platform::wsl_available());
 }
+
+#[test]
+fn to_wsl_path_translates_drive_paths() {
+    use std::path::Path;
+    let t = |s: &str| platform::to_wsl_path(Path::new(s));
+    assert_eq!(t(r"C:\Users\a\x"), "/mnt/c/Users/a/x");
+    assert_eq!(t("D:/work/m"), "/mnt/d/work/m");
+    assert_eq!(t(r"c:\"), "/mnt/c/");
+    assert_eq!(t("C:"), "/mnt/c");
+    assert_eq!(t("/home/a"), "/home/a");
+    assert_eq!(t("relative/x"), "relative/x");
+    assert_eq!(t(r"\\server\share\x"), r"\\server\share\x");
+    assert_eq!(t("C:x"), "C:x");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn resolve_program_is_identity_off_windows() {
+    let argv: Vec<String> = ["python3", "x.py", "sh", r"C:\a"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(platform::resolve_program(&argv), argv);
+    assert_eq!(platform::resolve_program(&[]), Vec::<String>::new());
+}

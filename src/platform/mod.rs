@@ -10,6 +10,8 @@ pub mod process;
 pub mod shell;
 mod wsl;
 
+pub use wsl::to_wsl_path;
+
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
@@ -89,4 +91,14 @@ pub fn wsl_available() -> bool {
 /// elsewhere.
 pub fn os_keeps_env(name: &str) -> bool {
     os::KEPT_ENV.iter().any(|k| k.eq_ignore_ascii_case(name))
+}
+
+/// `argv` as this OS must run it. Identity on macOS and Linux. On Windows,
+/// `python3` becomes `py -3` (or `python` without the launcher on PATH), and
+/// `sh` runs in the course's WSL distribution as `wsl.exe -d <name> sh`, with
+/// absolute Windows path arguments translated by [`to_wsl_path`]; with no
+/// usable distribution `sh` is left as it is and fails to start. May run
+/// `wsl.exe` the first time, so async code calls it through `spawn_blocking`.
+pub fn resolve_program(argv: &[String]) -> Vec<String> {
+    os::resolve_program(argv)
 }

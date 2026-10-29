@@ -20,6 +20,7 @@ fn sh(script: &str, timeout_secs: u64) -> CheckSpec {
     CheckSpec::Command {
         run: vec!["/bin/sh".into(), "-c".into(), script.into()],
         timeout_secs,
+        env: Default::default(),
     }
 }
 
@@ -90,6 +91,7 @@ fn command_missing_program() {
     let spec = CheckSpec::Command {
         run: vec!["definitely-not-a-real-program".into()],
         timeout_secs: 5,
+        env: Default::default(),
     };
     let o = run_check(&spec, &ctx(d.path()));
     assert_eq!(
@@ -104,6 +106,7 @@ fn command_empty_run() {
     let spec = CheckSpec::Command {
         run: vec![],
         timeout_secs: 5,
+        env: Default::default(),
     };
     let o = run_check(&spec, &ctx(d.path()));
     assert!(!o.passed);
@@ -639,6 +642,7 @@ fn python_check_runs_like_command() {
         let cmd = CheckSpec::Command {
             run: vec!["sh".into(), "-c".into(), command.into()],
             timeout_secs,
+            env: Default::default(),
         };
         let py = CheckSpec::Python {
             script: script.into(),
@@ -704,5 +708,69 @@ fn python_check_runs_like_command() {
     assert_eq!(
         refused("../../solutions/01-ch/02-lesson/x.py"),
         ["../../solutions/01-ch/02-lesson/x.py is in the module's solutions folder"]
+    );
+}
+
+fn env_spec(run: &[&str], env: &[(&str, &str)]) -> CheckSpec {
+    CheckSpec::Command {
+        run: run.iter().map(|s| s.to_string()).collect(),
+        timeout_secs: 5,
+        env: env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+    }
+}
+
+#[test]
+fn command_env_expands_lesson_dir_without_shell() {
+    let d = tempfile::tempdir().unwrap();
+    let spec = env_spec(
+        &["printenv", "NVIM_LOG_FILE"],
+        &[("NVIM_LOG_FILE", "$LESSON_DIR/log")],
+    );
+    let CheckSpec::Command { run, env, .. } = &spec else {
+        unreachable!()
+    };
+    let p = trainer::check::command::run_process_env(run, env, 5, &ctx(d.path())).unwrap();
+    assert_eq!(p.stdout.trim_end(), format!("{}/log", d.path().display()));
+    // Arguments expand too, in the middle of a string; other names stay.
+    let spec = env_spec(&["printf", "%s", "a=$WORK_DIR:$NOPE"], &[]);
+    let CheckSpec::Command { run, env, .. } = &spec else {
+        unreachable!()
+    };
+    let p = trainer::check::command::run_process_env(run, env, 5, &ctx(d.path())).unwrap();
+    assert_eq!(p.stdout, format!("a={}:$NOPE", d.path().display()));
+}
+
+#[test]
+fn command_env_rejects_framework_keys() {
+    for key in [
+        "LESSON_DIR",
+        "MODULE_DIR",
+        "WORK_DIR",
+        "PATH",
+        "TERM",
+        "HOME",
+        "LC_ALL",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_DIRS",
+        "TEMP",
+    ] {
+        let problems = env_spec(&["true"], &[(key, "x")]).problems();
+        assert_eq!(problems.len(), 1, "{key}: {problems:?}");
+        assert!(problems[0].contains("set by the framework"), "{problems:?}");
+    }
+    for key in ["lower", "1ST", "A-B", ""] {
+        assert_eq!(
+            env_spec(&["true"], &[(key, "x")]).problems().len(),
+            1,
+            "{key}"
+        );
+    }
+    assert!(
+        env_spec(&["true"], &[("NVIM_LOG_FILE", "x"), ("_OK1", "y")])
+            .problems()
+            .is_empty()
     );
 }
