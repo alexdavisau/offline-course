@@ -159,7 +159,7 @@ fn sh_distro(argv: &[String]) -> Option<String> {
 
 /// See [`super::resolve_program`]. The launcher is looked for on PATH once.
 pub fn resolve_program(argv: &[String]) -> Vec<String> {
-    super::wsl::map_for_windows(argv, has_py(), sh_distro(argv).as_deref())
+    super::launch::route(argv, has_py(), sh_distro(argv).as_deref()).0
 }
 
 /// See [`super::prepare_command`].

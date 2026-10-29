@@ -283,6 +283,7 @@ const RESERVED_ENV: &[&str] = &[
     "WORK_DIR",
     "XDG_CONFIG_DIRS",
     "XDG_DATA_DIRS",
+    "WSLENV",
 ];
 
 /// Whether the framework sets `key` itself (see [`RESERVED_ENV`]).

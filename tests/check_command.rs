@@ -755,6 +755,7 @@ fn command_env_rejects_framework_keys() {
         "LC_ALL",
         "XDG_DATA_HOME",
         "XDG_CONFIG_DIRS",
+        "WSLENV",
         "TEMP",
     ] {
         let problems = env_spec(&["true"], &[(key, "x")]).problems();

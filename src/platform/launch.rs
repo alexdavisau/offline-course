@@ -94,21 +94,18 @@ fn expand(s: &str, dirs: Dirs, wsl: bool) -> OsString {
     out
 }
 
-/// `existing` (an inherited `WSLENV`) followed by each of `names` it does
-/// not already list, joined with `:`. The names carry no flag: their values
-/// are already in WSL form.
+/// `existing` (an inherited `WSLENV`) with every entry for one of `names`
+/// dropped, whatever its flags, then those names added bare. Our values are
+/// already in WSL form, so an inherited flag such as `/p` would translate
+/// them a second time. Unrelated inherited entries keep their place and flags.
 fn wslenv(existing: Option<&str>, names: &[&str]) -> String {
-    let mut entries: Vec<String> = existing
+    let mut entries: Vec<&str> = existing
         .unwrap_or("")
         .split(':')
         .filter(|e| !e.is_empty())
-        .map(str::to_string)
+        .filter(|e| !names.contains(&e.split('/').next().unwrap_or("")))
         .collect();
-    for name in names {
-        if !entries.iter().any(|e| e.split('/').next() == Some(*name)) {
-            entries.push(name.to_string());
-        }
-    }
+    entries.extend(names);
     entries.join(":")
 }
 
@@ -141,6 +138,16 @@ pub fn plan_native(argv: &[String], env: &BTreeMap<String, String>, dirs: Dirs) 
     build(argv, false, env, dirs, None)
 }
 
+/// How Windows runs `argv`: the mapped argv (`wsl::map_for_windows`) and
+/// whether it goes to WSL. The one place that decides, shared by
+/// [`plan_windows`] and `platform::resolve_program`.
+pub(super) fn route(argv: &[String], has_py: bool, distro: Option<&str>) -> (Vec<String>, bool) {
+    let mapped = map_for_windows(argv, has_py, distro);
+    let wsl = argv.first().map(String::as_str) == Some("sh")
+        && mapped.first().map(String::as_str) == Some("wsl.exe");
+    (mapped, wsl)
+}
+
 /// Windows. The program is mapped first (`wsl::map_for_windows`); only when
 /// that sends `sh` to WSL do the folders take their `/mnt/...` form and
 /// `WSLENV` carry the variables across, since WSL gets none of the Windows
@@ -153,9 +160,7 @@ pub fn plan_windows(
     distro: Option<&str>,
     inherited_wslenv: Option<&str>,
 ) -> Launch {
-    let mapped = map_for_windows(argv, has_py, distro);
-    let wsl = argv.first().map(String::as_str) == Some("sh")
-        && mapped.first().map(String::as_str) == Some("wsl.exe");
+    let (mapped, wsl) = route(argv, has_py, distro);
     build(&mapped, wsl, env, dirs, inherited_wslenv)
 }
 
@@ -254,7 +259,7 @@ mod tests {
             d,
             true,
             Some("Debian"),
-            Some("FOO/p:WORK_DIR/p"),
+            Some("FOO/p:WORK_DIR/p:LOG/u:KEEP/p"),
         );
         assert_eq!(
             got.argv,
@@ -272,7 +277,7 @@ mod tests {
         assert_eq!(var(&got, "WORK_DIR").unwrap(), "/mnt/d/work/m");
         assert_eq!(
             var(&got, "WSLENV").unwrap(),
-            "FOO/p:WORK_DIR/p:LOG:MODULE_DIR:LESSON_DIR"
+            "FOO/p:KEEP/p:LOG:MODULE_DIR:LESSON_DIR:WORK_DIR"
         );
     }
 
@@ -304,7 +309,8 @@ mod tests {
     #[test]
     fn wslenv_appends_without_repeating() {
         assert_eq!(wslenv(None, &["A", "B"]), "A:B");
-        assert_eq!(wslenv(Some("A/u:C"), &["A", "B"]), "A/u:C:B");
+        assert_eq!(wslenv(Some("A/u:C"), &["A", "B"]), "C:A:B");
+        assert_eq!(wslenv(Some("C/p:A"), &["A"]), "C/p:A");
         assert_eq!(wslenv(Some(""), &[]), "");
     }
 }
