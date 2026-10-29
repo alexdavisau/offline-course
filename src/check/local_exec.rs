@@ -66,6 +66,14 @@ impl Unavailable {
     }
 }
 
+/// The runtime [`choose_runtime`] chose, and why `$TRAINER_PYTHON_WASI`
+/// was passed over on the way, for the console.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+    pub dir: PathBuf,
+    pub passed_over: Option<String>,
+}
+
 /// The built-in Python's runtime folder, first match wins:
 /// - the `--sandbox-runtime` flag, taken as given: a wrong one is
 ///   reported, never passed over;
@@ -85,10 +93,13 @@ pub fn choose_runtime(
     env: &dyn Fn(&str) -> Option<String>,
     exe: Option<&Path>,
     verify: &dyn Fn(&Path) -> anyhow::Result<()>,
-) -> Result<PathBuf, Unavailable> {
+) -> Result<Chosen, Unavailable> {
     if let Some(flag) = flag {
         return match verify(flag) {
-            Ok(()) => Ok(flag.to_path_buf()),
+            Ok(()) => Ok(Chosen {
+                dir: flag.to_path_buf(),
+                passed_over: None,
+            }),
             Err(e) => Err(Unavailable::missing(format_args!(
                 "--sandbox-runtime {}: {e:#}",
                 flag.display()
@@ -102,7 +113,12 @@ pub fn choose_runtime(
     {
         let why = if dir.join("python.wasm").is_file() {
             match verify(&dir) {
-                Ok(()) => return Ok(dir),
+                Ok(()) => {
+                    return Ok(Chosen {
+                        dir,
+                        passed_over: None,
+                    })
+                }
                 Err(e) => format!("{e:#}"),
             }
         } else {
@@ -126,7 +142,12 @@ pub fn choose_runtime(
         .find(|d| d.join("python.wasm").is_file());
     let why = match found {
         Some(dir) => match verify(&dir) {
-            Ok(()) => return Ok(dir),
+            Ok(()) => {
+                return Ok(Chosen {
+                    dir,
+                    passed_over: passed_over.pop(),
+                })
+            }
             Err(e) => format!("{e:#}"),
         },
         None => "none was installed with the app".to_string(),
@@ -160,12 +181,18 @@ fn could_not_start(e: &anyhow::Error) -> Unavailable {
 /// scratch folder and compiles or loads `python.wasm`.
 pub fn start_sandbox(flag: Option<&Path>, data_dir: &Path) -> Result<Arc<Sandbox>, Unavailable> {
     let exe = std::env::current_exe().ok();
-    let runtime = choose_runtime(
+    let Chosen {
+        dir: runtime,
+        passed_over,
+    } = choose_runtime(
         flag,
         &|k| std::env::var(k).ok(),
         exe.as_deref(),
         &crate::sandbox::verify_runtime,
     )?;
+    if let Some(note) = passed_over {
+        println!("note: {note}");
+    }
     let scratch = data_dir.join(SCRATCH_DIR);
     crate::platform::dir_builder(0o700)
         .recursive(true)
@@ -208,13 +235,15 @@ impl BuiltInPython {
     }
 
     /// Settles a starting one: the sandbox, or what a check says instead.
-    /// Only the first call counts.
-    pub fn finish(&self, result: Result<Arc<Sandbox>, String>) {
+    /// Only the first call counts; it says whether this one did.
+    pub fn finish(&self, result: Result<Arc<Sandbox>, String>) -> bool {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.is_none() {
-            *state = Some(result);
-            self.done.notify_all();
+        if state.is_some() {
+            return false;
         }
+        *state = Some(result);
+        self.done.notify_all();
+        true
     }
 
     /// The sandbox, once it has started, or what a check says instead.
@@ -232,13 +261,23 @@ impl BuiltInPython {
     /// Starts the sandbox ([`start_sandbox`]) on its own thread and says
     /// on the console when it is ready, or why there is none.
     pub fn start(flag: Option<PathBuf>, data_dir: PathBuf) -> Arc<Self> {
+        Self::start_with(move || start_sandbox(flag.as_deref(), &data_dir))
+    }
+
+    /// [`start`](Self::start) with the start itself given. However it ends,
+    /// a panic included, it is settled, so no check waits for ever.
+    fn start_with(
+        start: impl FnOnce() -> Result<Arc<Sandbox>, Unavailable> + Send + 'static,
+    ) -> Arc<Self> {
         let p = Self::starting();
         let q = p.clone();
         let spawned = std::thread::Builder::new()
             .name("built-in-python".into())
             .spawn(move || {
+                // Settles it if the start unwinds before it does.
+                let _guard = Settle(q.clone());
                 let began = Instant::now();
-                match start_sandbox(flag.as_deref(), &data_dir) {
+                match start() {
                     Ok(sandbox) => {
                         println!(
                             "The built-in Python is ready ({:.1} s)",
@@ -257,6 +296,23 @@ impl BuiltInPython {
             p.finish(Err(format!("{COULD_NOT_START}: {e}")));
         }
         p
+    }
+}
+
+/// What a check says when the start stopped without settling (a panic).
+pub fn stopped_unexpectedly() -> String {
+    format!("{COULD_NOT_START}: it stopped unexpectedly")
+}
+
+/// Settles a [`BuiltInPython`] when dropped, if nothing else has: the
+/// start thread's guard against a panic leaving every check waiting.
+struct Settle(Arc<BuiltInPython>);
+
+impl Drop for Settle {
+    fn drop(&mut self) {
+        if self.0.finish(Err(stopped_unexpectedly())) {
+            println!("note: {}", stopped_unexpectedly());
+        }
     }
 }
 
@@ -412,7 +468,7 @@ mod tests {
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         let none = |_: &str| None;
         let find = |flag: Option<&Path>, env: &dyn Fn(&str) -> Option<String>| {
-            choose_runtime(flag, env, Some(&exe), &ok)
+            choose_runtime(flag, env, Some(&exe), &ok).map(|c| c.dir)
         };
         let e = find(None, &none).unwrap_err();
         assert_eq!(e.learner, MISSING_RUNTIME);
@@ -461,10 +517,12 @@ mod tests {
             }
             Ok(())
         };
-        assert_eq!(
-            choose_runtime(None, &env, Some(&exe), &verify).unwrap(),
-            beside
-        );
+        let chosen = choose_runtime(None, &env, Some(&exe), &verify).unwrap();
+        assert_eq!(chosen.dir, beside);
+        // The console still hears why the variable was passed over.
+        let note = chosen.passed_over.unwrap();
+        assert!(note.contains(RUNTIME_VAR), "{note}");
+        assert!(note.contains("not the recorded runtime"), "{note}");
         // Nothing packaged: the error names the variable.
         let e = choose_runtime(None, &env, None, &verify).unwrap_err();
         assert_eq!(e.learner, MISSING_RUNTIME);
@@ -515,7 +573,36 @@ mod tests {
         p.finish(Err("why".into()));
         assert_eq!(waiter.join().unwrap().as_deref(), Some("why"));
         // Only the first settles it.
-        p.finish(Err("other".into()));
+        assert!(!p.finish(Err("other".into())));
+        assert_eq!(p.wait().err().as_deref(), Some("why"));
+    }
+
+    /// A start that panics still settles it: waiters get the error and
+    /// don't hang.
+    #[test]
+    fn a_panicking_start_settles() {
+        let p = BuiltInPython::start_with(|| panic!("the start broke"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(p.wait().err()).unwrap());
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("a waiter hung after the start panicked");
+        assert_eq!(got, Some(stopped_unexpectedly()));
+        assert_eq!(
+            stopped_unexpectedly(),
+            "the built-in Python could not start: it stopped unexpectedly"
+        );
+    }
+
+    /// A start that settles normally isn't overwritten by the guard.
+    #[test]
+    fn the_guard_leaves_a_settled_start_alone() {
+        let p = BuiltInPython::start_with(|| {
+            Err(Unavailable {
+                learner: "why".into(),
+                detail: "why".into(),
+            })
+        });
         assert_eq!(p.wait().err().as_deref(), Some("why"));
     }
 }

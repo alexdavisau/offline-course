@@ -77,22 +77,97 @@ fn store(module: &Module, dir: &Path, e: &Entry) -> anyhow::Result<()> {
         .with_context(|| format!("could not make {}", dir.display()))?;
     let bytes = module.serialize()?;
     let digest = hex(&Sha256::digest(&bytes));
-    write_atomic(&e.module, &bytes)?;
-    write_atomic(&e.digest, digest.as_bytes())?;
-    for old in std::fs::read_dir(dir)?.flatten() {
-        let path = old.path();
-        let name = old.file_name();
-        let ours = path == e.module || path == e.digest;
-        if !ours && name.to_string_lossy().starts_with("python-") {
-            let _ = std::fs::remove_file(path);
-        }
-    }
+    write_atomic(dir, &e.module, &bytes)?;
+    write_atomic(dir, &e.digest, digest.as_bytes())?;
+    remove_stale(dir, &[&e.module, &e.digest]);
     Ok(())
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).with_context(|| format!("could not write {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("could not write {}", path.display()))?;
+/// Removes the cache entries in `dir` other than `keep`: only finished
+/// `python-*.cwasm` and `python-*.sha256` files, never another writer's
+/// temporary file still being written.
+fn remove_stale(dir: &Path, keep: &[&Path]) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for old in entries.flatten() {
+        let path = old.path();
+        let name = old.file_name().to_string_lossy().into_owned();
+        let entry =
+            name.starts_with("python-") && (name.ends_with(".cwasm") || name.ends_with(".sha256"));
+        if entry && !keep.contains(&path.as_path()) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Writes `bytes` to `path` through a temporary file of its own in `dir`,
+/// renamed into place, so writers never share a temporary file.
+fn write_atomic(dir: &Path, path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)
+        .with_context(|| format!("could not write in {}", dir.display()))?;
+    tmp.write_all(bytes)
+        .with_context(|| format!("could not write {}", tmp.path().display()))?;
+    tmp.persist(path)
+        .map_err(|e| e.error)
+        .with_context(|| format!("could not write {}", path.display()))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_keeps_temporary_files_and_the_current_entry() {
+        let d = tempfile::tempdir().unwrap();
+        let p = |n: &str| d.path().join(n);
+        for n in [
+            "python-new.cwasm",
+            "python-new.sha256",
+            "python-old.cwasm",
+            "python-old.sha256",
+            "python-new.cwasm.tmp",
+            ".tmpAbC123",
+            "notes.txt",
+        ] {
+            std::fs::write(p(n), b"x").unwrap();
+        }
+        remove_stale(d.path(), &[&p("python-new.cwasm"), &p("python-new.sha256")]);
+        let mut left: Vec<String> = std::fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                ".tmpAbC123",
+                "notes.txt",
+                "python-new.cwasm",
+                "python-new.cwasm.tmp",
+                "python-new.sha256"
+            ]
+        );
+    }
+
+    #[test]
+    fn writes_go_through_their_own_temporary_files() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("python-x.cwasm");
+        let writers: Vec<_> = (0..8u8)
+            .map(|i| {
+                let (dir, target) = (d.path().to_path_buf(), target.clone());
+                std::thread::spawn(move || write_atomic(&dir, &target, &[i; 4096]).unwrap())
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap();
+        }
+        let bytes = std::fs::read(&target).unwrap();
+        assert_eq!(bytes.len(), 4096);
+        assert!(bytes.iter().all(|b| *b == bytes[0]), "a torn write");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+    }
 }
