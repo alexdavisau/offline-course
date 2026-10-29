@@ -561,11 +561,14 @@ async fn prefs_validate_and_round_trip() {
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(
         v,
-        json!({"game": null, "editor_font_px": null, "reduced_motion": null})
+        json!({"game": null, "editor_font_px": null, "reduced_motion": null,
+               "practice_os": null, "other_computer": false})
     );
 
-    let want = json!({"game": false, "editor_font_px": 16, "reduced_motion": true});
-    let (status, v) = s.json("PUT", "/api/prefs", want.clone()).await;
+    let saved = json!({"game": false, "editor_font_px": 16, "reduced_motion": true});
+    let want = json!({"game": false, "editor_font_px": 16, "reduced_motion": true,
+                      "practice_os": null, "other_computer": false});
+    let (status, v) = s.json("PUT", "/api/prefs", saved).await;
     assert_eq!(status, StatusCode::OK, "{v}");
     let (_, v) = s.get("/api/prefs").await;
     assert_eq!(v, want);
@@ -574,8 +577,8 @@ async fn prefs_validate_and_round_trip() {
         json!({"editor_font_px": 11}),
         json!({"editor_font_px": 25}),
         json!({"editor_font_px": 300}),
-        json!({"colour": "red"}),
         json!({"game": "no"}),
+        json!({"practice_os": "beos"}),
     ] {
         let (status, v) = s.json("PUT", "/api/prefs", bad.clone()).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {v}");
@@ -584,13 +587,26 @@ async fn prefs_validate_and_round_trip() {
     let (_, v) = s.get("/api/prefs").await;
     assert_eq!(v, want, "a refused change keeps the old preferences");
 
-    // A partial body clears what it leaves out: PUT replaces.
-    s.json("PUT", "/api/prefs", json!({"editor_font_px": 24}))
-        .await;
+    // A key this app doesn't know is a later app's: kept, not refused
+    // (Plan 10 Task 8), and not part of what this app answers.
+    let (status, v) = s.json("PUT", "/api/prefs", json!({"colour": "red"})).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let (_, v) = s.get("/api/prefs").await;
+    assert_eq!(v, want);
+
+    // A partial body merges: what it leaves out keeps its value, and a
+    // `null` clears one (Plan 10 Task 8; it replaced the whole row before).
+    s.json(
+        "PUT",
+        "/api/prefs",
+        json!({"editor_font_px": 24, "game": null}),
+    )
+    .await;
     let (_, v) = s.get("/api/prefs").await;
     assert_eq!(
         v,
-        json!({"game": null, "editor_font_px": 24, "reduced_motion": null})
+        json!({"game": null, "editor_font_px": 24, "reduced_motion": true,
+               "practice_os": null, "other_computer": false})
     );
 }
 
