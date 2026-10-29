@@ -142,6 +142,36 @@ test("a setup lesson's bar re-shows the OS blocks and rebuilds only when the too
   assert.equal(rebuilt, 3);
 });
 
+test("the bar rebuilds when the tool's command for the OS changes, mode or not", async () => {
+  // A server lesson (always pasted) whose command differs on Windows.
+  let prefs = { practice_os: "macos" };
+  let rebuilt = 0;
+  const bar = practiceOsBar({
+    prefs: () => prefs,
+    tool: { direct_ok: false, app_os: null, command: ["python3", "--version"], display: { windows: "py --version" } },
+    appOs: null,
+    roots: [body(["windows", "macos", "linux-other"])],
+    mode: "pasted",
+    nav: mac,
+    save: async (p) => p,
+    onPrefs: (p) => {
+      prefs = p;
+    },
+    rebuild: () => rebuilt++,
+  });
+  const select = byId(bar, "pref-os");
+  // macOS to Linux: the same command, the same mode: no rebuild.
+  select.value = "linux-apt";
+  select.fire("change");
+  await tick();
+  assert.equal(rebuilt, 0);
+  // Linux to Windows: still pasted, but the box must say py --version.
+  select.value = "windows";
+  select.fire("change");
+  await tick();
+  assert.equal(rebuilt, 1);
+});
+
 test("a failed save says so and puts the control back", async () => {
   const prefs = { practice_os: "macos" };
   const content = body(["windows", "macos"]);

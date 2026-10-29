@@ -75,7 +75,7 @@ Practising on another computer? Run `nvim --version` on that computer, then copy
 
 ## Hint
 
-Command not found? Close the terminal and open a new one. A terminal opened before the install doesn't know about it yet.
+Command not found? Close the terminal and open a new one. A terminal opened before the install doesn't know about it yet. Installed Neovim while the app was open? Quit the app and start it again before you press **Check my computer**: like the terminal, it only finds programs that were there when it started.
 
 ## Check
 

@@ -44,6 +44,7 @@ pub fn check_tool_output(spec: &CheckSpec, text: &str) -> CheckOutcome {
         command,
         version,
         min_version,
+        ..
     } = spec
     else {
         return fail("this lesson's check isn't a tool check".to_string());
@@ -74,14 +75,15 @@ pub fn check_tool_output(spec: &CheckSpec, text: &str) -> CheckOutcome {
 
 /// `command` as the learner types it: the words joined by spaces, a word
 /// holding a space or a character a shell treats specially in single
-/// quotes (`sh -c 'uname -sr'`). Single quotes keep a word whole in sh,
-/// zsh, bash and PowerShell alike. The page writes it the same way
+/// quotes (`sh -c 'uname -sr'`). This is POSIX quoting; PowerShell reads
+/// single quotes the same way except in a word holding an apostrophe,
+/// which it escapes differently. The page writes it the same way
 /// (`commandText` in `web/practice_os.js`).
 pub fn command_text(command: &[String]) -> String {
     let plain = |w: &str| {
         !w.is_empty()
             && w.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c))
+                .all(|c| c.is_ascii_alphanumeric() || "_%+=:./-".contains(c))
     };
     command
         .iter()
@@ -127,6 +129,10 @@ fn at_least(have: &[u64], need: &[u64]) -> bool {
     true
 }
 
+/// The keys a tool check's `display` may use: the OS families the page
+/// compares (`osFamily` in `web/practice_os.js`).
+pub const DISPLAY_FAMILIES: [&str; 3] = ["windows", "macos", "linux"];
+
 /// A tool check's authoring mistakes (reported by `validate`): an empty
 /// field, a `version` that doesn't compile or hasn't exactly one capture
 /// group, and a `min_version` that isn't dotted numbers.
@@ -135,8 +141,20 @@ pub(super) fn problems(
     command: &[String],
     version: &str,
     min_version: &str,
+    display: &std::collections::BTreeMap<String, String>,
 ) -> Vec<String> {
     let mut out = Vec::new();
+    for (os, shown) in display {
+        if !DISPLAY_FAMILIES.contains(&os.as_str()) {
+            out.push(format!(
+                "tool `display` key {os:?} isn't an OS family: use windows, macos or linux"
+            ));
+        } else if shown.trim().is_empty() {
+            out.push(format!(
+                "tool `display` for {os} is empty: write the command as the learner types it there"
+            ));
+        }
+    }
     if name.trim().is_empty() {
         out.push(
             "a tool check needs a `name`: the program as the learner knows it, such as \"Neovim\""
@@ -203,6 +221,27 @@ mod tests {
         assert_eq!(command_text(&w(&["echo", "$0"])), "echo '$0'");
         assert_eq!(command_text(&w(&["echo", "it's"])), r"echo 'it'\''s'");
         assert_eq!(command_text(&w(&["printf", ""])), "printf ''");
+        // `,` and `@` are quoted: PowerShell reads them specially.
+        assert_eq!(command_text(&w(&["echo", "a,b"])), "echo 'a,b'");
+        assert_eq!(command_text(&w(&["echo", "@x"])), "echo '@x'");
+    }
+
+    #[test]
+    fn display_keys_must_be_os_families_with_text() {
+        let cmd = ["python3".to_string(), "--version".to_string()];
+        let d = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let ok = d(&[("windows", "py --version"), ("linux", "python3 --version")]);
+        assert!(problems("Python", &cmd, r"Python (\d+\.\d+)", "3.10", &ok).is_empty());
+        let bad = d(&[("win", "py --version"), ("macos", " ")]);
+        let p = problems("Python", &cmd, r"Python (\d+\.\d+)", "3.10", &bad);
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert!(p[0].contains("macos") && p[0].contains("empty"), "{p:?}");
+        assert!(p[1].contains("\"win\""), "{p:?}");
     }
 
     #[test]

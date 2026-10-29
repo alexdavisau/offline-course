@@ -97,11 +97,22 @@ export function showOsBlocks(root, os) {
 /**
  * A tool check's command as the learner types it: the words joined by
  * spaces, a word holding a space or a character a shell treats specially
- * in single quotes (`sh -c 'uname -sr'`), which keep it whole in sh, zsh,
- * bash and PowerShell alike. Matches `command_text` in src/check/tool.rs.
+ * in single quotes (`sh -c 'uname -sr'`). This is POSIX quoting; PowerShell
+ * reads single quotes the same way except in a word holding an apostrophe,
+ * which it escapes differently. Matches `command_text` in src/check/tool.rs.
  */
 export function commandText(argv) {
   return (argv || [])
-    .map((w) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`))
+    .map((w) => (/^[A-Za-z0-9_%+=:./-]+$/.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`))
     .join(" ");
+}
+
+/**
+ * What the learner types for a tool check when practising on `os`: the
+ * lesson's `display` for that OS family where it has one (`py --version`
+ * on Windows), otherwise `command` as written (commandText).
+ */
+export function toolCommandText(tool, os) {
+  const shown = tool && tool.display && tool.display[osFamily(os)];
+  return typeof shown === "string" && shown.trim() ? shown : commandText(tool && tool.command);
 }

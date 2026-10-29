@@ -128,6 +128,10 @@ fn build(
         let mut names: Vec<&str> = env.keys().map(String::as_str).collect();
         names.extend(["MODULE_DIR", "LESSON_DIR", "WORK_DIR"]);
         vars.push(("WSLENV".into(), wslenv(inherited_wslenv, &names).into()));
+        // `wsl.exe`'s own messages in UTF-8 where it knows the variable
+        // (older builds ignore it; `wsl::output_text` reads UTF-16 then).
+        // For `wsl.exe` only: not in `WSLENV`, so Linux never sees it.
+        vars.push(("WSL_UTF8".into(), "1".into()));
     }
     Launch { argv, env: vars }
 }
@@ -267,6 +271,7 @@ mod tests {
                 "wsl.exe",
                 "-d",
                 "Debian",
+                "--exec",
                 "sh",
                 "-c",
                 r#"exec sh "/mnt/c/Users/a/m/lesson/check.sh""#
@@ -279,6 +284,7 @@ mod tests {
             var(&got, "WSLENV").unwrap(),
             "FOO/p:KEEP/p:LOG:MODULE_DIR:LESSON_DIR:WORK_DIR"
         );
+        assert_eq!(var(&got, "WSL_UTF8").unwrap(), "1");
     }
 
     #[test]
@@ -293,6 +299,7 @@ mod tests {
         let no_distro = plan_windows(&s(&["sh", "-c", "$LESSON_DIR"]), &none, d, true, None, None);
         assert_eq!(no_distro.argv, os(&["sh", "-c", r"C:\Users\a\m\lesson"]));
         assert!(var(&no_distro, "WSLENV").is_none());
+        assert!(var(&no_distro, "WSL_UTF8").is_none());
         let py = plan_windows(
             &s(&["python3", "$LESSON_DIR/c.py"]),
             &none,
@@ -303,6 +310,7 @@ mod tests {
         );
         assert_eq!(py.argv, os(&["py", "-3", r"C:\Users\a\m\lesson/c.py"]));
         assert!(var(&py, "WSLENV").is_none());
+        assert!(var(&py, "WSL_UTF8").is_none());
         assert_eq!(var(&py, "WORK_DIR").unwrap(), r"D:\work\m");
     }
 

@@ -92,6 +92,8 @@ fn run_wsl(args: &[&str], limit: Duration) -> Option<Vec<u8>> {
     let mut command = Command::new("wsl.exe");
     command
         .args(args)
+        // UTF-8 from WSL builds that know it; `wsl::decode` reads either.
+        .env("WSL_UTF8", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -133,7 +135,11 @@ fn run_wsl(args: &[&str], limit: Duration) -> Option<Vec<u8>> {
 /// which every supported Windows has, without its profile or banner.
 pub fn course_shell() -> CourseShell {
     match wsl_distro() {
-        Some(name) => CourseShell::new(ShellKind::Wsl, "wsl.exe", &["-d", &name]),
+        Some(name) => CourseShell::new(
+            ShellKind::Wsl,
+            "wsl.exe",
+            &super::wsl::interactive_args(&name),
+        ),
         None => CourseShell::new(
             ShellKind::PowerShell,
             "powershell.exe",

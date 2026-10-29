@@ -98,6 +98,23 @@ fn a_good_setup_module_is_clean() {
 }
 
 #[test]
+fn tool_display_per_os_family() {
+    // Plan 10 Task 9 fix round 1: what the learner types on one OS family.
+    let check = format!(
+        "{TOOL}\ndisplay = {{ windows = \"nvim.exe --version\", linux = \"nvim --version\" }}"
+    );
+    let m = module(&check, ALL_OS, OK_ANSWER, "");
+    let p = problems(m.path());
+    assert!(p.is_empty(), "{p:#?}");
+    let check = format!("{TOOL}\ndisplay = {{ win = \"nvim.exe --version\" }}");
+    let m = module(&check, ALL_OS, OK_ANSWER, "");
+    one_problem(m.path(), "isn't an OS family");
+    let check = format!("{TOOL}\ndisplay = {{ macos = \"\" }}");
+    let m = module(&check, ALL_OS, OK_ANSWER, "");
+    one_problem(m.path(), "is empty");
+}
+
+#[test]
 fn tool_missing_a_field() {
     let check = TOOL.replace("min_version = \"0.10\"", "");
     let m = module(&check, "", OK_ANSWER, "");

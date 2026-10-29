@@ -8,6 +8,7 @@ name = "Python"
 command = ["python3", "--version"]
 version = 'Python (\d+\.\d+(?:\.\d+)?)'
 min_version = "3.10"
+display = { windows = "py --version" }
 +++
 # Install Python
 
@@ -73,7 +74,7 @@ Practising on another computer? Run the version command from the steps above on 
 
 ## Hint
 
-Command not found? Close the terminal and open a new one. A terminal opened before the install doesn't know about it yet.
+Command not found? Close the terminal and open a new one. A terminal opened before the install doesn't know about it yet. Installed Python while the app was open? Quit the app and start it again before you press **Check my computer**: like the terminal, it only finds programs that were there when it started.
 
 ## Check
 

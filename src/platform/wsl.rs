@@ -31,34 +31,61 @@ fn utf16le(bytes: &[u8]) -> String {
         .unwrap_or(text)
 }
 
-/// How many leading characters must look like UTF-16LE ASCII.
+/// How many character pairs, at the least, make a leading run without a
+/// byte-order mark count as UTF-16LE (fewer only when the run is the
+/// whole output).
 const UTF16_SAMPLE: usize = 8;
 
-/// A program's pipe output as text. `wsl.exe`'s own messages (an error
-/// starting the distribution, `--status`, `--version`) are UTF-16LE unless
-/// `WSL_UTF8=1` is set, while a Linux program it runs writes its own bytes,
-/// usually UTF-8. So output `from_wsl` is read as UTF-16LE only when the
-/// bytes show it: a byte-order mark, or a whole number of pairs whose
-/// first few are each an ASCII byte then a NUL. Everything else, and every
-/// other program's output, is lossy UTF-8 as before. Pure, so tested on
-/// every OS.
-pub(super) fn output_text(from_wsl: bool, bytes: &[u8]) -> String {
-    let looks_utf16 = || {
-        if bytes.starts_with(&[0xff, 0xfe]) {
-            return true;
+/// Whether `p` is one UTF-16LE unit of the kind `wsl.exe`'s messages are
+/// made of: a non-NUL low byte with a NUL high byte (ASCII and Latin-1).
+fn plain_unit(p: &[u8]) -> bool {
+    p[0] != 0 && p[1] == 0
+}
+
+/// How many leading bytes of `bytes` are UTF-16LE text (0 for none): a
+/// byte-order mark, then units, or, without a mark, at least
+/// [`UTF16_SAMPLE`] units (or all of a shorter output). The run is units of
+/// [`plain_unit`]'s kind, plus any other unit with one of those right after
+/// it (a dash or a letter past Latin-1 inside a sentence); it ends where
+/// that pattern breaks.
+fn utf16_run(bytes: &[u8]) -> usize {
+    let bom = bytes.starts_with(&[0xff, 0xfe]);
+    let body = if bom { &bytes[2..] } else { bytes };
+    let units: Vec<&[u8]> = body.chunks_exact(2).collect();
+    let mut n = 0;
+    while n < units.len() {
+        let next_plain = units.get(n + 1).is_some_and(|u| plain_unit(u));
+        if plain_unit(units[n]) || (units[n] != [0, 0] && next_plain) {
+            n += 1;
+        } else {
+            break;
         }
-        bytes.len() >= 2
-            && bytes.len().is_multiple_of(2)
-            && bytes
-                .chunks_exact(2)
-                .take(UTF16_SAMPLE)
-                .all(|p| p[0] != 0 && p[0].is_ascii() && p[1] == 0)
-    };
-    if from_wsl && looks_utf16() {
-        utf16le(bytes)
-    } else {
-        String::from_utf8_lossy(bytes).into_owned()
     }
+    let whole = n == units.len() && body.len().is_multiple_of(2) && n > 0;
+    match (bom, n >= UTF16_SAMPLE || whole) {
+        (true, _) => 2 + 2 * n,
+        (false, true) => 2 * n,
+        (false, false) => 0,
+    }
+}
+
+/// A program's pipe output as text. `wsl.exe`'s own messages (a warning
+/// or an error starting the distribution, `--status`, `--version`) are
+/// UTF-16LE unless `WSL_UTF8=1` is honoured, while a Linux program it runs
+/// writes its own bytes, usually UTF-8; one stream can hold both, a
+/// warning first. So for output `from_wsl`, a leading run that is UTF-16LE
+/// ([`utf16_run`]) is decoded as such, the rest as UTF-8, and stray NULs
+/// and byte-order marks are dropped, as [`decode`] does. Every other
+/// program's output is lossy UTF-8 as before. Pure, so tested on every OS.
+pub(super) fn output_text(from_wsl: bool, bytes: &[u8]) -> String {
+    if !from_wsl {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    let (head, rest) = bytes.split_at(utf16_run(bytes));
+    let text = utf16le(head) + &String::from_utf8_lossy(rest);
+    text.chars()
+        .filter(|&c| c != '\u{feff}' && c != '\0')
+        .collect()
 }
 
 /// Whether `name` is a distribution a learner can work in: Docker
@@ -100,10 +127,14 @@ fn drive_rest(s: &str) -> Option<(char, &str)> {
 
 /// What a Windows command check runs instead of `argv`: `python3` becomes
 /// `py -3` when `has_py` (the launcher is on PATH), else `python`; `sh`
-/// becomes `wsl.exe -d <distro> sh` with each absolute Windows path argument
-/// translated, and is left alone when there is no `distro` (the spawn then
-/// fails with the usual not-installed message). Anything else is unchanged.
-/// Pure, so tested on every OS.
+/// becomes `wsl.exe -d <distro> --exec sh` with each absolute Windows path
+/// argument translated, and is left alone when there is no `distro` (the
+/// spawn then fails with the usual not-installed message). Anything else is
+/// unchanged. `--exec` makes `wsl.exe` start `sh` itself with the arguments
+/// as Windows split them, instead of handing one command line to the
+/// distribution's default shell, which would split and expand it again
+/// (`$0`, quotes). The interactive course shell has no command, so it
+/// doesn't use this ([`interactive_args`]). Pure, so tested on every OS.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn map_for_windows(argv: &[String], has_py: bool, distro: Option<&str>) -> Vec<String> {
     let rest = || argv[1..].iter().cloned();
@@ -117,7 +148,7 @@ pub(super) fn map_for_windows(argv: &[String], has_py: bool, distro: Option<&str
             .chain(rest())
             .collect(),
         Some("sh") => match distro {
-            Some(name) => ["wsl.exe", "-d", name, "sh"]
+            Some(name) => ["wsl.exe", "-d", name, "--exec", "sh"]
                 .map(String::from)
                 .into_iter()
                 .chain(rest().map(|a| match drive_rest(&a) {
@@ -129,6 +160,14 @@ pub(super) fn map_for_windows(argv: &[String], has_py: bool, distro: Option<&str
         },
         _ => argv.to_vec(),
     }
+}
+
+/// `wsl.exe`'s arguments for a terminal lesson's interactive shell in
+/// `distro`: the distribution's own login shell, so no command and no
+/// `--exec`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn interactive_args(distro: &str) -> [&str; 2] {
+    ["-d", distro]
 }
 
 /// The usable names in `wsl.exe --list --quiet` output (one per line).
@@ -217,8 +256,29 @@ mod tests {
         assert_eq!(output_text(true, "é ü\n".as_bytes()), "é ü\n");
         assert_eq!(output_text(true, b""), "");
         assert_eq!(output_text(true, b"x"), "x");
-        // A NUL in the middle of UTF-8 text isn't taken for UTF-16.
-        assert_eq!(output_text(true, b"ab\0c"), "ab\0c");
+        // A NUL in the middle of UTF-8 text isn't taken for UTF-16; the
+        // stray NUL is dropped.
+        assert_eq!(output_text(true, b"ab\0c"), "abc");
+    }
+
+    #[test]
+    fn a_utf16_warning_then_utf8_output_reads_as_both() {
+        let warning = "wsl: A localhost proxy configuration was detected.\r\n";
+        let mut bytes = utf16(warning);
+        bytes.extend_from_slice("Linux 6.6.87.2-microsoft-standard-WSL2\né\n".as_bytes());
+        assert_eq!(
+            output_text(true, &bytes),
+            format!("{warning}Linux 6.6.87.2-microsoft-standard-WSL2\né\n")
+        );
+        // Without the mark too, once the run is long enough.
+        let mut bytes = utf16_bare(warning);
+        bytes.extend_from_slice(b"Darwin 24.1.0\n");
+        assert_eq!(
+            output_text(true, &bytes),
+            format!("{warning}Darwin 24.1.0\n")
+        );
+        // A short run that isn't the whole output is UTF-8 with NULs.
+        assert_eq!(output_text(true, b"a\0b\0cd"), "abcd");
     }
 
     #[test]
@@ -277,6 +337,7 @@ mod tests {
                 "wsl.exe",
                 "-d",
                 "Debian",
+                "--exec",
                 "sh",
                 "/mnt/c/w/check.sh",
                 "-c",
@@ -285,6 +346,20 @@ mod tests {
             ])
         );
         assert_eq!(map_for_windows(&argv, true, None), argv);
+    }
+
+    #[test]
+    fn a_command_runs_through_exec_not_the_default_shell() {
+        let argv = v(&["sh", "-c", "uname -sr"]);
+        assert_eq!(
+            map_for_windows(&argv, true, Some("Ubuntu")),
+            v(&["wsl.exe", "-d", "Ubuntu", "--exec", "sh", "-c", "uname -sr"])
+        );
+    }
+
+    #[test]
+    fn the_interactive_shell_has_no_exec() {
+        assert_eq!(interactive_args("Ubuntu"), ["-d", "Ubuntu"]);
     }
 
     #[test]

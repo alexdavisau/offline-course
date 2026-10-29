@@ -2,7 +2,7 @@
 // sections 3.4 and 3.5). Task 8 adds storing and the settings control.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectOs, practiceOs, checkMode, osFamily, toolCheckMode, OS_NAMES, OS_LABELS, detectedLabel, appOsLabel, commandText } from "../../web/practice_os.js";
+import { detectOs, practiceOs, checkMode, osFamily, toolCheckMode, OS_NAMES, OS_LABELS, detectedLabel, appOsLabel, commandText, toolCommandText } from "../../web/practice_os.js";
 
 const nav = (platform, userAgent = "", uaPlatform) => ({ platform, userAgent, userAgentData: uaPlatform ? { platform: uaPlatform } : undefined });
 
@@ -105,4 +105,21 @@ test("commandText shows a tool's command as the learner types it", () => {
   assert.equal(commandText(["echo", "it's"]), "echo 'it'\\''s'");
   assert.equal(commandText(["printf", ""]), "printf ''");
   assert.equal(commandText(undefined), "");
+  // `,` and `@` mean something to PowerShell, so they are quoted too.
+  assert.equal(commandText(["echo", "a,b"]), "echo 'a,b'");
+  assert.equal(commandText(["echo", "@x"]), "echo '@x'");
+});
+
+test("toolCommandText takes the lesson's display for the practice OS family", () => {
+  const py = { command: ["python3", "--version"], display: { windows: "py --version" } };
+  assert.equal(toolCommandText(py, "windows"), "py --version");
+  assert.equal(toolCommandText(py, "macos"), "python3 --version");
+  assert.equal(toolCommandText(py, "linux-dnf"), "python3 --version");
+  // A Linux display covers every Linux name.
+  const lx = { command: ["x"], display: { linux: "x-linux" } };
+  assert.equal(toolCommandText(lx, "linux-pacman"), "x-linux");
+  assert.equal(toolCommandText(lx, "linux-other"), "x-linux");
+  // No display (an older server's lesson JSON) or an empty one: the command.
+  assert.equal(toolCommandText({ command: ["sh", "-c", "uname -sr"] }, "windows"), "sh -c 'uname -sr'");
+  assert.equal(toolCommandText({ command: ["a"], display: { windows: " " } }, "windows"), "a");
 });

@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, RETRY_MS, TIMED_OUT } from "../../web/views/drafts.js";
-import { commandText } from "../../web/practice_os.js";
 
 const src = fs.readFileSync(new URL("../../web/views/lesson.js", import.meta.url), "utf8");
 const tick = () => new Promise((r) => setImmediate(r));
@@ -149,7 +148,6 @@ function env(over = {}) {
     pageScheme: () => "light",
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
     NEOVIM_TRUST: "Opening this lesson in Neovim runs the module's own Neovim config",
-    commandText,
   };
   const reloads = [];
   vm.createContext(sandbox);
@@ -1607,7 +1605,7 @@ const textOf = (n) => (typeof n === "string" ? n : n && n.children ? n.children.
 
 test("tool, pasted: a box of many lines, named by the command, and Enter doesn't check", async () => {
   let checks = 0;
-  const { E, input } = await single({ tool: { mode: "pasted", command: ["nvim", "--version"] }, runCheck: () => checks++ });
+  const { E, input } = await single({ tool: { mode: "pasted", command: ["nvim", "--version"], shown: "nvim --version" }, runCheck: () => checks++ });
   assert.equal(input.tag, "textarea");
   const label = E.nodes.find((n) => n.tag === "label");
   assert.equal(textOf(label), "Run nvim --version on the computer you'll practise on and paste what it prints");
@@ -1616,8 +1614,14 @@ test("tool, pasted: a box of many lines, named by the command, and Enter doesn't
   assert.equal(input.hidden, undefined, "the box shows");
 });
 
+test("tool, pasted: the box names the command for the practice OS (display)", async () => {
+  const { E } = await single({ tool: { mode: "pasted", command: ["python3", "--version"], shown: "py --version" } });
+  const label = E.nodes.find((n) => n.tag === "label");
+  assert.equal(textOf(label), "Run py --version on the computer you'll practise on and paste what it prints");
+});
+
 test("tool, direct: no box to type in; a run's output shows after the Check", async () => {
-  const { E, w, input } = await single({ tool: { mode: "direct", command: ["nvim", "--version"] } });
+  const { E, w, input } = await single({ tool: { mode: "direct", command: ["nvim", "--version"], shown: "nvim --version" } });
   assert.equal(input.hidden, true, "the run's output is checked, not typing");
   assert.ok(E.nodes.some((n) => textOf(n).includes("runs nvim --version here")), "it says what runs");
   const pre = E.nodes.find((n) => n.tag === "pre");

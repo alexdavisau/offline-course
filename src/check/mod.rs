@@ -100,6 +100,12 @@ pub enum CheckSpec {
         command: Vec<String>,
         version: String,
         min_version: String,
+        /// What the learner types on one OS family (`windows`, `macos`,
+        /// `linux`) when it isn't `command` as written, for the page's
+        /// "Run … and paste" line: `{ windows = "py --version" }`. Only
+        /// shown; the check reads the output the same way.
+        #[serde(default)]
+        display: BTreeMap<String, String>,
     },
 }
 
@@ -413,7 +419,8 @@ impl CheckSpec {
                 command,
                 version,
                 min_version,
-            } => tool::problems(name, command, version, min_version),
+                display,
+            } => tool::problems(name, command, version, min_version, display),
             CheckSpec::Command { env, .. } => {
                 env.keys().filter_map(|k| env_key_problem(k)).collect()
             }

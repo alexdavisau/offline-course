@@ -17,7 +17,7 @@ You type a Unix shell's commands in a **terminal**: a window where you type a co
 
 The steps for the system you practise on are below, as chosen under **Doing it on**. If that's the wrong system, choose yours there.
 
-To prove the shell works, ask it to name its system and version. In a terminal, type this and press Enter:
+To prove the shell works, ask it to name its system and version. `sh -c '…'` asks the Unix shell, `sh`, to run the command inside the quotes. In a terminal, type this and press Enter:
 
 ```
 sh -c 'uname -sr'

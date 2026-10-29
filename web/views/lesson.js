@@ -19,7 +19,7 @@ import { seatedText, LOBBY_LINE } from "./event_entry.js";
 import { storyArea } from "./story.js";
 import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
-import { commandText, practiceOs, showOsBlocks, toolCheckMode } from "../practice_os.js";
+import { practiceOs, showOsBlocks, toolCheckMode, toolCommandText } from "../practice_os.js";
 import { practiceOsControl } from "./account.js";
 
 // ---------- "doing it on" (tested in tests/js/practice_os_control.test.mjs) ----------
@@ -35,6 +35,7 @@ import { practiceOsControl } from "./account.js";
 export function practiceOsBar({ prefs, tool, appOs, roots, mode, nav = globalThis.navigator, save, onPrefs, rebuild }) {
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   let shownMode = mode;
+  let shownCommand = tool ? toolCommandText(tool, practiceOs(prefs(), nav)) : null;
   const control = practiceOsControl({
     prefs: prefs(),
     appOs,
@@ -55,8 +56,11 @@ export function practiceOsBar({ prefs, tool, appOs, roots, mode, nav = globalThi
       const os = practiceOs(saved, nav);
       for (const root of roots) if (root) showOsBlocks(root, os);
       const next = tool ? toolCheckMode(tool, os, saved) : null;
-      if (next !== shownMode) {
+      // The command the box names can change with the OS too (`display`).
+      const nextShown = tool ? toolCommandText(tool, os) : null;
+      if (next !== shownMode || nextShown !== shownCommand) {
         shownMode = next;
+        shownCommand = nextShown;
         rebuild();
       }
     },
@@ -509,7 +513,7 @@ function workArea(kind, id, key, l, ctx) {
       },
     });
     const state = h("span", { class: "save-state", role: "status" });
-    const command = tool ? h("code", {}, commandText(tool.command)) : null;
+    const command = tool ? h("code", {}, tool.shown) : null;
     // A direct run's output, shown under the button after each run.
     const ranOutput = tool && tool.mode === "direct" ? h("pre", { class: "tool-output", hidden: true }) : null;
     panel.classList.add("answer-card");
@@ -1806,7 +1810,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     passed: () => !!(l.chapter.lessons.find((x) => x.key === key) || {}).done,
   };
   const wa = here
-    ? workArea(l.work_area, id, key, l, { story: storyHooks, html: (el, html) => { el.innerHTML = html; neuterLinks(el); prepareImages(el, viewer); }, live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), tool: l.tool ? { mode: toolMode, command: l.tool.command } : null, autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict })
+    ? workArea(l.work_area, id, key, l, { story: storyHooks, html: (el, html) => { el.innerHTML = html; neuterLinks(el); prepareImages(el, viewer); }, live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), tool: l.tool ? { mode: toolMode, command: l.tool.command, shown: toolCommandText(l.tool, os) } : null, autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict })
     : localOnlyArea(l);
   notices = here ? conflictNotices(id, key, (l.conflicts || []).filter((n) => !hiddenFile(n)), ctx, member, () => wa, (on) => busy(on, true)) : null;
   // Closing the tab while a save is pending, in flight or failed asks first (M2).

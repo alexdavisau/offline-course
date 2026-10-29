@@ -1124,10 +1124,14 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
     // only), and the OS family it runs on, which the page compares with
     // the practice OS: a browser on another computer (an SSH tunnel) may
     // not share it. The server sends no OS of its own.
-    if let CheckSpec::Tool { command, .. } = &l.check {
+    // `display`: what the learner types on an OS family, where that differs.
+    if let CheckSpec::Tool {
+        command, display, ..
+    } = &l.check
+    {
         let direct_ok = !state.is_server() && cfg!(feature = "local");
         let app_os = (!state.is_server()).then(crate::platform::os_family);
-        body["tool"] = json!({"command": command, "direct_ok": direct_ok, "app_os": app_os});
+        body["tool"] = json!({"command": command, "display": display, "direct_ok": direct_ok, "app_os": app_os});
     }
     // The course's setup lesson: while it isn't passed, the page says
     // "Finish Get set up first". It never locks this one.

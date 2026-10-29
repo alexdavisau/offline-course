@@ -111,7 +111,7 @@ pub fn os_keeps_env(name: &str) -> bool {
 
 /// `argv` as this OS must run it. Identity on macOS and Linux. On Windows,
 /// `python3` becomes `py -3` (or `python` without the launcher on PATH), and
-/// `sh` runs in the course's WSL distribution as `wsl.exe -d <name> sh`, with
+/// `sh` runs in the course's WSL distribution as `wsl.exe -d <name> --exec sh`, with
 /// absolute Windows path arguments translated by [`to_wsl_path`]; with no
 /// usable distribution `sh` is left as it is. Deliberately, any absolute
 /// drive path is translated, not only those under the working copy, as the

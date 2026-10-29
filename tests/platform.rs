@@ -225,7 +225,13 @@ fn course_shell_on_windows_is_wsl_or_powershell() {
     let shell = trainer::pty::course_shell();
     if platform::wsl_available() {
         assert_eq!(shell.program, "wsl.exe");
+        // An interactive shell: no command, so no `--exec`.
         assert_eq!(shell.args.len(), 2, "{:?}", shell.args);
+        assert!(
+            !shell.args.iter().any(|a| a == "--exec"),
+            "{:?}",
+            shell.args
+        );
         assert_eq!(shell.args[0], "-d");
         assert!(
             !shell.args[1].starts_with("docker-desktop"),

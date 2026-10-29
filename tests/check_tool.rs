@@ -178,6 +178,20 @@ fn post(path: &str, body: Value) -> Request<Body> {
         .unwrap()
 }
 
+/// A tool's `display` (what the learner types on one OS family) reaches the
+/// page as written; the check still runs `command`.
+#[tokio::test]
+async fn lesson_api_sends_the_tool_display() {
+    let f = local("[\"nvim\", \"--version\"]\ndisplay = { windows = \"nvim.exe --version\" }");
+    let (status, v) = send(&f.app, get("/api/lessons/setup/get-set-up")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["tool"]["display"],
+        json!({"windows": "nvim.exe --version"})
+    );
+    assert_eq!(v["tool"]["command"], json!(["nvim", "--version"]));
+}
+
 #[tokio::test]
 async fn lesson_api_describes_the_tool_and_the_setup_lesson() {
     let f = local(r#"["nvim", "--version"]"#);
@@ -187,6 +201,7 @@ async fn lesson_api_describes_the_tool_and_the_setup_lesson() {
         v["tool"],
         json!({
             "command": ["nvim", "--version"],
+            "display": {},
             "direct_ok": cfg!(feature = "local"),
             "app_os": trainer::platform::os_family(),
         })
