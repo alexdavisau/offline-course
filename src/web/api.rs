@@ -27,7 +27,7 @@ use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
-use crate::check::tool::{cap_output, TOOL_TIMEOUT_SECS};
+use crate::check::tool::{cap_output, command_text, TOOL_TIMEOUT_SECS};
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
@@ -1646,14 +1646,14 @@ async fn tool(
         Ok(p) if p.timed_out => {
             return failed(format!(
                 "{} didn't finish within {TOOL_TIMEOUT_SECS} s: run it yourself and paste what it prints",
-                command.join(" ")
+                command_text(&command)
             ))
         }
         // A pipe read only in part may have lost the version: not checked.
         Ok(p) if p.output_lost => {
             return failed(format!(
                 "what {} printed couldn't be read in full: run it yourself and paste what it prints",
-                command.join(" ")
+                command_text(&command)
             ))
         }
         Ok(p) => {
@@ -2531,7 +2531,12 @@ mod tests {
         for dir in ["modules", "tests/fixtures"] {
             let (mods, _) = crate::module::load_modules(std::path::Path::new(dir));
             for m in &mods {
-                for l in m.lessons().filter(|l| !l.body_md.contains("![")) {
+                // OS blocks (design section 3.4) render as `<div data-os>`
+                // by design, so a lesson with any is not compared.
+                let plain = |l: &&crate::module::Lesson| {
+                    !l.body_md.contains("![") && !l.body_md.contains("<!-- os:")
+                };
+                for l in m.lessons().filter(plain) {
                     seen += 1;
                     assert_eq!(
                         render(&l.body_md, &m.id),

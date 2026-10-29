@@ -1,6 +1,7 @@
 +++
 key = "run-some-lua"
 work_area = "editor"
+needs_setup = "get-set-up"
 editable = ["main.lua"]
 
 [check]

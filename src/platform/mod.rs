@@ -121,6 +121,19 @@ pub fn resolve_program(argv: &[String]) -> Vec<String> {
     os::resolve_program(argv)
 }
 
+/// A spawned program's stdout or stderr as text: lossy UTF-8, except that
+/// output from `wsl.exe` itself (`program`, as [`prepare_command`] mapped
+/// it), which is UTF-16LE when it is the program's own message, is read as
+/// UTF-16LE when its bytes show it. Only Windows maps a program to
+/// `wsl.exe`, so elsewhere this is plain lossy UTF-8.
+pub fn output_text(program: &std::ffi::OsStr, bytes: &[u8]) -> String {
+    // The last part of a path, a backslash counting as a separator too.
+    let path = program.to_string_lossy().to_ascii_lowercase();
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    let from_wsl = matches!(name, "wsl.exe" | "wsl");
+    wsl::output_text(from_wsl, bytes)
+}
+
 /// What to spawn for a command check or Run: the program mapped for this OS
 /// ([`resolve_program`]) and `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR`
 /// expanded in the arguments and in `env`'s values. When `sh` is routed to

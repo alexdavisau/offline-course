@@ -268,3 +268,29 @@ fn resolve_program_is_identity_off_windows() {
     assert_eq!(platform::resolve_program(&argv), argv);
     assert_eq!(platform::resolve_program(&[]), Vec::<String>::new());
 }
+
+/// `wsl.exe` pipes its own messages as UTF-16LE (Plan 10 Task 9): a tool
+/// check reading them as UTF-8 would see NULs between the letters and find
+/// no version. Only output from `wsl.exe` is read that way.
+#[test]
+fn wsl_exe_output_in_utf16le_reads_as_text() {
+    use std::ffi::OsStr;
+    let version = "WSL version: 2.3.26.0\r\nKernel version: 5.15.167.4-1\r\n";
+    let mut bytes = vec![0xff, 0xfe];
+    bytes.extend(version.encode_utf16().flat_map(|u| u.to_le_bytes()));
+    for program in ["wsl.exe", "WSL.EXE", r"C:\Windows\System32\wsl.exe", "wsl"] {
+        assert_eq!(
+            platform::output_text(OsStr::new(program), &bytes),
+            version,
+            "{program}"
+        );
+    }
+    // A Linux program's UTF-8 through WSL, and any other program, unchanged.
+    let linux = "Linux 5.15.167.4-microsoft-standard-WSL2\n";
+    assert_eq!(
+        platform::output_text(OsStr::new("wsl.exe"), linux.as_bytes()),
+        linux
+    );
+    let lossy = String::from_utf8_lossy(&bytes).into_owned();
+    assert_eq!(platform::output_text(OsStr::new("nvim"), &bytes), lossy);
+}

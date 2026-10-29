@@ -9,17 +9,56 @@
 pub(super) fn decode(bytes: &[u8]) -> String {
     let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.get(1) == Some(&0);
     let text = if utf16 {
-        let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
-        String::from_utf16_lossy(&units)
+        utf16le(bytes)
     } else {
         String::from_utf8_lossy(bytes).into_owned()
     };
     text.chars()
         .filter(|&c| c != '\u{feff}' && c != '\0')
         .collect()
+}
+
+/// `bytes` read as UTF-16LE, a byte-order mark dropped, an odd last byte
+/// ignored, anything malformed replaced.
+fn utf16le(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    let text = String::from_utf16_lossy(&units);
+    text.strip_prefix('\u{feff}')
+        .map(str::to_string)
+        .unwrap_or(text)
+}
+
+/// How many leading characters must look like UTF-16LE ASCII.
+const UTF16_SAMPLE: usize = 8;
+
+/// A program's pipe output as text. `wsl.exe`'s own messages (an error
+/// starting the distribution, `--status`, `--version`) are UTF-16LE unless
+/// `WSL_UTF8=1` is set, while a Linux program it runs writes its own bytes,
+/// usually UTF-8. So output `from_wsl` is read as UTF-16LE only when the
+/// bytes show it: a byte-order mark, or a whole number of pairs whose
+/// first few are each an ASCII byte then a NUL. Everything else, and every
+/// other program's output, is lossy UTF-8 as before. Pure, so tested on
+/// every OS.
+pub(super) fn output_text(from_wsl: bool, bytes: &[u8]) -> String {
+    let looks_utf16 = || {
+        if bytes.starts_with(&[0xff, 0xfe]) {
+            return true;
+        }
+        bytes.len() >= 2
+            && bytes.len().is_multiple_of(2)
+            && bytes
+                .chunks_exact(2)
+                .take(UTF16_SAMPLE)
+                .all(|p| p[0] != 0 && p[0].is_ascii() && p[1] == 0)
+    };
+    if from_wsl && looks_utf16() {
+        utf16le(bytes)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
 }
 
 /// Whether `name` is a distribution a learner can work in: Docker
@@ -152,6 +191,40 @@ mod tests {
         no_bom.drain(..2);
         assert_eq!(usable_distros(&decode(&no_bom)), names(&["Ubuntu"]));
         assert_eq!(usable_distros(&decode(b"Ubuntu\n")), names(&["Ubuntu"]));
+    }
+
+    /// `s` as UTF-16LE with no byte-order mark, as `wsl.exe --status` pipes it.
+    fn utf16_bare(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn wsl_output_in_utf16le_reads_as_text() {
+        let status = "Default Distribution: Ubuntu\r\nDefault Version: 2\r\n";
+        assert_eq!(output_text(true, &utf16_bare(status)), status);
+        // With the mark too (dropped), and a message past ASCII.
+        let err = "Fehler: Die Verteilung wurde nicht gefunden. – Wsl/Service\r\n";
+        assert_eq!(output_text(true, &utf16(err)), err);
+        // The raw sample bytes, spelled out.
+        let bytes = [0x57, 0, 0x53, 0, 0x4c, 0, 0x20, 0, 0x32, 0, 0x0a, 0];
+        assert_eq!(output_text(true, &bytes), "WSL 2\n");
+    }
+
+    #[test]
+    fn a_linux_program_through_wsl_stays_utf8() {
+        let out = "Linux 5.15.167.4-microsoft-standard-WSL2\n";
+        assert_eq!(output_text(true, out.as_bytes()), out);
+        assert_eq!(output_text(true, "é ü\n".as_bytes()), "é ü\n");
+        assert_eq!(output_text(true, b""), "");
+        assert_eq!(output_text(true, b"x"), "x");
+        // A NUL in the middle of UTF-8 text isn't taken for UTF-16.
+        assert_eq!(output_text(true, b"ab\0c"), "ab\0c");
+    }
+
+    #[test]
+    fn other_programs_are_never_read_as_utf16() {
+        let bytes = utf16_bare("hi\n");
+        assert_eq!(output_text(false, &bytes), "h\0i\0\n\0");
     }
 
     #[test]

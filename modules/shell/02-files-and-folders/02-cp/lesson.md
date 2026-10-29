@@ -2,6 +2,7 @@
 key = "cp"
 revision = 1
 work_area = "terminal"
+needs_setup = "get-set-up"
 editable = ["recipes/soup.txt"]
 
 [check]

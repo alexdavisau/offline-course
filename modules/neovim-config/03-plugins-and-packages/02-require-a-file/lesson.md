@@ -1,6 +1,7 @@
 +++
 key = "require-a-file"
 work_area = "neovim"
+needs_setup = "get-set-up"
 editable = ["config/nvim/init.lua", "config/nvim/lua/settings.lua"]
 nvim_config = "lesson"
 

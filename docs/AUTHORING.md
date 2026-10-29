@@ -407,7 +407,7 @@ min_version = "0.10"                  # the oldest that passes
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `name` | yes | The program's name in the failure message: `found Neovim 0.9.5; this course needs 0.10 or later`. |
-| `command` | yes | The program and its arguments, run without a shell. In the local app it is mapped for the OS as a `command` check's is (on Windows `python3` becomes `py -3`), so write the macOS and Linux spelling. |
+| `command` | yes | The program and its arguments, run without a shell. In the local app it is mapped for the OS as a `command` check's is (on Windows `python3` becomes `py -3`, and `sh` runs in WSL), so write the macOS and Linux spelling. The page and the failure messages show it as the learner types it: a word holding a space or a character a shell treats specially goes in single quotes, so `["sh", "-c", "uname -sr"]` shows as `sh -c 'uname -sr'`. |
 | `version` | yes | A regular expression with **exactly one** capture group, around the version number. Write it in single quotes (a TOML literal string) so `\d` needs no doubling. The **first** match in the output decides. |
 | `min_version` | yes | Dotted numbers, such as `"0.10"` or `"3.11.4"`. |
 

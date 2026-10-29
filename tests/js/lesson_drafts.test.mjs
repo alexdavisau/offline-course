@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, RETRY_MS, TIMED_OUT } from "../../web/views/drafts.js";
+import { commandText } from "../../web/practice_os.js";
 
 const src = fs.readFileSync(new URL("../../web/views/lesson.js", import.meta.url), "utf8");
 const tick = () => new Promise((r) => setImmediate(r));
@@ -148,6 +149,7 @@ function env(over = {}) {
     pageScheme: () => "light",
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
     NEOVIM_TRUST: "Opening this lesson in Neovim runs the module's own Neovim config",
+    commandText,
   };
   const reloads = [];
   vm.createContext(sandbox);

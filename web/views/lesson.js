@@ -19,7 +19,7 @@ import { seatedText, LOBBY_LINE } from "./event_entry.js";
 import { storyArea } from "./story.js";
 import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
-import { practiceOs, showOsBlocks, toolCheckMode } from "../practice_os.js";
+import { commandText, practiceOs, showOsBlocks, toolCheckMode } from "../practice_os.js";
 import { practiceOsControl } from "./account.js";
 
 // ---------- "doing it on" (tested in tests/js/practice_os_control.test.mjs) ----------
@@ -509,7 +509,7 @@ function workArea(kind, id, key, l, ctx) {
       },
     });
     const state = h("span", { class: "save-state", role: "status" });
-    const command = tool ? h("code", {}, tool.command.join(" ")) : null;
+    const command = tool ? h("code", {}, commandText(tool.command)) : null;
     // A direct run's output, shown under the button after each run.
     const ranOutput = tool && tool.mode === "direct" ? h("pre", { class: "tool-output", hidden: true }) : null;
     panel.classList.add("answer-card");

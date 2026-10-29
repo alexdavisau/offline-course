@@ -93,3 +93,15 @@ export function showOsBlocks(root, os) {
   for (const b of blocks) b.hidden = b.getAttribute("data-os") !== pick;
   return pick;
 }
+
+/**
+ * A tool check's command as the learner types it: the words joined by
+ * spaces, a word holding a space or a character a shell treats specially
+ * in single quotes (`sh -c 'uname -sr'`), which keep it whole in sh, zsh,
+ * bash and PowerShell alike. Matches `command_text` in src/check/tool.rs.
+ */
+export function commandText(argv) {
+  return (argv || [])
+    .map((w) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`))
+    .join(" ");
+}

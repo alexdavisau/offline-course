@@ -20,9 +20,9 @@ test("listModules returns the ten ids, sorted", () => {
 test("listLessons starts at the first lesson in learner order", () => {
   const dir = path.join(modules, "python");
   const lessons = listLessons(dir);
-  assert.equal(lessons[0].key, "programs");
-  assert.equal(lessons[0].chapterDir, "01-values");
-  assert.equal(lessons[0].lessonDir, "01-programs");
+  assert.equal(lessons[0].key, "what-python-does");
+  assert.equal(lessons[0].chapterDir, "00-get-set-up");
+  assert.equal(lessons[0].lessonDir, "01-what-python-does");
   assert.equal(lessons[0].workArea, "answer");
   assert.ok(!lessons.some((l) => l.chapterDir === "solutions" || l.chapterDir.startsWith("_")));
   const editors = listLessons(path.join(modules, "neovim-config")).filter((l) => l.editable.length);

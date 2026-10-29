@@ -2,7 +2,7 @@
 // sections 3.4 and 3.5). Task 8 adds storing and the settings control.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectOs, practiceOs, checkMode, osFamily, toolCheckMode, OS_NAMES, OS_LABELS, detectedLabel, appOsLabel } from "../../web/practice_os.js";
+import { detectOs, practiceOs, checkMode, osFamily, toolCheckMode, OS_NAMES, OS_LABELS, detectedLabel, appOsLabel, commandText } from "../../web/practice_os.js";
 
 const nav = (platform, userAgent = "", uaPlatform) => ({ platform, userAgent, userAgentData: uaPlatform ? { platform: uaPlatform } : undefined });
 
@@ -95,4 +95,14 @@ test("every OS name has a label, and the detected one reads plainly", () => {
   assert.equal(appOsLabel("linux"), "Linux");
   assert.equal(appOsLabel("macos"), "macOS");
   assert.equal(appOsLabel(null), null);
+});
+
+test("commandText shows a tool's command as the learner types it", () => {
+  assert.equal(commandText(["nvim", "--version"]), "nvim --version");
+  // A word with a space stays one word: copied as shown, it runs as checked.
+  assert.equal(commandText(["sh", "-c", "uname -sr"]), "sh -c 'uname -sr'");
+  assert.equal(commandText(["echo", "$0"]), "echo '$0'");
+  assert.equal(commandText(["echo", "it's"]), "echo 'it'\\''s'");
+  assert.equal(commandText(["printf", ""]), "printf ''");
+  assert.equal(commandText(undefined), "");
 });

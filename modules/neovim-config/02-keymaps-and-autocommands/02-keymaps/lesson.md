@@ -1,6 +1,7 @@
 +++
 key = "keymaps"
 work_area = "neovim"
+needs_setup = "get-set-up"
 editable = ["config/nvim/init.lua"]
 nvim_config = "lesson"
 

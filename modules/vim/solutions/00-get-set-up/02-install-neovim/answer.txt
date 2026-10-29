@@ -1,0 +1,8 @@
+NVIM v0.10.4
+Build type: Release
+LuaJIT 2.1.1713484068
+
+   system vimrc file: "$VIM/sysinit.vim"
+  fall-back for $VIM: "/usr/local/share/nvim"
+
+Run :checkhealth for more info

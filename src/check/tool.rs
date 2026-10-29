@@ -60,7 +60,7 @@ pub fn check_tool_output(spec: &CheckSpec, text: &str) -> CheckOutcome {
     let Some(found) = found else {
         return fail(format!(
             "no version found in that output: run {} and paste everything it prints",
-            command.join(" ")
+            command_text(command)
         ));
     };
     match (parse_dotted(&found), parse_dotted(min_version)) {
@@ -70,6 +70,30 @@ pub fn check_tool_output(spec: &CheckSpec, text: &str) -> CheckOutcome {
         )),
         _ => fail("this lesson's minimum version isn't a dotted number".to_string()),
     }
+}
+
+/// `command` as the learner types it: the words joined by spaces, a word
+/// holding a space or a character a shell treats specially in single
+/// quotes (`sh -c 'uname -sr'`). Single quotes keep a word whole in sh,
+/// zsh, bash and PowerShell alike. The page writes it the same way
+/// (`commandText` in `web/practice_os.js`).
+pub fn command_text(command: &[String]) -> String {
+    let plain = |w: &str| {
+        !w.is_empty()
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c))
+    };
+    command
+        .iter()
+        .map(|w| {
+            if plain(w) {
+                w.clone()
+            } else {
+                format!("'{}'", w.replace('\'', "'\\''"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn fail(msg: String) -> CheckOutcome {
@@ -166,6 +190,19 @@ mod tests {
             out,
             format!("{}{OUTPUT_CUT_NOTE}", "x".repeat(TOOL_OUTPUT_CAP - 1))
         );
+    }
+
+    #[test]
+    fn a_command_is_shown_as_typed() {
+        let w = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(command_text(&w(&["nvim", "--version"])), "nvim --version");
+        assert_eq!(
+            command_text(&w(&["sh", "-c", "uname -sr"])),
+            "sh -c 'uname -sr'"
+        );
+        assert_eq!(command_text(&w(&["echo", "$0"])), "echo '$0'");
+        assert_eq!(command_text(&w(&["echo", "it's"])), r"echo 'it'\''s'");
+        assert_eq!(command_text(&w(&["printf", ""])), "printf ''");
     }
 
     #[test]

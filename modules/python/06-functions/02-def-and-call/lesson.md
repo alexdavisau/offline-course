@@ -1,6 +1,7 @@
 +++
 key = "def-and-call"
 work_area = "editor"
+needs_setup = "get-set-up"
 editable = ["main.py"]
 
 [check]

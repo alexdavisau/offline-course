@@ -71,7 +71,8 @@ fn spawn_reader<R: Read + Send + 'static>(
     Ok((rx, handle))
 }
 
-/// Waits for a reader until the shared `deadline`. Returns the text, whether
+/// Waits for a reader until the shared `deadline`. Returns the text (read as
+/// `crate::platform::output_text` reads `program`'s output), whether
 /// it was truncated, and whether it was lost (the reader timed out or failed),
 /// so lost output is never mistaken for empty output. The thread is joined
 /// only once it has sent, so the join is immediate; one still blocked (a
@@ -80,13 +81,15 @@ fn spawn_reader<R: Read + Send + 'static>(
 fn collect(
     (rx, handle): (Receiver<Drained>, JoinHandle<()>),
     deadline: Instant,
+    program: &std::ffi::OsStr,
 ) -> (String, bool, bool) {
     let left = deadline.saturating_duration_since(Instant::now());
     match rx.recv_timeout(left) {
         Ok(d) => {
             let _ = handle.join();
             (
-                String::from_utf8_lossy(&d.kept).into_owned(),
+                // `wsl.exe`'s own messages may be UTF-16LE.
+                crate::platform::output_text(program, &d.kept),
                 d.truncated,
                 d.failed,
             )
@@ -277,8 +280,12 @@ fn spawn_and_wait(
         Some(_) => deadline.max(grace_end),
         None => grace_end,
     };
-    let (stdout, out_cut, out_lost) = stdout_rx.map(|rx| collect(rx, drain)).unwrap_or_default();
-    let (stderr, err_cut, err_lost) = stderr_rx.map(|rx| collect(rx, drain)).unwrap_or_default();
+    let (stdout, out_cut, out_lost) = stdout_rx
+        .map(|rx| collect(rx, drain, program))
+        .unwrap_or_default();
+    let (stderr, err_cut, err_lost) = stderr_rx
+        .map(|rx| collect(rx, drain, program))
+        .unwrap_or_default();
     Ok(ProcessOutput {
         stdout,
         stderr,
