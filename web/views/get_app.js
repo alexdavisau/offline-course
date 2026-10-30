@@ -6,6 +6,7 @@
 import * as api from "../api.js";
 import { h } from "../ui.js";
 import { detectOs, osFamily } from "../practice_os.js";
+import { NO_HTTPS } from "./account.js";
 
 const FAMILY_ORDER = ["windows", "macos", "linux"];
 const FAMILY_NAMES = { windows: "Windows", macos: "macOS", linux: "Linux", other: "Other" };
@@ -78,7 +79,7 @@ export function firstLaunchSteps(family) {
   if (family === "macos")
     return [
       "Open the disk image and drag Offline Course to Applications.",
-      "The first time, macOS says it can't verify the app. Open System Settings, then Privacy & Security, and allow Offline Course there.",
+      "The first time, macOS says it can't verify the app. Open System Settings, then Privacy & Security, and choose Open Anyway next to Offline Course.",
       "Open it again and choose Open.",
     ];
   if (family === "windows")
@@ -88,7 +89,7 @@ export function firstLaunchSteps(family) {
     ];
   return [
     "A .deb or .rpm: install it with your package manager, for example sudo apt install ./the-file.deb or sudo dnf install ./the-file.rpm.",
-    "A .tar.gz: unpack it, then run trainer local from the folder it makes.",
+    "A .tar.gz: unpack it, then run ./trainer local from the folder it makes.",
   ];
 }
 
@@ -109,7 +110,7 @@ function fileRow(file, primary) {
   );
 }
 
-export async function getAppView({ prefs = {}, nav = globalThis.navigator, origin = globalThis.location && location.origin } = {}) {
+export async function getAppView({ prefs = {}, nav = globalThis.navigator } = {}) {
   const root = h("div", { class: "get-app" }, h("h1", {}, "Get the app"));
   let list;
   try {
@@ -131,7 +132,7 @@ export async function getAppView({ prefs = {}, nav = globalThis.navigator, origi
   }
   root.append(
     h("section", { class: "account-card" }, h("h2", {}, "The first time you open it"), h("p", { class: "meta" }, "The app isn't signed yet, so your computer will ask before it runs it."), h("ol", {}, firstLaunchSteps(family).map((s) => h("li", {}, s)))),
-    h("section", { class: "account-card" }, h("h2", {}, "Pair it with this server"), h("p", {}, "In the app, open Sync and paste this address:"), h("p", {}, h("code", { class: "get-app-address" }, list.origin || origin || ""))),
+    h("section", { class: "account-card" }, h("h2", {}, "Pair it with this server"), h("p", {}, "In the app, open Sync and enter this address and a pairing key. Make the key on ", h("a", { href: "#/account" }, "your account page"), "."), list.origin ? h("p", {}, h("code", { class: "get-app-address" }, list.origin)) : h("p", { class: "meta" }, NO_HTTPS)),
     h("section", { class: "account-card" }, h("h2", {}, "A machine with no browser"), h("ol", {}, HEADLESS_STEPS.map((s) => h("li", {}, s)))),
   );
   return root;

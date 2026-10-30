@@ -36,7 +36,7 @@ use crate::courses::visibility::Viewer;
 use crate::progress::{
     claim_link, event_owner, identity_set, insert_event, is_team_id, link_owner, Event, EventKind,
 };
-use crate::server::{Scheme, ServerState};
+use crate::server::ServerState;
 use crate::sync::bundle::{self, BuildError, MAX_WIRE_BYTES};
 use crate::sync::{
     FilePush, PairRequest, PairResponse, PairedUser, PrefsOutcome, PrefsPush, PullResponse,
@@ -110,16 +110,7 @@ async fn new_pairing_key(State(state): State<AppState>, headers: HeaderMap) -> A
         .devices
         .new_pairing_key(&who.id)
         .map_err(device_error)?;
-    let origins = &server.config.public_origins;
-    let pair_url = origins
-        .iter()
-        .find(|o| o.scheme == Scheme::Https)
-        .or_else(|| {
-            origins
-                .iter()
-                .find(|o| crate::sync::http::server_origin(&o.origin()).is_ok())
-        })
-        .map(|o| o.origin());
+    let pair_url = server.config.pairing_origin();
     Ok(Json(json!({"key": key, "expires_at": expires_at, "pair_url": pair_url})).into_response())
 }
 

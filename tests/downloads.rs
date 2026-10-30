@@ -15,13 +15,13 @@ use trainer::accounts::UserRole;
 use trainer::server::{CookieSecure, ServerConfig};
 use trainer::web::{app, AppState, SharedModules};
 
-const HOST: &str = "192.168.1.22:8747";
 const ORIGIN: &str = "http://192.168.1.22:8747";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TAR: &[u8] = b"pretend this is a tarball";
 const DEB: &[u8] = b"pretend this is a deb";
 
 struct Rig {
+    host: String,
     app: Router,
     cookie: String,
     _data: tempfile::TempDir,
@@ -41,6 +41,10 @@ fn sums_line(content: &[u8], name: &str) -> String {
 /// a SHA256SUMS that also lists a file that is not there. `progress.db`
 /// sits beside the version folder, unlisted.
 async fn rig(downloads: bool) -> Rig {
+    rig_with(downloads, &[ORIGIN]).await
+}
+
+async fn rig_with(downloads: bool, origins: &[&str]) -> Rig {
     let data = tempfile::tempdir().unwrap();
     let dl = tempfile::tempdir().unwrap();
     let ver = dl.path().join(VERSION);
@@ -66,7 +70,7 @@ async fn rig(downloads: bool) -> Rig {
     std::fs::write(ver.join("SHA256SUMS"), sums).unwrap();
     let config = ServerConfig {
         bind: "0.0.0.0:8747".parse().unwrap(),
-        public_origins: vec![ORIGIN.parse().unwrap()],
+        public_origins: origins.iter().map(|o| o.parse().unwrap()).collect(),
         trusted_proxies: vec![],
         cookie_secure: CookieSecure::Auto,
         data_dir: data.path().to_path_buf(),
@@ -89,12 +93,15 @@ async fn rig(downloads: bool) -> Rig {
         )
         .unwrap();
     let app = app(state);
+    // Sign in as the first configured origin (the guard checks it).
+    let origin = origins.first().copied().unwrap_or(ORIGIN).to_string();
+    let host = origin.split_once("://").unwrap().1.to_string();
     let res = app
         .clone()
         .oneshot(
             Request::post("/api/login")
-                .header("host", HOST)
-                .header("origin", ORIGIN)
+                .header("host", &host)
+                .header("origin", &origin)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({"username": "sam", "password": "a long enough pass"}).to_string(),
@@ -115,6 +122,7 @@ async fn rig(downloads: bool) -> Rig {
         .unwrap()
         .to_string();
     Rig {
+        host,
         app,
         cookie,
         _data: data,
@@ -124,7 +132,7 @@ async fn rig(downloads: bool) -> Rig {
 
 impl Rig {
     async fn get(&self, path: &str, cookie: bool) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
-        let mut b = Request::get(path).header("host", HOST);
+        let mut b = Request::get(path).header("host", &self.host);
         if cookie {
             b = b.header("cookie", &self.cookie);
         }
@@ -182,8 +190,60 @@ async fn downloads_lists_files_from_sums() {
         .find(|f| f["name"] == format!("trainer-{VERSION}-plan9-mips.blob"))
         .unwrap();
     assert_eq!(odd["os"], "other");
-    // The address to paste into pairing: the configured public origin.
-    assert_eq!(v["origin"], ORIGIN);
+    // Only a LAN http:// origin is configured: the app would refuse it.
+    assert_eq!(v["origin"], Value::Null);
+}
+
+#[tokio::test]
+async fn downloads_origin_is_the_pairing_address() {
+    let origin_of = |r: Rig| async move {
+        let (_, _, body) = r.get("/api/downloads", true).await;
+        json_of(&body)["origin"].clone()
+    };
+    // https wins over a LAN address listed first.
+    let r = rig_with(true, &[ORIGIN, "https://trainer.example.org"]).await;
+    assert_eq!(origin_of(r).await, "https://trainer.example.org");
+    // Only a loopback origin: that.
+    let r = rig_with(true, &["http://127.0.0.1:8747"]).await;
+    assert_eq!(origin_of(r).await, "http://127.0.0.1:8747");
+    // Only a LAN origin, or none: null.
+    let r = rig_with(true, &[ORIGIN]).await;
+    assert_eq!(origin_of(r).await, Value::Null);
+    // None at all (nothing could sign in to ask, so ask the config).
+    let config = ServerConfig {
+        bind: "0.0.0.0:8747".parse().unwrap(),
+        public_origins: vec![],
+        trusted_proxies: vec![],
+        cookie_secure: CookieSecure::Auto,
+        data_dir: "/unused".into(),
+        modules_dir: None,
+        facilitator_course_scope: Default::default(),
+        update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
+    };
+    assert_eq!(config.pairing_origin(), None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn downloads_skip_anything_but_a_regular_file() {
+    let r = rig(true).await;
+    let ver = r._dl.path().join(VERSION);
+    let link = format!("trainer-{VERSION}-linux-x86_64.rpm");
+    std::os::unix::fs::symlink(r._dl.path().join("progress.db"), ver.join(&link)).unwrap();
+    let dir = format!("trainer-{VERSION}-macos-universal.dmg");
+    std::fs::create_dir(ver.join(&dir)).unwrap();
+    let mut sums = std::fs::read_to_string(ver.join("SHA256SUMS")).unwrap();
+    sums.push_str(&sums_line(b"z", &link));
+    sums.push_str(&sums_line(b"z", &dir));
+    std::fs::write(ver.join("SHA256SUMS"), sums).unwrap();
+    let (_, _, body) = r.get("/api/downloads", true).await;
+    assert_eq!(json_of(&body)["files"].as_array().unwrap().len(), 3);
+    for name in [link, dir] {
+        let (status, _, body) = r.get(&format!("/downloads/{name}"), true).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{name}");
+        assert_ne!(body, b"private");
+    }
 }
 
 #[tokio::test]
@@ -219,6 +279,10 @@ async fn downloads_refuses_unlisted_and_traversal() {
         format!("/downloads/trainer-{VERSION}-windows-x86_64.msi"),
         format!("/downloads/{VERSION}/trainer-{VERSION}-linux-x86_64.tar.gz"),
         "/downloads/nothing-here".to_string(),
+        // Names that would break Content-Disposition.
+        "/downloads/a%22b".to_string(),
+        "/downloads/a%0D%0Ab".to_string(),
+        "/downloads/a%00b".to_string(),
     ] {
         let (status, _, _) = r.get(&path, true).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");

@@ -6,6 +6,9 @@ import { h, icon } from "../ui.js";
 import { PROGRESS_REMINDER } from "./insights_format.js";
 import { OS_NAMES, OS_LABELS, detectedLabel, appOsLabel } from "../practice_os.js";
 
+/** Shown where a pairing address would be, when the server has no https:// one. */
+export const NO_HTTPS = "This server has no https:// address, so a computer can't pair with it yet.";
+
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20, 22, 24];
 
 /**
@@ -191,7 +194,7 @@ function pairCard() {
         h("p", { class: "meta" }, `It works once, until ${localTime(expires_at)}.`),
         pair_url
           ? h("p", { class: "meta" }, "Server address: ", h("code", {}, pair_url), ".")
-          : h("p", { class: "meta" }, "This server has no https:// address, so a computer can't pair with it yet."),
+          : h("p", { class: "meta" }, NO_HTTPS),
       );
       keyBox.hidden = false;
       stopWatching();

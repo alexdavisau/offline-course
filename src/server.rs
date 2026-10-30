@@ -568,6 +568,25 @@ impl ServerConfig {
     }
 }
 
+impl ServerConfig {
+    /// The address a local app pairs with. Sync is HTTPS only, so it is the
+    /// first `https://` public origin, else the first loopback `http://`
+    /// one (development), else `None`: a LAN `http://` address is never
+    /// offered, because the local app refuses it.
+    pub fn pairing_origin(&self) -> Option<String> {
+        let origins = &self.public_origins;
+        origins
+            .iter()
+            .find(|o| o.scheme == Scheme::Https)
+            .or_else(|| {
+                origins
+                    .iter()
+                    .find(|o| crate::sync::http::server_origin(&o.origin()).is_ok())
+            })
+            .map(|o| o.origin())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scheme {
     Http,

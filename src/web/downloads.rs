@@ -80,7 +80,11 @@ fn classify(name: &str) -> (&'static str, String, &'static str) {
 
 /// A name that could only mean a file directly inside the version folder.
 fn plain_name(name: &str) -> bool {
-    !name.is_empty() && name != "." && !name.contains(['/', '\\', '\0']) && !name.contains("..")
+    !name.is_empty()
+        && name != "."
+        && !name.contains(['/', '\\', '"'])
+        && !name.chars().any(char::is_control)
+        && !name.contains("..")
 }
 
 /// The listed files: `SHA256SUMS` lines (`<hex>  <name>`, a `*` before the
@@ -101,7 +105,8 @@ fn listed(dir: &FsPath) -> Vec<Listed> {
         if !hash_ok || !plain_name(name) || out.iter().any(|l| l.name == name) {
             continue;
         }
-        let Ok(meta) = std::fs::metadata(folder.join(name)) else {
+        // Not through a symlink: only a regular file is offered.
+        let Ok(meta) = std::fs::symlink_metadata(folder.join(name)) else {
             continue;
         };
         if !meta.is_file() {
@@ -120,12 +125,11 @@ fn listed(dir: &FsPath) -> Vec<Listed> {
     out
 }
 
-/// `{version, origin, files}`. `origin` is the server's configured public
-/// address for pairing (empty when none is set: the page then uses the
-/// address the browser is on).
+/// `{version, origin, files}`. `origin` is the address a local app pairs
+/// with ([`ServerConfig::pairing_origin`]), `null` when there is none.
 async fn list(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let server = server_state(&state).ok_or_else(|| error(StatusCode::NOT_FOUND, "Not found"))?;
-    let origin = super::auth::card_origin(&server.config);
+    let origin = server.config.pairing_origin();
     let dir = server.config.downloads_dir.clone();
     let files = tokio::task::spawn_blocking(move || dir.map(|d| listed(&d)).unwrap_or_default())
         .await
@@ -149,6 +153,7 @@ async fn list(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
 struct FileBody {
     file: tokio::fs::File,
     left: u64,
+    buf: Vec<u8>,
 }
 
 impl HttpBody for FileBody {
@@ -162,9 +167,11 @@ impl HttpBody for FileBody {
         if self.left == 0 {
             return Poll::Ready(None);
         }
-        let mut buf = vec![0u8; CHUNK.min(self.left as usize)];
-        let mut read = ReadBuf::new(&mut buf);
-        match Pin::new(&mut self.file).poll_read(cx, &mut read) {
+        let want = self.left.min(CHUNK as u64) as usize;
+        let this = &mut *self;
+        this.buf.resize(want, 0);
+        let mut read = ReadBuf::new(&mut this.buf);
+        match Pin::new(&mut this.file).poll_read(cx, &mut read) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(e)) => Poll::Ready(Some(Err(e))),
             Poll::Ready(Ok(())) => {
@@ -174,9 +181,10 @@ impl HttpBody for FileBody {
                     // the client sees as a failed download, not bad bytes.
                     return Poll::Ready(Some(Err(std::io::ErrorKind::UnexpectedEof.into())));
                 }
-                buf.truncate(n);
-                self.left -= n as u64;
-                Poll::Ready(Some(Ok(Frame::data(Bytes::from(buf)))))
+                this.left -= n as u64;
+                Poll::Ready(Some(Ok(Frame::data(Bytes::copy_from_slice(
+                    &this.buf[..n],
+                )))))
             }
         }
     }
@@ -222,6 +230,10 @@ async fn fetch(State(state): State<AppState>, Path(name): Path<String>) -> Respo
             header::CONTENT_DISPOSITION,
             format!("attachment; filename=\"{name}\""),
         )
-        .body(Body::new(FileBody { file, left: len }))
+        .body(Body::new(FileBody {
+            file,
+            left: len,
+            buf: Vec::new(),
+        }))
         .unwrap_or_else(|_| not_found())
 }
