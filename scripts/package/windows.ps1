@@ -30,12 +30,14 @@ Copy-Item LICENSE, README.md (Join-Path $stage $zipName)
 $zip = Join-Path $out "$zipName.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path (Join-Path $stage $zipName) -DestinationPath $zip
-Remove-Item $stage -Recurse -Force
 
 # msi: per-user. ICE38 and ICE64 ask for per-user registry key paths and directory clean-up
 # on every harvested file; they don't matter for a plain copy-in install, so they are skipped.
-$modulesDir = (Resolve-Path modules).Path
+# The modules are the zip's staged copy, already stripped of __pycache__, *.pyc and .progress.json.
+$modulesDir = Join-Path $stage "$zipName\modules"
 $msi = Join-Path $out "trainer-$version-windows-x86_64.msi"
 wix build packaging\trainer.wxs -arch x64 -d "Version=$version" -d "ExeFile=$exe" -d "RuntimeDir=$runtimeDir" -d "ModulesDir=$modulesDir" -sice ICE38 -sice ICE64 -o $msi
-if ($LASTEXITCODE -ne 0) { throw 'wix build failed' }
+$wixExit = $LASTEXITCODE
+Remove-Item $stage -Recurse -Force
+if ($wixExit -ne 0) { throw 'wix build failed' }
 Get-ChildItem $out | Format-Table Name, Length

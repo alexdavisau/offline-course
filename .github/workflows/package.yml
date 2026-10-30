@@ -226,7 +226,38 @@ jobs:
             }
             if (-not $ok) { throw "GET / did not answer 200" }
             'GET / ok'
+            # A python check, as smoke.sh does: the built-in Python (wasmtime compile, the cache
+            # rename on NTFS) in the package itself. The first check waits for the compile.
+            $base = "http://127.0.0.1:$port"
+            $h = @{ Origin = $base }
+            Invoke-WebRequest "$base/api/learner" -Method Post -Headers $h -ContentType 'application/json' -Body '{"name":"Smoke"}' -UseBasicParsing | Out-Null
+            $sol = Get-Content -Raw 'modules/python/solutions/02-calculations/04-division/main.py'
+            $body = @{ content = $sol } | ConvertTo-Json -Compress
+            Invoke-WebRequest "$base/api/lessons/python/division/files/main.py" -Method Put -Headers $h -ContentType 'application/json' -Body $body -UseBasicParsing | Out-Null
+            $start = Get-Date; $last = ''
+            while ($true) {
+              if ($p.HasExited) { throw "app exited during the check: $(Get-Content $log, "$log.err" -Raw)" }
+              try { $last = (Invoke-WebRequest "$base/api/lessons/python/division/check" -Method Post -Headers $h -ContentType 'application/json' -Body '{}' -UseBasicParsing).Content } catch { $last = "$_" }
+              if ($last -match '"passed":true') { "python check passed after $([int]((Get-Date) - $start).TotalSeconds) s"; break }
+              if (((Get-Date) - $start).TotalSeconds -gt 300) { throw "python check did not pass in 300 s; last answer: $last" }
+              Start-Sleep -Seconds 3
+            }
           } finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
+          # The double-click: trainer.exe with no arguments serves on 4747 (and opens a browser),
+          # and Quit app stops it with exit code 0.
+          $q = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput "$log.noargs" -RedirectStandardError "$log.noargs.err"
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+              if ($q.HasExited) { throw "no-argument launch exited: $(Get-Content "$log.noargs", "$log.noargs.err" -Raw)" }
+              try { $ok = (Invoke-WebRequest 'http://127.0.0.1:4747/' -UseBasicParsing).StatusCode -eq 200 } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $ok) { throw 'no-argument launch: GET / did not answer 200' }
+            Invoke-WebRequest 'http://127.0.0.1:4747/api/local/quit' -Method Post -Headers @{ Origin = 'http://127.0.0.1:4747' } -UseBasicParsing | Out-Null
+            if (-not $q.WaitForExit(15000)) { throw 'Quit app: still running after 15 s' }
+            if ($q.ExitCode -ne 0) { throw "Quit app: exit code $($q.ExitCode)" }
+            'no-argument launch and Quit app ok'
+          } finally { if (-not $q.HasExited) { Stop-Process -Id $q.Id -Force } }
       - uses: actions/upload-artifact@v4
         with:
           name: dist-windows
