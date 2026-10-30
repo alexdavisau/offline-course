@@ -19,7 +19,7 @@ import { seatedText, LOBBY_LINE } from "./event_entry.js";
 import { storyArea } from "./story.js";
 import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
-import { practiceOs, showOsBlocks, toolCheckMode, toolCommandText } from "../practice_os.js";
+import { osFamily, practiceOs, showOsBlocks, toolCheckMode, toolCommandText } from "../practice_os.js";
 import { practiceOsControl } from "./account.js";
 
 // ---------- "doing it on" (tested in tests/js/practice_os_control.test.mjs) ----------
@@ -1943,7 +1943,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   async function checkWithRetries(typed) {
     for (let tries = 0; ; tries++) {
       try {
-        return await trusted(() => api.check(id, key, typed, wa.baseSeq()));
+        return await trusted(() => api.check(id, key, typed, wa.baseSeq(), l.tool ? osFamily(os) : null));
       } catch (e) {
         const busyServer = e.status === 503 || e.status === 429;
         if (!member || !busyServer || tries >= MAX_CHECK_RETRIES) throw e;

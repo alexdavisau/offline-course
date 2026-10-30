@@ -56,6 +56,35 @@ fn tool_no_version() {
     );
 }
 
+/// The no-version message names what the learner types on their OS (the
+/// lesson's `display` for it), and only pasted mode asks for a paste
+/// (final review M1).
+#[test]
+fn tool_no_version_names_the_command_for_the_os_and_the_mode() {
+    use trainer::check::tool::{check_tool_output_as, ToolMode};
+    let s: CheckSpec = toml::from_str(
+        "type = \"tool\"\nname = \"Python\"\ncommand = [\"python3\", \"--version\"]\nversion = 'Python (\\d+\\.\\d+)'\nmin_version = \"3.10\"\ndisplay = { windows = \"py --version\" }\n",
+    )
+    .unwrap();
+    let msg = |os, mode| check_tool_output_as(&s, "nothing", os, mode).failures;
+    assert_eq!(
+        msg(Some("windows"), ToolMode::Pasted),
+        ["no version found in that output: run py --version and paste everything it prints"]
+    );
+    // No display for this OS, or no OS known: `command` as written.
+    for os in [Some("macos"), None] {
+        assert_eq!(
+            msg(os, ToolMode::Pasted),
+            ["no version found in that output: run python3 --version and paste everything it prints"]
+        );
+    }
+    // A direct run shows no paste box: it says where to look instead.
+    assert_eq!(
+        msg(Some("windows"), ToolMode::Direct),
+        ["no version found in what py --version printed: run it in a terminal to see what it prints"]
+    );
+}
+
 #[test]
 fn tool_two_versions_uses_first() {
     // The first match decides, even when a later one would pass.
@@ -320,6 +349,44 @@ async fn direct_run_too_old_fails_with_the_version() {
     );
 }
 
+/// What a direct run's failure names: the lesson's `display` for the app's
+/// OS family, and never a paste box the page doesn't show (final review M1).
+#[cfg(feature = "local")]
+const DISPLAY: &str =
+    "\ndisplay = { windows = \"win-cmd --version\", macos = \"mac-cmd --version\", linux = \"linux-cmd --version\" }";
+
+#[cfg(feature = "local")]
+fn shown_here() -> String {
+    format!(
+        "{}-cmd --version",
+        trainer::platform::os_family()
+            .replace("windows", "win")
+            .replace("macos", "mac")
+    )
+}
+
+#[cfg(feature = "local")]
+#[tokio::test]
+async fn direct_run_without_a_version_names_the_command_for_this_os() {
+    let f = local(&format!(
+        "{}{DISPLAY}",
+        helper_command(&["out", "no version here"])
+    ));
+    let (status, v) = send(
+        &f.app,
+        post("/api/lessons/setup/get-set-up/tool", json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["failures"],
+        json!([format!(
+            "no version found in what {} printed: run it in a terminal to see what it prints",
+            shown_here()
+        )])
+    );
+}
+
 #[cfg(feature = "local")]
 #[tokio::test]
 async fn direct_run_of_a_missing_program_says_so() {
@@ -341,12 +408,10 @@ async fn direct_run_of_a_missing_program_says_so() {
 async fn direct_run_kills_a_hung_program_after_ten_seconds() {
     let pids = tempfile::tempdir().unwrap();
     let pid_file = pids.path().join("pid");
-    let f = local(&helper_command(&[
-        "pidfile",
-        pid_file.to_str().unwrap(),
-        "sleep",
-        "60000",
-    ]));
+    let f = local(&format!(
+        "{}{DISPLAY}",
+        helper_command(&["pidfile", pid_file.to_str().unwrap(), "sleep", "60000"])
+    ));
     let started = std::time::Instant::now();
     let (status, v) = send(
         &f.app,
@@ -356,7 +421,13 @@ async fn direct_run_kills_a_hung_program_after_ten_seconds() {
     let took = started.elapsed();
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(v["passed"], false, "{v}");
-    assert!(v["failures"][0].as_str().unwrap().contains("10 s"), "{v}");
+    assert_eq!(
+        v["failures"],
+        json!([format!(
+            "{} didn't finish within 10 s: run it in a terminal to see what it prints",
+            shown_here()
+        )])
+    );
     assert!(took < std::time::Duration::from_secs(15), "{took:?}");
     let pid: u32 = std::fs::read_to_string(&pid_file)
         .unwrap()
@@ -471,7 +542,10 @@ async fn server_has_no_direct_run() {
 
     let modules = tempfile::tempdir().unwrap();
     // Never run: the server has no direct run.
-    module(modules.path(), r#"["nvim", "--version"]"#);
+    module(
+        modules.path(),
+        "[\"nvim\", \"--version\"]\ndisplay = { windows = \"nvim.exe --version\" }",
+    );
     let data = tempfile::tempdir().unwrap();
     let (loaded, errors) = load_modules(modules.path());
     assert!(errors.is_empty(), "{errors:?}");
@@ -542,4 +616,27 @@ async fn server_has_no_direct_run() {
     .await;
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(v["passed"], true, "{v}");
+    // No version: the message names what the page told the learner to run
+    // on their practice OS, when the page says which (final review M1).
+    let no_version = |os: Option<&str>| {
+        let mut body = json!({"answer": "command not found"});
+        if let Some(os) = os {
+            body["os"] = json!(os);
+        }
+        req("POST", "/api/lessons/setup/get-set-up/check", Some(body))
+    };
+    let (status, v) = send(&app, no_version(Some("windows"))).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["failures"],
+        json!(["no version found in that output: run nvim.exe --version and paste everything it prints"])
+    );
+    for os in [None, Some("linux"), Some("plan9")] {
+        let (_, v) = send(&app, no_version(os)).await;
+        assert_eq!(
+            v["failures"],
+            json!(["no version found in that output: run nvim --version and paste everything it prints"]),
+            "{os:?}"
+        );
+    }
 }

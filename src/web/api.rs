@@ -27,7 +27,10 @@ use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::command::run_process;
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
-use crate::check::tool::{cap_output, command_text, TOOL_TIMEOUT_SECS};
+use crate::check::tool::{
+    cap_output, check_tool_output_as, command_text, direct_timeout_message,
+    direct_unreadable_message, shown_command, ToolMode, TOOL_TIMEOUT_SECS,
+};
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
@@ -1319,6 +1322,16 @@ struct CheckBody {
     /// The `seq` of the draft the page read, as on a file save.
     #[serde(default)]
     base_seq: Option<i64>,
+    /// A `tool` lesson's practice OS family as the page shows it
+    /// (`windows`, `macos` or `linux`), so a message names the command the
+    /// page told the learner to run (its `display`); anything else is
+    /// ignored, and without it the message names `command`.
+    #[serde(default)]
+    os: Option<String>,
+    /// Set by the direct run (`POST …/tool`), never by the page: the output
+    /// came from running the command here, and no paste box is shown.
+    #[serde(skip)]
+    direct: bool,
 }
 
 /// The boxes of an `answers` lesson; `None` for any other lesson.
@@ -1424,7 +1437,15 @@ async fn check_and_record(
         answer,
         answers,
         base_seq,
+        os,
+        direct,
     } = body;
+    let tool_os = os.filter(|o| matches!(o.as_str(), "windows" | "macos" | "linux"));
+    let tool_mode = if direct {
+        ToolMode::Direct
+    } else {
+        ToolMode::Pasted
+    };
     // `answers` belongs to answers lessons only; other lessons ignore it.
     let answers = answers.filter(|_| answer_items(t.lesson()).is_some());
     if let Some(a) = &answers {
@@ -1466,14 +1487,24 @@ async fn check_and_record(
                 d => (d, None),
             };
             let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
+            // A `tool` check runs nothing: it reads the output, naming the
+            // command for the learner's OS and the mode in its messages.
             // On the server the learner's files, if any, go to the sandbox.
-            let (outcome, fault) = match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
-                Ok(exec) => {
-                    let o = run_in_with(m, l, &inputs.dir, answer, answers, exec.get());
-                    refusal = exec.refusal();
-                    (o, exec.fault())
+            let (outcome, fault) = if let CheckSpec::Tool { .. } = &l.check {
+                let text = answer.unwrap_or("");
+                (
+                    check_tool_output_as(&l.check, text, tool_os.as_deref(), tool_mode),
+                    false,
+                )
+            } else {
+                match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
+                    Ok(exec) => {
+                        let o = run_in_with(m, l, &inputs.dir, answer, answers, exec.get());
+                        refusal = exec.refusal();
+                        (o, exec.fault())
+                    }
+                    Err(why) => (CheckOutcome::from_failures(vec![why]), true),
                 }
-                Err(why) => (CheckOutcome::from_failures(vec![why]), true),
             };
             Ok(Ran {
                 outcome,
@@ -1623,7 +1654,7 @@ async fn tool(
             "this lesson has no tool to check",
         ));
     };
-    let command = command.clone();
+    let (command, spec) = (command.clone(), t.lesson().check.clone());
     let g = gate(&state, &who, &t, event_gate::Action::Check)?;
     // It starts the module's program: a download asks first, always.
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Tool)?;
@@ -1646,20 +1677,14 @@ async fn tool(
         let out = json!({"passed": false, "failures": [why], "criteria": null, "output": null});
         Ok(Json(out).into_response())
     };
+    // A direct run is on this computer, so the learner types the lesson's
+    // command for this OS; the page shows no paste box in this mode.
+    let os = crate::platform::os_family();
+    let shown = || shown_command(&spec, Some(os)).unwrap_or_else(|| command_text(&command));
     let output = match ran {
-        Ok(p) if p.timed_out => {
-            return failed(format!(
-                "{} didn't finish within {TOOL_TIMEOUT_SECS} s: run it yourself and paste what it prints",
-                command_text(&command)
-            ))
-        }
+        Ok(p) if p.timed_out => return failed(direct_timeout_message(&shown())),
         // A pipe read only in part may have lost the version: not checked.
-        Ok(p) if p.output_lost => {
-            return failed(format!(
-                "what {} printed couldn't be read in full: run it yourself and paste what it prints",
-                command_text(&command)
-            ))
-        }
+        Ok(p) if p.output_lost => return failed(direct_unreadable_message(&shown())),
         Ok(p) => {
             let gap = !p.stdout.is_empty() && !p.stderr.is_empty() && !p.stdout.ends_with('\n');
             let joined = format!("{}{}{}", p.stdout, if gap { "\n" } else { "" }, p.stderr);
@@ -1672,6 +1697,8 @@ async fn tool(
         answer: Some(output.clone()),
         answers: None,
         base_seq,
+        os: Some(os.to_string()),
+        direct: true,
     };
     let mut out = check_and_record(state, headers, id, key, check).await?;
     out["output"] = json!(output);

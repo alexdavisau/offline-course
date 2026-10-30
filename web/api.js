@@ -176,9 +176,11 @@ export const dismissFile = (id, key, name, timeoutMs = 0, seen = null) =>
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
 // An array is a multi-answer lesson's boxes, in order, sent as `answers`.
-// `baseSeq` is the saved draft's `seq`, as on a file save.
-export const check = (id, key, answer, baseSeq = null) =>
-  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq });
+// `baseSeq` is the saved draft's `seq`, as on a file save. `os` is a tool
+// lesson's practice OS family, so a "no version found" message names the
+// command the page showed for it.
+export const check = (id, key, answer, baseSeq = null, os = null) =>
+  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq, ...(os ? { os } : {}) });
 // A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
 export const readAnswers = (id, key, timeoutMs = 0) => request("GET", `${lessonPath(id, key)}/answers`, undefined, undefined, undefined, timeoutMs);
 export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(JSON.stringify(answers))));

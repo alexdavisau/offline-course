@@ -223,6 +223,11 @@ fn shapes() -> &'static [(Regex, Reason)] {
                 r"no version found in that output: run .+ and paste everything it prints".into(),
                 Reason::NoAnswer,
             ),
+            // The same from the local app's direct run, which shows no paste box.
+            (
+                r"no version found in what .+ printed: run it in a terminal to see what it prints".into(),
+                Reason::NoAnswer,
+            ),
             (r"the check script crashed: .*".into(), Reason::Crashed),
             (r"unexpected row \(.*\)".into(), Reason::ExtraRows),
             (r"1 expected row is missing|[0-9]+ expected rows are missing".into(), Reason::RowsMissing),
@@ -275,6 +280,10 @@ pub const KNOWN_SHAPES: &[(&str, Reason)] = &[
     ("found Neovim 0.9.5; this course needs 0.10 or later", Reason::WrongAnswer),
     (
         "no version found in that output: run nvim --version and paste everything it prints",
+        Reason::NoAnswer,
+    ),
+    (
+        "no version found in what py --version printed: run it in a terminal to see what it prints",
         Reason::NoAnswer,
     ),
     ("write a query first", Reason::NoAnswer),

@@ -33,15 +33,66 @@ pub fn cap_output(mut text: String, cut: bool) -> String {
     text
 }
 
+/// How the output reached the check: pasted by the learner, or from the
+/// local app's direct run, where the page shows no paste box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolMode {
+    Pasted,
+    Direct,
+}
+
+/// What the learner types for this tool on OS family `os` (`windows`,
+/// `macos` or `linux`; a `linux-*` practice OS counts as `linux`): the
+/// lesson's `display` for it where there is one, otherwise `command` as
+/// written ([`command_text`]). The page shows the same (`toolCommandText`
+/// in `web/practice_os.js`). `None` for any spec other than `tool`.
+pub fn shown_command(spec: &CheckSpec, os: Option<&str>) -> Option<String> {
+    let CheckSpec::Tool {
+        command, display, ..
+    } = spec
+    else {
+        return None;
+    };
+    let family = os.map(|o| if o.starts_with("linux") { "linux" } else { o });
+    let shown = family
+        .and_then(|f| display.get(f))
+        .filter(|d| !d.trim().is_empty())
+        .cloned();
+    Some(shown.unwrap_or_else(|| command_text(command)))
+}
+
+/// A direct run that didn't finish within [`TOOL_TIMEOUT_SECS`].
+pub fn direct_timeout_message(shown: &str) -> String {
+    format!("{shown} didn't finish within {TOOL_TIMEOUT_SECS} s: run it in a terminal to see what it prints")
+}
+
+/// A direct run whose output couldn't be read in full.
+pub fn direct_unreadable_message(shown: &str) -> String {
+    format!(
+        "what {shown} printed couldn't be read in full: run it in a terminal to see what it prints"
+    )
+}
+
+/// [`check_tool_output_as`] for pasted output, naming `command` as written.
+pub fn check_tool_output(spec: &CheckSpec, text: &str) -> CheckOutcome {
+    check_tool_output_as(spec, text, None, ToolMode::Pasted)
+}
+
 /// Reads the version from `text` and compares it with the minimum. `\r` is
 /// dropped first (Windows output pasted as is); the first match of
 /// `version` decides. Versions compare as dotted numbers, part by part,
 /// with missing parts counting as 0 (`0.10` is `0.10.0`, later than `0.9.5`).
+/// With no version, the message names what the learner types on `os`
+/// ([`shown_command`]) and, in pasted mode only, asks for a paste.
 /// Any spec other than `tool` fails: it has no version to read.
-pub fn check_tool_output(spec: &CheckSpec, text: &str) -> CheckOutcome {
+pub fn check_tool_output_as(
+    spec: &CheckSpec,
+    text: &str,
+    os: Option<&str>,
+    mode: ToolMode,
+) -> CheckOutcome {
     let CheckSpec::Tool {
         name,
-        command,
         version,
         min_version,
         ..
@@ -59,10 +110,15 @@ pub fn check_tool_output(spec: &CheckSpec, text: &str) -> CheckOutcome {
         .map(|m| m.as_str().to_string())
         .filter(|v| parse_dotted(v).is_some());
     let Some(found) = found else {
-        return fail(format!(
-            "no version found in that output: run {} and paste everything it prints",
-            command_text(command)
-        ));
+        let shown = shown_command(spec, os).unwrap_or_default();
+        return fail(match mode {
+            ToolMode::Pasted => format!(
+                "no version found in that output: run {shown} and paste everything it prints"
+            ),
+            ToolMode::Direct => format!(
+                "no version found in what {shown} printed: run it in a terminal to see what it prints"
+            ),
+        });
     };
     match (parse_dotted(&found), parse_dotted(min_version)) {
         (Some(have), Some(need)) if at_least(&have, &need) => CheckOutcome::from_failures(vec![]),
