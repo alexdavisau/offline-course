@@ -1,0 +1,134 @@
+# Mirrors scripts/gates10.sh on three OSes. Manual or measurement-tag only until Alex sets the trigger
+# (Plan 10 Task 12 Step 2): dispatch needs this file on the default branch; a tag push `ci-measure-*`
+# runs it from any branch.
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['ci-measure-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  # The sandbox tests need OUR runtime (with _sqlite3). It is untracked and is built with Docker
+  # from deploy/python-wasi.Dockerfile; cached on the files that define it, then handed to the
+  # test jobs as one tarball (keeps file times, which the precompiled .pyc files check).
+  runtime:
+    name: python-wasi runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the runtime
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: python-wasi-runtime.tar.gz
+          key: python-wasi-${{ hashFiles('third_party/python-wasi/VERSIONS.txt', 'deploy/python-wasi.Dockerfile') }}
+      - name: Build the runtime (Docker, checked against VERSIONS.txt)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build-python-wasi-ci.sh -o python-wasi-runtime.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-wasi-runtime
+          path: python-wasi-runtime.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
+  gates:
+    name: gates (${{ matrix.os }})
+    needs: runtime
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-wasi-runtime
+          path: ${{ runner.temp }}/rt
+      - name: Install the runtime where the tests look
+        run: |
+          mkdir -p third_party/python-wasi/runtime
+          tar -xzf "${RUNNER_TEMP}/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
+          test -f third_party/python-wasi/runtime/python.wasm
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/tester/package-lock.json
+      - name: Install tester dependencies
+        run: npm ci --ignore-scripts
+        working-directory: tools/tester
+
+      # Neovim for the pty tests. They are unix only (tests/pty.rs drives /bin/sh and a unix pty),
+      # so nothing is installed on Windows.
+      - name: Install Neovim (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y neovim
+      - name: Install Neovim (macOS)
+        if: runner.os == 'macOS'
+        run: brew install neovim
+      - name: Versions
+        run: |
+          rustc --version; cargo --version; node --version
+          if command -v nvim >/dev/null; then nvim --version | head -1; fi
+
+      - name: fmt
+        run: cargo fmt --check
+
+      - name: clippy default
+        run: cargo clippy --all-targets -- -D warnings
+      - name: clippy sandbox
+        run: cargo clippy --all-targets --features sandbox -- -D warnings
+      - name: clippy no-default+sandbox
+        run: cargo clippy --all-targets --no-default-features --features sandbox -- -D warnings
+
+      # scripts/ci-cargo-test.sh passes a run whose only failures are the known ones (lesson_link_rules),
+      # as scripts/gates10.sh does.
+      - name: test default
+        run: scripts/ci-cargo-test.sh
+      - name: test sandbox
+        run: scripts/ci-cargo-test.sh --features sandbox
+      - name: test no-default+sandbox
+        run: scripts/ci-cargo-test.sh --no-default-features --features sandbox
+      - name: pty (ignored)
+        if: runner.os != 'Windows'
+        run: scripts/ci-cargo-test.sh --test pty -- --ignored
+
+      - name: node tests/js
+        run: node --test tests/js/*.test.mjs
+      - name: node tester unit
+        run: |
+          UNIT=()
+          for f in tools/tester/test/*.test.mjs; do
+            case "$f" in *.e2e.test.mjs) ;; *) [ -f "$f" ] && UNIT+=("$f");; esac
+          done
+          [ "${#UNIT[@]}" -gt 0 ] || { echo "no unit test files found"; exit 1; }
+          node --test "${UNIT[@]}"
+
+      - name: validate modules
+        run: cargo run -q -- validate modules/*
