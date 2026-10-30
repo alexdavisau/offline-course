@@ -23,10 +23,12 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: "1"
-  # Line tables only (file:line in backtraces, no variable or type info): ci-measure-2's Linux job
-  # ran out of disk linking ~100 test binaries with full debug info, twice over (two feature sets),
-  # and ld died with SIGBUS writing its memory-mapped output. CI only; local builds keep full info.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # No debug info, as Pinky's own gates build (CARGO_PROFILE_DEV_DEBUG=0 there): ci-measure-2's
+  # Linux job ran out of disk linking ~100 test binaries per feature set and ld died with SIGBUS
+  # writing its memory-mapped output. Measured on Pinky, one test binary (tests/health.rs) is
+  # 449 MB with full debug info, 179 MB with line tables only and 85 MB with none. Panic messages
+  # still name file and line (that comes from the panic location, not debug info).
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   # The sandbox tests need OUR runtime (with _sqlite3). It is untracked and is built with Docker
