@@ -470,6 +470,7 @@ impl Server {
             modules_dir: Some(modules.path().to_path_buf()),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let state = AppState::server(Arc::new(SharedModules::new(loaded, errors)), config).unwrap();
         let server = state.server.as_ref().unwrap();

@@ -93,6 +93,11 @@ pub struct ServeArgs {
     /// runs ten minutes after start-up [default: 24]
     #[arg(long, value_name = "HOURS", value_parser = clap::value_parser!(u64).range(1..=168))]
     pub update_check_hours: Option<u64>,
+    /// A folder of packaged apps for the "Get the app" page: it holds
+    /// `<version>/SHA256SUMS` and the files that list names, as
+    /// `scripts/package` writes them. Without it the page lists nothing
+    #[arg(long, value_name = "DIR")]
+    pub downloads_dir: Option<PathBuf>,
 }
 
 /// Hours between course update checks unless `--update-check-hours`
@@ -481,6 +486,8 @@ pub struct ServerConfig {
     pub facilitator_course_scope: crate::courses::policy::FacilitatorScope,
     /// Hours between course update checks (`--update-check-hours`, 1–168).
     pub update_check_hours: u64,
+    /// `--downloads-dir`: the packaged apps the server offers (Plan 10).
+    pub downloads_dir: Option<PathBuf>,
 }
 
 /// When session cookies carry `Secure`. `Auto` decides per request: yes
@@ -556,6 +563,7 @@ impl ServerConfig {
             update_check_hours: overrides
                 .update_check_hours
                 .unwrap_or(DEFAULT_UPDATE_CHECK_HOURS),
+            downloads_dir: overrides.downloads_dir,
         })
     }
 }

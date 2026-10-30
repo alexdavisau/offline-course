@@ -42,7 +42,7 @@ enum Command {
         sandbox_runtime: Option<PathBuf>,
     },
     /// Run the shared training server (no learner code runs on it)
-    Serve(trainer::server::ServeArgs),
+    Serve(Box<trainer::server::ServeArgs>),
     /// Count a learner's events and digest their ids (read-only, either
     /// role), to compare two stores after sync
     SyncAudit {
@@ -205,7 +205,7 @@ fn main() {
             }
         }
         Command::Serve(args) => {
-            if let Err(e) = run_serve(args) {
+            if let Err(e) = run_serve(*args) {
                 eprintln!("error: {e:#}");
                 std::process::exit(1);
             }

@@ -25,6 +25,7 @@ fn state(data: &Path) -> AppState {
         modules_dir: Some(data.to_path_buf()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     };
     AppState::server(Arc::new(SharedModules::new(vec![], vec![])), config).unwrap()
 }

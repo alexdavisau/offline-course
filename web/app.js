@@ -16,6 +16,7 @@ import { accountView } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
+import { getAppView } from "./views/get_app.js";
 import { facilitatorEventsView, eventFormView } from "./views/facilitator_events.js";
 import { facilitatorRosterView } from "./views/facilitator_roster.js";
 import { facilitatorConsoleView } from "./views/facilitator_console.js";
@@ -145,6 +146,9 @@ function renderHeader() {
   if (eventsLink) eventsLink.hidden = !isFacilitator();
   // Course management: server role, admin or facilitator (E25: the local
   // app's /api/me lists admin too, so the role alone isn't enough).
+  // Get the app: server role, signed in.
+  const getAppLink = document.querySelector('[data-nav="get-app"]');
+  if (getAppLink) getAppLink.hidden = !(isServer() && me.id);
   const manageLink = document.querySelector('[data-nav="manage"]');
   if (manageLink) manageLink.hidden = !canManage();
   document.body.classList.toggle("signed-out", isServer() && !me.id);
@@ -521,6 +525,9 @@ async function route() {
     } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
       setNav(null);
       show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved }));
+    } else if (parts[0] === "get-app" && parts.length === 1 && isServer() && me.id) {
+      setNav("get-app");
+      show(await getAppView({ prefs }));
     } else if (parts[0] === "profiles" && parts.length === 1 && !isServer()) {
       setNav(null);
       show(await profilesView({ prefs, onSwitched: switchedProfile, onPrefs: prefsSaved }, ctx));

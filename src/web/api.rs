@@ -2497,6 +2497,7 @@ mod tests {
             modules_dir: Some(data.path().to_path_buf()),
             facilitator_course_scope: Default::default(),
             update_check_hours: crate::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let server = AppState::server(shared(), config).unwrap();
         for l in m.lessons() {

@@ -311,6 +311,11 @@ export const assignmentProgress = (id) => request("GET", `/api/manage/assignment
 // {id, course, title, chapters, due_on, assigned_by, done, total, status, missing_chapters}.
 export const assigned = () => request("GET", "/api/assigned");
 
+// The packaged apps this server offers (server role): {version, origin,
+// files: [{name, os, arch, kind, bytes, sha256}]}; each file is at
+// /downloads/<name>.
+export const downloads = () => request("GET", "/api/downloads");
+
 // Manage → Insights (Plan 2g; server role, admin or facilitator). Every
 // view nests `meta: {computed_at, rows_read, skipped_rows, anomalies}`;
 // times are Unix seconds and ratios `{n, d, pct}` (pct null for small

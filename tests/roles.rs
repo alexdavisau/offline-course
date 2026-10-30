@@ -92,6 +92,7 @@ impl Server {
             modules_dir: Some(modules),
             facilitator_course_scope: scope,
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let gh = github_stub::FakeGithub::new();
         let hooks = ServerHooks {

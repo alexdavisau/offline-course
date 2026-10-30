@@ -85,6 +85,7 @@ impl Env {
             modules_dir: Some(tmp.path().join("bundled")),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = log.clone();

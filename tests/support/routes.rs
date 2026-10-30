@@ -73,6 +73,9 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/event/leaderboard"),
     // "Assigned to you" (Plan 2e Task 8, server role, session).
     (Method::GET, "/api/assigned"),
+    // "Get the app" (Plan 10 Task 11, server role, session).
+    (Method::GET, "/api/downloads"),
+    (Method::GET, "/downloads/{name}"),
     (Method::POST, "/api/sync/pair"),
     (Method::POST, "/api/sync/push"),
     (Method::GET, "/api/sync/pull"),

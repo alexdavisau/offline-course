@@ -2225,3 +2225,9 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
   .notebook[data-open="false"] .notebook-toggle::after { content: "▸"; }
   .notebook[data-open="false"] .notebook-list { display: none; }
 }
+
+/* Get the app */
+.get-app-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.get-app-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.get-app-file details { flex-basis: 100%; }
+.get-app-sum, .get-app-address { overflow-wrap: anywhere; }

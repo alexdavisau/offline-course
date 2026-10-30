@@ -29,6 +29,7 @@ pub mod auth;
 mod authoring;
 pub mod client_ip;
 mod courses;
+mod downloads;
 mod event;
 mod facilitator;
 mod groups;
@@ -433,6 +434,8 @@ pub fn app(state: AppState) -> Router {
             .merge(event::routes())
             // "Assigned to you" (Plan 2e Task 8).
             .merge(assigned::routes())
+            // "Get the app" (Plan 10 Task 11).
+            .merge(downloads::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_session,
@@ -744,6 +747,11 @@ async fn assets(method: Method, uri: Uri, headers: HeaderMap) -> Response {
     }
     if path == "module-assets" || path.starts_with("module-assets/") {
         return api::no_asset();
+    }
+    // Nor is a download path that matched no route (a longer path, or the
+    // local app, which offers none).
+    if path == "downloads" || path.starts_with("downloads/") {
+        return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
     }
     if path == "api" || path.starts_with("api/") {
         return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();

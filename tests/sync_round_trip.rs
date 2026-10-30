@@ -100,6 +100,7 @@ impl Server {
             modules_dir: Some(dir.into()),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let state = AppState::server(modules_in(dir), config).unwrap();
         let task = Some(serve(state.clone(), listener));

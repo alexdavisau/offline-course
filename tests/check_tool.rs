@@ -456,6 +456,7 @@ async fn server_has_no_direct_run() {
         modules_dir: Some(modules.path().to_path_buf()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     };
     let state = AppState::server(shared, config).unwrap();
     let server = state.server.as_ref().unwrap();
