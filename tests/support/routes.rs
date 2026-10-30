@@ -61,6 +61,8 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/sync-client/unpair"),
     (Method::POST, "/api/sync-client/download/{id}/{version}"),
     (Method::POST, "/api/modules/{id}/{version}/trust"),
+    // "Quit app" (local role only): stops the local app.
+    (Method::POST, "/api/local/quit"),
     // Device pairing (server role): the account side behind the session,
     // the device side behind `Authorization`.
     (Method::POST, "/api/account/pairing-keys"),

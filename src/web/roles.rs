@@ -297,6 +297,8 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     (Method::POST, "/api/sync-client/download/{id}/{version}"),
     // Trusts a downloaded module's code before it first runs (local role).
     (Method::POST, "/api/modules/{id}/{version}/trust"),
+    // "Quit app": stops the local app (local role, Origin-checked).
+    (Method::POST, "/api/local/quit"),
     // The pane's trust preflight; 409 on the server, like the socket.
     (Method::POST, "/api/pty/{id}/{key}/ready"),
     // Device pairing, account side (Task 8, server role, session).
