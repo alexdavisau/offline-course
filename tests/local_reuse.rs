@@ -1,6 +1,8 @@
-//! A second `trainer local` on a busy port: when the program there is this
-//! app, it says so (and opens the browser on it with `--open`) and exits 0;
-//! anything else is still the bind error (final review I2).
+//! The packaged app's lifecycle (final review I2). A second `trainer local`
+//! on a busy port: when the program there is this app, it says so (and
+//! opens the browser on it with `--open`) and exits 0; anything else is
+//! still the bind error. `POST /api/local/quit` stops the app, behind the
+//! same Host/Origin guard as every other local change.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -35,6 +37,45 @@ fn local(port: u16, data: &Path, extra: &[&str]) -> Command {
 
 /// Kills the first app however the test ends.
 struct Running(Child);
+
+impl Running {
+    /// Its exit status, if it exits within `secs`.
+    fn exits_within(&mut self, secs: u64) -> Option<std::process::ExitStatus> {
+        for _ in 0..secs * 10 {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                return Some(status);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        None
+    }
+}
+
+/// One request to the app as a browser on its page would send it, with
+/// `origin` if given: the status and the body.
+fn http(port: u16, method: &str, path: &str, origin: Option<&str>) -> (u16, String) {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let origin = origin
+        .map(|o| format!("origin: {o}\r\n"))
+        .unwrap_or_default();
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\n{origin}content-length: 0\r\nconnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut res = String::new();
+    s.read_to_string(&mut res).unwrap();
+    let status = res
+        .split(' ')
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    let body = res
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_string())
+        .unwrap_or_default();
+    (status, body)
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
@@ -150,4 +191,28 @@ fn a_second_launch_with_open_opens_the_browser_on_it() {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     panic!("the browser was not opened on {want}");
+}
+
+#[test]
+fn quit_stops_the_app_and_only_from_its_own_page() {
+    let data = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let mut app = start(port, data.path());
+    let own = format!("http://127.0.0.1:{port}");
+    // A page elsewhere, or a request with no Origin, can't stop it.
+    assert_eq!(http(port, "POST", "/api/local/quit", None).0, 403);
+    assert_eq!(
+        http(port, "POST", "/api/local/quit", Some("http://evil.example")).0,
+        403
+    );
+    // Nor can a GET (a link or an image).
+    assert_eq!(http(port, "GET", "/api/local/quit", None).0, 405);
+    assert!(app.exits_within(1).is_none(), "the app stopped");
+    let (status, body) = http(port, "POST", "/api/local/quit", Some(&own));
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"ok\":true"), "{body}");
+    let status = app.exits_within(10).expect("the app is still running");
+    assert!(status.success(), "{status}");
+    // The port is free again.
+    TcpListener::bind(("127.0.0.1", port)).unwrap();
 }

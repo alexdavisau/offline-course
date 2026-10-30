@@ -394,6 +394,9 @@ async fn server_role_never_runs_learner_code() {
     }
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
     assert!(!s.data.path().join("work").exists());
+    // Quitting is the local app's alone: the server has no such route.
+    let (status, _) = send(&s.app, json_req("POST", "/api/local/quit", json!({}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

@@ -109,6 +109,8 @@ export const savePrefs = (p) => request("PUT", "/api/prefs", p);
 // Who is signed in: {role: "server", id, username, display_name, roles} or
 // 401 on the server; {role: "local", roles, display_name} in the local app.
 export const me = () => request("GET", "/api/me");
+// The local app only: stops it (the header's "Quit app").
+export const quitApp = () => request("POST", "/api/local/quit");
 export const login = (username, password) => request("POST", "/api/login", { username, password });
 export const logout = () => request("POST", "/api/logout");
 // Invite and reset links: the secret goes in the body, never in a path or

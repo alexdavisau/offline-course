@@ -459,7 +459,7 @@ fn run_local(
     let modules = Arc::new(modules);
 
     let modules_dir = modules_dir.to_path_buf();
-    rt.block_on(async move {
+    let served = rt.block_on(async move {
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
         // Listening already: the built-in Python starts in the background,
@@ -487,10 +487,37 @@ fn run_local(
                 eprintln!("could not open a browser: {e}");
             }
         }
-        axum::serve(listener, app(state)).await?;
-        Ok(())
-    })
+        // "Quit app" (`POST /api/local/quit`): stop taking connections, let
+        // requests in flight finish, but wait no more than QUIT_GRACE for them
+        // (an open terminal's socket would hold a graceful shutdown forever).
+        let quit = state.quit.clone();
+        let (stopping, stopped) = tokio::sync::oneshot::channel::<()>();
+        let serve = axum::serve(listener, app(state)).with_graceful_shutdown(async move {
+            quit.notified().await;
+            println!("Quitting: the page asked the app to stop");
+            let _ = stopping.send(());
+        });
+        tokio::select! {
+            served = serve => served?,
+            () = async {
+                match stopped.await {
+                    Ok(()) => tokio::time::sleep(QUIT_GRACE).await,
+                    Err(_) => std::future::pending().await,
+                }
+            } => {}
+        }
+        println!("Training has stopped");
+        anyhow::Ok(())
+    });
+    // Tasks still running (a sync, a terminal's reader) are dropped here
+    // rather than waited for.
+    rt.shutdown_timeout(QUIT_GRACE);
+    served
 }
+
+/// How long a quit waits for requests in flight, and then for the tasks
+/// they left, before the app exits anyway.
+const QUIT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The address of this app when it is the program answering on `port`:
 /// its `/healthz` answers 200 as the local role with the app's marker.

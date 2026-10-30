@@ -17,6 +17,7 @@ import { adminUsersView } from "./views/admin_users.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
 import { getAppView } from "./views/get_app.js";
+import { quitButton, stoppedView } from "./views/quit.js";
 import { facilitatorEventsView, eventFormView } from "./views/facilitator_events.js";
 import { facilitatorRosterView } from "./views/facilitator_roster.js";
 import { facilitatorConsoleView } from "./views/facilitator_console.js";
@@ -138,6 +139,8 @@ function renderHeader() {
   // In the local app the name opens the profiles page.
   else if (learner) end.push(h("a", { class: "learner account-link", href: "#/profiles", title: "Profiles", "aria-label": `Profiles: ${learner.name}` }, icon("user"), h("span", { class: "account-name" }, learner.name)));
   if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
+  // The local app has no window to close: the page stops it (I2).
+  if (me && me.role === "local") end.push(quitButton(quitDeps));
   // The configurator is admin only (always the case in the local app).
   const themeLink = document.querySelector('[data-nav="theme"]');
   if (themeLink) themeLink.hidden = !isAdmin();
@@ -375,6 +378,20 @@ async function signOut() {
   afterLogin = null;
   signedOut();
 }
+
+/** What "Quit app" needs from the page. */
+const quitDeps = {
+  confirm: (q) => confirm(q),
+  quit: api.quitApp,
+  unsaved: unsavedWork,
+  stopped() {
+    // Typing left unsaved was agreed to be lost: no "leave this page?" prompt.
+    discardOpenDrafts();
+    document.body.replaceChildren(stoppedView());
+    document.title = "Training (stopped)";
+  },
+  failed: (e) => alert(`The app didn't stop: ${e.message}`),
+};
 
 /** Re-reads progress after a pass so the XP and streak chips keep up. */
 async function refreshHeader() {

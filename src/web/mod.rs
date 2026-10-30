@@ -255,6 +255,9 @@ pub struct AppState {
     /// it is missing.
     #[cfg(all(feature = "local", feature = "sandbox"))]
     pub python: LocalSandbox,
+    /// Notified by the local app's `POST /api/local/quit`: `trainer local`
+    /// waits on it to shut the server down gracefully.
+    pub quit: Arc<tokio::sync::Notify>,
 }
 
 impl AppState {
@@ -347,6 +350,7 @@ impl AppState {
             sandbox: None,
             #[cfg(all(feature = "local", feature = "sandbox"))]
             python: None,
+            quit: Arc::new(tokio::sync::Notify::new()),
         })
     }
 
@@ -422,6 +426,8 @@ pub fn app(state: AppState) -> Router {
         learner = learner
             .merge(sync_client::routes())
             .merge(trust::routes())
+            // "Quit app" in the header (final review I2).
+            .route("/api/local/quit", post(quit))
             // A wrong method is a JSON 405, as on the server.
             .method_not_allowed_fallback(method_not_allowed);
     }
@@ -463,6 +469,16 @@ pub fn app(state: AppState) -> Router {
         ))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
+}
+
+/// `POST /api/local/quit` (local role only): asks `trainer local` to stop.
+/// The answer goes out first, as the shutdown is graceful: requests in
+/// flight finish, then the process exits. The guard's Origin rule keeps
+/// another site from stopping the app (a POST needs this app's Origin).
+async fn quit(State(state): State<AppState>) -> Json<serde_json::Value> {
+    // A stored permit: `trainer local` stops even if it isn't waiting yet.
+    state.quit.notify_one();
+    Json(serde_json::json!({ "ok": true }))
 }
 
 /// 405 for a path that exists without this method.

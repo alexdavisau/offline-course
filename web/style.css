@@ -1519,6 +1519,8 @@ select:focus-visible { border-color: var(--accent); }
   .account-name { display: none; }
   /* With the account icon there, sign-out lives on the account page. */
   .topbar-end:has(.account-link) .signout { display: none; }
+  /* The local app's Quit has nowhere else to live: it stays, as its icon. */
+  .topbar-end:has(.account-link) .signout.quit { display: inline-flex; }
   .topbar-end { flex-wrap: nowrap; gap: 6px; }
   .topbar nav a { white-space: nowrap; }
   /* Phones: the sign-out button is its icon (labelled for screen readers). */
