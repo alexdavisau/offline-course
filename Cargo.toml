@@ -1,6 +1,6 @@
 [package]
 name = "trainer"
-version = "0.7.1"
+version = "0.10.0"
 edition = "2021"
 description = "Offline course trainer: the local training app and the shared server"
 license = "0BSD"

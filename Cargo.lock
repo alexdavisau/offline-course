@@ -2420,7 +2420,7 @@ dependencies = [
 
 [[package]]
 name = "trainer"
-version = "0.7.1"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "argon2",

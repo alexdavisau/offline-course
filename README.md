@@ -15,7 +15,16 @@ Learners never see the `## Check` section; it is for authors and reviewers. `## 
 
 ## Quickstart
 
-Needs Rust (stable). The local app's modules in `modules/` need `python3` and `nvim` on `PATH`.
+Needs Rust (stable) to build from source. The local app runs on Windows, macOS and Linux (packages: `.tar.gz`, `.deb` and `.rpm` for x86_64 and aarch64, a universal `.dmg`, and `.msi` and `.zip` for Windows; see **Get the app**). What a learner needs depends on the course:
+
+| Course | Needs |
+| --- | --- |
+| Python | Python 3.10 or later, for the lessons that run your own code. Python checks are marked by the app's built-in sandbox, so nothing needs installing to be marked |
+| Vim, Neovim config | Neovim 0.10 or later. Their checks need no shell |
+| Shell | A Unix shell: built in on macOS and Linux; on Windows, WSL with a Linux distribution |
+| SQL, foundations, cases | Nothing |
+
+Each course that needs a tool starts with a **Get set up** chapter that shows the steps for your operating system and checks the result, either by running the check on your computer or from output you paste. On a machine with no browser, run `trainer local` over SSH: it prints the `ssh -L` line to use from your own computer.
 
 ```sh
 cargo run -- local --open
