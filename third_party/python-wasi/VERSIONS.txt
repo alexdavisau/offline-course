@@ -53,8 +53,16 @@ build_stdlib: lib/python3.15 (pruned: test, idlelib, tkinter, ensurepip, lib2to3
 # Measured 2026-10-19 on the Mac's installed tree and in python-wasi-build:3.15.0
 # on Pinky (1,218 files). `trainer serve` refuses a runtime whose python.wasm or
 # lib/ differs from build_wasm_sha256 and build_stdlib_sha256.
+# Re-recorded 2026-10-31 (Plan 10 CI fix 1): the 2026-10-19 value
+# (36bd6164dba50c9be2a6b1ea709a87e0036272160401b4f02d4ea87823ac54bb) did not
+# reproduce. Four .pyc files differed between builds: the generated
+# _sysconfigdata .py carried the build's clock into its .pyc header, and a
+# parallel compileall made three .pyc files depend on worker scheduling. The
+# Dockerfile now stamps that file with SOURCE_DATE_EPOCH and compiles in one
+# process; three rebuilds from the cached step-3 layer on Pinky gave the value
+# below. A runtime built before 2026-10-31 is refused: rebuild it.
 build_stdlib_files: 1218
-build_stdlib_sha256: 36bd6164dba50c9be2a6b1ea709a87e0036272160401b4f02d4ea87823ac54bb
+build_stdlib_sha256: 858d2f76c9ef4d7ccf8733835d74e35dc85717e21f899908bcf627406db36f9a
 
 ## wasi-libc licence texts (Alex approved 2026-10-19)
 # python.wasm statically links wasi-libc from wasi-sdk 33, whose VERSION file

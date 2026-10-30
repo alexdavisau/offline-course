@@ -46,6 +46,7 @@ sha256() {
 [ $# -eq 0 ] || die "usage: $0 (set PYWASI_HOST to build elsewhere)"
 wasm_size=$(field build_wasm_size)
 wasm_sha=$(field build_wasm_sha256)
+lib_sha=$(field build_stdlib_sha256)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/python-wasi-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -79,6 +80,11 @@ sum=$(sha256 "$new/python.wasm")
 if [ "$size" != "$wasm_size" ] || [ "$sum" != "$wasm_sha" ]; then
     die "the built python.wasm is $size bytes with SHA-256 $sum; VERSIONS.txt records $wasm_size and $wasm_sha"
 fi
+# The standard library's digest, as src/sandbox/runtime.rs computes it (the module doc's recipe).
+# sha256sum and `shasum -a 256` print the same "<hex>  ./<path>" lines.
+if command -v sha256sum >/dev/null 2>&1; then s256=(sha256sum); else s256=(shasum -a 256); fi
+lib=$(cd "$new/lib" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 "${s256[@]}" | "${s256[@]}" | cut -d' ' -f1)
+[ "$lib" = "$lib_sha" ] || die "the built lib/ has digest $lib; VERSIONS.txt records build_stdlib_sha256 $lib_sha"
 
 rm -rf "$dest"
 mv "$new" "$dest"

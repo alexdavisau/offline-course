@@ -23,6 +23,7 @@ field() {
 
 wasm_size=$(field build_wasm_size)
 wasm_sha=$(field build_wasm_sha256)
+lib_sha=$(field build_stdlib_sha256)
 work=$(mktemp -d "${TMPDIR:-/tmp}/python-wasi-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -49,6 +50,17 @@ if [ "$size" != "$wasm_size" ] || [ "$sum" != "$wasm_sha" ]; then
     # ALLOW_RUNTIME_HASH_MISMATCH=1: a measurement run may carry on and show the actual hash.
     if [ "${ALLOW_RUNTIME_HASH_MISMATCH:-0}" = 1 ]; then
         echo "::warning::$msg (ALLOW_RUNTIME_HASH_MISMATCH=1, continuing; expected $wasm_sha, actual $sum)"
+    else
+        die "$msg"
+    fi
+fi
+# The standard library's digest, as src/sandbox/runtime.rs computes it: checked here so a build
+# that does not reproduce fails in this job, not as a dozen sandbox test failures later.
+lib=$(cd "$new/lib" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+if [ "$lib" != "$lib_sha" ]; then
+    msg="the built lib/ has digest $lib; VERSIONS.txt records build_stdlib_sha256 $lib_sha"
+    if [ "${ALLOW_RUNTIME_HASH_MISMATCH:-0}" = 1 ]; then
+        echo "::warning::$msg (ALLOW_RUNTIME_HASH_MISMATCH=1, continuing)"
     else
         die "$msg"
     fi

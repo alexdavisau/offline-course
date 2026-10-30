@@ -43,8 +43,9 @@ ENV WASI_SDK_PATH=/opt/wasi-sdk-33.0-x86_64-linux
 ENV SRC=/build/Python-3.15.0
 # A fixed __DATE__/__TIME__ (CPython 3.15.0's release day, 2026-10-09 UTC),
 # so a rebuild gives the same python.wasm and its recorded SHA-256 holds.
-# The .pyc files are still timestamp-checked (compileall below says so;
-# with SOURCE_DATE_EPOCH set it would default to hash-checked ones).
+# Step 4 also stamps the one generated .py with it. The .pyc files are still
+# timestamp-checked (compileall below says so; with SOURCE_DATE_EPOCH set it
+# would default to hash-checked ones).
 ENV SOURCE_DATE_EPOCH=1791504000
 
 # 1. The native "build Python", from the same source (_build.py
@@ -96,7 +97,15 @@ RUN set -eu; \
 #    a sandboxed learner can't use (Plan 2c Q7), the build's sysconfig data,
 #    an empty lib-dynload (getpath's exec_prefix landmark) and .pyc files
 #    compiled with the guest's paths. cp -p keeps the source mtimes the
-#    .pyc headers record.
+#    .pyc headers record. Two things keep lib/ (and build_stdlib_sha256)
+#    the same on every rebuild (Plan 10 CI fix 1):
+#    - _sysconfigdata__wasi_wasm32-wasi.py is made by the build, so its
+#      mtime (recorded in its .pyc header) was the build's clock; it is
+#      stamped with SOURCE_DATE_EPOCH;
+#    - compileall runs in one process (-j 1). With workers (-j 0) each
+#      worker's earlier files change which objects marshal writes as
+#      back-references, so some .pyc bytes (webbrowser, argparse, weakref)
+#      depended on how files fell to workers.
 RUN set -eu; \
     build=$("$SRC/config.guess"); \
     host="$SRC/cross-build/wasm32-wasip1"; \
@@ -106,8 +115,9 @@ RUN set -eu; \
     for d in test idlelib tkinter ensurepip lib2to3 pydoc_data turtledemo; do rm -rf "$lib/$d"; done; \
     find "$lib" -name __pycache__ -type d -prune -exec rm -rf {} +; \
     cp -p "$host/$(cat "$host/pybuilddir.txt")/_sysconfigdata__wasi_wasm32-wasi.py" "$lib/"; \
+    touch -d "@$SOURCE_DATE_EPOCH" "$lib/_sysconfigdata__wasi_wasm32-wasi.py"; \
     cp -p "$host/python.wasm" /out/python/python.wasm; \
-    "$SRC/cross-build/$build/python" -I -m compileall -q -j 0 --invalidation-mode timestamp -d /lib/python3.15 "$lib" >/dev/null; \
+    "$SRC/cross-build/$build/python" -I -m compileall -q -j 1 --invalidation-mode timestamp -d /lib/python3.15 "$lib" >/dev/null; \
     cp "$SRC/LICENSE" /out/python/LICENSE; \
     awk '/disclaims copyright/{f=1} f&&/^\*\*\*\*\*\*/{exit} f{print}' /build/sqlite-amalgamation-3540100/sqlite3.h >/out/python/licences/SQLite.txt; \
     grep -q 'disclaims copyright' /out/python/licences/SQLite.txt; \
