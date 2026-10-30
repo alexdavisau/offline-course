@@ -21,7 +21,7 @@ Needs Rust (stable). The local app's modules in `modules/` need `python3` and `n
 cargo run -- local --open
 ```
 
-This serves `./modules` at <http://127.0.0.1:4747> and opens the browser. Progress, working copies, `config.toml` and your own themes are stored in `~/.offline-course`. Flags: `--port`, `--modules <dir>`, `--data-dir <dir>`, `--watch` (reload modules from disk when they change, so edits and new lessons appear on a browser refresh without a restart; progress is kept).
+This serves the lessons at <http://127.0.0.1:4747> and opens the browser. It looks for them beside the app first (`modules` next to the program, then `../share/offline-course/modules`, then `../Resources/modules`), then `./modules` in the current folder, and stops with an error naming every path it tried if none exists. Progress, working copies, `config.toml` and your own themes are stored in `~/.offline-course`. Flags: `--port`, `--modules <dir>` (optional; used as given when set), `--data-dir <dir>`, `--watch` (reload modules from disk when they change, so edits and new lessons appear on a browser refresh without a restart; progress is kept).
 
 Check that a module is well-formed. Every starter must fail its check and every solution must pass:
 
@@ -135,7 +135,7 @@ At `#/settings/theme`:
 
 `trainer serve` runs the shared server: accounts, invites and learner pages, and the device sync API (`/api/sync/*`).
 
-**A new server has no courses.** The image ships with none (Plan 2e.1): courses are added after install, by upload or from a GitHub source ([Course management](#course-management)), and `trainer pack` makes a package of module folders, such as the repo's `modules/`. `serve` starts cleanly with an empty library. `--modules <dir>` still loads a folder of modules read-only, for development and tests; nothing in `deploy/` passes it. The local app (`trainer local`) is unchanged and serves `./modules` as before.
+**A new server has no courses.** The image ships with none (Plan 2e.1): courses are added after install, by upload or from a GitHub source ([Course management](#course-management)), and `trainer pack` makes a package of module folders, such as the repo's `modules/`. `serve` starts cleanly with an empty library. `--modules <dir>` still loads a folder of modules read-only, for development and tests; nothing in `deploy/` passes it. The local app (`trainer local`) takes `--modules` as an option: without it, it looks beside the app first, then in `./modules`, and errors naming the paths tried if none is found.
 
 **Learner code runs in a sandbox.** Python and SQL (the `python` and `sql_rows` checks, `sqlcheck` goals and **Run**) execute inside a wasmtime WebAssembly sandbox in the server process: CPython 3.15 and SQLite 3.54 built for WASI, no network, no host files. Only the read-only runtime and stdlib are visible, plus the lesson's inputs in memory and a private scratch tmpfs. Shells, Vim and Neovim lessons are never run on the server.
 

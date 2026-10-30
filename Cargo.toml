@@ -98,7 +98,8 @@ opt-level = 3
 # Task 10 (Plan 10): Linux packages. scripts/package/linux.sh stages the
 # built-in Python at target/package-stage/python-wasi/runtime first, so these
 # paths hold wherever the runtime was fetched from. The binary goes to
-# /usr/bin, the lessons to /usr/share/offline-course/modules and the runtime to /usr/share/offline-course/python-wasi/runtime,
+# /usr/bin, the lessons to /usr/share/offline-course/modules and the
+# runtime to /usr/share/offline-course/python-wasi/runtime,
 # which is the app's fourth runtime lookup (<exe>/../share/offline-course/...).
 [package.metadata.deb]
 name = "offline-course"

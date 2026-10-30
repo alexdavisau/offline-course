@@ -23,7 +23,9 @@ New-Item -ItemType Directory -Force (Join-Path $stage "$zipName\python-wasi") | 
 Copy-Item $exe (Join-Path $stage "$zipName\trainer.exe")
 Copy-Item $runtimeDir (Join-Path $stage "$zipName\python-wasi\runtime") -Recurse
 Copy-Item (Resolve-Path modules).Path (Join-Path $stage "$zipName\modules") -Recurse
-Get-ChildItem (Join-Path $stage "$zipName\modules") -Recurse -Force | Where-Object { $_.Name -in @('__pycache__', '.progress.json') } | Remove-Item -Recurse -Force
+# Collect first, deepest paths first, so nothing is deleted while it is being listed.
+$junk = @(Get-ChildItem (Join-Path $stage "$zipName\modules") -Recurse -Force | Where-Object { $_.Name -in @('__pycache__', '.progress.json') -or $_.Extension -eq '.pyc' } | Sort-Object { $_.FullName.Length } -Descending)
+foreach ($j in $junk) { if (Test-Path -LiteralPath $j.FullName) { Remove-Item -LiteralPath $j.FullName -Recurse -Force -ErrorAction Stop } }
 Copy-Item LICENSE, README.md (Join-Path $stage $zipName)
 $zip = Join-Path $out "$zipName.zip"
 if (Test-Path $zip) { Remove-Item $zip }
