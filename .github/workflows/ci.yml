@@ -5,6 +5,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      allow_runtime_hash_mismatch:
+        description: 'Let the python-wasi runtime build continue when its hash differs from VERSIONS.txt (warns)'
+        type: boolean
+        default: false
   push:
     tags: ['ci-measure-*']
 
@@ -13,7 +18,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -27,6 +32,8 @@ jobs:
     name: python-wasi runtime
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      ALLOW_RUNTIME_HASH_MISMATCH: ${{ ((github.event_name == 'workflow_dispatch' && inputs.allow_runtime_hash_mismatch) || (github.ref_type == 'tag' && endsWith(github.ref_name, '-loose'))) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - name: Cache the runtime
@@ -34,7 +41,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: python-wasi-runtime.tar.gz
-          key: python-wasi-${{ hashFiles('third_party/python-wasi/VERSIONS.txt', 'deploy/python-wasi.Dockerfile') }}
+          key: python-wasi-${{ hashFiles('third_party/python-wasi/VERSIONS.txt', 'deploy/python-wasi.Dockerfile', 'scripts/build-python-wasi-ci.sh') }}
       - name: Build the runtime (Docker, checked against VERSIONS.txt)
         if: steps.cache.outputs.cache-hit != 'true'
         run: scripts/build-python-wasi-ci.sh -o python-wasi-runtime.tar.gz
@@ -64,6 +71,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - uses: actions/download-artifact@v4
         with:
@@ -72,7 +81,8 @@ jobs:
       - name: Install the runtime where the tests look
         run: |
           mkdir -p third_party/python-wasi/runtime
-          tar -xzf "${RUNNER_TEMP}/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
+          rt="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
+          tar -xzf "$rt/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
           test -f third_party/python-wasi/runtime/python.wasm
 
       - uses: actions/setup-node@v4
@@ -84,35 +94,52 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: tools/tester
 
-      # Neovim for the pty tests. They are unix only (tests/pty.rs drives /bin/sh and a unix pty),
-      # so nothing is installed on Windows.
-      - name: Install Neovim (Linux)
+      # Neovim for the pty tests. Those are unix only (tests/pty.rs drives a unix pty), so Windows
+      # only installs it to prove the install works; no test uses it there.
+      - name: Install Neovim 0.10.4 (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y neovim
+        run: |
+          set -euo pipefail
+          base=https://github.com/neovim/neovim/releases/download/v0.10.4
+          cd "$RUNNER_TEMP"
+          # curl -f: a 404 (renamed asset) fails the step here, loudly.
+          curl -fsSLO "$base/nvim-linux-x86_64.tar.gz"
+          curl -fsSLO "$base/nvim-linux-x86_64.tar.gz.sha256sum"
+          sha256sum -c nvim-linux-x86_64.tar.gz.sha256sum
+          sudo tar -xzf nvim-linux-x86_64.tar.gz -C /opt
+          echo "/opt/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
       - name: Install Neovim (macOS)
         if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: brew install neovim
+      - name: Install Neovim 0.10.4 (Windows)
+        if: runner.os == 'Windows'
+        run: choco install neovim --version=0.10.4 -y --no-progress
       - name: Versions
         run: |
           rustc --version; cargo --version; node --version
-          if command -v nvim >/dev/null; then nvim --version | head -1; fi
+          nvim --version | head -1
 
       - name: fmt
+        if: runner.os == 'Linux'
         run: cargo fmt --check
 
+      # clippy is platform-neutral enough: Linux and Windows only (macOS minutes cost 10x).
+      # `--features sandbox` alone equals the default set (default = local+sandbox), so gates10.sh's
+      # extra sandbox clippy/test pair is omitted here.
       - name: clippy default
+        if: runner.os != 'macOS'
         run: cargo clippy --all-targets -- -D warnings
-      - name: clippy sandbox
-        run: cargo clippy --all-targets --features sandbox -- -D warnings
       - name: clippy no-default+sandbox
+        if: runner.os != 'macOS'
         run: cargo clippy --all-targets --no-default-features --features sandbox -- -D warnings
 
       # scripts/ci-cargo-test.sh passes a run whose only failures are the known ones (lesson_link_rules),
       # as scripts/gates10.sh does.
       - name: test default
         run: scripts/ci-cargo-test.sh
-      - name: test sandbox
-        run: scripts/ci-cargo-test.sh --features sandbox
       - name: test no-default+sandbox
         run: scripts/ci-cargo-test.sh --no-default-features --features sandbox
       - name: pty (ignored)

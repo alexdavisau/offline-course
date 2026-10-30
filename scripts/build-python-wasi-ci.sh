@@ -2,6 +2,7 @@
 # Builds our own Python sandbox runtime (see scripts/build-python-wasi.sh) with the LOCAL Docker
 # instead of ssh to Pinky, for CI. Same Dockerfile, same sources.txt, same classic builder, same
 # size and SHA-256 check against VERSIONS.txt, same destination (third_party/python-wasi/runtime/).
+# ALLOW_RUNTIME_HASH_MISMATCH=1 warns on a size/hash mismatch instead of failing.
 # Usage: scripts/build-python-wasi-ci.sh [-o tarball]   (-o also writes the installed tree as a .tar.gz)
 set -euo pipefail
 
@@ -44,7 +45,13 @@ new="$work/x/python"
 size=$(wc -c <"$new/python.wasm" | tr -d ' ')
 sum=$(sha256sum "$new/python.wasm" | cut -d' ' -f1)
 if [ "$size" != "$wasm_size" ] || [ "$sum" != "$wasm_sha" ]; then
-    die "the built python.wasm is $size bytes with SHA-256 $sum; VERSIONS.txt records $wasm_size and $wasm_sha"
+    msg="the built python.wasm is $size bytes with SHA-256 $sum; VERSIONS.txt records $wasm_size and $wasm_sha"
+    # ALLOW_RUNTIME_HASH_MISMATCH=1: a measurement run may carry on and show the actual hash.
+    if [ "${ALLOW_RUNTIME_HASH_MISMATCH:-0}" = 1 ]; then
+        echo "::warning::$msg (ALLOW_RUNTIME_HASH_MISMATCH=1, continuing; expected $wasm_sha, actual $sum)"
+    else
+        die "$msg"
+    fi
 fi
 rm -rf "$dest"
 mv "$new" "$dest"

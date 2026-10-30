@@ -4,6 +4,15 @@ name: Package
 
 on:
   workflow_dispatch:
+    inputs:
+      allow_runtime_hash_mismatch:
+        description: 'Let the python-wasi runtime build continue when its hash differs from VERSIONS.txt (warns)'
+        type: boolean
+        default: false
+      arm_smoke:
+        description: 'Also run the aarch64 smoke on ubuntu-24.04-arm (may be unavailable on private repos)'
+        type: boolean
+        default: false
   push:
     tags: ['ci-measure-*']
 
@@ -12,7 +21,7 @@ permissions:
 
 concurrency:
   group: package-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -28,6 +37,8 @@ jobs:
     name: python-wasi runtime
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      ALLOW_RUNTIME_HASH_MISMATCH: ${{ ((github.event_name == 'workflow_dispatch' && inputs.allow_runtime_hash_mismatch) || (github.ref_type == 'tag' && endsWith(github.ref_name, '-loose'))) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - name: Cache the runtime
@@ -35,7 +46,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: python-wasi-runtime.tar.gz
-          key: python-wasi-${{ hashFiles('third_party/python-wasi/VERSIONS.txt', 'deploy/python-wasi.Dockerfile') }}
+          key: python-wasi-${{ hashFiles('third_party/python-wasi/VERSIONS.txt', 'deploy/python-wasi.Dockerfile', 'scripts/build-python-wasi-ci.sh') }}
       - name: Build the runtime (Docker, checked against VERSIONS.txt)
         if: steps.cache.outputs.cache-hit != 'true'
         run: scripts/build-python-wasi-ci.sh -o python-wasi-runtime.tar.gz
@@ -57,6 +68,8 @@ jobs:
         with:
           targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/download-artifact@v4
         with:
           name: python-wasi-runtime
@@ -64,7 +77,8 @@ jobs:
       - name: Install the runtime
         run: |
           mkdir -p third_party/python-wasi/runtime
-          tar -xzf "${RUNNER_TEMP}/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
+          rt="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
+          tar -xzf "$rt/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
       - uses: mlugg/setup-zig@v1
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -87,10 +101,12 @@ jobs:
 
   # aarch64 smoke on a native arm runner. Arm Linux runners are free for public repos; for a
   # private repo they may be unavailable (the job then never starts or is queued forever), so this
-  # job must not fail the workflow: continue-on-error, and `summary` does not depend on it.
+  # job must not fail the workflow: continue-on-error, and `sums` does not depend on it. It runs only on a manual dispatch with arm_smoke=true.
   linux-arm-smoke:
     name: linux aarch64 smoke (may be unavailable on private repos)
     needs: linux
+    # Only when asked: a tag run must never queue for a runner that may not exist.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.arm_smoke }}
     runs-on: ubuntu-24.04-arm
     continue-on-error: true
     timeout-minutes: 30
@@ -118,6 +134,8 @@ jobs:
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/download-artifact@v4
         with:
           name: python-wasi-runtime
@@ -125,7 +143,8 @@ jobs:
       - name: Install the runtime
         run: |
           mkdir -p third_party/python-wasi/runtime
-          tar -xzf "${RUNNER_TEMP}/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
+          rt="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
+          tar -xzf "$rt/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
       - name: Build the dmg
         run: scripts/package/macos.sh
       # smoke.sh has no .dmg support. Mount the dmg, tar the .app it holds and run smoke.sh on that:
@@ -156,6 +175,8 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/download-artifact@v4
         with:
           name: python-wasi-runtime
@@ -164,12 +185,17 @@ jobs:
         shell: bash
         run: |
           mkdir -p third_party/python-wasi/runtime
-          tar -xzf "${RUNNER_TEMP}/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
+          rt="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
+          tar -xzf "$rt/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
       - name: Install WiX
         shell: pwsh
         run: |
           dotnet tool install --global wix --version $env:WIX_VERSION
+          if ($LASTEXITCODE -ne 0) { throw "dotnet tool install wix failed ($LASTEXITCODE)" }
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:USERPROFILE '.dotnet\tools')
+          $env:PATH += ";" + (Join-Path $env:USERPROFILE '.dotnet\tools')
           wix --version
+          if ($LASTEXITCODE -ne 0) { throw "wix --version failed ($LASTEXITCODE)" }
       - name: Build the msi and zip
         shell: pwsh
         run: scripts/package/windows.ps1
