@@ -30,7 +30,7 @@ Each course that needs a tool starts with a **Get set up** chapter that shows th
 cargo run -- local --open
 ```
 
-This serves the lessons at <http://127.0.0.1:4747> and opens the browser. It looks for them beside the app first (`modules` next to the program, then `../share/offline-course/modules`, then `../Resources/modules`), then `./modules` in the current folder, and stops with an error naming every path it tried if none exists. Progress, working copies, `config.toml` and your own themes are stored in `~/.offline-course`. Flags: `--port`, `--modules <dir>` (optional; used as given when set), `--data-dir <dir>`, `--watch` (reload modules from disk when they change, so edits and new lessons appear on a browser refresh without a restart; progress is kept).
+This serves the lessons at <http://127.0.0.1:4747> and opens the browser. It looks for them beside the app first (`modules` next to the program, then `../share/offline-course/modules`, then `../Resources/modules`), then `./modules` in the current folder, and stops with an error naming every path it tried if none exists. Progress, working copies, `config.toml` and your own themes are stored in `~/.offline-course`. Flags: `--port`, `--modules <dir>` (optional; used as given when set), `--data-dir <dir>`, `--watch` (reload modules from disk when they change, so edits and new lessons appear on a browser refresh without a restart; progress is kept). With no arguments at all, `trainer` runs `trainer local --open`, so double-clicking the program (the Windows zip's `trainer.exe`, or the Linux tarball's `trainer`) opens the app.
 
 Check that a module is well-formed. Every starter must fail its check and every solution must pass:
 

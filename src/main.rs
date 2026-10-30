@@ -9,7 +9,8 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "trainer",
     version,
-    about = "Offline browser-based training framework"
+    about = "Offline browser-based training framework",
+    after_help = "With no arguments it runs `trainer local --open`, as a double-click on the program does."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -175,8 +176,19 @@ fn run_secret(action: SecretAction) -> anyhow::Result<String> {
     }
 }
 
+/// The arguments to parse: `trainer` on its own (a double-click on the
+/// program in a file manager, or the Windows zip's trainer.exe) is
+/// `trainer local --open`; anything else is left as it is.
+fn effective_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    if args.len() <= 1 {
+        let program = args.into_iter().next().unwrap_or_else(|| "trainer".into());
+        return vec![program, "local".into(), "--open".into()];
+    }
+    args
+}
+
 fn main() {
-    let cli = Cli::parse();
+    let cli = Cli::parse_from(effective_args(std::env::args_os().collect()));
     match cli.command {
         Command::Local {
             port,
@@ -495,4 +507,44 @@ fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
     let sandbox = args.sandbox_flags()?;
     let config = trainer::server::ServerConfig::load(&data_dir, args)?;
     trainer::server::run(config, sandbox)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    fn args(a: &[&str]) -> Vec<OsString> {
+        a.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn no_arguments_runs_local_open() {
+        let cli = Cli::try_parse_from(effective_args(args(&["trainer"]))).unwrap();
+        match cli.command {
+            Command::Local {
+                port, open, watch, ..
+            } => {
+                assert_eq!(port, 4747);
+                assert!(open);
+                assert!(!watch);
+            }
+            _ => panic!("not local"),
+        }
+    }
+
+    #[test]
+    fn arguments_are_left_alone() {
+        for a in [
+            &["trainer", "--help"][..],
+            &["trainer", "local"],
+            &["trainer", "--version"],
+        ] {
+            assert_eq!(effective_args(args(a)), args(a));
+        }
+        let cli = Cli::try_parse_from(effective_args(args(&["trainer", "local"]))).unwrap();
+        assert!(matches!(cli.command, Command::Local { open: false, .. }));
+        // A stray flag with no subcommand is still a usage error.
+        assert!(Cli::try_parse_from(effective_args(args(&["trainer", "--open"]))).is_err());
+    }
 }

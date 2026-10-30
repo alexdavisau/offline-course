@@ -49,7 +49,10 @@ test("first-launch steps per OS", () => {
   const win = firstLaunchSteps("windows").join(" ");
   assert.match(win, /More info/);
   assert.match(win, /Run anyway/);
-  assert.match(firstLaunchSteps("linux").join(" "), /trainer local/);
+  // The zip has no shortcut: trainer.exe on its own opens the app (I1).
+  assert.match(win, /double-click trainer\.exe/);
+  assert.match(win, /Start menu/);
+  assert.match(firstLaunchSteps("linux").join(" "), /\.\/trainer from the folder/);
 });
 
 test("headless steps name the three commands", () => {

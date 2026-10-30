@@ -84,12 +84,12 @@ export function firstLaunchSteps(family) {
     ];
   if (family === "windows")
     return [
-      "Run the installer, or unzip the archive and run trainer.exe.",
+      "Run the installer, then open Offline Course from the Start menu. Or unzip the archive and double-click trainer.exe: it opens the app in your browser.",
       "The first time, Windows SmartScreen says it protected your PC. Choose More info, then Run anyway.",
     ];
   return [
     "A .deb or .rpm: install it with your package manager, for example sudo apt install ./the-file.deb or sudo dnf install ./the-file.rpm.",
-    "A .tar.gz: unpack it, then run ./trainer local from the folder it makes.",
+    "A .tar.gz: unpack it, then run ./trainer from the folder it makes. It opens the app in your browser.",
   ];
 }
 
