@@ -4,6 +4,7 @@
 # The Python sandbox runtime is the first argument, else $PYTHON_WASI_RUNTIME, else
 # third_party/python-wasi/runtime (falling back to the main checkout's, as gates10.sh does).
 # LINUX_ARCHES overrides the architectures built (default "x86_64 aarch64").
+# Packages ship the lessons too (modules/), found by the app without --modules.
 # Needs: cargo-zigbuild and zig, cargo-deb, cargo-generate-rpm, and both Rust targets.
 # glibc 2.28 is the floor: zigbuild links against it, and the script checks the result.
 set -euo pipefail
@@ -25,9 +26,13 @@ fi
 STAGE="$ROOT/target/package-stage/python-wasi"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp -a "$RUNTIME" "$STAGE/runtime"
+# The lessons, without build leftovers.
+MODSTAGE="$ROOT/target/package-stage/modules"
+rm -rf "$MODSTAGE"; cp -a modules "$MODSTAGE"
+find "$MODSTAGE" \( -name __pycache__ -o -name '*.pyc' -o -name .progress.json \) -prune -exec rm -rf {} +
 
 mkdir -p "$OUT"
-rm -f "$OUT"/trainer-"$VERSION"-linux-* "$OUT"/offline-course*"$VERSION"* "$OUT/SHA256SUMS"
+rm -f "$OUT"/trainer-"$VERSION"-linux-* "$OUT/SHA256SUMS"
 
 for arch in $ARCHES; do
   target="$arch-unknown-linux-gnu"
@@ -47,6 +52,7 @@ for arch in $ARCHES; do
   install -m 755 "$bin" "$tmp/$name/trainer"
   mkdir -p "$tmp/$name/python-wasi"
   cp -a "$RUNTIME" "$tmp/$name/python-wasi/runtime"
+  cp -a "$MODSTAGE" "$tmp/$name/modules"
   cp LICENSE README.md "$tmp/$name/"
   tar --owner=0 --group=0 --numeric-owner -C "$tmp" -czf "$OUT/$name.tar.gz" "$name"
   rm -rf "$tmp"

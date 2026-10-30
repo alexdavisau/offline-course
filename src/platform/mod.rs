@@ -147,3 +147,91 @@ pub fn prepare_command(
 ) -> Launch {
     os::prepare_command(argv, env, dirs)
 }
+
+/// Where the lessons are, when `--modules` isn't given: the first of these
+/// that is a folder. `<exe dir>/modules` (the plain archives, Windows),
+/// `<exe dir>/../share/offline-course/modules` (Linux packages),
+/// `<exe dir>/../Resources/modules` (the macOS app), then `./modules` (a
+/// checkout). The same layouts as the built-in Python's runtime. An explicit
+/// `flag` is strict: it is used as given, found or not. `Err` names every
+/// path tried.
+pub fn choose_modules(
+    flag: Option<&std::path::Path>,
+    exe: Option<&std::path::Path>,
+) -> Result<PathBuf, String> {
+    if let Some(flag) = flag {
+        return Ok(flag.to_path_buf());
+    }
+    let mut tried: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = exe.and_then(std::path::Path::parent) {
+        tried.push(dir.join("modules"));
+        tried.push(dir.join("../share/offline-course/modules"));
+        tried.push(dir.join("../Resources/modules"));
+    }
+    tried.push(PathBuf::from("./modules"));
+    if let Some(found) = tried.iter().find(|p| p.is_dir()) {
+        return Ok(found.clone());
+    }
+    let list: Vec<String> = tried.iter().map(|p| p.display().to_string()).collect();
+    Err(format!(
+        "no lessons folder found (tried {}); pass --modules <dir>",
+        list.join(", ")
+    ))
+}
+
+#[cfg(test)]
+mod choose_modules_tests {
+    use super::choose_modules;
+    use std::fs;
+    use std::path::Path;
+
+    fn mk(root: &Path, rel: &str) {
+        fs::create_dir_all(root.join(rel)).unwrap();
+    }
+
+    #[test]
+    fn explicit_flag_is_strict() {
+        let t = tempfile::tempdir().unwrap();
+        mk(t.path(), "app/bin/modules");
+        let exe = t.path().join("app/bin/trainer");
+        let flag = t.path().join("nowhere");
+        assert_eq!(choose_modules(Some(&flag), Some(&exe)).unwrap(), flag);
+    }
+
+    #[test]
+    fn lookup_order_beside_share_resources() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("app/bin/trainer");
+        mk(t.path(), "app/bin");
+        mk(t.path(), "app/Resources/modules");
+        assert_eq!(
+            choose_modules(None, Some(&exe)).unwrap(),
+            t.path().join("app/bin/../Resources/modules")
+        );
+        mk(t.path(), "app/share/offline-course/modules");
+        assert_eq!(
+            choose_modules(None, Some(&exe)).unwrap(),
+            t.path().join("app/bin/../share/offline-course/modules")
+        );
+        mk(t.path(), "app/bin/modules");
+        assert_eq!(
+            choose_modules(None, Some(&exe)).unwrap(),
+            t.path().join("app/bin/modules")
+        );
+    }
+
+    #[test]
+    fn nothing_found_names_the_paths_tried() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("app/bin/trainer");
+        // ./modules exists in a checkout, so only assert the message when it doesn't.
+        match choose_modules(None, Some(&exe)) {
+            Ok(p) => assert_eq!(p, Path::new("./modules")),
+            Err(e) => {
+                assert!(e.contains("share/offline-course/modules"), "{e}");
+                assert!(e.contains("Resources/modules"), "{e}");
+                assert!(e.contains("./modules"), "{e}");
+            }
+        }
+    }
+}

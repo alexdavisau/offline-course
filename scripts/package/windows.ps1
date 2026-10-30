@@ -16,12 +16,14 @@ cargo build --release --locked --target x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 $exe = (Resolve-Path 'target\x86_64-pc-windows-msvc\release\trainer.exe').Path
 
-# zip: trainer.exe with python-wasi\runtime beside it (Task 5's lookup).
+# zip: trainer.exe with python-wasi\runtime and modules beside it (the lookups).
 $zipName = "trainer-$version-windows-x86_64"
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Force (Join-Path $stage "$zipName\python-wasi") | Out-Null
 Copy-Item $exe (Join-Path $stage "$zipName\trainer.exe")
 Copy-Item $runtimeDir (Join-Path $stage "$zipName\python-wasi\runtime") -Recurse
+Copy-Item (Resolve-Path modules).Path (Join-Path $stage "$zipName\modules") -Recurse
+Get-ChildItem (Join-Path $stage "$zipName\modules") -Recurse -Force | Where-Object { $_.Name -in @('__pycache__', '.progress.json') } | Remove-Item -Recurse -Force
 Copy-Item LICENSE, README.md (Join-Path $stage $zipName)
 $zip = Join-Path $out "$zipName.zip"
 if (Test-Path $zip) { Remove-Item $zip }
@@ -30,7 +32,8 @@ Remove-Item $stage -Recurse -Force
 
 # msi: per-user. ICE38 and ICE64 ask for per-user registry key paths and directory clean-up
 # on every harvested file; they don't matter for a plain copy-in install, so they are skipped.
+$modulesDir = (Resolve-Path modules).Path
 $msi = Join-Path $out "trainer-$version-windows-x86_64.msi"
-wix build packaging\trainer.wxs -arch x64 -d Version=$version -d ExeFile=$exe -d RuntimeDir=$runtimeDir -d ModulesDir=(Resolve-Path modules).Path -sice ICE38 -sice ICE64 -o $msi
+wix build packaging\trainer.wxs -arch x64 -d "Version=$version" -d "ExeFile=$exe" -d "RuntimeDir=$runtimeDir" -d "ModulesDir=$modulesDir" -sice ICE38 -sice ICE64 -o $msi
 if ($LASTEXITCODE -ne 0) { throw 'wix build failed' }
 Get-ChildItem $out | Format-Table Name, Length

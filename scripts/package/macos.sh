@@ -24,9 +24,10 @@ lipo -create -output "$APP/Contents/MacOS/trainer" target/aarch64-apple-darwin/r
 lipo -info "$APP/Contents/MacOS/trainer"
 install -m 755 packaging/macos-launcher.sh "$APP/Contents/MacOS/offline-course"
 sed "s/@VERSION@/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
-# Task 5's lookup: <exe>/../Resources/python-wasi/runtime. The lessons go beside it for the launcher.
+# Task 5's lookup: <exe>/../Resources/python-wasi/runtime. The lessons go beside it, where the app looks (../Resources/modules).
 cp -R "$RUNTIME" "$APP/Contents/Resources/python-wasi/runtime"
 cp -R modules "$APP/Contents/Resources/modules"
+find "$APP/Contents/Resources/modules" \( -name __pycache__ -o -name '*.pyc' -o -name .progress.json \) -prune -exec rm -rf {} +
 # Apple Silicon refuses unsigned arm64 code; an ad-hoc signature satisfies that (no developer identity yet).
 codesign --force --deep --sign - "$APP"
 ln -s /Applications "$STAGE/dmg/Applications"

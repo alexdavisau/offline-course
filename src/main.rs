@@ -22,8 +22,10 @@ enum Command {
     Local {
         #[arg(long, default_value_t = 4747)]
         port: u16,
-        #[arg(long, default_value = "./modules")]
-        modules: PathBuf,
+        /// The lessons folder. Without it: `modules` beside the program, in
+        /// its package's share or Resources folder, then `./modules`
+        #[arg(long)]
+        modules: Option<PathBuf>,
         #[arg(long, default_value = "~/.offline-course")]
         data_dir: String,
         /// Open the app in the default browser
@@ -188,6 +190,15 @@ fn main() {
             #[cfg(not(feature = "sandbox"))]
             let sandbox_runtime: Option<PathBuf> = None;
             let data_dir = expand_home(&data_dir);
+            let exe = std::env::current_exe().ok();
+            let modules =
+                match trainer::platform::choose_modules(modules.as_deref(), exe.as_deref()) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        std::process::exit(1);
+                    }
+                };
             if let Err(e) = run_local(port, &modules, &data_dir, open, watch, sandbox_runtime) {
                 eprintln!("error: {e:#}");
                 std::process::exit(1);

@@ -3,7 +3,8 @@
 # Accepts .tar.gz, .zip (needs unzip), .deb and .rpm. A .deb or .rpm is installed when
 # run as root (a throwaway container) and otherwise unpacked into a temp dir. It then:
 #   1. runs `trainer --version` and compares it with the Cargo version;
-#   2. starts `trainer local` on a free port with the repo's modules and a temp data dir;
+#   2. starts `trainer local` on a free port with a temp data dir and NO --modules, so the
+#      lessons must come from the package itself (a package without them fails here);
 #   3. GETs / (200);
 #   4. saves a python lesson's solution and POSTs a check, until it passes. The first check
 #      waits for the app to compile python.wasm in the background (13-33 s, cached in the
@@ -29,10 +30,10 @@ WANT="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO/Cargo.toml" | head -1)"
 mkdir -p "$WORK/x"
 case "$ARCHIVE" in
   *.tar.gz) tar -xzf "$ARCHIVE" -C "$WORK/x" || fail "untar"
-            BIN="$(find "$WORK/x" -name trainer -type f | head -1)" ;;
+            BIN="$(find "$WORK/x" \( -name trainer -o -name trainer.exe \) -type f | head -1)" ;;
   *.zip)    command -v unzip >/dev/null || fail "unzip not installed"
             unzip -q "$ARCHIVE" -d "$WORK/x" || fail "unzip"
-            BIN="$(find "$WORK/x" -name trainer -type f | head -1)" ;;
+            BIN="$(find "$WORK/x" \( -name trainer -o -name trainer.exe \) -type f | head -1)" ;;
   *.deb)    if [ "$(id -u)" = 0 ]; then dpkg -i "$ARCHIVE" >/dev/null || fail "dpkg -i"; BIN=/usr/bin/trainer
             else dpkg-deb -x "$ARCHIVE" "$WORK/x" || fail "dpkg-deb -x"; BIN="$WORK/x/usr/bin/trainer"; fi ;;
   *.rpm)    if [ "$(id -u)" = 0 ]; then rpm -i --nodigest --nosignature "$ARCHIVE" >/dev/null || fail "rpm -i"; BIN=/usr/bin/trainer
@@ -54,7 +55,8 @@ for _ in $(seq 1 50); do
   if ! (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then PORT=$p; break; fi
 done
 [ -n "$PORT" ] || fail "no free port"
-"$BIN" local --port "$PORT" --modules "$REPO/modules" --data-dir "$WORK/data" >"$WORK/app.log" 2>&1 &
+# Run from the temp dir: a ./modules in the current folder must not stand in for the package's.
+(cd "$WORK" && exec "$BIN" local --port "$PORT" --data-dir "$WORK/data") >"$WORK/app.log" 2>&1 &
 PID=$!
 
 # http METHOD PATH [BODY]: prints the status line, then the body, from a raw HTTP/1.1 call.
