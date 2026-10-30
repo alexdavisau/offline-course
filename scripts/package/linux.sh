@@ -37,7 +37,7 @@ rm -f "$OUT"/trainer-"$VERSION"-linux-* "$OUT/SHA256SUMS"
 for arch in $ARCHES; do
   target="$arch-unknown-linux-gnu"
   echo "== $arch: build"
-  CARGO_PROFILE_RELEASE_STRIP=symbols cargo zigbuild --release --locked --target "$target.2.28"
+  CARGO_PROFILE_RELEASE_STRIP=symbols cargo zigbuild --release --locked --bin trainer --target "$target.2.28"
   bin="$TARGET_DIR/$target/release/trainer"
 
   echo "== $arch: glibc floor"

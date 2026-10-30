@@ -94,8 +94,9 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: tools/tester
 
-      # Neovim for the pty tests. Those are unix only (tests/pty.rs drives a unix pty), so Windows
-      # only installs it to prove the install works; no test uses it there.
+      # Neovim for the ignored pty tests (Neovim in the terminal pane). tests/pty.rs's PtySession
+      # tests run on all three OSes (ConPTY on Windows) through src/bin/trainer-test-helper.rs; the
+      # ignored Neovim ones stay off Windows, which only installs Neovim to prove the install works.
       - name: Install Neovim 0.10.4 (Linux)
         if: runner.os == 'Linux'
         run: |

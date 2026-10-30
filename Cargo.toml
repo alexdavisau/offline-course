@@ -14,6 +14,15 @@ path = "src/lib.rs"
 name = "trainer"
 path = "src/main.rs"
 
+# Tests only: a portable child program for the check and terminal tests, so
+# they run on Windows too (src/bin/trainer-test-helper.rs). The packages and
+# the server image build and copy `trainer` alone.
+[[bin]]
+name = "trainer-test-helper"
+path = "src/bin/trainer-test-helper.rs"
+test = false
+doc = false
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $runtimeDir = (Resolve-Path $Runtime).Path
 if (-not (Test-Path (Join-Path $runtimeDir 'python.wasm'))) { throw "no python.wasm in $runtimeDir" }
 
-cargo build --release --locked --target x86_64-pc-windows-msvc
+cargo build --release --locked --bin trainer --target x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 $exe = (Resolve-Path 'target\x86_64-pc-windows-msvc\release\trainer.exe').Path
 

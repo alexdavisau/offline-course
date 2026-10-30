@@ -178,6 +178,19 @@ fn post(path: &str, body: Value) -> Request<Body> {
         .unwrap()
 }
 
+/// A TOML array running the test helper (src/bin/trainer-test-helper.rs)
+/// with `steps`, for a lesson's `command`: portable, so the direct-run tests
+/// run on Windows too.
+#[cfg(feature = "local")]
+fn helper_command(steps: &[&str]) -> String {
+    let all: Vec<String> = std::iter::once(env!("CARGO_BIN_EXE_trainer-test-helper"))
+        .chain(steps.iter().copied())
+        // TOML literal strings: a Windows path's backslashes stay as written.
+        .map(|a| format!("'{a}'"))
+        .collect();
+    format!("[{}]", all.join(", "))
+}
+
 /// A tool's `display` (what the learner types on one OS family) reaches the
 /// page as written; the check still runs `command`.
 #[tokio::test]
@@ -261,9 +274,13 @@ async fn os_blocks_render_as_marked_divs() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
-#[cfg(unix)]
 async fn direct_run_checks_the_command_output() {
-    let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'; echo 'Build type: Release' >&2"]"#);
+    let f = local(&helper_command(&[
+        "out",
+        "NVIM v0.11.2",
+        "err",
+        "Build type: Release",
+    ]));
     let (status, v) = send(
         &f.app,
         post("/api/lessons/setup/get-set-up/tool", json!({})),
@@ -288,9 +305,8 @@ async fn direct_run_checks_the_command_output() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
-#[cfg(unix)]
 async fn direct_run_too_old_fails_with_the_version() {
-    let f = local(r#"["sh", "-c", "echo 'NVIM v0.9.5'"]"#);
+    let f = local(&helper_command(&["out", "NVIM v0.9.5"]));
     let (status, v) = send(
         &f.app,
         post("/api/lessons/setup/get-set-up/tool", json!({})),
@@ -322,14 +338,15 @@ async fn direct_run_of_a_missing_program_says_so() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
-#[cfg(unix)]
 async fn direct_run_kills_a_hung_program_after_ten_seconds() {
     let pids = tempfile::tempdir().unwrap();
     let pid_file = pids.path().join("pid");
-    let f = local(&format!(
-        r#"["sh", "-c", "echo $$ > '{}'; exec sleep 60"]"#,
-        pid_file.display()
-    ));
+    let f = local(&helper_command(&[
+        "pidfile",
+        pid_file.to_str().unwrap(),
+        "sleep",
+        "60000",
+    ]));
     let started = std::time::Instant::now();
     let (status, v) = send(
         &f.app,
@@ -354,11 +371,16 @@ async fn direct_run_kills_a_hung_program_after_ten_seconds() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
-#[cfg(unix)]
 async fn direct_run_output_is_capped_at_64_kib() {
     // The version first, then 100,000 more bytes: checked, saved and
     // answered at most 64 KiB, saying it was cut.
-    let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'; head -c 100000 /dev/zero | tr '\\0' x"]"#);
+    let f = local(&helper_command(&[
+        "out",
+        "NVIM v0.11.2",
+        "bytes",
+        "100000",
+        "x",
+    ]));
     let (status, v) = send(
         &f.app,
         post("/api/lessons/setup/get-set-up/tool", json!({})),
@@ -390,7 +412,7 @@ async fn direct_run_output_is_capped_at_64_kib() {
         "the saved answer is the capped output"
     );
     // Short output is kept whole, with no note.
-    let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'"]"#);
+    let f = local(&helper_command(&["out", "NVIM v0.11.2"]));
     let (_, v) = send(
         &f.app,
         post("/api/lessons/setup/get-set-up/tool", json!({})),
@@ -405,7 +427,8 @@ async fn direct_run_output_is_capped_at_64_kib() {
 async fn direct_run_with_lost_output_is_not_checked() {
     // A job that left the process group holds the pipe past the 10 s
     // deadline: the output can't be read in full, so nothing is checked
-    // or recorded, even though the version was printed.
+    // or recorded, even though the version was printed. Unix only: it
+    // leaves with `setsid`, and a Windows child can't leave its Job Object.
     let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'; setsid sleep 12 &"]"#);
     let (status, v) = send(
         &f.app,
@@ -437,20 +460,18 @@ async fn direct_run_is_404_for_a_lesson_without_a_tool() {
 
 // ---- the server: pasted only ----
 
-#[cfg(unix)]
 const SRV_HOST: &str = "192.168.1.22:8747";
-#[cfg(unix)]
 const SRV_ORIGIN: &str = "http://192.168.1.22:8747";
 
 #[tokio::test]
-#[cfg(unix)]
 async fn server_has_no_direct_run() {
     use axum::http::{header, HeaderValue};
     use trainer::accounts::UserRole;
     use trainer::server::{CookieSecure, ServerConfig};
 
     let modules = tempfile::tempdir().unwrap();
-    module(modules.path(), r#"["sh", "-c", "echo 'NVIM v0.11.2'"]"#);
+    // Never run: the server has no direct run.
+    module(modules.path(), r#"["nvim", "--version"]"#);
     let data = tempfile::tempdir().unwrap();
     let (loaded, errors) = load_modules(modules.path());
     assert!(errors.is_empty(), "{errors:?}");

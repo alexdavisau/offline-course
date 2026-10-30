@@ -14,7 +14,7 @@ RUNTIME="${1:-${PYTHON_WASI_RUNTIME:-third_party/python-wasi/runtime}}"
 mkdir -p "$OUT"
 
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
-  cargo build --release --locked --target "$t"
+  cargo build --release --locked --bin trainer --target "$t"
 done
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
