@@ -23,6 +23,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: "1"
+  # Line tables only (file:line in backtraces, no variable or type info): ci-measure-2's Linux job
+  # ran out of disk linking ~100 test binaries with full debug info, twice over (two feature sets),
+  # and ld died with SIGBUS writing its memory-mapped output. CI only; local builds keep full info.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   # The sandbox tests need OUR runtime (with _sqlite3). It is untracked and is built with Docker
@@ -66,6 +70,19 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: tests/event_e2e.rs case_fixtures_untouched diffs modules/ against an old
+          # commit (it skips, saying so, in a shallow clone).
+          fetch-depth: 0
+
+      # The hosted Ubuntu image leaves ~14 GB free; the test builds need more. Drop toolchains this
+      # job never uses (about 25 GB). rm -rf of a path a newer image lacks is harmless.
+      - name: Free disk space (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - uses: dtolnay/rust-toolchain@1.90.0
         with:
@@ -115,9 +132,16 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: brew install neovim
+      # choco adds Neovim to the user's PATH in the registry, which later steps don't read
+      # (ci-measure-2: "nvim: command not found"), so the bin folder goes on $GITHUB_PATH too.
       - name: Install Neovim 0.10.4 (Windows)
         if: runner.os == 'Windows'
-        run: choco install neovim --version=0.10.4 -y --no-progress
+        run: |
+          set -euo pipefail
+          choco install neovim --version=0.10.4 -y --no-progress
+          bin='C:\tools\neovim\nvim-win64\bin'
+          test -x "$(cygpath -u "$bin")/nvim.exe" || { echo "no nvim.exe in $bin"; exit 1; }
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Versions
         run: |
           rustc --version; cargo --version; node --version
@@ -160,3 +184,7 @@ jobs:
 
       - name: validate modules
         run: cargo run -q -- validate modules/*
+
+      - name: Disk left
+        if: always()
+        run: df -h . || true

@@ -31,12 +31,14 @@ $zip = Join-Path $out "$zipName.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path (Join-Path $stage $zipName) -DestinationPath $zip
 
-# msi: per-user. ICE38 and ICE64 ask for per-user registry key paths and directory clean-up
-# on every harvested file; they don't matter for a plain copy-in install, so they are skipped.
+# msi: per-user. WiX v4's `wix build` runs no ICE validation (that is `wix msi validate`, which
+# this script does not run), so it takes no -sice switch: ci-measure-2 failed on
+# "WIX0118: Additional argument '-sice' was unexpected". ICE38 and ICE64 (per-user registry key
+# paths, directory clean-up) would not matter for a plain copy-in install anyway.
 # The modules are the zip's staged copy, already stripped of __pycache__, *.pyc and .progress.json.
 $modulesDir = Join-Path $stage "$zipName\modules"
 $msi = Join-Path $out "trainer-$version-windows-x86_64.msi"
-wix build packaging\trainer.wxs -arch x64 -d "Version=$version" -d "ExeFile=$exe" -d "RuntimeDir=$runtimeDir" -d "ModulesDir=$modulesDir" -sice ICE38 -sice ICE64 -o $msi
+wix build packaging\trainer.wxs -arch x64 -d "Version=$version" -d "ExeFile=$exe" -d "RuntimeDir=$runtimeDir" -d "ModulesDir=$modulesDir" -o $msi
 $wixExit = $LASTEXITCODE
 Remove-Item $stage -Recurse -Force
 if ($wixExit -ne 0) { throw 'wix build failed' }
