@@ -29,15 +29,15 @@ const HOST: &str = "127.0.0.1:4799";
 const ORIGIN: &str = "http://127.0.0.1:4799";
 
 /// Host files a check script must not be able to read: one exists on any
-/// computer the tests run on.
-const HOST_FILES: [&str; 2] = ["/etc/hostname", r"C:\Windows\win.ini"];
+/// computer the tests run on (macOS has no /etc/hostname, but has /etc/hosts).
+const HOST_FILES: [&str; 3] = ["/etc/hostname", "/etc/hosts", r"C:\Windows\win.ini"];
 
 /// Fails when it can read a host file or the working copy's `main.py` has
 /// no `hello`.
 const CHECK: &str = r#"import json
 import os
 
-for p in ("/etc/hostname", r"C:\Windows\win.ini"):
+for p in ("/etc/hostname", "/etc/hosts", r"C:\Windows\win.ini"):
     try:
         with open(p) as f:
             f.read()

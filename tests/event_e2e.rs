@@ -1776,6 +1776,17 @@ async fn case_fixtures_untouched() {
                 .current_dir(repo("."))
                 .output()
         };
+        // A shallow clone (CI's default checkout) lacks the base commit:
+        // nothing to compare against, so say so and stop.
+        match git(&["cat-file", "-e", "23b040c^{commit}"]) {
+            Ok(o) if o.status.success() => {}
+            _ => {
+                eprintln!(
+                    "case_fixtures_untouched: commit 23b040c is not in this clone; not checked"
+                );
+                return;
+            }
+        }
         let (Ok(out), Ok(then)) = (
             git(&["diff", "--name-only", "23b040c", "--", "modules/"]),
             git(&["ls-tree", "--name-only", "23b040c", "modules/"]),

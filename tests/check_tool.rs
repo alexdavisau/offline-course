@@ -499,8 +499,19 @@ async fn direct_run_with_lost_output_is_not_checked() {
     // A job that left the process group holds the pipe past the 10 s
     // deadline: the output can't be read in full, so nothing is checked
     // or recorded, even though the version was printed. Unix only: it
-    // leaves with `setsid`, and a Windows child can't leave its Job Object.
-    let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'; setsid sleep 12 &"]"#);
+    // leaves with setsid(2), and a Windows child can't leave its Job Object.
+    // Python's os.setsid, as in tests/check_command.rs: macOS has no
+    // setsid(1) command. The shell waits until the job has left, so ending
+    // the group can't catch it first.
+    let left = tempfile::tempdir().unwrap();
+    let marker = left.path().join("left");
+    let m = marker.to_str().unwrap();
+    let script = format!(
+        "echo 'NVIM v0.11.2'; \
+         python3 -c 'import os,sys,time; os.setsid(); open(sys.argv[1],\"w\").close(); time.sleep(12)' '{m}' & \
+         while [ ! -e '{m}' ]; do sleep 0.02; done"
+    );
+    let f = local(&serde_json::to_string(&["sh", "-c", &script]).unwrap());
     let (status, v) = send(
         &f.app,
         post("/api/lessons/setup/get-set-up/tool", json!({})),
