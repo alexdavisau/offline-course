@@ -237,6 +237,7 @@ fn shared_sandbox() -> Arc<trainer::sandbox::Sandbox> {
 /// each write a marker into `dir` when they run on this computer. In the
 /// sandbox `dir` doesn't exist, so the writes fail quietly and the course
 /// still vets.
+#[cfg(unix)]
 fn marker_course(dir: &Path) -> Files {
     let mark = |what: &str| {
         format!(
@@ -264,8 +265,10 @@ fn marker_course(dir: &Path) -> Files {
 }
 
 /// A marker folder under `/tmp` that a native run could write to.
+#[cfg(unix)]
 struct Markers(PathBuf);
 
+#[cfg(unix)]
 impl Markers {
     fn new() -> Self {
         let p = PathBuf::from(format!("/tmp/trainer-vet-marker-{}", uuid::Uuid::new_v4()));
@@ -281,6 +284,7 @@ impl Markers {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Markers {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -288,6 +292,7 @@ impl Drop for Markers {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[cfg(unix)]
 async fn import_never_executes_on_host() {
     let markers = Markers::new();
     // The markers work: running the course's code natively writes them.

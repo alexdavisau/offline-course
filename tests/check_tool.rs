@@ -261,6 +261,7 @@ async fn os_blocks_render_as_marked_divs() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
+#[cfg(unix)]
 async fn direct_run_checks_the_command_output() {
     let f = local(r#"["sh", "-c", "echo 'NVIM v0.11.2'; echo 'Build type: Release' >&2"]"#);
     let (status, v) = send(
@@ -287,6 +288,7 @@ async fn direct_run_checks_the_command_output() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
+#[cfg(unix)]
 async fn direct_run_too_old_fails_with_the_version() {
     let f = local(r#"["sh", "-c", "echo 'NVIM v0.9.5'"]"#);
     let (status, v) = send(
@@ -320,6 +322,7 @@ async fn direct_run_of_a_missing_program_says_so() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
+#[cfg(unix)]
 async fn direct_run_kills_a_hung_program_after_ten_seconds() {
     let pids = tempfile::tempdir().unwrap();
     let pid_file = pids.path().join("pid");
@@ -351,6 +354,7 @@ async fn direct_run_kills_a_hung_program_after_ten_seconds() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
+#[cfg(unix)]
 async fn direct_run_output_is_capped_at_64_kib() {
     // The version first, then 100,000 more bytes: checked, saved and
     // answered at most 64 KiB, saying it was cut.
@@ -397,6 +401,7 @@ async fn direct_run_output_is_capped_at_64_kib() {
 
 #[cfg(feature = "local")]
 #[tokio::test]
+#[cfg(unix)]
 async fn direct_run_with_lost_output_is_not_checked() {
     // A job that left the process group holds the pipe past the 10 s
     // deadline: the output can't be read in full, so nothing is checked
@@ -432,10 +437,13 @@ async fn direct_run_is_404_for_a_lesson_without_a_tool() {
 
 // ---- the server: pasted only ----
 
+#[cfg(unix)]
 const SRV_HOST: &str = "192.168.1.22:8747";
+#[cfg(unix)]
 const SRV_ORIGIN: &str = "http://192.168.1.22:8747";
 
 #[tokio::test]
+#[cfg(unix)]
 async fn server_has_no_direct_run() {
     use axum::http::{header, HeaderValue};
     use trainer::accounts::UserRole;

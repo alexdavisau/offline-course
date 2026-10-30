@@ -4,7 +4,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::{mpsc, Arc};
+#[cfg(unix)]
+use std::sync::mpsc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
@@ -12,12 +14,14 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 use trainer::module::load_modules;
 use trainer::progress::ProgressStore;
+#[cfg(unix)]
 use trainer::pty::PtySession;
 use trainer::web::{app, AppState, SharedModules};
 
 // --- PtySession ---------------------------------------------------------
 
 #[test]
+#[cfg(unix)]
 fn pty_echo() {
     let dir = tempfile::tempdir().unwrap();
     let pty = PtySession::spawn_inherit_env_for_tests(&["/bin/sh".to_string()], dir.path(), 80, 24)
@@ -50,6 +54,7 @@ fn pty_echo() {
 }
 
 #[test]
+#[cfg(unix)]
 fn pty_exit_code() {
     let dir = tempfile::tempdir().unwrap();
     let cmd: Vec<String> = ["/bin/sh", "-c", "exit 3"].map(String::from).to_vec();

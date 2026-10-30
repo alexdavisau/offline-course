@@ -1,8 +1,13 @@
 #![cfg(feature = "local")]
 
 use std::path::Path;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
-use trainer::check::{run_check, CheckContext, CheckOutcome, CheckSpec, Criterion};
+#[cfg(unix)]
+use trainer::check::CheckOutcome;
+#[cfg(unix)]
+use trainer::check::Criterion;
+use trainer::check::{run_check, CheckContext, CheckSpec};
 
 fn ctx(dir: &Path) -> CheckContext<'_> {
     CheckContext {
@@ -16,6 +21,7 @@ fn ctx(dir: &Path) -> CheckContext<'_> {
     }
 }
 
+#[cfg(unix)]
 fn sh(script: &str, timeout_secs: u64) -> CheckSpec {
     CheckSpec::Command {
         run: vec!["/bin/sh".into(), "-c".into(), script.into()],
@@ -24,12 +30,14 @@ fn sh(script: &str, timeout_secs: u64) -> CheckSpec {
     }
 }
 
+#[cfg(unix)]
 fn run(script: &str, timeout_secs: u64) -> CheckOutcome {
     let d = tempfile::tempdir().unwrap();
     run_check(&sh(script, timeout_secs), &ctx(d.path()))
 }
 
 #[test]
+#[cfg(unix)]
 fn command_pass() {
     let o = run("echo hello; echo '{\"note\": 1}' >/dev/null; exit 0", 5);
     assert!(o.passed, "{:?}", o.failures);
@@ -37,6 +45,7 @@ fn command_pass() {
 }
 
 #[test]
+#[cfg(unix)]
 fn command_fail_lines() {
     let o = run(
         "echo '{\"fail\": \"first problem\"}'; echo ignored; echo '{\"fail\": \"second\"}'",
@@ -47,6 +56,7 @@ fn command_fail_lines() {
 }
 
 #[test]
+#[cfg(unix)]
 fn command_crash_message() {
     let o = run("echo oops >&2; echo 'boom here' >&2; echo >&2; exit 3", 5);
     assert!(!o.passed);
@@ -54,6 +64,7 @@ fn command_crash_message() {
 }
 
 #[test]
+#[cfg(unix)]
 fn command_times_out() {
     let start = Instant::now();
     let o = run("sleep 10; true", 1);
@@ -70,6 +81,7 @@ fn command_times_out() {
 }
 
 #[test]
+#[cfg(unix)]
 fn command_output_capped() {
     let o = run(
         "head -c 5242880 /dev/zero | tr '\\0' 'a'; echo; echo '{\"fail\": \"late\"}'",
@@ -114,6 +126,7 @@ fn command_empty_run() {
 }
 
 #[test]
+#[cfg(unix)]
 fn command_env_and_cwd() {
     let d = tempfile::tempdir().unwrap();
     let o = run_check(
@@ -127,6 +140,7 @@ fn command_env_and_cwd() {
 }
 
 #[test]
+#[cfg(unix)]
 fn criteria_partial_progress() {
     let d = tempfile::tempdir().unwrap();
     let item = |name: &str, script: &str| Criterion {
@@ -152,6 +166,7 @@ fn criteria_partial_progress() {
     assert_eq!(o.failures, vec!["two: nope"]);
 }
 
+#[cfg(unix)]
 fn process(script: &str, timeout_secs: u64) -> trainer::check::command::ProcessOutput {
     let d = tempfile::tempdir().unwrap();
     let cmd: Vec<String> = vec!["/bin/sh".into(), "-c".into(), script.into()];
@@ -159,6 +174,7 @@ fn process(script: &str, timeout_secs: u64) -> trainer::check::command::ProcessO
 }
 
 #[test]
+#[cfg(unix)]
 fn process_reports_output_and_exit_code() {
     let p = process("echo out; echo err >&2; exit 3", 5);
     assert_eq!(p.stdout, "out\n");
@@ -169,6 +185,7 @@ fn process_reports_output_and_exit_code() {
 }
 
 #[test]
+#[cfg(unix)]
 fn process_reports_truncation() {
     let p = process("head -c 2097152 /dev/zero | tr '\\0' 'a'", 10);
     assert!(p.truncated);
@@ -177,6 +194,7 @@ fn process_reports_truncation() {
 }
 
 #[test]
+#[cfg(unix)]
 fn process_reports_timeout() {
     let p = process("exec sleep 10", 1);
     assert!(p.timed_out);
@@ -275,6 +293,7 @@ fn setsid_escapee_reports_lost_output_in_bounded_time() {
 }
 
 #[test]
+#[cfg(unix)]
 fn process_waits_for_output_after_a_normal_exit() {
     // Output written just before a normal exit is always read in full.
     let p = process(
@@ -316,6 +335,7 @@ fn check_fails_when_its_output_cannot_be_read() {
 }
 
 #[test]
+#[cfg(unix)]
 fn malformed_fail_line_fails_loudly() {
     let o = run("echo '{\"fail\": oops}'; exit 0", 5);
     assert!(!o.passed);
@@ -326,6 +346,7 @@ fn malformed_fail_line_fails_loudly() {
 }
 
 #[test]
+#[cfg(unix)]
 fn fail_line_needs_a_string_message() {
     let o = run("echo '{\"fail\": 3}'; exit 0", 5);
     assert!(!o.passed, "{o:?}");
@@ -333,6 +354,7 @@ fn fail_line_needs_a_string_message() {
 }
 
 #[test]
+#[cfg(unix)]
 fn malformed_fail_line_is_truncated() {
     let long = "x".repeat(300);
     let o = run(&format!("echo '{{\"fail\": {long}'"), 5);
@@ -342,18 +364,21 @@ fn malformed_fail_line_is_truncated() {
 }
 
 #[test]
+#[cfg(unix)]
 fn learner_style_brace_line_is_ignored() {
     let o = run("echo \"{'a': 1}\"; exit 0", 5);
     assert!(o.passed, "{o:?}");
 }
 
 #[test]
+#[cfg(unix)]
 fn other_json_object_is_ignored() {
     let o = run("echo '{\"a\": 1}'; exit 0", 5);
     assert!(o.passed, "{o:?}");
 }
 
 #[test]
+#[cfg(unix)]
 fn fail_line_with_extra_key_fails_loudly() {
     let o = run("echo '{\"fail\": \"x\", \"extra\": 1}'; exit 0", 5);
     assert!(!o.passed);
@@ -364,12 +389,14 @@ fn fail_line_with_extra_key_fails_loudly() {
 }
 
 #[test]
+#[cfg(unix)]
 fn indented_fail_line_counts() {
     let o = run("echo '  {\"fail\": \"indented\"}'; exit 0", 5);
     assert_eq!(o.failures, vec!["indented"]);
 }
 
 #[test]
+#[cfg(unix)]
 fn concurrent_processes_never_hold_each_others_pipes() {
     // Pipes are made close-on-exec only after creation on some platforms, so
     // a process spawned by another thread in that window inherits them and
@@ -398,6 +425,7 @@ fn concurrent_processes_never_hold_each_others_pipes() {
 /// never reaches a module's code. Runs itself again as a child process with
 /// the leaking variables set, so this process's environment stays untouched.
 #[test]
+#[cfg(unix)]
 fn process_environment_is_allowlisted() {
     const CHILD: &str = "COURSE_ENV_TEST_CHILD";
     if std::env::var_os(CHILD).is_none() {
@@ -443,6 +471,7 @@ fn process_environment_is_allowlisted() {
 
 // --- nvim_config = "lesson": the check's Neovim sandbox ------------------
 
+#[cfg(unix)]
 fn nvim_ctx(dir: &Path, nvim_lesson: bool) -> CheckContext<'_> {
     CheckContext {
         nvim_lesson,
@@ -455,6 +484,7 @@ fn nvim_ctx(dir: &Path, nvim_lesson: bool) -> CheckContext<'_> {
 /// the working copy, so an `nvim` it runs loads the lesson's config and
 /// never the learner's own.
 #[test]
+#[cfg(unix)]
 fn lesson_mode_check_runs_in_the_sandbox() {
     let d = tempfile::tempdir().unwrap();
     let script = r#"
@@ -476,8 +506,10 @@ echo '{"done": true}'
 }
 
 /// Sets an environment variable of this test process until dropped.
+#[cfg(unix)]
 struct EnvVar(&'static str);
 
+#[cfg(unix)]
 impl EnvVar {
     fn set(name: &'static str, value: &str) -> Self {
         std::env::set_var(name, value);
@@ -485,6 +517,7 @@ impl EnvVar {
     }
 }
 
+#[cfg(unix)]
 impl Drop for EnvVar {
     fn drop(&mut self) {
         std::env::remove_var(self.0);
@@ -494,6 +527,7 @@ impl Drop for EnvVar {
 /// A clean-mode check (every check today) still sees no XDG_* at all: the
 /// allowlist is unchanged.
 #[test]
+#[cfg(unix)]
 fn clean_mode_check_sees_no_xdg() {
     // Make sure the app has one to leak. std's environment lock only keeps
     // the set and other tests' reads from racing in memory; it doesn't hide
@@ -513,6 +547,7 @@ fn clean_mode_check_sees_no_xdg() {
 /// log under the learner's `~/.local/state`. A lesson-mode check's log goes
 /// to the sandbox's `state/`, and the §8.2 recipe sets the variable itself.
 #[test]
+#[cfg(unix)]
 fn clean_mode_check_turns_the_neovim_log_off() {
     let d = tempfile::tempdir().unwrap();
     let script = r#"test "$NVIM_LOG_FILE" = /dev/null || echo '{"fail": "NVIM_LOG_FILE"}'; echo '{"done": true}'"#;
@@ -527,6 +562,7 @@ fn clean_mode_check_turns_the_neovim_log_off() {
 /// learner's config quits it, before or during the check, and that must
 /// never read as a pass.
 #[test]
+#[cfg(unix)]
 fn lesson_mode_check_needs_the_done_line() {
     let d = tempfile::tempdir().unwrap();
     let missing = run_check(&sh("echo hello; exit 0", 5), &nvim_ctx(d.path(), true));
@@ -573,6 +609,7 @@ fn lesson_mode_check_needs_the_done_line() {
 /// The recipe's `cquit 3` with nothing on stderr: the script ran to its end
 /// without calling `done()`.
 #[test]
+#[cfg(unix)]
 fn lesson_mode_exit_3_without_output_names_done() {
     let d = tempfile::tempdir().unwrap();
     let o = run_check(&sh("exit 3", 5), &nvim_ctx(d.path(), true));
@@ -590,6 +627,7 @@ fn lesson_mode_exit_3_without_output_names_done() {
 /// A Lua error ends stderr with its stack traceback; the crash message
 /// quotes the error itself, the line before `stack traceback:`.
 #[test]
+#[cfg(unix)]
 fn a_lua_crash_names_the_error_not_the_traceback() {
     let script = r#"printf 'E5113: Lua chunk: check.lua:2: attempt to index a nil value\nstack traceback:\n\tcheck.lua:2: in main chunk\n' >&2; exit 3"#;
     let o = run(script, 5);
@@ -605,6 +643,7 @@ fn a_lua_crash_names_the_error_not_the_traceback() {
 /// \"$LESSON_DIR/…\""` command check did, with the same outcome on every
 /// path of the fail-line protocol.
 #[test]
+#[cfg(unix)]
 fn python_check_runs_like_command() {
     let tmp = tempfile::tempdir().unwrap();
     let module = tmp.path().join("mod");
