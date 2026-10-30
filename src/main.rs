@@ -416,6 +416,27 @@ fn run_local(
 ) -> anyhow::Result<()> {
     use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
+    let rt = tokio::runtime::Runtime::new()?;
+    // The port first: when this app is already running there, a second
+    // launch (a double-click on an app that is open) reuses it.
+    let listener = match rt.block_on(tokio::net::TcpListener::bind(("127.0.0.1", port))) {
+        Ok(listener) => listener,
+        Err(e) => {
+            if port != 0 {
+                if let Some(url) = rt.block_on(running_app(port)) {
+                    println!("Training is already running at {url}");
+                    if open {
+                        if let Err(e) = trainer::platform::open_browser(&url) {
+                            eprintln!("could not open a browser: {e}");
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+            return Err(anyhow::Error::new(e).context(format!("cannot bind 127.0.0.1:{port}")));
+        }
+    };
+
     // The modules folder, plus the modules downloaded from a server.
     let (modules, notes) = SharedModules::library(LibrarySource::Local {
         modules_dir: modules_dir.to_path_buf(),
@@ -437,12 +458,8 @@ fn run_local(
     drop(set);
     let modules = Arc::new(modules);
 
-    let rt = tokio::runtime::Runtime::new()?;
     let modules_dir = modules_dir.to_path_buf();
     rt.block_on(async move {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-            .await
-            .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
         // Listening already: the built-in Python starts in the background,
@@ -473,6 +490,22 @@ fn run_local(
         axum::serve(listener, app(state)).await?;
         Ok(())
     })
+}
+
+/// The address of this app when it is the program answering on `port`:
+/// its `/healthz` answers 200 as the local role with the app's marker.
+/// Anything else, including no answer within two seconds, is `None`.
+async fn running_app(port: u16) -> Option<String> {
+    let url = format!("http://127.0.0.1:{port}/");
+    let client = trainer::sync::http::Client::new().with_timeout(std::time::Duration::from_secs(2));
+    let (status, body) = client
+        .request(hyper::Method::GET, &format!("{url}healthz"), None, None)
+        .await
+        .ok()?;
+    let is_us = status == hyper::StatusCode::OK
+        && body.get("app").and_then(|v| v.as_str()) == Some(trainer::web::APP_MARKER)
+        && body.get("role").and_then(|v| v.as_str()) == Some("local");
+    is_us.then_some(url)
 }
 
 /// The built-in Python for the local app's check scripts, starting in the

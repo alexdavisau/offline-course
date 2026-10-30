@@ -884,6 +884,8 @@ async fn local_role_unchanged() {
     let (status, v) = send(&app, local("/healthz")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(v["role"], "local");
+    // A second launch knows a running app by this marker (I2).
+    assert_eq!(v["app"], "trainer");
     // The server's names are not the local app's.
     let (status, _) = send(&app, get("/api/modules")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);

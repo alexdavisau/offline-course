@@ -34,6 +34,7 @@ mod event;
 mod facilitator;
 mod groups;
 mod health;
+pub use health::APP_MARKER;
 mod insights;
 pub(crate) mod leaderboard;
 mod prefs;
