@@ -759,15 +759,17 @@ end
 -- error with a file and line counts: a silent! command also sets
 -- v:errmsg, but the config carried on.
 function M.start_error()
-  local text = vim.v.errmsg or ""
-  local first = text:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")
-  local at, what = first:match("^%S-([^/%s]+%.lua:%d+): (.*)$")
+  local text = (vim.v.errmsg or ""):gsub("\r", "")
+  -- Neovim 0.10 says "E5112: Error while creating lua chunk: ", later ones
+  -- "E5112: Lua chunk: ". The file name ends at / or, on Windows, \.
+  local first = text:match("[^\n]*"):gsub("^E%d+: [%a ]-[Ll]ua chunk: ", "")
+  local at, what = first:match("^%S-([^/\\%s]+%.lua:%d+): (.*)$")
   if at then
     return at .. ": " .. (what:gsub(":$", ""))
   end
   -- A vim.cmd() error starts in Neovim's own code; the config's line is in
   -- the stack traceback.
-  at = text:match("\n%s*%S-([^/%s]+%.lua:%d+): in ")
+  at = text:match("\n%s*%S-([^/\\%s]+%.lua:%d+): in ")
   what = first:match("Vim%b():E%d+:.*$") or first:match("Vim:E%d+:.*$") or first
   return at and (at .. ": " .. what) or nil
 end
@@ -922,7 +924,7 @@ end
 local work = os.getenv("WORK_DIR")
 local printed, code = run("main.lua", work)
 if code ~= 0 then
-  fail("main.lua stopped with an error: " .. (printed:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")))
+  fail("main.lua stopped with an error: " .. (printed:match("[^\r\n]*"):gsub("^E%d+: [%a ]-[Ll]ua chunk: ", "")))
 elseif not has_line(printed, "Tabs are 4 columns wide") then
   fail("main.lua doesn't print the sentence yet: check the spaces around width")
 else

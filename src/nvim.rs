@@ -35,14 +35,30 @@ pub const NO_SYSTEM_DIRS: &str = ".xdg-none";
 /// checks, so the two always see the same folders. An error when `work_dir`
 /// is relative and the current folder can't be read: a relative XDG path
 /// would be read from wherever Neovim starts, so it's never handed on.
+///
+/// On Windows Neovim's data folder is `$XDG_DATA_HOME/nvim-data`, not
+/// `$XDG_DATA_HOME/nvim`, so the lessons' `data/nvim/site` (plugins under
+/// `pack/`, files `require` finds) would be off the runtime path. There
+/// `XDG_DATA_DIRS` names the working copy's `data` folder instead of
+/// [`NO_SYSTEM_DIRS`]: Neovim adds `$XDG_DATA_DIRS/nvim/site` to the runtime
+/// path and packpath on every OS, so `data/nvim/site` is found as on Linux
+/// and macOS, and still no system folder joins.
 pub fn lesson_env(work_dir: &Path) -> std::io::Result<Vec<(String, String)>> {
     let work = std::path::absolute(work_dir)?;
     let at = |name: &str| work.join(name).to_string_lossy().into_owned();
-    Ok(SANDBOX
+    let mut env: Vec<(String, String)> = SANDBOX
         .iter()
         .map(|(var, dir)| (var.to_string(), at(dir)))
         .chain(no_system_dirs(&work))
-        .collect())
+        .collect();
+    if cfg!(windows) {
+        for (var, value) in &mut env {
+            if var == "XDG_DATA_DIRS" {
+                *value = at("data");
+            }
+        }
+    }
+    Ok(env)
 }
 
 /// `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS`, both set to [`NO_SYSTEM_DIRS`]
@@ -57,7 +73,12 @@ pub fn no_system_dirs(work: &Path) -> [(String, String); 2] {
 /// log is never written, so a clean-mode pane or a `nvim --clean -l` Run
 /// leaves nothing in the learner's `~/.local/state/nvim` (or the app's
 /// `XDG_STATE_HOME`).
+/// On Windows the null device is `NUL`: `/dev/null` there is a path Neovim
+/// can't open, and it then logs to its own state folder.
+#[cfg(not(windows))]
 pub const NO_LOG: (&str, &str) = ("NVIM_LOG_FILE", "/dev/null");
+#[cfg(windows)]
+pub const NO_LOG: (&str, &str) = ("NVIM_LOG_FILE", "NUL");
 
 #[cfg(test)]
 mod tests {
@@ -67,17 +88,23 @@ mod tests {
     #[test]
     fn lesson_env_is_six_absolute_folders_in_the_working_copy() {
         let work = tempfile::tempdir().unwrap();
-        let w = work.path().to_string_lossy().into_owned();
         let env = lesson_env(work.path()).unwrap();
+        // See lesson_env: Windows reads data/nvim/site through XDG_DATA_DIRS.
+        let data_dirs = if cfg!(windows) { "data" } else { ".xdg-none" };
         let want = [
             ("XDG_CONFIG_HOME", "config"),
             ("XDG_DATA_HOME", "data"),
             ("XDG_STATE_HOME", "state"),
             ("XDG_CACHE_HOME", "cache"),
             ("XDG_CONFIG_DIRS", ".xdg-none"),
-            ("XDG_DATA_DIRS", ".xdg-none"),
+            ("XDG_DATA_DIRS", data_dirs),
         ]
-        .map(|(k, d)| (k.to_string(), format!("{w}/{d}")));
+        .map(|(k, d)| {
+            (
+                k.to_string(),
+                work.path().join(d).to_string_lossy().into_owned(),
+            )
+        });
         assert_eq!(env, want);
         let home = std::env::var("HOME").unwrap_or_default();
         for (k, v) in &env {
@@ -91,14 +118,20 @@ mod tests {
 
     #[test]
     fn neovim_s_log_goes_nowhere() {
-        assert_eq!(super::NO_LOG, ("NVIM_LOG_FILE", "/dev/null"));
+        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        assert_eq!(super::NO_LOG, ("NVIM_LOG_FILE", null));
     }
 
     #[test]
     fn a_relative_working_copy_becomes_absolute() {
+        let base = std::env::current_dir().unwrap().join("work/u1/m/k");
         for (k, v) in lesson_env(Path::new("work/u1/m/k")).unwrap() {
             assert!(Path::new(&v).is_absolute(), "{k}={v}");
-            assert!(v.contains("work/u1/m/k/"), "{k}={v}");
+            assert!(
+                Path::new(&v).parent() == Some(base.as_path()),
+                "{k}={v} is not in {}",
+                base.display()
+            );
         }
     }
 }

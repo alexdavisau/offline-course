@@ -185,22 +185,31 @@ fn sandbox_module(script: &str) -> tempfile::TempDir {
 #[cfg(feature = "local")]
 #[test]
 fn a_lesson_mode_check_gets_the_sandbox_and_the_three_folders() {
+    // Paths are compared in POSIX form: on Windows (Git Bash) the app hands on C:\... paths
+    // and pwd prints /c/..., so cygpath -u turns each into the form pwd uses. On Windows
+    // XDG_DATA_DIRS is the working copy's data folder (trainer::nvim::lesson_env says why).
     let script = r#"
 fail() { printf '{"fail": "%s"}\n' "$1"; }
-[ "$WORK_DIR" = "$(pwd)" ] || fail "WORK_DIR is not the working directory"
-case "$MODULE_DIR" in /*) ;; *) fail "MODULE_DIR is not absolute" ;; esac
-[ "$LESSON_DIR" = "$MODULE_DIR/01-ch/01-cfg" ] || fail "LESSON_DIR is not the lesson folder"
-[ "$XDG_CONFIG_HOME" = "$WORK_DIR/config" ] || fail "XDG_CONFIG_HOME"
-[ "$XDG_DATA_HOME" = "$WORK_DIR/data" ] || fail "XDG_DATA_HOME"
-[ "$XDG_STATE_HOME" = "$WORK_DIR/state" ] || fail "XDG_STATE_HOME"
-[ "$XDG_CACHE_HOME" = "$WORK_DIR/cache" ] || fail "XDG_CACHE_HOME"
-[ "$XDG_CONFIG_DIRS" = "$WORK_DIR/.xdg-none" ] || fail "XDG_CONFIG_DIRS"
-[ "$XDG_DATA_DIRS" = "$WORK_DIR/.xdg-none" ] || fail "XDG_DATA_DIRS"
+u() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
+W=$(u "$WORK_DIR")
+[ "$W" = "$(pwd)" ] || fail "WORK_DIR is not the working directory"
+case "$(u "$MODULE_DIR")" in /*) ;; *) fail "MODULE_DIR is not absolute" ;; esac
+[ "$(u "$LESSON_DIR")" = "$(u "$MODULE_DIR")/01-ch/01-cfg" ] || fail "LESSON_DIR is not the lesson folder"
+[ "$(u "$XDG_CONFIG_HOME")" = "$W/config" ] || fail "XDG_CONFIG_HOME"
+[ "$(u "$XDG_DATA_HOME")" = "$W/data" ] || fail "XDG_DATA_HOME"
+[ "$(u "$XDG_STATE_HOME")" = "$W/state" ] || fail "XDG_STATE_HOME"
+[ "$(u "$XDG_CACHE_HOME")" = "$W/cache" ] || fail "XDG_CACHE_HOME"
+[ "$(u "$XDG_CONFIG_DIRS")" = "$W/.xdg-none" ] || fail "XDG_CONFIG_DIRS"
+[ "$(u "$XDG_DATA_DIRS")" = "$W/@DATA_DIRS@" ] || fail "XDG_DATA_DIRS"
 [ "$(env | grep -c '^XDG_')" = 6 ] || fail "not exactly six XDG variables"
 [ -f config/nvim/init.lua ] || fail "the working copy is not the one given"
 echo '{"done": true}'
-"#;
-    let m = sandbox_module(script);
+"#
+    .replace(
+        "@DATA_DIRS@",
+        if cfg!(windows) { "data" } else { ".xdg-none" },
+    );
+    let m = sandbox_module(&script);
     let base = tempfile::tempdir().unwrap();
     fs::create_dir_all(base.path().join("w/config/nvim")).unwrap();
     fs::write(base.path().join("w/config/nvim/init.lua"), "-- mine\n").unwrap();

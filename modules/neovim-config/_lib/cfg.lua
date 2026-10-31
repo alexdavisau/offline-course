@@ -21,11 +21,11 @@ function M.describe(err, extra)
     file, line, what = "your config", "?", err
   end
   -- Neovim's own message, up to the first line break.
-  what = what:match("[^\n]*")
+  what = what:match("[^\r\n]*")
   -- An error inside a file that this one loaded (require("settings")) names
   -- that file too: report the innermost file and line.
   while true do
-    local f, l, w = what:match("^.-([^/%s]+%.lua):(%d+): (.*)$")
+    local f, l, w = what:match("^.-([^/\\%s]+%.lua):(%d+): (.*)$")
     if not f then
       break
     end
