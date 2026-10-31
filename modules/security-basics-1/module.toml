@@ -1,0 +1,6 @@
+id = "security-basics-1"
+version = "0.1.0"
+title = "Security basics, part 1"
+kind = "tech"
+summary = "The ideas behind cyber security, part 1: what we protect, risk and controls, rules and ethics, who can do what, and protecting data. With part 2, prepares you for the ISC2 Certified in Cybersecurity (CC) exam. No technical background needed."
+glyph = "sec"
