@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((tcp\s+)?port\s+|tcp\s+)?443(\s*/\s*tcp)?(\s*\(?(https|tcp)\)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben)\b(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((tcp\s+)?port\s+|tcp\s*/\s*|tcp\s+)?443(\s*/\s*tcp)?(\s*\(?(https|tcp)\)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "look for the encrypted web in the port table, not the unencrypted one."
 +++
@@ -16,7 +16,7 @@ An IP address finds the computer; a **port** number finds the service on it. One
 
 Data travels by one of two transport protocols:
 
-- **TCP**: checks every piece arrives, in order. Web pages and email use it.
+- **TCP**: checks every piece arrives, in order. Most web pages and email use it.
 - **UDP**: faster and unchecked. Calls and video use it.
 
 Ports worth knowing:

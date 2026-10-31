@@ -16,7 +16,7 @@ text = "Larkspur's incident response plan: Tom leads; finance freezes every chan
 
 [[facts]]
 id = "fake-login"
-text = "Two weeks ago Kenji typed his password into a fake document-sharing sign-in page. That evening his account signed in from overseas."
+text = "Two weeks ago Kenji typed his password into a fake document-sharing sign-in page. That evening his account signed in from overseas. Kenji's email account had no multi-factor sign-in."
 
 [[facts]]
 id = "fwd-rule"
