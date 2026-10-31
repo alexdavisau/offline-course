@@ -57,7 +57,7 @@ Which file fails the check? Type its name, then press **Check**. Press **Reset**
 
 ## Go further
 
-Your computer has a hash tool built in. In a terminal, try `sha256sum <file>` on Linux, `shasum -a 256 <file>` on a Mac, or `certutil -hashfile <file> SHA256` on Windows, and compare the result with a hash a download page publishes.
+Your computer has a hash tool built in. In a terminal, try whichever of these your computer has: `sha256sum <file>`, `shasum -a 256 <file>` or `certutil -hashfile <file> SHA256`. Then compare the result with a hash a download page publishes.
 
 ## Check
 
