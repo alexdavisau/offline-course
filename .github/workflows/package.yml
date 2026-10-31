@@ -25,12 +25,19 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Tool versions. Pinned; a bad pin fails at install, not silently. (Unverified until the first run.)
+  # Tool versions. Pinned; a bad pin fails at install, not silently.
   ZIG_VERSION: '0.13.0'
   CARGO_ZIGBUILD_VERSION: '0.19.8'
-  CARGO_DEB_VERSION: '2.12.0'
-  CARGO_GENERATE_RPM_VERSION: '0.16.1'
-  WIX_VERSION: '4.0.6'
+  # cargo-deb and cargo-generate-rpm: the versions Task 10's local packaging smoke used (Pinky).
+  # ci-measure-3 used cargo-deb 2.12.0, which kept only each file's parent folder for a `**/*`
+  # asset glob (modules/<lesson>/lesson.md, no module.toml, no python-wasi/runtime/lib/...).
+  # 3.8.0 and 0.21.1 keep the path below the glob base; scripts/package/linux.sh now checks it.
+  CARGO_DEB_VERSION: '3.8.0'
+  CARGO_GENERATE_RPM_VERSION: '0.21.1'
+  # WiX: the <Files> element in packaging/trainer.wxs is WiX v5 or later (ci-measure-3 on 4.0.6:
+  # "WIX0005: The Directory element contains an unexpected child element 'Files'"). v5, not v7:
+  # v7 needs an explicit OSMF EULA acceptance to build.
+  WIX_VERSION: '5.0.2'
 
 jobs:
   runtime:
@@ -93,6 +100,12 @@ jobs:
           for f in dist/*/trainer-*-linux-x86_64.tar.gz dist/*/trainer-*-linux-x86_64.deb; do
             echo "== $f"; scripts/package/smoke.sh "$f"
           done
+      # The rpm, installed as root in a throwaway Fedora container (smoke.sh's rpm -i path).
+      - name: Smoke the x86_64 rpm (Fedora container)
+        run: |
+          set -e
+          f=$(ls dist/*/trainer-*-linux-x86_64.rpm)
+          docker run --rm -v "$PWD:/w:ro" -w /w fedora:41 bash scripts/package/smoke.sh "$f"
       - uses: actions/upload-artifact@v4
         with:
           name: dist-linux
@@ -199,6 +212,34 @@ jobs:
       - name: Build the msi and zip
         shell: pwsh
         run: scripts/package/windows.ps1
+      # The msi's layout: install it per-user (no admin), compare its modules and runtime with the
+      # sources file for file, start the installed exe once, then uninstall.
+      - name: Install the msi and check its files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-ChildItem dist/*/trainer-*-windows-x86_64.msi).FullName
+          $log = Join-Path $env:RUNNER_TEMP 'msi-install.log'
+          $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/l*v', "`"$log`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "msiexec /i exit $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Offline Course'
+          function Rel($root) { Get-ChildItem $root -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($root.Length).TrimStart('\') } | Sort-Object }
+          $src = (Resolve-Path modules).Path
+          $want = @(Rel $src | Where-Object { $_ -notmatch '(^|\\)__pycache__(\\|$)' -and $_ -notmatch '\.pyc$' -and $_ -notmatch '(^|\\)\.progress\.json$' })
+          $got = @(Rel (Join-Path $dir 'modules'))
+          $d = Compare-Object $want $got
+          if ($d) { $d | Select-Object -First 20 | Format-Table | Out-String | Write-Host; throw "msi modules differ from the source tree ($($want.Count) wanted, $($got.Count) installed)" }
+          $rt = (Resolve-Path third_party/python-wasi/runtime).Path
+          $d = Compare-Object @(Rel $rt) @(Rel (Join-Path $dir 'python-wasi\runtime'))
+          if ($d) { $d | Select-Object -First 20 | Format-Table | Out-String | Write-Host; throw 'msi python-wasi runtime differs from the source' }
+          "msi files ok: $($got.Count) module files, runtime matches"
+          $exe = Join-Path $dir 'trainer.exe'
+          $v = & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "installed trainer.exe --version failed ($LASTEXITCODE)" }
+          "installed: $v"
+          $p = Start-Process msiexec.exe -ArgumentList @('/x', "`"$msi`"", '/qn') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /x exit $($p.ExitCode)" }
+          if (Test-Path $exe) { throw 'uninstall left trainer.exe behind' }
       # smoke.sh needs unzip and /dev/tcp, which Git Bash on Windows lacks; this is the minimal
       # equivalent: version, start without --modules (the zip's own), GET / answers 200.
       - name: Smoke the zip

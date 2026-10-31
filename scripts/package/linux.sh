@@ -59,6 +59,15 @@ for arch in $ARCHES; do
 
   echo "== $arch: deb"
   cargo deb --no-build --no-strip --target "$target" -o "$OUT/trainer-$VERSION-linux-$arch.deb"
+  # The tree under each asset glob must survive whole: cargo-deb 2.12.0 kept only each file's
+  # parent folder (ci-measure-3), so the app found no module.toml and no runtime lib/.
+  # Every staged file must appear at its own path in the package.
+  listing="$(dpkg-deb -c "$OUT/trainer-$VERSION-linux-$arch.deb" | awk '{print $NF}' | sed 's|^\./||')"
+  for sub in modules python-wasi/runtime; do
+    want="$(cd "$ROOT/target/package-stage/$sub" && find . -type f | sed "s|^\./|usr/share/offline-course/$sub/|" | LC_ALL=C sort)"
+    missing="$(LC_ALL=C comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$listing" | LC_ALL=C sort))"
+    [ -z "$missing" ] || { echo "deb lacks staged files under $sub, e.g.:" >&2; printf '%s\n' "$missing" | head -5 >&2; exit 1; }
+  done
 
   echo "== $arch: rpm"
   cargo generate-rpm --target "$target" --arch "$arch" --auto-req disabled --payload-compress gzip -o "$OUT/trainer-$VERSION-linux-$arch.rpm"
