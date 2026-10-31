@@ -379,6 +379,16 @@ struct Inner {
     data_dir: std::path::PathBuf,
 }
 
+/// Ends one [`SyncClient::unpair`] in the count however it returns.
+struct Unpairing<'a>(&'a SyncClient);
+
+impl Drop for Unpairing<'_> {
+    fn drop(&mut self) {
+        self.0.unpairing.fetch_sub(1, Ordering::SeqCst);
+        self.0.unpaired.notify_waiters();
+    }
+}
+
 pub struct SyncClient {
     http: Client,
     inner: Arc<Inner>,
@@ -389,6 +399,11 @@ pub struct SyncClient {
     /// Bumped by unpair; a sync that sees it change stops.
     generation: AtomicU64,
     cancel: Notify,
+    /// Unpairings under way, counted before `generation` is bumped and
+    /// dropped once the pairing is forgotten; `unpaired` wakes
+    /// [`SyncClient::settled`] when it falls.
+    unpairing: AtomicU64,
+    unpaired: Notify,
     /// Each paired profile's server module list, from its last good sync.
     remote: std::sync::Mutex<HashMap<String, Vec<RemoteModule>>>,
     /// [`DOWNLOAD_TIMEOUT`], or shorter in tests.
@@ -422,6 +437,8 @@ impl SyncClient {
             kick: Notify::new(),
             generation: AtomicU64::new(0),
             cancel: Notify::new(),
+            unpairing: AtomicU64::new(0),
+            unpaired: Notify::new(),
             remote: std::sync::Mutex::new(HashMap::new()),
             download_timeout: DOWNLOAD_TIMEOUT,
         })
@@ -555,6 +572,11 @@ impl SyncClient {
     /// A pairing stored with a refused `http://` address is forgotten here
     /// without contacting the server (`Ok(false)`): its token is never sent.
     pub async fn unpair(&self, local: &str) -> Result<bool, SyncError> {
+        // Counted before the bump: a sync that sees the bump and stops then
+        // finds this unpairing in `settled`, even if it reaches the lock
+        // first (multi-threaded: the bump and the lock below are not one step).
+        self.unpairing.fetch_add(1, Ordering::SeqCst);
+        let _done = Unpairing(self);
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.cancel.notify_waiters();
         let _one = self.running.lock().await;
@@ -769,6 +791,15 @@ impl SyncClient {
 
     /// Waits for any sync, pairing or unpairing in progress to finish.
     pub async fn settled(&self) {
+        loop {
+            let unpaired = self.unpaired.notified();
+            tokio::pin!(unpaired);
+            unpaired.as_mut().enable();
+            if self.unpairing.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            unpaired.await;
+        }
         drop(self.running.lock().await);
     }
 
