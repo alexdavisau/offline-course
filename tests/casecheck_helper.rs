@@ -156,7 +156,8 @@ print("ok")
             .output()
             .expect("python3 should run");
         assert!(
-            out.status.success() && out.stdout == b"ok\n",
+            // Windows Python prints "ok\r\n".
+            out.status.success() && String::from_utf8_lossy(&out.stdout).trim_end() == "ok",
             "{module}: {}{}",
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)

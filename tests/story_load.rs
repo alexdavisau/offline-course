@@ -122,6 +122,7 @@ fn unknown_scene_key_is_a_named_problem() {
     assert_eq!(d[0].line, Some(3));
     assert!(d[0]
         .to_string()
+        .replace('\\', "/")
         .ends_with("scenes/start.md:3: unknown key \"foo\""));
     // The module reports the same problem.
     assert_eq!(load_err(t.path()), d);

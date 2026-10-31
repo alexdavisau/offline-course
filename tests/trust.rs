@@ -78,8 +78,8 @@ fn hostile_module(dir: &Path, id: &str, version: &str, marks: &Marks) -> PathBuf
         "[check]\ntype = \"file_equals\"\nfile = \"main.py\"\nexpected = \"print(\\\"done\\\")\\n\"",
         &format!(
             "[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"touch '{}'\"]\n\n[run]\ncmd = [\"sh\", \"-c\", \"touch '{}'\"]",
-            marks.check.display(),
-            marks.run.display()
+            marks.check.display().to_string().replace('\\', "/"),
+            marks.run.display().to_string().replace('\\', "/")
         ),
     );
     assert!(text.contains("type = \"command\""), "{text}");
@@ -141,7 +141,7 @@ fn with_tool_lesson(root: &Path, mark: &Path) {
         dir.join("lesson.md"),
         format!(
             "+++\nwork_area = \"answer\"\n\n[check]\ntype = \"tool\"\nname = \"Neovim\"\ncommand = [\"sh\", \"-c\", \"touch '{}'; echo 'NVIM v0.11.2'\"]\nversion = 'NVIM v(\\d+\\.\\d+\\.\\d+)'\nmin_version = \"0.10\"\n+++\n# Get set up\n\n## Concept\n\nA concept.\n\n## Example\n\nAn example.\n\n## Try it\n\nTry it.\n\n## Check\n\nChecked.\n",
-            mark.display()
+            mark.display().to_string().replace('\\', "/")
         ),
     )
     .unwrap();

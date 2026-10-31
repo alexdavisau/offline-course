@@ -41,7 +41,15 @@ fn tree(dir: &Path) -> Vec<String> {
             if e.file_type().unwrap().is_dir() {
                 walk(root, &p, out);
             } else {
-                out.push(p.strip_prefix(root).unwrap().to_string_lossy().into_owned());
+                // `/`-separated on every OS, as the product reports them.
+                out.push(
+                    p.strip_prefix(root)
+                        .unwrap()
+                        .components()
+                        .map(|c| c.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/"),
+                );
             }
         }
     }
@@ -271,7 +279,8 @@ fn bundle_install_never_executes_checks() {
     let marker: PathBuf = tmp.path().join("MARKER");
     let root = tmp.path().join("hostile");
     copy_dir(Path::new(SYNC), &root);
-    let m = marker.display().to_string();
+    // `/`: a Windows path's backslashes would be escapes in TOML and Python strings.
+    let m = marker.display().to_string().replace('\\', "/");
     // A `command` check, a helper script, and a Run command, each of
     // which would create the marker if anything ran it.
     let lesson = root.join("01-ch/01-code/lesson.md");

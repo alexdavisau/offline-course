@@ -76,7 +76,11 @@ fn serve_refuses_a_sandbox_it_cannot_build() {
     assert!(!stdout.contains("listening"), "{stdout}");
     if cfg!(feature = "sandbox") {
         assert!(
-            stderr.contains("/nonexistent-runtime/python.wasm"),
+            // Joined with the OS's separator: `\` on Windows.
+            stderr.contains(&format!(
+                "/nonexistent-runtime{}python.wasm",
+                std::path::MAIN_SEPARATOR
+            )),
             "{stderr}"
         );
     } else {

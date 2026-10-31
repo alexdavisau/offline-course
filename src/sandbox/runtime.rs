@@ -159,10 +159,15 @@ mod tests {
             stdlib_digest(t.path()).unwrap(),
             hex(&Sha256::digest(manifest.as_bytes()))
         );
-        std::fs::write(t.path().join("bad\\name"), "").unwrap();
-        assert!(stdlib_digest(t.path()).is_err());
-        std::fs::remove_file(t.path().join("bad\\name")).unwrap();
-        stdlib_digest(t.path()).unwrap();
+        // A name holding `\`, refused: only where a file name can hold one
+        // (on Windows `\` separates folders, so no such file exists).
+        #[cfg(unix)]
+        {
+            std::fs::write(t.path().join("bad\\name"), "").unwrap();
+            assert!(stdlib_digest(t.path()).is_err());
+            std::fs::remove_file(t.path().join("bad\\name")).unwrap();
+            stdlib_digest(t.path()).unwrap();
+        }
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink("a.py", t.path().join("b/link.py")).unwrap();

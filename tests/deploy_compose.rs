@@ -12,6 +12,9 @@ fn render(env: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new("bash");
     cmd.arg(Path::new(ROOT).join("deploy/render-compose.sh"))
         .arg("--stdout");
+    // PATH set on the command itself: Rust then searches it before System32 on Windows,
+    // whose bash.exe is the WSL launcher, not Git Bash.
+    cmd.env("PATH", std::env::var_os("PATH").unwrap_or_default());
     // Only what the test sets: none of the script's inputs from the
     // caller's own environment.
     for (k, _) in std::env::vars_os() {

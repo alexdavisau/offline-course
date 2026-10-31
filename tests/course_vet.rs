@@ -1159,7 +1159,7 @@ fn the_sweep_never_takes_a_live_jobs_staging_folder() {
     // Both look two hours old, past STALE_STAGING.
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60);
     for dir in [&live, &dead] {
-        std::fs::File::open(dir).unwrap().set_modified(old).unwrap();
+        set_dir_modified(dir, old);
     }
     let courses = env.data.join("courses");
     trainer::module::load_installed(&courses, &Default::default());
@@ -1172,4 +1172,18 @@ fn the_sweep_never_takes_a_live_jobs_staging_folder() {
     let dir = layout::commit(staged, &env.data).unwrap();
     assert!(dir.join("module.toml").is_file());
     assert!(!live.exists());
+}
+
+/// Sets a folder's modification time. Windows opens a folder only with
+/// FILE_FLAG_BACKUP_SEMANTICS, and setting its time needs write access.
+fn set_dir_modified(dir: &std::path::Path, t: std::time::SystemTime) {
+    let mut o = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.write(true).custom_flags(0x0200_0000); // FILE_FLAG_BACKUP_SEMANTICS
+    }
+    #[cfg(not(windows))]
+    o.read(true);
+    o.open(dir).unwrap().set_modified(t).unwrap();
 }

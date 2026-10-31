@@ -1505,6 +1505,9 @@ mod tests {
         assert!(e.contains("apfs"), "{e}");
     }
 
+    /// Unix only: `scratch_fs` reads `statfs`; elsewhere it is a stub, as
+    /// tmpfs scratch slots are a Linux server's (the local app needs none).
+    #[cfg(unix)]
     #[test]
     fn a_disk_folder_is_not_a_tmpfs() {
         // Under the crate, not the system temp folder: on Linux /tmp is often

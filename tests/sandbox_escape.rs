@@ -996,6 +996,10 @@ async fn written_output_survives_a_timeout() {
 }
 
 // Review round 2, I3 (a): a file that is open but unlinked still counts.
+// Unix only: the count reads the process's open files (/proc/self/fd,
+// /dev/fd); Windows has no such list there, and `unlinked_open_bytes` is 0
+// (a gap on Windows, reported in ci-fix-2-report.md).
+#[cfg(unix)]
 #[tokio::test]
 async fn unlinked_open_files_count_against_the_budget() {
     let _g = SERIAL.lock().await;

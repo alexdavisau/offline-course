@@ -848,6 +848,11 @@ async fn healthz_unhealthy_body_has_no_updates() {
     env.check().await;
     let (_, h) = env.healthz().await;
     assert_eq!(h["updates"]["ok"], true, "{h}");
+    // Windows can't delete a folder whose files the server holds open
+    // (progress.db), so there the data folder can't vanish under it.
+    if cfg!(windows) {
+        return;
+    }
     // The data directory gone: 503, and no `updates` for Kuma's keyword.
     std::fs::remove_dir_all(&env.data).unwrap();
     let (status, h) = env.healthz().await;

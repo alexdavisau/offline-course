@@ -629,7 +629,13 @@ fn ws_powershell_round_trip_and_close() {
     let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
     // The line as typed is echoed, then its output: two copies.
     ws.send(2, b"echo hi-ws\r");
-    ws.read_until(|o| o.matches("hi-ws").count() >= 2);
+    // A fresh PowerShell's first command loads the module behind `echo`
+    // (Write-Output): on a CI runner that took over 5 s, so the first output
+    // gets 30 s rather than read_until's 5 s per frame (ci-measure-3).
+    ws.read_until_by(
+        |o| o.matches("hi-ws").count() >= 2,
+        Some(Instant::now() + Duration::from_secs(30)),
+    );
     ws.send(2, b"exit 7\r");
     assert_eq!(ws.exited_frame(Duration::from_secs(10)), r#"{"exited":7}"#);
     assert!(matches!(ws.recv(), Frame::Close));

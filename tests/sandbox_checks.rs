@@ -836,7 +836,10 @@ fn file_checks_read_the_learners_files() {
 fn host_commands_never_run_through_the_sandbox() {
     let marker = tempfile::tempdir().unwrap();
     let touched = marker.path().join("ran");
-    let cmd = format!("[\"sh\", \"-c\", \"touch '{}'\"]", touched.display());
+    let cmd = format!(
+        "[\"sh\", \"-c\", \"touch '{}'\"]",
+        touched.display().to_string().replace('\\', "/")
+    );
     let front = format!(
         "work_area = \"editor\"\neditable = [\"main.py\"]\n\n[check]\ntype = \"command\"\nrun = {cmd}\n\n[run]\ncmd = {cmd}"
     );
