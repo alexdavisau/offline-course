@@ -14,7 +14,7 @@ hint = "compare every character shown, in the middle of each hash too, not only 
 
 Suppliers often publish the hash of each file they release. After you download a file, you compute its hash yourself and compare the two:
 
-- **They match**: the file is exactly what the supplier released.
+- **They match**: the file is exactly what the supplier released, as long as the published hash came from the supplier's own site, not from the same place as the download.
 - **They differ**: the file was changed, damaged or swapped, so don't use it.
 
 Full hashes are long, so they're often shown shortened to their first and last few characters. Compare every character shown, not just the start: one different character is a mismatch.

@@ -33,7 +33,7 @@ hint = "look down the Owner column."
 
 [[check.items]]
 label = "The access control model the role table uses"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(rbac|role[\s-]+based(\s+access(\s+control)?)?|role[\s-]+based\s+access[\s-]+control|roles)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben)\b(\P{L}.*)?)?|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(rbac|role[\s-]+based(\s+access(\s+control)?)?|role[\s-]+based\s+access[\s-]+control|roles)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "access comes with what?"
 
@@ -48,7 +48,7 @@ optional = true
 
 ## Concept
 
-This is the chapter's project. There's no new idea in it. It's January, and Tom is running Larkspur's quarterly access review. You'll find the problems in the account list.
+This is the chapter's project. There's no new idea in it. It's 20 January, and Tom is running Larkspur's quarterly access review. You'll find the problems in the account list.
 
 ## Example
 
