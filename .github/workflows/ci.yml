@@ -163,19 +163,25 @@ jobs:
         if: runner.os != 'macOS'
         run: cargo clippy --all-targets --no-default-features --features sandbox -- -D warnings
 
-      # scripts/ci-cargo-test.sh passes a run whose only failures are the known ones (lesson_link_rules),
-      # as scripts/gates10.sh does.
+      # scripts/ci-cargo-test.sh runs every test binary (--no-fail-fast) and passes a run whose only
+      # failures are on its KNOWN_FAILURES list (empty now), as scripts/gates10.sh does.
+      # The test steps and those after them run even when an earlier lint or test step failed, so
+      # one run shows every failure (the job still fails).
       - name: test default
+        if: ${{ !cancelled() }}
         run: scripts/ci-cargo-test.sh
       - name: test no-default+sandbox
+        if: ${{ !cancelled() }}
         run: scripts/ci-cargo-test.sh --no-default-features --features sandbox
       - name: pty (ignored)
-        if: runner.os != 'Windows'
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: scripts/ci-cargo-test.sh --test pty -- --ignored
 
       - name: node tests/js
+        if: ${{ !cancelled() }}
         run: node --test tests/js/*.test.mjs
       - name: node tester unit
+        if: ${{ !cancelled() }}
         run: |
           UNIT=()
           for f in tools/tester/test/*.test.mjs; do
@@ -185,6 +191,7 @@ jobs:
           node --test "${UNIT[@]}"
 
       - name: validate modules
+        if: ${{ !cancelled() }}
         run: cargo run -q -- validate modules/*
 
       - name: Disk left
