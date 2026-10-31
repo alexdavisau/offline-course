@@ -1769,6 +1769,14 @@ async fn case_fixtures_untouched() {
         "modules/vim/solutions/00-get-set-up/03-start-screen/answer.txt",
         "modules/vim/solutions/00-get-set-up/04-prove-your-setup/answers.toml",
     ];
+    // Phase 10 CI fix 2: Neovim 0.10's chunk-error wording, Windows paths in
+    // start-up errors, and checkkit's exit status on Windows. Exactly these paths.
+    const P10_CI2: [&str; 4] = [
+        "modules/neovim-config/01-your-config-file/04-run-some-lua/check.lua",
+        "modules/neovim-config/_lib/cfg.lua",
+        "modules/neovim-config/_lib/nvimcheck.lua",
+        "modules/python/_lib/checkkit.py",
+    ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1805,10 +1813,11 @@ async fn case_fixtures_untouched() {
             .filter(|l| !R4.contains(l))
             .filter(|l| !P10_T6.contains(l))
             .filter(|l| !P10_T9.contains(l))
+            .filter(|l| !P10_CI2.contains(l))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4 and Phase 10 Tasks 6 and 9: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9 and CI fix 2: {changed:?}"
         );
     }
 }
