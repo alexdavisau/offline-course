@@ -186,12 +186,18 @@ impl RunSpec {
 /// relative to.
 fn plain_relative(p: &str) -> bool {
     let p = Path::new(p);
-    !p.as_os_str().is_empty()
-        && !p.is_absolute()
-        && !p.has_root()
-        && !p
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
+    !p.as_os_str().is_empty() && !escapes_folder(p)
+}
+
+/// Whether a path from a module's text could reach outside the folder it is
+/// joined to: absolute, rooted (`/etc/x`, which Windows calls relative but
+/// joins onto the drive's root), drive-prefixed (`C:x`), or with `..`.
+fn escapes_folder(p: &Path) -> bool {
+    use std::path::Component;
+    p.is_absolute()
+        || p.has_root()
+        || p.components()
+            .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)))
 }
 
 fn five() -> u64 {
@@ -683,10 +689,7 @@ fn load_lesson(
     if let Some(r) = &raw {
         for e in &r.editable {
             let p = Path::new(e);
-            let escapes = p.is_absolute()
-                || p.components()
-                    .any(|c| matches!(c, std::path::Component::ParentDir));
-            if escapes {
+            if escapes_folder(p) {
                 let line = fm
                     .toml
                     .lines()

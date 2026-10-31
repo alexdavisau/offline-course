@@ -103,16 +103,35 @@ fn remove_stale(dir: &Path, keep: &[&Path]) {
 
 /// Writes `bytes` to `path` through a temporary file of its own in `dir`,
 /// renamed into place, so writers never share a temporary file.
+///
+/// On Windows a rename onto a file that another writer is replacing at that
+/// moment, or that a reader has open, fails with "Access is denied" (two
+/// app windows compiling at once, ci-measure-3). That is transient, so the
+/// rename is tried again for about a second before giving up.
 fn write_atomic(dir: &Path, path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     use std::io::Write as _;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)
         .with_context(|| format!("could not write in {}", dir.display()))?;
     tmp.write_all(bytes)
         .with_context(|| format!("could not write {}", tmp.path().display()))?;
-    tmp.persist(path)
-        .map_err(|e| e.error)
-        .with_context(|| format!("could not write {}", path.display()))?;
-    Ok(())
+    let mut tries = 0u64;
+    loop {
+        match tmp.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(e)
+                if cfg!(windows)
+                    && e.error.kind() == std::io::ErrorKind::PermissionDenied
+                    && tries < 20 =>
+            {
+                tries += 1;
+                tmp = e.file;
+                std::thread::sleep(std::time::Duration::from_millis(5 * tries));
+            }
+            Err(e) => {
+                return Err(e.error).with_context(|| format!("could not write {}", path.display()))
+            }
+        }
+    }
 }
 
 #[cfg(test)]

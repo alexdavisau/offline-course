@@ -339,6 +339,11 @@ def run_script(path, timeout=5):
         except OSError as e:
             _stop(f"couldn't run {path}: {e}")
         returncode, stdout, stderr = done.returncode, done.stdout, done.stderr
+        # Linux and macOS keep only an exit status's low 8 bits (sys.exit(256) is 0);
+        # Windows keeps all of them. The same verdict everywhere, as on WASI above.
+        # Windows' own crash codes (0xC0000005 and up) stay as they are.
+        if os.name == "nt" and 0 < returncode < 0xC0000000:
+            returncode &= 0xFF
     if returncode != 0:
         lines = stderr.strip().splitlines()
         last = lines[-1] if lines else f"exit code {returncode}"
