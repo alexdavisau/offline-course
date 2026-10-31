@@ -1,0 +1,23 @@
+[[facts]]
+id = "lookalike"
+text = "The email came from coastline-pakaging.com, one letter off Coastline's real domain, coastline-packaging.com."
+
+[[facts]]
+id = "master-number"
+text = "Larkspur's supplier file holds a phone number for Coastline's accounts team, checked when Coastline was set up as a supplier. It isn't the number in the email."
+
+[[facts]]
+id = "no-change"
+text = "Coastline says it hasn't changed its bank, didn't send the email, and invoice 5120 isn't due until the end of the month."
+
+[[facts]]
+id = "irp"
+text = "Larkspur's incident response plan: Tom leads; finance freezes every change of bank details until he lifts it; evidence is kept, not deleted."
+
+[[facts]]
+id = "fake-login"
+text = "Two weeks ago Kenji typed his password into a fake document-sharing sign-in page. That evening his account signed in from overseas."
+
+[[facts]]
+id = "fwd-rule"
+text = "A rule on Kenji's mailbox has been sending copies of every supplier email to an outside address for two weeks."
