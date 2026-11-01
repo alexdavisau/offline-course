@@ -36,10 +36,14 @@ Compress-Archive -Path (Join-Path $stage $zipName) -DestinationPath $zip
 # "WIX0118: Additional argument '-sice' was unexpected". ICE38 and ICE64 (per-user registry key
 # paths, directory clean-up) would not matter for a plain copy-in install anyway.
 # The modules are the zip's staged copy, already stripped of __pycache__, *.pyc and .progress.json.
+# The .wixpdb (WiX's debug file, written beside the msi by default) is for building, never for
+# shipping: -pdb puts it in the stage, which is deleted, and any left in dist is removed, so it
+# reaches neither the release nor SHA256SUMS (0.10.0 shipped one).
 $modulesDir = Join-Path $stage "$zipName\modules"
 $msi = Join-Path $out "trainer-$version-windows-x86_64.msi"
-wix build packaging\trainer.wxs -arch x64 -d "Version=$version" -d "ExeFile=$exe" -d "RuntimeDir=$runtimeDir" -d "ModulesDir=$modulesDir" -o $msi
+wix build packaging\trainer.wxs -arch x64 -d "Version=$version" -d "ExeFile=$exe" -d "RuntimeDir=$runtimeDir" -d "ModulesDir=$modulesDir" -pdb (Join-Path $stage 'trainer.wixpdb') -o $msi
 $wixExit = $LASTEXITCODE
 Remove-Item $stage -Recurse -Force
 if ($wixExit -ne 0) { throw 'wix build failed' }
+Get-ChildItem $out -Filter '*.wixpdb' | Remove-Item -Force
 Get-ChildItem $out | Format-Table Name, Length
