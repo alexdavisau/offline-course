@@ -117,13 +117,37 @@ mod tests {
         ]
         .map(|(k, d)| (k.to_string(), root.join(d).to_string_lossy().into_owned()));
         assert_eq!(env, want);
-        let home = std::env::var("HOME").unwrap_or_default();
+        // None of them is the learner's own Neovim folders. On Unix the
+        // temporary folder is outside HOME; on Windows it is inside the
+        // profile (AppData\Local\Temp), so check against Neovim's own
+        // folders there (%LOCALAPPDATA%\nvim and nvim-data) instead.
+        let own: Vec<std::path::PathBuf> = if cfg!(windows) {
+            let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+            if local.is_empty() {
+                vec![]
+            } else {
+                vec![
+                    Path::new(&local).join("nvim"),
+                    Path::new(&local).join("nvim-data"),
+                ]
+            }
+        } else {
+            let home = std::env::var("HOME").unwrap_or_default();
+            if home.is_empty() {
+                vec![]
+            } else {
+                vec![home.into()]
+            }
+        };
         for (k, v) in &env {
             assert!(Path::new(v).is_absolute(), "{k}={v}");
-            assert!(
-                home.is_empty() || !Path::new(v).starts_with(&home),
-                "{k}={v} is under HOME"
-            );
+            for o in &own {
+                assert!(
+                    !Path::new(v).starts_with(o),
+                    "{k}={v} is under {}",
+                    o.display()
+                );
+            }
         }
     }
 
