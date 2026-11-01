@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -399,7 +400,8 @@ async fn sleep_is_cancelled() {
     assert_eq!(o.stdout, "still working\n");
 }
 
-/// The process's resident memory now, in bytes.
+/// The process's resident memory now, in bytes (macOS and Linux).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn rss_now() -> u64 {
     #[cfg(target_os = "macos")]
     {
@@ -426,6 +428,7 @@ fn rss_now() -> u64 {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tokio::test]
 async fn memory_bomb_is_contained() {
     let _g = SERIAL.lock().await;
@@ -740,10 +743,15 @@ async fn stdlib_loads_from_pyc() {
     assert!(o.stderr.contains(pyc), "{}", o.stderr);
 }
 
+#[cfg(unix)]
 fn set_mode(p: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
 }
+
+/// No Unix permission bits on Windows: the fixture's folder stays writable.
+#[cfg(not(unix))]
+fn set_mode(_p: &Path, _mode: u32) {}
 
 fn spin(deadline: Duration) -> Job {
     Job {
@@ -988,6 +996,10 @@ async fn written_output_survives_a_timeout() {
 }
 
 // Review round 2, I3 (a): a file that is open but unlinked still counts.
+// Unix only: the count reads the process's open files (/proc/self/fd,
+// /dev/fd); Windows has no such list there, and `unlinked_open_bytes` is 0
+// (a gap on Windows, reported in ci-fix-2-report.md).
+#[cfg(unix)]
 #[tokio::test]
 async fn unlinked_open_files_count_against_the_budget() {
     let _g = SERIAL.lock().await;

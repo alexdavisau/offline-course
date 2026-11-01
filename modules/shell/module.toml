@@ -1,5 +1,5 @@
 id = "shell"
-version = "0.1.0"
+version = "0.2.0"
 title = "Shell"
 kind = "tech"
 summary = "Find your way around folders and files by typing commands in a terminal, then copy, move and delete them, and pick out many at once with patterns."

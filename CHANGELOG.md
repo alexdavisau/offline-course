@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-10-30
+
+Phase 10: the local app on Windows, macOS and Linux.
+
+**Release notes:**
+
+- Deploy the 0.10.0 server before or with the apps. A 0.10.0 app syncing with an older server gets a 422 when it pushes preferences, and once the OS you practise on (or "I'm practising on another computer") is set, every push is refused, so none of that app's preferences (game layer, editor size, reduced motion included) reach the older server.
+- A 0.7.1 app can't install the 0.2.0 Python, Vim, Neovim config and Shell courses (they use the new `tool` check, `needs_setup` and `env`): it keeps 0.1.0 and reports a staging error until the app is upgraded.
+
+### Added
+
+- The local app runs on Windows, macOS and Linux, with packages for each: `.tar.gz`, `.deb` and `.rpm` (x86_64 and aarch64), a universal `.dmg`, and `.msi` and `.zip` for Windows.
+- A built-in Python sandbox in the local app marks Python checks, so no Python install is needed to be marked.
+- "Get set up" chapters for the Python, Vim, Neovim config and Shell courses, with steps for your operating system and a setup check that either runs on your computer or reads output you paste. Later lessons that need the setup point back to it.
+- Two preferences, the OS you practise on and "I'm practising on another computer", saved on your account and synced between the app and the server.
+- The Shell course on Windows, through WSL.
+- The server's **Get the app** page, with the downloads for each computer, the address to paste into **Sync** and the steps for a headless machine.
+- On a machine reached over SSH, `trainer local` prints the `ssh -L` line to open the app from your own computer.
+- `trainer` with no arguments runs `trainer local --open`, so double-clicking the program opens the app.
+- Opening the app while it is already running opens the browser on the running one instead of failing to bind the port.
+- **Quit app** in the local app's header stops it (`POST /api/local/quit`).
+
+### Changed
+
+- Vim and Neovim config lesson checks no longer need a shell.
+- `--modules` is optional: the app finds its lessons beside itself when it isn't given.
+
 ## [0.7.1] - 2026-10-28
 
 ### Fixed

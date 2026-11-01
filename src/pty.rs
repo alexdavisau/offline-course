@@ -1,13 +1,16 @@
-//! Pseudo-terminal sessions. All OS-specific process and terminal code lives here.
+//! Pseudo-terminal sessions. Ending what runs on one is `crate::platform::process`'s job.
 
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{anyhow, Context};
 
+use crate::platform::process::ProcessTree;
+use crate::platform::shell::course_path;
+/// The course shell lives with the rest of what differs by OS.
+pub use crate::platform::shell::{course_shell, CourseShell, ShellKind};
 use crate::process::{allowlisted, spawn_lock};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
@@ -15,94 +18,9 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 /// holds the child) keeps `kill` usable from another thread at any time.
 const WAIT_POLL: Duration = Duration::from_millis(20);
 
-/// How long `kill` waits after SIGHUP before sending SIGKILL.
+/// How long `kill` waits after SIGHUP before sending SIGKILL (on Windows,
+/// for the terminated Job Object to empty).
 const KILL_GRACE: Duration = Duration::from_millis(300);
-
-/// Which shell a terminal lesson runs. Lessons get a fixed course shell, never
-/// the learner's own `$SHELL` with its startup files, so prompts, aliases (an
-/// `ls` that adds icons) and key bindings are the same for everyone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShellKind {
-    Zsh,
-    Bash,
-    Sh,
-}
-
-/// The course shell: its program, arguments and kind.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CourseShell {
-    pub kind: ShellKind,
-    pub program: String,
-    pub args: Vec<String>,
-}
-
-impl CourseShell {
-    /// Program then arguments, as `PtySession::spawn_clean` takes them.
-    pub fn command(&self) -> Vec<String> {
-        std::iter::once(self.program.clone())
-            .chain(self.args.iter().cloned())
-            .collect()
-    }
-
-    /// The prompt: the working folder's name then `$ ` (sh can only show `$ `).
-    pub fn prompt(&self) -> &'static str {
-        match self.kind {
-            ShellKind::Zsh => "%1~ $ ",
-            ShellKind::Bash => "\\W $ ",
-            ShellKind::Sh => "$ ",
-        }
-    }
-}
-
-/// `/bin/zsh -f` on macOS (no startup files at all); elsewhere `bash
-/// --noprofile --norc` when bash is installed, else `/bin/sh` (which reads only
-/// `$ENV`, and that is never passed on).
-pub fn course_shell() -> CourseShell {
-    let shell = |kind, program: &str, args: &[&str]| CourseShell {
-        kind,
-        program: program.to_string(),
-        args: args.iter().map(|a| a.to_string()).collect(),
-    };
-    if cfg!(target_os = "macos") && Path::new("/bin/zsh").is_file() {
-        return shell(ShellKind::Zsh, "/bin/zsh", &["-f"]);
-    }
-    match find_program("bash") {
-        Some(bash) => shell(ShellKind::Bash, &bash, &["--noprofile", "--norc"]),
-        None => shell(ShellKind::Sh, "/bin/sh", &[]),
-    }
-}
-
-/// The first executable `name` on the course PATH (see `clean_env`).
-fn find_program(name: &str) -> Option<String> {
-    find_in(&course_path(), name)
-}
-
-/// The first file `name` in the absolute folders of `path`. A relative entry
-/// would resolve against the server's own working folder, so it is skipped.
-fn find_in(path: &str, name: &str) -> Option<String> {
-    path.split(':')
-        .filter(|d| Path::new(d).is_absolute())
-        .map(|d| Path::new(d).join(name))
-        .find(|p| p.is_file())
-        .map(|p| p.to_string_lossy().into_owned())
-}
-
-/// Searched first, so the course's tools come from the usual places; the
-/// app's own PATH follows, so NixOS and Guix systems still find theirs.
-const MIN_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
-
-/// The minimal list, then the app's PATH without its relative entries (`.`
-/// or `bin` would resolve against whatever folder the shell is in).
-fn course_path() -> String {
-    path_from(&std::env::var("PATH").unwrap_or_default())
-}
-
-fn path_from(app: &str) -> String {
-    std::iter::once(MIN_PATH)
-        .chain(app.split(':').filter(|d| Path::new(d).is_absolute()))
-        .collect::<Vec<_>>()
-        .join(":")
-}
 
 /// The environment for a lesson's terminal or Neovim, built from an allowlist
 /// rather than inherited (see `crate::process::allowlisted`): EDITOR and VISUAL, which put zsh
@@ -138,8 +56,9 @@ pub fn clean_env(
 pub struct PtySession {
     master: Mutex<Box<dyn MasterPty + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
-    /// The slave's name, for finding background jobs on this terminal.
-    tty: Option<String>,
+    /// The child, its group and every process on this terminal (its
+    /// background jobs), for `kill`.
+    tree: Option<ProcessTree>,
     reader: Arc<Mutex<Box<dyn Read + Send>>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
 }
@@ -202,13 +121,13 @@ impl PtySession {
         drop(pair.slave);
         drop(spawned);
         // Read now, while the child is certainly unreaped (its pid cannot be reused yet).
-        let tty = child.process_id().and_then(tty_of);
+        let tree = child.process_id().map(ProcessTree::adopt);
         let reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
         Ok(PtySession {
             master: Mutex::new(pair.master),
             child: Mutex::new(child),
-            tty,
+            tree,
             reader: Arc::new(Mutex::new(reader)),
             writer: Arc::new(Mutex::new(writer)),
         })
@@ -231,7 +150,7 @@ impl PtySession {
     /// Blocks until the child exits, reaping it; `None` if its status is unavailable.
     pub fn wait(&self) -> Option<u32> {
         loop {
-            match lock(&self.child).try_wait() {
+            match self.try_wait(&mut lock(&self.child)) {
                 Ok(Some(status)) => return Some(status.exit_code()),
                 Ok(None) => {}
                 Err(_) => return None,
@@ -241,44 +160,40 @@ impl PtySession {
     }
 
     /// Ends everything running on this terminal: the child and any background
-    /// jobs it left behind. Sends SIGHUP, waits up to 300 ms, then SIGKILL.
-    ///
-    /// Jobs are the processes whose controlling terminal is this one, listed
-    /// once up front: when the child (the session leader) exits, the terminal
-    /// is revoked and they can no longer be found that way. The terminal
-    /// cannot be reassigned while this session holds the master side.
-    /// The child's process group (its pid: portable-pty makes it a session
-    /// leader) is signalled only while the child is unreaped, checked under
-    /// the same lock, and a job is only re-signalled while it is seen alive,
-    /// so a reused pid is not hit. May reap the child; `wait` still reports
-    /// its status afterwards.
+    /// jobs it left behind. Sends SIGHUP, waits up to 300 ms, then SIGKILL
+    /// (see `ProcessTree::end`), under the child's lock so `wait` cannot reap
+    /// it meanwhile; then kills the child itself if it still runs. The
+    /// terminal cannot be reassigned to another session while this one holds
+    /// the master side. May reap the child; `wait` still reports its status
+    /// afterwards. After a reap only the terminal's jobs are signalled, never
+    /// the child's old group id.
     pub fn kill(&self) {
         let mut child = lock(&self.child);
-        let own = child.process_id().map(|p| p.to_string());
-        let mut jobs = self.tty.as_deref().map(on_terminal).unwrap_or_default();
-        jobs.retain(|p| Some(p) != own.as_ref());
-        for signal in ["-HUP", "-KILL"] {
-            if let (Ok(None), Some(pid)) = (child.try_wait(), &own) {
-                quiet("/bin/kill", &[signal, "--", &format!("-{pid}")]);
-            }
-            jobs.retain(|p| alive(p));
-            if !jobs.is_empty() {
-                let pids: Vec<&str> = jobs.iter().map(String::as_str).collect();
-                quiet("/bin/kill", &[&[signal, "--"][..], &pids].concat());
-            }
-            let deadline = Instant::now() + KILL_GRACE;
-            loop {
-                let reaped = !matches!(child.try_wait(), Ok(None));
-                jobs.retain(|p| alive(p));
-                if reaped && jobs.is_empty() {
-                    return;
-                }
-                if Instant::now() >= deadline {
-                    break;
-                }
-                std::thread::sleep(WAIT_POLL);
+        if let Some(tree) = &self.tree {
+            tree.end(KILL_GRACE);
+        }
+        if let Ok(None) = self.try_wait(&mut child) {
+            let _ = child.kill();
+            let _ = self.try_wait(&mut child);
+        }
+    }
+
+    /// The child's `try_wait`, which reaps it once it has exited. The tree
+    /// is marked reaped as soon as an exit status is reported (later calls
+    /// report the same, cached status) or the child can no longer be waited
+    /// for, so `ProcessTree::end` never signals a group id that may have
+    /// been reused. Every wait on the child goes through here.
+    fn try_wait(
+        &self,
+        child: &mut Box<dyn Child + Send + Sync>,
+    ) -> io::Result<Option<portable_pty::ExitStatus>> {
+        let result = child.try_wait();
+        if !matches!(result, Ok(None)) {
+            if let Some(tree) = &self.tree {
+                tree.mark_reaped();
             }
         }
+        result
     }
 }
 
@@ -287,62 +202,6 @@ impl Drop for PtySession {
         self.kill();
         let _ = lock(&self.child).wait();
     }
-}
-
-/// Runs a signalling helper, ignoring its output; true if it exited 0.
-/// "No such process" is an expected outcome, not an error.
-fn quiet(program: &str, args: &[&str]) -> bool {
-    Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-fn alive(pid: &str) -> bool {
-    quiet("/bin/kill", &["-0", pid])
-}
-
-/// Runs `/bin/ps` with `args`. Its stdout pipe is created under the spawn
-/// lock (see `spawn_lock`), which is released before the output is read.
-fn ps(args: &[&str]) -> Option<std::process::Output> {
-    let child = {
-        let _spawned = spawn_lock();
-        Command::new("/bin/ps")
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?
-    };
-    child.wait_with_output().ok()
-}
-
-/// Pids of the processes whose controlling terminal is `tty`. (`ps` rather
-/// than `pgrep -t`, which matches nothing on current macOS.)
-fn on_terminal(tty: &str) -> Vec<String> {
-    let Some(out) = ps(&["-ax", "-o", "pid=,tty="]) else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| {
-            let mut cols = line.split_whitespace();
-            let (pid, t) = (cols.next()?, cols.next()?);
-            (t == tty).then(|| pid.to_string())
-        })
-        .collect()
-}
-
-/// The name of `pid`'s controlling terminal as `ps` gives it (e.g. `ttys012`).
-fn tty_of(pid: u32) -> Option<String> {
-    let out = ps(&["-o", "tty=", "-p", &pid.to_string()])?;
-    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let valid = name.starts_with("tty") && name.bytes().all(|b| b.is_ascii_alphanumeric());
-    valid.then_some(name)
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
@@ -375,30 +234,5 @@ impl Write for SharedWriter {
 
     fn flush(&mut self) -> io::Result<()> {
         lock(&self.0).flush()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{find_in, path_from, MIN_PATH};
-
-    #[test]
-    fn relative_path_entries_are_dropped() {
-        assert_eq!(path_from(""), MIN_PATH);
-        assert_eq!(
-            path_from("bin:.::/opt/tools/bin:./x"),
-            format!("{MIN_PATH}:/opt/tools/bin")
-        );
-    }
-
-    #[test]
-    fn programs_are_only_found_in_absolute_folders() {
-        // Tests run in the crate root, which holds Cargo.toml.
-        assert_eq!(find_in(".:", "Cargo.toml"), None);
-        let root = env!("CARGO_MANIFEST_DIR");
-        assert_eq!(
-            find_in(&format!(".:{root}"), "Cargo.toml"),
-            Some(format!("{root}/Cargo.toml"))
-        );
     }
 }

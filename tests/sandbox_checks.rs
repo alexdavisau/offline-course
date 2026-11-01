@@ -836,7 +836,10 @@ fn file_checks_read_the_learners_files() {
 fn host_commands_never_run_through_the_sandbox() {
     let marker = tempfile::tempdir().unwrap();
     let touched = marker.path().join("ran");
-    let cmd = format!("[\"sh\", \"-c\", \"touch '{}'\"]", touched.display());
+    let cmd = format!(
+        "[\"sh\", \"-c\", \"touch '{}'\"]",
+        touched.display().to_string().replace('\\', "/")
+    );
     let front = format!(
         "work_area = \"editor\"\neditable = [\"main.py\"]\n\n[check]\ntype = \"command\"\nrun = {cmd}\n\n[run]\ncmd = {cmd}"
     );
@@ -933,8 +936,8 @@ fn validate_sandbox_cli_names_skipped_lessons() {
         [
             "note: vim: tidy-the-file skipped in the sandbox: this lesson uses a terminal on your computer",
             "note: vim: tidy-the-config skipped in the sandbox: this lesson uses a terminal on your computer",
-            "ok: vim — 20 lessons",
-            "ok: python — 52 lessons",
+            "ok: vim — 24 lessons",
+            "ok: python — 56 lessons",
         ]
     );
 }

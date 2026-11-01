@@ -31,7 +31,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use trainer::check::{runs_on_server, CheckOutcome};
-use trainer::module::{Lesson, Module};
+use trainer::module::{Lesson, Module, WorkArea};
 
 #[path = "support/runtime.rs"]
 mod support;
@@ -51,10 +51,13 @@ mod mutants;
 mod case_mistakes;
 
 /// The lessons the oracle covers: a check that involves `python` or
-/// `sql_rows`, criteria goals included.
+/// `sql_rows`, criteria goals included. A Neovim lesson (the Vim module's
+/// two projects) is left out: it is local-only, so no server verdict exists
+/// to compare with.
 fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
     ms.iter()
         .flat_map(|m| m.lessons().map(move |l| (m, l)))
+        .filter(|(_, l)| l.work_area != WorkArea::Neovim)
         .filter(|(_, l)| has_python(&l.check) || has_sql_rows(&l.check))
         .collect()
 }
@@ -72,6 +75,16 @@ fn parity_covers_every_python_and_sql_lesson() {
         .count();
     assert_eq!(ms.len(), folders, "every course folder in modules/ loads");
     let ls = parity_lessons(&ms);
+    // The lessons left out for being Neovim ones are exactly the Vim module's two projects.
+    let mut skipped: Vec<String> = ms
+        .iter()
+        .flat_map(|m| m.lessons().map(move |l| (m, l)))
+        .filter(|(_, l)| l.work_area == WorkArea::Neovim)
+        .filter(|(_, l)| has_python(&l.check) || has_sql_rows(&l.check))
+        .map(|(m, l)| m.lesson_id(l))
+        .collect();
+    skipped.sort();
+    assert_eq!(skipped, ["vim/tidy-the-config", "vim/tidy-the-file"]);
     let python = ls.iter().filter(|(_, l)| has_python(&l.check)).count();
     let sql = ls.iter().filter(|(_, l)| has_sql_rows(&l.check)).count();
     assert_eq!((ls.len(), python, sql), (105, 63, 42));

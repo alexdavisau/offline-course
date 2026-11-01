@@ -81,6 +81,7 @@ fn bad_learner_id_rejected() {
     assert!(!data.path().join("work").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn workspace_refuses_symlinked_component() {
     let (m, data) = (fixture(), tempfile::tempdir().unwrap());
@@ -106,6 +107,7 @@ fn workspace_refuses_symlinked_component() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn reset_does_not_follow_symlinked_lesson_dir() {
     let (m, data) = (fixture(), tempfile::tempdir().unwrap());

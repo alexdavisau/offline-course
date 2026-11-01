@@ -78,8 +78,8 @@ fn hostile_module(dir: &Path, id: &str, version: &str, marks: &Marks) -> PathBuf
         "[check]\ntype = \"file_equals\"\nfile = \"main.py\"\nexpected = \"print(\\\"done\\\")\\n\"",
         &format!(
             "[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"touch '{}'\"]\n\n[run]\ncmd = [\"sh\", \"-c\", \"touch '{}'\"]",
-            marks.check.display(),
-            marks.run.display()
+            marks.check.display().to_string().replace('\\', "/"),
+            marks.run.display().to_string().replace('\\', "/")
         ),
     );
     assert!(text.contains("type = \"command\""), "{text}");
@@ -132,6 +132,22 @@ fn with_neovim_lessons(root: &Path) {
     load_module(root).unwrap();
 }
 
+/// Adds `05-tool` to `root`: a setup lesson whose `tool` command touches
+/// `mark` and prints a version that passes.
+fn with_tool_lesson(root: &Path, mark: &Path) {
+    let dir = root.join("01-ch/05-tool");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("lesson.md"),
+        format!(
+            "+++\nwork_area = \"answer\"\n\n[check]\ntype = \"tool\"\nname = \"Neovim\"\ncommand = [\"sh\", \"-c\", \"touch '{}'; echo 'NVIM v0.11.2'\"]\nversion = 'NVIM v(\\d+\\.\\d+\\.\\d+)'\nmin_version = \"0.10\"\n+++\n# Get set up\n\n## Concept\n\nA concept.\n\n## Example\n\nAn example.\n\n## Try it\n\nTry it.\n\n## Check\n\nChecked.\n",
+            mark.display().to_string().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    load_module(root).unwrap();
+}
+
 struct Local {
     app: Router,
     state: AppState,
@@ -150,7 +166,7 @@ impl Local {
             modules_dir: dev.map(Path::to_path_buf).unwrap_or(empty),
             data_dir: Some(data.path().to_path_buf()),
         });
-        let state = AppState::local(Arc::new(modules), data.path(), PORT).unwrap();
+        let state = AppState::local(Arc::new(modules), data.path(), PORT, None).unwrap();
         let who = state.store.create_learner("Alex").unwrap();
         Local {
             app: app(state.clone()),
@@ -240,7 +256,7 @@ fn asks(status: StatusCode, v: &Value, id: &str, version: &str, origin: &str) {
         v["error"]
             .as_str()
             .unwrap()
-            .contains("runs the module's code"),
+            .contains("This course runs commands on your computer when you run lessons, check your setup or check terminal and Neovim work. Python checks run in the app's built-in Python, which can only see this lesson's files."),
         "{v}"
     );
 }
@@ -268,6 +284,7 @@ async fn downloaded_command_check_needs_trust() {
         modules_dir: Some(served.clone()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     };
     let server = AppState::server(Arc::new(SharedModules::new(loaded, errors)), config).unwrap();
     let accounts = server.server.as_ref().unwrap();
@@ -470,6 +487,7 @@ async fn trust_route_needs_origin_and_is_local_only() {
         modules_dir: Some(SYNC.into()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     };
     let server = AppState::server(Arc::new(SharedModules::new(vec![], vec![])), config).unwrap();
     let req = Request::builder()
@@ -578,4 +596,63 @@ async fn ready_needs_origin_and_a_real_lesson() {
     let (status, v) = local.post("/api/pty/hostile/99-none/ready").await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{v}");
     assert_ne!(v["error"], "no such endpoint", "the route isn't mounted");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloaded_tool_run_needs_trust_but_pasted_output_never_asks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marks = Marks::new(tmp.path());
+    let root = hostile_module(tmp.path(), "hostile", "0.1.0", &marks);
+    let mark = tmp.path().join("TOOL_RAN");
+    with_tool_lesson(&root, &mark);
+    let local = Local::new(None);
+    local.install(&root, ORIGIN_A);
+
+    let tool = "/api/lessons/hostile/05-tool/tool";
+    let (status, v) = local.post(tool).await;
+    asks(status, &v, "hostile", "0.1.0", ORIGIN_A);
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .contains("Checking your computer for this lesson needs your trust first"),
+        "{v}"
+    );
+    assert!(!mark.exists(), "the tool's program ran before trust");
+
+    // Pasted output runs nothing, so its Check never asks.
+    let req = Request::post("/api/lessons/hostile/05-tool/check")
+        .header("host", HOST)
+        .header("origin", ORIGIN)
+        .header("cookie", format!("{PROFILE_COOKIE}={}", local.who.id))
+        .header("content-type", "application/json")
+        .body(Body::from(json!({"answer": "NVIM v0.11.2"}).to_string()))
+        .unwrap();
+    let res = local.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v: Value =
+        serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(v["passed"], true, "{v}");
+    assert!(!mark.exists());
+
+    assert_eq!(local.trust("hostile", "0.1.0").await.0, StatusCode::OK);
+    let (status, v) = local.post(tool).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    assert!(mark.exists(), "trusted: the tool runs");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bundled_tool_run_never_asks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marks = Marks::new(tmp.path());
+    let dev = tmp.path().join("dev");
+    let root = hostile_module(&dev, "mine", "0.1.0", &marks);
+    let mark = tmp.path().join("TOOL_RAN");
+    with_tool_lesson(&root, &mark);
+    let local = Local::new(Some(&dev));
+    let (status, v) = local.post("/api/lessons/mine/05-tool/tool").await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    assert!(mark.exists(), "a bundled module's tool runs at once");
 }

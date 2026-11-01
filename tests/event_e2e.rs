@@ -1688,6 +1688,95 @@ async fn case_fixtures_untouched() {
         "modules/sql/_lib/test_sqlcheck.py",
         "modules/sql/module.toml",
     ];
+    // Phase 10 Task 6: the Vim and Neovim-config checks lost their shell.
+    // Exactly these paths; any other edit to those modules trips the guard.
+    const P10_T6: [&str; 22] = [
+        "modules/neovim-config/01-your-config-file/04-run-some-lua/lesson.md",
+        "modules/neovim-config/01-your-config-file/06-options/lesson.md",
+        "modules/neovim-config/01-your-config-file/07-first-config/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/02-keymaps/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/03-leader-key/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/05-insert-mappings/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/07-autocommands/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/08-keys-and-autocmds/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/02-require-a-file/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/04-pack-start/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/05-setup/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/06-packadd/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/08-small-config/lesson.md",
+        "modules/neovim-config/module.toml",
+        "modules/vim/01-moving/12-tidy-the-file/check.py",
+        "modules/vim/01-moving/12-tidy-the-file/check.sh",
+        "modules/vim/01-moving/12-tidy-the-file/lesson.md",
+        "modules/vim/02-changing/08-tidy-the-config/check.py",
+        "modules/vim/02-changing/08-tidy-the-config/check.sh",
+        "modules/vim/02-changing/08-tidy-the-config/lesson.md",
+        "modules/vim/_lib/checkkit.py",
+        "modules/vim/module.toml",
+    ];
+    // Phase 10 Task 9: the "Get set up" chapters, their solutions, the
+    // `needs_setup` lines and the version bumps. Exactly these paths.
+    const P10_T9: [&str; 51] = [
+        "modules/neovim-config/00-get-set-up/01-which-neovim/lesson.md",
+        "modules/neovim-config/00-get-set-up/02-install-neovim/lesson.md",
+        "modules/neovim-config/00-get-set-up/03-ask-the-version/lesson.md",
+        "modules/neovim-config/00-get-set-up/04-prove-your-setup/lesson.md",
+        "modules/neovim-config/00-get-set-up/_chapter.md",
+        "modules/neovim-config/01-your-config-file/04-run-some-lua/lesson.md",
+        "modules/neovim-config/02-keymaps-and-autocommands/02-keymaps/lesson.md",
+        "modules/neovim-config/03-plugins-and-packages/02-require-a-file/lesson.md",
+        "modules/neovim-config/solutions/00-get-set-up/01-which-neovim/answer.txt",
+        "modules/neovim-config/solutions/00-get-set-up/02-install-neovim/answer.txt",
+        "modules/neovim-config/solutions/00-get-set-up/03-ask-the-version/answer.txt",
+        "modules/neovim-config/solutions/00-get-set-up/04-prove-your-setup/answers.toml",
+        "modules/python/00-get-set-up/01-what-python-does/lesson.md",
+        "modules/python/00-get-set-up/02-install-python/lesson.md",
+        "modules/python/00-get-set-up/03-python-prompt/lesson.md",
+        "modules/python/00-get-set-up/04-prove-your-setup/lesson.md",
+        "modules/python/00-get-set-up/_chapter.md",
+        "modules/python/01-values/02-hello/lesson.md",
+        "modules/python/02-calculations/02-arithmetic/lesson.md",
+        "modules/python/03-decisions/02-comparisons/lesson.md",
+        "modules/python/04-lists-and-loops/02-build-a-list/lesson.md",
+        "modules/python/05-more-loops/02-while-loops/lesson.md",
+        "modules/python/06-functions/02-def-and-call/lesson.md",
+        "modules/python/module.toml",
+        "modules/python/solutions/00-get-set-up/01-what-python-does/answer.txt",
+        "modules/python/solutions/00-get-set-up/02-install-python/answer.txt",
+        "modules/python/solutions/00-get-set-up/03-python-prompt/answer.txt",
+        "modules/python/solutions/00-get-set-up/04-prove-your-setup/answers.toml",
+        "modules/shell/00-get-set-up/01-where-commands-run/lesson.md",
+        "modules/shell/00-get-set-up/02-set-up-your-shell/lesson.md",
+        "modules/shell/00-get-set-up/03-first-command/lesson.md",
+        "modules/shell/00-get-set-up/04-prove-your-setup/lesson.md",
+        "modules/shell/00-get-set-up/_chapter.md",
+        "modules/shell/01-finding-your-way/05-redirect/lesson.md",
+        "modules/shell/02-files-and-folders/02-cp/lesson.md",
+        "modules/shell/module.toml",
+        "modules/shell/solutions/00-get-set-up/01-where-commands-run/answer.txt",
+        "modules/shell/solutions/00-get-set-up/02-set-up-your-shell/answer.txt",
+        "modules/shell/solutions/00-get-set-up/03-first-command/answer.txt",
+        "modules/shell/solutions/00-get-set-up/04-prove-your-setup/answers.toml",
+        "modules/vim/00-get-set-up/01-what-neovim-does/lesson.md",
+        "modules/vim/00-get-set-up/02-install-neovim/lesson.md",
+        "modules/vim/00-get-set-up/03-start-screen/lesson.md",
+        "modules/vim/00-get-set-up/04-prove-your-setup/lesson.md",
+        "modules/vim/00-get-set-up/_chapter.md",
+        "modules/vim/01-moving/02-save-and-quit/lesson.md",
+        "modules/vim/02-changing/02-word-objects/lesson.md",
+        "modules/vim/solutions/00-get-set-up/01-what-neovim-does/answer.txt",
+        "modules/vim/solutions/00-get-set-up/02-install-neovim/answer.txt",
+        "modules/vim/solutions/00-get-set-up/03-start-screen/answer.txt",
+        "modules/vim/solutions/00-get-set-up/04-prove-your-setup/answers.toml",
+    ];
+    // Phase 10 CI fix 2: Neovim 0.10's chunk-error wording, Windows paths in
+    // start-up errors, and checkkit's exit status on Windows. Exactly these paths.
+    const P10_CI2: [&str; 4] = [
+        "modules/neovim-config/01-your-config-file/04-run-some-lua/check.lua",
+        "modules/neovim-config/_lib/cfg.lua",
+        "modules/neovim-config/_lib/nvimcheck.lua",
+        "modules/python/_lib/checkkit.py",
+    ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1695,6 +1784,17 @@ async fn case_fixtures_untouched() {
                 .current_dir(repo("."))
                 .output()
         };
+        // A shallow clone (CI's default checkout) lacks the base commit:
+        // nothing to compare against, so say so and stop.
+        match git(&["cat-file", "-e", "23b040c^{commit}"]) {
+            Ok(o) if o.status.success() => {}
+            _ => {
+                eprintln!(
+                    "case_fixtures_untouched: commit 23b040c is not in this clone; not checked"
+                );
+                return;
+            }
+        }
         let (Ok(out), Ok(then)) = (
             git(&["diff", "--name-only", "23b040c", "--", "modules/"]),
             git(&["ls-tree", "--name-only", "23b040c", "modules/"]),
@@ -1711,10 +1811,13 @@ async fn case_fixtures_untouched() {
             .lines()
             .filter(|l| existed.contains(&module_of(l).as_str()))
             .filter(|l| !R4.contains(l))
+            .filter(|l| !P10_T6.contains(l))
+            .filter(|l| !P10_T9.contains(l))
+            .filter(|l| !P10_CI2.contains(l))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9 and CI fix 2: {changed:?}"
         );
     }
 }

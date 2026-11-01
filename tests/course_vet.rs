@@ -85,6 +85,7 @@ impl Env {
             modules_dir: Some(tmp.path().join("bundled")),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = log.clone();
@@ -236,6 +237,7 @@ fn shared_sandbox() -> Arc<trainer::sandbox::Sandbox> {
 /// each write a marker into `dir` when they run on this computer. In the
 /// sandbox `dir` doesn't exist, so the writes fail quietly and the course
 /// still vets.
+#[cfg(unix)]
 fn marker_course(dir: &Path) -> Files {
     let mark = |what: &str| {
         format!(
@@ -263,8 +265,10 @@ fn marker_course(dir: &Path) -> Files {
 }
 
 /// A marker folder under `/tmp` that a native run could write to.
+#[cfg(unix)]
 struct Markers(PathBuf);
 
+#[cfg(unix)]
 impl Markers {
     fn new() -> Self {
         let p = PathBuf::from(format!("/tmp/trainer-vet-marker-{}", uuid::Uuid::new_v4()));
@@ -280,6 +284,7 @@ impl Markers {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Markers {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -287,6 +292,7 @@ impl Drop for Markers {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[cfg(unix)]
 async fn import_never_executes_on_host() {
     let markers = Markers::new();
     // The markers work: running the course's code natively writes them.
@@ -1153,7 +1159,7 @@ fn the_sweep_never_takes_a_live_jobs_staging_folder() {
     // Both look two hours old, past STALE_STAGING.
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60);
     for dir in [&live, &dead] {
-        std::fs::File::open(dir).unwrap().set_modified(old).unwrap();
+        set_dir_modified(dir, old);
     }
     let courses = env.data.join("courses");
     trainer::module::load_installed(&courses, &Default::default());
@@ -1166,4 +1172,18 @@ fn the_sweep_never_takes_a_live_jobs_staging_folder() {
     let dir = layout::commit(staged, &env.data).unwrap();
     assert!(dir.join("module.toml").is_file());
     assert!(!live.exists());
+}
+
+/// Sets a folder's modification time. Windows opens a folder only with
+/// FILE_FLAG_BACKUP_SEMANTICS, and setting its time needs write access.
+fn set_dir_modified(dir: &std::path::Path, t: std::time::SystemTime) {
+    let mut o = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.write(true).custom_flags(0x0200_0000); // FILE_FLAG_BACKUP_SEMANTICS
+    }
+    #[cfg(not(windows))]
+    o.read(true);
+    o.open(dir).unwrap().set_modified(t).unwrap();
 }

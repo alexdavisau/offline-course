@@ -109,6 +109,8 @@ export const savePrefs = (p) => request("PUT", "/api/prefs", p);
 // Who is signed in: {role: "server", id, username, display_name, roles} or
 // 401 on the server; {role: "local", roles, display_name} in the local app.
 export const me = () => request("GET", "/api/me");
+// The local app only: stops it (the header's "Quit app").
+export const quitApp = () => request("POST", "/api/local/quit");
 export const login = (username, password) => request("POST", "/api/login", { username, password });
 export const logout = () => request("POST", "/api/logout");
 // Invite and reset links: the secret goes in the body, never in a path or
@@ -174,12 +176,18 @@ export const dismissFile = (id, key, name, timeoutMs = 0, seen = null) =>
 
 // `answer` is sent only for answer lessons; other lessons check their working copy.
 // An array is a multi-answer lesson's boxes, in order, sent as `answers`.
-// `baseSeq` is the saved draft's `seq`, as on a file save.
-export const check = (id, key, answer, baseSeq = null) =>
-  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq });
+// `baseSeq` is the saved draft's `seq`, as on a file save. `os` is a tool
+// lesson's practice OS family, so a "no version found" message names the
+// command the page showed for it.
+export const check = (id, key, answer, baseSeq = null, os = null) =>
+  request("POST", `${lessonPath(id, key)}/check`, answer === undefined ? undefined : Array.isArray(answer) ? { answers: answer, base_seq: baseSeq } : { answer, base_seq: baseSeq, ...(os ? { os } : {}) });
 // A multi-answer lesson's boxes as typed, kept in the working copy so a reload keeps them.
 export const readAnswers = (id, key, timeoutMs = 0) => request("GET", `${lessonPath(id, key)}/answers`, undefined, undefined, undefined, timeoutMs);
 export const writeAnswers = (id, key, answers, baseSeq = null) => request("PUT", `${lessonPath(id, key)}/answers`, { answers, base_seq: baseSeq }, undefined, undefined, saveTimeoutMs(utf8Bytes(JSON.stringify(answers))));
+// A setup lesson's direct tool run (local app only): runs its command on
+// this computer and checks what it prints, as a Check of pasted output;
+// answers the outcome with `output`.
+export const toolCheck = (id, key, baseSeq = null) => request("POST", `${lessonPath(id, key)}/tool`, { base_seq: baseSeq });
 // Runs the lesson's `[run]` command on the saved working copy; records no progress.
 export const run = (id, key) => request("POST", `${lessonPath(id, key)}/run`);
 // Show answer: returns {files: [{name, content}]} and records a `revealed` event.
@@ -306,6 +314,11 @@ export const assignmentProgress = (id) => request("GET", `/api/manage/assignment
 // A learner's own (server role): {assigned: [...], due: [...]}, each
 // {id, course, title, chapters, due_on, assigned_by, done, total, status, missing_chapters}.
 export const assigned = () => request("GET", "/api/assigned");
+
+// The packaged apps this server offers (server role): {version, origin,
+// files: [{name, os, arch, kind, bytes, sha256}]}; each file is at
+// /downloads/<name>.
+export const downloads = () => request("GET", "/api/downloads");
 
 // Manage → Insights (Plan 2g; server role, admin or facilitator). Every
 // view nests `meta: {computed_at, rows_read, skipped_rows, anomalies}`;

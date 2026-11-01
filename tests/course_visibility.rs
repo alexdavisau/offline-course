@@ -128,6 +128,7 @@ impl Env {
             modules_dir: Some(bundled),
             facilitator_course_scope: scope,
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let hooks = ServerHooks {
@@ -441,7 +442,7 @@ async fn hidden_course_acting_routes_404() {
         .iter()
         .filter(|(_, p)| p.starts_with("/api/lessons/{id}/"))
         .collect();
-    assert_eq!(lesson_routes.len(), 10, "{lesson_routes:?}");
+    assert_eq!(lesson_routes.len(), 11, "{lesson_routes:?}");
     for (method, path) in lesson_routes {
         // A body each route would take, so only the id decides.
         let body = match path.rsplit('/').next().unwrap() {

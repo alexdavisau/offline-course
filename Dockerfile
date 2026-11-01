@@ -30,7 +30,7 @@ RUN set -eu; \
     chmod -R a+rX,go-w /runtime
 # The server role with the sandbox: no PTY, Run commands or command checks.
 # No BuildKit cache mount: Pinky's Docker has no buildx, so the classic builder runs this.
-RUN cargo build --release --locked --no-default-features --features sandbox \
+RUN cargo build --release --locked --bin trainer --no-default-features --features sandbox \
     && mkdir /data
 
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f

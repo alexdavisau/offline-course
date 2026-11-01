@@ -2420,7 +2420,7 @@ dependencies = [
 
 [[package]]
 name = "trainer"
-version = "0.7.1"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2451,6 +2451,7 @@ dependencies = [
  "wasmtime-wasi",
  "wasmtime-wasi-io",
  "webpki-roots",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

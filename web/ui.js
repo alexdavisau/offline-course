@@ -52,6 +52,10 @@ const ICONS = {
   close: () => [
     svg("path", { d: "M4 4l8 8M12 4l-8 8", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" }),
   ],
+  // Quit the local app: a power symbol.
+  power: () => [
+    svg("path", { d: "M8 2v5.5M4.8 4.2a5 5 0 1 0 6.4 0", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
   // Sign out: an arrow leaving a door.
   "sign-out": () => [
     svg("path", { d: "M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6.5", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }),

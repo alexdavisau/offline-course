@@ -85,6 +85,7 @@ impl Server {
             modules_dir: Some(modules.path().to_path_buf()),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let clock = Arc::new(ManualClock::new(SystemTime::now()));
         let log = Arc::new(Mutex::new(Vec::new()));
@@ -751,6 +752,7 @@ async fn sync_routes_not_mounted_in_local_role() {
         Arc::new(SharedModules::new(loaded, errors)),
         data.path(),
         4800,
+        None,
     )
     .unwrap();
     let app = app(state);
@@ -1060,13 +1062,23 @@ async fn prefs_push_last_writer_wins_and_pull_returns_them() {
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // A key this server doesn't know is a later app's: kept, not refused
+    // (Plan 10 Task 8). A wrong type is still refused.
     let (status, _) = s
+        .push(
+            &token,
+            json!({"prefs": {"json": {"game": "off"}, "updated_at": now}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, v) = s
         .push(
             &token,
             json!({"prefs": {"json": {"colour": "red"}, "updated_at": now}}),
         )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["prefs"], "stored");
     // No prefs in a push: `null`.
     let (_, v) = s.push(&token, json!({"events": []})).await;
     assert_eq!(v["prefs"], Value::Null);

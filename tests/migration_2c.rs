@@ -19,6 +19,18 @@
 //! carries on with the next chunk; Run prints `Error in statement N: …` and
 //! stops. There the Run must still fail, and what it printed before the
 //! error must be the start of what the CLI printed.
+//!
+//! Run output is compared after [`tool_wording`], which removes what only the
+//! host's own tools change between versions (Neovim's line endings and
+//! chunk-error prefix, pydoc's header line). Check outcomes are compared as
+//! they are.
+//!
+//! Not on Windows: the fixture is the Linux verdicts around a migration that
+//! happened on Linux, written from host `python3`, `sh` and coreutils
+//! output (LF line ends, `/` paths). Windows verdicts for every bundled
+//! lesson are proven by `tests/bundled_modules.rs` (starters fail, solutions
+//! pass).
+#![cfg(not(windows))]
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -253,6 +265,37 @@ fn sql_run_error_allowed(was: &Value, is: &Value) -> bool {
         && matches!((was_out, is_out), (Some(w), Some(i)) if w.starts_with(i))
 }
 
+/// A Run record with the host tools' version wording made uniform, so a
+/// Run is compared on what the lesson's code did, not on which Neovim or
+/// Python printed it:
+/// - Neovim 0.10 ends `nvim -l` lines with CRLF and says "E5112: Error while
+///   creating lua chunk:" where later versions print LF and "E5112: Lua chunk:";
+/// - pydoc (host `python3`) heads a method's page "Help on method_descriptor:"
+///   before 3.13 and "Help on method descriptor zfill:" from 3.13.
+fn tool_wording(run: &Value) -> Value {
+    let mut run = run.clone();
+    for key in ["stdout", "stderr"] {
+        if let Some(text) = run[key].as_str() {
+            let mut t = text.replace("\r\n", "\n");
+            for long in [
+                "Error while creating lua chunk",
+                "Error while calling lua chunk",
+            ] {
+                t = t.replace(&format!(": {long}: "), ": Lua chunk: ");
+            }
+            if let Some(rest) = t.strip_prefix("Help on ") {
+                if let Some(end) = rest.find(":\n") {
+                    if rest[..end].starts_with("method") {
+                        t = format!("Help on method:{}", &rest[end + 1..]);
+                    }
+                }
+            }
+            run[key] = Value::String(t);
+        }
+    }
+    run
+}
+
 /// The differences between one lesson's records, allowing the documented
 /// SQL Run error difference for lessons whose Run is now `sql`.
 fn lesson_diffs(id: &str, was: &Value, is: &Value, sql_run: bool) -> Vec<String> {
@@ -273,7 +316,7 @@ fn lesson_diffs(id: &str, was: &Value, is: &Value, sql_run: bool) -> Vec<String>
                 w["check"], i["check"]
             ));
         }
-        let (wr, ir) = (&w["run"], &i["run"]);
+        let (wr, ir) = (&tool_wording(&w["run"]), &tool_wording(&i["run"]));
         if wr != ir && !(sql_run && sql_run_error_allowed(wr, ir)) {
             out.push(format!("{id} {input} run:\n  before {wr}\n  after  {ir}"));
         }

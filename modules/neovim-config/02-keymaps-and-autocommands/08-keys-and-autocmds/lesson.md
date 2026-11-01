@@ -13,49 +13,56 @@ type = "criteria"
 name = "starts without errors"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=start NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "start", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "settings from Your config file still on"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=settings NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "settings", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "Space is the leader"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=leader NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "leader", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "<leader>w saves"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=save NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "save", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "<leader>n toggles relative numbers"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=toggle NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "toggle", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "jk leaves Insert mode"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=jk NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "jk", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 
 [[check.items]]
 name = "trailing spaces trimmed on save"
 [check.items.check]
 type = "command"
-run = ["sh", "-c", "GOAL=trim NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { GOAL = "trim", NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 +++
 # Project: keys and autocommands

@@ -4,6 +4,12 @@ use std::process::Command;
 
 use trainer::validate::validate_module;
 
+/// A diagnostic as text with `/` between folders on every OS, so an
+/// expected `02-file/lesson.md:3:` matches a Windows path too.
+fn slashed(d: impl std::fmt::Display) -> String {
+    d.to_string().replace('\\', "/")
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for e in fs::read_dir(from).unwrap() {
@@ -38,7 +44,7 @@ fn starter_that_passes_is_flagged() {
     fs::write(t.path().join("01-basics/02-file/notes.txt"), "done\n").unwrap();
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     assert!(msg.contains("lesson.md:"), "{msg}");
     assert!(msg.contains("starter already passes"), "{msg}");
 }
@@ -66,9 +72,9 @@ fn reviewer_edit_breaks_then_restores() {
     .unwrap();
     let r = validate_module(t.path());
     assert!(
-        r.diagnostics.iter().any(
-            |d| d.to_string().contains("lesson.md:") && d.message.starts_with("solution fails")
-        ),
+        r.diagnostics
+            .iter()
+            .any(|d| slashed(d).contains("lesson.md:") && d.message.starts_with("solution fails")),
         "{:?}",
         r.diagnostics
     );
@@ -107,7 +113,13 @@ fn command_check_validates_via_relative_path() {
     // The module lives in the system temp dir and is reached by a relative path from the
     // test's cwd, so the test needs no `./target` (a worktree with its own CARGO_TARGET_DIR
     // has none) and leaves nothing in the repo.
-    let base = tempfile::tempdir().unwrap();
+    // On Windows the system temp folder is usually on another drive (C:) than the checkout
+    // (D: on CI), and no relative path crosses drives, so the module goes below the cwd there.
+    let base = if cfg!(windows) {
+        tempfile::tempdir_in(".").unwrap()
+    } else {
+        tempfile::tempdir().unwrap()
+    };
     let root = base.path().join("mod");
     let lesson = root.join("01-a/01-x");
     let sol = root.join("solutions/01-a/01-x");
@@ -177,7 +189,7 @@ fn editable_without_starter_flagged() {
     fs::remove_file(t.path().join("01-basics/02-file/notes.txt")).unwrap();
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     assert!(msg.contains("02-file/lesson.md:3:"), "{msg}");
     assert!(msg.contains("no starter file"), "{msg}");
     assert!(msg.contains("notes.txt"), "{msg}");
@@ -214,7 +226,7 @@ fn chapter_without_a_project_is_flagged_on_its_last_lesson() {
     );
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     // No `project` key: point at the first front-matter line.
     assert!(msg.contains("02-file/lesson.md:2: "), "{msg}");
     assert!(msg.ends_with(PROJECT_RULE), "{msg}");
@@ -230,7 +242,7 @@ fn project_false_is_flagged_at_its_line() {
     );
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     assert!(msg.contains("02-file/lesson.md:4: "), "{msg}");
     assert!(msg.ends_with(PROJECT_RULE), "{msg}");
 }
@@ -250,7 +262,7 @@ fn a_project_earlier_in_the_chapter_does_not_count() {
     );
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     assert!(msg.contains("02-file/lesson.md:"), "{msg}");
     assert!(msg.ends_with(PROJECT_RULE), "{msg}");
 }
@@ -266,9 +278,9 @@ fn builds_on_errors_reach_validate() {
     fs::write(&p, s).unwrap();
     let r = validate_module(t.path());
     assert!(
-        r.diagnostics.iter().any(
-            |d| d.to_string().contains("02-file/lesson.md:2:") && d.message.contains("99-nope")
-        ),
+        r.diagnostics
+            .iter()
+            .any(|d| slashed(d).contains("02-file/lesson.md:2:") && d.message.contains("99-nope")),
         "{:?}",
         r.diagnostics
     );
@@ -312,7 +324,7 @@ fn image_fixture(extra: &str) -> (tempfile::TempDir, usize) {
 fn image_diags(extra: &str) -> (Vec<String>, usize) {
     let (t, line) = image_fixture(extra);
     let r = validate_module(t.path());
-    (r.diagnostics.iter().map(|d| d.to_string()).collect(), line)
+    (r.diagnostics.iter().map(slashed).collect(), line)
 }
 
 #[test]
@@ -352,7 +364,7 @@ fn image_extension_must_match_its_bytes() {
     let d: Vec<String> = validate_module(t.path())
         .diagnostics
         .iter()
-        .map(|d| d.to_string())
+        .map(slashed)
         .collect();
     assert_eq!(d.len(), 1, "{d:?}");
     assert!(d[0].contains(&format!("lesson.md:{line}:")), "{d:?}");
@@ -448,7 +460,7 @@ fn answers_solution_that_misses_a_required_box_fails() {
     .unwrap();
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     assert!(
         msg.contains("lesson.md:6: solution fails: Table code: type an answer first"),
         "{msg}"
@@ -476,7 +488,7 @@ fn malformed_solution_answers_file_is_reported_at_its_own_line() {
     .unwrap();
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     assert!(
         msg.contains("solutions/01-bill/01-receipt/answers.toml:2: "),
         "{msg}"
@@ -496,7 +508,7 @@ fn missing_solution_answers_file_is_named() {
     .unwrap();
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     assert!(
         msg.contains("no solutions/01-bill/01-receipt/answers.toml — an answers lesson's solution is answers = [\"…\", …], one per box"),
         "{msg}"
@@ -513,7 +525,7 @@ fn solution_with_more_answers_than_boxes_is_flagged() {
     .unwrap();
     let r = validate_module(t.path());
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let msg = r.diagnostics[0].to_string();
+    let msg = slashed(&r.diagnostics[0]);
     assert!(
         msg.contains("answers.toml:1: 5 answers, but the lesson has 4 boxes"),
         "{msg}"
@@ -542,7 +554,7 @@ fn all_optional_answers_are_a_problem_and_the_starter_passes() {
         );
     fs::write(&p, s).unwrap();
     let r = validate_module(t.path());
-    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    let msgs: Vec<String> = r.diagnostics.iter().map(slashed).collect();
     assert!(
         msgs.iter()
             .any(|m| m.contains("lesson.md:6: every answer box is optional")),
@@ -652,7 +664,7 @@ fn removed_list_problems_are_reported_at_their_lines() {
         .diagnostics
         .iter()
         .filter(|d| d.file.ends_with(".removed"))
-        .map(|d| d.to_string())
+        .map(slashed)
         .collect();
     assert_eq!(got.len(), 3, "{:?}", r.diagnostics);
     assert!(
@@ -727,7 +739,7 @@ fn a_crashing_nvim_check_fails_the_solution() {
     let check = t.path().join("01-config/01-opts/check.lua");
     fs::write(&check, "local x = nil\nx.y = 1\nvim.cmd(\"qall!\")\n").unwrap();
     let r = validate_module(t.path());
-    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    let msgs: Vec<String> = r.diagnostics.iter().map(slashed).collect();
     assert_eq!(msgs.len(), 1, "{msgs:?}");
     assert!(
         msgs[0].contains("solution fails: the check script crashed"),
@@ -736,7 +748,7 @@ fn a_crashing_nvim_check_fails_the_solution() {
     // A missing check script is a crash too.
     fs::remove_file(&check).unwrap();
     let r = validate_module(t.path());
-    let msgs: Vec<String> = r.diagnostics.iter().map(|d| d.to_string()).collect();
+    let msgs: Vec<String> = r.diagnostics.iter().map(slashed).collect();
     assert!(
         msgs.len() == 1 && msgs[0].contains("solution fails: the check script crashed"),
         "{msgs:?}"
@@ -871,7 +883,7 @@ fn marker_module(root: &Path, marker: &Path) {
         code.join("lesson.md"),
         format!(
             "+++\nkey = \"code\"\nwork_area = \"terminal\"\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran >> '{}'; test -f ok.txt\"]\n+++\n{body}",
-            marker.display()
+            marker.display().to_string().replace('\\', "/")
         ),
     )
     .unwrap();
@@ -986,6 +998,7 @@ fn a_starter_through_a_symbolic_link_is_refused() {
     assert!(find_named(data.path(), "secret.txt").is_empty());
 }
 
+#[cfg(unix)]
 fn find_named(dir: &Path, name: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {

@@ -9,7 +9,8 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "trainer",
     version,
-    about = "Offline browser-based training framework"
+    about = "Offline browser-based training framework",
+    after_help = "With no arguments it runs `trainer local --open`, as a double-click on the program does."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -22,8 +23,10 @@ enum Command {
     Local {
         #[arg(long, default_value_t = 4747)]
         port: u16,
-        #[arg(long, default_value = "./modules")]
-        modules: PathBuf,
+        /// The lessons folder. Without it: `modules` beside the program, in
+        /// its package's share or Resources folder, then `./modules`
+        #[arg(long)]
+        modules: Option<PathBuf>,
         #[arg(long, default_value = "~/.offline-course")]
         data_dir: String,
         /// Open the app in the default browser
@@ -32,9 +35,15 @@ enum Command {
         /// Reload modules from disk when they change, without a restart
         #[arg(long)]
         watch: bool,
+        /// The built-in Python that runs check scripts: python.wasm and
+        /// lib/, checked against the hashes this build records. Without it,
+        /// $TRAINER_PYTHON_WASI, then the folder the app was installed with
+        #[cfg(feature = "sandbox")]
+        #[arg(long, value_name = "DIR")]
+        sandbox_runtime: Option<PathBuf>,
     },
     /// Run the shared training server (no learner code runs on it)
-    Serve(trainer::server::ServeArgs),
+    Serve(Box<trainer::server::ServeArgs>),
     /// Count a learner's events and digest their ids (read-only, either
     /// role), to compare two stores after sync
     SyncAudit {
@@ -167,8 +176,19 @@ fn run_secret(action: SecretAction) -> anyhow::Result<String> {
     }
 }
 
+/// The arguments to parse: `trainer` on its own (a double-click on the
+/// program in a file manager, or the Windows zip's trainer.exe) is
+/// `trainer local --open`; anything else is left as it is.
+fn effective_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    if args.len() <= 1 {
+        let program = args.into_iter().next().unwrap_or_else(|| "trainer".into());
+        return vec![program, "local".into(), "--open".into()];
+    }
+    args
+}
+
 fn main() {
-    let cli = Cli::parse();
+    let cli = Cli::parse_from(effective_args(std::env::args_os().collect()));
     match cli.command {
         Command::Local {
             port,
@@ -176,14 +196,28 @@ fn main() {
             data_dir,
             open,
             watch,
+            #[cfg(feature = "sandbox")]
+            sandbox_runtime,
         } => {
-            if let Err(e) = run_local(port, &modules, &expand_home(&data_dir), open, watch) {
+            #[cfg(not(feature = "sandbox"))]
+            let sandbox_runtime: Option<PathBuf> = None;
+            let data_dir = expand_home(&data_dir);
+            let exe = std::env::current_exe().ok();
+            let modules =
+                match trainer::platform::choose_modules(modules.as_deref(), exe.as_deref()) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        std::process::exit(1);
+                    }
+                };
+            if let Err(e) = run_local(port, &modules, &data_dir, open, watch, sandbox_runtime) {
                 eprintln!("error: {e:#}");
                 std::process::exit(1);
             }
         }
         Command::Serve(args) => {
-            if let Err(e) = run_serve(args) {
+            if let Err(e) = run_serve(*args) {
                 eprintln!("error: {e:#}");
                 std::process::exit(1);
             }
@@ -347,9 +381,9 @@ impl ValidateSandbox {
 }
 
 fn expand_home(p: &str) -> PathBuf {
-    match (p.strip_prefix("~"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
-            PathBuf::from(home).join(rest.trim_start_matches('/'))
+    match (p.strip_prefix("~"), trainer::platform::home_dir()) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            home.join(rest.trim_start_matches(['/', '\\']))
         }
         _ => PathBuf::from(p),
     }
@@ -378,8 +412,30 @@ fn run_local(
     data_dir: &Path,
     open: bool,
     watch: bool,
+    sandbox_runtime: Option<PathBuf>,
 ) -> anyhow::Result<()> {
     use trainer::web::{app, AppState, LibrarySource, SharedModules};
+
+    let rt = tokio::runtime::Runtime::new()?;
+    // The port first: when this app is already running there, a second
+    // launch (a double-click on an app that is open) reuses it.
+    let listener = match rt.block_on(tokio::net::TcpListener::bind(("127.0.0.1", port))) {
+        Ok(listener) => listener,
+        Err(e) => {
+            if port != 0 {
+                if let Some(url) = rt.block_on(running_app(port)) {
+                    println!("Training is already running at {url}");
+                    if open {
+                        if let Err(e) = trainer::platform::open_browser(&url) {
+                            eprintln!("could not open a browser: {e}");
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+            return Err(anyhow::Error::new(e).context(format!("cannot bind 127.0.0.1:{port}")));
+        }
+    };
 
     // The modules folder, plus the modules downloaded from a server.
     let (modules, notes) = SharedModules::library(LibrarySource::Local {
@@ -402,15 +458,14 @@ fn run_local(
     drop(set);
     let modules = Arc::new(modules);
 
-    let rt = tokio::runtime::Runtime::new()?;
     let modules_dir = modules_dir.to_path_buf();
-    rt.block_on(async move {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-            .await
-            .with_context(|| format!("cannot bind 127.0.0.1:{port}"))?;
+    let served = rt.block_on(async move {
         // `--port 0` binds a free port; the Host/Origin guard needs the real one.
         let port = listener.local_addr()?.port();
-        let state = AppState::local(modules.clone(), data_dir, port)?;
+        // Listening already: the built-in Python starts in the background,
+        // and a check that comes before it is ready waits for it.
+        let sandbox = local_sandbox(sandbox_runtime, data_dir);
+        let state = AppState::local(modules.clone(), data_dir, port, sandbox)?;
         // Paired profiles sync at start, every minute and after changes.
         if let Some(sync) = &state.sync {
             tokio::spawn(sync.clone().run_loop());
@@ -424,14 +479,77 @@ fn run_local(
         }
         let url = format!("http://127.0.0.1:{port}/");
         println!("Training is running at {url}");
+        if let Some(hint) = trainer::platform::ssh_tunnel_hint(&|k| std::env::var(k).ok(), port) {
+            println!("{hint}");
+        }
         if open {
-            if let Err(e) = std::process::Command::new("open").arg(&url).spawn() {
+            if let Err(e) = trainer::platform::open_browser(&url) {
                 eprintln!("could not open a browser: {e}");
             }
         }
-        axum::serve(listener, app(state)).await?;
-        Ok(())
-    })
+        // "Quit app" (`POST /api/local/quit`): stop taking connections, let
+        // requests in flight finish, but wait no more than QUIT_GRACE for them
+        // (an open terminal's socket would hold a graceful shutdown forever).
+        let quit = state.quit.clone();
+        let (stopping, stopped) = tokio::sync::oneshot::channel::<()>();
+        let serve = axum::serve(listener, app(state)).with_graceful_shutdown(async move {
+            quit.notified().await;
+            println!("Quitting: the page asked the app to stop");
+            let _ = stopping.send(());
+        });
+        tokio::select! {
+            served = serve => served?,
+            () = async {
+                match stopped.await {
+                    Ok(()) => tokio::time::sleep(QUIT_GRACE).await,
+                    Err(_) => std::future::pending().await,
+                }
+            } => {}
+        }
+        println!("Training has stopped");
+        anyhow::Ok(())
+    });
+    // Tasks still running (a sync, a terminal's reader) are dropped here
+    // rather than waited for.
+    rt.shutdown_timeout(QUIT_GRACE);
+    served
+}
+
+/// How long a quit waits for requests in flight, and then for the tasks
+/// they left, before the app exits anyway.
+const QUIT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The address of this app when it is the program answering on `port`:
+/// its `/healthz` answers 200 as the local role with the app's marker.
+/// Anything else, including no answer within two seconds, is `None`.
+async fn running_app(port: u16) -> Option<String> {
+    let url = format!("http://127.0.0.1:{port}/");
+    let client = trainer::sync::http::Client::new().with_timeout(std::time::Duration::from_secs(2));
+    let (status, body) = client
+        .request(hyper::Method::GET, &format!("{url}healthz"), None, None)
+        .await
+        .ok()?;
+    let is_us = status == hyper::StatusCode::OK
+        && body.get("app").and_then(|v| v.as_str()) == Some(trainer::web::APP_MARKER)
+        && body.get("role").and_then(|v| v.as_str()) == Some("local");
+    is_us.then_some(url)
+}
+
+/// The built-in Python for the local app's check scripts, starting in the
+/// background; the console says when it is ready, or why there is none.
+#[cfg(all(feature = "local", feature = "sandbox"))]
+fn local_sandbox(runtime: Option<PathBuf>, data_dir: &Path) -> trainer::web::LocalSandbox {
+    Some(trainer::check::local_exec::BuiltInPython::start(
+        runtime,
+        data_dir.to_path_buf(),
+    ))
+}
+
+/// No built-in Python in this build: the local app has no sandbox.
+#[cfg(not(all(feature = "local", feature = "sandbox")))]
+fn local_sandbox(runtime: Option<PathBuf>, data_dir: &Path) -> trainer::web::LocalSandbox {
+    let _ = (runtime, data_dir);
+    None
 }
 
 fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
@@ -449,4 +567,44 @@ fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
     let sandbox = args.sandbox_flags()?;
     let config = trainer::server::ServerConfig::load(&data_dir, args)?;
     trainer::server::run(config, sandbox)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    fn args(a: &[&str]) -> Vec<OsString> {
+        a.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn no_arguments_runs_local_open() {
+        let cli = Cli::try_parse_from(effective_args(args(&["trainer"]))).unwrap();
+        match cli.command {
+            Command::Local {
+                port, open, watch, ..
+            } => {
+                assert_eq!(port, 4747);
+                assert!(open);
+                assert!(!watch);
+            }
+            _ => panic!("not local"),
+        }
+    }
+
+    #[test]
+    fn arguments_are_left_alone() {
+        for a in [
+            &["trainer", "--help"][..],
+            &["trainer", "local"],
+            &["trainer", "--version"],
+        ] {
+            assert_eq!(effective_args(args(a)), args(a));
+        }
+        let cli = Cli::try_parse_from(effective_args(args(&["trainer", "local"]))).unwrap();
+        assert!(matches!(cli.command, Command::Local { open: false, .. }));
+        // A stray flag with no subcommand is still a usage error.
+        assert!(Cli::try_parse_from(effective_args(args(&["trainer", "--open"]))).is_err());
+    }
 }

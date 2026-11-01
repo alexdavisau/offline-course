@@ -26,7 +26,7 @@ fn apps(data: &tempfile::TempDir) -> Vec<(Router, &'static str)> {
     let server_dir = data.path().join("server");
     std::fs::create_dir_all(&local_dir).unwrap();
     std::fs::create_dir_all(&server_dir).unwrap();
-    let local = AppState::local(modules(), &local_dir, 4747).unwrap();
+    let local = AppState::local(modules(), &local_dir, 4747, None).unwrap();
     let config = ServerConfig {
         bind: "0.0.0.0:8747".parse().unwrap(),
         public_origins: vec![format!("http://{SERVER_HOST}").parse().unwrap()],
@@ -36,6 +36,7 @@ fn apps(data: &tempfile::TempDir) -> Vec<(Router, &'static str)> {
         modules_dir: Some(server_dir),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     };
     let server = AppState::server(modules(), config).unwrap();
     vec![(app(local), "127.0.0.1:4747"), (app(server), SERVER_HOST)]

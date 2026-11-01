@@ -24,8 +24,13 @@ use super::{
 use crate::accounts::files::conflict_name;
 use crate::accounts::{unix_seconds, User, UserRole};
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
+use crate::check::command::run_process;
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
+use crate::check::tool::{
+    cap_output, check_tool_output_as, command_text, direct_timeout_message,
+    direct_unreadable_message, shown_command, ToolMode, TOOL_TIMEOUT_SECS,
+};
 use crate::check::{
     run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
 };
@@ -35,14 +40,14 @@ use crate::eventmode::hints::{self, HintStatus};
 use crate::eventmode::EventError;
 use crate::game;
 use crate::image::{alt_text, escape_html, image_ref, lesson_image, ImageKind, ImageRef};
-use crate::module::{learner_sections, story_sections, Lesson, Module, RunForm, WorkArea};
+use crate::module::{
+    learner_sections, os_blocks, story_sections, Lesson, Module, RunForm, WorkArea,
+};
 use crate::process::LOCAL_ONLY;
 use crate::progress::{done_keys, Event, EventKind, Learner};
 use crate::story::engine::{best_path, detours, replay, ReplayError, StoryState};
 use crate::story::{Ending, Story};
-use crate::validate::{
-    refused_link_scheme, removed_list, run_against_solution, run_in_with, with_context_exec,
-};
+use crate::validate::{refused_link_scheme, removed_list, run_in_with, with_context_exec};
 use crate::work_store::{copy_digest, may_store, Saved, Seen, WorkError, ANSWER_FILE};
 
 type ApiResult = Result<Response, ApiError>;
@@ -55,7 +60,7 @@ pub fn routes(role: AppRole) -> Router<AppState> {
         AppRole::Local => get(get_learner).post(create_learner),
         AppRole::Server => get(get_learner),
     };
-    Router::new()
+    let router = Router::new()
         .route("/api/learner", learner)
         .route("/api/modules", get(list_modules))
         .route("/api/modules/{id}", get(module_detail))
@@ -76,7 +81,13 @@ pub fn routes(role: AppRole) -> Router<AppState> {
         .route("/api/lessons/{id}/{key}/run", post(run))
         .route("/api/lessons/{id}/{key}/solution", post(solution))
         .route("/api/lessons/{id}/{key}/preview-check", post(preview_check))
-        .merge(super::prefs::routes())
+        .merge(super::prefs::routes());
+    match role {
+        // The direct run of a setup lesson's tool runs a program on this
+        // computer: the local app's alone (404 on the server).
+        AppRole::Local => router.route("/api/lessons/{id}/{key}/tool", post(tool)),
+        AppRole::Server => router,
+    }
 }
 
 /// Lesson images need no session: the module texts are not secret.
@@ -309,13 +320,17 @@ fn refusal_error(r: &crate::sandbox::Refusal) -> ApiError {
 }
 
 /// The executor a check or Run gets in this role; the only place the web
-/// layer picks one. The local app gets this build's default (`NativeExec`
-/// with the `local` feature). The server gets [`server_exec`] when it has
-/// the learner's `files` to run, and [`NoExec`] otherwise (an answer
-/// check, which runs nothing): never the local app's executor, even in a
-/// build that has it.
+/// layer picks one. The local app gets [`local_exec`]: `LocalExec` in a
+/// build with both features (`python` check scripts in the sandbox, the
+/// rest native), else this build's default. The server gets
+/// [`server_exec`] when it has the learner's `files` to run, and [`NoExec`]
+/// otherwise (an answer check, which runs nothing): never the local app's
+/// executor, even in a build that has it.
 enum RoleExec {
+    #[cfg(not(all(feature = "local", feature = "sandbox")))]
     Local(&'static dyn Exec),
+    #[cfg(all(feature = "local", feature = "sandbox"))]
+    LocalExec(Box<crate::check::local_exec::LocalExec>),
     Server(Box<dyn Exec>),
     #[cfg(feature = "sandbox")]
     Sandbox(Box<crate::sandbox::SandboxExec>),
@@ -324,7 +339,10 @@ enum RoleExec {
 impl RoleExec {
     fn get(&self) -> &dyn Exec {
         match self {
+            #[cfg(not(all(feature = "local", feature = "sandbox")))]
             RoleExec::Local(e) => *e,
+            #[cfg(all(feature = "local", feature = "sandbox"))]
+            RoleExec::LocalExec(e) => e.as_ref(),
             RoleExec::Server(e) => e.as_ref(),
             #[cfg(feature = "sandbox")]
             RoleExec::Sandbox(e) => e.as_ref(),
@@ -334,6 +352,10 @@ impl RoleExec {
     /// Whether a run couldn't be set up: the server's fault, not the
     /// learner's (M7), so the attempt never counts as a wrong answer.
     fn fault(&self) -> bool {
+        #[cfg(all(feature = "local", feature = "sandbox"))]
+        if let RoleExec::LocalExec(e) = self {
+            return e.fault();
+        }
         #[cfg(feature = "sandbox")]
         if let RoleExec::Sandbox(e) = self {
             return e.outcome() == Some(crate::sandbox::RunOutcome::Error);
@@ -362,11 +384,45 @@ fn role_exec(
     kind: &'static str,
 ) -> Result<RoleExec, String> {
     if !state.is_server() {
-        return Ok(RoleExec::Local(crate::check::exec::default_exec()));
+        return local_exec(state, m, l, user, kind);
     }
     match files {
         Some(files) => server_exec(state, m, l, files, user, kind),
         None => Ok(RoleExec::Server(Box::new(NoExec))),
+    }
+}
+
+/// The local app's executor for `user`'s check or Run of `l`. With both
+/// features, `LocalExec`: a check with a check script gets the built-in
+/// Python's sandbox (waiting for it while it starts), given the working
+/// copy's editable files (as the server stores them; locally everyone acts
+/// as themselves) and the lesson's own. Otherwise this build's default.
+fn local_exec(
+    state: &AppState,
+    m: &Module,
+    l: &Lesson,
+    user: &str,
+    kind: &'static str,
+) -> Result<RoleExec, String> {
+    #[cfg(all(feature = "local", feature = "sandbox"))]
+    {
+        use crate::check::local_exec::LocalExec;
+        let exec = if kind == "check" {
+            LocalExec::for_check(state.python.as_deref(), m, l, || {
+                state
+                    .work
+                    .work_files(user, m, l)
+                    .map_err(|e| format!("the working files can't be read: {e}"))
+            })?
+        } else {
+            LocalExec::native_only()
+        };
+        Ok(RoleExec::LocalExec(Box::new(exec)))
+    }
+    #[cfg(not(all(feature = "local", feature = "sandbox")))]
+    {
+        let _ = (state, m, l, user, kind);
+        Ok(RoleExec::Local(crate::check::exec::default_exec()))
     }
 }
 
@@ -820,9 +876,20 @@ async fn module_detail(
 /// image shows its alt text as plain text. A link whose scheme isn't
 /// `https:`, `http:`, `mailto:` or none (relative) shows only its text, in
 /// every module ([`refused_link_scheme`]; validation refuses them too).
+/// Each OS block (`<!-- os: windows -->` … `<!-- /os -->`, design section
+/// 3.4) becomes `<div data-os="windows">…</div>`, rendered on its own; the
+/// page shows the one for the learner's practice OS.
 pub(crate) fn render(md: &str, module_id: &str) -> String {
     let mut out = String::new();
-    html::push_html(&mut out, render_events(md, Some(module_id)).into_iter());
+    for (os, text) in os_blocks(md).segments {
+        let Some(os) = os else {
+            html::push_html(&mut out, render_events(&text, Some(module_id)).into_iter());
+            continue;
+        };
+        out.push_str(&format!("<div data-os=\"{}\">\n", escape_html(&os)));
+        html::push_html(&mut out, render_events(&text, Some(module_id)).into_iter());
+        out.push_str("</div>\n");
+    }
     out
 }
 
@@ -1055,6 +1122,26 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         "conflicts": conflicts,
         "xp": xp,
     });
+    // A setup lesson's `tool` check (design section 3.4): the command the
+    // learner runs, whether this app may run it itself (the local app
+    // only), and the OS family it runs on, which the page compares with
+    // the practice OS: a browser on another computer (an SSH tunnel) may
+    // not share it. The server sends no OS of its own.
+    // `display`: what the learner types on an OS family, where that differs.
+    if let CheckSpec::Tool {
+        command, display, ..
+    } = &l.check
+    {
+        let direct_ok = !state.is_server() && cfg!(feature = "local");
+        let app_os = (!state.is_server()).then(crate::platform::os_family);
+        body["tool"] = json!({"command": command, "display": display, "direct_ok": direct_ok, "app_os": app_os});
+    }
+    // The course's setup lesson: while it isn't passed, the page says
+    // "Finish Get set up first". It never locks this one.
+    if let Some(s) = l.needs_setup.as_deref().and_then(|k| m.lesson(k)) {
+        body["needs_setup"] =
+            json!({"key": s.key, "title": s.title, "done": done.contains(&s.key)});
+    }
     if let Some(s) = &story {
         let section = |md: &Option<String>| md.as_deref().map(|md| render(md, &m.id));
         body["story"] = json!(true);
@@ -1235,6 +1322,16 @@ struct CheckBody {
     /// The `seq` of the draft the page read, as on a file save.
     #[serde(default)]
     base_seq: Option<i64>,
+    /// A `tool` lesson's practice OS family as the page shows it
+    /// (`windows`, `macos` or `linux`), so a message names the command the
+    /// page told the learner to run (its `display`); anything else is
+    /// ignored, and without it the message names `command`.
+    #[serde(default)]
+    os: Option<String>,
+    /// Set by the direct run (`POST …/tool`), never by the page: the output
+    /// came from running the command here, and no paste box is shown.
+    #[serde(skip)]
+    direct: bool,
 }
 
 /// The boxes of an `answers` lesson; `None` for any other lesson.
@@ -1317,6 +1414,19 @@ async fn check(
     Path((id, key)): Path<(String, String)>,
     OptionalJson(body): OptionalJson<CheckBody>,
 ) -> ApiResult {
+    let body = check_and_record(state, headers, id, key, body.unwrap_or_default()).await?;
+    Ok(Json(body).into_response())
+}
+
+/// [`check`]'s work: runs the lesson's check on `body` (or the stored
+/// work), records the attempt and any pass, and answers the outcome.
+async fn check_and_record(
+    state: AppState,
+    headers: HeaderMap,
+    id: String,
+    key: String,
+    body: CheckBody,
+) -> Result<Value, ApiError> {
     let who = learner(&state, &headers)?;
     let t = Target::find(&state, &headers, &id, &key)?;
     let g = gate(&state, &who, &t, event_gate::Action::Check)?;
@@ -1327,7 +1437,15 @@ async fn check(
         answer,
         answers,
         base_seq,
-    } = body.unwrap_or_default();
+        os,
+        direct,
+    } = body;
+    let tool_os = os.filter(|o| matches!(o.as_str(), "windows" | "macos" | "linux"));
+    let tool_mode = if direct {
+        ToolMode::Direct
+    } else {
+        ToolMode::Pasted
+    };
     // `answers` belongs to answers lessons only; other lessons ignore it.
     let answers = answers.filter(|_| answer_items(t.lesson()).is_some());
     if let Some(a) = &answers {
@@ -1369,14 +1487,24 @@ async fn check(
                 d => (d, None),
             };
             let (answer, answers) = (inputs.answer.as_deref(), inputs.answers.as_deref());
+            // A `tool` check runs nothing: it reads the output, naming the
+            // command for the learner's OS and the mode in its messages.
             // On the server the learner's files, if any, go to the sandbox.
-            let (outcome, fault) = match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
-                Ok(exec) => {
-                    let o = run_in_with(m, l, &inputs.dir, answer, answers, exec.get());
-                    refusal = exec.refusal();
-                    (o, exec.fault())
+            let (outcome, fault) = if let CheckSpec::Tool { .. } = &l.check {
+                let text = answer.unwrap_or("");
+                (
+                    check_tool_output_as(&l.check, text, tool_os.as_deref(), tool_mode),
+                    false,
+                )
+            } else {
+                match role_exec(&st, m, l, inputs.work_files, &uid, "check") {
+                    Ok(exec) => {
+                        let o = run_in_with(m, l, &inputs.dir, answer, answers, exec.get());
+                        refusal = exec.refusal();
+                        (o, exec.fault())
+                    }
+                    Err(why) => (CheckOutcome::from_failures(vec![why]), true),
                 }
-                Err(why) => (CheckOutcome::from_failures(vec![why]), true),
             };
             Ok(Ran {
                 outcome,
@@ -1490,7 +1618,91 @@ async fn check(
         body["seq"] = json!(saved.seq);
         body["conflict"] = json!(saved.conflict);
     }
-    Ok(Json(body).into_response())
+    Ok(body)
+}
+
+/// A direct run's body: the `seq` of the answer the page read, as a Check
+/// sends it.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ToolBody {
+    #[serde(default)]
+    base_seq: Option<i64>,
+}
+
+/// `POST …/tool`, the local app only (design section 3.4): runs a `tool`
+/// lesson's command on this computer, mapped for the OS
+/// (`platform::prepare_command`, through `run_process`), for at most
+/// [`TOOL_TIMEOUT_SECS`], its whole process tree ended after; then its
+/// stdout and stderr, at most 64 KiB ([`cap_output`], saying so when cut),
+/// are checked and recorded exactly as pasted output would be, and
+/// answered with the outcome and `output`. A program that can't start,
+/// doesn't finish in time or whose output couldn't be read in full is a
+/// failed outcome with the reason, not recorded. 404 for any other lesson.
+/// A downloaded module asks for trust first ([`Action::Tool`]).
+async fn tool(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, key)): Path<(String, String)>,
+    OptionalJson(body): OptionalJson<ToolBody>,
+) -> ApiResult {
+    let who = learner(&state, &headers)?;
+    let t = Target::find(&state, &headers, &id, &key)?;
+    let CheckSpec::Tool { command, .. } = &t.lesson().check else {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "this lesson has no tool to check",
+        ));
+    };
+    let (command, spec) = (command.clone(), t.lesson().check.clone());
+    let g = gate(&state, &who, &t, event_gate::Action::Check)?;
+    // It starts the module's program: a download asks first, always.
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Tool)?;
+    let (st, argv) = (state.clone(), command.clone());
+    let ran = tokio::task::spawn_blocking(move || {
+        let (m, l) = (t.module(), t.lesson());
+        let dir = st
+            .workspace
+            .ensure(g.learner_id(), m, l)
+            .map_err(io_error)?;
+        let exec = role_exec(&st, m, l, None, &who.id, "run").map_err(internal)?;
+        with_context_exec(m, l, &dir, None, None, exec.get(), |ctx| {
+            run_process(&argv, TOOL_TIMEOUT_SECS, ctx)
+        })
+        .map_err(internal)
+    })
+    .await
+    .map_err(join_error)??;
+    let failed = |why: String| {
+        let out = json!({"passed": false, "failures": [why], "criteria": null, "output": null});
+        Ok(Json(out).into_response())
+    };
+    // A direct run is on this computer, so the learner types the lesson's
+    // command for this OS; the page shows no paste box in this mode.
+    let os = crate::platform::os_family();
+    let shown = || shown_command(&spec, Some(os)).unwrap_or_else(|| command_text(&command));
+    let output = match ran {
+        Ok(p) if p.timed_out => return failed(direct_timeout_message(&shown())),
+        // A pipe read only in part may have lost the version: not checked.
+        Ok(p) if p.output_lost => return failed(direct_unreadable_message(&shown())),
+        Ok(p) => {
+            let gap = !p.stdout.is_empty() && !p.stderr.is_empty() && !p.stdout.ends_with('\n');
+            let joined = format!("{}{}{}", p.stdout, if gap { "\n" } else { "" }, p.stderr);
+            cap_output(joined, p.truncated)
+        }
+        Err(why) => return failed(why),
+    };
+    let base_seq = body.unwrap_or_default().base_seq;
+    let check = CheckBody {
+        answer: Some(output.clone()),
+        answers: None,
+        base_seq,
+        os: Some(os.to_string()),
+        direct: true,
+    };
+    let mut out = check_and_record(state, headers, id, key, check).await?;
+    out["output"] = json!(output);
+    Ok(Json(out).into_response())
 }
 
 #[derive(Deserialize)]
@@ -2226,6 +2438,28 @@ async fn reset(
     Ok(Json(json!({"ok": true})).into_response())
 }
 
+/// Preview's check of `l` against its solution: with both features, check
+/// scripts run in the built-in Python's sandbox, as a learner's check does
+/// (design section 3.3); otherwise this build's default.
+fn preview_run(state: &AppState, m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
+    #[cfg(all(feature = "local", feature = "sandbox"))]
+    {
+        use crate::check::local_exec::LocalExec;
+        crate::validate::run_against_solution_with(m, l, &|work| {
+            let exec = LocalExec::for_check(state.python.as_deref(), m, l, || {
+                crate::validate::editable_files(l, work)
+                    .map_err(|e| format!("cannot read the working copy: {e}"))
+            })?;
+            Ok(Box::new(exec) as Box<dyn Exec>)
+        })
+    }
+    #[cfg(not(all(feature = "local", feature = "sandbox")))]
+    {
+        let _ = state;
+        crate::validate::run_against_solution(m, l)
+    }
+}
+
 /// Preview mode (design §3.7): runs the lesson's check against its shipped solution.
 async fn preview_check(
     State(state): State<AppState>,
@@ -2238,7 +2472,7 @@ async fn preview_check(
         return Err(local_only());
     }
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Preview)?;
-    let res = tokio::task::spawn_blocking(move || run_against_solution(t.module(), t.lesson()))
+    let res = tokio::task::spawn_blocking(move || preview_run(&state, t.module(), t.lesson()))
         .await
         .map_err(join_error)?;
     match res {
@@ -2290,6 +2524,7 @@ mod tests {
             modules_dir: Some(data.path().to_path_buf()),
             facilitator_course_scope: Default::default(),
             update_check_hours: crate::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let server = AppState::server(shared(), config).unwrap();
         for l in m.lessons() {
@@ -2303,7 +2538,7 @@ mod tests {
             }
         }
         let local_dir = tempfile::tempdir().unwrap();
-        let local = AppState::local(shared(), local_dir.path(), 4747).unwrap();
+        let local = AppState::local(shared(), local_dir.path(), 4747, None).unwrap();
         let l = m.lessons().next().unwrap();
         let exec = role_exec(&local, &m, l, None, "u", "run").unwrap();
         assert_eq!(exec.get().runs_host_programs(), cfg!(feature = "local"));
@@ -2328,7 +2563,12 @@ mod tests {
         for dir in ["modules", "tests/fixtures"] {
             let (mods, _) = crate::module::load_modules(std::path::Path::new(dir));
             for m in &mods {
-                for l in m.lessons().filter(|l| !l.body_md.contains("![")) {
+                // OS blocks (design section 3.4) render as `<div data-os>`
+                // by design, so a lesson with any is not compared.
+                let plain = |l: &&crate::module::Lesson| {
+                    !l.body_md.contains("![") && !l.body_md.contains("<!-- os:")
+                };
+                for l in m.lessons().filter(plain) {
                     seen += 1;
                     assert_eq!(
                         render(&l.body_md, &m.id),

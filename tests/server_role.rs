@@ -220,6 +220,7 @@ fn config(data: &Path, modules: &Path, origins: &[&str]) -> ServerConfig {
         modules_dir: Some(modules.to_path_buf()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     }
 }
 
@@ -393,6 +394,9 @@ async fn server_role_never_runs_learner_code() {
     }
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
     assert!(!s.data.path().join("work").exists());
+    // Quitting is the local app's alone: the server has no such route.
+    let (status, _) = send(&s.app, json_req("POST", "/api/local/quit", json!({}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -857,7 +861,7 @@ async fn local_role_unchanged() {
     let data = tempfile::tempdir().unwrap();
     let (loaded, errors) = load_modules(modules.path());
     let shared = Arc::new(SharedModules::new(loaded, errors));
-    let state = AppState::local(shared, data.path(), 4747).unwrap();
+    let state = AppState::local(shared, data.path(), 4747, None).unwrap();
     assert_eq!(state.role, AppRole::Local);
     assert!(state.server.is_none());
     state.store.create_learner("Alex").unwrap();
@@ -883,6 +887,8 @@ async fn local_role_unchanged() {
     let (status, v) = send(&app, local("/healthz")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(v["role"], "local");
+    // A second launch knows a running app by this marker (I2).
+    assert_eq!(v["app"], "trainer");
     // The server's names are not the local app's.
     let (status, _) = send(&app, get("/api/modules")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);

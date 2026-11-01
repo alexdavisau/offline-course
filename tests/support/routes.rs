@@ -47,6 +47,8 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/lessons/{id}/{key}/run"),
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
+    // A setup lesson's direct tool run (local role only).
+    (Method::POST, "/api/lessons/{id}/{key}/tool"),
     (Method::GET, "/api/pty/{id}/{key}"),
     // The pane's trust preflight: in both roles, like the socket.
     (Method::POST, "/api/pty/{id}/{key}/ready"),
@@ -59,6 +61,8 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/sync-client/unpair"),
     (Method::POST, "/api/sync-client/download/{id}/{version}"),
     (Method::POST, "/api/modules/{id}/{version}/trust"),
+    // "Quit app" (local role only): stops the local app.
+    (Method::POST, "/api/local/quit"),
     // Device pairing (server role): the account side behind the session,
     // the device side behind `Authorization`.
     (Method::POST, "/api/account/pairing-keys"),
@@ -71,6 +75,9 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/event/leaderboard"),
     // "Assigned to you" (Plan 2e Task 8, server role, session).
     (Method::GET, "/api/assigned"),
+    // "Get the app" (Plan 10 Task 11, server role, session).
+    (Method::GET, "/api/downloads"),
+    (Method::GET, "/downloads/{name}"),
     (Method::POST, "/api/sync/pair"),
     (Method::POST, "/api/sync/push"),
     (Method::GET, "/api/sync/pull"),

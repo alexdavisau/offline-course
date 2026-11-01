@@ -29,10 +29,12 @@ pub mod auth;
 mod authoring;
 pub mod client_ip;
 mod courses;
+mod downloads;
 mod event;
 mod facilitator;
 mod groups;
 mod health;
+pub use health::APP_MARKER;
 mod insights;
 pub(crate) mod leaderboard;
 mod prefs;
@@ -213,6 +215,17 @@ impl AppRole {
     }
 }
 
+/// The local app's built-in Python for [`AppState::local`]: `None` when it
+/// has none, and always in a build without both the `local` and `sandbox`
+/// features, which has none to give.
+#[cfg(all(feature = "local", feature = "sandbox"))]
+pub type LocalSandbox = Option<Arc<crate::check::local_exec::BuiltInPython>>;
+/// The local app's built-in Python for [`AppState::local`]: `None` when it
+/// has none, and always in a build without both the `local` and `sandbox`
+/// features, which has none to give.
+#[cfg(not(all(feature = "local", feature = "sandbox")))]
+pub type LocalSandbox = Option<std::convert::Infallible>;
+
 #[derive(Clone)]
 pub struct AppState {
     pub modules: Arc<SharedModules>,
@@ -237,12 +250,36 @@ pub struct AppState {
     /// server runs no learner code at all.
     #[cfg(feature = "sandbox")]
     pub sandbox: Option<Arc<crate::sandbox::Sandbox>>,
+    /// The local app's built-in Python for check scripts (Plan 10), which
+    /// may still be starting. With `None` its `python` checks fail, saying
+    /// it is missing.
+    #[cfg(all(feature = "local", feature = "sandbox"))]
+    pub python: LocalSandbox,
+    /// Notified by the local app's `POST /api/local/quit`: `trainer local`
+    /// waits on it to shut the server down gracefully.
+    pub quit: Arc<tokio::sync::Notify>,
 }
 
 impl AppState {
-    /// The local app on `port`, keeping its data in `data_dir`.
-    pub fn local(modules: Arc<SharedModules>, data_dir: &Path, port: u16) -> anyhow::Result<Self> {
-        Self::open(modules, data_dir, port, AppRole::Local, None)
+    /// The local app on `port`, keeping its data in `data_dir`, running
+    /// `python` check scripts in the built-in Python `sandbox`.
+    pub fn local(
+        modules: Arc<SharedModules>,
+        data_dir: &Path,
+        port: u16,
+        sandbox: LocalSandbox,
+    ) -> anyhow::Result<Self> {
+        let state = Self::open(modules, data_dir, port, AppRole::Local, None)?;
+        #[cfg(all(feature = "local", feature = "sandbox"))]
+        return Ok(AppState {
+            python: sandbox,
+            ..state
+        });
+        #[cfg(not(all(feature = "local", feature = "sandbox")))]
+        {
+            let _ = sandbox;
+            Ok(state)
+        }
     }
 
     /// The server role, keeping its data in `config.data_dir`.
@@ -311,6 +348,9 @@ impl AppState {
             server,
             #[cfg(feature = "sandbox")]
             sandbox: None,
+            #[cfg(all(feature = "local", feature = "sandbox"))]
+            python: None,
+            quit: Arc::new(tokio::sync::Notify::new()),
         })
     }
 
@@ -386,6 +426,8 @@ pub fn app(state: AppState) -> Router {
         learner = learner
             .merge(sync_client::routes())
             .merge(trust::routes())
+            // "Quit app" in the header (final review I2).
+            .route("/api/local/quit", post(quit))
             // A wrong method is a JSON 405, as on the server.
             .method_not_allowed_fallback(method_not_allowed);
     }
@@ -399,6 +441,8 @@ pub fn app(state: AppState) -> Router {
             .merge(event::routes())
             // "Assigned to you" (Plan 2e Task 8).
             .merge(assigned::routes())
+            // "Get the app" (Plan 10 Task 11).
+            .merge(downloads::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_session,
@@ -425,6 +469,16 @@ pub fn app(state: AppState) -> Router {
         ))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
+}
+
+/// `POST /api/local/quit` (local role only): asks `trainer local` to stop.
+/// The answer goes out first, as the shutdown is graceful: requests in
+/// flight finish, then the process exits. The guard's Origin rule keeps
+/// another site from stopping the app (a POST needs this app's Origin).
+async fn quit(State(state): State<AppState>) -> Json<serde_json::Value> {
+    // A stored permit: `trainer local` stops even if it isn't waiting yet.
+    state.quit.notify_one();
+    Json(serde_json::json!({ "ok": true }))
 }
 
 /// 405 for a path that exists without this method.
@@ -710,6 +764,11 @@ async fn assets(method: Method, uri: Uri, headers: HeaderMap) -> Response {
     }
     if path == "module-assets" || path.starts_with("module-assets/") {
         return api::no_asset();
+    }
+    // Nor is a download path that matched no route (a longer path, or the
+    // local app, which offers none).
+    if path == "downloads" || path.starts_with("downloads/") {
+        return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
     }
     if path == "api" || path.starts_with("api/") {
         return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();

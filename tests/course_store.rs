@@ -9,7 +9,9 @@ use std::sync::Arc;
 use trainer::accounts::SystemClock;
 use trainer::courses::secrets::{Secret, SecretStore};
 use trainer::courses::{layout, CourseStore, InstallPlan, Origin, Refusal, VersionState};
-use trainer::module::{load_module, STALE_STAGING};
+use trainer::module::load_module;
+#[cfg(unix)]
+use trainer::module::STALE_STAGING;
 use trainer::sync::bundle;
 use trainer::web::{LibrarySource, SharedModules};
 
@@ -24,7 +26,14 @@ fn read_tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
             if e.file_type().unwrap().is_dir() {
                 walk(root, &p, out);
             } else {
-                let rel = p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+                // `/`-separated on every OS, as package paths are.
+                let rel = p
+                    .strip_prefix(root)
+                    .unwrap()
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
                 out.push((rel, fs::read(&p).unwrap()));
             }
         }
@@ -689,7 +698,7 @@ fn marker_course(root: &Path, marker: &Path) {
         code.join("lesson.md"),
         format!(
             "+++\nkey = \"code\"\nwork_area = \"terminal\"\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"echo ran >> '{}'; test -f ok.txt\"]\n+++\n# X\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nDo it.\n\n## Check\n\nok.\n",
-            marker.display()
+            marker.display().to_string().replace('\\', "/")
         ),
     )
     .unwrap();

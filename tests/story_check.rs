@@ -47,7 +47,8 @@ fn broken(rule: &str) -> Vec<Diagnostic> {
 fn expect(rule: &str, want: &str) {
     let d = broken(rule);
     assert_eq!(d.len(), 1, "{rule}: {d:?}");
-    let shown = d[0].to_string();
+    // `/` between folders on every OS, as `want` is written.
+    let shown = d[0].to_string().replace('\\', "/");
     assert!(
         shown.ends_with(want),
         "{rule}: got `{shown}`, want `{want}`"

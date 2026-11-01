@@ -1,6 +1,7 @@
 +++
 key = "word-objects"
 work_area = "neovim"
+needs_setup = "get-set-up"
 editable = ["practice.txt"]
 
 [check]

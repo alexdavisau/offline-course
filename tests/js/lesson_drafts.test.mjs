@@ -1597,3 +1597,45 @@ test("M4: the blank test runs again on the answer taken after the wait, before a
   assert.ok(guard < after.indexOf("checkWithRetries(sent)"), "before the Check is sent");
   assert.match(after.slice(guard, after.indexOf("checkWithRetries(sent)")), /Type an answer first\.[\s\S]*return;/);
 });
+
+// ---------- Plan 10 Task 7: a setup lesson's tool check ----------
+
+/** The text of a harness node and its children. */
+const textOf = (n) => (typeof n === "string" ? n : n && n.children ? n.children.map(textOf).join("") : "");
+
+test("tool, pasted: a box of many lines, named by the command, and Enter doesn't check", async () => {
+  let checks = 0;
+  const { E, input } = await single({ tool: { mode: "pasted", command: ["nvim", "--version"], shown: "nvim --version" }, runCheck: () => checks++ });
+  assert.equal(input.tag, "textarea");
+  const label = E.nodes.find((n) => n.tag === "label");
+  assert.equal(textOf(label), "Run nvim --version on the computer you'll practise on and paste what it prints");
+  input.onkeydown({ key: "Enter", preventDefault() {} });
+  assert.equal(checks, 0, "Enter is a new line in pasted output");
+  assert.equal(input.hidden, undefined, "the box shows");
+});
+
+test("tool, pasted: the box names the command for the practice OS (display)", async () => {
+  const { E } = await single({ tool: { mode: "pasted", command: ["python3", "--version"], shown: "py --version" } });
+  const label = E.nodes.find((n) => n.tag === "label");
+  assert.equal(textOf(label), "Run py --version on the computer you'll practise on and paste what it prints");
+});
+
+test("tool, direct: no box to type in; a run's output shows after the Check", async () => {
+  const { E, w, input } = await single({ tool: { mode: "direct", command: ["nvim", "--version"], shown: "nvim --version" } });
+  assert.equal(input.hidden, true, "the run's output is checked, not typing");
+  assert.ok(E.nodes.some((n) => textOf(n).includes("runs nvim --version here")), "it says what runs");
+  const pre = E.nodes.find((n) => n.tag === "pre");
+  assert.equal(pre.hidden, true, "nothing ran yet");
+  w.afterCheck({ passed: true, failures: [], output: "NVIM v0.11.2\n", seq: null });
+  assert.equal(pre.hidden, false);
+  assert.equal(pre.textContent, "NVIM v0.11.2");
+  assert.equal(input.value, "NVIM v0.11.2\n", "what was checked, as the server saved it");
+});
+
+test("an answer lesson without a tool keeps its one-line box", async () => {
+  let checks = 0;
+  const { input } = await single({ runCheck: () => checks++ });
+  assert.equal(input.tag, "input");
+  input.onkeydown({ key: "Enter", preventDefault() {} });
+  assert.equal(checks, 1);
+});

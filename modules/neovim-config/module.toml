@@ -1,5 +1,5 @@
 id = "neovim-config"
-version = "0.1.0"
+version = "0.2.0"
 title = "Neovim config"
 kind = "tech"
 summary = "Write your own Neovim config in Lua: options, keymaps, autocommands and plugins, with no plugin manager. Take the Vim module's Moving and Changing text chapters first."

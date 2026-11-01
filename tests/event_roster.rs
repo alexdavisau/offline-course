@@ -631,6 +631,17 @@ async fn every_lesson_route_acts_for_the_team() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     covered.push((Method::POST, "/api/lessons/{id}/{key}/preview-check"));
+    // A tool's direct run is the local app's alone: no such route here.
+    let (status, _) = s
+        .send_as(
+            Some(&a),
+            Method::POST,
+            &format!("{}/tool", lesson(key)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    covered.push((Method::POST, "/api/lessons/{id}/{key}/tool"));
     // story: the case has no story lesson, so a member gets past the gate
     // to the route's own 404, and nothing is recorded. The route reads and
     // writes the path, and records an ending, as the gate's learner, as
@@ -1546,7 +1557,7 @@ async fn event_routes_not_mounted_in_local_role() {
         vec![module("tests/fixtures_events/events")],
         Vec::new(),
     ));
-    let state = AppState::local(shared, data.path(), 4800).unwrap();
+    let state = AppState::local(shared, data.path(), 4800, None).unwrap();
     let peer: std::net::SocketAddr = "127.0.0.1:50000".parse().unwrap();
     let app = app(state).layer(MockConnectInfo(peer));
     for (method, path, body) in [

@@ -120,6 +120,7 @@ fn config(data: &Path, bind: SocketAddr, origins: &[&str]) -> ServerConfig {
         modules_dir: Some(MODULES.into()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     }
 }
 
@@ -230,7 +231,7 @@ impl Local {
         connector: Arc<dyn Connector>,
         data: tempfile::TempDir,
     ) -> Self {
-        let mut state = AppState::local(modules, data.path(), LOCAL_PORT).unwrap();
+        let mut state = AppState::local(modules, data.path(), LOCAL_PORT, None).unwrap();
         let client = SyncClient::open(
             &data.path().join("progress.db"),
             state.store.clone(),

@@ -49,10 +49,17 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
 /// transaction. Taking the write lock up front lets the busy timeout
 /// apply; a plain batch reads the schema first and can fail at once with
 /// SQLITE_BUSY when another connection writes in between.
+///
+/// Retried as the switch to WAL is ([`retry_busy`]): on Windows, a second
+/// connection opening a file the first is still setting up got SQLITE_BUSY
+/// here at once, without the busy handler (ci-measure-3,
+/// `concurrent_account_and_event_writes_do_not_fail`).
 pub fn create_schema(conn: &mut Connection, sql: &str) -> anyhow::Result<()> {
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    tx.execute_batch(sql)?;
-    tx.commit()?;
+    retry_busy(|| {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute_batch(sql)?;
+        tx.commit()
+    })?;
     Ok(())
 }
 

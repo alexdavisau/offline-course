@@ -615,6 +615,7 @@ impl TestServer {
             modules_dir: bundled,
             facilitator_course_scope: scope,
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let sink = log.clone();

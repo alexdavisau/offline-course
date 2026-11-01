@@ -100,6 +100,7 @@ impl Server {
             modules_dir: Some(dir.into()),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let state = AppState::server(modules_in(dir), config).unwrap();
         let task = Some(serve(state.clone(), listener));
@@ -179,7 +180,7 @@ impl Local {
     /// A local app whose modules folder is `dir`.
     fn new_in(dir: &str) -> Self {
         let data = tempfile::tempdir().unwrap();
-        let state = AppState::local(modules_in(dir), data.path(), LOCAL_PORT).unwrap();
+        let state = AppState::local(modules_in(dir), data.path(), LOCAL_PORT, None).unwrap();
         Local {
             app: app(state.clone()),
             state,
@@ -197,7 +198,7 @@ impl Local {
             modules_dir: dev,
             data_dir: Some(data.path().to_path_buf()),
         });
-        let state = AppState::local(Arc::new(modules), data.path(), LOCAL_PORT).unwrap();
+        let state = AppState::local(Arc::new(modules), data.path(), LOCAL_PORT, None).unwrap();
         Local {
             app: app(state.clone()),
             state,
@@ -583,7 +584,7 @@ async fn prefs_last_writer_wins() {
     server
         .server()
         .prefs
-        .set(&alex.id, &newer, now() + 2)
+        .set(&alex.id, &serde_json::to_value(&newer).unwrap(), now() + 2)
         .unwrap();
     local.sync(&me).await;
     let (status, got) = local.send("GET", "/api/prefs", None, false, None).await;
@@ -1323,7 +1324,7 @@ async fn files_for_missing_modules_wait_for_the_module() {
     let empty = tempfile::tempdir().unwrap();
     let (none, errors) = load_modules(empty.path());
     let modules = Arc::new(SharedModules::new(none, errors));
-    let state = AppState::local(modules.clone(), data.path(), LOCAL_PORT).unwrap();
+    let state = AppState::local(modules.clone(), data.path(), LOCAL_PORT, None).unwrap();
     let client = state.sync.clone().unwrap();
     let me = state.store.create_learner("Alex").unwrap();
     client

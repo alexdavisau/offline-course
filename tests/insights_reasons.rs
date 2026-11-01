@@ -601,6 +601,21 @@ mod real_checks {
             &[NoAnswer],
         );
 
+        // A setup lesson's tool check, on pasted output.
+        let tool = spec(
+            "type = \"tool\"\nname = \"Neovim\"\ncommand = [\"nvim\", \"--version\"]\nversion = 'NVIM v(\\d+\\.\\d+\\.\\d+)'\nmin_version = \"0.10\"\n",
+        );
+        lands(
+            "tool too old",
+            &trainer::check::tool::check_tool_output(&tool, "NVIM v0.9.5 ZEBRA"),
+            &[WrongAnswer],
+        );
+        lands(
+            "tool no version",
+            &trainer::check::tool::check_tool_output(&tool, "ZEBRA: command not found"),
+            &[NoAnswer],
+        );
+
         // Files.
         let d = dirs();
         let c = ctx(&d);

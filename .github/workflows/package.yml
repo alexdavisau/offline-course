@@ -1,0 +1,329 @@
+# Builds every dist/<version>/ file on its own OS, smoke-tests it, uploads the files, then one job
+# collects them all and writes SHA256SUMS. Manual or measurement-tag only, as ci.yml.
+name: Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      allow_runtime_hash_mismatch:
+        description: 'Let the python-wasi runtime build continue when its hash differs from VERSIONS.txt (warns)'
+        type: boolean
+        default: false
+      arm_smoke:
+        description: 'Also run the aarch64 smoke on ubuntu-24.04-arm (may be unavailable on private repos)'
+        type: boolean
+        default: false
+  push:
+    tags: ['ci-measure-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Tool versions. Pinned; a bad pin fails at install, not silently.
+  ZIG_VERSION: '0.13.0'
+  CARGO_ZIGBUILD_VERSION: '0.19.8'
+  # cargo-deb and cargo-generate-rpm: the versions Task 10's local packaging smoke used (Pinky).
+  # ci-measure-3 used cargo-deb 2.12.0, which kept only each file's parent folder for a `**/*`
+  # asset glob (modules/<lesson>/lesson.md, no module.toml, no python-wasi/runtime/lib/...).
+  # 3.8.0 and 0.21.1 keep the path below the glob base; scripts/package/linux.sh now checks it.
+  CARGO_DEB_VERSION: '3.8.0'
+  CARGO_GENERATE_RPM_VERSION: '0.21.1'
+  # WiX: the <Files> element in packaging/trainer.wxs is WiX v5 or later (ci-measure-3 on 4.0.6:
+  # "WIX0005: The Directory element contains an unexpected child element 'Files'"). v5, not v7:
+  # v7 needs an explicit OSMF EULA acceptance to build.
+  WIX_VERSION: '5.0.2'
+
+jobs:
+  runtime:
+    name: python-wasi runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ALLOW_RUNTIME_HASH_MISMATCH: ${{ ((github.event_name == 'workflow_dispatch' && inputs.allow_runtime_hash_mismatch) || (github.ref_type == 'tag' && endsWith(github.ref_name, '-loose'))) && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the runtime
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: python-wasi-runtime.tar.gz
+          key: python-wasi-${{ hashFiles('third_party/python-wasi/VERSIONS.txt', 'deploy/python-wasi.Dockerfile', 'scripts/build-python-wasi-ci.sh') }}
+      - name: Build the runtime (Docker, checked against VERSIONS.txt)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build-python-wasi-ci.sh -o python-wasi-runtime.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-wasi-runtime
+          path: python-wasi-runtime.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
+  linux:
+    name: linux (x86_64 + aarch64 packages)
+    needs: runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-wasi-runtime
+          path: ${{ runner.temp }}/rt
+      - name: Install the runtime
+        run: |
+          mkdir -p third_party/python-wasi/runtime
+          rt="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
+          tar -xzf "$rt/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
+      - uses: mlugg/setup-zig@v1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild@${{ env.CARGO_ZIGBUILD_VERSION }},cargo-deb@${{ env.CARGO_DEB_VERSION }},cargo-generate-rpm@${{ env.CARGO_GENERATE_RPM_VERSION }}
+      - name: Build packages
+        run: scripts/package/linux.sh
+      - name: Smoke the x86_64 files
+        run: |
+          set -e
+          for f in dist/*/trainer-*-linux-x86_64.tar.gz dist/*/trainer-*-linux-x86_64.deb; do
+            echo "== $f"; scripts/package/smoke.sh "$f"
+          done
+      # The rpm, installed as root in a throwaway Fedora container (smoke.sh's rpm -i path).
+      - name: Smoke the x86_64 rpm (Fedora container)
+        run: |
+          set -e
+          f=$(ls dist/*/trainer-*-linux-x86_64.rpm)
+          docker run --rm -v "$PWD:/w:ro" -w /w fedora:41 bash scripts/package/smoke.sh "$f"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: dist
+          if-no-files-found: error
+
+  # aarch64 smoke on a native arm runner. Arm Linux runners are free for public repos; for a
+  # private repo they may be unavailable (the job then never starts or is queued forever), so this
+  # job must not fail the workflow: continue-on-error, and `sums` does not depend on it. It runs only on a manual dispatch with arm_smoke=true.
+  linux-arm-smoke:
+    name: linux aarch64 smoke (may be unavailable on private repos)
+    needs: linux
+    # Only when asked: a tag run must never queue for a runner that may not exist.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.arm_smoke }}
+    runs-on: ubuntu-24.04-arm
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-linux
+          path: dist-in
+      - name: Smoke the aarch64 files
+        run: |
+          set -e
+          for f in dist-in/*/trainer-*-linux-aarch64.tar.gz dist-in/*/trainer-*-linux-aarch64.deb; do
+            echo "== $f"; scripts/package/smoke.sh "$f"
+          done
+
+  macos:
+    name: macos (universal dmg)
+    needs: runtime
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-wasi-runtime
+          path: ${{ runner.temp }}/rt
+      - name: Install the runtime
+        run: |
+          mkdir -p third_party/python-wasi/runtime
+          rt="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
+          tar -xzf "$rt/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
+      - name: Build the dmg
+        run: scripts/package/macos.sh
+      # smoke.sh has no .dmg support. Mount the dmg, tar the .app it holds and run smoke.sh on that:
+      # the same version / start / GET / / python-check steps, on what is inside the dmg.
+      - name: Smoke the dmg contents
+        run: |
+          set -e
+          dmg=$(ls dist/*/trainer-*-macos-universal.dmg)
+          mnt="${RUNNER_TEMP}/dmg"; mkdir -p "$mnt"
+          hdiutil attach "$dmg" -mountpoint "$mnt" -nobrowse -readonly
+          tar -czf "${RUNNER_TEMP}/app.tar.gz" -C "$mnt" "Offline Course.app"
+          hdiutil detach "$mnt"
+          SMOKE_PY_TIMEOUT=300 scripts/package/smoke.sh "${RUNNER_TEMP}/app.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist
+          if-no-files-found: error
+
+  windows:
+    name: windows (msi + zip)
+    needs: runtime
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-wasi-runtime
+          path: ${{ runner.temp }}/rt
+      - name: Install the runtime
+        shell: bash
+        run: |
+          mkdir -p third_party/python-wasi/runtime
+          rt="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
+          tar -xzf "$rt/rt/python-wasi-runtime.tar.gz" -C third_party/python-wasi/runtime
+      - name: Install WiX
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          if ($LASTEXITCODE -ne 0) { throw "dotnet tool install wix failed ($LASTEXITCODE)" }
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:USERPROFILE '.dotnet\tools')
+          $env:PATH += ";" + (Join-Path $env:USERPROFILE '.dotnet\tools')
+          wix --version
+          if ($LASTEXITCODE -ne 0) { throw "wix --version failed ($LASTEXITCODE)" }
+      - name: Build the msi and zip
+        shell: pwsh
+        run: scripts/package/windows.ps1
+      # The msi's layout: install it per-user (no admin), compare its modules and runtime with the
+      # sources file for file, start the installed exe once, then uninstall.
+      - name: Install the msi and check its files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-ChildItem dist/*/trainer-*-windows-x86_64.msi).FullName
+          $log = Join-Path $env:RUNNER_TEMP 'msi-install.log'
+          $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/l*v', "`"$log`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "msiexec /i exit $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Offline Course'
+          function Rel($root) { Get-ChildItem $root -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($root.Length).TrimStart('\') } | Sort-Object }
+          $src = (Resolve-Path modules).Path
+          $want = @(Rel $src | Where-Object { $_ -notmatch '(^|\\)__pycache__(\\|$)' -and $_ -notmatch '\.pyc$' -and $_ -notmatch '(^|\\)\.progress\.json$' })
+          $got = @(Rel (Join-Path $dir 'modules'))
+          $d = Compare-Object $want $got
+          if ($d) { $d | Select-Object -First 20 | Format-Table | Out-String | Write-Host; throw "msi modules differ from the source tree ($($want.Count) wanted, $($got.Count) installed)" }
+          $rt = (Resolve-Path third_party/python-wasi/runtime).Path
+          $d = Compare-Object @(Rel $rt) @(Rel (Join-Path $dir 'python-wasi\runtime'))
+          if ($d) { $d | Select-Object -First 20 | Format-Table | Out-String | Write-Host; throw 'msi python-wasi runtime differs from the source' }
+          "msi files ok: $($got.Count) module files, runtime matches"
+          $exe = Join-Path $dir 'trainer.exe'
+          $v = & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "installed trainer.exe --version failed ($LASTEXITCODE)" }
+          "installed: $v"
+          $p = Start-Process msiexec.exe -ArgumentList @('/x', "`"$msi`"", '/qn') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /x exit $($p.ExitCode)" }
+          if (Test-Path $exe) { throw 'uninstall left trainer.exe behind' }
+      # smoke.sh needs unzip and /dev/tcp, which Git Bash on Windows lacks; this is the minimal
+      # equivalent: version, start without --modules (the zip's own), GET / answers 200.
+      - name: Smoke the zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $zip = (Get-ChildItem dist/*/trainer-*-windows-x86_64.zip).FullName
+          $x = Join-Path $env:RUNNER_TEMP 'zipsmoke'
+          Expand-Archive $zip -DestinationPath $x
+          $exe = (Get-ChildItem $x -Recurse -Filter trainer.exe | Select-Object -First 1).FullName
+          Remove-Item Env:TRAINER_PYTHON_WASI -ErrorAction SilentlyContinue
+          $got = ((& $exe --version) -split '\s+')[-1]
+          if ($got -ne $want) { throw "version: got '$got', want '$want'" }
+          "version ok: $got"
+          $port = 23456
+          $data = Join-Path $env:RUNNER_TEMP 'zipsmoke-data'
+          $log = Join-Path $env:RUNNER_TEMP 'zipsmoke.log'
+          $p = Start-Process -FilePath $exe -ArgumentList @('local', '--port', $port, '--data-dir', $data) -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+              if ($p.HasExited) { throw "app exited: $(Get-Content $log, "$log.err" -Raw)" }
+              try { $ok = (Invoke-WebRequest "http://127.0.0.1:$port/" -UseBasicParsing).StatusCode -eq 200 } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $ok) { throw "GET / did not answer 200" }
+            'GET / ok'
+            # A python check, as smoke.sh does: the built-in Python (wasmtime compile, the cache
+            # rename on NTFS) in the package itself. The first check waits for the compile.
+            $base = "http://127.0.0.1:$port"
+            $h = @{ Origin = $base }
+            Invoke-WebRequest "$base/api/learner" -Method Post -Headers $h -ContentType 'application/json' -Body '{"name":"Smoke"}' -UseBasicParsing | Out-Null
+            $sol = Get-Content -Raw 'modules/python/solutions/02-calculations/04-division/main.py'
+            $body = @{ content = $sol } | ConvertTo-Json -Compress
+            Invoke-WebRequest "$base/api/lessons/python/division/files/main.py" -Method Put -Headers $h -ContentType 'application/json' -Body $body -UseBasicParsing | Out-Null
+            $start = Get-Date; $last = ''
+            while ($true) {
+              if ($p.HasExited) { throw "app exited during the check: $(Get-Content $log, "$log.err" -Raw)" }
+              try { $last = (Invoke-WebRequest "$base/api/lessons/python/division/check" -Method Post -Headers $h -ContentType 'application/json' -Body '{}' -UseBasicParsing).Content } catch { $last = "$_" }
+              if ($last -match '"passed":true') { "python check passed after $([int]((Get-Date) - $start).TotalSeconds) s"; break }
+              if (((Get-Date) - $start).TotalSeconds -gt 300) { throw "python check did not pass in 300 s; last answer: $last" }
+              Start-Sleep -Seconds 3
+            }
+          } finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
+          # The double-click: trainer.exe with no arguments serves on 4747 (and opens a browser),
+          # and Quit app stops it with exit code 0.
+          $q = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput "$log.noargs" -RedirectStandardError "$log.noargs.err"
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+              if ($q.HasExited) { throw "no-argument launch exited: $(Get-Content "$log.noargs", "$log.noargs.err" -Raw)" }
+              try { $ok = (Invoke-WebRequest 'http://127.0.0.1:4747/' -UseBasicParsing).StatusCode -eq 200 } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $ok) { throw 'no-argument launch: GET / did not answer 200' }
+            Invoke-WebRequest 'http://127.0.0.1:4747/api/local/quit' -Method Post -Headers @{ Origin = 'http://127.0.0.1:4747' } -UseBasicParsing | Out-Null
+            if (-not $q.WaitForExit(15000)) { throw 'Quit app: still running after 15 s' }
+            if ($q.ExitCode -ne 0) { throw "Quit app: exit code $($q.ExitCode)" }
+            'no-argument launch and Quit app ok'
+          } finally { if (-not $q.HasExited) { Stop-Process -Id $q.Id -Force } }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist
+          if-no-files-found: error
+
+  sums:
+    name: SHA256SUMS
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - name: Write SHA256SUMS
+        run: |
+          # linux.sh also writes its own SHA256SUMS; sums.sh replaces it with one over every file.
+          find dist -maxdepth 2 -type f | sort
+          scripts/package/sums.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-all
+          path: dist
+          if-no-files-found: error

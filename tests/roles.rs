@@ -92,6 +92,7 @@ impl Server {
             modules_dir: Some(modules),
             facilitator_course_scope: scope,
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let gh = github_stub::FakeGithub::new();
         let hooks = ServerHooks {
@@ -166,7 +167,7 @@ fn local_app(data: &Path, modules: &Path) -> Router {
     let (loaded, errors) = load_modules(modules);
     let shared = Arc::new(SharedModules::new(loaded, errors));
     user_theme(data);
-    app(AppState::local(shared, data, LOCAL_PORT).unwrap()).layer(MockConnectInfo(peer()))
+    app(AppState::local(shared, data, LOCAL_PORT, None).unwrap()).layer(MockConnectInfo(peer()))
 }
 
 async fn send(

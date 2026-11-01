@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -8,8 +9,11 @@ pub mod answer;
 pub mod command;
 pub mod exec;
 pub mod files;
+#[cfg(all(feature = "local", feature = "sandbox"))]
+pub mod local_exec;
 pub mod sql;
 pub mod sqlrun;
+pub mod tool;
 
 /// The whole time a `criteria` check (a lesson's goals) may take, across
 /// every goal: well under the 100 s a tunnel waits for a response. Once it
@@ -61,6 +65,12 @@ pub enum CheckSpec {
         run: Vec<String>,
         #[serde(default = "five")]
         timeout_secs: u64,
+        /// Extra variables for the program. Values may use `$LESSON_DIR`,
+        /// `$MODULE_DIR` and `$WORK_DIR` (expanded by the framework, no
+        /// shell). Keys are `[A-Z_][A-Z0-9_]*` and none the framework sets
+        /// itself ([`reserved_env_key`]).
+        #[serde(default)]
+        env: BTreeMap<String, String>,
     },
     /// A Python check script, run with the `command` fail-line protocol.
     /// `script` is relative to the lesson folder and stays inside the
@@ -79,6 +89,23 @@ pub enum CheckSpec {
     /// its own and shown as a goal (design §3.7, phones).
     Answers {
         items: Vec<AnswerItem>,
+    },
+    /// A program's version (design section 3.4), read from what `command`
+    /// prints: pasted by the learner, or run directly by the local app.
+    /// `version` is a regular expression with one capture group around the
+    /// version number; `min_version` the oldest that passes, dotted.
+    Tool {
+        /// The program as the learner knows it, such as "Neovim".
+        name: String,
+        command: Vec<String>,
+        version: String,
+        min_version: String,
+        /// What the learner types on one OS family (`windows`, `macos`,
+        /// `linux`) when it isn't `command` as written, for the page's
+        /// "Run … and paste" line: `{ windows = "py --version" }`. Only
+        /// shown; the check reads the output the same way.
+        #[serde(default)]
+        display: BTreeMap<String, String>,
     },
 }
 
@@ -256,6 +283,58 @@ pub(crate) fn all_optional(what: &str) -> String {
     format!("{what} — at least one must be required, or nothing can be checked")
 }
 
+/// Variables the framework sets for a command check or Run (the allowlist
+/// kept from the app's own environment, `TERM`, `PATH`, the three folders,
+/// and the Neovim sandbox's six XDG variables) plus the variables Windows
+/// programs need ([`crate::platform::WINDOWS_KEPT_ENV`], compared ignoring
+/// case, so the two can't drift). `LC_*` is
+/// reserved as a prefix. `NVIM_LOG_FILE` is deliberately not here: a check
+/// may point it elsewhere.
+const RESERVED_ENV: &[&str] = &[
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "TMPDIR",
+    "TERM",
+    "PATH",
+    "MODULE_DIR",
+    "LESSON_DIR",
+    "WORK_DIR",
+    "XDG_CONFIG_DIRS",
+    "XDG_DATA_DIRS",
+    "WSLENV",
+];
+
+/// Whether the framework sets `key` itself (see [`RESERVED_ENV`]).
+pub fn reserved_env_key(key: &str) -> bool {
+    key.starts_with("LC_")
+        || RESERVED_ENV.contains(&key)
+        || crate::platform::WINDOWS_KEPT_ENV
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(key))
+        || crate::nvim::SANDBOX.iter().any(|(var, _)| *var == key)
+}
+
+fn env_key_problem(key: &str) -> Option<String> {
+    let mut chars = key.chars();
+    let shaped = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_uppercase() || c == '_')
+        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    if !shaped {
+        Some(format!(
+            "command `env` key \"{key}\" must be capitals, digits and underscores, not starting with a digit"
+        ))
+    } else if reserved_env_key(key) {
+        Some(format!(
+            "command `env` key \"{key}\" is set by the framework, so a check can't set it"
+        ))
+    } else {
+        None
+    }
+}
+
 impl CheckSpec {
     /// Whether the check runs anything: `command`, `python`, `sql_rows`, or
     /// criteria holding one. Answers and file comparisons only read.
@@ -268,7 +347,18 @@ impl CheckSpec {
             CheckSpec::Answer { .. }
             | CheckSpec::Answers { .. }
             | CheckSpec::FileEquals { .. }
-            | CheckSpec::FileContains { .. } => false,
+            | CheckSpec::FileContains { .. }
+            | CheckSpec::Tool { .. } => false,
+        }
+    }
+
+    /// Whether checking runs a `python` check script: this check, or one of
+    /// its goals.
+    pub fn runs_python(&self) -> bool {
+        match self {
+            CheckSpec::Python { .. } => true,
+            CheckSpec::Criteria { items } => items.iter().any(|i| i.check.runs_python()),
+            _ => false,
         }
     }
 
@@ -313,11 +403,27 @@ impl CheckSpec {
                             i.name
                         ));
                     }
+                    if matches!(i.check, CheckSpec::Tool { .. }) {
+                        out.push(format!(
+                            "goal \"{}\": a tool check can't sit inside criteria — make it the lesson's own check",
+                            i.name
+                        ));
+                    }
                     out.extend(i.check.problems());
                 }
                 out
             }
             CheckSpec::Answers { items } => answer::problems(items),
+            CheckSpec::Tool {
+                name,
+                command,
+                version,
+                min_version,
+                display,
+            } => tool::problems(name, command, version, min_version, display),
+            CheckSpec::Command { env, .. } => {
+                env.keys().filter_map(|k| env_key_problem(k)).collect()
+            }
             CheckSpec::Python { script, .. } if script.trim().is_empty() => {
                 vec!["a python check needs a `script`: the check file, relative to the lesson folder".to_string()]
             }
@@ -336,7 +442,8 @@ pub const CODE_REASON: &str = "this lesson runs code on your computer";
 /// error is the reason the lesson card gives for sending the learner to the
 /// local app.
 /// - `terminal` and `neovim` work areas: never.
-/// - An `answer` work area whose check is `answer`, `answers`, or
+/// - An `answer` work area whose check is `answer`, `answers`, `tool`
+///   (pasted output only: the direct run is the local app's), or
 ///   `criteria` made only of `answer` checks: always, sandbox or not.
 /// - An `editor` whose check is `python`, `sql_rows`, or `criteria` made
 ///   only of `python`, `sql_rows` and `answer` checks, and whose Run is
@@ -349,7 +456,9 @@ pub fn runs_on_server(l: &Lesson, sandbox_on: bool) -> Result<(), &'static str> 
         WorkArea::Terminal | WorkArea::Neovim => Err(TERMINAL_REASON),
         WorkArea::Answer | WorkArea::Story => {
             let answers_only = match &l.check {
-                CheckSpec::Answer { .. } | CheckSpec::Answers { .. } => true,
+                CheckSpec::Answer { .. } | CheckSpec::Answers { .. } | CheckSpec::Tool { .. } => {
+                    true
+                }
                 CheckSpec::Criteria { items } => items
                     .iter()
                     .all(|i| matches!(i.check, CheckSpec::Answer { .. })),
@@ -424,7 +533,11 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
             },
             ctx,
         ),
-        CheckSpec::Command { run, timeout_secs } => command::run_command(run, *timeout_secs, ctx),
+        CheckSpec::Command {
+            run,
+            timeout_secs,
+            env,
+        } => command::run_command(run, env, *timeout_secs, ctx),
         CheckSpec::Python {
             script,
             args,
@@ -432,6 +545,7 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
         } => command::run_python(script, args, *timeout_secs, ctx),
         CheckSpec::Criteria { items } => run_criteria(items, ctx),
         CheckSpec::Answers { items } => answer::check_answers(items, ctx),
+        CheckSpec::Tool { .. } => tool::check_tool_output(spec, ctx.answer.unwrap_or("")),
     }
 }
 

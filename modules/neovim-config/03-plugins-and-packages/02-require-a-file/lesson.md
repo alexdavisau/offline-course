@@ -1,12 +1,14 @@
 +++
 key = "require-a-file"
 work_area = "neovim"
+needs_setup = "get-set-up"
 editable = ["config/nvim/init.lua", "config/nvim/lua/settings.lua"]
 nvim_config = "lesson"
 
 [check]
 type = "command"
-run = ["sh", "-c", "NVIM_LOG_FILE=/dev/null exec nvim --headless -n -i NONE -c \"luafile $LESSON_DIR/check.lua\" -c 'cquit 3'"]
+run = ["nvim", "--headless", "-n", "-i", "NONE", "-c", "luafile $LESSON_DIR/check.lua", "-c", "cquit 3"]
+env = { NVIM_LOG_FILE = "$WORK_DIR/.nvim.log" }
 timeout_secs = 10
 +++
 # Splitting a config into files

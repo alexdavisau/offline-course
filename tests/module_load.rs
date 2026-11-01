@@ -3,6 +3,12 @@ use std::path::Path;
 use trainer::module::{load_module, load_modules};
 use trainer::nvim::NvimConfig;
 
+/// A diagnostic as text with `/` between folders on every OS, so the
+/// expected `01-basics/02-file/lesson.md:3:` matches a Windows path too.
+fn slashed(d: impl std::fmt::Display) -> String {
+    d.to_string().replace('\\', "/")
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for e in fs::read_dir(from).unwrap() {
@@ -50,7 +56,7 @@ fn missing_required_headings_reported_with_file() {
         let want = format!("missing `{h}` heading");
         assert!(
             errs.iter()
-                .any(|d| d.to_string().contains("01-hello/lesson.md:") && d.message == want),
+                .any(|d| slashed(d).contains("01-hello/lesson.md:") && d.message == want),
             "{h}: {errs:?}"
         );
     }
@@ -144,7 +150,13 @@ fn dir_without_manifest_is_reported() {
 
 #[test]
 fn editable_escape_rejected() {
-    for bad in ["../x", "/etc/x"] {
+    // On Windows `/etc/x` is rooted, not absolute, and `C:x` is drive-relative:
+    // both would leave the lesson folder once joined to it.
+    let mut bads = vec!["../x", "/etc/x"];
+    if cfg!(windows) {
+        bads.push("C:x");
+    }
+    for bad in bads {
         let tmp = fixture_copy();
         let p = tmp.path().join("01-basics/02-file/lesson.md");
         let s = fs::read_to_string(&p)
@@ -153,7 +165,7 @@ fn editable_escape_rejected() {
         fs::write(&p, s).unwrap();
         let errs = load_module(tmp.path()).unwrap_err();
         assert!(
-            errs.iter().any(|d| d.to_string().contains("lesson.md:3:")
+            errs.iter().any(|d| slashed(d).contains("lesson.md:3:")
                 && d.message.contains("must be a plain path")),
             "{bad}: {errs:?}"
         );
@@ -173,8 +185,8 @@ fn bad_lesson_key_reported() {
         fs::write(&p, s).unwrap();
         let errs = load_module(tmp.path()).unwrap_err();
         assert!(
-            errs.iter().any(|d| d.to_string().contains("lesson.md:2:")
-                && d.message.contains("lesson key")),
+            errs.iter()
+                .any(|d| slashed(d).contains("lesson.md:2:") && d.message.contains("lesson key")),
             "{bad:?}: {errs:?}"
         );
     }
@@ -191,9 +203,8 @@ fn bad_module_id_reported() {
         fs::write(&p, s).unwrap();
         let errs = load_module(tmp.path()).unwrap_err();
         assert!(
-            errs.iter().any(
-                |d| d.to_string().contains("module.toml:1:") && d.message.contains("module id")
-            ),
+            errs.iter()
+                .any(|d| slashed(d).contains("module.toml:1:") && d.message.contains("module id")),
             "{bad:?}: {errs:?}"
         );
     }
@@ -238,7 +249,7 @@ fn empty_run_cmd_reported_with_line() {
     let errs = load_module(tmp.path()).unwrap_err();
     assert!(
         errs.iter()
-            .any(|d| d.to_string().contains("02-file/lesson.md:12:") && d.message.contains("cmd")),
+            .any(|d| slashed(d).contains("02-file/lesson.md:12:") && d.message.contains("cmd")),
         "{errs:?}"
     );
 }
@@ -279,7 +290,7 @@ fn nvim_config_must_be_clean_or_lesson() {
     let errs = load_module(tmp.path()).unwrap_err();
     assert!(
         errs.iter()
-            .any(|d| d.to_string().contains("02-file/lesson.md:3:")
+            .any(|d| slashed(d).contains("02-file/lesson.md:3:")
                 && d.message
                     .contains("nvim_config must be \"clean\" or \"lesson\"")),
         "{errs:?}"
@@ -298,7 +309,7 @@ fn nvim_config_is_only_for_neovim_lessons() {
     let errs = load_module(tmp.path()).unwrap_err();
     assert!(
         errs.iter()
-            .any(|d| d.to_string().contains("02-file/lesson.md:3:")
+            .any(|d| slashed(d).contains("02-file/lesson.md:3:")
                 && d.message.contains("nvim_config is only for neovim lessons")),
         "{errs:?}"
     );
@@ -317,7 +328,7 @@ fn run_table_needs_an_editor_lesson() {
     let errs = load_module(tmp.path()).unwrap_err();
     assert!(
         errs.iter()
-            .any(|d| d.to_string().contains("01-hello/lesson.md:")
+            .any(|d| slashed(d).contains("01-hello/lesson.md:")
                 && d.message.contains("[run]")
                 && d.message.contains("editor")),
         "{errs:?}"
@@ -342,7 +353,7 @@ fn project_flag_must_be_a_bool() {
     let errs = load_module(tmp.path()).unwrap_err();
     assert!(
         errs.iter()
-            .any(|d| d.to_string().contains("02-file/lesson.md:4:")),
+            .any(|d| slashed(d).contains("02-file/lesson.md:4:")),
         "{errs:?}"
     );
 }
@@ -399,7 +410,7 @@ fn module_glyph_and_accent_validated() {
         let tmp = manifest(extra);
         let errs = load_module(tmp.path()).unwrap_err();
         assert!(
-            errs.iter().any(|d| d.to_string().contains("module.toml:6:")
+            errs.iter().any(|d| slashed(d).contains("module.toml:6:")
                 && d.message.contains(&format!("`{field}`"))
                 && (field != "glyph" || d.message.contains("1 to 3 visible characters"))),
             "{extra}: {errs:?}"
@@ -440,10 +451,9 @@ fn builds_on_must_name_earlier_lessons() {
         let tmp = with_builds_on(lesson, list);
         let errs = load_module(tmp.path()).unwrap_err();
         assert!(
-            errs.iter().any(
-                |d| d.to_string().contains(&format!("{lesson}/lesson.md:2:"))
-                    && d.message.contains(want)
-            ),
+            errs.iter()
+                .any(|d| slashed(d).contains(&format!("{lesson}/lesson.md:2:"))
+                    && d.message.contains(want)),
             "{lesson} {list}: {errs:?}"
         );
     }
@@ -458,7 +468,7 @@ fn load_with_file_lesson(edit: impl Fn(&str) -> String) -> Vec<String> {
     load_module(tmp.path())
         .unwrap_err()
         .iter()
-        .map(|d| d.to_string())
+        .map(slashed)
         .collect()
 }
 
@@ -511,7 +521,7 @@ fn unknown_module_key_is_an_error() {
     let errs: Vec<String> = load_module(tmp.path())
         .unwrap_err()
         .iter()
-        .map(|d| d.to_string())
+        .map(slashed)
         .collect();
     assert!(
         errs.iter()
@@ -557,7 +567,7 @@ fn answers_lesson_diagnostics(edit: impl Fn(&str) -> String) -> Vec<String> {
     fs::write(&p, s).unwrap();
     match load_module(tmp.path()) {
         Ok(_) => vec![],
-        Err(d) => d.iter().map(|d| d.to_string()).collect(),
+        Err(d) => d.iter().map(slashed).collect(),
     }
 }
 
@@ -605,7 +615,7 @@ fn builds_on_a_lesson_that_failed_to_load_says_so() {
         );
         fs::write(&p, s).unwrap();
         let errs = load_module(tmp.path()).unwrap_err();
-        let msgs: Vec<String> = errs.iter().map(|d| d.to_string()).collect();
+        let msgs: Vec<String> = errs.iter().map(slashed).collect();
         assert!(
             msgs.iter().any(|m| m.contains("02-file/lesson.md:2:")
                 && m.contains(&format!("names \"{name}\", which failed to load"))),

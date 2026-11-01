@@ -545,7 +545,7 @@ async fn store_error_is_not_empty() {
 async fn local_role_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let modules = Arc::new(trainer::web::SharedModules::new(Vec::new(), Vec::new()));
-    let state = trainer::web::AppState::local(modules, tmp.path(), 0).unwrap();
+    let state = trainer::web::AppState::local(modules, tmp.path(), 0, None).unwrap();
     let err = gather(&state).err().expect("refused").to_string();
     assert!(err.contains("local app"), "{err}");
     // Through the cache: Failed, and no computation counted.

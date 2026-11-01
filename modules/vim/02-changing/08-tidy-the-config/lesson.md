@@ -11,38 +11,44 @@ type = "criteria"
 [[check.items]]
 name = "quoted values changed"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" quotes"]
+type = "python"
+script = "check.py"
+args = ["quotes"]
 
 [[check.items]]
 name = "version number overwritten"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" version"]
+type = "python"
+script = "check.py"
+args = ["version"]
 
 [[check.items]]
 name = "doubled word removed"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" doubled"]
+type = "python"
+script = "check.py"
+args = ["doubled"]
 
 [[check.items]]
 name = "brackets sorted out"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" brackets"]
+type = "python"
+script = "check.py"
+args = ["brackets"]
 
 [[check.items]]
 name = "every on switched to off"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" off"]
+type = "python"
+script = "check.py"
+args = ["off"]
 
 [[check.items]]
 name = "typos fixed"
 [check.items.check]
-type = "command"
-run = ["sh", "-c", "exec sh \"$LESSON_DIR/check.sh\" typos"]
+type = "python"
+script = "check.py"
+args = ["typos"]
 
 [[check.items]]
 name = "file matches the target exactly"

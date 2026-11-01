@@ -4,14 +4,53 @@
 import * as api from "../api.js";
 import { h, icon } from "../ui.js";
 import { PROGRESS_REMINDER } from "./insights_format.js";
+import { OS_NAMES, OS_LABELS, detectedLabel, appOsLabel } from "../practice_os.js";
+
+/** Shown where a pairing address would be, when the server has no https:// one. */
+export const NO_HTTPS = "This server has no https:// address, so a computer can't pair with it yet.";
 
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20, 22, 24];
 
-/** Three controls that each save on change. `prefs` is /api/prefs;
+/**
+ * "Doing it on" (design section 3.5): the OS the learner practises on
+ * ("Detect automatically" stores none) and "I'm practising on a different
+ * computer". `appOs` (`/api/me`'s or a lesson tool's `app_os`, the local
+ * app only) adds which OS the app itself runs on, which a direct tool check
+ * needs to match. `onChange` gets each change as the key it stores; `show`
+ * puts stored preferences back on the controls. Returns `{el, show}`.
+ */
+export function practiceOsControl({ prefs, appOs = null, nav = globalThis.navigator, onChange }) {
+  const os = h(
+    "select",
+    { id: "pref-os" },
+    h("option", { value: "" }, `Detect automatically (${detectedLabel(nav)})`),
+    OS_NAMES.map((name) => h("option", { value: name }, OS_LABELS[name])),
+  );
+  const other = h("input", { type: "checkbox", id: "pref-other-computer" });
+  const show = (p) => {
+    os.value = p && OS_NAMES.includes(p.practice_os) ? p.practice_os : "";
+    other.checked = !!p && p.other_computer === true;
+  };
+  show(prefs);
+  os.addEventListener("change", () => onChange({ practice_os: os.value || null }));
+  other.addEventListener("change", () => onChange({ other_computer: other.checked }));
+  const runsOn = appOsLabel(appOs);
+  const el = h(
+    "div",
+    { class: "practice-os" },
+    h("div", { class: "font-row" }, h("label", { for: "pref-os" }, "Doing it on"), os),
+    h("label", { class: "switch", for: "pref-other-computer" }, other, "I'm practising on a different computer"),
+    runsOn ? h("p", { class: "meta" }, `This app runs on ${runsOn}.`) : null,
+  );
+  return { el, show };
+}
+
+/** The preference controls, each saving on change. `prefs` is /api/prefs;
  * `onSaved` applies what was kept. `note` says where they are kept.
- * The local app's profiles page uses it too. */
-export function prefsCard(prefs, onSaved, note = "Kept with your account, on every device you sign in on.") {
-  let current = { game: null, editor_font_px: null, reduced_motion: null, ...prefs };
+ * `appOs` is the local app's OS (`/api/me`'s `os`), for the "doing it on"
+ * control. The local app's profiles page uses it too. */
+export function prefsCard(prefs, onSaved, note = "Kept with your account, on every device you sign in on.", appOs = null) {
+  let current = { game: null, editor_font_px: null, reduced_motion: null, practice_os: null, other_computer: false, ...prefs };
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   const game = h("input", { type: "checkbox", id: "pref-game", role: "switch", checked: current.game !== false });
   const motion = h("input", { type: "checkbox", id: "pref-motion", role: "switch", checked: current.reduced_motion === true });
@@ -22,10 +61,12 @@ export function prefsCard(prefs, onSaved, note = "Kept with your account, on eve
     FONT_SIZES.map((px) => h("option", { value: String(px) }, `${px} px`)),
   );
   font.value = current.editor_font_px ? String(current.editor_font_px) : "";
+  const doingOn = practiceOsControl({ prefs: current, appOs, onChange: (change) => save(change) });
   const show = (p) => {
     game.checked = p.game !== false;
     motion.checked = p.reduced_motion === true;
     font.value = p.editor_font_px ? String(p.editor_font_px) : "";
+    doingOn.show(p);
   };
   async function save(change) {
     // Taken at once, so a second change made before this one is saved
@@ -58,6 +99,7 @@ export function prefsCard(prefs, onSaved, note = "Kept with your account, on eve
       h("label", { class: "switch", for: "pref-game" }, game, "Show XP, levels and streaks"),
       h("label", { class: "switch", for: "pref-motion" }, motion, "Reduce motion"),
       h("div", { class: "font-row" }, h("label", { for: "pref-font" }, "Editor text size"), font),
+      doingOn.el,
     ),
     status,
   );
@@ -152,7 +194,7 @@ function pairCard() {
         h("p", { class: "meta" }, `It works once, until ${localTime(expires_at)}.`),
         pair_url
           ? h("p", { class: "meta" }, "Server address: ", h("code", {}, pair_url), ".")
-          : h("p", { class: "meta" }, "This server has no https:// address, so a computer can't pair with it yet."),
+          : h("p", { class: "meta" }, NO_HTTPS),
       );
       keyBox.hidden = false;
       stopWatching();
@@ -215,7 +257,7 @@ export function accountView({ me, onSignOut, prefs, onPrefs }) {
     { class: "page account-page" },
     h("h1", {}, "Your account"),
     h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices."), h("p", { class: "meta" }, PROGRESS_REMINDER)),
-    prefsCard(prefs || {}, onPrefs),
+    prefsCard(prefs || {}, onPrefs, undefined, me && me.os),
     pairCard(),
     admin,
     h(

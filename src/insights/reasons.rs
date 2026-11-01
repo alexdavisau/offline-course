@@ -216,6 +216,18 @@ fn shapes() -> &'static [(Regex, Reason)] {
             (timeout, Reason::TimedOut),
             (r"it took longer than \d+ s — .*".into(), Reason::TimedOut),
             (r#"you answered ".*", which isn't right(?: — .*)?"#.into(), Reason::WrongAnswer),
+            // A setup lesson's `tool` check (`check::tool`): the program's
+            // name and the versions, never kept.
+            (r"found .+ \S+; this course needs \S+ or later".into(), Reason::WrongAnswer),
+            (
+                r"no version found in that output: run .+ and paste everything it prints".into(),
+                Reason::NoAnswer,
+            ),
+            // The same from the local app's direct run, which shows no paste box.
+            (
+                r"no version found in what .+ printed: run it in a terminal to see what it prints".into(),
+                Reason::NoAnswer,
+            ),
             (r"the check script crashed: .*".into(), Reason::Crashed),
             (r"unexpected row \(.*\)".into(), Reason::ExtraRows),
             (r"1 expected row is missing|[0-9]+ expected rows are missing".into(), Reason::RowsMissing),
@@ -265,6 +277,15 @@ pub const KNOWN_SHAPES: &[(&str, Reason)] = &[
     ("you answered \"blue\", which isn't right", Reason::WrongAnswer),
     ("you answered \"blue\", which isn't right — it's a colour", Reason::WrongAnswer),
     ("type an answer first", Reason::NoAnswer),
+    ("found Neovim 0.9.5; this course needs 0.10 or later", Reason::WrongAnswer),
+    (
+        "no version found in that output: run nvim --version and paste everything it prints",
+        Reason::NoAnswer,
+    ),
+    (
+        "no version found in what py --version printed: run it in a terminal to see what it prints",
+        Reason::NoAnswer,
+    ),
     ("write a query first", Reason::NoAnswer),
     ("practice.txt line 2 should be \"b\" but is \"c\"", Reason::LineDiffers),
     ("practice.txt has 3 lines, expected 2", Reason::LineCount),

@@ -2,6 +2,7 @@
 key = "redirect"
 revision = 1
 work_area = "terminal"
+needs_setup = "get-set-up"
 editable = ["status.txt"]
 
 [check]

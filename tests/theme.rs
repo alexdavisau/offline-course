@@ -118,7 +118,7 @@ fn user_theme_may_not_reuse_a_builtin_name() {
 fn router(data: &Path) -> axum::Router {
     let (modules, load_errors) = load_modules(Path::new("tests/fixtures"));
     let modules = Arc::new(SharedModules::new(modules, load_errors));
-    app(AppState::local(modules, data, 4747).unwrap())
+    app(AppState::local(modules, data, 4747, None).unwrap())
 }
 
 async fn fetch(app: &axum::Router, path: &str) -> (StatusCode, String, String) {
@@ -288,6 +288,7 @@ fn both_mode_contrast_checked_in_both_schemes() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn symlinked_fonts_dir_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -419,6 +420,7 @@ fn lesson_inline_code_wraps() {
 
 // ---- symlink containment (issue #4) ----------------------------------------
 
+#[cfg(unix)]
 /// An outside folder holding a valid theme, a logo and a font, linked in as
 /// `{data}/themes/evil`.
 fn evil_theme(data: &Path) -> tempfile::TempDir {
@@ -432,6 +434,7 @@ fn evil_theme(data: &Path) -> tempfile::TempDir {
     outside
 }
 
+#[cfg(unix)]
 async fn send(app: &axum::Router, method: &str, path: &str, body: &str) -> StatusCode {
     let req = Request::builder()
         .method(method)
@@ -444,6 +447,7 @@ async fn send(app: &axum::Router, method: &str, path: &str, body: &str) -> Statu
     app.clone().oneshot(req).await.unwrap().status()
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn symlinked_theme_dir_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
@@ -470,6 +474,7 @@ async fn symlinked_theme_dir_is_rejected() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn save_does_not_write_through_symlinked_theme_dir() {
     let dir = tempfile::tempdir().unwrap();
@@ -491,6 +496,7 @@ async fn save_does_not_write_through_symlinked_theme_dir() {
     assert!(!names.iter().any(|n| n.starts_with(".tmp-")), "{names:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn symlinked_themes_root_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
@@ -506,6 +512,7 @@ fn symlinked_themes_root_is_rejected() {
     assert!(!outside.path().join("fresh").exists());
 }
 
+#[cfg(unix)]
 /// A real theme folder whose `theme.toml` is a link to a file elsewhere:
 /// refused everywhere, and the other file's text never shows.
 #[tokio::test]
@@ -535,6 +542,7 @@ async fn symlinked_theme_toml_is_rejected() {
     assert_ne!(fetch(&app, "/api/themes/mine").await.0, StatusCode::OK);
 }
 
+#[cfg(unix)]
 /// A theme whose `fonts/` is a link: a font upload is refused and writes
 /// nothing through it, and a theme naming a font there doesn't load.
 #[test]

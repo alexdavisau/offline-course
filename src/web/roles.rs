@@ -273,6 +273,9 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     (Method::POST, "/api/lessons/{id}/{key}/solution"),
     // 409 on the server for every lesson.
     (Method::POST, "/api/lessons/{id}/{key}/preview-check"),
+    // A setup lesson's direct tool run (design section 3.4): local role
+    // only, 404 on the server; 404 for a lesson without a `tool` check.
+    (Method::POST, "/api/lessons/{id}/{key}/tool"),
     // Local role only: the server's learners are accounts.
     (Method::POST, "/api/learner"),
     // Server role only.
@@ -294,6 +297,8 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     (Method::POST, "/api/sync-client/download/{id}/{version}"),
     // Trusts a downloaded module's code before it first runs (local role).
     (Method::POST, "/api/modules/{id}/{version}/trust"),
+    // "Quit app": stops the local app (local role, Origin-checked).
+    (Method::POST, "/api/local/quit"),
     // The pane's trust preflight; 409 on the server, like the socket.
     (Method::POST, "/api/pty/{id}/{key}/ready"),
     // Device pairing, account side (Task 8, server role, session).

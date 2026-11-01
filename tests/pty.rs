@@ -4,7 +4,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::{mpsc, Arc};
+use std::sync::mpsc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
@@ -16,12 +17,19 @@ use trainer::pty::PtySession;
 use trainer::web::{app, AppState, SharedModules};
 
 // --- PtySession ---------------------------------------------------------
+//
+// The child is `trainer-test-helper` (src/bin), so these run on every OS:
+// a Unix pseudo-terminal, or ConPTY on Windows (design section 8).
 
-#[test]
-fn pty_echo() {
-    let dir = tempfile::tempdir().unwrap();
-    let pty = PtySession::spawn_inherit_env_for_tests(&["/bin/sh".to_string()], dir.path(), 80, 24)
-        .unwrap();
+/// The helper program, then `steps` (see src/bin/trainer-test-helper.rs).
+fn helper(steps: &[&str]) -> Vec<String> {
+    std::iter::once(env!("CARGO_BIN_EXE_trainer-test-helper").to_string())
+        .chain(steps.iter().map(|s| s.to_string()))
+        .collect()
+}
+
+/// Everything the terminal prints, as chunks, read on a thread of its own.
+fn output_of(pty: &PtySession) -> mpsc::Receiver<Vec<u8>> {
     let mut reader = pty.reader();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -32,17 +40,27 @@ fn pty_echo() {
             }
         }
     });
+    rx
+}
+
+#[test]
+fn pty_echo() {
+    let dir = tempfile::tempdir().unwrap();
+    let pty = PtySession::spawn_inherit_env_for_tests(&helper(&["echo-stdin"]), dir.path(), 80, 24)
+        .unwrap();
+    let rx = output_of(&pty);
     let mut w = pty.writer();
-    w.write_all(b"echo hi-pty\n").unwrap();
+    // Enter is a carriage return, as the page's terminal sends it.
+    w.write_all(b"hi-pty\r").unwrap();
     w.flush().unwrap();
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(5);
     let mut out = String::new();
-    while out.matches("hi-pty").count() < 2 {
+    while !out.contains("got:hi-pty") {
         let left = deadline.saturating_duration_since(Instant::now());
         match rx.recv_timeout(left) {
             Ok(chunk) => out.push_str(&String::from_utf8_lossy(&chunk)),
-            Err(_) => panic!("hi-pty not seen twice within 3 s; got {out:?}"),
+            Err(_) => panic!("got:hi-pty not seen within 5 s; got {out:?}"),
         }
     }
     pty.kill();
@@ -52,9 +70,60 @@ fn pty_echo() {
 #[test]
 fn pty_exit_code() {
     let dir = tempfile::tempdir().unwrap();
-    let cmd: Vec<String> = ["/bin/sh", "-c", "exit 3"].map(String::from).to_vec();
-    let pty = PtySession::spawn_inherit_env_for_tests(&cmd, dir.path(), 80, 24).unwrap();
+    let pty = PtySession::spawn_inherit_env_for_tests(&helper(&["exit", "3"]), dir.path(), 80, 24)
+        .unwrap();
+    let _rx = output_of(&pty);
     assert_eq!(pty.wait(), Some(3));
+}
+
+/// Ending a session ends what its program started too: a process group on
+/// Unix, the Job Object on Windows (the child joins it once spawned, so it
+/// waits a moment before starting its own child).
+#[test]
+fn pty_kill_ends_the_whole_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let (bg, fg) = (dir.path().join("bg"), dir.path().join("fg"));
+    let steps = [
+        "sleep",
+        "300",
+        "spawn",
+        "[",
+        "pidfile",
+        bg.to_str().unwrap(),
+        "sleep",
+        "600000",
+        "]",
+        "pidfile",
+        fg.to_str().unwrap(),
+        "sleep",
+        "600000",
+    ];
+    let pty = PtySession::spawn_inherit_env_for_tests(&helper(&steps), dir.path(), 80, 24).unwrap();
+    let _rx = output_of(&pty);
+    let pid = |p: &Path| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(n) = std::fs::read_to_string(p)
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok())
+            {
+                return n;
+            }
+            assert!(Instant::now() < deadline, "{} never written", p.display());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let (bg, fg) = (pid(&bg), pid(&fg));
+    assert!(trainer::platform::process::is_alive(bg));
+    pty.kill();
+    assert!(pty.wait().is_some());
+    for (what, pid) in [("background child", bg), ("program", fg)] {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while trainer::platform::process::is_alive(pid) {
+            assert!(Instant::now() < deadline, "{what} {pid} still running");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 
 // --- Route guards (in-process) -----------------------------------------
@@ -65,7 +134,7 @@ const ORIGIN: &str = "http://127.0.0.1:4747";
 fn state(modules_dir: &Path, data: &Path, port: u16) -> AppState {
     let (modules, load_errors) = load_modules(modules_dir);
     let modules = Arc::new(SharedModules::new(modules, load_errors));
-    AppState::local(modules, data, port).unwrap()
+    AppState::local(modules, data, port, None).unwrap()
 }
 
 fn upgrade(path: &str, origin: &str) -> Request<Body> {
@@ -422,6 +491,9 @@ impl Ws {
     }
 }
 
+// Unix only: it drives the course's POSIX shell (`stty size`); on Windows the
+// terminal is PowerShell, or WSL, and `ws_powershell_round_trip_and_close` covers it.
+#[cfg(unix)]
 #[test]
 fn ws_terminal_round_trip() {
     let srv = start_server();
@@ -439,6 +511,9 @@ fn ws_terminal_round_trip() {
     assert!(matches!(ws.recv(), Frame::Close));
 }
 
+// Unix only: it drives the course's POSIX shell (`kill -0`); on Windows the
+// terminal is PowerShell, or WSL, and `ws_powershell_round_trip_and_close` covers it.
+#[cfg(unix)]
 fn alive(pid: &str) -> bool {
     // `kill -0` also succeeds for a zombie, so this checks reaping too.
     Command::new("kill")
@@ -449,6 +524,7 @@ fn alive(pid: &str) -> bool {
         .success()
 }
 
+#[cfg(unix)]
 impl Ws {
     /// Echoes `$var` as `tag=<value> .` and returns the value once the shell prints it.
     /// (The terminal's echo of the command line shows `tag=$var .`, never digits;
@@ -466,6 +542,9 @@ impl Ws {
     }
 }
 
+// Unix only: it drives the course's POSIX shell (`kill -0`); on Windows the
+// terminal is PowerShell, or WSL, and `ws_powershell_round_trip_and_close` covers it.
+#[cfg(unix)]
 fn assert_dies(pid: &str, within: Duration, what: &str) {
     let deadline = Instant::now() + within;
     while alive(pid) {
@@ -477,6 +556,9 @@ fn assert_dies(pid: &str, within: Duration, what: &str) {
     }
 }
 
+// Unix only: it drives the course's POSIX shell (`$$`); on Windows the
+// terminal is PowerShell, or WSL, and `ws_powershell_round_trip_and_close` covers it.
+#[cfg(unix)]
 #[test]
 fn ws_close_kills_child() {
     let srv = start_server();
@@ -489,6 +571,9 @@ fn ws_close_kills_child() {
     assert_dies(&pid, Duration::from_secs(3), "shell");
 }
 
+// Unix only: it drives the course's POSIX shell (`a job that ignores SIGHUP`); on Windows the
+// terminal is PowerShell, or WSL, and `ws_powershell_round_trip_and_close` covers it.
+#[cfg(unix)]
 #[test]
 fn ws_close_kills_background_job() {
     let srv = start_server();
@@ -506,6 +591,9 @@ fn ws_close_kills_background_job() {
     assert_dies(&deaf, Duration::from_secs(3), "HUP-ignoring background job");
 }
 
+// Unix only: it drives the course's POSIX shell (`a background job with &`); on Windows the
+// terminal is PowerShell, or WSL, and `ws_powershell_round_trip_and_close` covers it.
+#[cfg(unix)]
 #[test]
 fn exit_frame_sent_despite_chatty_background_job() {
     let srv = start_server();
@@ -525,6 +613,54 @@ fn exit_frame_sent_despite_chatty_background_job() {
 }
 
 /// Needs `nvim` on PATH: `cargo test --test pty -- --ignored`.
+/// Windows: the terminal over the socket, with PowerShell as the course
+/// shell (no WSL distribution, as on CI): output comes back, the exit code
+/// reaches the page, and closing the socket ends the shell. With a WSL
+/// distribution the shell is Linux's, whose process ids Windows can't see,
+/// so the test says so and stops.
+#[cfg(windows)]
+#[test]
+fn ws_powershell_round_trip_and_close() {
+    if trainer::pty::course_shell().kind != trainer::pty::ShellKind::PowerShell {
+        eprintln!("skipped: the course shell here is WSL, not PowerShell");
+        return;
+    }
+    let srv = start_server();
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+    // The line as typed is echoed, then its output: two copies.
+    ws.send(2, b"echo hi-ws\r");
+    // A fresh PowerShell's first command loads the module behind `echo`
+    // (Write-Output): on a CI runner that took over 5 s, so the first output
+    // gets 30 s rather than read_until's 5 s per frame (ci-measure-3).
+    ws.read_until_by(
+        |o| o.matches("hi-ws").count() >= 2,
+        Some(Instant::now() + Duration::from_secs(30)),
+    );
+    ws.send(2, b"exit 7\r");
+    assert_eq!(ws.exited_frame(Duration::from_secs(10)), r#"{"exited":7}"#);
+    assert!(matches!(ws.recv(), Frame::Close));
+
+    // A second shell: its process id, then close the socket.
+    let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
+    // The echo shows `"pid=$PID ."`, never digits, so only the output matches.
+    ws.send(2, b"\"pid=$PID .\"\r");
+    let digits = |o: &str| -> Option<u32> {
+        o.split("pid=").skip(1).find_map(|s| {
+            let d: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+            (!d.is_empty() && s[d.len()..].starts_with(" .")).then(|| d.parse().ok())?
+        })
+    };
+    let pid = digits(&ws.read_until(|o| digits(o).is_some())).unwrap();
+    assert!(trainer::platform::process::is_alive(pid));
+    ws.send(8, &[]);
+    drop(ws);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while trainer::platform::process::is_alive(pid) {
+        assert!(Instant::now() < deadline, "PowerShell {pid} still running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 #[ignore]
 fn ws_neovim_wq_exits_zero() {
@@ -588,6 +724,7 @@ fn ws_neovim_ignores_user_config() {
 
 // --- The clean course shell ---------------------------------------------
 
+#[cfg(unix)]
 impl Ws {
     /// Sends `cmd`, which must print `tag=<digits> .` with the digits computed
     /// (never typed in `cmd`, whose echo would otherwise match); returns them.
@@ -606,6 +743,9 @@ impl Ws {
 
 /// Terminal lessons run a fixed course shell with an allowlisted environment:
 /// the learner's startup files, vi mode, CDPATH, ENV and history never apply.
+// Unix only: it drives the course's POSIX shell (`sh, bash and zsh startup files`); on Windows the
+// terminal is PowerShell, or WSL, and `ws_powershell_round_trip_and_close` covers it.
+#[cfg(unix)]
 #[test]
 fn terminal_is_a_clean_course_shell() {
     let shell = trainer::pty::course_shell();

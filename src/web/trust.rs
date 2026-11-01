@@ -2,9 +2,11 @@
 //! "shared modules are treated as code").
 //!
 //! A module downloaded from a server can run commands on this computer, as
-//! its user: `command` and `sql_rows` checks, `[run]`, and the author
-//! preview. Before any of that runs, the person agrees once per module
-//! version and the server it came from. Modules from `--modules` (bundled,
+//! its user: `command` and `sql_rows` checks, `[run]`, the author
+//! preview, and a setup lesson's direct tool run. Its `python` check scripts run in the built-in sandbox, which
+//! sees only the lesson's files (Plan 10), but a lesson that has one still
+//! asks, as its Run is native. Before any of that runs, the person agrees
+//! once per module version and the server it came from. Modules from `--modules` (bundled,
 //! or an author's folder) never ask, and lessons whose check only compares
 //! answers or reads files never ask. The record lives in `progress.db`
 //! (`module_sources`, `module_trust`), which a bundle can't write.
@@ -30,6 +32,11 @@ use super::{error, ApiError, AppState};
 use crate::module::{downloads_dir, Lesson, Module, WorkArea};
 use crate::nvim::NvimConfig;
 
+/// What the trust question says the module's code can do: what still runs
+/// natively, and where check scripts run. `web/views/lesson.js` shows the
+/// same words.
+pub(super) const TRUST_TEXT: &str = "This course runs commands on your computer when you run lessons, check your setup or check terminal and Neovim work. Python checks run in the app's built-in Python, which can only see this lesson's files.";
+
 /// What is about to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
@@ -40,6 +47,10 @@ pub(super) enum Action {
     /// code, so it never asks). Only the local build has a pane.
     #[cfg_attr(not(feature = "local"), allow(dead_code))]
     Neovim,
+    /// A setup lesson's direct tool run (`POST …/tool`): it starts the
+    /// lesson's program, so it always asks, though the `tool` check of
+    /// pasted output runs nothing and never does.
+    Tool,
 }
 
 impl Action {
@@ -49,6 +60,7 @@ impl Action {
             Action::Run => "Running this lesson",
             Action::Preview => "Previewing this lesson's check",
             Action::Neovim => "Opening Neovim with this lesson's config",
+            Action::Tool => "Checking your computer for this lesson",
         }
     }
 }
@@ -78,7 +90,7 @@ pub(super) fn needs_trust(
 ) -> Result<Option<TrustAsk>, ApiError> {
     let runs_code = match action {
         Action::Check => l.check.runs_code(),
-        Action::Run | Action::Preview => true,
+        Action::Run | Action::Preview | Action::Tool => true,
         // Only a lesson-mode pane loads the module's own config.
         Action::Neovim => l.work_area == WorkArea::Neovim && l.nvim_config == NvimConfig::Lesson,
     };
@@ -123,7 +135,7 @@ pub(super) fn refuse_untrusted(
     Err(error(
         StatusCode::CONFLICT,
         format!(
-            "This module came from {from}. {} runs the module's code on your computer.",
+            "This module came from {from}. {} needs your trust first. {TRUST_TEXT}",
             action.doing()
         ),
     )

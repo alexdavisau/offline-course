@@ -28,7 +28,7 @@ fn fixture_from(modules_dir: &Path) -> Fixture {
     let data = tempfile::tempdir().unwrap();
     let (modules, load_errors) = load_modules(modules_dir);
     let modules = Arc::new(SharedModules::new(modules, load_errors));
-    let mut state = AppState::local(modules, data.path(), PORT).unwrap();
+    let mut state = AppState::local(modules, data.path(), PORT, None).unwrap();
     state.device_id = "dev-test".into();
     Fixture {
         app: app(state.clone()),
@@ -836,7 +836,8 @@ async fn solution_needs_learner_and_origin() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
-#[cfg(feature = "local")]
+// Unix only: the data dir is reached through a Unix symlink.
+#[cfg(all(feature = "local", unix))]
 #[tokio::test]
 async fn run_output_names_files_relative_to_the_working_copy() {
     let root = tempfile::tempdir().unwrap();
@@ -866,7 +867,7 @@ async fn run_output_names_files_relative_to_the_working_copy() {
     let (modules, load_errors) = load_modules(root.path());
     assert!(load_errors.is_empty(), "{load_errors:?}");
     let modules = Arc::new(SharedModules::new(modules, load_errors));
-    let state = AppState::local(modules, &link, PORT).unwrap();
+    let state = AppState::local(modules, &link, PORT, None).unwrap();
     state.store.create_learner("Alex").unwrap();
     let app = app(state);
     let (status, v) = send(
@@ -1815,6 +1816,20 @@ async fn reserved_names_are_refused_and_listed_broken() {
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
 }
 
+/// Sets a folder's modification time. Windows opens a folder only with
+/// FILE_FLAG_BACKUP_SEMANTICS, and setting its time needs write access.
+fn set_dir_modified(dir: &std::path::Path, t: std::time::SystemTime) {
+    let mut o = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.write(true).custom_flags(0x0200_0000); // FILE_FLAG_BACKUP_SEMANTICS
+    }
+    #[cfg(not(windows))]
+    o.read(true);
+    o.open(dir).unwrap().set_modified(t).unwrap();
+}
+
 #[tokio::test]
 async fn stale_import_staging_is_swept() {
     let f = fixture();
@@ -1825,10 +1840,7 @@ async fn stale_import_staging_is_swept() {
         std::fs::write(d.join("theme.toml"), "x").unwrap();
     }
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    std::fs::File::open(&stale)
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
+    set_dir_modified(&stale, old);
     let _ = send(&f.app, get("/api/themes")).await;
     assert!(!stale.exists(), "an hour-old staging folder is removed");
     assert!(fresh.exists(), "an in-flight staging folder is left alone");
@@ -1959,11 +1971,11 @@ async fn module_assets_serve_images_with_a_fixed_type() {
 
 #[tokio::test]
 async fn module_assets_reject_traversal_bad_types_and_missing_files() {
-    let (f, t) = image_fixture("");
+    let (f, _t) = image_fixture("");
     #[cfg(unix)]
     std::os::unix::fs::symlink(
-        t.path().join("mini/secret.txt"),
-        t.path().join("mini/assets/link.png"),
+        _t.path().join("mini/secret.txt"),
+        _t.path().join("mini/assets/link.png"),
     )
     .unwrap();
     for bad in [

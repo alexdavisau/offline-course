@@ -126,6 +126,7 @@ python = "main.py"
 | `editable` | editor and neovim: yes; terminal: when it needs files; answer: no | `editable = ["main.py"]` | The starter files copied into the learner's working copy, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a file of that name in the lesson folder (section 9). The editor and Neovim open the **first** one, so order matters there; for terminal lessons order doesn't matter (section 8.1). Leave it out for answer lessons. |
 | `project` | last lesson of each chapter | `project = true` | Marks the chapter's project. Defaults to `false`. |
 | `builds_on` | projects | `builds_on = ["variables", "arithmetic"]` | Keys of **earlier** lessons in this module that the lesson uses. The lesson screen lists their titles under "You'll use". Naming the lesson itself, a later lesson or a key that doesn't exist is an error. |
+| `needs_setup` | no | `needs_setup = "get-set-up"` | The key of the course's setup lesson (section 5.9). Until the learner passes it, this lesson shows "Finish **Get set up** first" (the setup lesson's title) above its text, linking to it. The lesson still opens and checks: nothing is locked. Naming the lesson itself or a key that isn't in the module is a validation problem. |
 | `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config, in a sandbox of XDG folders inside the working copy; its checks use the section 8.2 recipe. Use it only for lessons about Neovim's own config and plugins (section 8.2); motion and editing lessons leave it out. |
 | `[check]` | yes | a table | How the lesson is checked (section 5). |
 | `[run]` | no | a table | The Run button (section 6). Editor lessons only. |
@@ -257,13 +258,15 @@ timeout_secs = 15
 
 | Field | Meaning |
 | --- | --- |
-| `run` | The program and its arguments, run directly, **not through a shell**. `$VARIABLES` are not expanded unless you wrap the command in `sh -c`, as above. |
+| `run` | The program and its arguments, run directly, **not through a shell**. The framework replaces `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` anywhere inside an argument (`luafile $LESSON_DIR/check.lua`); no other `$NAME` is expanded, and an unknown one stays as written, and there is no escape for a literal `$LESSON_DIR`. The same expansion applies to the `args` of a `python` check (section 5.8) and to `[run] cmd` (section 6). Prefer this shell-less form for new checks: it runs the same on macOS, Linux and Windows. `sh -c` stays supported on macOS and Linux, and on Windows through WSL (below). |
+| `env` | Optional table of extra environment variables for the program, for example `env = { NVIM_LOG_FILE = "$LESSON_DIR/log" }`. Values may use the same three variables. Keys are capitals, digits and underscores, not starting with a digit. `validate` refuses a key the framework sets itself: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR`, `TERM`, `PATH`, `WSLENV`, `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`, the Neovim sandbox's `XDG_*` variables, and the variables Windows programs need (`SYSTEMROOT`, `TEMP`, `USERPROFILE` and the like). `NVIM_LOG_FILE` may be set. |
 | `timeout_secs` | Defaults to `5`. The check is killed after this many seconds and fails with `the check took longer than N s — is there an infinite loop?`, where N is this value. In `criteria`, the goals also share a 20 s budget (section 5.6). |
 
 It runs with:
 
 - **working directory:** the learner's working copy (in `validate`, a temporary copy);
 - **environment:** `MODULE_DIR` (the module folder), `LESSON_DIR` (the lesson folder, where the check script lives) and `WORK_DIR` (the working copy), all absolute paths. The rest of the environment is an allowlist, not the app's own: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `TMPDIR` are kept, `PATH` is the app's own `PATH` unchanged, and `TERM` is `dumb`. Everything else is dropped, so `PYTHONPATH` can't shadow the standard library, `CDPATH` can't change a `cd`, and a module never sees the app's tokens. In a `nvim_config = "lesson"` lesson the check also gets the Neovim sandbox's six XDG variables, and no other `XDG_*` (section 8.2); in every other lesson it gets `NVIM_LOG_FILE=/dev/null`, so a `nvim --clean` that a check or **Run** starts writes no log into the learner's home folder;
+- **on Windows:** `python3` runs as `py -3` (or `python` when the `py` launcher isn't on `PATH`) with the folders as ordinary Windows paths. `sh` runs inside the learner's WSL distribution, as `wsl.exe -d <name> --exec sh ...` (so `wsl.exe` passes the arguments to `sh` as they are, with no second shell splitting them); then `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` are expanded to their `/mnt/c/...` forms (in `run` and in `env` values), each absolute Windows path argument is translated the same way, and the three variables, plus every key in `env`, are set in WSL through `WSLENV` already in that form. So `sh -c 'exec sh "$LESSON_DIR/check.sh"'` and a script's `. "$MODULE_DIR/_lib/x.sh"` work. A path you build inside the script from another variable isn't translated, and the other framework variables (`TERM`, `NVIM_LOG_FILE`, the Neovim `XDG_*` folders) are not passed into WSL. Without a usable WSL distribution, `sh` is not routed to WSL (a Git for Windows `sh.exe` on `PATH` may then run it), and the folders are ordinary Windows paths;
 - **stdin:** empty. Each of stdout and stderr keeps at most 1 MiB; the rest is dropped, and a check whose output was cut short fails with `the check script printed more than 1 MiB, so its output was cut short — does it print in a loop?`, since a fail line may have been in what was dropped.
 
 **The fail protocol.** The script prints one JSON line per problem on stdout:
@@ -380,10 +383,106 @@ args = ["q1"]
 | Field | Meaning |
 | --- | --- |
 | `script` | The check script, **relative to the lesson folder**, like a `sql_rows` seed. It must stay inside the module folder and outside `solutions/`: `"check.py"` for one in the lesson folder, `"../../_lib/casecheck.py"` for a shared engine. `validate` reports one that leaves the module, reaches into `solutions/` or names no file (`script check.py isn't a file in the module`), at its line. `..` may climb to the chapter or the module folder, never above it, and an absolute path is refused. |
-| `args` | Optional. The script's arguments, e.g. the goal of a criteria item (`["q1"]`, `["rows", "counted-twice"]`). |
+| `args` | Optional. The script's arguments, e.g. the goal of a criteria item (`["q1"]`, `["rows", "counted-twice"]`). In the local app `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` in them are expanded as in section 5.5; in a server sandbox they are not. |
 | `timeout_secs` | Defaults to `15`, room for Python's start-up and a script run. A slower check fails with `the check took longer than N s — is there an infinite loop?`, where N is this value (on a server, at most 15). In `criteria`, the goals also share a 20 s budget (section 5.6). |
 
 It reads the script's output exactly as `command` does (section 5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the section 5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there (section 10, *On the server*). Use it for every Python check script, including `checkkit` (section 10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
+
+### 5.9 `tool`: is the program installed? (setup lessons)
+
+Installing the course's tools is part of the course. A setup lesson teaches the install on Windows, macOS and Linux, then checks the version the learner has. It is an `answer` lesson with a `tool` check (`validate` reports `a tool check needs work_area = "answer"`):
+
+```toml
+key = "get-set-up"           # later lessons name this in needs_setup
+work_area = "answer"
+
+[check]
+type = "tool"
+name = "Neovim"                       # the program as the learner knows it
+command = ["nvim", "--version"]       # what prints the version
+version = 'NVIM v(\d+\.\d+\.\d+)'      # one capture group around the number
+min_version = "0.10"                  # the oldest that passes
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `name` | yes | The program's name in the failure message: `found Neovim 0.9.5; this course needs 0.10 or later`. |
+| `command` | yes | The program and its arguments, run without a shell. In the local app it is mapped for the OS as a `command` check's is (on Windows `python3` becomes `py -3`, and `sh` runs in WSL), so write the macOS and Linux spelling. The page and the failure messages show it as the learner types it: a word holding a space or a character a shell treats specially goes in single quotes, so `["sh", "-c", "uname -sr"]` shows as `sh -c 'uname -sr'`. |
+| `version` | yes | A regular expression with **exactly one** capture group, around the version number. Write it in single quotes (a TOML literal string) so `\d` needs no doubling. The **first** match in the output decides. |
+| `min_version` | yes | Dotted numbers, such as `"0.10"` or `"3.11.4"`. |
+| `display` | no | What the learner types on an OS family where it isn't `command` as written, for the "Run … and paste" box and the **Check my computer** line: `display = { windows = "py --version" }`. Keys are `windows`, `macos` and `linux` (every Linux name); a missing one shows `command`. Only shown: the check reads the output the same way, and the direct run still runs `command`, mapped for the OS. `validate` reports another key or an empty value. |
+
+How it checks, the same in every role:
+
+- Carriage returns are dropped first, so output pasted from Windows reads the same.
+- The first match's group is the version. It and `min_version` compare part by part as numbers, a missing part counting as 0: `0.10` is later than `0.9.5`, and `0.10` equals `0.10.0`. A part like `0rc1` reads as `0`.
+- No match: `no version found in that output: run nvim --version and paste everything it prints`. Too old: `found Neovim 0.9.5; this course needs 0.10 or later`.
+
+**Two ways to run it.** The page picks one from the learner's practice OS (detected from the browser; they can choose another) and where the course runs:
+
+| Where the course runs | Practice machine | The page shows |
+| --- | --- | --- |
+| Local app | Same OS, and "different computer" not ticked | **Check my computer**: the app runs `command` itself, for at most 10 s, then checks what it printed |
+| Local app | Different OS chosen, or "different computer" ticked | A box: "Run `nvim --version` on the computer you'll practise on and paste what it prints", then **Check** |
+| Server or phone | Any | The same box |
+
+The direct run uses the `command` check's environment (section 5.5) in the working copy and is recorded as an ordinary Check of its output, which is kept to its first 64 KiB (ending with a note when it was cut). In a module downloaded from a server it asks the learner to trust the module first, as **Run** does; pasted output never asks. A program that isn't installed fails with `couldn't run nvim — is it installed?`, one still going after 10 s is stopped with its whole process tree and fails with `nvim --version didn't finish within 10 s: run it yourself and paste what it prints`, and output that couldn't be read in full fails with `what nvim --version printed couldn't be read in full: …`; none of these counts as an attempt. On a server a tool lesson runs (section 8.3), always from pasted output: the server never runs it, and its `POST …/tool` route doesn't exist (404).
+
+**The solution** is a sample of real output, in `solutions/<chapter>/<lesson>/answer.txt`: paste what the command printed on a machine with a version that passes. `validate` checks it passes, and reports a `tool` check with a missing or empty field, a `version` that doesn't compile or hasn't exactly one capture group, a `min_version` that isn't dotted numbers, and a `tool` check inside `criteria` (it must be the lesson's own check).
+
+**Install steps per OS** go in OS blocks in the lesson body (section 7.1), so each learner sees their own. **Later lessons** that need the tool name the setup lesson with `needs_setup = "get-set-up"` (section 4): until it is passed they show "Finish **Get set up** first" with a link, and still open.
+
+An annotated setup lesson (front matter as above):
+
+```markdown
+# Get set up
+
+## Concept
+
+This course uses Neovim, a text editor that runs in a terminal. You need
+version 0.10 or later.
+
+## Example
+
+<!-- os: windows -->
+Open **PowerShell** and run `winget install Neovim.Neovim`.
+<!-- /os -->
+
+<!-- os: macos -->
+Open **Terminal** and run `brew install neovim`.
+<!-- /os -->
+
+<!-- os: linux-apt -->
+Run `sudo apt install neovim`. Older releases ship an old Neovim: check
+the version below.
+<!-- /os -->
+
+<!-- os: linux-dnf -->
+Run `sudo dnf install neovim`.
+<!-- /os -->
+
+<!-- os: linux-pacman -->
+Run `sudo pacman -S neovim`.
+<!-- /os -->
+
+<!-- os: linux-other -->
+Install Neovim with your distribution's package manager, or follow the
+install guide at https://neovim.io.
+<!-- /os -->
+
+## Try it
+
+Install Neovim, then press **Check my computer**. Practising on another
+computer? Run `nvim --version` there and paste what it prints.
+
+## Check
+
+`nvim --version` reports 0.10 or later.
+```
+
+- Each block holds the steps for one OS and sits inside a section: headings stay outside blocks.
+- Text outside the blocks ("Older releases…" aside) is for everyone: the **Try it** text covers both ways of checking.
+- The Linux learner on Fedora sees the `linux-dnf` block; one on a distribution the lesson doesn't name sees `linux-other`.
 
 ## 6. `[run]`: the Run button
 
@@ -414,7 +513,7 @@ timeout_secs = 5
   - Errors are the trainer's own: the first error prints `Error in statement N: <SQLite's message>` (for example `Error in statement 2: near "SELEC": syntax error`) and stops, where the CLI prints `Parse error near line N: …` and carries on with the next statement. A CLI dot-command such as `.tables` is an error too: Run takes SQL only.
   - Known difference: a real number that 15 significant digits don't capture exactly (`1.0/3`) shows with 15 digits locally (`0.333333333333333`), where the 3.54 CLI shows 17 (`0.33333333333333332`). Round shown values (`ROUND`, `printf`), as the bundled lessons do.
   - On a server the SQL runs in the sandbox's SQLite 3.54.1 (section 5.4) for at most `timeout_secs`, capped at 10 s, and its output is laid out by the same code. A real the SQL returns is shown as the local app shows it (15 digits), because the server formats it with the local app's SQLite; SQL that makes the text itself (`CAST(1.0/3 AS TEXT)`) shows the 17 digits of 3.54 there, the one difference in successful output. `tests/sandbox_sql.rs` compares every bundled SQL Run (starter, solution and mistakes) with the local app's.
-- **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment. It never runs on a server, and it keeps the **whole lesson** in the local app there (section 8.3), so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
+- **`cmd`** runs the program and its arguments directly (not through a shell), in the working copy with the `command` environment; `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` in the arguments are expanded as in section 5.5. It never runs on a server, and it keeps the **whole lesson** in the local app there (section 8.3), so use it only where `python` and `sql` can't serve (the Neovim config lesson's `nvim --clean -l main.lua`).
 - **On a server** the Run button shows only when the lesson runs there and its Run is `python` or `sql` (the lesson's JSON says so as `run_here`); otherwise `POST …/run` answers 409 "Do this in the local app".
 - Run saves the file first. Its output is shown to the learner; if it can't be read to the end, Run says "The program's output couldn't be read." instead of showing nothing. Absolute paths to the working copy are shortened, so a traceback says `File "main.py"`.
 - Run is practice: it records no progress.
@@ -449,6 +548,31 @@ timeout_secs = 5
 - A section runs from its heading to the next `#` or `##` heading. `###` sub-headings stay inside their section, so a `### …` under `## Check` stays hidden too.
 - The **Hint** button appears only when `## Hint` has text. Opening it is recorded and halves the lesson's XP. After a failed **Check**, a **Show answer** button appears; it asks first, then shows the solution read-only (section 9), and the pass then earns no XP.
 - Any other `##` section (say `## Going further`) is shown to the learner as written.
+
+### 7.1 OS blocks: text for one OS
+
+Part of a body can belong to one OS: the install steps of a setup lesson (section 5.9), or a shortcut that differs between Windows and macOS. A line `<!-- os: windows -->` opens a block and a line `<!-- /os -->` closes it, each on its own line. They are HTML comments, so on GitHub the body reads as every variant in turn.
+
+```markdown
+<!-- os: windows -->
+Press **Ctrl+Shift+P**.
+<!-- /os -->
+
+<!-- os: macos -->
+Press **Cmd+Shift+P**.
+<!-- /os -->
+
+<!-- os: linux-other -->
+Press **Ctrl+Shift+P**.
+<!-- /os -->
+```
+
+- **Names:** `windows`, `macos`, `linux-apt` (Ubuntu, Debian, Mint), `linux-dnf` (Fedora), `linux-pacman` (Arch) and `linux-other` (any other distribution, or one the browser can't name).
+- **Who sees what:** the learner sees the block for the OS they practise on (detected from the browser, or the one they chose) and every line outside the blocks. A Linux learner with no block for their variant sees `linux-other`; with neither, only the unmarked text. A browser can't tell Linux distributions apart, so a detected Linux is `linux-other` until the learner chooses.
+- **Cover every OS:** a body with any block needs `windows`, `macos`, and either `linux-other` or all three of `linux-apt`, `linux-dnf` and `linux-pacman`.
+- **No nesting, no headings:** a block can't open inside another or hold a heading of any level; put the heading above the blocks. Markers inside a code fence, or indented four spaces or more (an indented code block), are text.
+- `validate` reports, at its line, an unknown name, a nested block, one that isn't closed, a `<!-- /os -->` with no open block, a heading inside a block, and a body that doesn't cover every OS.
+- Blocks work in any section, the `## Hint` included. Each block is rendered on its own, so a list can't run across a block's edge.
 
 **Markdown.** CommonMark with tables and strikethrough. Lesson HTML is escaped: raw HTML tags are shown as literal text, never run. Links work only when they start with `http:`, `https:` or `mailto:`; any other link, including a relative one such as `notes.html`, shows as plain text. That includes in-page links such as `[see the totals](#totals)`: the app routes on the `#` part of the address, so they would open "Page not found", and lesson headings have no ids to jump to. Point to another section in words instead ("see **Example** above"). `validate`, and an import's vetting (section 14.2), also refuse a link with any other scheme (`javascript:`, `data:`, `vbscript:`, `file:` and the like, however it's spelt: `JavaScript:` and `java\tscript:` count too), at its line: ``link `javascript:alert(1)` uses the `javascript:` scheme, which a lesson can't: only https:, http: and mailto: links work``. A link with no scheme isn't refused: it only shows as plain text. Of the module folder, only images in `assets/` are served to the browser (below).
 
@@ -487,7 +611,7 @@ One per lesson.
 
 | `work_area` | The learner sees | Use for | Check with |
 | --- | --- | --- | --- |
-| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. | `answer`, or `answers` (section 5.7) |
+| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. With a `tool` check, a box for pasted output or **Check my computer** (section 5.9). On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. Setup lessons. | `answer`, `answers` (section 5.7) or `tool` (section 5.9) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
 | `terminal` | A real shell, the clean **course shell** (section 8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
 | `story` | A choose-your-own-adventure: scenes with two to four choices each, a notebook of facts found, and, after a good ending, a final question. | An adventure (section 15). | `answer` only: the final question |
@@ -635,15 +759,17 @@ end
 -- error with a file and line counts: a silent! command also sets
 -- v:errmsg, but the config carried on.
 function M.start_error()
-  local text = vim.v.errmsg or ""
-  local first = text:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")
-  local at, what = first:match("^%S-([^/%s]+%.lua:%d+): (.*)$")
+  local text = (vim.v.errmsg or ""):gsub("\r", "")
+  -- Neovim 0.10 says "E5112: Error while creating lua chunk: ", later ones
+  -- "E5112: Lua chunk: ". The file name ends at / or, on Windows, \.
+  local first = text:match("[^\n]*"):gsub("^E%d+: [%a ]-[Ll]ua chunk: ", "")
+  local at, what = first:match("^%S-([^/\\%s]+%.lua:%d+): (.*)$")
   if at then
     return at .. ": " .. (what:gsub(":$", ""))
   end
   -- A vim.cmd() error starts in Neovim's own code; the config's line is in
   -- the stack traceback.
-  at = text:match("\n%s*%S-([^/%s]+%.lua:%d+): in ")
+  at = text:match("\n%s*%S-([^/\\%s]+%.lua:%d+): in ")
   what = first:match("Vim%b():E%d+:.*$") or first:match("Vim:E%d+:.*$") or first
   return at and (at .. ": " .. what) or nil
 end
@@ -798,7 +924,7 @@ end
 local work = os.getenv("WORK_DIR")
 local printed, code = run("main.lua", work)
 if code ~= 0 then
-  fail("main.lua stopped with an error: " .. (printed:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")))
+  fail("main.lua stopped with an error: " .. (printed:match("[^\r\n]*"):gsub("^E%d+: [%a ]-[Ll]ua chunk: ", "")))
 elseif not has_line(printed, "Tabs are 4 columns wide") then
   fail("main.lua doesn't print the sentence yet: check the spaces around width")
 else
@@ -839,7 +965,7 @@ The local app runs every lesson. On a server each lesson decides from its work a
 
 | Work area | Check | `[run]` | Server with the sandbox | Server without it |
 | --- | --- | --- | --- | --- |
-| `answer` | `answer`, `answers`, or `criteria` made only of `answer` checks | (none) | Runs | Runs |
+| `answer` | `answer`, `answers`, `tool` (pasted output), or `criteria` made only of `answer` checks | (none) | Runs | Runs |
 | `answer` | anything else | (none) | Local app only | Local app only |
 | `editor` | `python`, `sql_rows`, or `criteria` made only of `python`, `sql_rows` and `answer` checks | none, `python` or `sql` | Runs, Run included | Local app only |
 | `editor` | `command`, `file_equals`, `file_contains`, or `criteria` holding one | any | Local app only | Local app only |
@@ -1029,7 +1155,7 @@ Deliberate tampering beyond that (frames, `gc`, the internals of shared standard
 
 The timeout message names the deadline the check actually got: on a server, `timeout_secs` capped at 15 s.
 
-The sandbox's Python is our own WASI build of CPython 3.15.0 with `sqlite3` (SQLite 3.54.1), so `sqlcheck` and `casecheck` lessons run there. **Some standard-library modules are missing from it:** `zlib`, `bz2` and `lzma` (their C libraries aren't built for WASI), so `gzip`, `zipfile` with compression, `tarfile` with compression and the like fail with `ModuleNotFoundError`; and `_decimal`, so `decimal` falls back to the pure-Python `_pydecimal`, which gives the same results, only slower. Lesson code (checks, starters, solutions) and the code a lesson asks learners to write must not need `zlib`, `bz2` or `lzma`: it works locally but fails on the server. `tests/sandbox_checks.rs` (`missing_modules_in_sandbox`) pins this list.
+The sandbox's Python is our own WASI build of CPython 3.15.0 with `sqlite3` (SQLite 3.54.1), so `sqlcheck` and `casecheck` lessons run there. **Some standard-library modules are missing from it:** `zlib`, `bz2` and `lzma` (their C libraries aren't built for WASI), so `gzip`, `zipfile` with compression, `tarfile` with compression and the like fail with `ModuleNotFoundError`; and `_decimal`, so `decimal` falls back to the pure-Python `_pydecimal`, which gives the same results, only slower. Lesson code (checks, starters, solutions) and the code a lesson asks learners to write must not need `zlib`, `bz2` or `lzma`. Check scripts run in this sandbox in the local app too (Plan 10), so a check that imports them fails everywhere; learner code that needs them works under **Run** in the local app (the learner's own Python) but fails when the server checks it. `tests/sandbox_checks.rs` (`missing_modules_in_sandbox`) pins this list.
 
 ### sqlcheck.py
 

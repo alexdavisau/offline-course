@@ -43,6 +43,7 @@ fn config(data: &Path, modules: &Path, origins: &[&str]) -> ServerConfig {
         modules_dir: Some(modules.to_path_buf()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     }
 }
 

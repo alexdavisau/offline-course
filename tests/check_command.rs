@@ -1,8 +1,18 @@
 #![cfg(feature = "local")]
 
+//! `command` checks and `run_process`: the fail-line protocol, timeouts,
+//! ending the whole tree, the output cap, the environment allowlist and
+//! lost output. The child is `trainer-test-helper` (src/bin), so these run
+//! on Windows too; only the tests that need POSIX behaviour (a job leaving
+//! the process group with `setsid`, `sh` itself) are `cfg(unix)`.
+
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use trainer::check::{run_check, CheckContext, CheckOutcome, CheckSpec, Criterion};
+use trainer::check::command::ProcessOutput;
+use trainer::check::CheckOutcome;
+use trainer::check::Criterion;
+use trainer::check::{run_check, CheckContext, CheckSpec};
 
 fn ctx(dir: &Path) -> CheckContext<'_> {
     CheckContext {
@@ -16,21 +26,72 @@ fn ctx(dir: &Path) -> CheckContext<'_> {
     }
 }
 
-fn sh(script: &str, timeout_secs: u64) -> CheckSpec {
+/// The helper program, then `steps` (see src/bin/trainer-test-helper.rs).
+fn helper(steps: &[&str]) -> Vec<String> {
+    std::iter::once(env!("CARGO_BIN_EXE_trainer-test-helper").to_string())
+        .chain(steps.iter().map(|s| s.to_string()))
+        .collect()
+}
+
+fn cmd(steps: &[&str], timeout_secs: u64) -> CheckSpec {
     CheckSpec::Command {
-        run: vec!["/bin/sh".into(), "-c".into(), script.into()],
+        run: helper(steps),
         timeout_secs,
+        env: Default::default(),
     }
 }
 
-fn run(script: &str, timeout_secs: u64) -> CheckOutcome {
+fn run(steps: &[&str], timeout_secs: u64) -> CheckOutcome {
     let d = tempfile::tempdir().unwrap();
-    run_check(&sh(script, timeout_secs), &ctx(d.path()))
+    run_check(&cmd(steps, timeout_secs), &ctx(d.path()))
+}
+
+fn process(steps: &[&str], timeout_secs: u64) -> ProcessOutput {
+    let d = tempfile::tempdir().unwrap();
+    trainer::check::command::run_process(&helper(steps), timeout_secs, &ctx(d.path())).unwrap()
+}
+
+/// The `NAME=VALUE` lines of the helper's `envdump`. Names are compared
+/// ignoring case on Windows, as Windows does.
+fn env_of(p: &ProcessOutput) -> BTreeMap<String, String> {
+    p.stdout
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| {
+            let k = if cfg!(windows) {
+                k.to_ascii_uppercase()
+            } else {
+                k.to_string()
+            };
+            (k, v.to_string())
+        })
+        .collect()
+}
+
+/// Whether `pid` ends within `within` (an orphan is reaped by the OS, which
+/// can take a moment).
+fn ends_within(pid: u32, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while trainer::platform::process::is_alive(pid) {
+        if Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+fn read_pid(path: &Path) -> u32 {
+    std::fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .trim()
+        .parse()
+        .unwrap()
 }
 
 #[test]
 fn command_pass() {
-    let o = run("echo hello; echo '{\"note\": 1}' >/dev/null; exit 0", 5);
+    let o = run(&["out", "hello", "exit", "0"], 5);
     assert!(o.passed, "{:?}", o.failures);
     assert!(o.failures.is_empty());
 }
@@ -38,7 +99,14 @@ fn command_pass() {
 #[test]
 fn command_fail_lines() {
     let o = run(
-        "echo '{\"fail\": \"first problem\"}'; echo ignored; echo '{\"fail\": \"second\"}'",
+        &[
+            "out",
+            r#"{"fail": "first problem"}"#,
+            "out",
+            "ignored",
+            "out",
+            r#"{"fail": "second"}"#,
+        ],
         5,
     );
     assert!(!o.passed);
@@ -47,7 +115,10 @@ fn command_fail_lines() {
 
 #[test]
 fn command_crash_message() {
-    let o = run("echo oops >&2; echo 'boom here' >&2; echo >&2; exit 3", 5);
+    let o = run(
+        &["err", "oops", "err", "boom here", "err", "", "exit", "3"],
+        5,
+    );
     assert!(!o.passed);
     assert_eq!(o.failures, vec!["the check script crashed: boom here"]);
 }
@@ -55,7 +126,7 @@ fn command_crash_message() {
 #[test]
 fn command_times_out() {
     let start = Instant::now();
-    let o = run("sleep 10; true", 1);
+    let o = run(&["sleep", "10000"], 1);
     assert!(
         start.elapsed() < Duration::from_secs(3),
         "{:?}",
@@ -71,7 +142,15 @@ fn command_times_out() {
 #[test]
 fn command_output_capped() {
     let o = run(
-        "head -c 5242880 /dev/zero | tr '\\0' 'a'; echo; echo '{\"fail\": \"late\"}'",
+        &[
+            "bytes",
+            "5242880",
+            "a",
+            "out",
+            "",
+            "out",
+            r#"{"fail": "late"}"#,
+        ],
         10,
     );
     // Output beyond 1 MiB is discarded, so the late fail line is not seen:
@@ -90,6 +169,7 @@ fn command_missing_program() {
     let spec = CheckSpec::Command {
         run: vec!["definitely-not-a-real-program".into()],
         timeout_secs: 5,
+        env: Default::default(),
     };
     let o = run_check(&spec, &ctx(d.path()));
     assert_eq!(
@@ -104,6 +184,7 @@ fn command_empty_run() {
     let spec = CheckSpec::Command {
         run: vec![],
         timeout_secs: 5,
+        env: Default::default(),
     };
     let o = run_check(&spec, &ctx(d.path()));
     assert!(!o.passed);
@@ -112,30 +193,45 @@ fn command_empty_run() {
 
 #[test]
 fn command_env_and_cwd() {
+    // It runs in the working copy, with the three folders set.
     let d = tempfile::tempdir().unwrap();
-    let o = run_check(
-        &sh(
-            "[ \"$(cd \"$WORK_DIR\" && pwd -P)\" = \"$(pwd -P)\" ] && [ -n \"$MODULE_DIR\" ] && [ -n \"$LESSON_DIR\" ] || echo '{\"fail\": \"env\"}'",
-            5,
-        ),
+    let p = trainer::check::command::run_process(
+        &helper(&[
+            "cwd",
+            "env",
+            "WORK_DIR",
+            "env",
+            "MODULE_DIR",
+            "env",
+            "LESSON_DIR",
+        ]),
+        5,
         &ctx(d.path()),
-    );
-    assert!(o.passed, "{:?}", o.failures);
+    )
+    .unwrap();
+    let lines: Vec<&str> = p.stdout.lines().collect();
+    assert_eq!(lines.len(), 4, "{}", p.stdout);
+    let real = |s: &str| std::fs::canonicalize(s).unwrap();
+    let work = real(d.path().to_str().unwrap());
+    assert_eq!(real(lines[0]), work, "the working folder");
+    for (i, name) in [(1, "WORK_DIR"), (2, "MODULE_DIR"), (3, "LESSON_DIR")] {
+        assert_eq!(real(lines[i]), work, "{name}");
+    }
 }
 
 #[test]
 fn criteria_partial_progress() {
     let d = tempfile::tempdir().unwrap();
-    let item = |name: &str, script: &str| Criterion {
+    let item = |name: &str, steps: &[&str]| Criterion {
         name: name.into(),
         optional: false,
-        check: sh(script, 5),
+        check: cmd(steps, 5),
     };
     let spec = CheckSpec::Criteria {
         items: vec![
-            item("one", "exit 0"),
-            item("two", "echo '{\"fail\": \"nope\"}'"),
-            item("three", "exit 0"),
+            item("one", &["exit", "0"]),
+            item("two", &["out", r#"{"fail": "nope"}"#]),
+            item("three", &["exit", "0"]),
         ],
     };
     let o = run_check(&spec, &ctx(d.path()));
@@ -149,15 +245,9 @@ fn criteria_partial_progress() {
     assert_eq!(o.failures, vec!["two: nope"]);
 }
 
-fn process(script: &str, timeout_secs: u64) -> trainer::check::command::ProcessOutput {
-    let d = tempfile::tempdir().unwrap();
-    let cmd: Vec<String> = vec!["/bin/sh".into(), "-c".into(), script.into()];
-    trainer::check::command::run_process(&cmd, timeout_secs, &ctx(d.path())).unwrap()
-}
-
 #[test]
 fn process_reports_output_and_exit_code() {
-    let p = process("echo out; echo err >&2; exit 3", 5);
+    let p = process(&["out", "out", "err", "err", "exit", "3"], 5);
     assert_eq!(p.stdout, "out\n");
     assert_eq!(p.stderr, "err\n");
     assert_eq!(p.exit_code, Some(3));
@@ -167,7 +257,7 @@ fn process_reports_output_and_exit_code() {
 
 #[test]
 fn process_reports_truncation() {
-    let p = process("head -c 2097152 /dev/zero | tr '\\0' 'a'", 10);
+    let p = process(&["bytes", "2097152", "a"], 10);
     assert!(p.truncated);
     assert_eq!(p.stdout.len(), 1024 * 1024);
     assert_eq!(p.exit_code, Some(0));
@@ -175,7 +265,7 @@ fn process_reports_truncation() {
 
 #[test]
 fn process_reports_timeout() {
-    let p = process("exec sleep 10", 1);
+    let p = process(&["sleep", "10000"], 1);
     assert!(p.timed_out);
     assert_eq!(p.exit_code, None);
 }
@@ -194,7 +284,8 @@ fn process_missing_program_is_an_error() {
 /// A background job that leaves the check's process group with `setsid` and
 /// keeps stdout and stderr open for 4 s, so ending the group can't close
 /// them. The shell waits until it has left, so the group isn't ended first.
-/// Dropping the guard ends it (its command line carries `tag`).
+/// Dropping the guard ends it (its command line carries `tag`). Unix only:
+/// a Windows job can't be left this way (a child stays in its Job Object).
 #[cfg(unix)]
 fn escapee(tag: &str) -> (String, Pkill) {
     let script = format!(
@@ -216,15 +307,12 @@ impl Drop for Pkill {
     }
 }
 
-/// How many processes have `pattern` in their command line (pgrep run
-/// directly, so no shell's command line matches).
+/// `run_process` on a `/bin/sh` script, for the `setsid` tests.
 #[cfg(unix)]
-fn running(pattern: &str) -> usize {
-    let o = std::process::Command::new("pgrep")
-        .args(["-f", pattern])
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&o.stdout).lines().count()
+fn sh_process(script: &str, timeout_secs: u64) -> ProcessOutput {
+    let d = tempfile::tempdir().unwrap();
+    let cmd: Vec<String> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+    trainer::check::command::run_process(&cmd, timeout_secs, &ctx(d.path())).unwrap()
 }
 
 #[test]
@@ -233,7 +321,7 @@ fn process_drain_grace_after_kill_is_shared_by_both_streams() {
     // Killed on timeout while an escaped job keeps both pipes open.
     let (job, _end) = escapee("r5-escapee-7131");
     let start = Instant::now();
-    let p = process(&format!("{job}; exec sleep 10"), 1);
+    let p = sh_process(&format!("{job}; exec sleep 10"), 1);
     let took = start.elapsed();
     assert!(p.timed_out);
     assert!(p.output_lost, "{p:?}");
@@ -242,19 +330,32 @@ fn process_drain_grace_after_kill_is_shared_by_both_streams() {
 }
 
 #[test]
-#[cfg(unix)]
-fn timeout_ends_the_whole_group() {
-    // The background job and the foreground child are both ended, so the
-    // pipes close at once: a timeout, but no lost output.
-    let _end = Pkill("sleep 712[12]".into());
+fn timeout_ends_the_whole_tree() {
+    // The background child and the foreground program are both ended, so
+    // the pipes close at once: a timeout, but no lost output. (A process
+    // group on Unix, a Job Object on Windows.)
+    let pids = tempfile::tempdir().unwrap();
+    let (bg, fg) = (pids.path().join("bg"), pids.path().join("fg"));
+    let (bg_s, fg_s) = (bg.to_str().unwrap(), fg.to_str().unwrap());
     let start = Instant::now();
-    let p = process("sleep 7121 & exec sleep 7122", 1);
+    let p = process(
+        &[
+            "spawn", "[", "pidfile", bg_s, "sleep", "600000", "]", "pidfile", fg_s, "sleep",
+            "600000",
+        ],
+        1,
+    );
     let took = start.elapsed();
     assert!(p.timed_out, "{p:?}");
     assert!(!p.output_lost, "{p:?}");
     assert!(took < Duration::from_millis(1600), "{took:?}");
-    assert_eq!(running("sleep 7121"), 0);
-    assert_eq!(running("sleep 7122"), 0);
+    for (what, file) in [("background child", &bg), ("program", &fg)] {
+        let pid = read_pid(file);
+        assert!(
+            ends_within(pid, Duration::from_secs(2)),
+            "{what} {pid} still running"
+        );
+    }
 }
 
 #[test]
@@ -264,7 +365,7 @@ fn setsid_escapee_reports_lost_output_in_bounded_time() {
     // pipes; the check fails loudly within its timeout plus the grace.
     let (job, _end) = escapee("r5-escapee-7132");
     let start = Instant::now();
-    let p = process(&format!("{job}; exit 0"), 1);
+    let p = sh_process(&format!("{job}; exit 0"), 1);
     let took = start.elapsed();
     assert!(p.output_lost, "{p:?}");
     assert!(!p.timed_out, "{p:?}");
@@ -274,10 +375,7 @@ fn setsid_escapee_reports_lost_output_in_bounded_time() {
 #[test]
 fn process_waits_for_output_after_a_normal_exit() {
     // Output written just before a normal exit is always read in full.
-    let p = process(
-        "i=0; while [ $i -lt 2000 ]; do echo line$i; i=$((i+1)); done",
-        10,
-    );
+    let p = process(&["lines", "2000", "line"], 10);
     assert_eq!(p.exit_code, Some(0));
     assert!(!p.output_lost);
     assert_eq!(p.stdout.lines().count(), 2000);
@@ -290,7 +388,7 @@ fn process_reports_lost_output_when_a_grandchild_holds_the_pipe() {
     // check's timeout: the output is reported lost, never as empty.
     let (job, _end) = escapee("r5-escapee-7133");
     let start = Instant::now();
-    let p = process(&format!("{job}; exit 0"), 1);
+    let p = sh_process(&format!("{job}; exit 0"), 1);
     assert!(p.output_lost, "{p:?}");
     assert!(!p.timed_out);
     assert!(start.elapsed() < Duration::from_millis(1900));
@@ -301,10 +399,17 @@ fn process_reports_lost_output_when_a_grandchild_holds_the_pipe() {
 fn check_fails_when_its_output_cannot_be_read() {
     // Without the fix this passed: lost stdout looked like "no fail lines".
     let (job, _end) = escapee("r5-escapee-7134");
-    let o = run(
-        &format!("{job}; echo '{{\"fail\": \"hidden\"}}'; exit 0"),
-        1,
-    );
+    let d = tempfile::tempdir().unwrap();
+    let spec = CheckSpec::Command {
+        run: vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            format!("{job}; echo '{{\"fail\": \"hidden\"}}'; exit 0"),
+        ],
+        timeout_secs: 1,
+        env: Default::default(),
+    };
+    let o = run_check(&spec, &ctx(d.path()));
     assert!(!o.passed, "{o:?}");
     assert_eq!(
         o.failures,
@@ -314,7 +419,7 @@ fn check_fails_when_its_output_cannot_be_read() {
 
 #[test]
 fn malformed_fail_line_fails_loudly() {
-    let o = run("echo '{\"fail\": oops}'; exit 0", 5);
+    let o = run(&["out", r#"{"fail": oops}"#, "exit", "0"], 5);
     assert!(!o.passed);
     assert_eq!(
         o.failures,
@@ -324,15 +429,15 @@ fn malformed_fail_line_fails_loudly() {
 
 #[test]
 fn fail_line_needs_a_string_message() {
-    let o = run("echo '{\"fail\": 3}'; exit 0", 5);
+    let o = run(&["out", r#"{"fail": 3}"#, "exit", "0"], 5);
     assert!(!o.passed, "{o:?}");
     assert!(o.failures[0].starts_with("the check script printed a malformed fail line:"));
 }
 
 #[test]
 fn malformed_fail_line_is_truncated() {
-    let long = "x".repeat(300);
-    let o = run(&format!("echo '{{\"fail\": {long}'"), 5);
+    let line = format!("{{\"fail\": {}", "x".repeat(300));
+    let o = run(&["out", &line], 5);
     assert!(!o.passed);
     assert!(o.failures[0].chars().count() < 200, "{}", o.failures[0]);
     assert!(o.failures[0].ends_with('…'), "{}", o.failures[0]);
@@ -340,19 +445,19 @@ fn malformed_fail_line_is_truncated() {
 
 #[test]
 fn learner_style_brace_line_is_ignored() {
-    let o = run("echo \"{'a': 1}\"; exit 0", 5);
+    let o = run(&["out", "{'a': 1}", "exit", "0"], 5);
     assert!(o.passed, "{o:?}");
 }
 
 #[test]
 fn other_json_object_is_ignored() {
-    let o = run("echo '{\"a\": 1}'; exit 0", 5);
+    let o = run(&["out", r#"{"a": 1}"#, "exit", "0"], 5);
     assert!(o.passed, "{o:?}");
 }
 
 #[test]
 fn fail_line_with_extra_key_fails_loudly() {
-    let o = run("echo '{\"fail\": \"x\", \"extra\": 1}'; exit 0", 5);
+    let o = run(&["out", r#"{"fail": "x", "extra": 1}"#, "exit", "0"], 5);
     assert!(!o.passed);
     assert_eq!(
         o.failures,
@@ -362,7 +467,7 @@ fn fail_line_with_extra_key_fails_loudly() {
 
 #[test]
 fn indented_fail_line_counts() {
-    let o = run("echo '  {\"fail\": \"indented\"}'; exit 0", 5);
+    let o = run(&["out", r#"  {"fail": "indented"}"#, "exit", "0"], 5);
     assert_eq!(o.failures, vec!["indented"]);
 }
 
@@ -373,13 +478,13 @@ fn concurrent_processes_never_hold_each_others_pipes() {
     // keeps them open. Spawns are serialised so quick checks stay readable
     // while slow processes start alongside.
     let slow: Vec<_> = (0..32)
-        .map(|_| std::thread::spawn(|| (0..3).for_each(|_| drop(process("exec sleep 1.5", 5)))))
+        .map(|_| std::thread::spawn(|| (0..3).for_each(|_| drop(process(&["sleep", "1500"], 5)))))
         .collect();
     let quick: Vec<_> = (0..8)
         .map(|_| {
             std::thread::spawn(|| {
                 (0..60)
-                    .map(|_| process("echo hi", 1))
+                    .map(|_| process(&["out", "hi"], 1))
                     .filter(|p| p.output_lost)
                     .count()
             })
@@ -408,6 +513,7 @@ fn process_environment_is_allowlisted() {
             .env("COURSE_TEST_SECRET", "1")
             .env("PYTHONPATH", "/nowhere")
             .env("CDPATH", "/tmp")
+            .env("PS1", "$ ")
             .output()
             .unwrap();
         assert!(
@@ -418,24 +524,32 @@ fn process_environment_is_allowlisted() {
         );
         return;
     }
-    let app_path = std::env::var("PATH").unwrap();
-    // Looks in the exported environment, not at shell variables: dash (Linux
-    // /bin/sh) sets PS1 itself even when the environment is empty.
-    let script = r#"
-        for v in COURSE_TEST_SECRET PYTHONPATH CDPATH PS1 COURSE_ENV_TEST_CHILD; do
-            env | grep -q "^$v=" && echo "{\"fail\": \"$v reached the check\"}"
-        done
-        [ "$TERM" = dumb ] || echo '{"fail": "TERM is not dumb"}'
-        [ "$PATH" = "$WANT_PATH" ] || echo '{"fail": "PATH is not the app PATH"}'
-        [ -n "$HOME" ] || echo '{"fail": "HOME was dropped"}'
-        [ -n "$MODULE_DIR" ] && [ -n "$LESSON_DIR" ] && [ -n "$WORK_DIR" ] || echo '{"fail": "dirs missing"}'
-        exit 0
-    "#;
-    // WANT_PATH can't be passed through the environment (it would be dropped),
-    // so it is written into the script.
-    let script = format!("WANT_PATH='{app_path}'\n{script}");
-    let o = run(&script, 5);
-    assert!(o.passed, "{:?}", o.failures);
+    let env = env_of(&process(&["envdump"], 5));
+    for v in [
+        "COURSE_TEST_SECRET",
+        "PYTHONPATH",
+        "CDPATH",
+        "PS1",
+        "COURSE_ENV_TEST_CHILD",
+    ] {
+        assert!(!env.contains_key(v), "{v} reached the check");
+    }
+    assert_eq!(env.get("TERM").map(String::as_str), Some("dumb"));
+    assert_eq!(
+        env.get("PATH"),
+        Some(&std::env::var("PATH").unwrap()),
+        "PATH is not the app PATH"
+    );
+    // What the OS needs is kept: HOME on Unix; SystemRoot and the like on
+    // Windows (`platform::os_keeps_env`).
+    let kept = if cfg!(windows) { "SYSTEMROOT" } else { "HOME" };
+    assert!(
+        env.get(kept).is_some_and(|v| !v.is_empty()),
+        "{kept} was dropped"
+    );
+    for d in ["MODULE_DIR", "LESSON_DIR", "WORK_DIR"] {
+        assert!(env.get(d).is_some_and(|v| !v.is_empty()), "{d} missing");
+    }
 }
 
 // --- nvim_config = "lesson": the check's Neovim sandbox ------------------
@@ -454,22 +568,32 @@ fn nvim_ctx(dir: &Path, nvim_lesson: bool) -> CheckContext<'_> {
 #[test]
 fn lesson_mode_check_runs_in_the_sandbox() {
     let d = tempfile::tempdir().unwrap();
-    let script = r#"
-w="$WORK_DIR"
-test "$XDG_CONFIG_HOME" = "$w/config" || echo '{"fail": "XDG_CONFIG_HOME"}'
-test "$XDG_DATA_HOME" = "$w/data" || echo '{"fail": "XDG_DATA_HOME"}'
-test "$XDG_STATE_HOME" = "$w/state" || echo '{"fail": "XDG_STATE_HOME"}'
-test "$XDG_CACHE_HOME" = "$w/cache" || echo '{"fail": "XDG_CACHE_HOME"}'
-test "$XDG_CONFIG_DIRS" = "$w/.xdg-none" || echo '{"fail": "XDG_CONFIG_DIRS"}'
-test "$XDG_DATA_DIRS" = "$w/.xdg-none" || echo '{"fail": "XDG_DATA_DIRS"}'
-test "$(env | grep -c '^XDG_')" = 6 || echo '{"fail": "other XDG variables"}'
-echo '{"done": true}'
-"#;
-    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), true));
-    assert!(o.passed, "{:?}", o.failures);
-    // The same script fails outside lesson mode, so it really tests something.
-    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
-    assert!(!o.passed);
+    let w = d.path();
+    let dump = |lesson: bool| {
+        env_of(
+            &trainer::check::command::run_process(&helper(&["envdump"]), 5, &nvim_ctx(w, lesson))
+                .unwrap(),
+        )
+    };
+    let env = dump(true);
+    let at = |sub: &str| w.join(sub).to_string_lossy().into_owned();
+    for (name, sub) in [
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("XDG_CONFIG_DIRS", ".xdg-none"),
+        ("XDG_DATA_DIRS", ".xdg-none"),
+    ] {
+        assert_eq!(env.get(name), Some(&at(sub)), "{name}");
+    }
+    assert_eq!(
+        env.keys().filter(|k| k.starts_with("XDG_")).count(),
+        6,
+        "other XDG variables: {env:?}"
+    );
+    // Outside lesson mode there are none, so this really tests something.
+    assert!(!dump(false).keys().any(|k| k.starts_with("XDG_")));
 }
 
 /// Sets an environment variable of this test process until dropped.
@@ -499,24 +623,38 @@ fn clean_mode_check_sees_no_xdg() {
     // guard removes it when this test ends, pass or fail.
     let _probe = EnvVar::set("XDG_TRAINER_PROBE", "leaked");
     let d = tempfile::tempdir().unwrap();
-    let script =
-        r#"env | grep -q '^XDG_' && echo '{"fail": "an XDG variable reached the check"}'; exit 0"#;
-    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
-    assert!(o.passed, "{:?}", o.failures);
+    let p =
+        trainer::check::command::run_process(&helper(&["envdump"]), 5, &nvim_ctx(d.path(), false))
+            .unwrap();
+    let env = env_of(&p);
+    assert!(
+        !env.keys().any(|k| k.starts_with("XDG_")),
+        "an XDG variable reached the check: {env:?}"
+    );
 }
 
 /// Outside lesson mode, every check and Run gets `NVIM_LOG_FILE=/dev/null`:
 /// its environment has no XDG_*, so a `nvim --clean` in it would open its
 /// log under the learner's `~/.local/state`. A lesson-mode check's log goes
-/// to the sandbox's `state/`, and the §8.2 recipe sets the variable itself.
+/// to the sandbox's `state/`, and the section 8.2 recipe sets the variable itself.
 #[test]
 fn clean_mode_check_turns_the_neovim_log_off() {
     let d = tempfile::tempdir().unwrap();
-    let script = r#"test "$NVIM_LOG_FILE" = /dev/null || echo '{"fail": "NVIM_LOG_FILE"}'; echo '{"done": true}'"#;
-    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), false));
-    assert!(o.passed, "{:?}", o.failures);
-    let o = run_check(&sh(script, 5), &nvim_ctx(d.path(), true));
-    assert!(!o.passed, "lesson mode keeps its own log setting");
+    let log = |lesson: bool| {
+        trainer::check::command::run_process(
+            &helper(&["env", "NVIM_LOG_FILE"]),
+            5,
+            &nvim_ctx(d.path(), lesson),
+        )
+        .unwrap()
+        .stdout
+    };
+    assert_eq!(log(false), "/dev/null\n");
+    assert_ne!(
+        log(true),
+        "/dev/null\n",
+        "lesson mode keeps its own log setting"
+    );
 }
 
 /// A lesson-mode check passes only once its script says it finished, with
@@ -526,7 +664,9 @@ fn clean_mode_check_turns_the_neovim_log_off() {
 #[test]
 fn lesson_mode_check_needs_the_done_line() {
     let d = tempfile::tempdir().unwrap();
-    let missing = run_check(&sh("echo hello; exit 0", 5), &nvim_ctx(d.path(), true));
+    let check =
+        |steps: &[&str], lesson: bool| run_check(&cmd(steps, 5), &nvim_ctx(d.path(), lesson));
+    let missing = check(&["out", "hello", "exit", "0"], true);
     assert!(!missing.passed);
     assert_eq!(
         missing.failures,
@@ -537,8 +677,7 @@ fn lesson_mode_check_needs_the_done_line() {
         r#"{"done": true}"#,
         r#"  {"done": true}"#,
     ] {
-        let script = format!("echo hello; echo '{done}'");
-        let o = run_check(&sh(&script, 5), &nvim_ctx(d.path(), true));
+        let o = check(&["out", "hello", "out", done], true);
         assert!(o.passed, "{done}: {:?}", o.failures);
     }
     // Not a done line: another value, or another key alongside.
@@ -547,23 +686,24 @@ fn lesson_mode_check_needs_the_done_line() {
         r#"{"done": true, "x": 1}"#,
         r#"{"done": "true"}"#,
     ] {
-        let script = format!("echo '{not_done}'");
-        let o = run_check(&sh(&script, 5), &nvim_ctx(d.path(), true));
+        let o = check(&["out", not_done], true);
         assert!(!o.passed, "{not_done}");
     }
     // Fail lines still win, and a crash is still a crash.
-    let o = run_check(
-        &sh(
-            r#"echo '{"fail": "number is off"}'; echo '{"done": true}'"#,
-            5,
-        ),
-        &nvim_ctx(d.path(), true),
+    let o = check(
+        &[
+            "out",
+            r#"{"fail": "number is off"}"#,
+            "out",
+            r#"{"done": true}"#,
+        ],
+        true,
     );
     assert_eq!(o.failures, vec!["number is off"]);
-    let o = run_check(&sh("echo boom >&2; exit 3", 5), &nvim_ctx(d.path(), true));
+    let o = check(&["err", "boom", "exit", "3"], true);
     assert_eq!(o.failures, vec!["the check script crashed: boom"]);
     // Every other check is unchanged: no done line needed.
-    let o = run_check(&sh("echo hello; exit 0", 5), &nvim_ctx(d.path(), false));
+    let o = check(&["out", "hello", "exit", "0"], false);
     assert!(o.passed, "{:?}", o.failures);
 }
 
@@ -572,12 +712,12 @@ fn lesson_mode_check_needs_the_done_line() {
 #[test]
 fn lesson_mode_exit_3_without_output_names_done() {
     let d = tempfile::tempdir().unwrap();
-    let o = run_check(&sh("exit 3", 5), &nvim_ctx(d.path(), true));
+    let o = run_check(&cmd(&["exit", "3"], 5), &nvim_ctx(d.path(), true));
     assert_eq!(
         o.failures,
         vec!["the check script crashed: it ended without calling done()"]
     );
-    let o = run_check(&sh("exit 3", 5), &nvim_ctx(d.path(), false));
+    let o = run_check(&cmd(&["exit", "3"], 5), &nvim_ctx(d.path(), false));
     assert_eq!(
         o.failures,
         vec!["the check script crashed: no error output"]
@@ -588,8 +728,19 @@ fn lesson_mode_exit_3_without_output_names_done() {
 /// quotes the error itself, the line before `stack traceback:`.
 #[test]
 fn a_lua_crash_names_the_error_not_the_traceback() {
-    let script = r#"printf 'E5113: Lua chunk: check.lua:2: attempt to index a nil value\nstack traceback:\n\tcheck.lua:2: in main chunk\n' >&2; exit 3"#;
-    let o = run(script, 5);
+    let o = run(
+        &[
+            "err",
+            "E5113: Lua chunk: check.lua:2: attempt to index a nil value",
+            "err",
+            "stack traceback:",
+            "err",
+            "\tcheck.lua:2: in main chunk",
+            "exit",
+            "3",
+        ],
+        5,
+    );
     assert_eq!(
         o.failures,
         vec![
@@ -600,8 +751,11 @@ fn a_lua_crash_names_the_error_not_the_traceback() {
 
 /// Plan 2c: a `python` check runs its script as the `sh -c "exec python3
 /// \"$LESSON_DIR/…\""` command check did, with the same outcome on every
-/// path of the fail-line protocol.
+/// path of the fail-line protocol. Unix only: the native side is that `sh`
+/// command (on Windows `sh` goes to WSL), and the working folder the two
+/// sides print is compared as a POSIX path.
 #[test]
+#[cfg(unix)]
 fn python_check_runs_like_command() {
     let tmp = tempfile::tempdir().unwrap();
     let module = tmp.path().join("mod");
@@ -639,6 +793,7 @@ fn python_check_runs_like_command() {
         let cmd = CheckSpec::Command {
             run: vec!["sh".into(), "-c".into(), command.into()],
             timeout_secs,
+            env: Default::default(),
         };
         let py = CheckSpec::Python {
             script: script.into(),
@@ -704,5 +859,79 @@ fn python_check_runs_like_command() {
     assert_eq!(
         refused("../../solutions/01-ch/02-lesson/x.py"),
         ["../../solutions/01-ch/02-lesson/x.py is in the module's solutions folder"]
+    );
+}
+
+fn env_spec(run: &[&str], env: &[(&str, &str)]) -> CheckSpec {
+    CheckSpec::Command {
+        run: run.iter().map(|s| s.to_string()).collect(),
+        timeout_secs: 5,
+        env: env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+    }
+}
+
+#[test]
+fn command_env_expands_lesson_dir_without_shell() {
+    let d = tempfile::tempdir().unwrap();
+    let mut run = helper(&["env", "NVIM_LOG_FILE"]);
+    let spec = env_spec(&[], &[("NVIM_LOG_FILE", "$LESSON_DIR/log")]);
+    let CheckSpec::Command { env, .. } = &spec else {
+        unreachable!()
+    };
+    let p = trainer::check::command::run_process_env(&run, env, 5, &ctx(d.path())).unwrap();
+    assert_eq!(p.stdout.trim_end(), format!("{}/log", d.path().display()));
+    // Arguments expand too, in the middle of a string; other names stay.
+    run = helper(&["print", "a=$WORK_DIR:$NOPE"]);
+    let p = trainer::check::command::run_process_env(&run, &BTreeMap::new(), 5, &ctx(d.path()))
+        .unwrap();
+    assert_eq!(p.stdout, format!("a={}:$NOPE", d.path().display()));
+}
+
+#[test]
+fn command_env_rejects_framework_keys() {
+    for key in [
+        "LESSON_DIR",
+        "MODULE_DIR",
+        "WORK_DIR",
+        "PATH",
+        "TERM",
+        "HOME",
+        "LC_ALL",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_DIRS",
+        "WSLENV",
+        "TEMP",
+    ] {
+        let problems = env_spec(&["true"], &[(key, "x")]).problems();
+        assert_eq!(problems.len(), 1, "{key}: {problems:?}");
+        assert!(problems[0].contains("set by the framework"), "{problems:?}");
+    }
+    for name in trainer::platform::WINDOWS_KEPT_ENV {
+        let key = name.to_ascii_uppercase();
+        if key
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        {
+            let p = env_spec(&["true"], &[(key.as_str(), "x")]).problems();
+            assert!(
+                p.iter().any(|m| m.contains("set by the framework")),
+                "{key}: {p:?}"
+            );
+        }
+    }
+    for key in ["lower", "1ST", "A-B", ""] {
+        assert_eq!(
+            env_spec(&["true"], &[(key, "x")]).problems().len(),
+            1,
+            "{key}"
+        );
+    }
+    assert!(
+        env_spec(&["true"], &[("NVIM_LOG_FILE", "x"), ("_OK1", "y")])
+            .problems()
+            .is_empty()
     );
 }

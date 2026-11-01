@@ -299,10 +299,7 @@ fn decode(b: &Bundle) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 /// A new folder, owner-writable and not world-writable.
 fn make_dir(path: &Path) -> io::Result<()> {
-    let mut b = fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o755);
-    b.create(path)
+    crate::platform::dir_builder(0o755).create(path)
 }
 
 /// Writes a new file (never over an existing one or through a link),
@@ -373,15 +370,9 @@ pub(crate) fn ensure_dir(root: &Path, mode: u32) -> Result<(), String> {
     match fs::symlink_metadata(root) {
         Ok(m) if m.is_dir() => Ok(()),
         Ok(_) => Err(format!("{} is not a folder", root.display())),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let mut b = fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut b, mode);
-            #[cfg(not(unix))]
-            let _ = mode;
-            b.create(root)
-                .map_err(|e| format!("cannot create {}: {e}", root.display()))
-        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => crate::platform::dir_builder(mode)
+            .create(root)
+            .map_err(|e| format!("cannot create {}: {e}", root.display())),
         Err(e) => Err(format!("cannot check {}: {e}", root.display())),
     }
 }

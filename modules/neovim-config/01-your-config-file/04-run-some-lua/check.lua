@@ -27,7 +27,7 @@ end
 local work = os.getenv("WORK_DIR")
 local printed, code = run("main.lua", work)
 if code ~= 0 then
-  fail("main.lua stopped with an error: " .. (printed:match("[^\n]*"):gsub("^E%d+: Lua chunk: ", "")))
+  fail("main.lua stopped with an error: " .. (printed:match("[^\r\n]*"):gsub("^E%d+: [%a ]-[Ll]ua chunk: ", "")))
 elseif vim.trim(printed) == "" then
   fail("main.lua doesn't print anything yet: add a print(...) line below width")
 elseif not has_line(printed, "Tabs are 4 columns wide") then

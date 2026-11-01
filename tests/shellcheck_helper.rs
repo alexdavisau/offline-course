@@ -16,7 +16,10 @@ fn shellcheck_helper_tests_pass() {
         ("dash", &[]),
         ("zsh", &["-f"]),
     ] {
+        // PATH set on the command itself: Rust then searches it before System32 on Windows,
+        // whose bash.exe is the WSL launcher, not Git Bash.
         let out = match Command::new(shell)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .args(flags)
             .arg("modules/shell/_lib/test_shellcheck.sh")
             .current_dir(root)

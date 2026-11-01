@@ -21,7 +21,8 @@ pub fn spawn_lock() -> MutexGuard<'static, ()> {
 }
 
 /// The variables a lesson's processes keep from the app's environment: HOME,
-/// USER, LOGNAME, LANG, LC_* and TMPDIR, plus any starting with one of
+/// USER, LOGNAME, LANG, LC_* and TMPDIR, those the OS needs
+/// (`crate::platform::os_keeps_env`), plus any starting with one of
 /// `keep_prefixes`. Everything else is dropped. Shared by `clean_env` (the
 /// terminal and Neovim) and `run_process` (checks and **Run**).
 pub fn allowlisted(keep_prefixes: &[&str]) -> Vec<(String, String)> {
@@ -29,6 +30,7 @@ pub fn allowlisted(keep_prefixes: &[&str]) -> Vec<(String, String)> {
         .filter(|(k, _)| {
             matches!(k.as_str(), "HOME" | "USER" | "LOGNAME" | "LANG" | "TMPDIR")
                 || k.starts_with("LC_")
+                || crate::platform::os_keeps_env(k)
                 || keep_prefixes.iter().any(|p| k.starts_with(p))
         })
         .collect()

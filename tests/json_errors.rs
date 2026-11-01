@@ -41,7 +41,7 @@ fn peer() -> SocketAddr {
 
 fn local() -> App {
     let data = tempfile::tempdir().unwrap();
-    let state = AppState::local(modules(), data.path(), 4814).unwrap();
+    let state = AppState::local(modules(), data.path(), 4814, None).unwrap();
     let who = state.store.create_learner("Alex").unwrap();
     App {
         app: app(state).layer(MockConnectInfo(peer())),
@@ -64,6 +64,7 @@ fn server() -> App {
         modules_dir: Some(MODULES.into()),
         facilitator_course_scope: Default::default(),
         update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
     };
     let state = AppState::server(modules(), config).unwrap();
     let srv = state.server.as_deref().unwrap();

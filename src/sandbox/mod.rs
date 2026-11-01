@@ -53,6 +53,7 @@
 //! Nothing reads `/work` back yet. Any later readback must use
 //! [`read_back`], which never follows a link the guest made.
 
+mod cache;
 mod exec;
 mod job;
 mod pipe;
@@ -212,6 +213,9 @@ pub struct SandboxConfig {
     /// folders that aren't each their own sized tmpfs, and make missing ones.
     /// The budget walk is then the only limit on a run's scratch space.
     pub dev_scratch: bool,
+    /// A folder to keep the compiled `python.wasm` in between starts (the
+    /// local app, Plan 10); `None`, the default, compiles it every time.
+    pub module_cache: Option<PathBuf>,
 }
 
 impl SandboxConfig {
@@ -232,6 +236,7 @@ impl SandboxConfig {
             self_test_max_age: SELF_TEST_MAX_AGE,
             self_test_wait: None,
             dev_scratch: false,
+            module_cache: None,
         }
     }
 
@@ -393,6 +398,8 @@ pub struct Sandbox {
     health: std::sync::Mutex<Result<Instant, String>>,
     /// Self-tests that got a slot and ran, whatever their result.
     self_tests_run: std::sync::atomic::AtomicU64,
+    /// `python.wasm` came from `module_cache`, not a compile.
+    from_cache: bool,
 }
 
 impl Drop for Sandbox {
@@ -491,8 +498,15 @@ impl Sandbox {
         ec.max_wasm_stack(MAX_WASM_STACK);
         ec.async_stack_size(ASYNC_STACK);
         let engine = Engine::new(&ec).context("could not start the WebAssembly engine")?;
-        let module = Module::from_file(&engine, &wasm)
-            .with_context(|| format!("could not compile {} ({FETCH_HINT})", wasm.display()))?;
+        let (module, from_cache) = match &cfg.module_cache {
+            Some(dir) => cache::load(&engine, &wasm, dir)?,
+            None => (
+                Module::from_file(&engine, &wasm).with_context(|| {
+                    format!("could not compile {} ({FETCH_HINT})", wasm.display())
+                })?,
+                false,
+            ),
+        };
         let mut linker: Linker<RunState> = Linker::new(&engine);
         preview1::add_to_linker_async(&mut linker, |s: &mut RunState| &mut s.wasi)?;
         // wasmtime-wasi refuses exit statuses of 126 and above as invalid and
@@ -537,11 +551,18 @@ impl Sandbox {
             ticker_stop,
             health: std::sync::Mutex::new(Err(NOT_TESTED.to_string())),
             self_tests_run: std::sync::atomic::AtomicU64::new(0),
+            from_cache,
         }))
     }
 
     pub fn config(&self) -> &SandboxConfig {
         &self.cfg
+    }
+
+    /// Whether `python.wasm` was loaded from [`SandboxConfig::module_cache`]
+    /// rather than compiled.
+    pub fn module_from_cache(&self) -> bool {
+        self.from_cache
     }
 
     /// Each user's runs in flight and token bucket.
@@ -918,10 +939,8 @@ struct RunDir {
 impl RunDir {
     fn create(scratch: &Path) -> Result<Self, SandboxError> {
         let path = scratch.join(uuid::Uuid::new_v4().to_string());
-        let mut b = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-        b.create(&path)
+        crate::platform::dir_builder(0o700)
+            .create(&path)
             .map_err(|e| SandboxError::Setup(format!("could not make a scratch folder: {e}")))?;
         Ok(Self { path })
     }
@@ -1014,7 +1033,9 @@ impl Drop for Slot {
     }
 }
 
-/// The device a folder is on; `None` where that can't be told.
+/// The device a folder is on; `None` where that can't be told. Windows has
+/// no device numbers here: every folder there is device 0, and
+/// [`unlinked_open_bytes`] counts nothing.
 fn device_of(dir: &Path) -> Option<u64> {
     #[cfg(unix)]
     {
@@ -1024,7 +1045,7 @@ fn device_of(dir: &Path) -> Option<u64> {
     #[cfg(not(unix))]
     {
         let _ = dir;
-        None
+        Some(0)
     }
 }
 
@@ -1120,9 +1141,56 @@ fn tree_usage(root: &Path, limit: u64) -> Option<u64> {
     Some(total)
 }
 
+/// Off Unix (the local app on Windows, Plan 10): [`walk_usage`].
 #[cfg(not(unix))]
-fn tree_usage(_root: &Path, _limit: u64) -> Option<u64> {
-    None
+fn tree_usage(root: &Path, limit: u64) -> Option<u64> {
+    walk_usage(root, limit)
+}
+
+/// [`tree_usage`] by paths, with only the standard library: each entry's
+/// bytes plus `ENTRY_COST`, never following links, stopping once past
+/// `limit`; `None` on any error and on nesting deeper than
+/// `MAX_WALK_DEPTH`. An entry or folder the guest removes mid-walk is
+/// skipped, not an error: it holds nothing any more. The walk off Unix,
+/// where there are no directory handles to walk from; on Unix only the
+/// tests use it.
+#[cfg_attr(unix, allow(dead_code))]
+fn walk_usage(root: &Path, limit: u64) -> Option<u64> {
+    if !std::fs::symlink_metadata(root).ok()?.is_dir() {
+        return None;
+    }
+    let mut todo = vec![(root.to_path_buf(), 1usize)];
+    let mut total = 0u64;
+    let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    while let Some((dir, depth)) = todo.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if depth > 1 && gone(&e) => continue,
+            Err(_) => return None,
+        };
+        for e in entries {
+            let e = e.ok()?;
+            // Never follows a link (on Windows it reads what the listing
+            // already found).
+            let meta = match e.metadata() {
+                Ok(meta) => meta,
+                Err(err) if gone(&err) => continue,
+                Err(_) => return None,
+            };
+            let path = e.path();
+            total = total.saturating_add(meta.len()).saturating_add(ENTRY_COST);
+            if total > limit {
+                return Some(total);
+            }
+            if meta.is_dir() {
+                if depth >= MAX_WALK_DEPTH {
+                    return None;
+                }
+                todo.push((path, depth + 1));
+            }
+        }
+    }
+    Some(total)
 }
 
 #[cfg(target_os = "macos")]
@@ -1178,9 +1246,13 @@ fn unlinked_open_bytes(dev: u64) -> Option<u64> {
     Some(total)
 }
 
+/// Windows lists no open files by device, so nothing is added: a guest
+/// that deletes a file it keeps writing escapes the walk there, and the
+/// local app's `dev_scratch` budget is looser than on Unix (design section
+/// 3.3).
 #[cfg(not(unix))]
 fn unlinked_open_bytes(_dev: u64) -> Option<u64> {
-    None
+    Some(0)
 }
 
 /// The slot folders in `scratch`: the subfolders named by a slot number
@@ -1433,6 +1505,9 @@ mod tests {
         assert!(e.contains("apfs"), "{e}");
     }
 
+    /// Unix only: `scratch_fs` reads `statfs`; elsewhere it is a stub, as
+    /// tmpfs scratch slots are a Linux server's (the local app needs none).
+    #[cfg(unix)]
     #[test]
     fn a_disk_folder_is_not_a_tmpfs() {
         // Under the crate, not the system temp folder: on Linux /tmp is often
@@ -1466,6 +1541,73 @@ mod tests {
             let n = tree_usage(d.path(), u64::MAX).unwrap();
             assert!(n < dir_len + 1000 + 103 * ENTRY_COST + 4096, "{n}");
         }
+    }
+
+    /// The walk by paths (Windows) measures as the walk by handles does,
+    /// and fails closed the same ways.
+    #[cfg(unix)]
+    #[test]
+    fn the_path_walk_matches_the_handle_walk() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("a/b")).unwrap();
+        std::fs::write(d.path().join("a/f"), vec![0u8; 1000]).unwrap();
+        std::fs::write(d.path().join("a/b/g"), vec![0u8; 5000]).unwrap();
+        std::os::unix::fs::symlink("/", d.path().join("root")).unwrap();
+        assert_eq!(
+            walk_usage(d.path(), u64::MAX),
+            tree_usage(d.path(), u64::MAX)
+        );
+        // Where each stops early depends on the order it reads entries in:
+        // both stop past the limit.
+        let limit = 2 * ENTRY_COST;
+        assert!(walk_usage(d.path(), limit).unwrap() > limit);
+        assert!(tree_usage(d.path(), limit).unwrap() > limit);
+        assert_eq!(walk_usage(&d.path().join("gone"), u64::MAX), None);
+        assert_eq!(walk_usage(&d.path().join("root"), u64::MAX), None);
+        // `n` and below it MAX_WALK_DEPTH - 1 folders: deep enough.
+        let mut p = d.path().join("n");
+        for _ in 1..MAX_WALK_DEPTH {
+            p.push("d");
+        }
+        std::fs::create_dir_all(&p).unwrap();
+        assert!(walk_usage(&d.path().join("n"), u64::MAX).is_some());
+        assert!(tree_usage(&d.path().join("n"), u64::MAX).is_some());
+        p.push("d");
+        std::fs::create_dir_all(&p).unwrap();
+        assert_eq!(walk_usage(&d.path().join("n"), u64::MAX), None);
+        assert_eq!(tree_usage(&d.path().join("n"), u64::MAX), None);
+    }
+
+    /// A file or folder removed while the walk runs is skipped, never a
+    /// failure (a guest deleting its own temporary files).
+    #[test]
+    fn the_path_walk_skips_what_is_removed_meanwhile() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().to_path_buf();
+        let stop = Arc::new(AtomicBool::new(false));
+        let churn = {
+            let (root, stop) = (root.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    for i in 0..50 {
+                        let sub = root.join(format!("d{i}"));
+                        let _ = std::fs::create_dir(&sub);
+                        let _ = std::fs::write(sub.join("f"), b"x");
+                        let _ = std::fs::write(root.join(format!("f{i}")), b"x");
+                    }
+                    for i in 0..50 {
+                        let _ = std::fs::remove_dir_all(root.join(format!("d{i}")));
+                        let _ = std::fs::remove_file(root.join(format!("f{i}")));
+                    }
+                }
+            })
+        };
+        let failed = (0..300)
+            .filter(|_| walk_usage(&root, u64::MAX).is_none())
+            .count();
+        stop.store(true, Ordering::Relaxed);
+        churn.join().unwrap();
+        assert_eq!(failed, 0);
     }
 
     #[cfg(unix)]

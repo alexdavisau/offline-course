@@ -1,4 +1,4 @@
-//! Per-user preferences (design §3.11): `GET`/`PUT /api/prefs`, and what
+//! Per-user preferences (design section 3.11): `GET`/`PUT /api/prefs`, and what
 //! turning the game layer off hides from the learner's API answers.
 
 use axum::extract::State;
@@ -10,8 +10,9 @@ use serde_json::Value;
 
 use super::api::{internal, learner};
 use super::auth::server_state;
+use super::sync::prefs_error;
 use super::{error, ApiError, ApiJson, AppState};
-use crate::accounts::prefs::Prefs;
+use crate::accounts::prefs::check;
 use crate::accounts::unix_seconds;
 use crate::progress::Learner;
 
@@ -70,29 +71,31 @@ async fn get_prefs(
     Ok(Json(prefs).into_response())
 }
 
-/// Replaces the learner's preferences. Unknown keys and out-of-range
-/// values are a 422.
+/// Merges a save into the learner's preferences, key by key: a key left
+/// out keeps its stored value (an older page's save never drops the
+/// practice OS), and keys this app doesn't know are kept for one that
+/// does. Answers with what they now are. A value of the wrong type, out of
+/// range or unknown (a practice OS), or preferences over the size cap, are
+/// a 422.
 async fn put_prefs(
     State(state): State<AppState>,
     headers: HeaderMap,
-    ApiJson(prefs): ApiJson<Prefs>,
+    ApiJson(body): ApiJson<Value>,
 ) -> Result<Response, ApiError> {
     let who = learner(&state, &headers)?;
-    if let Some(problem) = prefs.problem() {
-        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, problem));
-    }
-    match (server_state(&state), &state.sync) {
+    check(&body).map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, e.0))?;
+    let prefs = match (server_state(&state), &state.sync) {
         (Some(server), _) => {
             let at = unix_seconds(server.clock.now());
-            server.prefs.set(&who.id, &prefs, at).map_err(internal)?;
+            server.prefs.set(&who.id, &body, at).map_err(prefs_error)?
         }
         (None, Some(c)) => {
             let at = unix_seconds(std::time::SystemTime::now());
             c.sync_store()
-                .set_prefs(&who.id, &prefs, at)
-                .map_err(internal)?;
+                .set_prefs(&who.id, &body, at)
+                .map_err(prefs_error)?
         }
         (None, None) => return Err(no_prefs_store()),
-    }
+    };
     Ok(Json(prefs).into_response())
 }

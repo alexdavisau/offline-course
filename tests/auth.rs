@@ -67,6 +67,7 @@ impl Server {
             modules_dir: Some(modules.path().to_path_buf()),
             facilitator_course_scope: Default::default(),
             update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+            downloads_dir: None,
         };
         let clock = Arc::new(ManualClock::new(
             SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
@@ -755,7 +756,13 @@ async fn me_in_local_role_reports_local() {
 
 fn local_state(modules: &Path, data: &Path) -> AppState {
     let (loaded, errors) = load_modules(modules);
-    AppState::local(Arc::new(SharedModules::new(loaded, errors)), data, 4747).unwrap()
+    AppState::local(
+        Arc::new(SharedModules::new(loaded, errors)),
+        data,
+        4747,
+        None,
+    )
+    .unwrap()
 }
 
 fn session_rows(s: &Server, user_id: &str) -> i64 {

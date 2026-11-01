@@ -1044,6 +1044,23 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 
 .answer { font-family: var(--font-mono); font-size: 1.05rem; }
 
+/* A setup lesson's tool check: pasted output, or what a direct run printed. */
+.tool-paste { width: 100%; min-height: 8rem; font-size: 13px; resize: vertical; }
+
+.tool-output { margin: 0; max-height: 12rem; overflow: auto; font-size: 13px; white-space: pre; }
+
+/* "Finish Get set up first": a pointer above the lesson body, never a lock. */
+.setup-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+}
+
 /* A multi-answer lesson: one labelled box per answer, stacked (phones too). */
 .answer-boxes { gap: 14px; }
 
@@ -1502,6 +1519,8 @@ select:focus-visible { border-color: var(--accent); }
   .account-name { display: none; }
   /* With the account icon there, sign-out lives on the account page. */
   .topbar-end:has(.account-link) .signout { display: none; }
+  /* The local app's Quit has nowhere else to live: it stays, as its icon. */
+  .topbar-end:has(.account-link) .signout.quit { display: inline-flex; }
   .topbar-end { flex-wrap: nowrap; gap: 6px; }
   .topbar nav a { white-space: nowrap; }
   /* Phones: the sign-out button is its icon (labelled for screen readers). */
@@ -1578,6 +1597,19 @@ select:focus-visible { border-color: var(--accent); }
 .prefs-form { display: flex; flex-direction: column; gap: 8px; }
 .prefs-form .font-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .prefs-form select { width: auto; }
+/* "Doing it on" (design section 3.5): in the preferences card, and above a setup lesson's text. */
+.practice-os { display: flex; flex-direction: column; gap: 8px; }
+.practice-os .font-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; }
+.practice-os select { width: auto; max-width: 100%; }
+.practice-os .meta { margin: 0; }
+.practice-os-bar {
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+}
+.practice-os-bar > .meta:empty { display: none; }
 
 /* The narrowest phones (390 px) with a sign-out button: tighten the header row. */
 /* Signed in on the server, and always in the local app (whose header also
@@ -2195,3 +2227,9 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
   .notebook[data-open="false"] .notebook-toggle::after { content: "▸"; }
   .notebook[data-open="false"] .notebook-list { display: none; }
 }
+
+/* Get the app */
+.get-app-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.get-app-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.get-app-file details { flex-basis: 100%; }
+.get-app-sum, .get-app-address { overflow-wrap: anywhere; }

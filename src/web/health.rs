@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::AppState;
 
-/// 200 `{"ok": true, "version", "role", "sandbox"}` only when the database
+/// 200 `{"ok": true, "app": "trainer", "version", "role", "sandbox"}` only when the database
 /// answers `SELECT 1`, a probe file can be written to and removed from the
 /// data directory, and, on a server with a sandbox, its last self-test
 /// passed (`"sandbox": "ok"`; `"off"` without one). Otherwise 503
@@ -44,6 +44,7 @@ pub(super) async fn healthz(State(state): State<AppState>) -> Response {
         Ok((role, sandbox, updates)) => {
             let mut body = json!({
                 "ok": true,
+                "app": APP_MARKER,
                 "version": env!("CARGO_PKG_VERSION"),
                 "role": role,
                 "sandbox": sandbox,
@@ -60,6 +61,10 @@ pub(super) async fn healthz(State(state): State<AppState>) -> Response {
             .into_response(),
     }
 }
+
+/// `"app"` in the 200 body: how a second `trainer local` on a busy port
+/// knows the program there is this app, and reuses it.
+pub const APP_MARKER: &str = "trainer";
 
 /// The 503 reason when the database doesn't answer.
 const DATABASE_UNAVAILABLE: &str = "database unavailable";

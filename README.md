@@ -15,13 +15,22 @@ Learners never see the `## Check` section; it is for authors and reviewers. `## 
 
 ## Quickstart
 
-Needs Rust (stable). The local app's modules in `modules/` need `python3` and `nvim` on `PATH`.
+Needs Rust (stable) to build from source. The local app runs on Windows, macOS and Linux (packages: `.tar.gz`, `.deb` and `.rpm` for x86_64 and aarch64, a universal `.dmg`, and `.msi` and `.zip` for Windows; see **Get the app**). What a learner needs depends on the course:
+
+| Course | Needs |
+| --- | --- |
+| Python | Python 3.10 or later, for the lessons that run your own code. Python checks are marked by the app's built-in sandbox, so nothing needs installing to be marked |
+| Vim, Neovim config | Neovim 0.10 or later. Their checks need no shell |
+| Shell | A Unix shell: built in on macOS and Linux; on Windows, WSL with a Linux distribution |
+| SQL, foundations, cases | Nothing |
+
+Each course that needs a tool starts with a **Get set up** chapter that shows the steps for your operating system and checks the result, either by running the check on your computer or from output you paste. On a machine with no browser, run `trainer local` over SSH: it prints the `ssh -L` line to use from your own computer.
 
 ```sh
 cargo run -- local --open
 ```
 
-This serves `./modules` at <http://127.0.0.1:4747> and opens the browser. Progress, working copies, `config.toml` and your own themes are stored in `~/.offline-course`. Flags: `--port`, `--modules <dir>`, `--data-dir <dir>`, `--watch` (reload modules from disk when they change, so edits and new lessons appear on a browser refresh without a restart; progress is kept).
+This serves the lessons at <http://127.0.0.1:4747> and opens the browser. It looks for them beside the app first (`modules` next to the program, then `../share/offline-course/modules`, then `../Resources/modules`), then `./modules` in the current folder, and stops with an error naming every path it tried if none exists. Progress, working copies, `config.toml` and your own themes are stored in `~/.offline-course`. Flags: `--port`, `--modules <dir>` (optional; used as given when set), `--data-dir <dir>`, `--watch` (reload modules from disk when they change, so edits and new lessons appear on a browser refresh without a restart; progress is kept). With no arguments at all, `trainer` runs `trainer local --open`, so double-clicking the program (the Windows zip's `trainer.exe`, or the Linux tarball's `trainer`) opens the app. When the app is already running on that port, a second `trainer local` says so, opens the browser on it (with `--open`, or with no arguments) and exits, so opening the app again just brings the page back. On macOS the `.app` starts `trainer` in the background and logs to `~/Library/Logs/Offline Course/trainer.log`. To stop the app, use **Quit app** at the top right of the page (or Ctrl+C where it runs in a terminal). It asks first, then sends `POST /api/local/quit`, a local-only route behind the same Host/Origin guard as every other change, so another site can't call it. The app answers, stops taking connections, gives requests in flight up to 3 seconds, and exits 0. Opening the app again starts it afresh.
 
 Check that a module is well-formed. Every starter must fail its check and every solution must pass:
 
@@ -30,6 +39,16 @@ cargo run -- validate modules/python modules/vim
 ```
 
 Author preview: add `?preview=1` to a lesson route, e.g. `#/l/python/hello?preview=1`. This shows a button that runs the lesson's check against its stored solution.
+
+## Using the app on a machine without a browser
+
+For a server you reach over SSH, run the app there and view it from your own machine. Progress syncs, so you can still read lessons anywhere.
+
+1. On the remote machine, run `trainer local`. Over SSH it prints the tunnel command for you.
+2. On your laptop, open the tunnel: `ssh -L 4747:127.0.0.1:4747 you@host`.
+3. On your laptop, browse <http://127.0.0.1:4747>.
+
+Use the same port on both sides (`--port` changes it). Lessons are marked on the machine running the app.
 
 ## Themes
 
@@ -125,7 +144,7 @@ At `#/settings/theme`:
 
 `trainer serve` runs the shared server: accounts, invites and learner pages, and the device sync API (`/api/sync/*`).
 
-**A new server has no courses.** The image ships with none (Plan 2e.1): courses are added after install, by upload or from a GitHub source ([Course management](#course-management)), and `trainer pack` makes a package of module folders, such as the repo's `modules/`. `serve` starts cleanly with an empty library. `--modules <dir>` still loads a folder of modules read-only, for development and tests; nothing in `deploy/` passes it. The local app (`trainer local`) is unchanged and serves `./modules` as before.
+**A new server has no courses.** The image ships with none (Plan 2e.1): courses are added after install, by upload or from a GitHub source ([Course management](#course-management)), and `trainer pack` makes a package of module folders, such as the repo's `modules/`. `serve` starts cleanly with an empty library. `--modules <dir>` still loads a folder of modules read-only, for development and tests; nothing in `deploy/` passes it. The local app (`trainer local`) takes `--modules` as an option: without it, it looks beside the app first, then in `./modules`, and errors naming the paths tried if none is found.
 
 **Learner code runs in a sandbox.** Python and SQL (the `python` and `sql_rows` checks, `sqlcheck` goals and **Run**) execute inside a wasmtime WebAssembly sandbox in the server process: CPython 3.15 and SQLite 3.54 built for WASI, no network, no host files. Only the read-only runtime and stdlib are visible, plus the lesson's inputs in memory and a private scratch tmpfs. Shells, Vim and Neovim lessons are never run on the server.
 
@@ -144,7 +163,9 @@ At `#/settings/theme`:
 
 **Sync from the local app.** Each local profile (one learner, chosen in **Profiles**) can be paired with one server account: make a pairing key on the server's account page, then enter the server's `https://` address it shows (`https://trainer.herpaderpa.cc`) and the key under **Sync** in the local app. A paired profile syncs at start, every minute, two seconds after a change, and on **Sync now**. Its progress events, working files and preferences go both ways. When both devices change a file, the later edit keeps the name and the other is kept as `<name>.conflict`, which the lesson offers to use or dismiss. Unpairing keeps everything on the computer.
 
-**Downloaded modules ask before their code runs.** A module downloaded from a server can run commands on your computer: its command and SQL checks, **Run**, the author preview, and a Neovim lesson that loads its own config (`nvim_config = "lesson"`), which runs as soon as the pane opens. The first time one of those would run, the app asks "Trust "<title>" v<version> from <server>?". The answer is kept per module version and server in `progress.db`, so a new version, or the same version from another server, asks again. Modules from `--modules` and answer-only lessons never ask. SQL checks can't attach other database files either way.
+**Get the app (downloads).** With `--downloads-dir DIR`, a signed-in learner sees **Get the app** (`#/get-app`): the packaged local app for their computer first, then the others, how to open an unsigned app the first time, the address to paste into **Sync**, and the headless steps (`trainer local` on the remote machine, `ssh -L 4747:127.0.0.1:4747 you@host`, then `http://127.0.0.1:4747`). `DIR/<version>/` holds what `scripts/package` writes: the packages and their `SHA256SUMS`. `<version>` is the server's own version, not the newest folder, so the app offered matches the server. `GET /api/downloads` lists the files named in `SHA256SUMS` that are on disk (`{version, origin, files: [{name, os, arch, kind, bytes, sha256}]}`; `files` is empty when the flag, the folder or `SHA256SUMS` is missing), and `GET /downloads/{name}` streams one of them. Both need a session, and only listed names are served: anything else, including a path, is a 404. The local app has neither.
+
+**Downloaded modules ask before their code runs.** A module downloaded from a server can run commands on your computer: its command and SQL checks, **Run**, the author preview, a setup lesson's **Check my computer** (which runs the lesson's tool command here), and a Neovim lesson that loads its own config (`nvim_config = "lesson"`), which runs as soon as the pane opens. Its Python check scripts run in the app's built-in Python sandbox, which sees only the lesson's files; a lesson with one still asks, because its **Run** is native. The first time one of those would run, the app asks "Trust "<title>" v<version> from <server>?". The answer is kept per module version and server in `progress.db`, so a new version, or the same version from another server, asks again. Modules from `--modules` and answer-only lessons never ask. SQL checks can't attach other database files either way.
 
 `trainer sync-audit --data-dir D --learner ID` prints a learner's event count and a digest of their event ids, so two stores can be compared after sync.
 

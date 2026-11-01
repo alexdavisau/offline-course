@@ -1,7 +1,12 @@
 [package]
 name = "trainer"
-version = "0.7.1"
+version = "0.10.0"
 edition = "2021"
+# `cargo run` runs the app; trainer-test-helper is for tests only.
+default-run = "trainer"
+description = "Offline course trainer: the local training app and the shared server"
+license = "0BSD"
+authors = ["Alex Davis"]
 
 [lib]
 name = "trainer"
@@ -10,6 +15,15 @@ path = "src/lib.rs"
 [[bin]]
 name = "trainer"
 path = "src/main.rs"
+
+# Tests only: a portable child program for the check and terminal tests, so
+# they run on Windows too (src/bin/trainer-test-helper.rs). The packages and
+# the server image build and copy `trainer` alone.
+[[bin]]
+name = "trainer-test-helper"
+path = "src/bin/trainer-test-helper.rs"
+test = false
+doc = false
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -25,7 +39,7 @@ portable-pty = { version = "0.8", optional = true }
 axum = { version = "0.8", features = ["ws"] }
 pulldown-cmark = "0.12"
 rust-embed = "8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs"] }
 # A1: Argon2id password hashing. A3: promoted from Cargo.lock (salts, tokens, digests).
 argon2 = "0.5"
 getrandom = "0.3"
@@ -63,13 +77,21 @@ webpki-roots = "1.0.10"
 # A3: promoted from Cargo.lock. The no-echo password prompt (termios).
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# A1 (Alex 2026-10-28): Job Objects for process trees, process and thread
+# calls, and CREATE_NO_WINDOW. Already in Cargo.lock; only the API families
+# used are enabled (Win32_Security for CreateJobObjectW's attributes type,
+# ToolHelp to find a suspended child's thread).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
 [features]
-default = ["local"]
+default = ["local", "sandbox"]
 # Learner-code paths: the PTY, Run, `command` and `sql_rows` checks and
 # author preview. The server image is built without it.
 local = ["dep:portable-pty"]
 # Learner Python (and, from Task 5, SQL) in a wasmtime WebAssembly sandbox.
-# The server image is built with `--no-default-features --features sandbox`.
+# The server image is built with `--no-default-features --features sandbox`;
+# the local app runs its `python` check scripts in it too (Plan 10).
 sandbox = ["dep:wasmtime", "dep:wasmtime-wasi", "dep:wasmtime-wasi-io"]
 
 [dev-dependencies]
@@ -83,3 +105,36 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.wasmtime-internal-cranelift]
 opt-level = 3
+
+# Task 10 (Plan 10): Linux packages. scripts/package/linux.sh stages the
+# built-in Python at target/package-stage/python-wasi/runtime first, so these
+# paths hold wherever the runtime was fetched from. The binary goes to
+# /usr/bin, the lessons to /usr/share/offline-course/modules and the
+# runtime to /usr/share/offline-course/python-wasi/runtime,
+# which is the app's fourth runtime lookup (<exe>/../share/offline-course/...).
+[package.metadata.deb]
+name = "offline-course"
+maintainer = "Alex Davis <alex.davis.au@gmail.com>"
+section = "education"
+priority = "optional"
+extended-description = "The local app for the offline course: lessons, practice and checks in your browser."
+depends = "libc6 (>= 2.28)"
+assets = [
+    ["target/release/trainer", "usr/bin/trainer", "755"],
+    ["target/package-stage/python-wasi/runtime/**/*", "usr/share/offline-course/python-wasi/runtime/", "644"],
+    ["target/package-stage/modules/**/*", "usr/share/offline-course/modules/", "644"],
+    ["LICENSE", "usr/share/doc/offline-course/LICENSE", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "offline-course"
+license = "0BSD"
+assets = [
+    { source = "target/release/trainer", dest = "/usr/bin/trainer", mode = "755" },
+    { source = "target/package-stage/python-wasi/runtime/**/*", dest = "/usr/share/offline-course/python-wasi/runtime/", mode = "644" },
+    { source = "target/package-stage/modules/**/*", dest = "/usr/share/offline-course/modules/", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/doc/offline-course/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+glibc = ">= 2.28"

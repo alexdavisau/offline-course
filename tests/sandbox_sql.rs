@@ -818,7 +818,8 @@ fn deleted_files_stay_deleted_on_the_server() {
     let py_l = python.lessons().find(|l| l.key == "arithmetic").unwrap();
     let sql_l = sql.lessons().find(|l| has_sql_run(l)).unwrap();
     #[cfg(feature = "local")]
-    let paths = regex::Regex::new(r"/\S*/").unwrap();
+    // A folder path up to its last separator: `/…/`, or `C:\…\` natively on Windows.
+    let paths = regex::Regex::new(r"(?:[A-Za-z]:)?[\\/]\S*[\\/]").unwrap();
     for (m, l) in [(&python, py_l), (&sql, sql_l)] {
         let name = l.editable[0].clone();
         let rev = i64::from(l.revision);

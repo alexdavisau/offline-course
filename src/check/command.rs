@@ -1,7 +1,9 @@
 use super::{CheckContext, CheckOutcome};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 #[cfg(feature = "local")]
 use {
+    crate::platform::process::ProcessTree,
     crate::process::{allowlisted, spawn_lock},
     std::io::{self, Read},
     std::process::{Child, Command, ExitStatus, Stdio},
@@ -69,7 +71,8 @@ fn spawn_reader<R: Read + Send + 'static>(
     Ok((rx, handle))
 }
 
-/// Waits for a reader until the shared `deadline`. Returns the text, whether
+/// Waits for a reader until the shared `deadline`. Returns the text (read as
+/// `crate::platform::output_text` reads `program`'s output), whether
 /// it was truncated, and whether it was lost (the reader timed out or failed),
 /// so lost output is never mistaken for empty output. The thread is joined
 /// only once it has sent, so the join is immediate; one still blocked (a
@@ -78,13 +81,15 @@ fn spawn_reader<R: Read + Send + 'static>(
 fn collect(
     (rx, handle): (Receiver<Drained>, JoinHandle<()>),
     deadline: Instant,
+    program: &std::ffi::OsStr,
 ) -> (String, bool, bool) {
     let left = deadline.saturating_duration_since(Instant::now());
     match rx.recv_timeout(left) {
         Ok(d) => {
             let _ = handle.join();
             (
-                String::from_utf8_lossy(&d.kept).into_owned(),
+                // `wsl.exe`'s own messages may be UTF-16LE.
+                crate::platform::output_text(program, &d.kept),
                 d.truncated,
                 d.failed,
             )
@@ -93,67 +98,19 @@ fn collect(
     }
 }
 
-/// Whether the child has exited, without reaping it: it stays a zombie, so
-/// its pid, which is also its process group's id, can't be reused before
-/// [`end_group`] has run.
-#[cfg(all(feature = "local", unix))]
-fn exited_unreaped(pid: i32) -> io::Result<bool> {
-    loop {
-        // SAFETY: `info` is a plain C struct that waitid fills in; zeroed is
-        // a valid value for it, and si_pid stays 0 when nothing has exited.
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
-        // SAFETY: `info` is a valid, writable siginfo_t for the call.
-        let r = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) };
-        if r == 0 {
-            // SAFETY: waitid succeeded, so si_pid is set (0 if still running).
-            return Ok(unsafe { info.si_pid() } != 0);
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
-        }
-    }
-}
-
-/// Ends every process in the group `pgid` with SIGKILL. A group with nothing
-/// left in it but the unreaped leader may answer ESRCH (or EPERM on macOS);
-/// either way there is nothing more to end, so the result is ignored.
-#[cfg(all(feature = "local", unix))]
-fn end_group(pgid: i32) {
-    // SAFETY: killpg takes plain integers and has no memory effects.
-    let _ = unsafe { libc::killpg(pgid, libc::SIGKILL) };
-}
-
-/// Whether the child has exited. On Unix it is left unreaped (see
-/// [`exited_unreaped`]); elsewhere `try_wait` reaps it.
-#[cfg(feature = "local")]
-fn has_exited(child: &mut Child) -> io::Result<bool> {
-    #[cfg(unix)]
-    {
-        exited_unreaped(child.id() as i32)
-    }
-    #[cfg(not(unix))]
-    {
-        child.try_wait().map(|s| s.is_some())
-    }
-}
-
-/// Ends the child and, on Unix, its whole process group (its background
+/// Ends the child's whole tree (on Unix its process group: its background
 /// jobs, and a foreground grandchild that would outlive a killed shell),
-/// then reaps it. The group is ended while the leader is still unreaped, so
-/// its id can't have been reused. Called on timeout and after a normal exit
-/// alike: a check's leftover job is ended quietly. Elsewhere only the child
-/// itself is killed, and only when it is still running.
+/// then the child itself, and reaps it. The tree is ended while the leader
+/// is still unreaped, so its id can't have been reused. Called on timeout
+/// and after a normal exit alike: a check's leftover job is ended quietly,
+/// SIGHUP then SIGKILL at once (zero grace).
 #[cfg(feature = "local")]
-fn end_and_reap(child: &mut Child) -> io::Result<ExitStatus> {
-    #[cfg(unix)]
-    end_group(child.id() as i32);
-    #[cfg(not(unix))]
-    if child.try_wait()?.is_none() {
-        let _ = child.kill();
-    }
-    child.wait()
+fn end_and_reap(child: &mut Child, tree: &ProcessTree) -> io::Result<ExitStatus> {
+    tree.end(Duration::ZERO);
+    let _ = child.kill();
+    let status = child.wait();
+    tree.mark_reaped();
+    status
 }
 
 fn fail(msg: impl Into<String>) -> CheckOutcome {
@@ -194,9 +151,22 @@ pub fn run_process(
     timeout_secs: u64,
     ctx: &CheckContext,
 ) -> Result<ProcessOutput, String> {
+    run_process_env(cmd, &BTreeMap::new(), timeout_secs, ctx)
+}
+
+/// [`run_process`] with a `command` check's `env` table: its values (and
+/// every argument) have `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR`
+/// expanded, nothing else, and no shell is involved. The program is then
+/// mapped for the OS (`crate::platform::prepare_command`).
+pub fn run_process_env(
+    cmd: &[String],
+    env: &BTreeMap<String, String>,
+    timeout_secs: u64,
+    ctx: &CheckContext,
+) -> Result<ProcessOutput, String> {
     #[cfg(not(feature = "local"))]
     {
-        let _ = (cmd, timeout_secs, ctx);
+        let _ = (cmd, env, timeout_secs, ctx);
         Err(crate::process::LOCAL_ONLY.to_string())
     }
     #[cfg(feature = "local")]
@@ -204,22 +174,34 @@ pub fn run_process(
         if !ctx.exec.runs_host_programs() {
             return Err(crate::process::LOCAL_ONLY.to_string());
         }
-        spawn_and_wait(cmd, timeout_secs, ctx)
+        spawn_and_wait(cmd, env, timeout_secs, ctx)
     }
 }
 
 #[cfg(feature = "local")]
 fn spawn_and_wait(
     cmd: &[String],
+    env: &BTreeMap<String, String>,
     timeout_secs: u64,
     ctx: &CheckContext,
 ) -> Result<ProcessOutput, String> {
-    let Some(program) = cmd.first() else {
+    let launch = crate::platform::prepare_command(
+        cmd,
+        env,
+        crate::platform::Dirs {
+            module: ctx.module_dir,
+            lesson: ctx.lesson_dir,
+            work: ctx.work_dir,
+        },
+    );
+    let Some(program) = launch.argv.first() else {
         return Err("there is no command to run".to_string());
     };
-    let not_installed = || format!("couldn't run {program} — is it installed?");
+    let program_name = program.to_string_lossy().into_owned();
+    let program_name = &program_name;
+    let not_installed = || format!("couldn't run {program_name} — is it installed?");
     // Once it has started, a failure to wait for it isn't a missing program.
-    let lost_track = || format!("couldn't wait for {program} to finish");
+    let lost_track = || format!("couldn't wait for {program_name} to finish");
     let spawned = spawn_lock();
     let mut command = Command::new(program);
     command
@@ -239,21 +221,24 @@ fn spawn_and_wait(
         let (var, value) = crate::nvim::NO_LOG;
         command.env(var, value);
     }
-    // Its own process group, so the check's descendants can be ended
-    // together (`end_and_reap`).
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command
-        .args(&cmd[1..])
+    // After the defaults, so a check may move `NVIM_LOG_FILE`; the three
+    // folders last (no `env` key may name them: validated).
+    command.envs(launch.env);
+    command
+        .args(&launch.argv[1..])
         .current_dir(ctx.work_dir)
-        .env("MODULE_DIR", ctx.module_dir)
-        .env("LESSON_DIR", ctx.lesson_dir)
-        .env("WORK_DIR", ctx.work_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| not_installed())?;
+        .stderr(Stdio::piped());
+    // A tree of its own, so the check's descendants can be ended together
+    // (`end_and_reap`).
+    let (mut child, tree) = ProcessTree::spawn(&mut command).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            not_installed()
+        } else {
+            format!("couldn't start {program_name}")
+        }
+    })?;
     drop(spawned);
     let readers = (|| {
         let out = child.stdout.take().map(|p| spawn_reader("check-stdout", p));
@@ -263,25 +248,25 @@ fn spawn_and_wait(
     let (stdout_rx, stderr_rx) = match readers {
         Ok(r) => r,
         Err(_) => {
-            let _ = end_and_reap(&mut child);
+            let _ = end_and_reap(&mut child, &tree);
             return Err("couldn't read the program's output".to_string());
         }
     };
 
     let deadline = Instant::now() + Duration::from_secs(timeout_secs);
     let status = loop {
-        match has_exited(&mut child) {
-            Ok(true) => match end_and_reap(&mut child) {
+        match tree.has_exited(&mut child) {
+            Ok(true) => match end_and_reap(&mut child, &tree) {
                 Ok(status) => break Some(status),
                 Err(_) => return Err(lost_track()),
             },
             Ok(false) if Instant::now() >= deadline => {
-                let _ = end_and_reap(&mut child);
+                let _ = end_and_reap(&mut child, &tree);
                 break None;
             }
             Ok(false) => thread::sleep(POLL),
             Err(_) => {
-                let _ = end_and_reap(&mut child);
+                let _ = end_and_reap(&mut child, &tree);
                 return Err(lost_track());
             }
         }
@@ -295,8 +280,12 @@ fn spawn_and_wait(
         Some(_) => deadline.max(grace_end),
         None => grace_end,
     };
-    let (stdout, out_cut, out_lost) = stdout_rx.map(|rx| collect(rx, drain)).unwrap_or_default();
-    let (stderr, err_cut, err_lost) = stderr_rx.map(|rx| collect(rx, drain)).unwrap_or_default();
+    let (stdout, out_cut, out_lost) = stdout_rx
+        .map(|rx| collect(rx, drain, program))
+        .unwrap_or_default();
+    let (stderr, err_cut, err_lost) = stderr_rx
+        .map(|rx| collect(rx, drain, program))
+        .unwrap_or_default();
     Ok(ProcessOutput {
         stdout,
         stderr,
@@ -330,11 +319,16 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-pub fn run_command(run: &[String], timeout_secs: u64, ctx: &CheckContext) -> CheckOutcome {
+pub fn run_command(
+    run: &[String],
+    env: &BTreeMap<String, String>,
+    timeout_secs: u64,
+    ctx: &CheckContext,
+) -> CheckOutcome {
     if run.is_empty() {
         return fail("this lesson's check has no command to run");
     }
-    match run_process(run, timeout_secs, ctx) {
+    match run_process_env(run, env, timeout_secs, ctx) {
         Ok(p) => interpret(&p, timeout_secs, ctx),
         Err(e) => fail(e),
     }

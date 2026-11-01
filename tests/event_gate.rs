@@ -211,7 +211,7 @@ fn acting_requests(key: &str, answers_lesson: bool) -> Vec<Req> {
             ("PUT", "/answers") => (format!("{base}/answers"), Some(json!({"answers": ["x"]}))),
             // Gated as a Check; past the gate, 404 on a lesson that isn't a story.
             ("POST", "/story") => (format!("{base}/story"), Some(json!({"path": []}))),
-            ("POST", "/hint" | "/reset" | "/run" | "/solution" | "/preview-check") => {
+            ("POST", "/hint" | "/reset" | "/run" | "/solution" | "/preview-check" | "/tool") => {
                 (format!("{base}{rest}"), None)
             }
             _ => panic!("a lesson route the gate table doesn't drive yet: {method} {pattern}"),
@@ -252,6 +252,11 @@ async fn drive(
         // Preview never runs on the server: 409 for everyone, ungated.
         if r.row.ends_with("/preview-check") {
             assert_eq!(status, StatusCode::CONFLICT, "{}: {body}", r.row);
+            continue;
+        }
+        // A tool's direct run is the local app's alone: no such route here.
+        if r.row.ends_with("/tool") {
+            assert_eq!(status, StatusCode::NOT_FOUND, "{}: {body}", r.row);
             continue;
         }
         match want(r.row) {

@@ -25,6 +25,7 @@ fn sh(script: &str) -> CheckSpec {
     CheckSpec::Command {
         run: vec!["/bin/sh".into(), "-c".into(), script.into()],
         timeout_secs: 1,
+        env: Default::default(),
     }
 }
 

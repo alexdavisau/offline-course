@@ -38,7 +38,7 @@ before any phase is called done.
 
 ## 1. Requirements
 
-- Core (Python + vim + SQL tracks) runs with only Python 3.10+ and Neovim 0.11.3+
+- Core (Python + vim + SQL tracks) runs with only Python 3.10+ and Neovim 0.10+
   installed. No pip packages. No network.
 - Rust track additionally needs rustup/cargo (one online install), nothing else.
 - Works on Linux, macOS, Windows (WSL recommended; native Windows must still work for
@@ -262,7 +262,7 @@ Vim chapters sit after Python chapters 1, 3, 6 and 10 so the editor is in daily 
 
 ### vi04 — Neovim setup (vim)
 Sandbox `init.lua` inside each lesson folder; only the last lesson touches the real config.
-Neovim 0.11.3+ assumed; lesson text notes `nvim --version` and `:checkhealth`.
+Neovim 0.10+ assumed; lesson text notes `nvim --version` and `:checkhealth`.
 | vi04-01 | Where config lives | explains `~/.config/nvim/init.lua` (Linux/macOS/WSL) vs `%LOCALAPPDATA%\nvim\init.lua` (Windows), `:echo stdpath('config')`; learner writes `vim.opt.number = true` | file_contains |
 | vi04-02 | Options | relativenumber, tabstop/shiftwidth=4, expandtab, ignorecase+smartcase, scrolloff=8, undofile | file_contains |
 | vi04-03 | Leader & keymaps | `vim.g.mapleader = " "`, `vim.keymap.set("n", "<leader>w", ":w<CR>")` + 2 more | file_contains |
@@ -395,7 +395,7 @@ every lesson in that phase; `python course.py doctor` runs clean.
 
 - Vim interleaved after py01, py03, py06, py10; vi04 (Neovim config) last of the vim set.
 - Neovim config lessons sandbox to the lesson folder; only vi04-06 touches the real config.
-- Neovim 0.11.3+ target; LSP via `vim.lsp.enable`, not `require('lspconfig')`.
+- Neovim 0.10+ is the floor (0.11+ where a lesson says so); LSP via `vim.lsp.enable`, not `require('lspconfig')`.
 - Short lessons (~5 min), chapters of 3–8.
 - Python 3.10+ (needed for `match` and `X | None`).
 - SQL before Rust in `next` order; Rust is std-only so it stays offline after one install.

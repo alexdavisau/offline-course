@@ -12,9 +12,13 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{Map, Value};
 
 use crate::accounts::files::WorkFile;
-use crate::accounts::prefs::Prefs;
+use crate::accounts::prefs::{self, Prefs};
+
+/// A profile's stored preferences JSON, when saved, and when last pushed.
+pub type StoredPrefs = (Map<String, Value>, i64, Option<i64>);
 
 /// One paired profile.
 #[derive(Clone, PartialEq, Eq)]
@@ -359,19 +363,38 @@ impl SyncStore {
         Ok(())
     }
 
-    /// The profile's preferences, when they were saved, and the save time
+    /// The profile's stored JSON and when it was saved, and the save time
     /// last pushed (`None` if never).
-    pub fn prefs(&self, local: &str) -> anyhow::Result<Option<(Prefs, i64, Option<i64>)>> {
-        let row: Option<(String, i64, Option<i64>)> = self
-            .conn()
+    fn prefs_row(
+        conn: &Connection,
+        local: &str,
+    ) -> anyhow::Result<Option<(String, i64, Option<i64>)>> {
+        Ok(conn
             .query_row(
                 "SELECT json, updated_at, pushed_at FROM local_prefs WHERE local_learner_id = ?1",
                 [local],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
-            .optional()?;
-        match row {
+            .optional()?)
+    }
+
+    /// The profile's preferences, when they were saved, and the save time
+    /// last pushed (`None` if never).
+    pub fn prefs(&self, local: &str) -> anyhow::Result<Option<(Prefs, i64, Option<i64>)>> {
+        match Self::prefs_row(&self.conn(), local)? {
             Some((json, at, pushed)) => Ok(Some((serde_json::from_str(&json)?, at, pushed))),
+            None => Ok(None),
+        }
+    }
+
+    /// The profile's stored JSON as it is pushed, keys this app doesn't
+    /// know included, with the same times as [`SyncStore::prefs`].
+    pub fn prefs_json(&self, local: &str) -> anyhow::Result<Option<StoredPrefs>> {
+        match Self::prefs_row(&self.conn(), local)? {
+            Some((json, at, pushed)) => match serde_json::from_str(&json)? {
+                Value::Object(m) => Ok(Some((m, at, pushed))),
+                _ => Ok(Some((Map::new(), at, pushed))),
+            },
             None => Ok(None),
         }
     }
@@ -381,41 +404,60 @@ impl SyncStore {
         Ok(self.prefs(local)?.map(|(p, _, _)| p).unwrap_or_default())
     }
 
-    /// A save in this app: replaces the preferences, to be pushed.
-    pub fn set_prefs(&self, local: &str, prefs: &Prefs, updated_at: i64) -> anyhow::Result<()> {
-        if let Some(problem) = prefs.problem() {
-            anyhow::bail!(problem);
-        }
-        self.conn().execute(
+    /// A save in this app (paired or not): merges into the preferences, to
+    /// be pushed, and returns what they now are. Invalid ones are refused
+    /// with a [`PrefsProblem`](crate::accounts::prefs::PrefsProblem).
+    pub fn set_prefs(
+        &self,
+        local: &str,
+        incoming: &Value,
+        updated_at: i64,
+    ) -> anyhow::Result<Prefs> {
+        let (incoming, _) = prefs::check(incoming)?;
+        let conn = self.conn();
+        let stored = Self::prefs_row(&conn, local)?.map(|(j, _, _)| j);
+        let (merged, kept) = prefs::merge(stored.as_deref(), &incoming)?;
+        conn.execute(
             "INSERT INTO local_prefs (local_learner_id, json, updated_at, pushed_at)
              VALUES (?1, ?2, ?3, NULL)
              ON CONFLICT (local_learner_id) DO UPDATE SET
                  json = excluded.json, updated_at = excluded.updated_at, pushed_at = NULL",
-            params![local, serde_json::to_string(prefs)?, updated_at],
+            params![local, serde_json::to_string(&merged)?, updated_at],
         )?;
-        Ok(())
+        Ok(kept)
     }
 
-    /// The server's preferences, kept unless the local ones are later (the
-    /// last writer wins; a tie goes to the server, which keeps its own on a
-    /// tie too, so both sides agree). They need no push. `true` when kept.
+    /// The server's preferences, merged in unless the local ones are later
+    /// (the last writer wins; a tie goes to the server, which keeps its own
+    /// on a tie too, so both sides agree). Merged, not replaced: a server
+    /// that sends this app fewer keys than it keeps (one that thinks it
+    /// older) leaves the rest here. They need no push. `true` when kept.
     pub fn take_server_prefs(
         &self,
         local: &str,
-        prefs: &Prefs,
+        server: &Value,
         updated_at: i64,
     ) -> anyhow::Result<bool> {
-        if prefs.problem().is_some() {
+        let Ok((server, _)) = prefs::check(server) else {
+            return Ok(false);
+        };
+        let conn = self.conn();
+        let stored = Self::prefs_row(&conn, local)?;
+        if stored.as_ref().is_some_and(|(_, at, _)| *at > updated_at) {
             return Ok(false);
         }
-        let n = self.conn().execute(
+        let Ok((merged, _)) = prefs::merge(stored.as_ref().map(|(j, _, _)| j.as_str()), &server)
+        else {
+            return Ok(false);
+        };
+        let n = conn.execute(
             "INSERT INTO local_prefs (local_learner_id, json, updated_at, pushed_at)
              VALUES (?1, ?2, ?3, ?3)
              ON CONFLICT (local_learner_id) DO UPDATE SET
                  json = excluded.json, updated_at = excluded.updated_at,
                  pushed_at = excluded.updated_at
              WHERE excluded.updated_at >= local_prefs.updated_at",
-            params![local, serde_json::to_string(prefs)?, updated_at],
+            params![local, serde_json::to_string(&merged)?, updated_at],
         )?;
         Ok(n == 1)
     }
