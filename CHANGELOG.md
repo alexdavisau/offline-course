@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-01
+
+Windows fixes found by the first full Windows CI run.
+
+### Fixed
+
+- Neovim config lessons on Windows found no plugin, `pack/` package or `require` target when the working copy sat under a short (8.3) folder name such as `C:\Users\RUNNER~1\…`: Neovim reads the `~` as a wildcard when it lists its runtime path. The sandbox folders, `WORK_DIR` and the check's current folder now use the long name. This also let `trainer validate` and `trainer pack` refuse the Neovim config course on such machines.
+- The Neovim config course's "Packages that load at start" check (0.2.1) now recognises plugin files Windows names with `\`.
+- Course vetting and bundle problems name files by their place in the course with `/` on every OS (`greet@1.0.0/01-basics/…`), not with `\` on Windows.
+
+### Changed
+
+- The Windows `.msi` build no longer puts WiX's `.wixpdb` debug file in the release files or `SHA256SUMS`.
+- CI: the Windows job gets 100 minutes and no longer runs the server build's clippy and tests (the server ships only as a Linux image).
+
 ## [0.10.0] - 2026-10-30
 
 Phase 10: the local app on Windows, macOS and Linux.
