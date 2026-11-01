@@ -78,6 +78,11 @@ fn committed_compose_is_the_rendered_one_for_eight_slots() {
         committed.contains("      - --sandbox-slots\n      - \"8\"\n"),
         "{committed}"
     );
+    // "Get the app" reads the packages from the data volume.
+    assert!(
+        committed.contains("      - --downloads-dir\n      - /data/downloads\n"),
+        "{committed}"
+    );
 }
 
 /// The image a compose file names.

@@ -164,6 +164,18 @@ outcome <how>`. A rising `wait`, or `outcome busy` lines, mean learners are
 queueing for slots; more slots need more CPU as well as memory (`cpus`).
 The measured class numbers are in the Plan 2c Task 9 report.
 
+## Get the app (downloads)
+
+The compose passes `--downloads-dir /data/downloads`, so the packages live on
+the data volume, in `/mnt/docker-data/data/trainer/downloads/<version>/`:
+everything `scripts/package` writes for that version, `SHA256SUMS` included.
+The server offers only its own version's folder, so each deploy of a new
+version needs that version's packages copied in first (from the Package
+workflow's `dist-all` artifact for the release commit; `sha256sum -c
+SHA256SUMS` before copying). The server image has no `cp`, so copy with the
+local `debian:bookworm-slim` helper as uid 1000. Older version folders can
+stay for a rollback. Check: signed in, `GET /api/downloads` lists the files.
+
 ## Health
 
 The image's `HEALTHCHECK` runs `/trainer healthcheck`, which asks
