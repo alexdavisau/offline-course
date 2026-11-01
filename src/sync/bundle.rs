@@ -533,17 +533,7 @@ fn stage_checked(
         Err(diags) => {
             let _ = fs::remove_dir_all(&path);
             // Name files by their place in the bundle, not the staging folder.
-            Err(diags
-                .into_iter()
-                .map(|d| Diagnostic {
-                    file: d
-                        .file
-                        .strip_prefix(&path)
-                        .map(|rel| Path::new(&name).join(rel))
-                        .unwrap_or(d.file),
-                    ..d
-                })
-                .collect())
+            Err(diags.into_iter().map(|d| d.rebased(&path, &name)).collect())
         }
     }
 }

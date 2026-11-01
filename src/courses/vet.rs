@@ -997,14 +997,7 @@ fn vet(
 /// not the staging folder.
 #[cfg(feature = "sandbox")]
 fn in_course(d: Diagnostic, staging: &Path, name: &str) -> Diagnostic {
-    Diagnostic {
-        file: d
-            .file
-            .strip_prefix(staging)
-            .map(|rel| Path::new(name).join(rel))
-            .unwrap_or(d.file),
-        ..d
-    }
+    d.rebased(staging, name)
 }
 
 /// Moves every version folder under `{data}/courses` that has no
