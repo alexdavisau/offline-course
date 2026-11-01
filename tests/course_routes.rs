@@ -811,6 +811,19 @@ async fn swap_cannot_race_an_event_opening() {
     let env = Arc::new(Env::new());
     env.import_one(&env.ada, "1.0.0").await;
     env.import_one(&env.ada, "1.1.0").await;
+    // One uncontested swap there and back, to size the offsets: a swap
+    // takes about 3 ms on Linux but over 100 ms on a Windows runner, where
+    // fixed 400 us steps left every opening ahead of every swap (ci-measure-4:
+    // opened first 84, swapped first 0). The steps span about one and a
+    // quarter swaps either way, never finer than STEP.
+    let now = env.loaded("notes").unwrap();
+    let other = if now == "1.1.0" { "1.0.0" } else { "1.1.0" };
+    let started = std::time::Instant::now();
+    for target in [other, now.as_str()] {
+        let (status, body) = env.activate(&env.ada, "notes", target).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let step = STEP.max(started.elapsed() / 16);
     let (mut opened_first, mut swapped_first) = (0, 0);
     let mut longest = Duration::ZERO;
     for round in 0..84 {
@@ -825,9 +838,9 @@ async fn swap_cannot_race_an_event_opening() {
         // snapshot and write land at every point of the swap.
         let offset = (round % 21) as i64 - 10;
         let (swap_delay, open_delay) = if offset < 0 {
-            (STEP * (-offset) as u32, Duration::ZERO)
+            (step * (-offset) as u32, Duration::ZERO)
         } else {
-            (Duration::ZERO, STEP * offset as u32)
+            (Duration::ZERO, step * offset as u32)
         };
         let barrier = Arc::new(std::sync::Barrier::new(2));
         let (e1, b1) = (env.clone(), barrier.clone());
@@ -873,7 +886,7 @@ async fn swap_cannot_race_an_event_opening() {
         assert_eq!(status, StatusCode::OK, "{body}");
     }
     println!(
-        "opened first {opened_first}, swapped first {swapped_first}, longest swap {longest:?}"
+        "opened first {opened_first}, swapped first {swapped_first}, longest swap {longest:?}, step {step:?}"
     );
     assert!(
         opened_first > 0 && swapped_first > 0,
@@ -881,8 +894,8 @@ async fn swap_cannot_race_an_event_opening() {
     );
 }
 
-/// The offset between the two sides of a round in
-/// [`swap_cannot_race_an_event_opening`].
+/// The smallest offset between the two sides of a round in
+/// [`swap_cannot_race_an_event_opening`], which scales it to the machine.
 const STEP: Duration = Duration::from_micros(400);
 
 /// Busy-waits `d` (finer than a timer), holding the worker thread.

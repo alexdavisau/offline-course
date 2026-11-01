@@ -627,13 +627,16 @@ fn ws_powershell_round_trip_and_close() {
     }
     let srv = start_server();
     let mut ws = Ws::connect(srv.port, "/api/pty/smoke/01-shell");
-    // The line as typed is echoed, then its output: two copies.
-    ws.send(2, b"echo hi-ws\r");
-    // A fresh PowerShell's first command loads the module behind `echo`
-    // (Write-Output): on a CI runner that took over 5 s, so the first output
-    // gets 30 s rather than read_until's 5 s per frame (ci-measure-3).
+    // An expression, not `echo`: the line as typed never shows `hi-ws`, so
+    // only the output matches. `echo` is Write-Output, whose module a fresh
+    // PowerShell must first find and load; on a CI runner, with its long
+    // module path, that took over 5 s (ci-measure-3) and then over 30 s
+    // (ci-measure-4) with the line already echoed. An expression's value is
+    // printed by Out-Default, which is always loaded. The first output still
+    // gets 30 s rather than read_until's 5 s per frame, for a cold start.
+    ws.send(2, b"'hi' + '-ws'\r");
     ws.read_until_by(
-        |o| o.matches("hi-ws").count() >= 2,
+        |o| o.contains("hi-ws"),
         Some(Instant::now() + Duration::from_secs(30)),
     );
     ws.send(2, b"exit 7\r");
