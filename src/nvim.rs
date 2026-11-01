@@ -43,8 +43,12 @@ pub const NO_SYSTEM_DIRS: &str = ".xdg-none";
 /// [`NO_SYSTEM_DIRS`]: Neovim adds `$XDG_DATA_DIRS/nvim/site` to the runtime
 /// path and packpath on every OS, so `data/nvim/site` is found as on Linux
 /// and macOS, and still no system folder joins.
+///
+/// The folder is written in its long form ([`sandbox_root`]): under an 8.3
+/// short name such as `C:\Users\RUNNER~1` Neovim finds nothing on its
+/// runtime path.
 pub fn lesson_env(work_dir: &Path) -> std::io::Result<Vec<(String, String)>> {
-    let work = std::path::absolute(work_dir)?;
+    let work = sandbox_root(work_dir)?;
     let at = |name: &str| work.join(name).to_string_lossy().into_owned();
     let mut env: Vec<(String, String)> = SANDBOX
         .iter()
@@ -59,6 +63,16 @@ pub fn lesson_env(work_dir: &Path) -> std::io::Result<Vec<(String, String)>> {
         }
     }
     Ok(env)
+}
+
+/// `work_dir` as the absolute folder a lesson-mode Neovim and its checks
+/// run in: absolute, and on Windows with no 8.3 short component
+/// ([`crate::platform::long_path`]). Neovim treats the `~` of a short name
+/// (`RUNNER~1`) as a wildcard when it lists `'runtimepath'` and
+/// `'packpath'`, and a folder listing has only long names, so every plugin,
+/// `pack/` package and `require` under such a folder went missing.
+pub fn sandbox_root(work_dir: &Path) -> std::io::Result<std::path::PathBuf> {
+    Ok(crate::platform::long_path(&std::path::absolute(work_dir)?))
 }
 
 /// `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS`, both set to [`NO_SYSTEM_DIRS`]
@@ -82,13 +96,15 @@ pub const NO_LOG: (&str, &str) = ("NVIM_LOG_FILE", "NUL");
 
 #[cfg(test)]
 mod tests {
-    use super::lesson_env;
+    use super::{lesson_env, sandbox_root};
     use std::path::Path;
 
     #[test]
     fn lesson_env_is_six_absolute_folders_in_the_working_copy() {
         let work = tempfile::tempdir().unwrap();
         let env = lesson_env(work.path()).unwrap();
+        // On Windows the long form of the temporary folder (sandbox_root).
+        let root = sandbox_root(work.path()).unwrap();
         // See lesson_env: Windows reads data/nvim/site through XDG_DATA_DIRS.
         let data_dirs = if cfg!(windows) { "data" } else { ".xdg-none" };
         let want = [
@@ -99,20 +115,39 @@ mod tests {
             ("XDG_CONFIG_DIRS", ".xdg-none"),
             ("XDG_DATA_DIRS", data_dirs),
         ]
-        .map(|(k, d)| {
-            (
-                k.to_string(),
-                work.path().join(d).to_string_lossy().into_owned(),
-            )
-        });
+        .map(|(k, d)| (k.to_string(), root.join(d).to_string_lossy().into_owned()));
         assert_eq!(env, want);
-        let home = std::env::var("HOME").unwrap_or_default();
+        // None of them is the learner's own Neovim folders. On Unix the
+        // temporary folder is outside HOME; on Windows it is inside the
+        // profile (AppData\Local\Temp), so check against Neovim's own
+        // folders there (%LOCALAPPDATA%\nvim and nvim-data) instead.
+        let own: Vec<std::path::PathBuf> = if cfg!(windows) {
+            let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+            if local.is_empty() {
+                vec![]
+            } else {
+                vec![
+                    Path::new(&local).join("nvim"),
+                    Path::new(&local).join("nvim-data"),
+                ]
+            }
+        } else {
+            let home = std::env::var("HOME").unwrap_or_default();
+            if home.is_empty() {
+                vec![]
+            } else {
+                vec![home.into()]
+            }
+        };
         for (k, v) in &env {
             assert!(Path::new(v).is_absolute(), "{k}={v}");
-            assert!(
-                home.is_empty() || !Path::new(v).starts_with(&home),
-                "{k}={v} is under HOME"
-            );
+            for o in &own {
+                assert!(
+                    !Path::new(v).starts_with(o),
+                    "{k}={v} is under {}",
+                    o.display()
+                );
+            }
         }
     }
 

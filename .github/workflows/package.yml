@@ -211,7 +211,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "wix --version failed ($LASTEXITCODE)" }
       - name: Build the msi and zip
         shell: pwsh
-        run: scripts/package/windows.ps1
+        run: |
+          scripts/package/windows.ps1
+          # Only the msi and zip ship: WiX's .wixpdb debug file must not reach dist (0.10.0 had one).
+          $extra = @(Get-ChildItem dist -Recurse -File | Where-Object { $_.Extension -notin @('.msi', '.zip') })
+          if ($extra) { throw "unexpected files in dist: $($extra.Name -join ', ')" }
       # The msi's layout: install it per-user (no admin), compare its modules and runtime with the
       # sources file for file, start the installed exe once, then uninstall.
       - name: Install the msi and check its files

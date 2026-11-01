@@ -10,14 +10,14 @@ test("defaults: quick, every course, time seed, results under ~/.local/share, sh
   assert.deepEqual(o.courses, []);
   assert.equal(o.seed, null);
   assert.equal(o.results, DEFAULT_RESULTS);
-  assert.match(o.results, /\.local\/share\/trainer-tester$/);
+  assert.match(o.results, /\.local[\\/]share[\\/]trainer-tester$/);
   assert.equal(o.machine, "Alexs-MBP");
   assert.equal(o.headed, false);
 });
 
 test("every flag, paths resolved against the working directory", () => {
   const o = parseArgs(["--mode", "full", "--course", "a", "--course", "b", "--seed", "42", "--target", "http://127.0.0.1:9", "--results", "r", "--machine", "m", "--headed", "--modules", "mods"], { cwd: "/w" });
-  assert.deepEqual(o, { mode: "full", courses: ["a", "b"], seed: 42, target: "http://127.0.0.1:9", allowRemote: false, results: "/w/r", machine: "m", headed: true, modules: "/w/mods", help: false });
+  assert.deepEqual(o, { mode: "full", courses: ["a", "b"], seed: 42, target: "http://127.0.0.1:9", allowRemote: false, results: path.resolve("/w", "r"), machine: "m", headed: true, modules: path.resolve("/w", "mods"), help: false });
 });
 
 test("--allow-remote-target sets allowRemote; it is off by default", () => {

@@ -32,6 +32,30 @@ pub fn home_dir() -> Option<PathBuf> {
     Some(p)
 }
 
+/// `GetLongPathNameW` (see `super::long_path`); `p` unchanged when it fails,
+/// as it does for a path that doesn't exist.
+pub fn long_path(p: &std::path::Path) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+    let short: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut buf = vec![0u16; 260];
+    for _ in 0..3 {
+        // SAFETY: `short` ends in a NUL; `buf` holds `buf.len()` units.
+        let n = unsafe { GetLongPathNameW(short.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) }
+            as usize;
+        if n == 0 {
+            break;
+        }
+        if n < buf.len() {
+            buf.truncate(n);
+            return PathBuf::from(std::ffi::OsString::from_wide(&buf));
+        }
+        // Too small: `n` is the size needed, NUL included.
+        buf.resize(n, 0);
+    }
+    p.to_path_buf()
+}
+
 /// The URL must not contain cmd metacharacters (& ^ % and so on); fine for the
 /// app's 127.0.0.1 URLs.
 pub fn browser_command(url: &str) -> Vec<String> {

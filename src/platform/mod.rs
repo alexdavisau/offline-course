@@ -43,6 +43,17 @@ pub fn home_dir() -> Option<PathBuf> {
     os::home_dir()
 }
 
+/// `p` with every 8.3 short component (`RUNNER~1`) written out in full, on
+/// Windows; `p` itself when it has none, doesn't exist, or on Unix (which
+/// has no short names). Neovim reads a `~` inside a path as a wildcard when
+/// it lists the runtime path, and a folder listing holds only long names,
+/// so under a short-named folder no plugin, `pack/` package or `require`
+/// target is ever found (Windows CI, where `TEMP` is `C:\Users\RUNNER~1\...`).
+/// Unlike `canonicalize`, no link is followed and no `\\?\` prefix appears.
+pub fn long_path(p: &std::path::Path) -> PathBuf {
+    os::long_path(p)
+}
+
 /// The program and arguments that open `url` in the default browser.
 pub fn browser_command(url: &str) -> Vec<String> {
     os::browser_command(url)

@@ -24,6 +24,11 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Unix has no short names (see `super::long_path`).
+pub fn long_path(p: &std::path::Path) -> PathBuf {
+    p.to_path_buf()
+}
+
 pub fn browser_command(url: &str) -> Vec<String> {
     let program = if cfg!(target_os = "macos") {
         "open"

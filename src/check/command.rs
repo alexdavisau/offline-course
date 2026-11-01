@@ -185,13 +185,22 @@ fn spawn_and_wait(
     timeout_secs: u64,
     ctx: &CheckContext,
 ) -> Result<ProcessOutput, String> {
+    // A lesson-mode Neovim's folder, in the long form its XDG variables use
+    // (`crate::nvim::sandbox_root`), so `WORK_DIR`, the current folder and
+    // the sandbox always agree and a check's own globs under `WORK_DIR` work.
+    let work_dir = if ctx.nvim_lesson {
+        crate::nvim::sandbox_root(ctx.work_dir)
+            .map_err(|e| format!("couldn't set up Neovim's folders: {e}"))?
+    } else {
+        ctx.work_dir.to_path_buf()
+    };
     let launch = crate::platform::prepare_command(
         cmd,
         env,
         crate::platform::Dirs {
             module: ctx.module_dir,
             lesson: ctx.lesson_dir,
-            work: ctx.work_dir,
+            work: &work_dir,
         },
     );
     let Some(program) = launch.argv.first() else {
@@ -212,7 +221,7 @@ fn spawn_and_wait(
         command.env("PATH", path);
     }
     if ctx.nvim_lesson {
-        let sandbox = crate::nvim::lesson_env(ctx.work_dir)
+        let sandbox = crate::nvim::lesson_env(&work_dir)
             .map_err(|e| format!("couldn't set up Neovim's folders: {e}"))?;
         command.envs(sandbox);
     } else {
@@ -226,7 +235,7 @@ fn spawn_and_wait(
     command.envs(launch.env);
     command
         .args(&launch.argv[1..])
-        .current_dir(ctx.work_dir)
+        .current_dir(&work_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

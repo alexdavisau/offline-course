@@ -1161,7 +1161,18 @@ fn walk_usage(root: &Path, limit: u64) -> Option<u64> {
     }
     let mut todo = vec![(root.to_path_buf(), 1usize)];
     let mut total = 0u64;
-    let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    // Removed meanwhile. On Windows an entry the guest is deleting stays
+    // listed until its last handle closes, and opening or listing it fails
+    // with ERROR_ACCESS_DENIED (5) or ERROR_DELETE_PENDING (303), not
+    // NotFound (CI ci-measure-5: 10 of 300 walks under churn). Those count as
+    // gone there too. A folder the guest denies itself is then skipped
+    // rather than failing closed; that walk runs only in the local app, on
+    // the learner's own machine, where the budget guards against runaway
+    // disk use, not an adversary. The server (Linux) walks by handles.
+    let gone = |e: &std::io::Error| {
+        e.kind() == std::io::ErrorKind::NotFound
+            || (cfg!(windows) && matches!(e.raw_os_error(), Some(5) | Some(303)))
+    };
     while let Some((dir, depth)) = todo.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -1169,7 +1180,11 @@ fn walk_usage(root: &Path, limit: u64) -> Option<u64> {
             Err(_) => return None,
         };
         for e in entries {
-            let e = e.ok()?;
+            let e = match e {
+                Ok(e) => e,
+                Err(err) if gone(&err) => continue,
+                Err(_) => return None,
+            };
             // Never follows a link (on Windows it reads what the listing
             // already found).
             let meta = match e.metadata() {

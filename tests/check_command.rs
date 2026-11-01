@@ -576,14 +576,18 @@ fn lesson_mode_check_runs_in_the_sandbox() {
         )
     };
     let env = dump(true);
-    let at = |sub: &str| w.join(sub).to_string_lossy().into_owned();
+    // The long form of the folder on Windows (`nvim::sandbox_root`), where
+    // XDG_DATA_DIRS is also the working copy's data folder (`nvim::lesson_env`).
+    let root = trainer::nvim::sandbox_root(w).unwrap();
+    let at = |sub: &str| root.join(sub).to_string_lossy().into_owned();
+    let data_dirs = if cfg!(windows) { "data" } else { ".xdg-none" };
     for (name, sub) in [
         ("XDG_CONFIG_HOME", "config"),
         ("XDG_DATA_HOME", "data"),
         ("XDG_STATE_HOME", "state"),
         ("XDG_CACHE_HOME", "cache"),
         ("XDG_CONFIG_DIRS", ".xdg-none"),
-        ("XDG_DATA_DIRS", ".xdg-none"),
+        ("XDG_DATA_DIRS", data_dirs),
     ] {
         assert_eq!(env.get(name), Some(&at(sub)), "{name}");
     }
@@ -633,7 +637,8 @@ fn clean_mode_check_sees_no_xdg() {
     );
 }
 
-/// Outside lesson mode, every check and Run gets `NVIM_LOG_FILE=/dev/null`:
+/// Outside lesson mode, every check and Run gets `NVIM_LOG_FILE=/dev/null`
+/// (`NUL` on Windows, `nvim::NO_LOG`):
 /// its environment has no XDG_*, so a `nvim --clean` in it would open its
 /// log under the learner's `~/.local/state`. A lesson-mode check's log goes
 /// to the sandbox's `state/`, and the section 8.2 recipe sets the variable itself.
@@ -649,12 +654,9 @@ fn clean_mode_check_turns_the_neovim_log_off() {
         .unwrap()
         .stdout
     };
-    assert_eq!(log(false), "/dev/null\n");
-    assert_ne!(
-        log(true),
-        "/dev/null\n",
-        "lesson mode keeps its own log setting"
-    );
+    let off = format!("{}\n", trainer::nvim::NO_LOG.1);
+    assert_eq!(log(false), off);
+    assert_ne!(log(true), off, "lesson mode keeps its own log setting");
 }
 
 /// A lesson-mode check passes only once its script says it finished, with

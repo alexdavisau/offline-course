@@ -1777,6 +1777,11 @@ async fn case_fixtures_untouched() {
         "modules/neovim-config/_lib/nvimcheck.lua",
         "modules/python/_lib/checkkit.py",
     ];
+    // 0.10.1 (Windows CI): pack-start's check reads Windows script names,
+    // whose parts may be separated by `\`. Exactly this path (the version
+    // bump is in module.toml, already listed).
+    const V0_10_1: [&str; 1] =
+        ["modules/neovim-config/03-plugins-and-packages/04-pack-start/check.lua"];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1814,10 +1819,11 @@ async fn case_fixtures_untouched() {
             .filter(|l| !P10_T6.contains(l))
             .filter(|l| !P10_T9.contains(l))
             .filter(|l| !P10_CI2.contains(l))
+            .filter(|l| !V0_10_1.contains(l))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9 and CI fix 2: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2 and 0.10.1: {changed:?}"
         );
     }
 }

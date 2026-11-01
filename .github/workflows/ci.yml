@@ -62,7 +62,12 @@ jobs:
     name: gates (${{ matrix.os }})
     needs: runtime
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Windows needs longer: ci-measure-4's Windows job spent 7 min on clippy, 10 min compiling and
+    # 34 min running `test default` (the test binaries run one after another, and the sandbox ones
+    # alone took 12 min), then hit 60 min in the next step. It no longer runs the server build's
+    # clippy and tests (below), which leaves about 60 min; 100 is headroom for a slow runner, not a
+    # target. Windows minutes bill at twice Linux's, so a hung Windows job costs up to 200.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 100 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -159,8 +164,13 @@ jobs:
       - name: clippy default
         if: runner.os != 'macOS'
         run: cargo clippy --all-targets -- -D warnings
+      # The server build (no `local`) ships only as the Linux container image (Dockerfile); no
+      # Windows package carries it. Its clippy and tests run on Linux (and its tests on macOS), not
+      # on Windows: that saved about 20 Windows minutes (40 billed) and a rebuild of trainer.exe
+      # before `validate modules`. The code it shares with the local app is tested on Windows by
+      # `test default`.
       - name: clippy no-default+sandbox
-        if: runner.os != 'macOS'
+        if: runner.os == 'Linux'
         run: cargo clippy --all-targets --no-default-features --features sandbox -- -D warnings
 
       # scripts/ci-cargo-test.sh runs every test binary (--no-fail-fast) and passes a run whose only
@@ -171,7 +181,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/ci-cargo-test.sh
       - name: test no-default+sandbox
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: scripts/ci-cargo-test.sh --no-default-features --features sandbox
       - name: pty (ignored)
         if: ${{ !cancelled() && runner.os != 'Windows' }}

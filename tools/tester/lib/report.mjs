@@ -15,7 +15,8 @@ const where = (x) => [x.course, x.lesson, x.step].filter(Boolean).map(esc).join(
 function link(file, label, dir) {
   if (!file) return "";
   const rel = path.isAbsolute(file) ? (dir ? path.relative(dir, file) : path.basename(file)) : file;
-  return `<a href="${esc(encodeURI(rel))}">${label}</a>`;
+  // A link is a URL path: / between parts on every OS, never Windows's \.
+  return `<a href="${esc(encodeURI(rel.split(path.sep).join("/")))}">${label}</a>`;
 }
 
 function problemsSection(s, dir) {
