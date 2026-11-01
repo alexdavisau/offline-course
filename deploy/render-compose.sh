@@ -133,6 +133,10 @@ EOF
       # bridge gateway; see trainer.md for the caveat).
       - --trusted-proxy
       - 192.168.80.1/32
+      # "Get the app": the packages for this server's version, in
+      # /data/downloads/<version>/ with their SHA256SUMS (deploy/README.md).
+      - --downloads-dir
+      - /data/downloads
       - --sandbox-slots
       - "$slots"
       - --sandbox-slot-memory-mb
