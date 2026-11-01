@@ -8,13 +8,18 @@ if cfg.stopped(nc) then
   return nc.done()
 end
 
+-- A path with / between its parts: Windows names may use \.
+local function slashed(p)
+  return (p:gsub("\\", "/"))
+end
+
 -- The start-package plugin files Neovim ran, from the working copy's folders.
 local function start_plugin_files()
   local out = {}
   for _, s in ipairs(vim.fn.getscriptinfo()) do
-    local name = s.name
+    local name = slashed(s.name)
     if name:find("/pack/[^/]+/start/[^/]+/plugin/") and not name:find("/share/nvim/runtime/", 1, true) then
-      out[#out + 1] = name
+      out[#out + 1] = s.name
     end
   end
   return out
@@ -25,7 +30,7 @@ local function where()
   local work = os.getenv("WORK_DIR")
   local found = {}
   for _, p in ipairs(vim.fn.globpath(work, "**/*.lua", false, true)) do
-    local rel = p:sub(#work + 2)
+    local rel = slashed(p:sub(#work + 2))
     if rel ~= "config/nvim/init.lua" and not rel:match("^state/") and not rel:match("^cache/") then
       found[#found + 1] = rel
     end
