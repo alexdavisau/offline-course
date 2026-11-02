@@ -1,0 +1,5 @@
+backup: started
+warning: depot share is slow to answer
+backup: 412 files copied
+warning: 2 files skipped (in use)
+backup: finished

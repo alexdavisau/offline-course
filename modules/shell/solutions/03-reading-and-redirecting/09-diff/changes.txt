@@ -1,0 +1,8 @@
+5c5
+< PermitRootLogin no
+---
+> PermitRootLogin yes
+7c7
+< PasswordAuthentication no
+---
+> PasswordAuthentication yes
