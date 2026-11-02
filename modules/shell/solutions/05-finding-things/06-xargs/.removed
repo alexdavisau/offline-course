@@ -1,0 +1,5 @@
+# find build -name '*.tmp' | xargs rm deletes these
+build/cache/page1.tmp
+build/cache/page2.tmp
+build/main.tmp
+build/report.tmp
