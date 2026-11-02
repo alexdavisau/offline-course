@@ -1294,3 +1294,57 @@ async fn unreadable_module_files_answer_a_fixed_500() {
         assert!(!v.to_string().contains("os error"), "{path}: {v}");
     }
 }
+
+/// Passes both of the import's lessons as `user`.
+async fn pass_larch(env: &Env, user: &User) {
+    for (key, answer) in [("colour", "blue"), ("shade", "green")] {
+        let (status, body) = env
+            .json(
+                Method::POST,
+                &format!("/api/lessons/{ID}/{key}/check"),
+                Some(user),
+                Some(json!({"answer": answer})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{key}: {body}");
+        assert_eq!(body["passed"], true, "{key}: {body}");
+    }
+}
+
+/// On the server a certificate names the learner by their account's
+/// display name, not their username (Certificates_Design section 3).
+#[tokio::test(flavor = "multi_thread")]
+async fn server_certificate_names_the_display_name() {
+    let env = Env::new();
+    env.import("").await;
+    let nia = env
+        .server()
+        .accounts
+        .create_user("nia", "Nia Okafor", None, &[UserRole::Learner])
+        .unwrap();
+    pass_larch(&env, &nia).await;
+    let (status, body) = env.get(&format!("/api/certificate/{ID}"), &nia).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["complete"], true, "{body}");
+    assert_eq!(body["name"], "Nia Okafor", "{body}");
+}
+
+/// A member's event view of a course has no certificate banner, even
+/// when they have earned its certificate on their own (section 5).
+#[tokio::test(flavor = "multi_thread")]
+async fn event_course_view_has_no_certificate() {
+    let env = Env::new();
+    env.import("").await;
+    let mel = env.user("mel");
+    pass_larch(&env, &mel).await;
+    let path = format!("/api/modules/{ID}");
+    let (status, own) = env.get(&path, &mel).await;
+    assert_eq!(status, StatusCode::OK, "{own}");
+    assert_eq!(own["certificate"], json!({"phrase": "completed"}), "{own}");
+    env.hide_from_all_but(&[]).await;
+    seat_in_live_event(&env, &mel).await;
+    let (status, seated) = env.get(&path, &mel).await;
+    assert_eq!(status, StatusCode::OK, "{seated}");
+    assert!(seated["chapters"][0].get("part").is_some(), "{seated}");
+    assert_eq!(seated["certificate"], Value::Null, "{seated}");
+}

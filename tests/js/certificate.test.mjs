@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { walk } from "./fake_dom.mjs";
-import { certificateBanner, certificateHref, certificatePage, longDate } from "../../web/views/certificate.js";
+import { certificateBanner, certificateDate, certificateHref, certificatePage, longDate } from "../../web/views/certificate.js";
 import { modulePath } from "../../web/views/progress.js";
 
 const find = (el, pred) => walk(el).find((n) => n.tag && pred(n));
@@ -92,6 +92,32 @@ test("dates read as day, month and year", () => {
   assert.equal(longDate("not a date"), "not a date");
 });
 
+test("the date is the moment's own local day, with that day's daylight saving", () => {
+  // The learner's clock is in Sydney, now on daylight time (+11:00): a
+  // date worked out from today's offset would be a day late in winter.
+  const before = process.env.TZ;
+  process.env.TZ = "Australia/Sydney";
+  try {
+    const at = (iso) => Date.parse(iso) / 1000;
+    // The zone took: +10:00 in winter, +11:00 in summer.
+    assert.equal(new Date("2026-07-01T00:00:00Z").getTimezoneOffset(), -600);
+    assert.equal(new Date("2026-11-03T00:00:00Z").getTimezoneOffset(), -660);
+    // 23:30 on 1 July is standard time (+10:00); at +11:00 it would be 2 July.
+    assert.equal(certificateDate({ completed_at: at("2026-07-01T13:30:00Z"), completed_on: "2026-07-02" }), "1 July 2026");
+    // The last evening before daylight saving starts (4 October 2026)...
+    assert.equal(certificateDate({ completed_at: at("2026-10-03T13:30:00Z") }), "3 October 2026");
+    // ...and the first, after it: 23:30 on 4 October is +11:00.
+    assert.equal(certificateDate({ completed_at: at("2026-10-04T12:30:00Z") }), "4 October 2026");
+    // An older server without `completed_at`: its `completed_on` as it is.
+    assert.equal(certificateDate({ completed_on: "2026-11-03" }), "3 November 2026");
+    const page = certificatePage("mini", { ...EARNED, completed_at: at("2026-07-01T13:30:00Z"), completed_on: "2026-07-02" }, () => {});
+    assert.match(find(page, (n) => hasClass(n, "cert-meta")).textContent, /^1 July 2026 · /);
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+});
+
 test("the print CSS hides the app and keeps the sheet cream on A4 landscape", () => {
   const css = fs.readFileSync(new URL("../../web/style.css", import.meta.url), "utf8");
   const sheet = css.slice(css.indexOf(".certificate-sheet {"));
@@ -105,6 +131,10 @@ test("the print CSS hides the app and keeps the sheet cream on A4 landscape", ()
   const at = css.indexOf("@media print {");
   assert.ok(at >= 0, "a print block");
   const print = css.slice(at);
+  // One page: the sheet is cut to fit A4 landscape rather than spilling
+  // onto a blank second page.
+  assert.match(print, /width: 297mm; height: 209mm;/);
+  assert.match(print, /overflow: hidden;/);
   // The header and everything else around the sheet are hidden.
   assert.match(print, /body:has\(\.certificate-sheet\) > :not\(#view\)/);
   assert.match(print, /\.certificate-page > :not\(\.certificate-sheet\)/);

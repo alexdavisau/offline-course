@@ -2341,7 +2341,10 @@ fn certificate_body(
                 "name": who.name,
                 "phrase": certificate::phrase(m),
                 "title": m.title,
+                // The day in the `tz` offset (today's, from a browser), and
+                // the moment itself so the page can use that date's own.
                 "completed_on": certificate::date(completed_at, tz),
+                "completed_at": completed_at,
                 "lessons": lessons,
                 "issuer": crate::theme::ThemeStore::new(&state.data_dir).app_name(),
                 "avatar": avatars::resolve(prefs.avatar.as_deref()).id,

@@ -179,10 +179,14 @@ impl ThemeStore {
     /// The deployment's name, as the header shows it and a certificate
     /// names its issuer: the active theme's display name when it is a
     /// user's theme (a brand), "Training" under a built-in one (a skin).
-    /// The one place it is worked out; Phase 15's `app_name` setting
-    /// replaces it.
+    /// The one place it is worked out ([`ThemeStore::app_name_of`]);
+    /// Phase 15's `app_name` setting replaces it.
     pub fn app_name(&self) -> String {
-        let t = self.active();
+        Self::app_name_of(&self.active())
+    }
+
+    /// [`ThemeStore::app_name`] for a theme already loaded as the active one.
+    pub fn app_name_of(t: &Theme) -> String {
         let name = t.display_name.trim();
         if Self::is_builtin(&t.name) || name.is_empty() {
             "Training".to_string()

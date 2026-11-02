@@ -2406,9 +2406,21 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
   body:has(.certificate-sheet) #view > :not(.certificate-page),
   .certificate-page > :not(.certificate-sheet) { display: none !important; }
   body:has(.certificate-sheet) #view, .certificate-page { margin: 0; padding: 0; max-width: none; }
-  .certificate-sheet { width: 297mm; height: 210mm; max-width: none; aspect-ratio: auto; border-radius: 0; break-inside: avoid; flex-direction: row; text-align: left; }
+  /* A millimetre short of the page, and cut off rather than overflowing,
+   * so rounding never spills a blank second page. */
+  .certificate-sheet { width: 297mm; height: 209mm; overflow: hidden; max-width: none; aspect-ratio: auto; border-radius: 0; break-inside: avoid; flex-direction: row; text-align: left; }
   .cert-art { width: auto; flex-basis: 30%; }
   .cert-name { font-size: 40pt; }
   .cert-title { font-size: 26pt; }
   .cert-phrase { font-size: 16pt; }
+}
+/* A browser without named pages prints on the global A4 portrait page:
+ * the sheet then keeps its landscape shape across the page's width. */
+@supports not (page: certificate) {
+  @media print {
+    .certificate-sheet { width: 210mm; height: 148mm; }
+    .cert-name { font-size: 28pt; }
+    .cert-title { font-size: 18pt; }
+    .cert-phrase { font-size: 11pt; }
+  }
 }

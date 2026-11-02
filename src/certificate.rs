@@ -4,11 +4,11 @@
 //! from the learner's events and the loaded module. The rule itself is
 //! [`crate::game::course_complete`]; the page is `web/views/certificate.js`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::game::{course_complete, date_string, local_day};
 use crate::module::Module;
-use crate::progress::{done_keys, Event, EventKind};
+use crate::progress::{attempt_revision, done_keys, event_revision, Event, EventKind};
 
 /// The verb phrase in "<name> has <phrase> <title>": the module's
 /// `[certificate] phrase`, else "solved" for a case and "completed" for
@@ -21,38 +21,88 @@ pub fn phrase(m: &Module) -> &str {
     }
 }
 
-/// The keys of `m`'s lessons with a pass in `events`, at any revision.
-fn ever_passed<'a>(events: impl IntoIterator<Item = &'a Event>, m: &Module) -> HashSet<String> {
+/// The keys of `m`'s lessons with a pass in `events` at or before `until`,
+/// at any revision.
+fn passed_by<'a>(
+    events: impl IntoIterator<Item = &'a Event>,
+    m: &Module,
+    until: i64,
+) -> HashSet<String> {
     let prefix = format!("{}/", m.id);
     events
         .into_iter()
-        .filter(|e| e.kind == EventKind::Passed)
+        .filter(|e| e.kind == EventKind::Passed && e.at <= until)
         .filter_map(|e| e.lesson_id.strip_prefix(&prefix))
         .filter(|k| m.lesson(k).is_some())
         .map(str::to_string)
         .collect()
 }
 
-/// When the certificate for `m` was earned: the time of the pass that first
-/// made the course complete over `events` (in any order). A pass counts at
-/// whatever revision it was made, so a later revision that reopens a lesson
-/// doesn't take back a certificate already earned (section 2). `None` when
-/// the course has never been complete.
+/// When the certificate for `m` was earned: the first moment, walking
+/// `events` (in any order) by time, at which the course was complete at
+/// the lessons' revisions of that moment (section 2). Once earned it stays,
+/// so a later revision that reopens a lesson doesn't take it back; but a
+/// pass made before a lesson was revised never combines with passes made
+/// after it.
+///
+/// A lesson counts as done at a moment when it has a pass at or above the
+/// revision the learner's history knew for it then: the highest revision
+/// recorded on any of its events so far, and its current revision once any
+/// event of this course was recorded at the module's current version (the
+/// lesson then already had that revision). A lesson revised between two
+/// older versions, with nothing on it recorded since, can't be told apart:
+/// its old pass still counts. A lesson revised without a new module
+/// version makes even passes from before the revision stale, which can
+/// withhold a certificate earned then; that is the safe way round. `None`
+/// when the course has never been complete.
 pub fn completed_at(events: &[Event], m: &Module) -> Option<i64> {
     let prefix = format!("{}/", m.id);
-    let mut passes: Vec<&Event> = events
+    let mut mine: Vec<(&Event, &str)> = events
         .iter()
-        .filter(|e| e.kind == EventKind::Passed && e.lesson_id.starts_with(&prefix))
+        .filter_map(|e| Some((e, e.lesson_id.strip_prefix(&prefix)?)))
+        .filter(|(_, key)| m.lesson(key).is_some())
         .collect();
-    passes.sort_by_key(|e| e.at);
-    let mut done = HashSet::new();
-    for e in passes {
-        let key = &e.lesson_id[prefix.len()..];
-        if m.lesson(key).is_none() || !done.insert(key.to_string()) {
+    mine.sort_by_key(|(e, _)| e.at);
+    // Per lesson key: the highest revision known so far, and the highest
+    // revision passed so far.
+    let mut known: HashMap<&str, u64> = HashMap::new();
+    let mut passed: HashMap<&str, u64> = HashMap::new();
+    let mut at_current = false;
+    // Events at the same second are taken together: a pass and the attempt
+    // recorded with it are one moment.
+    for moment in mine.chunk_by(|a, b| a.0.at == b.0.at) {
+        let mut any_pass = false;
+        for &(e, key) in moment {
+            at_current |= e.module_version == m.version;
+            if let Some(rev) = attempt_revision(e) {
+                let k = known.entry(key).or_default();
+                *k = (*k).max(rev);
+            }
+            if e.kind == EventKind::Passed {
+                any_pass = true;
+                let p = passed.entry(key).or_default();
+                *p = (*p).max(event_revision(e));
+            }
+        }
+        if !any_pass {
             continue;
         }
+        let done: HashSet<String> = m
+            .lessons()
+            .filter(|l| {
+                let Some(&rev) = passed.get(l.key.as_str()) else {
+                    return false;
+                };
+                let mut need = known.get(l.key.as_str()).copied().unwrap_or(0);
+                if at_current {
+                    need = need.max(u64::from(l.revision));
+                }
+                rev >= need
+            })
+            .map(|l| l.key.clone())
+            .collect();
         if course_complete(m, &done) {
-            return Some(e.at);
+            return Some(moment[0].0.at);
         }
     }
     None
@@ -62,7 +112,7 @@ pub fn completed_at(events: &[Event], m: &Module) -> Option<i64> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Progress {
     /// Earned at `completed_at` (unix seconds), with `lessons` of the
-    /// course's lessons passed.
+    /// course's lessons passed by then.
     Complete { completed_at: i64, lessons: u32 },
     /// Not yet: `done` of the course's `total` lessons are done now, and
     /// `remaining` are the titles of the lessons the rule still needs, in
@@ -85,7 +135,7 @@ pub fn status(events: &[Event], m: &Module) -> Progress {
     if let Some(at) = completed_at(events, m) {
         return Progress::Complete {
             completed_at: at,
-            lessons: ever_passed(events, m).len() as u32,
+            lessons: passed_by(events, m, at).len() as u32,
         };
     }
     let done = done_keys(events, m);

@@ -93,7 +93,7 @@ complete_when = ["five-decisions"]  # lesson keys that complete the course
 | `phrase` | 1 to 30 characters, no control characters. Without it, a `kind = "case"` module says "solved" and any other says "completed". |
 | `complete_when` | Lesson keys in this module, each listed once; the course is complete when every listed lesson is done at its current revision. Without it, every lesson must be done. Use it for a module with alternative routes, such as a case with an SQL route and a route without SQL: list the final lesson both routes lead to. An empty list is an error. |
 
-The same rule unlocks Detective Terry. A certificate stays once earned, even if a later revision reopens a lesson. `validate` reports a phrase out of bounds, an empty `complete_when`, a key listed twice, a key that names no lesson here, and an unknown key in the table.
+The same rule unlocks Detective Terry. A certificate stays once earned, even if a later revision reopens a lesson, but a pass made before a lesson was revised never combines with passes made after it; publish a revised lesson in a new module `version`, or passes from before the revision count as stale too. Adding a lesson to a module without `complete_when` hides certificates already earned until learners pass the new lesson. `validate` reports a phrase out of bounds, an empty `complete_when`, a key listed twice, a key that names no lesson here, and an unknown key in the table.
 
 ## 3. Chapters and `_chapter.md`
 

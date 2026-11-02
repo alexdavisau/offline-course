@@ -19,9 +19,10 @@ Phase 14: completion certificates.
 
 ### Changed
 
-- Case 0 and Case 1 (0.1.2) are complete when their final lesson, "Five decisions", is passed, by the SQL route or the route without SQL. Re-import both on each server.
+- Case 0 and Case 1 (0.1.2) are complete when their final lesson, "Five decisions", is passed, by the SQL route or the route without SQL. Re-import both on each server. They use the new `[certificate]` table, which local apps before 0.13.0 reject, so import them on a server only once its learners' apps are 0.13.0 or later.
 - Detective Terry unlocks on the same rule as a certificate, so a case solved by one route counts.
-- A certificate stays once earned, even if a later revision reopens one of the course's lessons.
+- A certificate stays once earned, even if a later revision reopens one of the course's lessons. A pass made before a lesson was revised never combines with passes made after it to earn one.
+- The certificate's date comes from `completed_at` (unix seconds, also in `GET /api/certificate/{id}`) in the browser's local time, so that date's daylight saving applies; `completed_on` stays for older pages. Its lesson count is the lessons passed by then, so a reprint says the same.
 
 ## [0.12.0] - 2026-11-02
 

@@ -80,6 +80,35 @@ fn pass(key: &str, at: i64, revision: u32) -> Event {
     }
 }
 
+/// An event of `kind` on `key` at `at`, recorded against lesson revision
+/// `revision` while the module was at `version`.
+fn event(kind: EventKind, key: &str, at: i64, revision: u32, version: &str) -> Event {
+    Event {
+        event_id: format!("e-{key}-{at}-{kind:?}"),
+        module_version: version.into(),
+        kind,
+        ..pass(key, at, revision)
+    }
+}
+
+/// Revises lesson `lesson` (its folder under `01-basics`) of the copy of
+/// `mini` in `root` to revision 2, and the module to `version`, as an
+/// author publishing the change does.
+fn revise(root: &Path, lesson: &str, version: &str) -> Module {
+    let file = root.join("01-basics").join(lesson).join("lesson.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replacen("+++\n", "+++\nrevision = 2\n", 1)).unwrap();
+    let manifest = root.join("module.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let text = text.replacen(
+        "version = \"0.1.0\"",
+        &format!("version = \"{version}\""),
+        1,
+    );
+    std::fs::write(&manifest, text).unwrap();
+    load_module(root).unwrap()
+}
+
 fn keys(list: &[&str]) -> HashSet<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
@@ -211,14 +240,13 @@ fn completed_on_is_the_first_completing_pass() {
 fn a_certificate_stays_once_earned_after_a_revision_change() {
     let dir = mini_with("");
     let root = dir.path().join("mini");
-    let events = vec![pass("01-hello", 100, 1), pass("02-file", 200, 1)];
+    let mut events = vec![pass("01-hello", 100, 1), pass("02-file", 200, 1)];
     let before = load_module(&root).unwrap();
     assert!(certificate::status(&events, &before).is_complete());
-    // The file lesson is revised: its pass no longer counts as done...
-    let lesson = root.join("01-basics/02-file/lesson.md");
-    let text = std::fs::read_to_string(&lesson).unwrap();
-    std::fs::write(&lesson, text.replacen("+++\n", "+++\nrevision = 2\n", 1)).unwrap();
-    let after = load_module(&root).unwrap();
+    // The file lesson is revised in 0.2.0: its pass no longer counts as
+    // done, and the learner opens it again and fails at the new revision...
+    let after = revise(&root, "02-file", "0.2.0");
+    events.push(event(EventKind::Attempt, "02-file", 300, 2, "0.2.0"));
     let done = trainer::progress::done_keys(&events, &after);
     assert!(!course_complete(&after, &done));
     // ...but the certificate earned at 200 stays.
@@ -233,6 +261,81 @@ fn a_certificate_stays_once_earned_after_a_revision_change() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// A pass from before a revision never combines with passes made after
+/// it: the course was never complete at the lessons' revisions of the
+/// time, so there is no certificate until the revised lesson is passed
+/// again (Certificates_Design section 2).
+#[test]
+fn stale_passes_never_combine_with_later_ones() {
+    let dir = mini_with("");
+    let root = dir.path().join("mini");
+    let m = revise(&root, "01-hello", "0.2.0");
+    let mut events = vec![
+        pass("01-hello", 100, 1),
+        event(EventKind::Passed, "02-file", 200, 1, "0.2.0"),
+    ];
+    assert_eq!(certificate::completed_at(&events, &m), None);
+    assert_eq!(
+        certificate::status(&events, &m),
+        Progress::Incomplete {
+            done: 1,
+            total: 2,
+            remaining: vec!["Say hello".to_string()],
+        }
+    );
+    // Passing it again at revision 2 completes the course then.
+    events.push(event(EventKind::Passed, "01-hello", 300, 2, "0.2.0"));
+    assert_eq!(certificate::completed_at(&events, &m), Some(300));
+}
+
+/// The learner's own history can show a revision too: an event on a
+/// lesson at a newer revision makes an older pass of it stale from then
+/// on, even when the module has moved on again since.
+#[test]
+fn a_newer_revision_in_the_history_makes_an_old_pass_stale() {
+    let dir = mini_with("");
+    let root = dir.path().join("mini");
+    let m = revise(&root, "02-file", "0.3.0");
+    let events = vec![
+        pass("02-file", 100, 1),
+        event(EventKind::Attempt, "02-file", 150, 2, "0.2.0"),
+        event(EventKind::Passed, "01-hello", 200, 1, "0.2.0"),
+    ];
+    assert_eq!(certificate::completed_at(&events, &m), None);
+    // Without the attempt there is nothing to tell the stale pass from a
+    // current one at 200, so the certificate counts as earned then.
+    let older = [events[0].clone(), events[2].clone()];
+    assert_eq!(certificate::completed_at(&older, &m), Some(200));
+}
+
+/// A lesson revised without a new module version leaves no way to tell
+/// passes made before the revision from passes made after it, so they are
+/// all taken as made at the current version: safe against a certificate
+/// nobody earned, at the cost of one earned before such a revision.
+#[test]
+fn a_revision_without_a_new_version_counts_against_old_passes() {
+    let dir = mini_with("");
+    let root = dir.path().join("mini");
+    let m = revise(&root, "02-file", "0.1.0");
+    let events = vec![pass("01-hello", 100, 1), pass("02-file", 200, 1)];
+    assert_eq!(certificate::completed_at(&events, &m), None);
+}
+
+/// The number of lessons on a certificate counts the passes up to the
+/// moment it was earned, so a reprint later says the same.
+#[test]
+fn the_lesson_count_stops_at_the_completing_pass() {
+    let m = load("\n[certificate]\ncomplete_when = [\"01-hello\"]\n");
+    let events = vec![pass("01-hello", 100, 1), pass("02-file", 200, 1)];
+    assert_eq!(
+        certificate::status(&events, &m),
+        Progress::Complete {
+            completed_at: 100,
+            lessons: 1,
+        }
+    );
 }
 
 #[test]
@@ -411,6 +514,7 @@ async fn the_certificate_api_in_both_states() {
             "phrase": "completed",
             "title": "Mini",
             "completed_on": certificate::date(last, 660),
+            "completed_at": last,
             "lessons": 2,
             "issuer": "Training",
             "avatar": "terry",

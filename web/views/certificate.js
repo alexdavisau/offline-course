@@ -25,6 +25,18 @@ export function longDate(iso) {
   return month ? `${Number(m[3])} ${month} ${m[1]}` : iso;
 }
 
+/** The day a certificate `c` was earned, as "3 November 2026": from its
+ * `completed_at` (unix seconds) in this device's local time, so the
+ * daylight saving of that date applies, not today's; from `completed_on`
+ * when a server sends only that. */
+export function certificateDate(c) {
+  if (Number.isFinite(c.completed_at)) {
+    const d = new Date(c.completed_at * 1000);
+    return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  }
+  return longDate(c.completed_on);
+}
+
 const lessonsPassed = (n) => `${formatNumber(n)} ${n === 1 ? "lesson" : "lessons"} passed`;
 
 /** The certificate itself: the sheet that prints. */
@@ -40,7 +52,7 @@ export function certificateSheet(c) {
       h("p", { class: "cert-name" }, c.name),
       h("p", { class: "cert-phrase" }, `has ${c.phrase}`),
       h("p", { class: "cert-title" }, c.title),
-      h("p", { class: "cert-meta" }, h("span", {}, longDate(c.completed_on)), h("span", { "aria-hidden": "true" }, " · "), h("span", {}, lessonsPassed(c.lessons))),
+      h("p", { class: "cert-meta" }, h("span", {}, certificateDate(c)), h("span", { "aria-hidden": "true" }, " · "), h("span", {}, lessonsPassed(c.lessons))),
       h("p", { class: "cert-issuer" }, `Issued by ${c.issuer}`),
     ),
   );
