@@ -45,7 +45,6 @@ async fn rig(downloads: bool) -> Rig {
 }
 
 async fn rig_with(downloads: bool, origins: &[&str]) -> Rig {
-    let data = tempfile::tempdir().unwrap();
     let dl = tempfile::tempdir().unwrap();
     let ver = dl.path().join(VERSION);
     std::fs::create_dir_all(&ver).unwrap();
@@ -68,6 +67,12 @@ async fn rig_with(downloads: bool, origins: &[&str]) -> Rig {
     ]
     .concat();
     std::fs::write(ver.join("SHA256SUMS"), sums).unwrap();
+    serve(dl, downloads, origins).await
+}
+
+/// A signed-in server over a downloads folder the caller has filled.
+async fn serve(dl: tempfile::TempDir, downloads: bool, origins: &[&str]) -> Rig {
+    let data = tempfile::tempdir().unwrap();
     let config = ServerConfig {
         bind: "0.0.0.0:8747".parse().unwrap(),
         public_origins: origins.iter().map(|o| o.parse().unwrap()).collect(),
@@ -160,6 +165,7 @@ async fn downloads_lists_files_from_sums() {
     let v = json_of(&body);
     // The server's own version, not the newest folder.
     assert_eq!(v["version"], VERSION);
+    assert_eq!(v["app_version"], VERSION);
     let files = v["files"].as_array().unwrap();
     // The windows .msi is listed in SHA256SUMS but missing on disk: left out.
     assert_eq!(files.len(), 3, "{v}");
@@ -296,6 +302,7 @@ async fn downloads_empty_without_dir() {
     assert_eq!(status, StatusCode::OK);
     let v = json_of(&body);
     assert_eq!(v["version"], VERSION);
+    assert_eq!(v["app_version"], Value::Null);
     assert_eq!(v["files"], json!([]));
     let (status, _, _) = r
         .get(
@@ -357,5 +364,91 @@ async fn local_app_has_no_downloads() {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+/// A version folder holding one tarball named for `ver`, listed in its
+/// SHA256SUMS; with `present` false the file is listed but not there.
+fn folder(dl: &std::path::Path, ver: &str, present: bool) -> String {
+    let dir = dl.join(ver);
+    std::fs::create_dir_all(&dir).unwrap();
+    let name = format!("trainer-{ver}-linux-x86_64.tar.gz");
+    let body = format!("tarball {ver}");
+    if present {
+        std::fs::write(dir.join(&name), &body).unwrap();
+    }
+    std::fs::write(dir.join("SHA256SUMS"), sums_line(body.as_bytes(), &name)).unwrap();
+    name
+}
+
+/// The server's VERSION with its patch bumped: a release newer than it.
+fn newer_than_server() -> String {
+    let mut parts: Vec<u64> = VERSION.split('.').map(|p| p.parse().unwrap()).collect();
+    parts[2] += 1;
+    format!("{}.{}.{}", parts[0], parts[1], parts[2])
+}
+
+#[tokio::test]
+async fn downloads_offer_the_newest_folder_no_newer_than_the_server() {
+    let dl = tempfile::tempdir().unwrap();
+    folder(dl.path(), "0.9.9", true);
+    folder(dl.path(), "0.10.0", true);
+    let chosen = folder(dl.path(), "0.10.1", true);
+    let newer = newer_than_server();
+    let too_new = folder(dl.path(), &newer, true);
+    // Not a version: ignored, whatever it holds.
+    folder(dl.path(), "latest", true);
+    let r = serve(dl, true, &[ORIGIN]).await;
+    let (status, _, body) = r.get("/api/downloads", true).await;
+    assert_eq!(status, StatusCode::OK);
+    let v = json_of(&body);
+    assert_eq!(v["version"], VERSION);
+    assert_eq!(v["app_version"], "0.10.1", "{v}");
+    let files = v["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{v}");
+    assert_eq!(files[0]["name"], chosen);
+    // Classified by the folder's own version, not the server's.
+    assert_eq!(files[0]["os"], "linux");
+    assert_eq!(files[0]["kind"], "tar.gz");
+    let (status, _, body) = r.get(&format!("/downloads/{chosen}"), true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"tarball 0.10.1");
+    for name in [too_new, "trainer-0.10.0-linux-x86_64.tar.gz".to_string()] {
+        let (status, _, _) = r.get(&format!("/downloads/{name}"), true).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn downloads_skip_a_folder_with_nothing_present() {
+    let dl = tempfile::tempdir().unwrap();
+    let older = folder(dl.path(), "0.10.0", true);
+    folder(dl.path(), "0.10.1", false);
+    let r = serve(dl, true, &[ORIGIN]).await;
+    let (_, _, body) = r.get("/api/downloads", true).await;
+    let v = json_of(&body);
+    assert_eq!(v["app_version"], "0.10.0", "{v}");
+    assert_eq!(v["files"][0]["name"], older);
+    let (status, _, body) = r.get(&format!("/downloads/{older}"), true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"tarball 0.10.0");
+}
+
+#[tokio::test]
+async fn downloads_empty_when_no_folder_is_eligible() {
+    let dl = tempfile::tempdir().unwrap();
+    let old = folder(dl.path(), "0.9.9", true);
+    let new = folder(dl.path(), &newer_than_server(), true);
+    folder(dl.path(), "latest", true);
+    let r = serve(dl, true, &[ORIGIN]).await;
+    let (status, _, body) = r.get("/api/downloads", true).await;
+    assert_eq!(status, StatusCode::OK);
+    let v = json_of(&body);
+    assert_eq!(v["version"], VERSION);
+    assert_eq!(v["app_version"], Value::Null);
+    assert_eq!(v["files"], json!([]));
+    for name in [old, new] {
+        let (status, _, _) = r.get(&format!("/downloads/{name}"), true).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{name}");
     }
 }

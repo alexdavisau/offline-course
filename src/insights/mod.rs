@@ -686,8 +686,11 @@ fn reasons_of(failed: &[&Event], goals: &[String]) -> BTreeMap<ReasonKey, u32> {
 fn goals(l: &Lesson) -> Vec<String> {
     match &l.check {
         CheckSpec::Criteria { items } => items.iter().map(|i| i.name.clone()).collect(),
-        CheckSpec::Answers { items } => items.iter().map(|i| i.label.clone()).collect(),
-        _ => Vec::new(),
+        // `answers` boxes and `choice` questions, by label.
+        check => check
+            .answer_labels()
+            .map(|labels| labels.into_iter().map(|(l, _)| l.to_string()).collect())
+            .unwrap_or_default(),
     }
 }
 

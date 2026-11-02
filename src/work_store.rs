@@ -12,7 +12,6 @@ use std::sync::Arc;
 use crate::accounts::files::{conflict_name, FileError, FileStore, PutOutcome, CONFLICT_SUFFIX};
 use crate::check::answer::{answers_file, parse_answers_file, ANSWERS_FILE};
 use crate::check::files::{safe_join, safe_join_existing};
-use crate::check::CheckSpec;
 use crate::module::{Lesson, Module, WorkArea};
 use crate::workspace::{Workspace, WorkspaceError};
 
@@ -129,7 +128,7 @@ impl CheckInputs {
     /// never count as an event's wrong answers. A local `answers` check
     /// reads its own file, so it reports `false`.
     pub fn is_blank(&self, l: &Lesson) -> bool {
-        if is_answers(l) {
+        if l.check.stores_answers() {
             return self
                 .answers
                 .as_ref()
@@ -179,10 +178,10 @@ impl From<PutOutcome> for Saved {
 
 /// The lesson's own names the server stores for a learner: its editable
 /// files, plus `answer.txt` (answer and story lessons) or `answers.toml`
-/// (answers lessons), and a story lesson's `story_path.txt`.
+/// (answers and choice lessons), and a story lesson's `story_path.txt`.
 pub fn stored_names(l: &Lesson) -> Vec<&str> {
     let mut names: Vec<&str> = l.editable.iter().map(String::as_str).collect();
-    if is_answers(l) {
+    if l.check.stores_answers() {
         names.push(ANSWERS_FILE);
     } else if l.work_area.keeps_answer() {
         names.push(ANSWER_FILE);
@@ -199,10 +198,6 @@ pub fn stored_names(l: &Lesson) -> Vec<&str> {
 pub fn may_store(l: &Lesson, name: &str) -> bool {
     let base = name.strip_suffix(CONFLICT_SUFFIX).unwrap_or(name);
     stored_names(l).contains(&base)
-}
-
-fn is_answers(l: &Lesson) -> bool {
-    matches!(l.check, CheckSpec::Answers { .. })
 }
 
 fn is_conflict(name: &str) -> bool {
@@ -581,7 +576,7 @@ impl WorkStore {
                 work_files: Some(self.work_files(learner, m, l)?),
             });
         }
-        if is_answers(l) {
+        if l.check.stores_answers() {
             let draft = answers.clone().map(|a| Draft {
                 base_seq,
                 content: DraftContent::Answers(a),
@@ -802,7 +797,7 @@ fn file_route_name(l: &Lesson, name: &str) -> Result<(), WorkError> {
 }
 
 fn answers_only(l: &Lesson) -> Result<(), WorkError> {
-    if is_answers(l) {
+    if l.check.stores_answers() {
         Ok(())
     } else {
         Err(WorkError::NotEditable(ANSWERS_FILE.to_string()))

@@ -1,7 +1,6 @@
 use crate::accounts::files::CONFLICT_SUFFIX;
 use crate::check::answer::ANSWERS_FILE;
 use crate::check::files::safe_join_existing;
-use crate::check::CheckSpec;
 use crate::module::{Lesson, Module};
 use crate::validate::copy_starter;
 use std::fmt;
@@ -164,15 +163,15 @@ impl Workspace {
             .map_err(|_| WorkspaceError::NotEditable(name.to_string()))
     }
 
-    /// `answers.toml` in the working copy of an `answers` lesson; any other
-    /// lesson has none.
+    /// `answers.toml` in the working copy of an `answers` or `choice`
+    /// lesson; any other lesson has none.
     fn answers_target(
         &self,
         learner_id: &str,
         m: &Module,
         l: &Lesson,
     ) -> Result<PathBuf, WorkspaceError> {
-        if !matches!(l.check, CheckSpec::Answers { .. }) {
+        if !l.check.stores_answers() {
             return Err(WorkspaceError::NotEditable(ANSWERS_FILE.to_string()));
         }
         safe_join_existing(&self.dir(learner_id, m, l)?, ANSWERS_FILE)

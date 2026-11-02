@@ -126,7 +126,7 @@ python = "main.py"
 | `editable` | editor and neovim: yes; terminal: when it needs files; answer: no | `editable = ["main.py"]` | The starter files copied into the learner's working copy, as plain paths inside the lesson folder (no leading `/`, no `..`; subfolders like `"docs/notes.txt"` are fine). Each needs a file of that name in the lesson folder (section 9). The editor and Neovim open the **first** one, so order matters there; for terminal lessons order doesn't matter (section 8.1). Leave it out for answer lessons. |
 | `project` | last lesson of each chapter | `project = true` | Marks the chapter's project. Defaults to `false`. |
 | `builds_on` | projects | `builds_on = ["variables", "arithmetic"]` | Keys of **earlier** lessons in this module that the lesson uses. The lesson screen lists their titles under "You'll use". Naming the lesson itself, a later lesson or a key that doesn't exist is an error. |
-| `needs_setup` | no | `needs_setup = "get-set-up"` | The key of the course's setup lesson (section 5.9). Until the learner passes it, this lesson shows "Finish **Get set up** first" (the setup lesson's title) above its text, linking to it. The lesson still opens and checks: nothing is locked. Naming the lesson itself or a key that isn't in the module is a validation problem. |
+| `needs_setup` | no | `needs_setup = "get-set-up"` | The key of the course's setup lesson (section 5.10). Until the learner passes it, this lesson shows "Finish **Get set up** first" (the setup lesson's title) above its text, linking to it. The lesson still opens and checks: nothing is locked. Naming the lesson itself or a key that isn't in the module is a validation problem. |
 | `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config, in a sandbox of XDG folders inside the working copy; its checks use the section 8.2 recipe. Use it only for lessons about Neovim's own config and plugins (section 8.2); motion and editing lessons leave it out. |
 | `[check]` | yes | a table | How the lesson is checked (section 5). |
 | `[run]` | no | a table | The Run button (section 6). Editor lessons only. |
@@ -247,7 +247,7 @@ Only the query file's **first statement** runs: anything after it is ignored, as
 
 ### 5.5 `command`: a check script
 
-**Use `command` only for shell or Neovim checks: it never runs on a server.** A Python check script is a `python` check (section 5.8), which runs locally exactly as a `command` would, and on a server inside its sandbox.
+**Use `command` only for shell or Neovim checks: it never runs on a server.** A Python check script is a `python` check (section 5.9), which runs locally exactly as a `command` would, and on a server inside its sandbox.
 
 ```toml
 [check]
@@ -258,7 +258,7 @@ timeout_secs = 15
 
 | Field | Meaning |
 | --- | --- |
-| `run` | The program and its arguments, run directly, **not through a shell**. The framework replaces `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` anywhere inside an argument (`luafile $LESSON_DIR/check.lua`); no other `$NAME` is expanded, and an unknown one stays as written, and there is no escape for a literal `$LESSON_DIR`. The same expansion applies to the `args` of a `python` check (section 5.8) and to `[run] cmd` (section 6). Prefer this shell-less form for new checks: it runs the same on macOS, Linux and Windows. `sh -c` stays supported on macOS and Linux, and on Windows through WSL (below). |
+| `run` | The program and its arguments, run directly, **not through a shell**. The framework replaces `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` anywhere inside an argument (`luafile $LESSON_DIR/check.lua`); no other `$NAME` is expanded, and an unknown one stays as written, and there is no escape for a literal `$LESSON_DIR`. The same expansion applies to the `args` of a `python` check (section 5.9) and to `[run] cmd` (section 6). Prefer this shell-less form for new checks: it runs the same on macOS, Linux and Windows. `sh -c` stays supported on macOS and Linux, and on Windows through WSL (below). |
 | `env` | Optional table of extra environment variables for the program, for example `env = { NVIM_LOG_FILE = "$LESSON_DIR/log" }`. Values may use the same three variables. Keys are capitals, digits and underscores, not starting with a digit. `validate` refuses a key the framework sets itself: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR`, `TERM`, `PATH`, `WSLENV`, `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`, the Neovim sandbox's `XDG_*` variables, and the variables Windows programs need (`SYSTEMROOT`, `TEMP`, `USERPROFILE` and the like). `NVIM_LOG_FILE` may be set. |
 | `timeout_secs` | Defaults to `5`. The check is killed after this many seconds and fails with `the check took longer than N s — is there an infinite loop?`, where N is this value. In `criteria`, the goals also share a 20 s budget (section 5.6). |
 
@@ -355,7 +355,7 @@ expected = "gratuity"
 optional = true
 ```
 
-One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (section 5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (section 11, phones).
+One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (section 5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (section 11, phones). For a question answered with a letter, use `choice` (section 5.8), not a letter regex in a box.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -371,7 +371,60 @@ Each box is trimmed and matched exactly as a single `answer`. An empty required 
 
 Answers lessons need `solutions/<chapter>/<lesson>/answers.toml` holding one right answer per box, in order: `answers = ["84.50", "priya", "gratuity"]` (section 9). Stretch boxes may be left out at the end; **Show answer** skips a stretch box the solution leaves empty. `validate` reports a malformed file at its own line (`solutions/…/answers.toml:2: write `answers = ["…", "…"]`, one string per box (…)`), a missing one, and one with more answers than boxes.
 
-### 5.8 `python`: a Python check script
+### 5.8 `choice`: multiple-choice questions
+
+```toml
+work_area = "answer"
+
+[check]
+type = "choice"
+
+[[check.items]]
+label = "Item 1"
+question = "A software fault in a hospital system changes some medication doses to ten times the prescribed amount. Which security property has failed MOST directly?"
+hint = "the doses are wrong, not seen or missing."
+
+[[check.items.options]]
+text = "confidentiality"
+
+[[check.items.options]]
+text = "availability"
+
+[[check.items.options]]
+text = "integrity"
+correct = true
+why = "The doses were changed wrongly, so the information is no longer accurate: that's integrity."
+
+[[check.items.options]]
+text = "non-repudiation"
+```
+
+(From `security-basics-2/10-ready-for-the-exam/05-practice-round`, which has eight such items.) One question per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `a choice check needs work_area = "answer"`). Each question is checked on its own and shows as a goal, ticking off like `answers` (section 5.7). Use it for every question whose answer is a letter: the learner taps an option instead of typing, on any screen, and the lesson needs no letter regex and no solution file.
+
+| Field | Where | Required | Meaning |
+| --- | --- | --- | --- |
+| `label` | item | yes | The goal's name, as in section 5.7: "Item 1", or "Your answer" for a lesson with one question. |
+| `question` | item | yes | The question, in Markdown: paragraphs, lists and code are allowed, rendered and sanitised like the lesson body. It's shown above the options. |
+| `hint` | item | no | As in section 5.7, added after a wrong answer to this question. |
+| `optional` | item | no | `true` makes the question a stretch goal (section 5.6). An unanswered stretch question shows no message. |
+| `options` | item | yes | `[[check.items.options]]`, 2 to 8 of them, lettered a, b, c… in the order written. |
+| `text` | option | yes | The option, in inline Markdown. Don't write the letter: the page adds it. |
+| `correct` | option | no | `true` puts the option in the correct set. Defaults to `false`. |
+| `why` | option | no | One plain sentence, shown under the option once the question has passed. Give every correct option one; give a wrong option one when its trap is worth explaining. |
+
+**One or several is derived, not declared.** A question with exactly one correct option shows round buttons. One with two or more shows tick boxes headed "Choose N", N being the number correct, as exam items say "Choose two". The page won't take more than N ticks: the extra one is refused, with "Choose N: untick one first." under the question.
+
+**Checking.** A question passes on exactly the correct set, in any order. Nothing picked on a required question fails with "pick an answer first"; anything else fails with "that isn't right", plus the hint when there is one. The message never says which picks were wrong, so a learner can't pass by elimination. The lesson passes when every required question passes.
+
+**Stored work.** The picks are saved in the working copy's `answers.toml` as they're made, one string of letters per question: `answers = ["c", "b,d", ""]` (an empty string is no pick). Saving and **Reset** work as for `answers` (section 5.7).
+
+**No solution file.** The key is the options marked `correct`, so a choice lesson has nothing in `solutions/`. `validate`, import vetting and the tester build the correct picks from the key; a stray `solutions/<chapter>/<lesson>/answers.toml` is reported (`… isn't used: a choice lesson's key is in the lesson`), so the two can never disagree. **Show answer** lists each question with its letters, built from the key: `Item 1: c`, `Item 2: b, d`.
+
+`validate` also reports a choice check with no items or only optional ones, an empty `label` or `question`, fewer than 2 or more than 8 options, no correct option or every option correct, the same option text twice in a question (trimmed, ignoring case), and a choice check inside `criteria`.
+
+**Turning a letter lesson into `choice`.** Move each question and its options from `## Try it` into the items, keeping the same correct letter, and delete the solution file. In `## Try it`, "type one letter in each box" becomes "pick an answer for each item". Keep the hidden `## Check` table's item and home-lesson columns but drop the answers, so the front matter is the only key. Bump `revision` (section 4), to 2 from the default: old typed answers and passes then stop applying.
+
+### 5.9 `python`: a Python check script
 
 ```toml
 [check]
@@ -388,7 +441,7 @@ args = ["q1"]
 
 It reads the script's output exactly as `command` does (section 5.5): the fail protocol, the crash line, the malformed-line rule and the 1 MiB caps are the same. In the local app it runs `python3 <script> <args…>` with the section 5.5 working directory and environment (`MODULE_DIR`, `LESSON_DIR`, `WORK_DIR`), so a script written for `run = ["sh", "-c", "exec python3 \"$LESSON_DIR/check.py\""]` works unchanged. On a server it runs inside the sandbox, the only way learner code runs there (section 10, *On the server*). Use it for every Python check script, including `checkkit` (section 10), `sqlcheck` and `casecheck`; keep `command` for shell and Neovim checks.
 
-### 5.9 `tool`: is the program installed? (setup lessons)
+### 5.10 `tool`: is the program installed? (setup lessons)
 
 Installing the course's tools is part of the course. A setup lesson teaches the install on Windows, macOS and Linux, then checks the version the learner has. It is an `answer` lesson with a `tool` check (`validate` reports `a tool check needs work_area = "answer"`):
 
@@ -551,7 +604,7 @@ timeout_secs = 5
 
 ### 7.1 OS blocks: text for one OS
 
-Part of a body can belong to one OS: the install steps of a setup lesson (section 5.9), or a shortcut that differs between Windows and macOS. A line `<!-- os: windows -->` opens a block and a line `<!-- /os -->` closes it, each on its own line. They are HTML comments, so on GitHub the body reads as every variant in turn.
+Part of a body can belong to one OS: the install steps of a setup lesson (section 5.10), or a shortcut that differs between Windows and macOS. A line `<!-- os: windows -->` opens a block and a line `<!-- /os -->` closes it, each on its own line. They are HTML comments, so on GitHub the body reads as every variant in turn.
 
 ```markdown
 <!-- os: windows -->
@@ -611,7 +664,7 @@ One per lesson.
 
 | `work_area` | The learner sees | Use for | Check with |
 | --- | --- | --- | --- |
-| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. With a `tool` check, a box for pasted output or **Check my computer** (section 5.9). On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. Setup lessons. | `answer`, `answers` (section 5.7) or `tool` (section 5.9) |
+| `answer` | A text box; Enter or **Check** submits. With an `answers` check, one labelled box per answer; Enter moves to the next box. With a `choice` check, each question with its lettered options to tap. With a `tool` check, a box for pasted output or **Check my computer** (section 5.10). On phones the boxes sit below the lesson text in one column, with no tabs, so the learner can scroll up to the data while answering. | Concept lessons: predict the result. Projects that collect several answers. Setup lessons. | `answer`, `answers` (section 5.7), `choice` (section 5.8) or `tool` (section 5.10) |
 | `editor` | A code editor on `editable[0]`, saved on Ctrl/Cmd-S and before every Run and Check. **Run** if the lesson has `[run]`. | Writing code. | `command` (with checkkit for Python), `file_equals`, `file_contains`, `sql_rows` |
 | `terminal` | A real shell, the clean **course shell** (section 8.1), whose working directory is the working copy. | Shell commands. | Checks that look at files in the working copy |
 | `story` | A choose-your-own-adventure: scenes with two to four choices each, a notebook of facts found, and, after a good ending, a final question. | An adventure (section 15). | `answer` only: the final question |
@@ -965,14 +1018,14 @@ The local app runs every lesson. On a server each lesson decides from its work a
 
 | Work area | Check | `[run]` | Server with the sandbox | Server without it |
 | --- | --- | --- | --- | --- |
-| `answer` | `answer`, `answers`, `tool` (pasted output), or `criteria` made only of `answer` checks | (none) | Runs | Runs |
+| `answer` | `answer`, `answers`, `choice`, `tool` (pasted output), or `criteria` made only of `answer` checks | (none) | Runs | Runs |
 | `answer` | anything else | (none) | Local app only | Local app only |
 | `editor` | `python`, `sql_rows`, or `criteria` made only of `python`, `sql_rows` and `answer` checks | none, `python` or `sql` | Runs, Run included | Local app only |
 | `editor` | `command`, `file_equals`, `file_contains`, or `criteria` holding one | any | Local app only | Local app only |
 | `editor` | any | `cmd` | Local app only | Local app only |
 | `terminal`, `neovim` | any | (none) | Local app only | Local app only |
 
-- **Runs** means every acting route works: check, save files and boxes, hint, reveal, reset and, for an editor lesson with a `python` or `sql` Run, **Run**. Learner code runs only inside the sandbox (sections 5.4, 5.8, 6, 10).
+- **Runs** means every acting route works: check, save files and boxes, hint, reveal, reset and, for an editor lesson with a `python` or `sql` Run, **Run**. Learner code runs only inside the sandbox (sections 5.4, 5.9, 6, 10).
 - **A `command` check or a `[run] cmd` keeps the whole lesson local**: they start a program on the computer, which a server never does. So write Python checks as `python` checks and Python or SQL Runs as `[run] python` or `[run] sql`; keep `command` and `cmd` for shell and Neovim lessons.
 - **A local-only lesson** opens on the server with its text and a note to do it in the local app; every acting route on it (check, save, hint, reveal, reset, Run, the terminal) answers 409 "Do this in the local app". `preview-check` and the terminal are 409 on a server for every lesson.
 - **On a phone**, a terminal or Neovim lesson says it works best on a computer with a keyboard. A Python or SQL editor lesson on a server with the sandbox shows its editor, **Run** and **Check** with no such note.
@@ -983,10 +1036,11 @@ The local app runs every lesson. On a server each lesson decides from its work a
 
 **Starters** are the files named in `editable`, kept in the lesson folder. They're copied into the learner's working copy the first time the lesson opens, and copied again on **Reset** (which first deletes the working copy). Only `editable` files are copied; check scripts stay in the lesson folder and are reached through `$LESSON_DIR`.
 
-**Solutions** live under `solutions/`, mirroring the **folder names** (not keys): `solutions/02-calculations/02-arithmetic/`. Every lesson needs one, answer lessons included; a missing one is the error `no solution in solutions/<chapter>/<lesson>/`.
+**Solutions** live under `solutions/`, mirroring the **folder names** (not keys): `solutions/02-calculations/02-arithmetic/`. Every lesson needs one, answer lessons included, except a `choice` lesson (section 5.8), whose key is in its front matter; a missing one is the error `no solution in solutions/<chapter>/<lesson>/`.
 
 - **Answer lessons:** `solutions/<chapter>/<lesson>/answer.txt` holding one right answer (spaces round it are trimmed). Leave `editable` out: the app writes the learner's answer itself.
 - **Answers lessons** (section 5.7): `solutions/<chapter>/<lesson>/answers.toml` with `answers = ["…", "…"]`, one string per box in order. The learner's boxes are kept in the same file in their working copy.
+- **Choice lessons** (section 5.8): none. `validate` builds the correct picks from the options marked `correct`, and reports a stray `answers.toml`.
 - **Other lessons:** the files of a finished working copy. They're laid over a copy of the starter, so a file you don't include stays as the starter. Files that aren't in `editable` may be included too, e.g. a file a terminal task creates.
 - **Removed starter files: `.removed`.** The overlay can only add or replace files, so when the task deletes, moves or renames a starter file (`rm junk.txt`, `mv letter.txt archive/`), list what is gone in `solutions/<chapter>/<lesson>/.removed`, one path per line, relative to the working copy. A folder removes everything in it. `#` comments and blank lines are allowed:
 
@@ -1035,7 +1089,7 @@ import checkkit  # noqa: E402
 path = os.path.join(os.environ["WORK_DIR"], "main.py")
 ```
 
-and is run as a `python` check (section 5.8): `type = "python"` and `script = "check.py"`.
+and is run as a `python` check (section 5.9): `type = "python"` and `script = "check.py"`.
 
 | Function | Returns | Use it when |
 | --- | --- | --- |
@@ -1225,7 +1279,7 @@ A case module can be played as a scored team event on the server (README, "Event
 - **The hint** is the lesson's `## Hint` section. In an event it unlocks for a table only after N wrong answers on that lesson (the facilitator's setting, default 2), and an `answer` check's `hint` text is held back until then. Write hints that help without giving the answer away.
 - **The debrief** is, by default, the module's last chapter, locked until the facilitator triggers the reveal.
 - **Keep reveal text in the lesson body, not in `assets/`.** `/module-assets/*` is public, so an image or file there can be fetched by URL before the reveal. A lesson's body is served only through the lesson routes, which the event gate locks.
-- **No editable `.py` files** in a lesson meant for events. Events refuse any lesson that runs the learner's Python inside its check. Answers and SQL (`answer`, `answers`, `sql_rows`, and `casecheck.py` on a `query.sql`) are fine.
+- **No editable `.py` files** in a lesson meant for events. Events refuse any lesson that runs the learner's Python inside its check. Answers and SQL (`answer`, `answers`, `choice`, `sql_rows`, and `casecheck.py` on a `query.sql`) are fine.
 
 ## 11. The lesson standard
 
@@ -1244,7 +1298,7 @@ The rules every lesson follows (design section 3.7). The loader enforces the hea
 - **Check:** says in plain words what is tested. A project's Check also names the lessons it draws on, by title.
 - **Say the number's form.** Whenever an answer or a query result is a number the learner works out, the Try it (or the answers box's label) says what form is expected, as a slight hint: "a whole number", "to one decimal place", "as a percentage to one decimal place", "in minutes". It matters most where integer and float differ: SQLite's `7/2` gives `3`, and `AVG` gives a float. Never give the value, and choose a form that doesn't rule out the likely mistake: for an `AVG` that might be 6 or 3.6, say "to one decimal place", not "a whole number". A stored value shown unchanged (a column of prices) needs no hint. Checks still accept the equivalent forms where they can (`85` = `85.0`): `match = "number"`, `sql_rows` and `sqlcheck` already do, and so does a Python check with `exact_type=False`. A Python check that keeps the type exact (because the type is the lesson) does not, so there the hint must match what it tests. The hint is there so a learner who did the right thing is never failed for a form nobody asked for.
 - **Checks never fail correct work.** Accept every reasonable right answer (spacing, quotes, `10` versus `10.0`, any order the task doesn't fix) and reject the typical mistakes. Before handing over, try your check against several correct variants and several typical mistakes, and record what you tried.
-- **Every chapter ends in a project.** (Story lessons are exempt: an adventure is a lesson of its own, not a project, and a chapter of adventures needs no project at its end. A story pass earns project XP, 150, because the final question is only reachable by playing the story through.) The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, section 5.7, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
+- **Every chapter ends in a project.** (Story lessons are exempt: an adventure is a lesson of its own, not a project, and a chapter of adventures needs no project at its end. A story pass earns project XP, 150, because the final question is only reachable by playing the story through.) The chapter's last lesson has `project = true`, a `criteria` check with named goals (or an `answers` check, section 5.7, or a `choice` check, section 5.8, when the project collects answers), and `builds_on` listing the earlier lessons it uses. It combines the chapter's main ideas where they fit naturally. Less scaffolding: a short brief, a mostly empty starter (comments outlining the steps are fine), and no worked example of the answer; its Concept says it brings no new idea.
   - **The project's Example shows one step of the pattern on different data, never the whole flow.** The vim project shows one of each kind of fix on a different, smaller file; the Python project shows the receipt for a single different item, not the three items and the split. If copying the Example and changing the names would finish the task, it shows too much.
   - Goals should cover the whole task. A final "matches exactly" goal (as in the vim project) is good when the result is one exact file, but isn't required. It uses only ideas from its own and earlier chapters.
 - **A running project (recommended).** Each chapter's project extends the previous one where it can, so the module builds one useful thing; where it can't, keep the theme and say so honestly. In the Python module, Values to Calculations is a theme link: "Like the café order, this stores each item as a name, quantity and price in cents…" (the receipt is a new program). Calculations to Decisions is a true extension: the bill-discount project starts from the split-the-bill receipt and adds to it, and later chapters grow it into a full bill splitter.
@@ -1718,7 +1772,7 @@ Notes:
 Work through this list for each module.
 
 - [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs a terminal or Neovim, or runs a `command` check or a `[run] cmd` (section 2, a hint only: section 8.3); `glyph` and `accent` if you want them.
-- [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers`) check and `builds_on`.
+- [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers` or `choice`) check and `builds_on`.
 - [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
 - [ ] Every lesson has `# Title`, `## Concept`, `## Example`, `## Try it` and `## Check`, and follows section 11: one idea, nothing used before it's taught, the Example isn't the answer, Try it mentions **Reset**, every button name is bold.
@@ -1768,7 +1822,7 @@ The starter module, `example-course`, is a small complete course to copy: one ch
 | Lesson | What it shows |
 | --- | --- |
 | `01-what-a-variable-holds` | A concept lesson: `answer`, `match = "number"`, predict the result (sections 5.1, 12.1) |
-| `02-work-it-out` | An editor lesson: a `python` check with `[run] python`, so it runs on a server with the sandbox (sections 5.8, 6, 8.3) |
+| `02-work-it-out` | An editor lesson: a `python` check with `[run] python`, so it runs on a server with the sandbox (sections 5.9, 6, 8.3) |
 | `03-cafe-bill` | The chapter's project: an `answers` check with a stretch box, so it works on a phone (sections 5.7, 11) |
 
 To start a course from it:
@@ -2093,7 +2147,7 @@ The file and size caps are for the whole package, not each course: a package ove
 - **Any change to a course's files is a version bump, `_lib/` included.** A shared helper such as `_lib/sqlcheck.py` or `_lib/casecheck.py` grades every lesson that calls it, so changing it changes the course: bump the `PATCH` at least (sql, case-0 and case-1 went to `0.1.1` when R4 changed how their helpers compare NULLs and blobs), then re-import the course on each server that has it. A server keeps grading with the version it has until then.
 - A course already imported from elsewhere (an upload, or another GitHub source) is refused: remove it there first, or pick another id. An id still held by a *removed* course from elsewhere is refused too, naming where it came from: restore it from there, or pick another id.
 
-**Vetting.** The course is loaded and given every check of `validate` that runs nothing: load errors, starters, images, link schemes (section 7), check and seed paths (sections 5.4, 5.8) and answers files. On a server with the sandbox, every lesson whose check runs code then runs it there, as `trainer validate --sandbox` does: the solution must pass and the starter must fail. A lesson that can't run on a server (section 8.3) gets the static checks only and is listed as checked statically only. A dry run (`?dry_run=true` on the upload or on a GitHub import) does all of this and installs nothing.
+**Vetting.** The course is loaded and given every check of `validate` that runs nothing: load errors, starters, images, link schemes (section 7), check and seed paths (sections 5.4, 5.9) and answers files. On a server with the sandbox, every lesson whose check runs code then runs it there, as `trainer validate --sandbox` does: the solution must pass and the starter must fail. A lesson that can't run on a server (section 8.3) gets the static checks only and is listed as checked statically only. A dry run (`?dry_run=true` on the upload or on a GitHub import) does all of this and installs nothing.
 
 **GitHub sources.** A source is a GitHub repository, `owner/name`, with an optional branch, tag or commit (the default branch without one) and an optional folder to look for courses in. Adding a source fetches nothing; an import does:
 

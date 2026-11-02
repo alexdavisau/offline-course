@@ -59,21 +59,66 @@ const COMMON = ["empty", "nearMiss", "junk", "huge", "unicode", "html", "sqlShel
 const CODE_ONLY = ["brokenCode", "infiniteLoop", "printFlood"];
 const STORY_ONLY = ["fatalThenBack", "startAgain"];
 
+// The mistakes a choice lesson can make, by the shape of its questions.
+const CHOICE_ONLY = ["wrongSingle", "wrongSet", "underPick"];
+// Typed text goes in no box of a choice lesson (Check stays off until a pick).
+const TYPED = ["empty", "nearMiss", "junk", "huge", "unicode", "html", "sqlShell"];
+const LETTERS = "abcdefgh";
+const lettersOf = (key) => key.split(",").filter(Boolean);
+
+/**
+ * A choice lesson's wrong solution of `name`, from its key: a wrong single
+ * pick (the first wrong letter, on the first required choose-1 question), a wrong set
+ * (the last correct swapped for the first wrong, on the first required choose-N), or
+ * an under-pick (the last correct dropped, on the first required choose-N). Null when
+ * the lesson has no question of that shape. Every other question stays right.
+ */
+export function choiceWrong(ctx, name) {
+  const list = [...ctx.solution.list];
+  const want = name === "wrongSingle" ? (n) => n === 1 : (n) => n > 1;
+  // Stretch (optional) questions never block a pass, so a wrong answer there proves nothing.
+  const i = list.findIndex((key, j) => !ctx.choiceOptional?.[j] && want(lettersOf(key).length));
+  if (i < 0) return null;
+  const correct = lettersOf(list[i]);
+  if (name === "underPick") list[i] = correct.slice(0, -1).join(",");
+  else {
+    const wrong = [...LETTERS.slice(0, ctx.choiceCounts[i])].find((l) => !correct.includes(l));
+    if (wrong === undefined) return null;
+    list[i] = (name === "wrongSingle" ? [wrong] : [...correct.slice(0, -1), wrong]).sort().join(",");
+  }
+  return { kind: "choice", list };
+}
+
+const choiceMistakes = (ctx) => CHOICE_ONLY.filter((n) => choiceWrong(ctx, n));
+const isChoice = (ctx) => ctx.checkType === "choice" && ctx.solution?.kind === "choice";
+
 /** The mistakes `ctx`'s work area can make (none where the browser can't play). */
 export function validMistakes(ctx) {
+  if (isChoice(ctx)) return [...COMMON.filter((n) => !TYPED.includes(n)), ...choiceMistakes(ctx)];
   if (ctx.workArea === "answer") return [...COMMON];
   if (ctx.workArea === "story") return [...COMMON, ...STORY_ONLY];
   if (ctx.workArea === "editor") return [...COMMON, ...(langOf(ctx) ? CODE_ONLY : [])];
   return [];
 }
 
+/**
+ * What a run draws for a lesson: `force` (`{"course/key": [names]}`) if set,
+ * else the draw from the lesson's context WITH its solution, which a choice
+ * lesson needs to know its shape (the pass's own ctx has none until the hook).
+ */
+export function mistakesFor(lctx, solution, seed, force = {}) {
+  return force[`${lctx.course}/${lctx.key}`] ?? drawMistakes({ ...lctx, solution }, seed);
+}
+
 /** 1 to 4 distinct mistakes for a lesson, from its own seed. */
 export function drawMistakes(ctx, seed) {
-  const pool = validMistakes(ctx);
-  if (!pool.length) return [];
+  // A choice lesson always makes each wrong pick it has; the rest is drawn.
+  const always = isChoice(ctx) ? choiceMistakes(ctx) : [];
+  const pool = validMistakes(ctx).filter((n) => !always.includes(n));
+  if (!pool.length) return always;
   const rnd = prng(lessonSeed(seed, ctx.course, ctx.key));
   const n = Math.min(pool.length, 1 + rnd.int(4));
-  return Array.from({ length: n }, () => pool.splice(rnd.int(pool.length), 1)[0]);
+  return [...always, ...Array.from({ length: n }, () => pool.splice(rnd.int(pool.length), 1)[0])];
 }
 
 // ---------- helpers the mistakes share ----------
@@ -82,6 +127,7 @@ export function drawMistakes(ctx, seed) {
 // answer box, or as the editor file.
 function wrongSolution(ctx, text) {
   const s = ctx.solution;
+  if (s.kind === "choice") return choiceWrong(ctx, choiceMistakes(ctx)[0]);
   if (s.kind === "answers") return { kind: "answers", list: s.list.map(() => text) };
   if (s.kind === "files") return { kind: "files", files: { [Object.keys(s.files)[0]]: text }, removed: [] };
   return { kind: "answer", text };
@@ -119,7 +165,7 @@ async function tryWrong(act, ctx, name, solution, { judged = true, run = false, 
   }
 }
 
-const preview = (s) => JSON.stringify(s.kind === "answer" ? s.text : s.kind === "answers" ? s.list : Object.values(s.files)[0]).slice(0, 120);
+const preview = (s) => JSON.stringify(s.kind === "answer" ? s.text : s.kind === "answers" || s.kind === "choice" ? s.list : Object.values(s.files)[0]).slice(0, 120);
 
 // What is on screen after a mistake: no raw trace in the app's own messages,
 // and no markup from the input drawn as markup.
@@ -193,6 +239,9 @@ const code = (name) => (act, ctx) => tryWrong(act, ctx, name, wrongSolution(ctx,
 
 /** Each `(act, ctx, rnd) -> Promise<void>`; `ctx` is the lesson's, with `solution` and (stories) `story`. */
 export const MISTAKES = {
+  wrongSingle: (act, ctx) => tryWrong(act, ctx, "wrongSingle", choiceWrong(ctx, "wrongSingle")),
+  wrongSet: (act, ctx) => tryWrong(act, ctx, "wrongSet", choiceWrong(ctx, "wrongSet")),
+  underPick: (act, ctx) => tryWrong(act, ctx, "underPick", choiceWrong(ctx, "underPick")),
   empty: typed("empty", ""),
   nearMiss: (act, ctx) => {
     const s = ctx.solution;
@@ -322,7 +371,7 @@ export async function runMessy({ page, recorder, catalogue, solutions, bestPaths
 
   const lessonHooks = (lctx, solution) => {
     const id = `${lctx.course}/${lctx.key}`;
-    const names = force[id] ?? drawMistakes(lctx, seed);
+    const names = mistakesFor(lctx, solution, seed, force);
     mistakes.push({ course: lctx.course, lesson: lctx.key, mistakes: names });
     if (!names.length) return {};
     const rnd = prng(lessonSeed(seed, lctx.course, lctx.key, "do"));

@@ -1,7 +1,7 @@
 // Pure: which mistakes a lesson draws, and how a near miss is made.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MISTAKES, validMistakes, drawMistakes, nearMissText } from "../passes/messy.mjs";
+import { MISTAKES, validMistakes, drawMistakes, nearMissText, choiceWrong, mistakesFor } from "../passes/messy.mjs";
 
 const answer = { course: "greet", key: "word", workArea: "answer", editable: [] };
 const py = { course: "greet", key: "hello", workArea: "editor", editable: ["main.py"] };
@@ -51,4 +51,46 @@ test("a near miss changes exactly one letter or digit, and not just its case", (
     assert.equal(nearMissText(from), to, from);
   }
   assert.equal(nearMissText("  ...  "), "  ...  x", "nothing to change: one character added");
+});
+
+const choice = { course: "q", key: "c", workArea: "answer", editable: [], checkType: "choice", choiceCounts: [3, 4], choiceOptional: [false, false], solution: { kind: "choice", list: ["b", "b,d"] } };
+
+test("a choice lesson draws no typed mistakes, and always its wrong pick, wrong set and under-pick", () => {
+  const typed = ["empty", "nearMiss", "junk", "huge", "unicode", "html", "sqlShell"];
+  for (const n of typed) assert.ok(!validMistakes(choice).includes(n), n);
+  for (const n of ["wrongSingle", "wrongSet", "underPick"]) {
+    assert.ok(validMistakes(choice).includes(n), n);
+    assert.ok(drawMistakes(choice, 3).includes(n), n);
+  }
+  // Only the shapes the lesson has: all single questions give no set mistakes.
+  const single = { ...choice, choiceCounts: [3], solution: { kind: "choice", list: ["a"] } };
+  assert.deepEqual(validMistakes(single).filter((n) => /Single|Set|Pick/.test(n)), ["wrongSingle"]);
+});
+
+test("the choice mistakes are the first wrong letter, the last correct swapped, and the last correct dropped", () => {
+  assert.deepEqual(choiceWrong(choice, "wrongSingle"), { kind: "choice", list: ["a", "b,d"] });
+  assert.deepEqual(choiceWrong(choice, "wrongSet"), { kind: "choice", list: ["b", "a,b"] });
+  assert.deepEqual(choiceWrong(choice, "underPick"), { kind: "choice", list: ["b", "b"] });
+  // The first wrong letter skips a correct one.
+  assert.deepEqual(choiceWrong({ ...choice, solution: { kind: "choice", list: ["a", "a,b"] } }, "wrongSingle"), { kind: "choice", list: ["b", "a,b"] });
+});
+
+test("a run's draw (lctx without a solution, as the pass builds it) gives a choice lesson its choice mistakes and no typed ones", () => {
+  const { solution, ...lctx } = choice;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const names = mistakesFor(lctx, solution, seed);
+    for (const n of ["wrongSingle", "wrongSet", "underPick"]) assert.ok(names.includes(n), `${n} seed ${seed}`);
+    for (const n of ["empty", "nearMiss", "junk", "huge", "unicode", "html", "sqlShell"]) assert.ok(!names.includes(n), `${n} seed ${seed}`);
+  }
+  assert.deepEqual(mistakesFor(lctx, solution, 1, { "q/c": ["hint"] }), ["hint"]);
+});
+
+test("choice mistakes target required questions only", () => {
+  // Only choose-N question is a stretch: wrongSingle stays, set mistakes go.
+  const stretch = { ...choice, choiceOptional: [false, true] };
+  assert.deepEqual(validMistakes(stretch).filter((n) => /Single|Set|Pick/.test(n)), ["wrongSingle"]);
+  // A required choose-N question is targeted, even after a stretch one.
+  const two = { ...choice, choiceCounts: [3, 4, 4], choiceOptional: [false, true, false], solution: { kind: "choice", list: ["b", "a,c", "b,d"] } };
+  assert.deepEqual(choiceWrong(two, "wrongSet"), { kind: "choice", list: ["b", "a,c", "a,b"] });
+  assert.deepEqual(choiceWrong(two, "underPick"), { kind: "choice", list: ["b", "a,c", "b"] });
 });

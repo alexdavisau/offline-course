@@ -95,3 +95,17 @@ test("each lesson carries its check type and time limit, with the engine's defau
   const crit = shell.find((l) => l.checkType === "criteria");
   assert.ok(crit && crit.checkTimeoutSecs >= 10, JSON.stringify(crit));
 });
+
+test("a choice lesson's solution is the correct letters from its front matter, with no solutions file", () => {
+  const quiz = fileURLToPath(new URL("../../../tests/fixtures_choice_api/quiz/", import.meta.url));
+  const lessons = listLessons(quiz);
+  const pick = lessons.find((l) => l.key === "pick");
+  assert.equal(pick.checkType, "choice");
+  assert.equal(pick.checkTimeoutSecs, 5);
+  assert.deepEqual(pick.choiceCounts, [3, 4]);
+  assert.deepEqual(pick.choiceOptional, [false, true]);
+  assert.deepEqual(readSolution(quiz, pick.chapterDir, pick.lessonDir, pick), { kind: "choice", list: ["b", "b,d"] });
+  // Option letters count only options of the item they sit under.
+  const final = lessons.find((l) => l.key === "final");
+  assert.equal(readSolution(quiz, final.chapterDir, final.lessonDir, final).kind, "choice");
+});

@@ -655,6 +655,12 @@ impl Runner for WithExec<'_, '_> {
 }
 
 fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOutcome, String> {
+    // A choice lesson's key is in the lesson itself: no solutions folder.
+    if let Some(key) = l.check.choice_key() {
+        let work = tempfile::tempdir().map_err(|e| format!("cannot create temp dir: {e}"))?;
+        copy_starter(l, work.path()).map_err(|e| format!("cannot copy starter: {e}"))?;
+        return Ok(runner.run(m, l, work.path(), None, Some(&key)));
+    }
     let sol = solution_dir(m, l);
     if !sol.is_dir() {
         return Err(format!(
@@ -866,16 +872,32 @@ fn setup_problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
 }
 
 /// Problems with an `answers` lesson's `solutions/…/answers.toml`, reported
-/// at that file's own line. The flag says whether running the solution is
-/// pointless (no file, or one that can't be read).
+/// at that file's own line, and a `choice` lesson's stray one (its key is in
+/// the lesson, so the two could disagree). The flag says whether running the
+/// solution is pointless (no file, or one that can't be read).
 fn answers_solution_problem(m: &Module, l: &Lesson) -> Option<(Diagnostic, bool)> {
-    let CheckSpec::Answers { items } = &l.check else {
-        return None;
-    };
     let rel = format!(
         "solutions/{}/{}/{ANSWERS_FILE}",
         l.chapter_dir, l.lesson_dir
     );
+    if matches!(l.check, CheckSpec::Choice { .. }) {
+        let file = m.root.join(&rel);
+        return fs::symlink_metadata(&file).is_ok().then(|| {
+            let message = format!("{rel} isn't used: a choice lesson's key is in the lesson");
+            (
+                Diagnostic {
+                    file,
+                    line: None,
+                    message,
+                },
+                false,
+            )
+        });
+    }
+    // Answers-only from here: only an `answers` lesson's solution is a file.
+    let CheckSpec::Answers { items } = &l.check else {
+        return None;
+    };
     let sol_dir = m
         .root
         .join("solutions")

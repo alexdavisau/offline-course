@@ -60,13 +60,31 @@ function checkTable(text) {
   const check = tables.find((t) => t.head === "[check]");
   if (!check) return { type: null, timeoutSecs: null };
   const { type, secs } = keys(check);
+  const choice = type === "choice" ? choiceItems(tables) : null;
   const own = (k) => k.secs ?? DEFAULT_SECS[k.type] ?? 5;
   if (type === "criteria") {
     // Each item's check is its `[check.items.check]` table.
     const items = tables.filter((t) => t.head === "[check.items.check]").map(keys);
     return { type, timeoutSecs: items.reduce((n, k) => n + own(k), 0) || 5 };
   }
-  return { type, timeoutSecs: own({ type, secs }) };
+  return { type, timeoutSecs: own({ type, secs }), ...(choice ?? {}) };
+}
+
+// A choice check's items from its tables: each `[[check.items]]` starts one,
+// each `[[check.items.options]]` under it is the next letter (a, b, c, ...),
+// and `correct = true` marks the right ones. The key is the correct letters,
+// sorted and comma-joined, as the server stores a pick.
+function choiceItems(tables) {
+  const items = [];
+  for (const t of tables) {
+    if (t.head === "[[check.items]]") items.push({ options: 0, correct: [], optional: /^\s*optional\s*=\s*true\b/m.test(t.lines.join("\n")) });
+    else if (t.head === "[[check.items.options]]" && items.length) {
+      const item = items[items.length - 1];
+      const letter = "abcdefgh"[item.options++];
+      if (/^\s*correct\s*=\s*true\b/m.test(t.lines.join("\n"))) item.correct.push(letter);
+    }
+  }
+  return { choiceCounts: items.map((i) => i.options), choiceKeys: items.map((i) => i.correct.sort().join(",")), choiceOptional: items.map((i) => i.optional) };
 }
 
 // Lessons in learner order: chapters, then lessons, each sorted by folder name.
@@ -87,6 +105,9 @@ export function listLessons(moduleDir) {
         editable: Array.isArray(fm.editable) ? fm.editable : [],
         checkType: fm.check.type,
         checkTimeoutSecs: fm.check.timeoutSecs,
+        choiceCounts: fm.check.choiceCounts ?? null,
+        choiceKeys: fm.check.choiceKeys ?? null,
+        choiceOptional: fm.check.choiceOptional ?? null,
       });
     }
   }
@@ -106,6 +127,8 @@ function readTree(dir, rel = "", files = {}) {
 // A lesson's reference solution: the typed answer, the answer boxes, or the
 // files overlay (with its `.removed` paths); else `none` and why.
 export function readSolution(moduleDir, chapterDir, lessonDir, lesson) {
+  // A choice lesson has no solution file: its key is in the front matter.
+  if (lesson?.checkType === "choice") return { kind: "choice", list: lesson.choiceKeys };
   const sol = path.join(moduleDir, "solutions", chapterDir, lessonDir);
   if (!fs.existsSync(sol) || !fs.statSync(sol).isDirectory()) return { kind: "none", reason: "no solution" };
   const answers = path.join(sol, "answers.toml");

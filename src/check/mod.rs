@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use crate::module::{Lesson, RunForm, RunSpec, WorkArea};
 
 pub mod answer;
+pub mod choice;
 pub mod command;
 pub mod exec;
 pub mod files;
@@ -90,6 +91,11 @@ pub enum CheckSpec {
     Answers {
         items: Vec<AnswerItem>,
     },
+    /// Multiple-choice questions in one `answer` lesson (design section 3),
+    /// each a goal; the key is the options marked `correct`.
+    Choice {
+        items: Vec<ChoiceItem>,
+    },
     /// A program's version (design section 3.4), read from what `command`
     /// prints: pasted by the learner, or run directly by the local app.
     /// `version` is a regular expression with one capture group around the
@@ -123,6 +129,54 @@ pub struct AnswerItem {
     /// A stretch goal: shown and counted, but never blocks a pass.
     #[serde(default)]
     pub optional: bool,
+}
+
+/// One question of a `choice` check. One correct option makes it pick one,
+/// several make it "Choose N".
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoiceItem {
+    pub label: String,
+    /// Markdown, shown above the options.
+    pub question: String,
+    #[serde(default)]
+    pub hint: Option<String>,
+    /// A stretch goal: shown and counted, but never blocks a pass.
+    #[serde(default)]
+    pub optional: bool,
+    /// Lettered a, b, c… in the order written.
+    pub options: Vec<ChoiceOption>,
+}
+
+/// One option of a choice question.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoiceOption {
+    /// Inline Markdown.
+    pub text: String,
+    #[serde(default)]
+    pub correct: bool,
+    /// Shown under the option once the question is passed.
+    #[serde(default)]
+    pub why: Option<String>,
+}
+
+impl ChoiceItem {
+    /// How many options are correct: the N of "Choose N".
+    pub fn choose(&self) -> usize {
+        self.options.iter().filter(|o| o.correct).count()
+    }
+
+    /// The correct letters as stored in `answers.toml`: `"b"`, `"b,d"`.
+    pub fn key(&self) -> String {
+        self.options
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.correct)
+            .map(|(i, _)| choice::letter(i).to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -192,6 +246,17 @@ pub struct CriterionResult {
     /// `failures` without the check's `hint` text, as on [`CheckOutcome`].
     #[serde(skip)]
     pub unhinted: Option<Vec<String>>,
+    /// A passed `choice` question's `why` lines, for the options that have
+    /// one; `None` otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<Vec<ChoiceWhy>>,
+}
+
+/// An option's `why` (raw Markdown) by its letter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChoiceWhy {
+    pub letter: char,
+    pub why: String,
 }
 
 impl CriterionResult {
@@ -203,6 +268,7 @@ impl CriterionResult {
             failures: outcome.failures,
             optional,
             unhinted: outcome.unhinted,
+            why: None,
         }
     }
 }
@@ -246,6 +312,7 @@ impl CheckOutcome {
     pub fn tally_for(&self, spec: &CheckSpec) -> Tally {
         let required = match spec {
             CheckSpec::Answers { items } => Some(items.iter().filter(|i| !i.optional).count()),
+            CheckSpec::Choice { items } => Some(items.iter().filter(|i| !i.optional).count()),
             CheckSpec::Criteria { items } => Some(items.iter().filter(|i| !i.optional).count()),
             _ => None,
         };
@@ -346,9 +413,45 @@ impl CheckSpec {
             CheckSpec::Criteria { items } => items.iter().any(|i| i.check.runs_code()),
             CheckSpec::Answer { .. }
             | CheckSpec::Answers { .. }
+            | CheckSpec::Choice { .. }
             | CheckSpec::FileEquals { .. }
             | CheckSpec::FileContains { .. }
             | CheckSpec::Tool { .. } => false,
+        }
+    }
+
+    /// Whether the learner's work is `answers.toml`, one string per item:
+    /// an `answers` or `choice` check.
+    pub fn stores_answers(&self) -> bool {
+        matches!(self, CheckSpec::Answers { .. } | CheckSpec::Choice { .. })
+    }
+
+    /// Each item's label and whether it is a stretch goal, for a check that
+    /// [stores answers](Self::stores_answers).
+    pub fn answer_labels(&self) -> Option<Vec<(&str, bool)>> {
+        match self {
+            CheckSpec::Answers { items } => Some(
+                items
+                    .iter()
+                    .map(|i| (i.label.as_str(), i.optional))
+                    .collect(),
+            ),
+            CheckSpec::Choice { items } => Some(
+                items
+                    .iter()
+                    .map(|i| (i.label.as_str(), i.optional))
+                    .collect(),
+            ),
+            _ => None,
+        }
+    }
+
+    /// A `choice` check's correct answers as `answers.toml` would hold them,
+    /// one per item, stretch items included: its solution.
+    pub fn choice_key(&self) -> Option<Vec<String>> {
+        match self {
+            CheckSpec::Choice { items } => Some(items.iter().map(ChoiceItem::key).collect()),
+            _ => None,
         }
     }
 
@@ -403,6 +506,12 @@ impl CheckSpec {
                             i.name
                         ));
                     }
+                    if matches!(i.check, CheckSpec::Choice { .. }) {
+                        out.push(format!(
+                            "goal \"{}\": a choice check can't sit inside criteria — make it the lesson's own check",
+                            i.name
+                        ));
+                    }
                     if matches!(i.check, CheckSpec::Tool { .. }) {
                         out.push(format!(
                             "goal \"{}\": a tool check can't sit inside criteria — make it the lesson's own check",
@@ -414,6 +523,7 @@ impl CheckSpec {
                 out
             }
             CheckSpec::Answers { items } => answer::problems(items),
+            CheckSpec::Choice { items } => choice::problems(items),
             CheckSpec::Tool {
                 name,
                 command,
@@ -442,7 +552,7 @@ pub const CODE_REASON: &str = "this lesson runs code on your computer";
 /// error is the reason the lesson card gives for sending the learner to the
 /// local app.
 /// - `terminal` and `neovim` work areas: never.
-/// - An `answer` work area whose check is `answer`, `answers`, `tool`
+/// - An `answer` work area whose check is `answer`, `answers`, `choice`, `tool`
 ///   (pasted output only: the direct run is the local app's), or
 ///   `criteria` made only of `answer` checks: always, sandbox or not.
 /// - An `editor` whose check is `python`, `sql_rows`, or `criteria` made
@@ -456,9 +566,10 @@ pub fn runs_on_server(l: &Lesson, sandbox_on: bool) -> Result<(), &'static str> 
         WorkArea::Terminal | WorkArea::Neovim => Err(TERMINAL_REASON),
         WorkArea::Answer | WorkArea::Story => {
             let answers_only = match &l.check {
-                CheckSpec::Answer { .. } | CheckSpec::Answers { .. } | CheckSpec::Tool { .. } => {
-                    true
-                }
+                CheckSpec::Answer { .. }
+                | CheckSpec::Answers { .. }
+                | CheckSpec::Choice { .. }
+                | CheckSpec::Tool { .. } => true,
                 CheckSpec::Criteria { items } => items
                     .iter()
                     .all(|i| matches!(i.check, CheckSpec::Answer { .. })),
@@ -545,6 +656,7 @@ pub fn run_check(spec: &CheckSpec, ctx: &CheckContext) -> CheckOutcome {
         } => command::run_python(script, args, *timeout_secs, ctx),
         CheckSpec::Criteria { items } => run_criteria(items, ctx),
         CheckSpec::Answers { items } => answer::check_answers(items, ctx),
+        CheckSpec::Choice { items } => choice::check_choice(items, ctx),
         CheckSpec::Tool { .. } => tool::check_tool_output(spec, ctx.answer.unwrap_or("")),
     }
 }

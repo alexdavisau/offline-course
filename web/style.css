@@ -1072,6 +1072,64 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 
 .answer-problem { margin: 0; color: var(--fail); font-size: 14px; }
 
+/* A choice lesson: a fieldset per question, its options full-width rows. */
+.choice-items { gap: 18px; }
+
+.choice-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+
+.choice-item legend { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; padding: 0; overflow-wrap: anywhere; }
+
+.choice-label { font-weight: 600; }
+
+.choice-question > :first-child { margin-top: 0; }
+
+.choice-question > :last-child { margin-bottom: 0; }
+
+.choice-choose { color: var(--muted); font-size: 14px; font-weight: 600; }
+
+.choice-item[aria-invalid="true"] .choice-row { border-color: var(--fail); }
+
+/* The whole row is the label, so it is the tap target. */
+.choice-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.choice-row:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+
+.choice-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.choice-row.correct, .choice-row.correct:has(input:checked) { border-color: var(--pass); background: var(--pass-tint); }
+
+.answer-card .choice-row { font-weight: 400; }
+
+.answer-card .choice-question p, .answer-card .choice-why p { margin: 0 0 8px; font-size: inherit; }
+.answer-card .choice-text p { margin: 0; font-size: inherit; }
+
+.choice-row input { flex: none; width: 20px; height: 20px; margin: 0; }
+
+.choice-letter { flex: none; color: var(--muted); font-family: var(--font-mono); }
+
+.choice-text { flex: 1; min-width: 0; }
+
+.choice-why { margin: 6px 0 0 42px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+
+.choice-why > :first-child { margin-top: 0; }
+
+.choice-why > :last-child { margin-bottom: 0; }
+
+.choice-note { margin: 0; color: var(--fail); font-size: 14px; }
+
+.choice-note:empty { display: none; }
+
 /* A stretch goal or box: optional, counted apart, never blocks a pass. */
 .stretch-tag {
   display: inline-block;
