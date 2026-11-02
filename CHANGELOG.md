@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-02
+
+Phase 13: Terry avatars.
+
+### Added
+
+- Terry the Trainasaurus rex is every learner's avatar, and four variants unlock with progress: Teacher Terry at level 3, Scientist Terry at level 5, Terrydactyl at level 8, and Detective Terry for finishing every lesson of any one course. Unlocks count only the courses the learner can see.
+- An avatar picker in the preferences card (Account on the server, Profiles in the local app). Locked avatars are greyed out and say how to unlock them. A locked or unknown choice is refused with a plain message; a chosen avatar stays even if it later reads as locked.
+- The avatar shows in the header's account or profile link and beside the level ring on My progress, with an Avatars strip listing every one. A pass that unlocks one says "New avatar: …" with a Use it button.
+- With the game layer off the avatar still shows (it's identity), but locked avatars, unlock rules, the strip and the unlock line are hidden.
+- The `avatar` preference syncs like the others. Apps from 0.10.0 keep it; older apps are never sent it. `/api/progress` adds `avatar` and `avatars`, and a check reply adds `new_avatars` on the pass that unlocks one.
+- The art ships as `web/avatars/<id>.svg`, kept byte for byte with `docs/brand/avatars/` by a test.
+
 ## [0.11.0] - 2026-11-02
 
 Phase 11: the multiple-choice check.
