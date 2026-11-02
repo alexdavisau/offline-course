@@ -45,8 +45,12 @@ test("the picker: unlocked tiles pick, the current one is pressed, locked ones s
   assert.equal(terry.attrs["aria-pressed"], "false");
   assert.equal(teacher.attrs["aria-pressed"], "true");
   assert.match(teacher.className, /current/);
-  // Locked: disabled, greyed, and the rule is in its name and on the tile.
-  assert.ok("disabled" in scientist.attrs);
+  // Locked: aria-disabled but still focusable (Tab reaches it, so its
+  // rule is read out), greyed, and the rule is in its name and on the tile.
+  assert.ok(!("disabled" in scientist.attrs));
+  assert.equal(scientist.attrs["aria-disabled"], "true");
+  assert.ok(!("aria-pressed" in scientist.attrs));
+  assert.ok(!("aria-disabled" in terry.attrs));
   assert.match(scientist.className, /locked/);
   assert.equal(scientist.attrs["aria-label"], "Scientist Terry, locked. Reach level 5");
   assert.match(scientist.textContent, /Reach level 5/);

@@ -49,8 +49,8 @@ export function visibleAvatars(avatars, game) {
 
 /**
  * The picker: a row of round tiles, one button each. Unlocked tiles pick
- * that avatar (the current one is pressed); locked ones are disabled and
- * say how to unlock them. `onPick(id)` saves the choice. Returns `{el, show}`;
+ * that avatar (the current one is pressed); locked ones are aria-disabled,
+ * still focusable, and say how to unlock them. `onPick(id)` saves the choice. Returns `{el, show}`;
  * `show(id)` marks another as current.
  */
 export function avatarPicker({ avatars, current, game, onPick }) {
@@ -64,7 +64,9 @@ export function avatarPicker({ avatars, current, game, onPick }) {
         class: `avatar-tile${a.unlocked ? "" : " locked"}`,
         "aria-label": label,
         title: label,
-        disabled: !a.unlocked,
+        // Not `disabled`: Tab still reaches a locked tile, so its name
+        // (with the rule) is read out; a click on it does nothing.
+        "aria-disabled": a.unlocked ? null : "true",
         "data-avatar": a.id,
         onclick: () => {
           if (a.unlocked) onPick(a.id);

@@ -692,11 +692,11 @@ button.danger:hover:not(:disabled) { border-color: var(--fail); color: var(--fai
   cursor: pointer;
 }
 
-.avatar-tile:hover:not(:disabled) { border-color: var(--track); }
+.avatar-tile:hover:not([aria-disabled="true"]) { border-color: var(--track); }
 
 .avatar-tile.current { border-color: var(--accent); }
 
-.avatar-tile:disabled { cursor: not-allowed; color: var(--muted); }
+.avatar-tile[aria-disabled="true"] { cursor: not-allowed; color: var(--muted); }
 
 .avatar-tile-name { overflow-wrap: anywhere; }
 
