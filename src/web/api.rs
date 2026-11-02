@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::auth::{current_user, server_state};
-use super::prefs::{game_off, hide_game};
+use super::prefs::{game_off, hide_game, learner_prefs};
 use super::trust::{refuse_untrusted, Action};
 use super::{
     error, resolve_learner, resolve_learner_user, ApiError, ApiJson, AppRole, AppState, ModuleSet,
@@ -23,6 +23,7 @@ use super::{
 };
 use crate::accounts::files::conflict_name;
 use crate::accounts::{unix_seconds, User, UserRole};
+use crate::avatars;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::choice::letter;
 use crate::check::command::run_process;
@@ -1650,14 +1651,34 @@ async fn check_and_record(
         attempt.detail["story"] = story;
     }
     state.store.append(&attempt).map_err(internal)?;
+    let game = !game_off(&state, &who)?;
     let mut xp_awarded = 0;
+    let mut new_avatars = Vec::new();
     if outcome.passed {
         let passed = json!({"revision": t.lesson().revision});
         let pass = event(&state, &g, &t, EventKind::Passed, passed);
-        xp_awarded = state
+        // The avatars this pass unlocks (Avatars_Design section 5): the
+        // learner's own lessons only, never a table's, and only with the
+        // game layer on. Worked out from the same history the XP is.
+        let own = game && matches!(g, Gate::Own { .. });
+        let set = state.modules.snapshot();
+        let visible: Option<Vec<&Module>> = if own {
+            let viewer = viewer(&state, &headers)?;
+            Some(set.modules.iter().filter(|m| viewer.sees(&m.id)).collect())
+        } else {
+            None
+        };
+        (xp_awarded, new_avatars) = state
             .store
             .append_after(&pass, |history| {
-                game::xp_for_new_pass(history, t.module(), t.lesson())
+                let xp = game::xp_for_new_pass(history, t.module(), t.lesson());
+                let unlocked = visible.as_deref().map_or_else(Vec::new, |modules| {
+                    let before = avatars::Standing::of(history, modules);
+                    let mut after = history.to_vec();
+                    after.push(pass.clone());
+                    avatars::newly_unlocked(&before, &avatars::Standing::of(&after, modules))
+                });
+                (xp, unlocked)
             })
             .map_err(internal)?;
     }
@@ -1671,8 +1692,12 @@ async fn check_and_record(
     } else {
         outcome_json(&outcome, &t.module().id)?
     };
-    if !game_off(&state, &who)? {
+    if game {
         body["xp_awarded"] = json!(xp_awarded);
+    }
+    // Present only on the pass that crossed a line.
+    if !new_avatars.is_empty() {
+        body["new_avatars"] = json!(new_avatars);
     }
     // The saved draft's `seq` for the next Check, and any conflict copy.
     if let Some(saved) = saved {
@@ -2218,29 +2243,48 @@ fn progress_body(state: AppState, headers: HeaderMap, q: HashMap<String, String>
             })?,
     };
     let events = state.store.events_for(&who.id).map_err(internal)?;
-    let set = state.modules.snapshot();
     // Only the courses this person can see count ([`visibility`]).
-    let viewer = viewer(&state, &headers)?;
-    let visible: Vec<Module>;
-    let modules = if viewer.sees_everything() {
-        &set.modules[..]
-    } else {
-        visible = set
-            .modules
-            .iter()
-            .filter(|m| viewer.sees(&m.id))
-            .cloned()
-            .collect();
-        &visible[..]
-    };
-    let summary = game::summarise(&events, modules, tz, now());
+    let summary = with_visible_modules(&state, &headers, |modules| {
+        game::summarise(&events, modules, tz, now())
+    })?;
     let mut body = serde_json::to_value(&summary).map_err(internal)?;
-    let game = !game_off(&state, &who)?;
+    // The avatars (Avatars_Design section 5): the chosen one, always shown,
+    // and every one with whether it is unlocked, from the same numbers.
+    let prefs = learner_prefs(&state, &who)?;
+    let standing = avatars::Standing::from_parts(
+        summary.xp,
+        summary.modules.iter().map(|m| (m.done, m.total)),
+    );
+    body["avatar"] = json!(avatars::resolve(prefs.avatar.as_deref()).id);
+    body["avatars"] = serde_json::to_value(avatars::listing(&standing)).map_err(internal)?;
+    let game = !prefs.game_off();
     if !game {
         hide_game(&mut body);
     }
     body["game"] = json!(game);
     Ok(Json(body).into_response())
+}
+
+/// Runs `f` on the courses this request's user can see ([`visibility`]):
+/// every loaded module for someone who sees everything, else a copy of
+/// just theirs.
+pub(super) fn with_visible_modules<R>(
+    state: &AppState,
+    headers: &HeaderMap,
+    f: impl FnOnce(&[Module]) -> R,
+) -> Result<R, ApiError> {
+    let set = state.modules.snapshot();
+    let viewer = viewer(state, headers)?;
+    if viewer.sees_everything() {
+        return Ok(f(&set.modules));
+    }
+    let visible: Vec<Module> = set
+        .modules
+        .iter()
+        .filter(|m| viewer.sees(&m.id))
+        .cloned()
+        .collect();
+    Ok(f(&visible))
 }
 
 /// The Run button (design §3.7): runs the lesson's `[run]` table in the
