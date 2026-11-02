@@ -341,7 +341,15 @@ async fn the_check_and_progress_work_out_the_same_standing() {
     let local = Local::big();
     let (of, parts) = local.standings();
     assert_eq!(of, parts);
-    for key in ["01-hello", "02-file", "03-hello2", "06-file2", "07-file3", "04-hello3", "05-hello4"] {
+    for key in [
+        "01-hello",
+        "02-file",
+        "03-hello2",
+        "06-file2",
+        "07-file3",
+        "04-hello3",
+        "05-hello4",
+    ] {
         if key.contains("file") {
             local.pass_project(key).await;
         } else {

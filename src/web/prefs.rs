@@ -131,8 +131,12 @@ async fn put_prefs(
     check(&body).map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, e.0))?;
     if let Some(chosen) = body.get("avatar").and_then(Value::as_str) {
         // The history read and the course copy, off the async workers.
-        let (state, headers, who, chosen) =
-            (state.clone(), headers.clone(), who.clone(), chosen.to_string());
+        let (state, headers, who, chosen) = (
+            state.clone(),
+            headers.clone(),
+            who.clone(),
+            chosen.to_string(),
+        );
         blocking(move || avatar_check(&state, &headers, &who, &chosen)).await?;
     }
     let prefs = match (server_state(&state), &state.sync) {

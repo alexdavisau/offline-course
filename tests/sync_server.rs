@@ -1119,7 +1119,10 @@ async fn a_pushed_locked_avatar_keeps_the_stored_one() {
     assert_eq!(v["accepted"], 1, "{v}");
     assert_eq!(v["prefs"], "stored", "{v}");
     assert_eq!(stored_avatar(), None);
-    assert_eq!(s.server().prefs.current(&alex.id).unwrap().game, Some(false));
+    assert_eq!(
+        s.server().prefs.current(&alex.id).unwrap().game,
+        Some(false)
+    );
     let (status, v) = s
         .push(
             &token,

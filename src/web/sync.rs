@@ -32,8 +32,8 @@ use crate::accounts::files::{
 };
 use crate::accounts::prefs::{self, set_if_newer_in, PrefsProblem};
 use crate::accounts::{unix_seconds, User};
-use crate::courses::visibility::Viewer;
 use crate::avatars;
+use crate::courses::visibility::Viewer;
 use crate::module::Module;
 use crate::progress::{
     claim_link, event_owner, events_in, identity_set, insert_event, is_team_id, link_owner, Event,

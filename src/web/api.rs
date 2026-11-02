@@ -1675,9 +1675,9 @@ async fn check_and_record(
             .store
             .append_after(&pass, |history| {
                 let xp = game::xp_for_new_pass(history, t.module(), t.lesson());
-                let unlocked = visible.as_deref().map_or_else(Vec::new, |modules| {
-                    pass_unlocks(history, modules, &t, xp)
-                });
+                let unlocked = visible
+                    .as_deref()
+                    .map_or_else(Vec::new, |modules| pass_unlocks(history, modules, &t, xp));
                 (xp, unlocked)
             })
             .map_err(internal)?;
