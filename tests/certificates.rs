@@ -323,6 +323,45 @@ fn a_revision_without_a_new_version_counts_against_old_passes() {
     assert_eq!(certificate::completed_at(&events, &m), None);
 }
 
+/// A history spanning versions, where one lesson was revised and the other
+/// was not: re-passing only the revised lesson at the current version
+/// earns the certificate, and the unrevised lesson's old pass still counts.
+#[test]
+fn an_unrevised_lessons_old_pass_still_counts() {
+    let dir = mini_with("");
+    let root = dir.path().join("mini");
+    let m = revise(&root, "02-file", "0.2.0");
+    let events = vec![
+        pass("01-hello", 100, 1),
+        pass("02-file", 200, 1),
+        event(EventKind::Attempt, "02-file", 300, 2, "0.2.0"),
+        event(EventKind::Passed, "02-file", 400, 2, "0.2.0"),
+    ];
+    // Earned at 200 under 0.1.0, and kept.
+    assert_eq!(certificate::completed_at(&events, &m), Some(200));
+    // A learner who only started 01-hello under 0.1.0 and finished at 0.2.0.
+    let later = vec![
+        pass("01-hello", 100, 1),
+        event(EventKind::Passed, "02-file", 400, 2, "0.2.0"),
+    ];
+    assert_eq!(certificate::completed_at(&later, &m), Some(400));
+}
+
+/// Complete now always means a certificate, even when the history knows a
+/// revision newer than the one the module has today.
+#[test]
+fn complete_now_always_has_a_certificate() {
+    let m = load("");
+    let events = vec![
+        event(EventKind::Attempt, "02-file", 100, 3, "0.1.0"),
+        pass("01-hello", 200, 1),
+        pass("02-file", 300, 1),
+    ];
+    let done = trainer::progress::done_keys(&events, &m);
+    assert!(course_complete(&m, &done));
+    assert_eq!(certificate::completed_at(&events, &m), Some(300));
+}
+
 /// The number of lessons on a certificate counts the passes up to the
 /// moment it was earned, so a reprint later says the same.
 #[test]

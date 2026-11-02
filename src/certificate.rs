@@ -93,9 +93,13 @@ pub fn completed_at(events: &[Event], m: &Module) -> Option<i64> {
                 let Some(&rev) = passed.get(l.key.as_str()) else {
                     return false;
                 };
-                let mut need = known.get(l.key.as_str()).copied().unwrap_or(0);
+                // A revision above the lesson's current one (a failed attempt
+                // on a newer copy, or a module put back to an older version)
+                // never raises the bar past what passes today.
+                let current = u64::from(l.revision);
+                let mut need = known.get(l.key.as_str()).copied().unwrap_or(0).min(current);
                 if at_current {
-                    need = need.max(u64::from(l.revision));
+                    need = need.max(current);
                 }
                 rev >= need
             })
