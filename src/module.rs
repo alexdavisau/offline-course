@@ -629,6 +629,7 @@ fn load_lesson(
         diags.push(diag(&file, Some(line), message));
     }
 
+    // One test per type, each naming its own type (choice just below).
     if raw.as_ref().is_some_and(|r| {
         matches!(r.check, CheckSpec::Answers { .. }) && r.work_area != WorkArea::Answer
     }) {

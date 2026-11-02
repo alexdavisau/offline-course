@@ -894,6 +894,7 @@ fn answers_solution_problem(m: &Module, l: &Lesson) -> Option<(Diagnostic, bool)
             )
         });
     }
+    // Answers-only from here: only an `answers` lesson's solution is a file.
     let CheckSpec::Answers { items } = &l.check else {
         return None;
     };

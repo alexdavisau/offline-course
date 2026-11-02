@@ -156,7 +156,13 @@ fn reason(msg: &str) -> Reason {
     if msg == TEXT_NULL_NUDGE {
         return Reason::TextNull;
     }
-    if ["type an answer first", "write a query first"].contains(&msg) {
+    if [
+        "type an answer first",
+        "write a query first",
+        "pick an answer first",
+    ]
+    .contains(&msg)
+    {
         return Reason::NoAnswer;
     }
     if msg == TOO_LONG {
@@ -216,6 +222,10 @@ fn shapes() -> &'static [(Regex, Reason)] {
             (timeout, Reason::TimedOut),
             (r"it took longer than \d+ s — .*".into(), Reason::TimedOut),
             (r#"you answered ".*", which isn't right(?: — .*)?"#.into(), Reason::WrongAnswer),
+            // A `choice` question (`check::choice`): a wrong set, with or
+            // without its hint, or a pick that isn't an option.
+            (r"that isn't right(?: — .*)?".into(), Reason::WrongAnswer),
+            (r"that isn't one of the options".into(), Reason::WrongAnswer),
             // A setup lesson's `tool` check (`check::tool`): the program's
             // name and the versions, never kept.
             (r"found .+ \S+; this course needs \S+ or later".into(), Reason::WrongAnswer),
@@ -277,6 +287,10 @@ pub const KNOWN_SHAPES: &[(&str, Reason)] = &[
     ("you answered \"blue\", which isn't right", Reason::WrongAnswer),
     ("you answered \"blue\", which isn't right — it's a colour", Reason::WrongAnswer),
     ("type an answer first", Reason::NoAnswer),
+    ("pick an answer first", Reason::NoAnswer),
+    ("that isn't right", Reason::WrongAnswer),
+    ("that isn't right — the doses were changed", Reason::WrongAnswer),
+    ("that isn't one of the options", Reason::WrongAnswer),
     ("found Neovim 0.9.5; this course needs 0.10 or later", Reason::WrongAnswer),
     (
         "no version found in that output: run nvim --version and paste everything it prints",

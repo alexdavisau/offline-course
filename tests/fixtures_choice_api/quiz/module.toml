@@ -1,0 +1,5 @@
+id = "choice-api"
+version = "0.1.0"
+title = "Choice API"
+kind = "tech"
+summary = "A fixture module for the choice check's routes."

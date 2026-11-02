@@ -24,6 +24,7 @@ use super::{
 use crate::accounts::files::conflict_name;
 use crate::accounts::{unix_seconds, User, UserRole};
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
+use crate::check::choice::letter;
 use crate::check::command::run_process;
 use crate::check::exec::{Exec, NoExec};
 use crate::check::files::safe_join;
@@ -32,7 +33,7 @@ use crate::check::tool::{
     direct_unreadable_message, shown_command, ToolMode, TOOL_TIMEOUT_SECS,
 };
 use crate::check::{
-    run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec,
+    run_button, run_runs_on_server, runs_on_server, AnswerItem, CheckOutcome, CheckSpec, ChoiceItem,
 };
 use crate::courses::visibility::{self, Viewer};
 use crate::eventmode::gate::{self as event_gate, Gate, ModuleView, TableGate};
@@ -1075,11 +1076,15 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         CheckSpec::Criteria { items } => {
             items.iter().map(|i| (i.name.as_str(), i.optional)).unzip()
         }
-        CheckSpec::Answers { items } => {
-            items.iter().map(|i| (i.label.as_str(), i.optional)).unzip()
-        }
-        _ => (vec![], vec![]),
+        // `answers` boxes and `choice` questions.
+        check => check
+            .answer_labels()
+            .unwrap_or_default()
+            .into_iter()
+            .unzip(),
     };
+    // Typed boxes: an `answers` lesson only (a choice lesson has
+    // `choice_items` instead).
     let answer_boxes: Vec<Value> = answer_items(l)
         .unwrap_or_default()
         .iter()
@@ -1122,6 +1127,10 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         "conflicts": conflicts,
         "xp": xp,
     });
+    // A choice lesson's questions and lettered options; never its key.
+    if let CheckSpec::Choice { items } = &l.check {
+        body["choice_items"] = choice_items(items, &m.id);
+    }
     // A setup lesson's `tool` check (design section 3.4): the command the
     // learner runs, whether this app may run it itself (the local app
     // only), and the OS family it runs on, which the page compares with
@@ -1334,7 +1343,8 @@ struct CheckBody {
     direct: bool,
 }
 
-/// The boxes of an `answers` lesson; `None` for any other lesson.
+/// The typed boxes of an `answers` lesson; `None` for any other lesson,
+/// a `choice` one included (its questions aren't boxes).
 fn answer_items(l: &Lesson) -> Option<&[AnswerItem]> {
     match &l.check {
         CheckSpec::Answers { items } => Some(items),
@@ -1342,9 +1352,59 @@ fn answer_items(l: &Lesson) -> Option<&[AnswerItem]> {
     }
 }
 
-/// An answers draft from the client: never more answers than boxes.
+/// A choice lesson's questions as the page gets them (design section
+/// 3.5): label, question, whether it is a stretch goal, how many options
+/// to choose and the lettered options, Markdown rendered as hints are.
+/// Never which options are correct, nor their `why` lines.
+fn choice_items(items: &[ChoiceItem], module_id: &str) -> Value {
+    items
+        .iter()
+        .map(|i| {
+            let options: Vec<Value> = i
+                .options
+                .iter()
+                .enumerate()
+                .map(|(n, o)| {
+                    json!({"letter": letter(n).to_string(), "text_html": render(&o.text, module_id)})
+                })
+                .collect();
+            json!({
+                "label": i.label,
+                "question_html": render(&i.question, module_id),
+                "optional": i.optional,
+                "choose": i.choose(),
+                "options": options,
+            })
+        })
+        .collect()
+}
+
+/// A check outcome as the page gets it: each passed choice question's
+/// `why` lines (raw Markdown in the outcome) rendered, as
+/// `[{letter, html}]`.
+fn outcome_json(outcome: &CheckOutcome, module_id: &str) -> Result<Value, ApiError> {
+    let mut v = serde_json::to_value(outcome).map_err(internal)?;
+    let goals = v.get_mut("criteria").and_then(Value::as_array_mut);
+    for c in goals.into_iter().flatten() {
+        let Some(why) = c.get("why").and_then(Value::as_array) else {
+            continue;
+        };
+        let shown: Vec<Value> = why
+            .iter()
+            .map(|w| {
+                let md = w["why"].as_str().unwrap_or("");
+                json!({"letter": w["letter"], "html": render(md, module_id)})
+            })
+            .collect();
+        c["why"] = Value::Array(shown);
+    }
+    Ok(v)
+}
+
+/// An answers draft from the client: never more answers than boxes (or
+/// choice questions).
 fn checked_answers(l: &Lesson, answers: &[String]) -> Result<(), ApiError> {
-    let boxes = answer_items(l).map_or(0, <[AnswerItem]>::len);
+    let boxes = l.check.answer_labels().map_or(0, |labels| labels.len());
     if answers.len() > boxes {
         return Err(error(
             StatusCode::BAD_REQUEST,
@@ -1446,8 +1506,9 @@ async fn check_and_record(
     } else {
         ToolMode::Pasted
     };
-    // `answers` belongs to answers lessons only; other lessons ignore it.
-    let answers = answers.filter(|_| answer_items(t.lesson()).is_some());
+    // `answers` belongs to answers and choice lessons only; other lessons
+    // ignore it.
+    let answers = answers.filter(|_| t.lesson().check.stores_answers());
     if let Some(a) = &answers {
         checked_answers(t.lesson(), a)?;
     }
@@ -1608,7 +1669,7 @@ async fn check_and_record(
             "optional_met": tally.optional_met,
         })
     } else {
-        serde_json::to_value(&outcome).map_err(internal)?
+        outcome_json(&outcome, &t.module().id)?
     };
     if !game_off(&state, &who)? {
         body["xp_awarded"] = json!(xp_awarded);
@@ -1727,7 +1788,7 @@ fn answers_lesson(
     let t = Target::find(state, headers, id, key)?;
     let g = gate(state, who, &t, a)?;
     refuse_unless_runs_here(state, &t)?;
-    if answer_items(t.lesson()).is_none() {
+    if !t.lesson().check.stores_answers() {
         return Err(error(
             StatusCode::NOT_FOUND,
             "this lesson has no answer boxes",
@@ -2282,6 +2343,16 @@ async fn server_run(state: AppState, who: Learner, g: Gate, t: Target) -> ApiRes
 /// file went; one that isn't UTF-8 text also has `"binary": true` and no
 /// content.
 fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
+    // A choice lesson's key is in the lesson: each question with its
+    // letters, stretch questions included.
+    if let (CheckSpec::Choice { items }, Some(key)) = (&l.check, l.check.choice_key()) {
+        let content: String = items
+            .iter()
+            .zip(key)
+            .map(|(i, k)| format!("{}: {}\n", i.label, k.replace(',', ", ")))
+            .collect();
+        return Ok(vec![json!({"name": "Answers", "content": content})]);
+    }
     let sol = m
         .root
         .join("solutions")
@@ -2472,11 +2543,12 @@ async fn preview_check(
         return Err(local_only());
     }
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Preview)?;
+    let module_id = t.module().id.clone();
     let res = tokio::task::spawn_blocking(move || preview_run(&state, t.module(), t.lesson()))
         .await
         .map_err(join_error)?;
     match res {
-        Ok(outcome) => Ok(Json(outcome).into_response()),
+        Ok(outcome) => Ok(Json(outcome_json(&outcome, &module_id)?).into_response()),
         Err(msg) => Err(error(StatusCode::NOT_FOUND, msg)),
     }
 }

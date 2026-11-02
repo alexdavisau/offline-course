@@ -159,6 +159,27 @@ fn m8_and_constant_shapes() {
     }
 }
 
+/// The choice check's messages (Phase 11): no pick is NoAnswer; a wrong
+/// set, with or without its hint, and a pick that isn't an option are
+/// WrongAnswer, never Other.
+#[test]
+fn choice_shapes() {
+    let cases: &[(&str, Reason)] = &[
+        ("pick an answer first", Reason::NoAnswer),
+        ("that isn't right", Reason::WrongAnswer),
+        ("that isn't right — x", Reason::WrongAnswer),
+        ("that isn't one of the options", Reason::WrongAnswer),
+    ];
+    for &(s, reason) in cases {
+        assert_eq!(bucket(s, &[]), (None, reason), "{s:?}");
+    }
+    let goals = ["Item 1"];
+    assert_eq!(
+        bucket("Item 1: that isn't right — x", &goals),
+        (Some(GoalLabel(0)), Reason::WrongAnswer)
+    );
+}
+
 /// Learner text of any shape inside a known message never changes the
 /// bucket's anchor: the prefix decides, then the suffix.
 #[test]

@@ -357,6 +357,45 @@ fn invalid_module_bundle_not_installed() {
     refused(&b, "no module.toml");
 }
 
+/// An older app meets a check type it doesn't know (Phase 11, spec 5): the
+/// bundle is refused as invalid and the library is as it was.
+#[test]
+fn unknown_check_type_bundle_not_installed() {
+    let data = tempfile::tempdir().unwrap();
+    // Something already installed, which must stay exactly as it was.
+    bundle::install(data.path(), &sync_bundle()).unwrap();
+    let before = tree(&data.path().join("modules"));
+
+    let mut b = sync_bundle();
+    b.version = "0.2.0".into();
+    let f = b
+        .files
+        .iter_mut()
+        .find(|f| f.path == "01-ch/02-answer/lesson.md")
+        .unwrap();
+    let text = String::from_utf8(base64::decode(&f.data_b64).unwrap()).unwrap();
+    let start = text.find("[check]").expect("a check table");
+    let end = text[start..].find("+++").unwrap() + start;
+    let replaced = format!(
+        "{}[check]\ntype = \"nonsense\"\n{}",
+        &text[..start],
+        &text[end..]
+    );
+    f.data_b64 = b64(replaced.as_bytes());
+
+    let errs = bundle::install(data.path(), &b).unwrap_err();
+    assert!(
+        errs.iter().any(
+            |d| d.file == Path::new("sync@0.2.0/01-ch/02-answer/lesson.md")
+                && d.message.contains("nonsense")
+        ),
+        "{errs:?}"
+    );
+    let shown = trainer::sync::client::DownloadError::Invalid(errs).to_string();
+    assert!(shown.contains("wasn't installed"), "{shown}");
+    assert_eq!(tree(&data.path().join("modules")), before);
+}
+
 /// The shell module's solutions delete starter files with `.removed`
 /// (AUTHORING §9). The list is the one dotfile a bundle carries, so a
 /// downloaded copy validates, previews and shows its answers as the
