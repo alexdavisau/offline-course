@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-11-03
+
+Phase 14: completion certificates.
+
+### Added
+
+- A learner who completes a course gets a certificate: "<name> has completed <course>", or "has solved" for a case, with the date it was first complete (in their own time zone), the lessons passed, the deployment's name as issuer and their chosen avatar. It is a page at `#/certificate/<course>`, laid out for A4 landscape; **Download PDF** opens the browser's print window, whose "Save as PDF" makes the file. Printing hides the app around it, and the sheet stays cream in dark mode.
+- A course page says "You've completed this course" (or "solved") with a **Certificate** link once it is earned, and My progress has a **Certificate** link on each such course. Certificates show with the game layer off too: they are a record, not score.
+- `module.toml` takes an optional `[certificate]` table: `phrase` (1 to 30 characters; the default is "solved" for a `case` and "completed" otherwise) and `complete_when` (lesson keys that complete the course; without it, every lesson). `trainer validate` reports a bad phrase, an empty list, a repeated key and a key that names no lesson.
+- `GET /api/certificate/{id}` answers the certificate when it is earned, else `{complete: false, title, done, total, remaining}`; a hidden course answers 404 like any unknown one. `/api/progress` modules add `complete` and `certificate`, the course page adds `certificate`, and `/api/theme` adds `app_name`, the one place the header and the issuer get the deployment's name.
+
+### Changed
+
+- Case 0 and Case 1 (0.1.2) are complete when their final lesson, "Five decisions", is passed, by the SQL route or the route without SQL. Re-import both on each server.
+- Detective Terry unlocks on the same rule as a certificate, so a case solved by one route counts.
+- A certificate stays once earned, even if a later revision reopens one of the course's lessons.
+
 ## [0.12.0] - 2026-11-02
 
 Phase 13: Terry avatars.
