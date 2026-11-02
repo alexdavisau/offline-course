@@ -11,7 +11,7 @@ services:
     # see deploy/README.md. Rolling back is not a tag swap: an older image
     # may not know this file's flags. Put back the previous image and its
     # compose together (deploy/compose.prev.yml; deploy/README.md, "Rollback").
-    image: trainer-local:2026-11-03-aa982cf
+    image: trainer-local:2026-11-03-f13d254
     container_name: trainer
     restart: unless-stopped
     # Docker's bundled init (tini) is PID 1 and forwards SIGTERM, so a stop
