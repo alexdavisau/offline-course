@@ -1,6 +1,6 @@
 [package]
 name = "trainer"
-version = "0.11.0"
+version = "0.11.1"
 edition = "2021"
 # `cargo run` runs the app; trainer-test-helper is for tests only.
 default-run = "trainer"
@@ -15,6 +15,14 @@ path = "src/lib.rs"
 [[bin]]
 name = "trainer"
 path = "src/main.rs"
+
+# The macOS app's entry point (Contents/MacOS/offline-course): starts
+# `trainer local --open` beside it in the background (Phase 12).
+[[bin]]
+name = "offline-course"
+path = "src/bin/offline-course.rs"
+test = false
+doc = false
 
 # Tests only: a portable child program for the check and terminal tests, so
 # they run on Windows too (src/bin/trainer-test-helper.rs). The packages and
