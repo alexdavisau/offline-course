@@ -33,8 +33,11 @@ use crate::accounts::files::{
 use crate::accounts::prefs::{self, set_if_newer_in, PrefsProblem};
 use crate::accounts::{unix_seconds, User};
 use crate::courses::visibility::Viewer;
+use crate::avatars;
+use crate::module::Module;
 use crate::progress::{
-    claim_link, event_owner, identity_set, insert_event, is_team_id, link_owner, Event, EventKind,
+    claim_link, event_owner, events_in, identity_set, insert_event, is_team_id, link_owner, Event,
+    EventKind,
 };
 use crate::server::ServerState;
 use crate::sync::bundle::{self, BuildError, MAX_WIRE_BYTES};
@@ -556,6 +559,15 @@ fn apply_push(
     now: i64,
 ) -> Result<PushResponse, ApiError> {
     let user = &auth.user;
+    // The courses `user` can see, for a pushed avatar's unlock: read
+    // before the transaction, and only when the push carries one.
+    let set = state.modules.snapshot();
+    let pushed_avatar = prefs.as_ref().is_some_and(|p| p.get("avatar").is_some());
+    let viewer = pushed_avatar.then(|| Viewer::load(state, Some(user)));
+    let visible: Vec<&Module> = match &viewer {
+        Some(v) => set.modules.iter().filter(|m| v.sees(&m.id)).collect(),
+        None => Vec::new(),
+    };
     let pushed: Vec<Pushed> = body
         .events
         .into_iter()
@@ -615,6 +627,7 @@ fn apply_push(
         }
         let prefs = match (prefs, &body.prefs) {
             (Some(p), Some(pushed)) => {
+                let p = without_locked_avatar(conn, &user.id, p, &visible)?;
                 let stored =
                     set_if_newer_in(conn, &user.id, &p, pushed.updated_at).map_err(prefs_error)?;
                 Some(if stored {
@@ -635,12 +648,46 @@ fn apply_push(
     })
 }
 
+/// A push's preferences without their `avatar` when it is one this server
+/// knows, isn't the stored choice and is locked for `user` by the server's
+/// own standing: their events (this push's included) over the courses they
+/// can see, `visible`. The stored choice then stays. The rest of the push
+/// is kept, so a device's files still sync. An avatar this server doesn't
+/// know is a later app's, kept as sent, as `PUT /api/prefs` can't check it
+/// either way.
+fn without_locked_avatar(
+    conn: &Connection,
+    user: &str,
+    mut prefs: Value,
+    visible: &[&Module],
+) -> Result<Value, ApiError> {
+    let Some(chosen) = prefs.get("avatar").and_then(Value::as_str) else {
+        return Ok(prefs);
+    };
+    if avatars::find(chosen).is_none() {
+        return Ok(prefs);
+    }
+    let stored = prefs::current_in(conn, user).map_err(internal)?.avatar;
+    if stored.as_deref() == Some(chosen) {
+        return Ok(prefs);
+    }
+    let events = events_in(conn, user).map_err(internal)?;
+    let standing = avatars::Standing::of(&events, visible);
+    if avatars::choice_problem(chosen, &standing, stored.as_deref()).is_some() {
+        if let Some(o) = prefs.as_object_mut() {
+            o.remove("avatar");
+        }
+    }
+    Ok(prefs)
+}
+
 /// Stores a device's events, working files and preferences, all or
 /// nothing. Events are idempotent on `event_id`, so a retried push is
 /// harmless; each refused event comes back in `rejected` with its reason
 /// and nothing of it is kept, while the rest of the batch is. Files go
 /// through the same conflict rule as a page save (`base_seq`), each
-/// answered in order. Preferences: the later `updated_at` wins.
+/// answered in order. Preferences: the later `updated_at` wins, less a
+/// locked avatar ([`without_locked_avatar`]).
 ///
 /// The whole push is refused, with nothing written, for a file the lesson
 /// doesn't keep (422), a file or lesson over its size cap (413) or a time

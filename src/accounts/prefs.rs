@@ -342,6 +342,15 @@ fn write(
     Ok(n == 1)
 }
 
+/// The user's stored preferences on any connection to `progress.db`
+/// (inside a sync push's transaction), or the defaults before the first save.
+pub fn current_in(conn: &Connection, user: &str) -> anyhow::Result<Prefs> {
+    match PrefsStore::row(conn, user)? {
+        Some((json, _)) => Ok(serde_json::from_str(&json)?),
+        None => Ok(Prefs::default()),
+    }
+}
+
 /// [`PrefsStore::set_if_newer`] on any connection to `progress.db`, inside
 /// the caller's transaction (a sync push).
 pub fn set_if_newer_in(

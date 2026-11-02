@@ -706,6 +706,14 @@ pub fn identity_set(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<S
     Ok(ids)
 }
 
+/// [`ProgressStore::events_for`] on `conn` (inside the caller's
+/// transaction), per row as [`ProgressStore::append_after`] reads it: a row
+/// that doesn't read is left out.
+pub fn events_in(conn: &Connection, learner_id: &str) -> anyhow::Result<Vec<Event>> {
+    let ids = identity_set(conn, learner_id)?;
+    Ok(read_events_tolerant(conn, &ids)?.0)
+}
+
 /// Appends `e` under the next `seq` unless its `event_id` is stored:
 /// `true` when it was new. One statement, so the `seq` it takes is read
 /// and used under the same write lock. Inside a [`ProgressStore::write`]
