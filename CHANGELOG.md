@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-02
+
+Phase 11: the multiple-choice check.
+
+### Added
+
+- A `choice` check type for multiple-choice questions. Pick one (round buttons) or pick several ("Choose N" tick boxes, capped at N). A question passes only when the picks are exactly the correct set. A wrong answer never says which picks were wrong, and the answer key never reaches the page. Each option's "why" shows after the question is passed, and Show answer lists the letters.
+- Choice checks work in events (hints are withheld and only a count is shown) and in Insights (new failure reasons).
+- The course tester plays choice lessons clean and messy.
+- AUTHORING section 5.8 describes the choice check; the python and tool sections are renumbered to 5.9 and 5.10.
+
+### Changed
+
+- Security basics, part 2 0.2.0: chapter 10's practice questions (4 lessons, 23 questions) use the choice check instead of typed letters. Their progress restarts (revision 2).
+
 ## [0.10.1] - 2026-11-01
 
 Windows fixes found by the first full Windows CI run.
