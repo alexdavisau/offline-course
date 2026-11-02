@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Shell 0.3.0: three new chapters, **Reading and redirecting** (`head`, `tail`, `wc`, standard output and standard error, `>>`, `2>`, `2>&1`, SHA-256 fingerprints, `diff`), **Pipes and filters** (`|`, `grep`, `grep -i`, `grep -v`, `cut`, `sort`, `sort -u`, `uniq -c`) and **Finding things** (`find` by name, type and age, `grep -r`, `xargs`, `find -print0` with `xargs -0`), 30 lessons, each chapter ending in a project for Larkspur Freight's IT lead. The course grows from 26 to 56 lessons. Re-import it on each server.
+- The shell course's check helpers gain `first_number`, `count_pairs`, `path_set` and `sha256_of`. Its logs and lists come from a seeded generator, `modules/shell/_lib/make_fixtures.py`, which also writes the literals each check compares with; `tests/shell_fixtures.rs` fails if a fixture or a literal drifts from it, and `tests/shell_lessons.rs` runs every shell check's starter, solution and recorded mistakes (`tests/fixtures_shell_variants/`) under `sh`, `dash`, `bash` and `bash --posix`.
+
+### Changed
+
+- The Shell course has no `complete_when`, so a Shell certificate already earned is hidden until its holder passes the new lessons; it shows again once they are done.
+
 ## [0.14.0] - 2026-11-03
 
 Phase 15: the app name and each person's theme (server role).
