@@ -16,6 +16,14 @@ path = "src/lib.rs"
 name = "trainer"
 path = "src/main.rs"
 
+# The macOS app's entry point (Contents/MacOS/offline-course): starts
+# `trainer local --open` beside it in the background (Phase 12).
+[[bin]]
+name = "offline-course"
+path = "src/bin/offline-course.rs"
+test = false
+doc = false
+
 # Tests only: a portable child program for the check and terminal tests, so
 # they run on Windows too (src/bin/trainer-test-helper.rs). The packages and
 # the server image build and copy `trainer` alone.

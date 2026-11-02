@@ -19,6 +19,20 @@ Phase 13: Terry avatars.
 - The `avatar` preference syncs like the others. Apps from 0.10.0 keep it; older apps are never sent it. `/api/progress` adds `avatar` and `avatars`, and a check reply adds `new_avatars` on the pass that unlocks one.
 - The art ships as `web/avatars/<id>.svg`, kept byte for byte with `docs/brand/avatars/` by a test.
 
+## [0.11.1] - 2026-11-02
+
+Phase 12: Mac app fixes.
+
+### Fixed
+
+- The macOS app opens again. Its main executable was a shell script, whose code signature lives in extended attributes that copying can drop; macOS then refused every launch ("Launch failed", error 162). It is now a small program (`offline-course`) that starts `trainer local --open` in the background.
+- When the app can't start within a few seconds, an alert gives the reason from the log (it was silent before).
+- A busy port is explained: "an older copy of Offline Course is running there" for a copy from before 0.10.0, otherwise "another program is using this port".
+
+### Added
+
+- macOS packaging checks the signature strictly and that both programs are Mach-O, and CI starts the app with `open` and waits for it to answer.
+
 ## [0.11.0] - 2026-11-02
 
 Phase 11: the multiple-choice check.
