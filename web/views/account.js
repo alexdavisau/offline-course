@@ -5,6 +5,7 @@ import * as api from "../api.js";
 import { h, icon } from "../ui.js";
 import { PROGRESS_REMINDER } from "./insights_format.js";
 import { OS_NAMES, OS_LABELS, detectedLabel, appOsLabel } from "../practice_os.js";
+import { avatarPicker, chosenAvatar } from "../avatars.js";
 
 /** Shown where a pairing address would be, when the server has no https:// one. */
 export const NO_HTTPS = "This server has no https:// address, so a computer can't pair with it yet.";
@@ -48,8 +49,10 @@ export function practiceOsControl({ prefs, appOs = null, nav = globalThis.naviga
 /** The preference controls, each saving on change. `prefs` is /api/prefs;
  * `onSaved` applies what was kept. `note` says where they are kept.
  * `appOs` is the local app's OS (`/api/me`'s `os`), for the "doing it on"
- * control. The local app's profiles page uses it too. */
-export function prefsCard(prefs, onSaved, note = "Kept with your account, on every device you sign in on.", appOs = null) {
+ * control. `avatars` is `{summary, game}` (/api/progress and whether the
+ * game layer is on) for the avatar picker, which is left out without it.
+ * The local app's profiles page uses it too. */
+export function prefsCard(prefs, onSaved, note = "Kept with your account, on every device you sign in on.", appOs = null, avatars = null) {
   let current = { game: null, editor_font_px: null, reduced_motion: null, practice_os: null, other_computer: false, ...prefs };
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   const game = h("input", { type: "checkbox", id: "pref-game", role: "switch", checked: current.game !== false });
@@ -62,7 +65,13 @@ export function prefsCard(prefs, onSaved, note = "Kept with your account, on eve
   );
   font.value = current.editor_font_px ? String(current.editor_font_px) : "";
   const doingOn = practiceOsControl({ prefs: current, appOs, onChange: (change) => save(change) });
+  const summary = avatars && avatars.summary;
+  const picker =
+    summary && Array.isArray(summary.avatars) && summary.avatars.length
+      ? avatarPicker({ avatars: summary.avatars, current: chosenAvatar(current, summary), game: avatars.game, onPick: (id) => save({ avatar: id }) })
+      : null;
   const show = (p) => {
+    if (picker) picker.show(chosenAvatar(p, summary));
     game.checked = p.game !== false;
     motion.checked = p.reduced_motion === true;
     font.value = p.editor_font_px ? String(p.editor_font_px) : "";
@@ -77,6 +86,7 @@ export function prefsCard(prefs, onSaved, note = "Kept with your account, on eve
     try {
       current = await api.savePrefs(current);
       status.textContent = "Saved";
+      if (picker) picker.show(chosenAvatar(current, summary));
       onSaved(current);
     } catch (e) {
       current = before;
@@ -96,6 +106,7 @@ export function prefsCard(prefs, onSaved, note = "Kept with your account, on eve
     h(
       "div",
       { class: "prefs-form" },
+      picker ? picker.el : null,
       h("label", { class: "switch", for: "pref-game" }, game, "Show XP, levels and streaks"),
       h("label", { class: "switch", for: "pref-motion" }, motion, "Reduce motion"),
       h("div", { class: "font-row" }, h("label", { for: "pref-font" }, "Editor text size"), font),
@@ -230,8 +241,9 @@ function pairCard() {
 const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitator" };
 
 /** `me` is /api/me; `onSignOut` ends this session; `prefs` and
- * `onPrefs` are the user's preferences and what applies a saved change. */
-export function accountView({ me, onSignOut, prefs, onPrefs }) {
+ * `onPrefs` are the user's preferences and what applies a saved change;
+ * `summary` (/api/progress) and `game` feed the avatar picker. */
+export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true }) {
   const roles = (me.roles || []).map((r) => ROLE_NAMES[r] || r).join(", ");
   const details = h(
     "dl",
@@ -257,7 +269,7 @@ export function accountView({ me, onSignOut, prefs, onPrefs }) {
     { class: "page account-page" },
     h("h1", {}, "Your account"),
     h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices."), h("p", { class: "meta" }, PROGRESS_REMINDER)),
-    prefsCard(prefs || {}, onPrefs, undefined, me && me.os),
+    prefsCard(prefs || {}, onPrefs, undefined, me && me.os, { summary, game }),
     pairCard(),
     admin,
     h(

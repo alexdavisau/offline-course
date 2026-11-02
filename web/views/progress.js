@@ -4,6 +4,7 @@
 
 import * as api from "../api.js";
 import { h, icon, progressBar, moduleHref, formatNumber } from "../ui.js";
+import { avatarImg, avatarName, avatarStrip } from "../avatars.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -29,7 +30,7 @@ function todayString() {
 
 // ---------- level and streak (game layer) ----------
 
-function levelCard(s) {
+export function levelCard(s) {
   const span = Math.max(1, s.next_level_at - s.level_floor);
   const into = Math.min(span, Math.max(0, s.xp - s.level_floor));
   const pct = Math.round((into / span) * 100);
@@ -50,9 +51,12 @@ function levelCard(s) {
     svg("text", { class: "ring-level", x: 46, y: 46, "text-anchor": "middle", "aria-hidden": "true" }, `L${s.level}`),
     svg("text", { class: "ring-label", x: 46, y: 63, "text-anchor": "middle", "aria-hidden": "true" }, "LEVEL"),
   );
+  // The learner's avatar beside the ring (Avatars_Design section 4).
+  const face = s.avatar ? avatarImg(s.avatar, { size: 92, alt: `${avatarName(s.avatar, s)} avatar`, cls: "level-avatar" }) : null;
   return h(
     "div",
     { class: "card stat-card level-card" },
+    face,
     ring,
     h(
       "div",
@@ -271,6 +275,8 @@ export async function progressView(_params, ctx) {
     h("h1", {}, passed ? `Nice work, ${ctx.learner.name}` : `Your progress, ${ctx.learner.name}`),
   );
   page.append(h("div", { class: "stats" }, game ? levelCard(s) : null, game ? streakCard(s) : null, masteryCard(m)));
+  // Every avatar and how to unlock it: score, so game layer only.
+  if (game && Array.isArray(s.avatars) && s.avatars.length) page.append(avatarStrip(s.avatars, s.avatar));
   for (const mod of s.modules) page.append(modulePath(mod));
   if (!s.modules.length) page.append(h("p", { class: "muted" }, "No modules installed yet."));
   page.append(h("div", { class: "split" }, activityCard(s.heat), recentCard(s.recent, s.modules, game)));
