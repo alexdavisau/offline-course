@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { walk, FakeEl } from "./fake_dom.mjs";
 import { appName, showAppName, themePicker } from "../../web/theme_choice.js";
 import { prefsCard } from "../../web/views/account.js";
-import { previewBrand, themeTags } from "../../web/views/settings.js";
+import { previewBrand, themeTags, accessBody, availabilityCard, UNREADABLE_RULE } from "../../web/views/settings.js";
 
 const find = (el, pred) => walk(el).find((n) => n.tag && pred(n));
 const all = (el, pred) => walk(el).filter((n) => n.tag && pred(n));
@@ -134,4 +134,58 @@ test("the configurator's preview and tags follow the server's rules", () => {
   assert.deepEqual(themeTags({ ...t, active: true, access: { approved: true } }, true).map(([, x]) => x), ["Default"]);
   // The local app has no approval: as before.
   assert.deepEqual(themeTags({ ...t, active: true }).map(([, x]) => x), ["In use"]);
+});
+
+test("with only the default left, an unavailable saved choice still gets its note", () => {
+  const theme = apiTheme(["arcade"], { chosen: "brand", chosen_unavailable: true });
+  const p = themePicker({ theme, chosen: "brand", onPick() {} });
+  assert.ok(p, "the note shows on its own");
+  assert.equal(radios(p.el).length, 0);
+  assert.equal(p.el.textContent, "Your chosen theme isn't available to you any more; you're on Arcade.");
+  assert.equal(p.el.hidden, false);
+  // And so in the preferences card, with no picker.
+  const card = prefsCard({ theme: "brand" }, () => {}, undefined, null, null, theme);
+  const note = find(card, (n) => n.className.includes("theme-unavailable"));
+  assert.equal(note.hidden, false);
+  assert.equal(radios(card).length, 0);
+  // Without a saved choice there is still nothing.
+  assert.equal(themePicker({ theme: apiTheme(["arcade"]), chosen: null, onPick() {} }), null);
+  p.show(null);
+  assert.equal(p.el.hidden, true);
+});
+
+test("an unreadable rule warns and is never saved as everyone unless chosen", async () => {
+  // The body: the rule is left out until the admin changes the editor.
+  const all = { mode: "all", targets: [] };
+  assert.deepEqual(accessBody(true, all, null, false), { approved: true });
+  assert.deepEqual(accessBody(true, all, null, true), { approved: true, visibility: { mode: "all" } });
+  const only = { mode: "only", targets: [{ user: "u1" }] };
+  assert.deepEqual(accessBody(false, only, { mode: "all" }, false), { approved: false, visibility: { mode: "only", targets: [{ user: "u1" }] } });
+
+  // The card: a warning, and saving the approval alone leaves the rule out.
+  const sent = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    if (opts.method === "PUT") sent.push({ url, body });
+    const answer = String(url).includes("/api/manage/groups") ? { groups: [] } : String(url).includes("/api/manage/people") ? [] : { name: "brand", approved: body && body.approved, visibility: null, default: false };
+    return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => answer, text: async () => JSON.stringify(answer) };
+  };
+  const detail = { theme: { display_name: "Brand" }, access: { approved: false, visibility: null, default: false } };
+  const card = await availabilityCard("brand", detail, () => {}, { live: () => true, onLeave() {} });
+  const warning = find(card, (n) => n.className.includes("rule-unreadable"));
+  assert.equal(warning.hidden, false);
+  assert.equal(warning.textContent, UNREADABLE_RULE);
+  const approved = find(card, (n) => n.attrs.id === "theme-approved");
+  approved.checked = true;
+  approved.fire("change");
+  const save = find(card, (n) => n.tag === "button" && n.textContent === "Save availability");
+  assert.equal(save.disabled, false);
+  save.fire("click");
+  await new Promise((r) => setTimeout(r, 10));
+  delete globalThis.fetch;
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].url, /\/api\/themes\/brand\/access$/);
+  assert.deepEqual(sent[0].body, { approved: true });
+  // Still unreadable after the save: the warning stays.
+  assert.equal(warning.hidden, false);
 });

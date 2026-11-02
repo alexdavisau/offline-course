@@ -719,12 +719,26 @@ async fn the_upgrade_keeps_the_headers_name() {
     .await;
     assert_eq!(env.theme(None).await["app_name"], "Studio copy");
     assert_eq!(env.theme(None).await["name"], "arcade");
-    // The old default is now a user theme like any other: unapproved
-    // (before, nobody could pick it), so nothing widens.
-    assert!(!env
+    // The old default was approved for everyone at the upgrade (everyone
+    // saw it), so switching the default takes it away from nobody.
+    assert!(env
         .eligible(Some(&env.kim))
         .await
         .contains(&"brand".to_string()));
+    let a = env.listed("brand").await["access"].clone();
+    assert_eq!(
+        a,
+        json!({"approved": true, "visibility": {"mode": "all"}, "default": false})
+    );
+    // An admin's later change sticks across restarts: the seed is once only.
+    env.access("brand", json!({"approved": false})).await;
+    let data = env.data.clone();
+    let reopened =
+        trainer::theme::access::ThemeAccessStore::open(&data.join("progress.db"), 0, || {
+            panic!("seeded twice")
+        })
+        .unwrap();
+    assert!(!reopened.rows().unwrap()["brand"].approved);
     // Under a built-in, it was "Training".
     let plain = Env::new();
     assert_eq!(plain.theme(None).await["app_name"], "Training");
@@ -803,4 +817,37 @@ async fn the_local_app_is_unchanged() {
         app.oneshot(req).await.unwrap().status(),
         StatusCode::NOT_FOUND
     );
+}
+
+#[tokio::test]
+async fn an_unreadable_rule_stays_closed_when_only_the_approval_changes() {
+    let env = Env::new();
+    env.access("brand", json!({"approved": true})).await;
+    // A rule a later version wrote, which this one can't read.
+    let conn = trainer::db::open(&env.data.join("progress.db")).unwrap();
+    conn.execute(
+        "UPDATE theme_access SET visibility_json = '{\"mode\":\"later\"}' WHERE name = 'brand'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        env.listed("brand").await["access"]["visibility"],
+        Value::Null
+    );
+    assert!(!env
+        .eligible(Some(&env.kim))
+        .await
+        .contains(&"brand".to_string()));
+    // Saving the approval alone (what the page sends) keeps it closed.
+    let v = env.access("brand", json!({"approved": true})).await;
+    assert_eq!(v["visibility"], Value::Null);
+    assert!(!env
+        .eligible(Some(&env.kim))
+        .await
+        .contains(&"brand".to_string()));
+    // Facilitators (managers) still see an approved theme.
+    assert!(env
+        .eligible(Some(&env.fay))
+        .await
+        .contains(&"brand".to_string()));
 }

@@ -204,9 +204,18 @@ pub struct ThemeAccessStore {
 
 impl ThemeAccessStore {
     /// Opens `progress.db` through `db::open`, creates the tables and, the
-    /// first time only, stores `app_name()` as the app's name (at `now`,
-    /// Unix seconds). Later starts never call it.
-    pub fn open(path: &Path, now: i64, app_name: impl FnOnce() -> String) -> anyhow::Result<Self> {
+    /// first time only (no `app_name` yet: the upgrade to 0.14.0), seeds
+    /// from `seed()`, which gives the app name and the then-default theme:
+    /// the name is stored as the app's, and the default gets a row that
+    /// approves it for everyone, so making another theme the default later
+    /// never takes it away from anyone (before 0.14.0 everyone saw it).
+    /// `INSERT OR IGNORE` both: a row already there (another process's, or
+    /// an admin's) is never overwritten. Later starts never call `seed`.
+    pub fn open(
+        path: &Path,
+        now: i64,
+        seed: impl FnOnce() -> (String, String),
+    ) -> anyhow::Result<Self> {
         let mut conn = crate::db::open(path)?;
         crate::db::create_schema(&mut conn, SCHEMA)?;
         let stored: Option<String> = conn
@@ -217,13 +226,21 @@ impl ThemeAccessStore {
             )
             .optional()?;
         if stored.is_none() {
-            // OR IGNORE: a second process that got here first keeps its row.
-            conn.execute(
+            let (app_name, default_theme) = seed();
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO theme_access (name, approved, visibility_json, updated_by, updated_at) \
+                 VALUES (?1, 1, '{\"mode\":\"all\"}', NULL, ?2)",
+                params![default_theme, now],
+            )
+            .context("cannot store the default theme's approval")?;
+            tx.execute(
                 "INSERT OR IGNORE INTO site_settings (key, value, updated_by, updated_at) \
                  VALUES ('app_name', ?1, NULL, ?2)",
-                params![app_name(), now],
+                params![app_name, now],
             )
             .context("cannot store the app name")?;
+            tx.commit()?;
         }
         Ok(ThemeAccessStore {
             conn: Mutex::new(conn),
@@ -552,18 +569,25 @@ mod tests {
     fn the_app_name_is_stored_once() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("progress.db");
-        let s = ThemeAccessStore::open(&db, 1, || "Acme".to_string()).unwrap();
+        let s =
+            ThemeAccessStore::open(&db, 1, || ("Acme".to_string(), "brand".to_string())).unwrap();
         assert_eq!(s.app_name().unwrap(), "Acme");
         s.set_app_name(" Beta ", "ada", 2).unwrap();
         drop(s);
         let s = ThemeAccessStore::open(&db, 3, || panic!("asked again")).unwrap();
+        // The then-default was approved for everyone, once.
+        let rows = s.rows().unwrap();
+        assert_eq!(rows.get("brand"), Some(&Access::DEFAULT_THEME));
         assert_eq!(s.app_name().unwrap(), "Beta");
     }
 
     #[test]
     fn the_default_cant_be_restricted() {
         let dir = tempfile::tempdir().unwrap();
-        let s = ThemeAccessStore::open(&dir.path().join("p.db"), 1, || "T".to_string()).unwrap();
+        let s = ThemeAccessStore::open(&dir.path().join("p.db"), 1, || {
+            ("T".to_string(), "seeded".to_string())
+        })
+        .unwrap();
         let unapprove = AccessChange {
             approved: Some(false),
             visibility: None,
@@ -582,7 +606,7 @@ mod tests {
             s.set("arcade", true, true, &restrict, "ada", 2),
             Err(AccessError::Default(_))
         ));
-        assert!(s.rows().unwrap().is_empty());
+        assert!(!s.rows().unwrap().contains_key("arcade"));
         // Not the default: both apply.
         let a = s.set("arcade", true, false, &unapprove, "ada", 2).unwrap();
         assert!(!a.approved);

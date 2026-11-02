@@ -441,11 +441,15 @@ impl ServerState {
         let files = Arc::new(FileStore::open(&db, hooks.clock.clone(), &device_id)?);
         let prefs = PrefsStore::open(&db)?;
         // The first start of this version stores the name the header
-        // showed until now, so the upgrade changes nothing visibly.
+        // showed until now, and approves the theme everyone saw for
+        // everyone, so the upgrade changes nothing visibly.
         let theme_access = crate::theme::access::ThemeAccessStore::open(
             &db,
             crate::accounts::unix_seconds(hooks.clock.now()),
-            || crate::theme::ThemeStore::new(&config.data_dir).app_name(),
+            || {
+                let store = crate::theme::ThemeStore::new(&config.data_dir);
+                (store.app_name(), store.active().name)
+            },
         )?;
         let devices = DeviceStore::open(&db, hooks.clock.clone())?;
         let events = Arc::new(

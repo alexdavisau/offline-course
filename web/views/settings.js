@@ -302,27 +302,61 @@ function appNameCard(ctx) {
   );
 }
 
+/** Shown over the editor when a theme's stored rule can't be read by this
+ * version (`visibility: null`): it admits no learner until replaced. */
+export const UNREADABLE_RULE = "This rule can't be read by this version; choose who may use it.";
+
+/**
+ * The body of an availability save. `stored` is the rule as the server
+ * sent it (`null`: one this version can't read); `touched` is whether the
+ * admin changed the editor. An unreadable rule is sent only once the admin
+ * has chosen one, so saving the approval alone never opens it to everyone
+ * (the server keeps a field left out).
+ */
+export function accessBody(approved, editorState, stored, touched) {
+  const body = { approved };
+  if (stored !== null && stored !== undefined) body.visibility = visRule(editorState);
+  else if (touched) body.visibility = visRule(editorState);
+  return body;
+}
+
 /** A theme's approval and who may use it (server role, `detail.access`).
  * The default is always approved for everyone, so it shows a note instead. */
-async function availabilityCard(name, detail, say, ctx) {
+export async function availabilityCard(name, detail, say, ctx) {
   const a = detail.access;
   if (a.default) {
     return h("div", { class: "card availability-card" }, h("h2", { class: "card-label" }, "Availability"), h("p", { class: "meta" }, "This is the default theme, so it is approved and available to everyone. Make another theme the default to restrict it."));
   }
   const [groupList, names] = await Promise.all([api.groups().then((g) => g.groups).catch(() => []), knownPeople()]);
-  let saved = { approved: !!a.approved, visibility: a.visibility };
+  let saved = { approved: !!a.approved, visibility: a.visibility === undefined ? null : a.visibility };
+  let touched = false;
   const approved = h("input", { type: "checkbox", id: "theme-approved", role: "switch", checked: saved.approved });
   const save = h("button", { type: "button", class: "primary", disabled: true }, "Save availability");
   const msg = h("div", { "aria-live": "polite" });
-  const changed = () => approved.checked !== saved.approved || visChanged(editor.value(), saved.visibility);
-  const editor = visibilityEditor({ rule: a.visibility, groups: groupList, names, ctx, legend: "Available to", what: "use this theme", onChange: () => (save.disabled = !changed()) });
+  const warning = h("p", { class: "banner rule-unreadable", role: "alert", hidden: saved.visibility !== null }, UNREADABLE_RULE);
+  const ruleChanged = () => (saved.visibility === null ? touched : visChanged(editor.value(), saved.visibility));
+  const changed = () => approved.checked !== saved.approved || ruleChanged();
+  const editor = visibilityEditor({
+    rule: saved.visibility,
+    groups: groupList,
+    names,
+    ctx,
+    legend: "Available to",
+    what: "use this theme",
+    onChange: () => {
+      touched = true;
+      save.disabled = !changed();
+    },
+  });
   approved.addEventListener("change", () => (save.disabled = !changed()));
   save.addEventListener("click", async () => {
     msg.replaceChildren();
     save.disabled = true;
     try {
-      const r = await api.setThemeAccess(name, { approved: approved.checked, visibility: visRule(editor.value()) });
-      saved = { approved: r.approved, visibility: r.visibility };
+      const r = await api.setThemeAccess(name, accessBody(approved.checked, editor.value(), saved.visibility, touched));
+      saved = { approved: r.approved, visibility: r.visibility === undefined ? null : r.visibility };
+      touched = false;
+      warning.hidden = saved.visibility !== null;
       msg.replaceChildren(h("p", { class: "meta" }, "Saved."));
       say(r.approved ? `${detail.theme.display_name} is approved.` : `${detail.theme.display_name} is not approved, so nobody can choose it.`);
     } catch (e) {
@@ -336,6 +370,7 @@ async function availabilityCard(name, detail, say, ctx) {
     h("h2", { class: "card-label" }, "Availability"),
     h("label", { class: "switch", for: "theme-approved" }, approved, h("span", {}, "Approved")),
     h("p", { class: "meta" }, "Only approved themes can be chosen. Admins and facilitators may use every approved theme."),
+    warning,
     editor.el,
     h("div", { class: "card-actions" }, save),
     msg,

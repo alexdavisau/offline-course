@@ -50,17 +50,31 @@ function picked(theme, chosen) {
 /**
  * The theme picker for the preferences card: one radio per theme the
  * person may use, each with a swatch; the default saves `null` (follow the
- * site default). Shown only with two or more (`null` otherwise). With a
- * saved choice that isn't available any more, it says so; the choice is
+ * site default). Shown only with two or more. With a saved choice that
+ * isn't available any more, it says so, with only the default left too
+ * (then the note alone); otherwise one theme gives `null`. The choice is
  * kept until they pick another. `onPick(name | null)` saves.
  * Returns `{el, show(chosen)}`.
  */
 export function themePicker({ theme, chosen = null, onPick }) {
   const list = choices(theme);
-  if (list.length < 2) return null;
+  if (!list.length) return null;
   const def = theme.default || list[0].name;
   const defName = (list.find((t) => t.name === def) || list[0]).display_name || def;
+  const gone = (c) => !!c && !list.some((t) => t.name === c);
+  const noteText = () => `Your chosen theme isn't available to you any more; you're on ${defName}.`;
   const note = h("p", { class: "meta theme-unavailable", role: "status" });
+  if (list.length < 2) {
+    // One theme: no picker. A saved choice that stopped being available
+    // still gets its note, on its own, until it is cleared.
+    if (!gone(chosen)) return null;
+    const show = (c) => {
+      note.hidden = !gone(c);
+      note.textContent = gone(c) ? noteText() : "";
+    };
+    show(chosen);
+    return { el: note, show };
+  }
   const radios = list.map((t) => {
     const id = `pref-theme-${t.name}`;
     const input = h("input", { type: "radio", id, name: "pref-theme", value: t.name });
@@ -74,9 +88,8 @@ export function themePicker({ theme, chosen = null, onPick }) {
     const now = picked(theme, c) || def;
     for (const r of radios) r.input.checked = r.name === now;
     // The server's eligible list decides: a saved name outside it is unavailable.
-    const gone = !!c && !list.some((t) => t.name === c);
-    note.hidden = !gone;
-    note.textContent = gone ? `Your chosen theme isn't available to you any more; you're on ${defName}.` : "";
+    note.hidden = !gone(c);
+    note.textContent = gone(c) ? noteText() : "";
   };
   show(chosen);
   const el = h("fieldset", { class: "choices theme-picker-pref" }, h("legend", {}, "Theme"), ...radios.map((r) => r.label), note);
