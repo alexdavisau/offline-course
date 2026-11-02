@@ -165,6 +165,8 @@ async fn theme_api_describes_active_theme() {
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["name"], "arcade");
     assert_eq!(v["display_name"], "Arcade");
+    // A built-in theme is a skin: the deployment is "Training".
+    assert_eq!(v["app_name"], "Training");
     assert_eq!(v["game"], true);
     assert!(v["logo_url"].is_null());
     assert_eq!(v["mode"], "dark");

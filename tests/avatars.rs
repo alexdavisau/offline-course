@@ -5,6 +5,7 @@
 //! boundaries are unit tests in `src/avatars.rs`; the visible-courses rule
 //! is in `tests/course_visibility.rs`.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -138,10 +139,7 @@ impl Local {
         let events = self.state.store.events_for(&self.who).unwrap();
         let set = self.state.modules.snapshot();
         let summary = trainer::game::summarise(&events, &set.modules, 0, 0);
-        let parts = Standing::from_parts(
-            summary.xp,
-            summary.modules.iter().map(|m| (m.done, m.total)),
-        );
+        let parts = Standing::from_parts(summary.xp, summary.modules.iter().map(|m| m.complete));
         (Standing::of(&events, &set.modules), parts)
     }
 
@@ -370,17 +368,27 @@ fn of_xp(local: &Local) -> u32 {
 /// ([`Standing::after_pass`]) is the one worked out afresh.
 #[test]
 fn after_pass_agrees_with_a_fresh_standing() {
-    let before = Standing::from_parts(450, [(3, 7)]);
+    let mini = trainer::module::load_module(Path::new("tests/fixtures/mini")).unwrap();
+    let done = |keys: &[&str]| -> HashSet<String> { keys.iter().map(|k| k.to_string()).collect() };
+    let before = Standing::from_parts(450, [false]);
     assert_eq!(
-        before.after_pass(20, (4, 7)),
-        Standing::from_parts(470, [(4, 7)])
+        before.after_pass(20, &mini, &done(&["01-hello"])),
+        Standing::from_parts(470, [false])
     );
     // Finishing the course.
-    assert!(before.after_pass(0, (7, 7)).finished_course);
-    // A course already finished stays finished; an empty one never is.
-    let done = Standing::from_parts(10, [(2, 2)]);
-    assert!(done.after_pass(0, (1, 5)).finished_course);
-    assert!(!Standing::default().after_pass(0, (0, 0)).finished_course);
+    assert!(
+        before
+            .after_pass(0, &mini, &done(&["01-hello", "02-file"]))
+            .finished_course
+    );
+    // A course already finished stays finished.
+    let finished = Standing::from_parts(10, [true]);
+    assert!(finished.after_pass(0, &mini, &done(&[])).finished_course);
+    assert!(
+        !Standing::default()
+            .after_pass(0, &mini, &done(&[]))
+            .finished_course
+    );
 }
 
 #[tokio::test]

@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod avatars;
+pub mod certificate;
 pub mod check;
 pub mod courses;
 pub mod db;

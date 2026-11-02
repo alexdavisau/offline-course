@@ -5,6 +5,7 @@
 
 import * as api from "../api.js";
 import { h, icon, progressBar, projectBadge, moduleTile, moduleStatus, lessonHref, bestOnComputer, lessonsHere } from "../ui.js";
+import { certificateBanner } from "./certificate.js";
 
 function lessonRow(id, l) {
   return h(
@@ -78,6 +79,8 @@ export async function moduleView({ id }, ctx) {
           ),
         ),
       ),
+      // Earned its certificate (never in an event: the server sends none).
+      ...[certificateBanner(id, m.certificate)].filter(Boolean),
       ...chapters.map((c) => {
         const cdone = c.lessons.filter((l) => l.done).length;
         return h(

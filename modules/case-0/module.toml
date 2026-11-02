@@ -1,6 +1,11 @@
 id = "case-0"
-version = "0.1.1"
+version = "0.1.2"
 title = "Case 0: The board pack that counted twice"
 kind = "case"
 summary = "A data mystery: the board pack says 63 active customers, billing says 40. Follow the lineage and find out why."
 glyph = "c0"
+
+[certificate]
+# Solved by either route: the SQL lessons or "without SQL" both lead here.
+phrase = "solved"
+complete_when = ["five-decisions"]

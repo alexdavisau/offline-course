@@ -106,6 +106,7 @@ async fn active(State(s): State<AppState>) -> Response {
         "mode": t.mode,
         "logo_url": logo_url,
         "builtin": ThemeStore::is_builtin(&t.name),
+        "app_name": ThemeStore::app_name_of(&t),
     }))
     .into_response()
 }

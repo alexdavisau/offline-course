@@ -74,8 +74,26 @@ glyph = "py"
 | `requires` | no | A list, e.g. `["local"]`. Use `["local"]` for a module whose lessons need a terminal or Neovim, or run a `command` check or a `[run] cmd`. Python and SQL modules written with `python` checks and `[run] python`/`sql` don't need it. `requires` no longer decides anything on a server: each lesson's work area, check and Run do, and whether the server has the sandbox (section 8.3). |
 | `glyph` | no | The card tile's text: 1 to 3 visible characters, e.g. `"py"`. Without it, the tile shows the first two letters or digits of the title, lowercased. |
 | `accent` | no | The tile's colour, `#rrggbb` exactly (e.g. `"#7DCFFF"`). Without it, the tile takes a theme colour picked by the module's place in the library. |
+| `[certificate]` | no | A table: how the course's completion certificate is worded, and which lessons complete it. See below. |
 
 Unknown keys are errors: a misspelt key (`glyf`) is reported as `module.toml:7: unknown key `glyf` in module.toml`.
+
+### The `[certificate]` table
+
+A learner who completes a course gets a certificate: a page that says "<name> has <phrase> <title>", with the date, the number of lessons passed, the deployment's name and their avatar, and saves as a PDF from the browser's print. The table is optional, and so are both keys:
+
+```toml
+[certificate]
+phrase = "solved"                   # the verb phrase on the certificate
+complete_when = ["five-decisions"]  # lesson keys that complete the course
+```
+
+| Key | Value |
+| --- | --- |
+| `phrase` | 1 to 30 characters, no control characters. Without it, a `kind = "case"` module says "solved" and any other says "completed". |
+| `complete_when` | Lesson keys in this module, each listed once; the course is complete when every listed lesson is done at its current revision. Without it, every lesson must be done. Use it for a module with alternative routes, such as a case with an SQL route and a route without SQL: list the final lesson both routes lead to. An empty list is an error. |
+
+The same rule unlocks Detective Terry. A certificate stays once earned, even if a later revision reopens a lesson, but a pass made before a lesson was revised never combines with passes made after it; publish a revised lesson in a new module `version`, or passes from before the revision count as stale too. Adding a lesson to a module without `complete_when` hides certificates already earned until learners pass the new lesson. `validate` reports a phrase out of bounds, an empty `complete_when`, a key listed twice, a key that names no lesson here, and an unknown key in the table.
 
 ## 3. Chapters and `_chapter.md`
 
@@ -1772,6 +1790,7 @@ Notes:
 Work through this list for each module.
 
 - [ ] `module.toml` has `id`, `version`, `title`, `kind` and `summary`, plus `requires = ["local"]` when any lesson needs a terminal or Neovim, or runs a `command` check or a `[run] cmd` (section 2, a hint only: section 8.3); `glyph` and `accent` if you want them.
+- [ ] A module with alternative routes (a case with and without SQL) has `[certificate] complete_when` naming the lesson every route ends on, so finishing one route completes it (section 2).
 - [ ] Every chapter folder has `_chapter.md` with a `# ` title, and its last lesson is a project with `project = true`, a `criteria` (or `answers` or `choice`) check and `builds_on`.
 - [ ] Chapters have 12 lessons or fewer; every lesson and project except Vim/Neovim and terminal ones can be finished on a phone.
 - [ ] Every lesson has an explicit `key` (no number prefix, unique) and `revision = 1` or no `revision`; top-level keys sit above `[check]`; `[run]` is only on editor lessons.
