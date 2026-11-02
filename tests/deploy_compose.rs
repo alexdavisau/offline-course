@@ -94,7 +94,7 @@ fn image(text: &str) -> &str {
 
 /// The image the rollback stack pins: the previous stack's. Each deploy
 /// changes this one line when the rollback moves on.
-const PREV_IMAGE: &str = "trainer-local:2026-11-03-ecea55a";
+const PREV_IMAGE: &str = "trainer-local:2026-11-03-aa982cf";
 
 /// The rollback stack is the one this compose replaces: the previous
 /// stack, which differs from this one only in its image (P15). So it goes
