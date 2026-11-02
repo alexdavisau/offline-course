@@ -1,0 +1,6 @@
+# grep -v healthz logs/access.log | cut -d ' ' -f 1 | sort | uniq -c | sort -rn | head -n 5 > top.txt; cut -d ' ' -f 8 logs/access.log | grep 404 | wc -l > notfound.txt; cut -d ' ' -f 1 logs/access.log | sort -u | wc -l > distinct.txt
+monitor pass
+top pass
+counts pass
+notfound pass
+distinct pass

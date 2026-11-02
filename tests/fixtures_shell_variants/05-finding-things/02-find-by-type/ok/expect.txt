@@ -1,0 +1,2 @@
+# find share -type d > folders.txt
+- pass

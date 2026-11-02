@@ -1,0 +1,2 @@
+# find share > folders.txt
+- fail lists files too

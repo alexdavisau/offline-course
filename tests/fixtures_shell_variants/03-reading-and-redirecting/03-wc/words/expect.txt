@@ -1,0 +1,2 @@
+# wc -w logs/access.log > count.txt
+- fail number of words

@@ -1,0 +1,2 @@
+# find 'Shared Drive' -name '*.bak' | xargs rm
+backups fail -print0 and xargs -0

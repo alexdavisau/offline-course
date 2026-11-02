@@ -1,0 +1,2 @@
+# find . -name '*.csv' > csv-files.txt
+- fail search share only

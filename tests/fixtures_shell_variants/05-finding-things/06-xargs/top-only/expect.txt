@@ -1,0 +1,2 @@
+# rm build/*.tmp
+- fail build/cache

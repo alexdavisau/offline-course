@@ -1,0 +1,2 @@
+# sha256sum downloads/scanner-fw-2.3.txt > hashes.txt
+- fail no line for scanner-fw-2.4.txt

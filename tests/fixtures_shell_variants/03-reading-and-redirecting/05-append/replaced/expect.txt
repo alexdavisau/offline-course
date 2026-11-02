@@ -1,0 +1,2 @@
+# echo '14:00 handover to Ben' > shift-notes.txt
+- fail >> adds to a file, > replaces it

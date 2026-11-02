@@ -1,0 +1,2 @@
+# sort logs/access.log | uniq -c | sort -rn > status-counts.txt
+- fail cut out field 8

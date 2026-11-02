@@ -1,0 +1,2 @@
+# openssl dgst -sha256 downloads/scanner-fw-2.3.txt downloads/scanner-fw-2.4.txt > hashes.txt
+- pass

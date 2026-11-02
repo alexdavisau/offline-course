@@ -1,0 +1,2 @@
+# find 'Project Notes' -name '*.bak' | xargs rm
+- fail Plain xargs splits names at spaces

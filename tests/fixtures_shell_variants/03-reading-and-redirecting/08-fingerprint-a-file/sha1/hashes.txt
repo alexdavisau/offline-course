@@ -1,0 +1,2 @@
+ba8aaee2f5d2e05bd01ac6165c29d67abe32a2c9  downloads/scanner-fw-2.3.txt
+a038e5325cc95199180ed59bf3a35deca55fa35b  downloads/scanner-fw-2.4.txt

@@ -1,0 +1,2 @@
+# sh noisy.sh 2>&1 > all.txt
+- fail in that order

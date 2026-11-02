@@ -1,0 +1,2 @@
+# grep -v '192.0.2.10' logs/access.log > real.txt
+- pass

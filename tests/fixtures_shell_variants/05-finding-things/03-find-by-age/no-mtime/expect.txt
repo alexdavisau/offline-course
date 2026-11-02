@@ -1,0 +1,2 @@
+# sh setup.sh; find scans -type f > old.txt
+- fail lists every scan

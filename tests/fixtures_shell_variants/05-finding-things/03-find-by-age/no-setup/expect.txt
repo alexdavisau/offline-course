@@ -1,0 +1,2 @@
+# find scans -type f -mtime +30 > old.txt
+- fail did you run sh setup.sh

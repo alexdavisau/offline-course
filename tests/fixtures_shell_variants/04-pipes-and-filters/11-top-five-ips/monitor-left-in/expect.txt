@@ -1,0 +1,3 @@
+# cut -d ' ' -f 1 logs/access.log | sort | uniq -c | sort -rn | head -n 5 > top.txt
+monitor fail still in
+top fail

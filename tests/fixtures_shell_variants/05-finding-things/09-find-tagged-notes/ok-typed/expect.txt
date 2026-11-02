@@ -1,0 +1,6 @@
+# sh setup.sh; find 'Shared Drive' -name '*.md' -print0 | xargs -0 grep -l '#incident' > tagged.txt; wc -l tagged.txt > count.txt; find 'Shared Drive' -name '*.bak' -print0 | xargs -0 rm; find 'Shared Drive/Scans' -type f -mtime +30 > old-scans.txt; find 'Shared Drive' -type d > folders.txt
+tagged pass
+count pass
+backups pass
+old pass
+folders pass

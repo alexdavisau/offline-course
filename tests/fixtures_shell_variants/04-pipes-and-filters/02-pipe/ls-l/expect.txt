@@ -1,0 +1,2 @@
+# ls -l photos/dock | wc -l > photo-count.txt
+- fail total line

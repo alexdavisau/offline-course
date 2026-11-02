@@ -1,0 +1,6 @@
+# sh tracker.sh > info.log 2> errors.log; tail -n 20 errors.log > last20.txt; wc -l errors.log > error-count.txt; echo 'Tracker errors, night of 2 November' > report.txt; tail -n 5 errors.log >> report.txt; sha256sum errors.log > errors.sha256
+apart pass
+last20 pass
+count pass
+report pass
+hash pass

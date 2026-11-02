@@ -1,0 +1,4 @@
+# sh tracker.sh > info.log 2>&1
+base solution
+apart fail ERROR lines too
+last20 pass
