@@ -14,7 +14,9 @@ use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use trainer::avatars::Standing;
 use trainer::module::load_modules;
+use trainer::theme::ThemeStore;
 use trainer::web::sync_client::PROFILE_COOKIE;
 use trainer::web::{app, AppState, SharedModules};
 
@@ -26,13 +28,61 @@ struct Local {
     state: AppState,
     who: String,
     _data: tempfile::TempDir,
+    _modules: Option<tempfile::TempDir>,
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let p = entry.unwrap().path();
+        let dest = to.join(p.file_name().unwrap());
+        if p.is_dir() {
+            copy_dir(&p, &dest);
+        } else {
+            std::fs::copy(&p, &dest).unwrap();
+        }
+    }
+}
+
+/// The `mini` course with copies of its lessons added: `03-hello2` to
+/// `05-hello4` (answers, 20 XP each) and `06-file2`, `07-file3` (projects,
+/// 150 XP each), 530 XP in all.
+fn big_mini() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mini = dir.path().join("mini");
+    copy_dir(Path::new("tests/fixtures/mini"), &mini);
+    let ch = mini.join("01-basics");
+    let sol = mini.join("solutions/01-basics");
+    for (from, to) in [
+        ("01-hello", "03-hello2"),
+        ("01-hello", "04-hello3"),
+        ("01-hello", "05-hello4"),
+        ("02-file", "06-file2"),
+        ("02-file", "07-file3"),
+    ] {
+        copy_dir(&ch.join(from), &ch.join(to));
+        copy_dir(&sol.join(from), &sol.join(to));
+    }
+    dir
 }
 
 impl Local {
     /// A local app with the `mini` course (two lessons) and one profile.
     fn new() -> Self {
+        Self::from(Path::new("tests/fixtures"), None)
+    }
+
+    /// A local app with [`big_mini`] and one profile.
+    fn big() -> Self {
+        let modules = big_mini();
+        let path = modules.path().to_path_buf();
+        Self::from(&path, Some(modules))
+    }
+
+    fn from(dir: &Path, keep: Option<tempfile::TempDir>) -> Self {
         let data = tempfile::tempdir().unwrap();
-        let (modules, errors) = load_modules(Path::new("tests/fixtures"));
+        let (modules, errors) = load_modules(dir);
+        assert!(errors.is_empty(), "{errors:?}");
         let modules = Arc::new(SharedModules::new(modules, errors));
         let state = AppState::local(modules, data.path(), 4747, None).unwrap();
         let who = state.store.create_learner("Alex").unwrap().id;
@@ -41,7 +91,70 @@ impl Local {
             state,
             who,
             _data: data,
+            _modules: keep,
         }
+    }
+
+    /// Passes the answer lesson `mini/<key>`; the check's reply.
+    async fn pass_answer(&self, key: &str) -> Value {
+        let (status, v) = self
+            .call(
+                "POST",
+                &format!("/api/lessons/mini/{key}/check"),
+                Some(json!({"answer": "hello"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(v["passed"], true, "{v}");
+        v
+    }
+
+    /// Passes the project lesson `mini/<key>`; the check's reply.
+    async fn pass_project(&self, key: &str) -> Value {
+        let (status, v) = self
+            .call(
+                "PUT",
+                &format!("/api/lessons/mini/{key}/files/notes.txt"),
+                Some(json!({"content": "done\n"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        let (status, v) = self
+            .call(
+                "POST",
+                &format!("/api/lessons/mini/{key}/check"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(v["passed"], true, "{v}");
+        v
+    }
+
+    /// The standing worked out both ways from the stored history: from
+    /// the events ([`Standing::of`], the check's way) and from the
+    /// progress summary ([`Standing::from_parts`], `/api/progress`'s way).
+    fn standings(&self) -> (Standing, Standing) {
+        let events = self.state.store.events_for(&self.who).unwrap();
+        let set = self.state.modules.snapshot();
+        let summary = trainer::game::summarise(&events, &set.modules, 0, 0);
+        let parts = Standing::from_parts(
+            summary.xp,
+            summary.modules.iter().map(|m| (m.done, m.total)),
+        );
+        (Standing::of(&events, &set.modules), parts)
+    }
+
+    /// Activates a copy of the arcade theme without the game layer.
+    fn theme_without_game(&self) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let arcade = std::fs::read_to_string(root.join("themes/arcade/theme.toml")).unwrap();
+        assert!(arcade.contains("game = true"));
+        let quiet = arcade.replacen("game = true", "game = false", 1);
+        let store = ThemeStore::new(&self.state.data_dir);
+        store.save("quiet", &quiet).unwrap();
+        store.set_active("quiet").unwrap();
+        assert!(!store.active().game);
     }
 
     async fn call(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -185,6 +298,101 @@ async fn finishing_a_course_unlocks_the_detective_once() {
     assert!(v.get("new_avatars").is_none(), "{v}");
     let v = local.pass_file().await;
     assert!(v.get("new_avatars").is_none(), "{v}");
+}
+
+#[tokio::test]
+async fn reaching_level_3_unlocks_the_teacher_once() {
+    let local = Local::big();
+    // 450 XP: level 2.
+    for key in ["02-file", "06-file2", "07-file3"] {
+        let v = local.pass_project(key).await;
+        assert!(v.get("new_avatars").is_none(), "{key}: {v}");
+    }
+    // 470 and 490: still level 2.
+    for key in ["01-hello", "03-hello2"] {
+        let v = local.pass_answer(key).await;
+        assert!(v.get("new_avatars").is_none(), "{key}: {v}");
+    }
+    // 510 crosses 500, level 3: the teacher, alone.
+    let v = local.pass_answer("04-hello3").await;
+    assert_eq!(
+        v["new_avatars"],
+        json!([{"id": "teacher", "name": "Teacher Terry"}]),
+        "{v}"
+    );
+    let p = local.progress().await;
+    assert_eq!(p["level"], 3);
+    assert_eq!(entry(&p["avatars"], "teacher")["unlocked"], true);
+    // The last lesson finishes the course: the detective, never the teacher again.
+    let v = local.pass_answer("05-hello4").await;
+    assert_eq!(
+        v["new_avatars"],
+        json!([{"id": "detective", "name": "Detective Terry"}]),
+        "{v}"
+    );
+    let v = local.pass_answer("04-hello3").await;
+    assert!(v.get("new_avatars").is_none(), "{v}");
+}
+
+/// The check's standing (from the events) and `/api/progress`'s (from
+/// the summary) agree after every pass, so the two can't drift.
+#[tokio::test]
+async fn the_check_and_progress_work_out_the_same_standing() {
+    let local = Local::big();
+    let (of, parts) = local.standings();
+    assert_eq!(of, parts);
+    for key in ["01-hello", "02-file", "03-hello2", "06-file2", "07-file3", "04-hello3", "05-hello4"] {
+        if key.contains("file") {
+            local.pass_project(key).await;
+        } else {
+            local.pass_answer(key).await;
+        }
+        let (of, parts) = local.standings();
+        assert_eq!(of, parts, "after {key}");
+    }
+    assert_eq!(of_xp(&local), 530);
+    assert!(local.standings().0.finished_course);
+}
+
+fn of_xp(local: &Local) -> u32 {
+    local.standings().0.xp
+}
+
+/// A pass's standing worked out from the one before it
+/// ([`Standing::after_pass`]) is the one worked out afresh.
+#[test]
+fn after_pass_agrees_with_a_fresh_standing() {
+    let before = Standing::from_parts(450, [(3, 7)]);
+    assert_eq!(
+        before.after_pass(20, (4, 7)),
+        Standing::from_parts(470, [(4, 7)])
+    );
+    // Finishing the course.
+    assert!(before.after_pass(0, (7, 7)).finished_course);
+    // A course already finished stays finished; an empty one never is.
+    let done = Standing::from_parts(10, [(2, 2)]);
+    assert!(done.after_pass(0, (1, 5)).finished_course);
+    assert!(!Standing::default().after_pass(0, (0, 0)).finished_course);
+}
+
+#[tokio::test]
+async fn a_theme_without_the_game_layer_hides_the_unlocks() {
+    let local = Local::new();
+    local.theme_without_game();
+    local.pass_hello().await;
+    // The pass that finishes the course announces nothing.
+    let v = local.pass_file().await;
+    assert!(v.get("new_avatars").is_none(), "{v}");
+    let p = local.progress().await;
+    // Only the unlocked ones, and no rules.
+    assert_eq!(
+        p["avatars"],
+        json!([
+            {"id": "terry", "name": "Terry", "unlocked": true},
+            {"id": "detective", "name": "Detective Terry", "unlocked": true},
+        ])
+    );
+    assert_eq!(p["avatar"], "terry");
 }
 
 #[tokio::test]

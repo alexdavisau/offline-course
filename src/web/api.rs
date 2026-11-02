@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::auth::{current_user, server_state};
-use super::prefs::{game_off, hide_game, learner_prefs};
+use super::prefs::{avatars_game, game_off, hide_game, learner_prefs, theme_game};
 use super::trust::{refuse_untrusted, Action};
 use super::{
     error, resolve_learner, resolve_learner_user, ApiError, ApiJson, AppRole, AppState, ModuleSet,
@@ -1650,33 +1650,33 @@ async fn check_and_record(
     if let Some(story) = story {
         attempt.detail["story"] = story;
     }
-    state.store.append(&attempt).map_err(internal)?;
-    let game = !game_off(&state, &who)?;
-    let mut xp_awarded = 0;
-    let mut new_avatars = Vec::new();
-    if outcome.passed {
-        let passed = json!({"revision": t.lesson().revision});
-        let pass = event(&state, &g, &t, EventKind::Passed, passed);
-        // The avatars this pass unlocks (Avatars_Design section 5): the
-        // learner's own lessons only, never a table's, and only with the
-        // game layer on. Worked out from the same history the XP is.
-        let own = game && matches!(g, Gate::Own { .. });
-        let set = state.modules.snapshot();
-        let visible: Option<Vec<&Module>> = if own {
+    let prefs = learner_prefs(&state, &who)?;
+    let game = !prefs.game_off();
+    // The avatars a pass unlocks (Avatars_Design section 5): the learner's
+    // own lessons only, never a table's, and only with the game layer on,
+    // the theme's included. The courses they can see are read before
+    // anything is recorded, so a failure here leaves no attempt without
+    // its pass.
+    let set = state.modules.snapshot();
+    let visible: Option<Vec<&Module>> =
+        if outcome.passed && matches!(g, Gate::Own { .. }) && avatars_game(&state, &prefs) {
             let viewer = viewer(&state, &headers)?;
             Some(set.modules.iter().filter(|m| viewer.sees(&m.id)).collect())
         } else {
             None
         };
+    state.store.append(&attempt).map_err(internal)?;
+    let mut xp_awarded = 0;
+    let mut new_avatars = Vec::new();
+    if outcome.passed {
+        let passed = json!({"revision": t.lesson().revision});
+        let pass = event(&state, &g, &t, EventKind::Passed, passed);
         (xp_awarded, new_avatars) = state
             .store
             .append_after(&pass, |history| {
                 let xp = game::xp_for_new_pass(history, t.module(), t.lesson());
                 let unlocked = visible.as_deref().map_or_else(Vec::new, |modules| {
-                    let before = avatars::Standing::of(history, modules);
-                    let mut after = history.to_vec();
-                    after.push(pass.clone());
-                    avatars::newly_unlocked(&before, &avatars::Standing::of(&after, modules))
+                    pass_unlocks(history, modules, &t, xp)
                 });
                 (xp, unlocked)
             })
@@ -1705,6 +1705,29 @@ async fn check_and_record(
         body["conflict"] = json!(saved.conflict);
     }
     Ok(body)
+}
+
+/// The avatars a pass of `t` earning `xp` unlocks, over the visible
+/// `modules`, with `history` the learner's events before it. The standing
+/// before is worked out once (one sort, one scan); the one after adds the
+/// pass's XP and the passed course's done count, which is what
+/// [`avatars::Standing::of`] would give with the pass added (a test holds
+/// the two together) for the cost of one course's lessons.
+fn pass_unlocks(history: &[Event], modules: &[&Module], t: &Target, xp: u32) -> Vec<Value> {
+    let before = avatars::Standing::of(history, modules);
+    let key = &t.lesson().key;
+    // Only a course they can see counts, as in `/api/progress`.
+    let after = match modules.iter().find(|m| m.id == t.module().id) {
+        Some(m) => {
+            let mut done = done_keys(history, m);
+            if m.lesson(key).is_some() {
+                done.insert(key.clone());
+            }
+            before.after_pass(xp, (done.len(), m.lessons().count()))
+        }
+        None => before,
+    };
+    avatars::newly_unlocked(&before, &after)
 }
 
 /// A direct run's body: the `seq` of the answer the page read, as a Check
@@ -2260,6 +2283,10 @@ fn progress_body(state: AppState, headers: HeaderMap, q: HashMap<String, String>
     let game = !prefs.game_off();
     if !game {
         hide_game(&mut body);
+    } else if !theme_game(&state) {
+        // A theme without the game layer: the page hides XP itself; the
+        // locked avatars and their rules are not sent at all.
+        avatars::hide_locked(&mut body["avatars"]);
     }
     body["game"] = json!(game);
     Ok(Json(body).into_response())

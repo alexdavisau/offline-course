@@ -107,6 +107,17 @@ impl Standing {
         }
     }
 
+    /// The standing after one more pass, from this one (the standing
+    /// before it): `xp` more, and the passed lesson's course at `(done,
+    /// total)` with the pass counted. What [`Standing::of`] would work out
+    /// afresh with the pass added, without reading the history again.
+    pub fn after_pass(&self, xp: u32, (done, total): (usize, usize)) -> Standing {
+        Standing {
+            xp: self.xp + xp,
+            finished_course: self.finished_course || (total > 0 && done == total),
+        }
+    }
+
     pub fn level(&self) -> u32 {
         level_for(self.xp).0
     }

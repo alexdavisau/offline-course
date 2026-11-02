@@ -16,6 +16,7 @@ use crate::accounts::prefs::{check, Prefs};
 use crate::accounts::unix_seconds;
 use crate::avatars;
 use crate::progress::Learner;
+use crate::theme::ThemeStore;
 
 /// Mounted with the learner routes, so the server puts a session in front.
 pub(super) fn routes() -> Router<AppState> {
@@ -38,6 +39,21 @@ pub(super) fn learner_prefs(state: &AppState, who: &Learner) -> Result<Prefs, Ap
 /// preferences on the server, the profile's in the local app.
 pub(super) fn game_off(state: &AppState, who: &Learner) -> Result<bool, ApiError> {
     Ok(learner_prefs(state, who)?.game_off())
+}
+
+/// Whether the active theme has the game layer (`game` in its
+/// `theme.toml`). The page turns the game layer off when either the theme
+/// or the learner does; the avatars' unlocks follow both ([`avatars_game`]).
+pub(super) fn theme_game(state: &AppState) -> bool {
+    ThemeStore::new(&state.data_dir).active().game
+}
+
+/// Whether the avatars' unlocks show for this learner (the locked ones,
+/// their rules and `new_avatars`): the active theme has the game layer and
+/// `prefs` don't turn it off, as the page works it out. XP and levels still
+/// follow only the learner's own switch ([`game_off`]).
+pub(super) fn avatars_game(state: &AppState, prefs: &Prefs) -> bool {
+    !prefs.game_off() && theme_game(state)
 }
 
 /// Removes XP and levels from a progress summary, and the locked avatars
