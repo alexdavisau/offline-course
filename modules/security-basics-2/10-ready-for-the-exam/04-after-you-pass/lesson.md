@@ -1,12 +1,28 @@
 +++
 key = "after-you-pass"
 work_area = "answer"
+revision = 2
 
 [check]
-type = "answer"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence|extract|alert)\s+)?\(?b\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*|\)\s+)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?|a\s+(i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?))(\P{L}.*)?)?|\s+is\s+(correct|right|the\s+(answer|one|best|right\s+one|correct\s+one))\b.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
-match = "regex"
+type = "choice"
+
+[[check.items]]
+label = "Your answer"
+question = "What keeps the CC certification active after you pass?"
 hint = "two things are needed, and one of them is learning."
+
+[[check.items.options]]
+text = "nothing more: it's for life"
+why = "It lapses without upkeep."
+
+[[check.items.options]]
+text = "a yearly fee and continuing education credits"
+correct = true
+why = "Members pay a yearly fee and earn continuing professional education credits each cycle, or the certification can be suspended."
+
+[[check.items.options]]
+text = "sitting the exam again every year"
+why = "There's no yearly re-sit."
 +++
 # After you pass
 
@@ -31,14 +47,8 @@ The first-aid certificate is kept up by a **refresher course** every three years
 
 ## Try it
 
-What keeps the CC certification active after you pass?
-
-- **(a)** nothing more: it's for life
-- **(b)** a yearly fee and continuing education credits
-- **(c)** sitting the exam again every year
-
-Type the letter, then press **Check**. Press **Reset** to clear your answer.
+Pick an answer, then press **Check**. Press **Reset** to clear it.
 
 ## Check
 
-The answer must be b (also accepted: (b), b), option b, B, lead-ins such as It's b, and b followed by a reason). a fails: it lapses without upkeep. c fails: there's no yearly re-sit.
+One question, three options; only the option naming both kinds of upkeep passes. Once it passes, every option shows a line on why it is right or wrong.

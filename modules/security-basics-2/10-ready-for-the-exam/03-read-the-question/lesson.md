@@ -1,12 +1,32 @@
 +++
 key = "read-the-question"
 work_area = "answer"
+revision = 2
 
 [check]
-type = "answer"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((option|line|incident|sentence|extract|alert)\s+)?\(?b\)?((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*|\)\s+)((i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?|a\s+(i\b|\p{L}{4,}|[\p{L}--[aAoO]]\p{L}{1,2}|a[\p{L}--[nN]]\p{L}?|an[\p{L}--[dD]]?|o[\p{L}--[rR]]\p{L}?))(\P{L}.*)?)?|\s+is\s+(correct|right|the\s+(answer|one|best|right\s+one|correct\s+one))\b.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
-match = "regex"
+type = "choice"
+
+[[check.items]]
+label = "Your answer"
+question = "A practitioner walks past a colleague's desk. The colleague is away, and the screen is unlocked, showing restricted customer data. What should the practitioner do FIRST?"
 hint = "FIRST: what stops the exposure right now, at your own level?"
+
+[[check.items.options]]
+text = "email the colleague's manager about it later in the week"
+why = "It leaves the data exposed meanwhile."
+
+[[check.items.options]]
+text = "lock the screen, then tell the colleague"
+correct = true
+why = "Locking the screen stops the exposure straight away, and telling the colleague is acting at your own level."
+
+[[check.items.options]]
+text = "photograph the screen as evidence"
+why = "A photo makes a second copy of restricted data."
+
+[[check.items.options]]
+text = "nothing: it isn't their desk"
+why = "Protecting data is everyone's job."
 +++
 # Read the question
 
@@ -28,15 +48,8 @@ People's safety comes first, so the best first move is to **get everyone out and
 
 ## Try it
 
-A practitioner walks past a colleague's desk. The colleague is away, and the screen is unlocked, showing restricted customer data. What should the practitioner do FIRST?
-
-- **(a)** email the colleague's manager about it later in the week
-- **(b)** lock the screen, then tell the colleague
-- **(c)** photograph the screen as evidence
-- **(d)** nothing: it isn't their desk
-
-Type the letter, then press **Check**. Press **Reset** to clear your answer.
+Read the question, strike out the answers that are clearly wrong, and pick the best of the rest. Press **Check** when you've picked an answer. Press **Reset** to clear it.
 
 ## Check
 
-The answer must be b (also accepted: (b), b), option b, B, lead-ins such as It's b, and b followed by a reason). a fails: it leaves the data exposed meanwhile. c fails: a photo makes a second copy of restricted data. d fails: protecting data is everyone's job.
+One question, four options; only the best first move passes. Once it passes, every option shows a line on why it is right or wrong.
