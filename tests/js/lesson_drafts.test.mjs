@@ -16,7 +16,7 @@ const settle = async () => {
 };
 
 /** The functions under test, cut out of lesson.js. */
-const EXTRACTED = ["answerBoxes", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork", "discardOpenDrafts"];
+const EXTRACTED = ["answerBoxes", "answersWork", "workArea", "keptDraft", "draftText", "conflictNotices", "unsavedWork", "discardOpenDrafts"];
 const SLICES = {};
 for (const name of EXTRACTED) {
   const a = src.indexOf(`function ${name}(`);
@@ -144,6 +144,10 @@ function env(over = {}) {
     // The story branch of workArea, never run here: loud if it is.
     storyArea: () => {
       throw new Error("storyArea isn't stubbed");
+    },
+    // The choice branch of workArea (lesson_choice.test.mjs), never run here: loud if it is.
+    choiceItems: () => {
+      throw new Error("choiceItems isn't stubbed");
     },
     pageScheme: () => "light",
     getComputedStyle: () => ({ getPropertyValue: () => "" }),

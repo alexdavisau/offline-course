@@ -483,11 +483,14 @@ function workArea(kind, id, key, l, ctx) {
     pause: () => {}, // an event was paused: keep what isn't saved on the device
     resume: () => {}, // an event's play resumed after a pause
     dispose: () => {},
+    canCheck: () => true, // false while there is nothing to check (no pick yet)
+    blankText: "Type an answer first.", // said when a Check would send nothing
   };
 
   // A story: the player, with the final question's answer area inside it.
   if (kind === "story") return storyArea(panel, workArea("answer", id, key, l, ctx), id, key, l, ctx);
 
+  if (kind === "answer" && l.choice_items && l.choice_items.length) return choiceItems(panel, none, id, key, l, ctx);
   if (kind === "answer" && l.answer_boxes.length) return answerBoxes(panel, none, id, key, l, ctx);
 
   if (kind === "answer") {
@@ -1026,41 +1029,236 @@ const GOAL_MSG = "goal-msg";
  * marked invalid, point at their goal's message, and the first one gets focus.
  */
 function answerBoxes(panel, none, id, key, l, ctx) {
-  const inputs = [];
-  const touched = new Set(); // boxes typed in while the saved answers load
+  return answersWork(panel, none, id, key, ctx, (on) => {
+    const inputs = [];
+    const fields = l.answer_boxes.map((b, i) => {
+      const input = h("input", {
+        id: `answer-${i}`,
+        class: "answer",
+        autocomplete: "off",
+        autocapitalize: "off",
+        spellcheck: false,
+        enterkeyhint: i === l.answer_boxes.length - 1 ? "done" : "next",
+        oninput: () => {
+          input.removeAttribute("aria-invalid");
+          on.edited(i);
+        },
+        onchange: () => on.save(),
+        onkeydown: (ev) => {
+          if (ev.key !== "Enter") return;
+          ev.preventDefault();
+          if (inputs[i + 1]) inputs[i + 1].focus();
+          else ctx.runCheck();
+        },
+      });
+      inputs.push(input);
+      // The tag is for the eye; a screen reader hears "(stretch goal)".
+      const tag = b.optional ? [h("span", { class: "stretch-tag", "aria-hidden": "true" }, "stretch"), h("span", { class: "visually-hidden" }, " (stretch goal)")] : [];
+      return h("div", { class: "answer-field" }, h("label", { for: `answer-${i}` }, b.label, ...tag), input);
+    });
+    return {
+      classes: ["answer-card", "answer-boxes"],
+      fields,
+      footer: "Enter moves to the next box. Your answers are kept as you type. ",
+      count: inputs.length,
+      get: (i) => inputs[i].value,
+      set: (i, v) => (inputs[i].value = v),
+      empty: (i) => !inputs[i].value,
+      focus: (i) => inputs[i].focus({ preventScroll: true }),
+      // Checking: what is checked is what is on screen (M-4).
+      busy: (on) => {
+        for (const x of inputs) x.readOnly = on;
+      },
+      mark: (criteria) => {
+        let target = null;
+        let stretchTarget = null;
+        criteria.forEach((c, i) => {
+          const input = inputs[i];
+          if (!input) return;
+          const wrong = !c.passed && c.failures.length > 0;
+          if (wrong) {
+            input.setAttribute("aria-invalid", "true");
+            input.setAttribute("aria-describedby", `${GOAL_MSG}-${i}`);
+          } else {
+            input.removeAttribute("aria-invalid");
+            input.removeAttribute("aria-describedby");
+          }
+          if (wrong && !c.optional && !target) target = input;
+          if (wrong && c.optional && !stretchTarget) stretchTarget = input;
+        });
+        return target || stretchTarget;
+      },
+      clear: () =>
+        inputs.forEach((x) => {
+          x.value = "";
+          x.removeAttribute("aria-invalid");
+          x.removeAttribute("aria-describedby");
+        }),
+    };
+  });
+}
+
+/**
+ * A choice lesson (design section 3.6): each question a fieldset with its
+ * question as the legend and its options as full-width rows, round buttons
+ * when one is right and tick boxes headed "Choose N" when N are. A tick past
+ * N is refused, with a line saying so. Picks are saved like answer boxes, as
+ * each question's sorted letters ("b,d"). After a Check a failed question is
+ * marked invalid and the first gets focus; a passed one marks its picks
+ * correct and shows each option's why under it.
+ */
+function choiceItems(panel, none, id, key, l, ctx) {
+  const items = l.choice_items;
+  const picked = (q) => q.inputs.filter((x) => x.checked);
+  const anyPick = () => items.some((_, i) => picked(questions[i]).length > 0);
+  let questions = [];
+  // What a Check showed on question `q`: gone once its picks change.
+  const unmark = (q) => {
+    q.fieldset.removeAttribute("aria-invalid");
+    q.fieldset.removeAttribute("aria-describedby");
+    for (const o of q.options) {
+      o.row.classList.remove("correct");
+      o.why.replaceChildren();
+      o.why.hidden = true;
+    }
+  };
+  const refresh = () => ctx.refreshCheck && ctx.refreshCheck();
+  return {
+    ...answersWork(panel, none, id, key, ctx, (on) => {
+      questions = items.map((item, i) => {
+        const several = item.choose > 1;
+        const note = h("p", { class: "choice-note", role: "status" });
+        const q = { item, note, inputs: [], options: [] };
+        const onchange = (input) => {
+          if (several && input.checked && picked(q).length > item.choose) {
+            input.checked = false;
+            note.textContent = `Choose ${item.choose}: untick one first.`;
+            return;
+          }
+          if (!input.checked) note.textContent = "";
+          unmark(q);
+          refresh();
+          on.edited(i);
+        };
+        q.options = item.options.map((o) => {
+          const input = h("input", {
+            type: several ? "checkbox" : "radio",
+            id: `choice-${i}-${o.letter}`,
+            name: `choice-${i}`,
+            value: o.letter,
+            onchange: () => onchange(input),
+          });
+          q.inputs.push(input);
+          const text = h("span", { class: "choice-text" });
+          ctx.html(text, o.text_html);
+          const row = h("label", { class: "choice-row", for: input.id }, input, h("span", { class: "choice-letter", "aria-hidden": "true" }, o.letter), text);
+          const why = h("div", { class: "choice-why", hidden: true });
+          return { letter: o.letter, input, row, why, el: h("div", { class: "choice-option" }, row, why) };
+        });
+        const question = h("div", { class: "choice-question" });
+        ctx.html(question, item.question_html);
+        const tag = item.optional ? [h("span", { class: "stretch-tag", "aria-hidden": "true" }, "stretch"), h("span", { class: "visually-hidden" }, " (stretch goal)")] : [];
+        const legend = h(
+          "legend",
+          {},
+          h("span", { class: "choice-label" }, item.label, ...tag),
+          question,
+          several ? h("span", { class: "choice-choose" }, `Choose ${item.choose}`) : null,
+        );
+        q.fieldset = h("fieldset", { class: "choice-item" }, legend, ...q.options.map((o) => o.el), note);
+        return q;
+      });
+      return {
+        classes: ["answer-card", "choice-items"],
+        fields: questions.map((q) => q.fieldset),
+        footer: "Your picks are kept as you go. ",
+        count: questions.length,
+        get: (i) =>
+          picked(questions[i])
+            .map((x) => x.value)
+            .sort()
+            .join(","),
+        set: (i, v) => {
+          const want = new Set(v.split(",").map((x) => x.trim()));
+          for (const x of questions[i].inputs) x.checked = want.has(x.value);
+          questions[i].note.textContent = "";
+          unmark(questions[i]);
+          refresh();
+        },
+        empty: (i) => picked(questions[i]).length === 0,
+        focus: (i) => questions[i].inputs[0] && questions[i].inputs[0].focus({ preventScroll: true }),
+        // Checking: what is checked is what is on screen (M-4).
+        busy: (on) => {
+          for (const q of questions) for (const x of q.inputs) x.disabled = on;
+        },
+        mark: (criteria) => {
+          let target = null;
+          let stretchTarget = null;
+          criteria.forEach((c, i) => {
+            const q = questions[i];
+            if (!q) return;
+            unmark(q);
+            const wrong = !c.passed && c.failures.length > 0;
+            if (wrong) {
+              q.fieldset.setAttribute("aria-invalid", "true");
+              q.fieldset.setAttribute("aria-describedby", `${GOAL_MSG}-${i}`);
+              if (!c.optional && !target) target = q.inputs[0];
+              if (c.optional && !stretchTarget) stretchTarget = q.inputs[0];
+            }
+            if (!c.passed) return;
+            // Passed: the picks are the right ones, and each why is shown.
+            for (const o of q.options) if (o.input.checked) o.row.classList.add("correct");
+            for (const w of c.why || []) {
+              const o = q.options.find((x) => x.letter === w.letter);
+              if (!o) continue;
+              ctx.html(o.why, w.html);
+              o.why.hidden = false;
+            }
+          });
+          return target || stretchTarget;
+        },
+        clear: () => {
+          for (const q of questions) {
+            for (const x of q.inputs) x.checked = false;
+            q.note.textContent = "";
+            unmark(q);
+          }
+          refresh();
+        },
+      };
+    }),
+    canCheck: anyPick,
+    blankText: "Pick an answer first.",
+  };
+}
+
+/**
+ * The answers draft behind answer boxes and choice questions: saved to the
+ * working copy as it changes (one save at a time, conflicts offered as Use
+ * it / Dismiss, kept on the device while refused), restored on load, sent
+ * with Check and cleared by Reset. `build(on)` draws the fields, calling
+ * `on.edited(i)` when field `i` changes and `on.save()` to save now, and
+ * returns the view: `{ classes, fields, footer, count, get(i), set(i, v),
+ * empty(i), focus(i), busy(on), mark(criteria) (the input to focus, or
+ * null), clear() }`.
+ */
+function answersWork(panel, none, id, key, ctx, build) {
+  const touched = new Set(); // fields changed while the saved answers load
   let loading = true; // the saved answers aren't in yet
   let focusedOnce = false;
-  const fields = l.answer_boxes.map((b, i) => {
-    const input = h("input", {
-      id: `answer-${i}`,
-      class: "answer",
-      autocomplete: "off",
-      autocapitalize: "off",
-      spellcheck: false,
-      enterkeyhint: i === l.answer_boxes.length - 1 ? "done" : "next",
-      oninput: () => {
-        if (loading) touched.add(i);
-        input.removeAttribute("aria-invalid");
-        if (!saver.held()) state.textContent = "";
-        saver.edited();
-      },
-      onchange: () => saver.save(),
-      onkeydown: (ev) => {
-        if (ev.key !== "Enter") return;
-        ev.preventDefault();
-        if (inputs[i + 1]) inputs[i + 1].focus();
-        else ctx.runCheck();
-      },
-    });
-    inputs.push(input);
-    // The tag is for the eye; a screen reader hears "(stretch goal)".
-    const tag = b.optional ? [h("span", { class: "stretch-tag", "aria-hidden": "true" }, "stretch"), h("span", { class: "visually-hidden" }, " (stretch goal)")] : [];
-    return h("div", { class: "answer-field" }, h("label", { for: `answer-${i}` }, b.label, ...tag), input);
-  });
   const state = h("span", { class: "save-state", role: "status" });
   const problem = h("p", { class: "answer-problem", role: "alert", hidden: true });
-  const values = () => inputs.map((x) => x.value);
-  const sameAnswers = (a, b) => inputs.every((_, i) => (a[i] || "") === (b[i] || ""));
+  const view = build({
+    edited: (i) => {
+      if (loading) touched.add(i);
+      if (!saver.held()) state.textContent = "";
+      saver.edited();
+    },
+    save: () => saver.save(),
+  });
+  const all = Array.from({ length: view.count }, (_, i) => i);
+  const values = () => all.map((i) => view.get(i));
+  const sameAnswers = (a, b) => all.every((i) => (a[i] || "") === (b[i] || ""));
   // Kept on this device, with the seq it was based on: a member's save
   // refused while the event is paused (423) or not made when it paused,
   // anyone's typing while another device's copy waits (409), and a save
@@ -1094,7 +1292,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       const saved = await api.readAnswers(id, key);
       return { value: saved.answers, seq: saved.seq ?? null };
     },
-    apply: (answers) => inputs.forEach((x, i) => (x.value = answers[i] || "")),
+    apply: (answers) => all.forEach((i) => view.set(i, answers[i] || "")),
     report: (kind, detail) => {
       if (kind === "saved" || kind === "kept-other" || kind === "shown-other") kept.drop();
       if (kind === "kept-typing") note = detail;
@@ -1123,18 +1321,19 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     },
   });
   liveDrafts.add(saver);
-  /** The first empty box gets focus once, when the boxes are on screen. */
+  // The first empty field gets focus once, when the fields are on screen.
   const focusFirstEmpty = () => {
     if (focusedOnce || loading || !panel.isConnected || panel.offsetParent === null) return;
     focusedOnce = true;
-    const first = inputs.find((x) => !x.value) || inputs[0];
-    if (first && !panel.contains(document.activeElement)) first.focus({ preventScroll: true });
+    if (!view.count || panel.contains(document.activeElement)) return;
+    const first = all.find((i) => view.empty(i));
+    view.focus(first === undefined ? 0 : first);
   };
   const load = async () => {
     const saved = await api.readAnswers(id, key);
     // Typing that happened during the load wins over the saved draft.
-    inputs.forEach((x, i) => {
-      if (!touched.has(i)) x.value = saved.answers[i] || "";
+    all.forEach((i) => {
+      if (!touched.has(i)) view.set(i, saved.answers[i] || "");
     });
     problem.textContent = saved.problem ? "Your saved answers couldn't be read, so you're starting fresh." : "";
     problem.hidden = !saved.problem;
@@ -1146,8 +1345,8 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     let firstBase;
     if (was && sameAnswers(was.v, saved.answers)) kept.drop();
     else if (was) {
-      inputs.forEach((x, i) => {
-        if (!touched.has(i)) x.value = was.v[i] || "";
+      all.forEach((i) => {
+        if (!touched.has(i)) view.set(i, was.v[i] || "");
         touched.add(i);
       });
       if (was.base !== at) {
@@ -1159,8 +1358,8 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     saver.start(at, firstBase);
     if (touched.size) saver.edited();
   };
-  panel.classList.add("answer-card", "answer-boxes");
-  panel.append(problem, ...fields, h("p", { class: "muted" }, "Enter moves to the next box. Your answers are kept as you type. ", state));
+  panel.classList.add(...view.classes);
+  panel.append(problem, ...view.fields, h("p", { class: "muted" }, view.footer, state));
   load()
     .then(() => ctx.live() && ctx.autofocus() && focusFirstEmpty())
     .catch((e) => ctx.live() && ctx.showError(e));
@@ -1172,9 +1371,9 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     baseSeq: () => saver.base(),
     // Phones: the Work tab became visible.
     shown: focusFirstEmpty,
-    // Check saves the boxes itself: first let the save in flight land, so
+    // Check saves the answers itself: first let the save in flight land, so
     // the Check is sent at its seq. A save that failed or timed out doesn't
-    // stop the Check, which sends the boxes anyway.
+    // stop the Check, which sends the answers anyway.
     beforeCheck: () => saver.flush().catch(() => {}),
     draftName: "answers.toml",
     unsaved: () => saver.busy() || saver.held(),
@@ -1189,10 +1388,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     // the page carries on as it was (N1).
     pauseForChoice: () => saver.beginReset(),
     choiceFailed: () => saver.cancelReset(),
-    // Checking: what is checked is what is on screen (M-4).
-    setBusy: (on) => {
-      for (const x of inputs) x.readOnly = on;
-    },
+    setBusy: (on) => view.busy(on),
     // Paused: keep here what isn't saved.
     pause: () => saver.pauseKeep(),
     // Play resumed: save what was kept during the pause.
@@ -1200,26 +1396,10 @@ function answerBoxes(panel, none, id, key, l, ctx) {
       if (saver.held() || localDraft()) saver.save();
     },
     afterCheck: (out) => {
-      // The Check saved the boxes: its seq, and its conflict, are the saver's.
+      // The Check saved the answers: its seq, and its conflict, are the saver's.
       if ("seq" in out || out.conflict) saver.adopt(out.seq ?? null, out.conflict || null, values());
       if (!out.criteria) return;
-      let target = null;
-      let stretchTarget = null;
-      out.criteria.forEach((c, i) => {
-        const input = inputs[i];
-        if (!input) return;
-        const wrong = !c.passed && c.failures.length > 0;
-        if (wrong) {
-          input.setAttribute("aria-invalid", "true");
-          input.setAttribute("aria-describedby", `${GOAL_MSG}-${i}`);
-        } else {
-          input.removeAttribute("aria-invalid");
-          input.removeAttribute("aria-describedby");
-        }
-        if (wrong && !c.optional && !target) target = input;
-        if (wrong && c.optional && !stretchTarget) stretchTarget = input;
-      });
-      const to = target || stretchTarget;
+      const to = view.mark(out.criteria);
       // After the goals card has scrolled into view (showWork), so this wins.
       if (to) requestAnimationFrame(() => {
         to.focus({ preventScroll: true });
@@ -1231,11 +1411,7 @@ function answerBoxes(panel, none, id, key, l, ctx) {
     resetFailed: () => saver.cancelReset(),
     afterReset: async () => {
       note = null;
-      inputs.forEach((x) => {
-        x.value = "";
-        x.removeAttribute("aria-invalid");
-        x.removeAttribute("aria-describedby");
-      });
+      view.clear();
       problem.hidden = true;
       state.textContent = "";
       kept.drop();
@@ -1810,7 +1986,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     passed: () => !!(l.chapter.lessons.find((x) => x.key === key) || {}).done,
   };
   const wa = here
-    ? workArea(l.work_area, id, key, l, { story: storyHooks, html: (el, html) => { el.innerHTML = html; neuterLinks(el); prepareImages(el, viewer); }, live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), tool: l.tool ? { mode: toolMode, command: l.tool.command, shown: toolCommandText(l.tool, os) } : null, autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict })
+    ? workArea(l.work_area, id, key, l, { story: storyHooks, html: (el, html) => { el.innerHTML = html; neuterLinks(el); prepareImages(el, viewer); }, live: ctx.live, theme: ctx.theme, showError, runCheck: () => runCheck(), tool: l.tool ? { mode: toolMode, command: l.tool.command, shown: toolCommandText(l.tool, os) } : null, autofocus, server: !!(ctx.me && ctx.me.role === "server"), trusted, UNTRUSTED, NOT_TRUSTED, member, keep, showConflict, refreshCheck: () => refreshCheck() })
     : localOnlyArea(l);
   notices = here ? conflictNotices(id, key, (l.conflicts || []).filter((n) => !hiddenFile(n)), ctx, member, () => wa, (on) => busy(on, true)) : null;
   // Closing the tab while a save is pending, in flight or failed asks first (M2).
@@ -1822,14 +1998,22 @@ export async function lessonView({ id, key, preview }, ctx) {
   window.addEventListener("beforeunload", onUnload);
   ctx.onLeave(() => window.removeEventListener("beforeunload", onUnload));
   /** A request is running (`fromChoice`: a Use it or Dismiss): its buttons wait. */
+  let busyNow = false;
   const busy = (on, fromChoice = false) => {
+    busyNow = on;
     for (const b of [runBtn, checkBtn, resetBtn, hintBtn, answerBtn, previewBtn]) if (b) b.disabled = on;
+    if (!on) refreshCheck();
     // A member's hint stays disabled until it opens.
     if (hintBtn && !on) hintBtn.disabled = hintBusy || (hintLocked && !hintFetched);
     wa.setBusy(on);
     if (notices && !fromChoice) notices.setBusy(on);
   };
   ctx.onLeave(() => wa.dispose());
+  // Check waits for something to check (a choice lesson's first pick).
+  function refreshCheck() {
+    if (!busyNow && wa.canCheck) checkBtn.disabled = !wa.canCheck();
+  }
+  refreshCheck();
 
   const ch = l.chapter;
   let strip = chapterStrip(ch, key);
@@ -1883,7 +2067,7 @@ export async function lessonView({ id, key, preview }, ctx) {
     // A direct tool run checks what the command prints, not the box.
     const blank = !direct && (Array.isArray(typed) ? typed.every((a) => !a.trim()) : typed !== undefined && !typed.trim());
     if (blank) {
-      status.textContent = "Type an answer first.";
+      status.textContent = wa.blankText || "Type an answer first.";
       return;
     }
     busy(true);
@@ -1895,7 +2079,7 @@ export async function lessonView({ id, key, preview }, ctx) {
       // the base sent is that version's (M-4).
       const sent = wa.answer();
       if (!direct && (Array.isArray(sent) ? sent.every((a) => !a.trim()) : sent !== undefined && !sent.trim())) {
-        status.textContent = "Type an answer first.";
+        status.textContent = wa.blankText || "Type an answer first.";
         return;
       }
       const out = direct ? await trusted(() => api.toolCheck(id, key, wa.baseSeq())) : await checkWithRetries(sent);
