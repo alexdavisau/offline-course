@@ -1,7 +1,7 @@
 // Pure: which mistakes a lesson draws, and how a near miss is made.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MISTAKES, validMistakes, drawMistakes, nearMissText, choiceWrong } from "../passes/messy.mjs";
+import { MISTAKES, validMistakes, drawMistakes, nearMissText, choiceWrong, mistakesFor } from "../passes/messy.mjs";
 
 const answer = { course: "greet", key: "word", workArea: "answer", editable: [] };
 const py = { course: "greet", key: "hello", workArea: "editor", editable: ["main.py"] };
@@ -73,4 +73,14 @@ test("the choice mistakes are the first wrong letter, the last correct swapped, 
   assert.deepEqual(choiceWrong(choice, "underPick"), { kind: "choice", list: ["b", "b"] });
   // The first wrong letter skips a correct one.
   assert.deepEqual(choiceWrong({ ...choice, solution: { kind: "choice", list: ["a", "a,b"] } }, "wrongSingle"), { kind: "choice", list: ["b", "a,b"] });
+});
+
+test("a run's draw (lctx without a solution, as the pass builds it) gives a choice lesson its choice mistakes and no typed ones", () => {
+  const { solution, ...lctx } = choice;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const names = mistakesFor(lctx, solution, seed);
+    for (const n of ["wrongSingle", "wrongSet", "underPick"]) assert.ok(names.includes(n), `${n} seed ${seed}`);
+    for (const n of ["empty", "nearMiss", "junk", "huge", "unicode", "html", "sqlShell"]) assert.ok(!names.includes(n), `${n} seed ${seed}`);
+  }
+  assert.deepEqual(mistakesFor(lctx, solution, 1, { "q/c": ["hint"] }), ["hint"]);
 });

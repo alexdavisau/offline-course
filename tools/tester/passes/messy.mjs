@@ -100,6 +100,15 @@ export function validMistakes(ctx) {
   return [];
 }
 
+/**
+ * What a run draws for a lesson: `force` (`{"course/key": [names]}`) if set,
+ * else the draw from the lesson's context WITH its solution, which a choice
+ * lesson needs to know its shape (the pass's own ctx has none until the hook).
+ */
+export function mistakesFor(lctx, solution, seed, force = {}) {
+  return force[`${lctx.course}/${lctx.key}`] ?? drawMistakes({ ...lctx, solution }, seed);
+}
+
 /** 1 to 4 distinct mistakes for a lesson, from its own seed. */
 export function drawMistakes(ctx, seed) {
   // A choice lesson always makes each wrong pick it has; the rest is drawn.
@@ -361,7 +370,7 @@ export async function runMessy({ page, recorder, catalogue, solutions, bestPaths
 
   const lessonHooks = (lctx, solution) => {
     const id = `${lctx.course}/${lctx.key}`;
-    const names = force[id] ?? drawMistakes(lctx, seed);
+    const names = mistakesFor(lctx, solution, seed, force);
     mistakes.push({ course: lctx.course, lesson: lctx.key, mistakes: names });
     if (!names.length) return {};
     const rnd = prng(lessonSeed(seed, lctx.course, lctx.key, "do"));
