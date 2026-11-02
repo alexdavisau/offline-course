@@ -29,6 +29,12 @@ pub const ADMIN_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/themes/{name}/duplicate"),
     (Method::POST, "/api/themes/{name}/preview"),
     (Method::GET, "/api/themes/{name}/export"),
+    // Phase 15, server role only (404 in the local app): `{approved?,
+    // visibility?}` (the course visibility rule), 409 to unapprove or
+    // restrict the default theme, 422 for an unknown person or group; and
+    // `{app_name}`, 1 to 40 characters.
+    (Method::PUT, "/api/themes/{name}/access"),
+    (Method::PUT, "/api/site"),
     (Method::GET, "/api/load-errors"),
     // User management (Task 6).
     (Method::GET, "/api/admin/users"),

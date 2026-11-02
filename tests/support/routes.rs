@@ -94,6 +94,8 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/themes/{name}/duplicate"),
     (Method::POST, "/api/themes/{name}/preview"),
     (Method::GET, "/api/themes/{name}/export"),
+    (Method::PUT, "/api/themes/{name}/access"),
+    (Method::PUT, "/api/site"),
     (Method::GET, "/api/load-errors"),
     (Method::GET, "/api/admin/users"),
     (Method::POST, "/api/admin/users"),

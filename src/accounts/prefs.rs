@@ -28,13 +28,14 @@ pub const OS_NAMES: [&str; 6] = [
 pub const LEGACY_KEYS: [&str; 3] = ["game", "editor_font_px", "reduced_motion"];
 
 /// Every key [`Prefs`] has. A `null` on any other key removes it.
-pub const KNOWN_KEYS: [&str; 6] = [
+pub const KNOWN_KEYS: [&str; 7] = [
     "game",
     "editor_font_px",
     "reduced_motion",
     "practice_os",
     "other_computer",
     "avatar",
+    "theme",
 ];
 
 /// The first app version that reads keys it doesn't know.
@@ -72,6 +73,14 @@ pub struct Prefs {
     /// Read leniently: a value that isn't a string reads as none.
     #[serde(default, deserialize_with = "string_or_none")]
     pub avatar: Option<String>,
+    /// The learner's theme (Phase 15), a theme's folder name; `None`
+    /// follows the site default. Whether it may be chosen depends on the
+    /// theme's approval and who may use it, so the server's save handler
+    /// and sync push check that, not [`Prefs::problem`]; a choice that
+    /// stops being available is kept and the page shows the default.
+    /// The local app keeps it as it syncs but doesn't use it.
+    #[serde(default, deserialize_with = "string_or_none")]
+    pub theme: Option<String>,
 }
 
 /// A bool where `null` means `false`.
@@ -91,12 +100,14 @@ fn string_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Strin
 /// Keys typed since apps that stored unknown keys with any value (0.10.0):
 /// a save must give one a value of its type, and a stored value of another
 /// type is dropped when merging, as if never saved.
-const TYPED_SINCE_0_10: [&str; 1] = ["avatar"];
+const TYPED_SINCE_0_10: [&str; 2] = ["avatar", "theme"];
 
-/// Whether `v` is a value `key` of [`TYPED_SINCE_0_10`] may hold.
+/// Whether `v` is a value `key` of [`TYPED_SINCE_0_10`] may hold. A
+/// `theme` is a theme folder name (`[a-z0-9-]{1,40}`) or `null`.
 fn typed_value_ok(key: &str, v: &Value) -> bool {
     match key {
         "avatar" => v.is_string() || v.is_null(),
+        "theme" => v.is_null() || v.as_str().is_some_and(crate::theme::valid_name),
         _ => true,
     }
 }
@@ -199,7 +210,8 @@ pub fn merge(
     // gives one of them a type, an invalid stored value for that key must be
     // dropped (as if never saved) before this check, not fail the whole
     // row: otherwise every later save of that user's preferences is refused.
-    // `avatar` is the first such key ([`TYPED_SINCE_0_10`]).
+    // `avatar` is the first such key and `theme` the second
+    // ([`TYPED_SINCE_0_10`]).
     Ok(check(&Value::Object(merged))?)
 }
 

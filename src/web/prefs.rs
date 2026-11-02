@@ -16,7 +16,6 @@ use crate::accounts::prefs::{check, Prefs};
 use crate::accounts::unix_seconds;
 use crate::avatars;
 use crate::progress::Learner;
-use crate::theme::ThemeStore;
 
 /// Mounted with the learner routes, so the server puts a session in front.
 pub(super) fn routes() -> Router<AppState> {
@@ -41,19 +40,21 @@ pub(super) fn game_off(state: &AppState, who: &Learner) -> Result<bool, ApiError
     Ok(learner_prefs(state, who)?.game_off())
 }
 
-/// Whether the active theme has the game layer (`game` in its
-/// `theme.toml`). The page turns the game layer off when either the theme
-/// or the learner does; the avatars' unlocks follow both ([`avatars_game`]).
-pub(super) fn theme_game(state: &AppState) -> bool {
-    ThemeStore::new(&state.data_dir).active().game
+/// Whether this person's theme has the game layer (`game` in its
+/// `theme.toml`): the one they see ([`super::theme::current_choice`]; the
+/// active theme in the local app). The page turns the game layer off when
+/// either the theme or the learner does; the avatars' unlocks follow both
+/// ([`avatars_game`]).
+pub(super) fn theme_game(state: &AppState, headers: &HeaderMap) -> bool {
+    super::theme::current_choice(state, headers).theme.game
 }
 
 /// Whether the avatars' unlocks show for this learner (the locked ones,
-/// their rules and `new_avatars`): the active theme has the game layer and
+/// their rules and `new_avatars`): their theme has the game layer and
 /// `prefs` don't turn it off, as the page works it out. XP and levels still
 /// follow only the learner's own switch ([`game_off`]).
-pub(super) fn avatars_game(state: &AppState, prefs: &Prefs) -> bool {
-    !prefs.game_off() && theme_game(state)
+pub(super) fn avatars_game(state: &AppState, headers: &HeaderMap, prefs: &Prefs) -> bool {
+    !prefs.game_off() && theme_game(state, headers)
 }
 
 /// Removes XP and levels from a progress summary, and the locked avatars
@@ -116,12 +117,41 @@ fn avatar_check(
     }
 }
 
+/// Refuses `chosen` as the person's theme on the server (a 403) unless
+/// they may use it ([`super::theme::may_choose`]): approved, and its rule
+/// admits them. Their current choice may always be saved again, so a
+/// choice that stopped being available never blocks saving another key.
+/// The local app doesn't use the key, so takes it as it is.
+fn theme_check(
+    state: &AppState,
+    headers: &HeaderMap,
+    who: &Learner,
+    chosen: &str,
+) -> Result<(), ApiError> {
+    if server_state(state).is_none() {
+        return Ok(());
+    }
+    if learner_prefs(state, who)?.theme.as_deref() == Some(chosen) {
+        return Ok(());
+    }
+    let user = super::auth::current_user(state, headers).map_err(internal)?;
+    if super::theme::may_choose(state, user.as_ref(), chosen) {
+        Ok(())
+    } else {
+        Err(error(
+            StatusCode::FORBIDDEN,
+            format!("The theme {chosen} isn't available to you"),
+        ))
+    }
+}
+
 /// Merges a save into the learner's preferences, key by key: a key left
 /// out keeps its stored value (an older page's save never drops the
 /// practice OS), and keys this app doesn't know are kept for one that
 /// does. Answers with what they now are. A value of the wrong type, out of
 /// range or unknown (a practice OS), an avatar that isn't one or is still
-/// locked ([`avatar_check`]), or preferences over the size cap, are a 422.
+/// locked ([`avatar_check`]), or preferences over the size cap, are a 422;
+/// a theme the person may not use is a 403 ([`theme_check`]).
 async fn put_prefs(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -138,6 +168,16 @@ async fn put_prefs(
             chosen.to_string(),
         );
         blocking(move || avatar_check(&state, &headers, &who, &chosen)).await?;
+    }
+    if let Some(chosen) = body.get("theme").and_then(Value::as_str) {
+        // The theme list and who may use them, off the async workers.
+        let (state, headers, who, chosen) = (
+            state.clone(),
+            headers.clone(),
+            who.clone(),
+            chosen.to_string(),
+        );
+        blocking(move || theme_check(&state, &headers, &who, &chosen)).await?;
     }
     let prefs = match (server_state(&state), &state.sync) {
         (Some(server), _) => {

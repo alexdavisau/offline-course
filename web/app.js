@@ -37,12 +37,13 @@ import { splitHash } from "./links.js";
 import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
 import { avatarImg, chosenAvatar } from "./avatars.js";
+import { appName, showAppName } from "./theme_choice.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
 const headerEnd = document.getElementById("topbar-end");
 
-let siteTheme; // /api/theme as the admin set it
+let siteTheme; // /api/theme: this person's theme as the server worked it out, and the app name
 let theme; // siteTheme with the user's preferences applied
 let prefs = {}; // /api/prefs (signed in on the server, or the local profile's)
 let me; // /api/me; undefined = not yet asked; {role: "server"} without id = signed out
@@ -69,10 +70,17 @@ async function loadTheme() {
   }
   applyPrefs();
   const logo = theme.logo_url ? h("img", { class: "logo", src: `${theme.logo_url}?v=${Date.now()}`, alt: "", width: 28, height: 28 }) : icon("mark", 28);
-  // The deployment's name, worked out by the server (`app_name`: a user
-  // theme's name, "Training" under a built-in skin); certificates name it too.
-  const name = theme.app_name || "Training";
-  brand.replaceChildren(logo, h("span", {}, name));
+  // The app's name (`app_name`: the admin's on the server, whichever theme
+  // is in use) in the header and the browser title; certificates name it too.
+  showAppName(theme, brand, logo);
+}
+
+/** The theme follows who is signed in and their choice (server role):
+ * a fresh /theme.css and /api/theme, then the header. */
+async function reskin() {
+  refreshThemeCss();
+  await loadTheme();
+  renderHeader();
 }
 
 /** Applies the user's preferences: `game: false` turns the theme's game
@@ -101,11 +109,14 @@ async function loadPrefs() {
 
 /** The account page saved new preferences. */
 function prefsSaved(saved) {
+  const themeBefore = prefs.theme || null;
   prefs = saved || {};
   // The header's avatar follows a new choice at once.
   if (summary) summary.avatar = chosenAvatar(prefs, summary);
   applyPrefs();
   renderHeader();
+  // A new theme choice re-skins the page (the server works out which).
+  if ((prefs.theme || null) !== themeBefore) reskin();
 }
 
 /** Swaps in a fresh /theme.css, keeping the old sheet until the new one loads. */
@@ -324,6 +335,8 @@ function signedOut(expired = false) {
   prefs = {};
   if (siteTheme) applyPrefs();
   renderHeader();
+  // Signed out: the default theme again.
+  if (siteTheme) reskin();
   if (location.hash === "#/login") return route();
   if (!afterLogin) afterLogin = location.hash || "#/";
   location.hash = "#/login";
@@ -339,6 +352,8 @@ async function signedIn() {
   reminder.reset();
   me = await api.me();
   await loadPrefs();
+  // Their own theme from now on.
+  await reskin();
   applyPrefs();
   learner = undefined;
   eventStart = true;
@@ -353,6 +368,7 @@ async function invited() {
   reminder.reset();
   me = await api.me();
   await loadPrefs();
+  await reskin();
   applyPrefs();
   learner = undefined;
   summary = null;
@@ -396,7 +412,7 @@ const quitDeps = {
     // Typing left unsaved was agreed to be lost: no "leave this page?" prompt.
     discardOpenDrafts();
     document.body.replaceChildren(stoppedView());
-    document.title = "Training (stopped)";
+    document.title = `${appName(theme)} (stopped)`;
   },
   failed: (e) => alert(`The app didn't stop: ${e.message}`),
 };
@@ -552,7 +568,7 @@ async function route() {
       show(await progressView({}, ctx));
     } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
       setNav(null);
-      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game }));
+      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game, theme: siteTheme }));
     } else if (parts[0] === "get-app" && parts.length === 1 && isServer() && me.id) {
       setNav("get-app");
       show(await getAppView({ prefs }));

@@ -129,11 +129,21 @@ mono = "JetBrains Mono"
 
 At `#/settings/theme`:
 
-- Pick a theme and **Use this theme** to make it active. The page restyles at once.
+- Pick a theme and **Use this theme** to make it active (**Make default** on the server). The page restyles at once.
 - Built-ins are read-only. **Duplicate to edit** copies one (TOML, logo and fonts) to a new folder name you choose (default `<name>-copy`); its display name becomes "<old> copy".
 - For your own themes: colour pickers and hex fields, mode, fonts (built-in families or an uploaded WOFF2), corner radius, the game switch and a logo upload, with a live preview. **Save** writes `theme.toml`; invalid values are reported (most with the line) and nothing is written.
 - Contrast warnings appear in the preview when a pair falls below WCAG AA 4.5:1: text on ground, text on surface, muted on surface, on_accent on accent, and each code colour on surface (dark set too in `both` mode). They warn and do not block saving. The built-ins are tested to pass.
 - **Export** downloads `<name>.theme.json`, one file holding the TOML, logo and fonts (base64). **Import…** reads one; if the name is taken or reserved it asks for another. An import is all or nothing.
+
+### On the server: the app name and each person's theme
+
+The local app has one active theme. On the server (0.14.0):
+
+- **App name.** An admin sets it at the top of `#/settings/theme` (1 to 40 characters, plain text). It is the header brand, the browser title, the sign-in page's header and the issuer on certificates, whichever theme anyone uses. The first start of 0.14.0 stores the name the header showed before (the active user theme's name, or "Training" under a built-in), so nothing changes visibly. It also records the theme that is the default at that moment as approved for everyone, so making another theme the default later keeps it available.
+- **Approval and who may use a theme.** Each theme has an **Approved** switch and an **Available to** rule, the same one courses use: everyone, only the people and groups named, or everyone except them. Only admins create, edit and approve themes. Built-ins start approved for everyone; new, duplicated and imported themes start unapproved, and editing an approved theme keeps it approved. Admins and facilitators may use every approved theme. A group a theme's rule names can't be removed until the rule stops naming it.
+- **The default.** **Make default** sets the site default (the old active theme). It is always approved and available to everyone, and can't be unapproved or restricted while it is the default, so everyone always has at least one theme. People who aren't signed in see it.
+- **Choosing.** On the account page's Preferences, someone who may use two or more themes picks one (each with a small swatch); with one there is no picker. The choice is the `theme` preference, synced like the others. The server works out which theme a page gets from the choice and what the person may use, and refuses a save (403) or a synced push of a theme they may not use. A saved choice that stops being available (unapproved, removed, or they left a group) shows the default with a note, and comes back if access does. Their own "Show XP, levels and streaks" switch still applies on top.
+- Themes someone may not use are absent for them: `/api/themes` leaves them out and their details and files answer 404. `/api/theme` answers the person's theme with `app_name`, `default`, `eligible` (the picker's list), `chosen` and `chosen_unavailable`.
 
 ### Not yet
 

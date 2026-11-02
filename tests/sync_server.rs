@@ -1163,6 +1163,60 @@ async fn a_pushed_locked_avatar_keeps_the_stored_one() {
     assert_eq!(stored_avatar().as_deref(), Some("brontosaurus"));
 }
 
+/// Phase 15: a pushed theme the person may not use is dropped from the
+/// push, the stored one kept, as `PUT /api/prefs` refuses it; the rest of
+/// the push is kept. One they may use, and `null`, are stored.
+#[tokio::test]
+async fn a_pushed_unavailable_theme_keeps_the_stored_one() {
+    use trainer::courses::visibility::Visibility;
+    use trainer::theme::access::AccessChange;
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let token = s.pair(&alex, "local-a").await;
+    let now = s.now();
+    let stored = || s.server().prefs.current(&alex.id).unwrap().theme;
+    // The built-in studio is approved for everyone; playground is not.
+    let unapprove = AccessChange {
+        approved: Some(false),
+        visibility: Some(Visibility::ALL),
+    };
+    s.server()
+        .theme_access
+        .set("playground", true, false, &unapprove, "admin", now)
+        .unwrap();
+    let push = |theme: Value, at: i64| json!({"prefs": {"json": {"theme": theme, "game": false}, "updated_at": at}});
+    let (status, v) = s.push(&token, push(json!("studio"), now - 300)).await;
+    assert_eq!(
+        (status, &v["prefs"]),
+        (StatusCode::OK, &json!("stored")),
+        "{v}"
+    );
+    assert_eq!(stored().as_deref(), Some("studio"));
+    let (status, v) = s.push(&token, push(json!("playground"), now - 200)).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(stored().as_deref(), Some("studio"));
+    assert_eq!(
+        s.server().prefs.current(&alex.id).unwrap().game,
+        Some(false)
+    );
+    let (status, _) = s
+        .push(&token, push(json!("no-such-theme"), now - 150))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stored().as_deref(), Some("studio"));
+    // Studio unapproved after it was chosen: pushing it again keeps it.
+    s.server()
+        .theme_access
+        .set("studio", true, false, &unapprove, "admin", now)
+        .unwrap();
+    let (status, _) = s.push(&token, push(json!("studio"), now - 120)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stored().as_deref(), Some("studio"));
+    let (status, _) = s.push(&token, push(Value::Null, now - 100)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stored(), None);
+}
+
 #[tokio::test]
 async fn push_over_the_batch_limits_is_refused() {
     let s = Server::new();

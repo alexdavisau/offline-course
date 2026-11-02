@@ -1664,13 +1664,15 @@ async fn check_and_record(
     // anything is recorded, so a failure here leaves no attempt without
     // its pass.
     let set = state.modules.snapshot();
-    let visible: Option<Vec<&Module>> =
-        if outcome.passed && matches!(g, Gate::Own { .. }) && avatars_game(&state, &prefs) {
-            let viewer = viewer(&state, &headers)?;
-            Some(set.modules.iter().filter(|m| viewer.sees(&m.id)).collect())
-        } else {
-            None
-        };
+    let visible: Option<Vec<&Module>> = if outcome.passed
+        && matches!(g, Gate::Own { .. })
+        && avatars_game(&state, &headers, &prefs)
+    {
+        let viewer = viewer(&state, &headers)?;
+        Some(set.modules.iter().filter(|m| viewer.sees(&m.id)).collect())
+    } else {
+        None
+    };
     state.store.append(&attempt).map_err(internal)?;
     let mut xp_awarded = 0;
     let mut new_avatars = Vec::new();
@@ -2275,7 +2277,7 @@ fn progress_body(state: AppState, headers: HeaderMap, q: HashMap<String, String>
     let game = !prefs.game_off();
     if !game {
         hide_game(&mut body);
-    } else if !theme_game(&state) {
+    } else if !theme_game(&state, &headers) {
         // A theme without the game layer: the page hides XP itself; the
         // locked avatars and their rules are not sent at all.
         avatars::hide_locked(&mut body["avatars"]);
@@ -2346,7 +2348,7 @@ fn certificate_body(
                 "completed_on": certificate::date(completed_at, tz),
                 "completed_at": completed_at,
                 "lessons": lessons,
-                "issuer": crate::theme::ThemeStore::new(&state.data_dir).app_name(),
+                "issuer": super::theme::app_name(&state),
                 "avatar": avatars::resolve(prefs.avatar.as_deref()).id,
             })
         }

@@ -99,6 +99,9 @@ export const uploadFont = (name, fileName, file) => request("PUT", `${themePath(
 export const duplicateTheme = (name, newName) => request("POST", `${themePath(name)}/duplicate`, { new_name: newName });
 export const exportThemeUrl = (name) => `${themePath(name)}/export`;
 export const importTheme = (doc) => request("POST", "/api/themes/import", doc);
+// Server role (Phase 15): a theme's approval and who may use it, and the app name.
+export const setThemeAccess = (name, change) => request("PUT", `${themePath(name)}/access`, change);
+export const setAppName = (appName) => request("PUT", "/api/site", { app_name: appName });
 // `tz` is minutes east of UTC, so streaks count the learner's own days.
 export const progress = (tz) => request("GET", `/api/progress?tz=${encodeURIComponent(tz)}`);
 // A course's certificate (Phase 14): {complete: true, name, phrase, title,

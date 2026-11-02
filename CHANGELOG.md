@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-03
+
+Phase 15: the app name and each person's theme (server role).
+
+### Added
+
+- An admin-managed app name, set at the top of Manage's Theme page (1 to 40 characters, plain text) and sent as `PUT /api/site`. It is the header brand, the browser title, the sign-in page's header and the certificate issuer, whichever theme is in use. The first start of 0.14.0 stores the name the header showed until now, so nothing changes visibly on upgrade.
+- Theme approval and availability: each theme has an **Approved** switch and an **Available to** rule (everyone, only, or everyone except people and groups), the course visibility editor reused, sent as `PUT /api/themes/{name}/access`. Admin only. Built-ins start approved for everyone; new, duplicated and imported themes start unapproved; editing keeps approval. On upgrade the theme that is the default is recorded as approved for everyone, so making another theme the default later takes it from nobody; other existing user themes have no rule yet, so are unapproved: before 0.14.0 only the active theme ever showed, so nobody loses anything. A stored rule this version can't read admits no learner, and the configurator warns about it and leaves it out of a save until the admin chooses a rule.
+- The site default (**Make default**, the old "Use this theme") is always approved and available to everyone, and can't be unapproved or restricted while it is the default (409).
+- A theme picker in the account page's Preferences, with a small swatch for each theme, for someone who may use two or more; with one there is no picker. The choice is a new `theme` preference, synced like the others (apps before 0.10.0 never see it).
+- `/api/theme` answers the signed-in person's theme as the server works it out from their choice and what they may use, with `default`, `eligible`, `chosen` and `chosen_unavailable`; `/theme.css` follows it. Not signed in, it is the default.
+
+### Changed
+
+- A save of a theme the person may not use is refused (403), and a sync push drops one, keeping the stored choice. A saved choice that stops being available shows the default with a note on the picker, and is kept for if access returns.
+- Admins and facilitators may use every approved theme; unapproved themes are previewable by admins only. `/api/themes` lists only the themes someone may use (admins: all, with each one's `access`), and another theme's details, logo and fonts answer 404.
+- The game layer follows the person's own theme (and still their own switch).
+- A standing group named by a theme's rule can't be removed until the rule stops naming it, as with courses.
+- The local app is unchanged: one active theme, and the name worked out from it.
+
 ## [0.13.0] - 2026-11-03
 
 Phase 14: completion certificates.
