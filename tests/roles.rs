@@ -566,6 +566,10 @@ const NOT_ROUTES: &[(&str, &str)] = &[
     ),
     ("/data", "server.rs: the container's default data directory"),
     (
+        "/style.css",
+        "main.rs: text matched in an older app's page on a busy port (static file, not a route)",
+    ),
+    (
         "/app/modules",
         "server.rs: the container's default modules directory",
     ),

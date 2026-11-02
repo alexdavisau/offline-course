@@ -6,6 +6,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+pub mod app_launcher;
 mod launch;
 pub mod process;
 pub mod shell;

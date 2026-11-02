@@ -433,7 +433,19 @@ fn run_local(
                     return Ok(());
                 }
             }
-            return Err(anyhow::Error::new(e).context(format!("cannot bind 127.0.0.1:{port}")));
+            let busy = e.kind() == std::io::ErrorKind::AddrInUse;
+            if busy && port != 0 && rt.block_on(older_app(port)) {
+                anyhow::bail!(
+                    "cannot bind 127.0.0.1:{port}: an older copy of Offline Course is running \
+                     there. Quit it (or restart the computer), then open the app again"
+                );
+            }
+            let context = if busy {
+                format!("cannot bind 127.0.0.1:{port}: another program is using this port")
+            } else {
+                format!("cannot bind 127.0.0.1:{port}")
+            };
+            return Err(anyhow::Error::new(e).context(context));
         }
     };
 
@@ -535,6 +547,37 @@ async fn running_app(port: u16) -> Option<String> {
     is_us.then_some(url)
 }
 
+/// Whether the program on `port` is an older copy of this app, from before
+/// `/healthz` named it (Phase 12): those answer `/healthz` with the page
+/// itself, titled "Training". Reads at most 64 KiB within two seconds.
+async fn older_app(port: u16) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let probe = async {
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .ok()?;
+        let request = format!("GET /healthz HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.ok()?;
+        let mut body = Vec::new();
+        stream.take(64 * 1024).read_to_end(&mut body).await.ok()?;
+        Some(is_older_app_page(&String::from_utf8_lossy(&body)))
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(2), probe)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+}
+
+/// An older app's `/healthz` answer: a 200 carrying the app's page.
+fn is_older_app_page(response: &str) -> bool {
+    let status_ok = response
+        .lines()
+        .next()
+        .is_some_and(|l| l.starts_with("HTTP/") && l.split_whitespace().nth(1) == Some("200"));
+    status_ok && response.contains("<title>Training</title>") && response.contains("/style.css")
+}
+
 /// The built-in Python for the local app's check scripts, starting in the
 /// background; the console says when it is ready, or why there is none.
 #[cfg(all(feature = "local", feature = "sandbox"))]
@@ -567,6 +610,32 @@ fn run_serve(args: trainer::server::ServeArgs) -> anyhow::Result<()> {
     let sandbox = args.sandbox_flags()?;
     let config = trainer::server::ServerConfig::load(&data_dir, args)?;
     trainer::server::run(config, sandbox)
+}
+
+#[cfg(test)]
+mod older_app_tests {
+    use super::is_older_app_page;
+
+    const OLD_PAGE: &str = "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n<!doctype html>\n<html lang=\"en-AU\">\n<head>\n  <title>Training</title>\n  <link rel=\"stylesheet\" href=\"/style.css\">";
+
+    #[test]
+    fn the_old_apps_page_on_healthz_is_recognised() {
+        assert!(is_older_app_page(OLD_PAGE));
+    }
+
+    #[test]
+    fn another_program_is_not_the_old_app() {
+        assert!(!is_older_app_page(
+            "HTTP/1.0 404 File not found\r\n\r\n<title>Error response</title>"
+        ));
+        assert!(!is_older_app_page(
+            "HTTP/1.1 200 OK\r\n\r\n<title>Some other site</title>"
+        ));
+        assert!(!is_older_app_page(
+            &OLD_PAGE.replace("200 OK", "404 Not Found")
+        ));
+        assert!(!is_older_app_page(""));
+    }
 }
 
 #[cfg(test)]

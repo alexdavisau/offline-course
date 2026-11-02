@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-11-02
+
+Phase 12: Mac app fixes.
+
+### Fixed
+
+- The macOS app opens again. Its main executable was a shell script, whose code signature lives in extended attributes that copying can drop; macOS then refused every launch ("Launch failed", error 162). It is now a small program (`offline-course`) that starts `trainer local --open` in the background.
+- When the app can't start within a few seconds, an alert gives the reason from the log (it was silent before).
+- A busy port is explained: "an older copy of Offline Course is running there" for a copy from before 0.10.0, otherwise "another program is using this port".
+
+### Added
+
+- macOS packaging checks the signature strictly and that both programs are Mach-O, and CI starts the app with `open` and waits for it to answer.
+
 ## [0.11.0] - 2026-11-02
 
 Phase 11: the multiple-choice check.
