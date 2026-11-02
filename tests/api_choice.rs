@@ -143,6 +143,14 @@ async fn markdown_is_sanitised() {
         let t = o["text_html"].as_str().unwrap();
         assert!(!t.contains("<img"), "{t}");
     }
+    let body = json!({"answers": ["a"]});
+    let (status, v) = send(&f.app, "POST", &format!("{UNSAFE}/check"), Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["passed"], true, "{v}");
+    let html = v["criteria"][0]["why"][0]["html"]
+        .as_str()
+        .expect("why html");
+    assert!(!html.contains("<script"), "{html}");
 }
 
 #[tokio::test]

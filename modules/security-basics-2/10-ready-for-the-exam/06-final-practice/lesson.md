@@ -82,7 +82,7 @@ text = "hourly copies to a folder on the same server"
 [[check.items.options]]
 text = "three copies on two kinds of storage, one off site and one offline"
 correct = true
-why = "Ransomware scrambles everything it can reach, so the 3-2-1 copies with one offline survive it."
+why = "Ransomware scrambles every copy it can reach; only the copy kept offline survives."
 
 [[check.items]]
 label = "Item 5"

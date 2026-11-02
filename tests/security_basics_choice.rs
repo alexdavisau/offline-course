@@ -19,7 +19,9 @@ fn old_keys() -> [(&'static str, Vec<&'static str>); 4] {
         ),
         (
             "06-final-practice",
-            vec!["b", "c", "a", "d", "a", "b", "c", "d", "b", "a", "d", "c", "c"],
+            vec![
+                "b", "c", "a", "d", "a", "b", "c", "d", "b", "a", "d", "c", "c",
+            ],
         ),
     ]
 }

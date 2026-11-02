@@ -255,3 +255,7 @@ test("reset_clears_picks", async () => {
   assert.equal(w.canCheck(), false);
   assert.equal(byId("choice-0-a").checked, false);
 });
+
+test("picked_correct_option_keeps_pass_colour", () => {
+  assert.match(css, /\.choice-row\.correct:has\(input:checked\)[^{]*\{[^}]*var\(--pass\)/);
+});

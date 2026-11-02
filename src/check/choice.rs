@@ -11,7 +11,10 @@ const MAX_OPTIONS: usize = 8;
 
 /// The letter of the option at `i` (0-based): `0` is `a`.
 pub fn letter(i: usize) -> char {
-    char::from(b'a' + u8::try_from(i).expect("an option index fits a letter"))
+    match i {
+        0..=7 => char::from(b'a' + i as u8),
+        _ => '?',
+    }
 }
 
 /// The options a stored string picks, as 0-based indexes. Empty or blank is
@@ -162,4 +165,18 @@ fn check_item(item: &ChoiceItem, given: &str) -> (CheckOutcome, Option<Vec<Choic
         None => fail(msg),
     };
     (outcome, None)
+}
+
+#[cfg(test)]
+mod letter_tests {
+    use super::letter;
+
+    #[test]
+    fn letter_is_total() {
+        assert_eq!(letter(0), 'a');
+        assert_eq!(letter(7), 'h');
+        assert_eq!(letter(8), '?');
+        assert_eq!(letter(300), '?');
+        assert_eq!(letter(usize::MAX), '?');
+    }
 }

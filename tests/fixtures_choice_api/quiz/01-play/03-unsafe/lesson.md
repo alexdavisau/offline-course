@@ -12,6 +12,7 @@ question = "Pick <script>alert(1)</script>"
 [[check.items.options]]
 text = "<img src=x onerror=alert(1)>"
 correct = true
+why = "Fine <script>alert(1)</script> here."
 
 [[check.items.options]]
 text = "Plain"
