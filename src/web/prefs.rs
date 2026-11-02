@@ -8,7 +8,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::Value;
 
-use super::api::{internal, learner, with_visible_modules};
+use super::api::{blocking, internal, learner, with_visible_modules};
 use super::auth::server_state;
 use super::sync::prefs_error;
 use super::{error, ApiError, ApiJson, AppState};
@@ -130,7 +130,10 @@ async fn put_prefs(
     let who = learner(&state, &headers)?;
     check(&body).map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, e.0))?;
     if let Some(chosen) = body.get("avatar").and_then(Value::as_str) {
-        avatar_check(&state, &headers, &who, chosen)?;
+        // The history read and the course copy, off the async workers.
+        let (state, headers, who, chosen) =
+            (state.clone(), headers.clone(), who.clone(), chosen.to_string());
+        blocking(move || avatar_check(&state, &headers, &who, &chosen)).await?;
     }
     let prefs = match (server_state(&state), &state.sync) {
         (Some(server), _) => {

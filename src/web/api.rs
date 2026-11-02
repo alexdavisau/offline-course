@@ -581,7 +581,7 @@ impl Histories {
 
 /// Runs `f`, a handler's database work, on the blocking pool, so a long
 /// history read never holds an async worker.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(f).await.map_err(join_error)?
