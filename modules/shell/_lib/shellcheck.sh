@@ -3,6 +3,9 @@
 # POSIX sh only (it runs under dash, bash and macOS sh); find's -maxdepth,
 # -mindepth and -iname are the only non-POSIX flags, and BSD and GNU find both have them.
 # Tests: test_shellcheck.sh, run by tests/shellcheck_helper.rs.
+# Literals the checks compare with come from make_fixtures.py (dev only, never
+# run by a check), which writes the generated fixtures and the blocks between
+# its "generated" markers in each check.sh; tests/shell_fixtures.rs keeps them in step.
 #
 # Checks see only the working copy, never what was typed (AUTHORING §8.1), and
 # never compare absolute paths: a saved pwd is tested by its ending only.
@@ -180,4 +183,40 @@ holds() {
     _c=$(cat "$1" 2>/dev/null; echo x)
     [ "$_c" = "$2
 x" ] || [ "$_c" = "${2}x" ]
+}
+
+# first_number FILE: the first whole number in the file (digits only), or nothing.
+# wc and uniq -c pad numbers with spaces (GNU and BSD differently) and wc adds the
+# file's name after it, so a saved count is read this way, never compared as text.
+first_number() {
+    tr -d '\r' <"$1" | sed -n 's/^[^0-9]*\([0-9][0-9]*\).*/\1/p' | head -n 1
+}
+
+# count_pairs FILE: each non-blank line with its words joined by single spaces,
+# leading and trailing spaces dropped, in the file's order: uniq -c's "     21 200"
+# becomes "21 200". Its padding differs between GNU and BSD; the words don't.
+count_pairs() {
+    tr -d '\r' <"$1" | awk 'NF { $1 = $1; print }'
+}
+
+# path_set FILE: the paths in a saved list, one per line, sorted, each once.
+# Doubled slashes are made single (BSD find prints share//ops after share/), and
+# a leading ./ and a trailing / or spaces are dropped; spaces inside a name are
+# kept, so "Project Notes/a.bak" stays one path. Sorted byte by byte (LC_ALL=C),
+# so the order never follows the learner's locale.
+path_set() {
+    tr -d '\r' <"$1" | sed 's/[[:space:]]*$//; s#//*#/#g; s#^\./##; s#/$##' | grep -v '^$' | LC_ALL=C sort -u
+}
+
+# sha256_of FILE: the file's SHA-256 as 64 lower-case hex characters. Uses
+# sha256sum (Linux, WSL), else shasum -a 256 (macOS), else openssl; only the hash
+# is printed, whichever tool made it.
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum <"$1" | awk '{ print $1 }'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 <"$1" | awk '{ print $1 }'
+    else
+        openssl dgst -sha256 <"$1" | awk '{ print $NF }'
+    fi
 }

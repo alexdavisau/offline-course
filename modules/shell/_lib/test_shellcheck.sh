@@ -141,4 +141,36 @@ t "holds missing" "$(yes_ holds h1/none.pdf 'tax return')" no
 t "holds wrong case" "$(yes_ holds h1/TAX.pdf 'tax return')" no
 t "holds folder" "$(yes_ holds h1 'tax return')" no
 
+# first_number: wc and uniq -c padding, a name after it, CRs, nothing.
+printf '30 logs/access.log\n' > n1
+printf '      30 logs/access.log\r\n' > n2
+printf 'lines: 7\n12\n' > n3
+printf 'none here\n' > n4
+: > n5
+t "first_number gnu" "$(first_number n1)" "30"
+t "first_number bsd" "$(first_number n2)" "30"
+t "first_number words first" "$(first_number n3)" "7"
+t "first_number none" "$(first_number n4)" ""
+t "first_number empty" "$(first_number n5)" ""
+
+# count_pairs: GNU (7 wide) and BSD (4 wide) padding read the same.
+printf '     21 200\n      5 404\n\n' > c1
+printf '  21 200\r\n   5 404\n' > c2
+t "count_pairs gnu" "$(count_pairs c1)" "$(printf '21 200\n5 404')"
+t "count_pairs bsd" "$(count_pairs c2)" "$(printf '21 200\n5 404')"
+
+# path_set: ./ and trailing / dropped, spaces in names kept, sorted, each once.
+printf './share/b.csv\nshare/a.csv\nshare/a.csv\n\nshare/ops/\n' > ps1
+t "path_set" "$(path_set ps1)" "$(printf 'share/a.csv\nshare/b.csv\nshare/ops')"
+printf 'Project Notes/old draft.bak  \r\n./Project Notes/a.bak\n' > ps2
+t "path_set spaces" "$(path_set ps2)" "$(printf 'Project Notes/a.bak\nProject Notes/old draft.bak')"
+printf '*\n' > ps3
+printf 'share/\nshare//ops\nshare//ops/rosters/\n' > ps4
+t "path_set bsd double slash" "$(path_set ps4)" "$(printf 'share\nshare/ops\nshare/ops/rosters')"
+t "path_set star is not globbed" "$(path_set ps3)" "*"
+
+# sha256_of: the hash only, whichever tool is found.
+printf 'abc' > sh1
+t "sha256_of" "$(sha256_of sh1)" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
 if [ "$bad" -eq 0 ]; then echo "ok: shellcheck.sh"; else echo "$bad failed"; exit 1; fi
