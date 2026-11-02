@@ -64,7 +64,7 @@ export async function runPass({ page, recorder, catalogue, solutions, bestPaths 
     const passed = [];
     let prev = null; // the lesson just played and its result
     for (const l of c.lessons) {
-      const lctx = { course: c.id, key: l.key, workArea: l.workArea, editable: l.editable, checkType: l.checkType, checkTimeoutSecs: l.checkTimeoutSecs, bestPath: bestPaths[`${c.id}/${l.key}`] };
+      const lctx = { course: c.id, key: l.key, workArea: l.workArea, editable: l.editable, checkType: l.checkType, checkTimeoutSecs: l.checkTimeoutSecs, choiceCounts: l.choiceCounts, bestPath: bestPaths[`${c.id}/${l.key}`] };
       const solution = solutions[`${c.id}/${l.key}`] ?? { kind: "none", reason: "no solution" };
       const hooks = lessonHooks ? lessonHooks(lctx, solution) : {};
       const via = useNext && prev?.r.status === "passed" ? await viaNext(act, c.id, prev.key, l.key) : undefined;

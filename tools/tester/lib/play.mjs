@@ -208,6 +208,16 @@ export async function enterSolution(act, ctx, solution) {
     for (let i = 0; i < solution.list.length; i++) await act.fill(page.locator(`${scope} #answer-${i}`), solution.list[i], { waitFor: null });
     return null;
   }
+  if (solution.kind === "choice") {
+    for (let i = 0; i < solution.list.length; i++) {
+      // Clear ticked boxes first (a radio just moves when another is picked).
+      for (const box of await page.locator(`${scope} input[id^="choice-${i}-"]`).all()) {
+        if ((await box.getAttribute("type")) === "checkbox" && (await box.isChecked())) await act.click(box, { waitFor: null });
+      }
+      for (const letter of solution.list[i].split(",").filter(Boolean)) await act.click(page.locator(`${scope} #choice-${i}-${letter}`), { waitFor: null });
+    }
+    return null;
+  }
   // Editor: the stored file must be in before it is replaced, or the load
   // would overwrite it. The page shows one file (its tab names it).
   const state = page.locator("#view .editor-card .save-state");

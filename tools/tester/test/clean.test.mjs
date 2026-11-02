@@ -37,3 +37,31 @@ test("a bad answers.toml is one `no solution` problem, and the other lessons are
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A fake page for enterSolution: records what is clicked, models ticked boxes.
+function fakeChoicePage(counts, multi) {
+  const ticked = new Set(multi.flatMap((i) => (i === 1 ? ["choice-1-a"] : [])));
+  const clicks = [];
+  const loc = (sel, id = null) => ({
+    isVisible: async () => false,
+    count: async () => 0,
+    all: async () => {
+      const i = Number(/choice-(\d+)-/.exec(sel)[1]);
+      return Array.from({ length: counts[i] }, (_, k) => loc(sel, `choice-${i}-${"abcdefgh"[k]}`));
+    },
+    getAttribute: async () => (multi.includes(Number(/choice-(\d+)-/.exec(id ?? sel)?.[1])) ? "checkbox" : "radio"),
+    isChecked: async () => ticked.has(id),
+    click: async () => { clicks.push(id); ticked.has(id) ? ticked.delete(id) : ticked.add(id); },
+  });
+  return { clicks, ticked, page: { locator: (s) => (s.startsWith("#view input") ? loc(s) : /choice-\d-[a-h]$/.test(s) ? loc(s, s.replace(/^.*#/, "")) : loc(s)) } };
+}
+
+test("enterSolution for a choice lesson clears ticked boxes, then clicks each correct option", async () => {
+  const { enterSolution } = await import("../lib/play.mjs");
+  const f = fakeChoicePage([3, 4], [1]);
+  const act = { page: f.page, click: (l) => l.click(), recorder: { click() {} } };
+  const r = await enterSolution(act, { workArea: "answer" }, { kind: "choice", list: ["b", "b,d"] });
+  assert.equal(r, null);
+  // Item 0 b (radio); item 1 clears its stale tick a, then b and d.
+  assert.deepEqual(f.clicks, ["choice-0-b", "choice-1-a", "choice-1-b", "choice-1-d"]);
+});
