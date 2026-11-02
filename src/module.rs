@@ -639,6 +639,15 @@ fn load_lesson(
         ));
     }
     if raw.as_ref().is_some_and(|r| {
+        matches!(r.check, CheckSpec::Choice { .. }) && r.work_area != WorkArea::Answer
+    }) {
+        diags.push(diag(
+            &file,
+            Some(check_line),
+            "a choice check needs work_area = \"answer\"",
+        ));
+    }
+    if raw.as_ref().is_some_and(|r| {
         matches!(r.check, CheckSpec::Tool { .. }) && r.work_area != WorkArea::Answer
     }) {
         diags.push(diag(

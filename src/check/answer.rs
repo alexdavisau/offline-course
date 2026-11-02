@@ -3,6 +3,7 @@ use super::{
 };
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// The file an `answers` lesson's boxes live in: the learner's working copy
 /// (so a reload keeps them) and `solutions/…/answers.toml`.
@@ -100,25 +101,9 @@ pub fn problems(items: &[AnswerItem]) -> Vec<String> {
 /// Runs each box of an `answers` check as its own goal. Answers come from
 /// the context or, failing that, the working copy's `answers.toml`.
 pub fn check_answers(items: &[AnswerItem], ctx: &CheckContext) -> CheckOutcome {
-    let from_file;
-    let answers: &[String] = match ctx.answers {
-        Some(a) => a,
-        None => {
-            let path = ctx.work_dir.join(ANSWERS_FILE);
-            from_file = match std::fs::read_to_string(&path) {
-                Ok(text) => match parse_answers_file(&text) {
-                    Ok(v) => v,
-                    Err(e) => return CheckOutcome::from_failures(vec![e.to_string()]),
-                },
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-                Err(e) => {
-                    return CheckOutcome::from_failures(vec![format!(
-                        "cannot read {ANSWERS_FILE}: {e}"
-                    )])
-                }
-            };
-            &from_file
-        }
+    let answers = match given_answers(ctx) {
+        Ok(a) => a,
+        Err(failed) => return failed,
     };
     goals_outcome(
         items
@@ -141,6 +126,25 @@ pub fn check_answers(items: &[AnswerItem], ctx: &CheckContext) -> CheckOutcome {
             })
             .collect(),
     )
+}
+
+/// The strings an answers-style check (`answers`, `choice`) checks, in item
+/// order: from the context or, failing that, the working copy's
+/// `answers.toml` (none when it doesn't exist). The error is the failed
+/// outcome for a file that can't be read.
+pub(crate) fn given_answers<'a>(ctx: &CheckContext<'a>) -> Result<Cow<'a, [String]>, CheckOutcome> {
+    if let Some(a) = ctx.answers {
+        return Ok(Cow::Borrowed(a));
+    }
+    match std::fs::read_to_string(ctx.work_dir.join(ANSWERS_FILE)) {
+        Ok(text) => parse_answers_file(&text)
+            .map(Cow::Owned)
+            .map_err(|e| CheckOutcome::from_failures(vec![e.to_string()])),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Cow::Owned(Vec::new())),
+        Err(e) => Err(CheckOutcome::from_failures(vec![format!(
+            "cannot read {ANSWERS_FILE}: {e}"
+        )])),
+    }
 }
 
 /// The full-match pattern a `regex` answer is tested against: the author's

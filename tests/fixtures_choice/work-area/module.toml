@@ -1,0 +1,5 @@
+id = "choice-work-area"
+version = "0.1.0"
+title = "Choice work area"
+kind = "tech"
+summary = "A fixture module with choice lessons."

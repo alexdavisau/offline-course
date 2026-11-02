@@ -1,0 +1,5 @@
+id = "choice-valid"
+version = "0.1.0"
+title = "Choice valid"
+kind = "tech"
+summary = "A fixture module with choice lessons."
