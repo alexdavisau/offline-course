@@ -494,8 +494,16 @@ async fn learner_cannot_duplicate_activate_or_export_a_theme() {
 #[tokio::test]
 async fn public_theme_get_still_anonymous() {
     let s = Server::new();
+    // The default theme reads without a session (the sign-in page is
+    // themed); a theme the person may not use (Phase 15: [`THEME`] is
+    // unapproved) answers as an unknown one, for anyone but an admin.
+    let (status, _) = s.send(&Method::GET, "/api/themes/arcade", None).await;
+    assert_eq!(status, StatusCode::OK);
     let path = format!("/api/themes/{THEME}");
     let (status, _) = s.send(&Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let admin = s.cookie(&s.admin);
+    let (status, _) = s.send(&Method::GET, &path, Some(&admin)).await;
     assert_eq!(status, StatusCode::OK);
     let (status, _) = s.send(&Method::PUT, &path, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);

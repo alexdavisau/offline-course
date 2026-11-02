@@ -176,11 +176,12 @@ impl ThemeStore {
             .expect("the built-in arcade theme is valid (checked by tests)")
     }
 
-    /// The deployment's name, as the header shows it and a certificate
-    /// names its issuer: the active theme's display name when it is a
-    /// user's theme (a brand), "Training" under a built-in one (a skin).
-    /// The one place it is worked out ([`ThemeStore::app_name_of`]);
-    /// Phase 15's `app_name` setting replaces it.
+    /// The name worked out from the active theme: its display name when
+    /// it is a user's theme (a brand), "Training" under a built-in one (a
+    /// skin). The local app's name in the header and on certificates. On
+    /// the server it is only the first value of the admin's `app_name`
+    /// setting (Phase 15, [`super::access`]), stored once on upgrade so
+    /// nothing changes visibly; after that the setting is the name.
     pub fn app_name(&self) -> String {
         Self::app_name_of(&self.active())
     }

@@ -563,12 +563,12 @@ async fn prefs_validate_and_round_trip() {
     assert_eq!(
         v,
         json!({"game": null, "editor_font_px": null, "reduced_motion": null,
-               "practice_os": null, "other_computer": false, "avatar": null})
+               "practice_os": null, "other_computer": false, "avatar": null, "theme": null})
     );
 
     let saved = json!({"game": false, "editor_font_px": 16, "reduced_motion": true});
     let want = json!({"game": false, "editor_font_px": 16, "reduced_motion": true,
-                      "practice_os": null, "other_computer": false, "avatar": null});
+                      "practice_os": null, "other_computer": false, "avatar": null, "theme": null});
     let (status, v) = s.json("PUT", "/api/prefs", saved).await;
     assert_eq!(status, StatusCode::OK, "{v}");
     let (_, v) = s.get("/api/prefs").await;
@@ -607,7 +607,7 @@ async fn prefs_validate_and_round_trip() {
     assert_eq!(
         v,
         json!({"game": null, "editor_font_px": 24, "reduced_motion": true,
-               "practice_os": null, "other_computer": false, "avatar": null})
+               "practice_os": null, "other_computer": false, "avatar": null, "theme": null})
     );
 }
 

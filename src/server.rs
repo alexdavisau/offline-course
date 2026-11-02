@@ -387,6 +387,8 @@ pub struct ServerState {
     /// Working files and answer drafts, per user (never on disk).
     pub files: Arc<FileStore>,
     pub prefs: PrefsStore,
+    /// Theme approval and availability, and the app name (Phase 15).
+    pub theme_access: crate::theme::access::ThemeAccessStore,
     /// Pairing keys and paired devices' tokens.
     pub devices: DeviceStore,
     /// Events, their tables, rosters and logs (Plan 2d).
@@ -438,6 +440,13 @@ impl ServerState {
         let device_id = crate::progress::device_id(&config.data_dir)?;
         let files = Arc::new(FileStore::open(&db, hooks.clock.clone(), &device_id)?);
         let prefs = PrefsStore::open(&db)?;
+        // The first start of this version stores the name the header
+        // showed until now, so the upgrade changes nothing visibly.
+        let theme_access = crate::theme::access::ThemeAccessStore::open(
+            &db,
+            crate::accounts::unix_seconds(hooks.clock.now()),
+            || crate::theme::ThemeStore::new(&config.data_dir).app_name(),
+        )?;
         let devices = DeviceStore::open(&db, hooks.clock.clone())?;
         let events = Arc::new(
             EventStore::open(&db, accounts.clone(), hooks.clock.clone())?
@@ -452,6 +461,7 @@ impl ServerState {
             invites,
             files,
             prefs,
+            theme_access,
             devices,
             events,
             presence: Default::default(),

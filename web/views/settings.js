@@ -1,11 +1,17 @@
 // Theme configurator (#/settings/theme): pick, duplicate, edit, preview,
 // save, export and import themes. Built-ins are read-only.
+// On the server (Phase 15) it is also where the admin sets the app name,
+// approves each theme and sets who may use it (the course visibility
+// editor), and makes one the default. The default is always approved for
+// everyone; new, duplicated and imported themes start unapproved.
 // The form is the model: every edit regenerates the TOML here and asks the
 // server to preview it. The preview's CSS variables go on the preview panel
 // only (style.setProperty), never into a <style> element.
 
 import * as api from "../api.js";
 import { h, icon, errorBox, progressBar, projectBadge } from "../ui.js";
+import { appName } from "../theme_choice.js";
+import { visibilityEditor, visRule, visChanged, knownPeople } from "./manage_course.js";
 
 const COLOUR_TOKENS = ["ground", "surface", "raised", "line", "text", "muted", "accent", "on_accent", "xp", "pass", "fail"];
 const CODE_TOKENS = ["keyword", "string", "number", "comment", "def", "builtin", "operator"];
@@ -96,13 +102,21 @@ function applyPreview(panel, css) {
   loadFonts(css);
 }
 
+/** The name the preview's header shows: the server's app name, whichever
+ * theme (`siteName`); in the local app, the theme's own for a user theme
+ * and "Training" for a built-in, as its header works it out. */
+export function previewBrand(m, builtin, siteName = null) {
+  if (siteName) return siteName;
+  return builtin ? "Training" : m.display_name || "Training";
+}
+
 /** A mini library card, lesson header, goals card and buttons. */
-function previewContent(m, logoUrl, builtin) {
+function previewContent(m, logoUrl, builtin, siteName = null) {
   const goal = (state, text) =>
     h("li", { class: `goal goal-${state}` }, icon(`goal-${state}`, 20), h("span", { class: "goal-text" }, text));
   const brand = logoUrl ? h("img", { class: "logo", src: logoUrl, alt: "", width: 24, height: 24 }) : icon("mark", 24);
   return [
-    h("div", { class: "pv-bar" }, brand, h("span", { class: "pv-brand" }, builtin ? "Training" : m.display_name || "Training"), m.game ? h("span", { class: "chip" }, icon("flame"), "3-day streak") : null),
+    h("div", { class: "pv-bar" }, brand, h("span", { class: "pv-brand" }, previewBrand(m, builtin, siteName)), m.game ? h("span", { class: "chip" }, icon("flame"), "3-day streak") : null),
     h(
       "article",
       { class: "card module-card is-progress" },
@@ -200,8 +214,19 @@ function messageList(cls, items) {
 
 // ---------- the screen ----------
 
+/** The tags a theme carries in the list: built-in, the one in use (the
+ * default, on the server), unapproved (server), broken. */
+export function themeTags(t, server = false) {
+  const tags = [];
+  if (t.builtin) tags.push(["tag", "Built-in"]);
+  if (t.active) tags.push(["tag tag-complete", server ? "Default" : "In use"]);
+  if (server && t.access && !t.access.approved) tags.push(["tag", "Unapproved"]);
+  if (t.error) tags.push(["tag tag-fail", "Broken"]);
+  return tags;
+}
+
 /** The theme list, with `name` marked as the one being viewed. */
-function themePicker(list, name) {
+function themePicker(list, name, server = false) {
   return h(
     "ul",
     { class: "theme-picker", "aria-label": "Themes" },
@@ -214,7 +239,7 @@ function themePicker(list, name) {
           { href: `#/settings/theme?name=${encodeURIComponent(t.name)}`, class: t.name === name ? "selected" : null, "aria-current": t.name === name ? "true" : null },
           h("span", { class: "theme-name" }, t.display_name),
           t.builtin ? null : h("span", { class: "meta" }, t.name),
-          h("span", { class: "theme-tags" }, t.builtin ? h("span", { class: "tag" }, "Built-in") : null, t.active ? h("span", { class: "tag tag-complete" }, "In use") : null, t.error ? h("span", { class: "tag tag-fail" }, "Broken") : null),
+          h("span", { class: "theme-tags" }, themeTags(t, server).map(([cls, text]) => h("span", { class: cls }, text))),
         ),
       ),
     ),
@@ -246,7 +271,79 @@ function brokenThemePage(list, active, name, err) {
   );
 }
 
+/** The app name (server role): one field, saved on its own. */
+function appNameCard(ctx) {
+  const input = h("input", { id: "app-name", value: appName(ctx.theme), maxlength: 40, autocomplete: "off" });
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  const save = h("button", { type: "submit", class: "primary" }, "Save name");
+  return h(
+    "form",
+    {
+      class: "card app-name-card",
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        save.disabled = true;
+        status.textContent = "";
+        try {
+          const r = await api.setAppName(input.value);
+          input.value = r.app_name;
+          status.textContent = "Saved.";
+          await ctx.reloadTheme();
+        } catch (e) {
+          status.textContent = `Not saved: ${e.message}`;
+        } finally {
+          save.disabled = false;
+        }
+      },
+    },
+    field("App name", input, "Shown in the header, the browser tab, the sign-in page and on certificates, whichever theme someone uses. Up to 40 characters."),
+    h("div", { class: "save-row" }, save),
+    status,
+  );
+}
+
+/** A theme's approval and who may use it (server role, `detail.access`).
+ * The default is always approved for everyone, so it shows a note instead. */
+async function availabilityCard(name, detail, say, ctx) {
+  const a = detail.access;
+  if (a.default) {
+    return h("div", { class: "card availability-card" }, h("h2", { class: "card-label" }, "Availability"), h("p", { class: "meta" }, "This is the default theme, so it is approved and available to everyone. Make another theme the default to restrict it."));
+  }
+  const [groupList, names] = await Promise.all([api.groups().then((g) => g.groups).catch(() => []), knownPeople()]);
+  let saved = { approved: !!a.approved, visibility: a.visibility };
+  const approved = h("input", { type: "checkbox", id: "theme-approved", role: "switch", checked: saved.approved });
+  const save = h("button", { type: "button", class: "primary", disabled: true }, "Save availability");
+  const msg = h("div", { "aria-live": "polite" });
+  const changed = () => approved.checked !== saved.approved || visChanged(editor.value(), saved.visibility);
+  const editor = visibilityEditor({ rule: a.visibility, groups: groupList, names, ctx, legend: "Available to", what: "use this theme", onChange: () => (save.disabled = !changed()) });
+  approved.addEventListener("change", () => (save.disabled = !changed()));
+  save.addEventListener("click", async () => {
+    msg.replaceChildren();
+    save.disabled = true;
+    try {
+      const r = await api.setThemeAccess(name, { approved: approved.checked, visibility: visRule(editor.value()) });
+      saved = { approved: r.approved, visibility: r.visibility };
+      msg.replaceChildren(h("p", { class: "meta" }, "Saved."));
+      say(r.approved ? `${detail.theme.display_name} is approved.` : `${detail.theme.display_name} is not approved, so nobody can choose it.`);
+    } catch (e) {
+      msg.replaceChildren(errorBox(e));
+      save.disabled = false;
+    }
+  });
+  return h(
+    "div",
+    { class: "card availability-card" },
+    h("h2", { class: "card-label" }, "Availability"),
+    h("label", { class: "switch", for: "theme-approved" }, approved, h("span", {}, "Approved")),
+    h("p", { class: "meta" }, "Only approved themes can be chosen. Admins and facilitators may use every approved theme."),
+    editor.el,
+    h("div", { class: "card-actions" }, save),
+    msg,
+  );
+}
+
 export async function settingsView({ name: wanted }, ctx) {
+  const server = !!(ctx.me && ctx.me.role === "server");
   const list = await api.themes();
   const active = list.find((t) => t.active) || list[0];
   const name = wanted && list.some((t) => t.name === wanted) ? wanted : active.name;
@@ -263,10 +360,13 @@ export async function settingsView({ name: wanted }, ctx) {
   let logoUrl = detail.logo_url;
 
   const page = h("section", { class: "page settings" });
-  page.append(h("div", { class: "page-head" }, h("h1", {}, "Theme"), h("p", { class: "meta" }, `In use: ${active.display_name}`)));
+  page.append(h("div", { class: "page-head" }, h("h1", {}, "Theme"), h("p", { class: "meta" }, `${server ? "Default" : "In use"}: ${active.display_name}`)));
+  // The server's app name, whichever theme: the header's, and the preview's.
+  const siteName = server ? appName(ctx.theme) : null;
+  if (server) page.append(appNameCard(ctx));
 
   // ----- picker -----
-  const picker = themePicker(list, name);
+  const picker = themePicker(list, name, server);
 
   const status = h("p", { class: "status-line", role: "status" });
   const say = (text, isError) => {
@@ -364,7 +464,7 @@ export async function settingsView({ name: wanted }, ctx) {
           }
         },
       },
-      detail.active ? "In use" : "Use this theme",
+      detail.active ? (server ? "Default" : "In use") : server ? "Make default" : "Use this theme",
     ),
     h(
       "button",
@@ -384,7 +484,7 @@ export async function settingsView({ name: wanted }, ctx) {
 
   // ----- preview panel -----
   const panel = h("div", { class: "theme-preview", role: "region", "aria-label": "Theme preview" });
-  const renderPanel = () => panel.replaceChildren(...previewContent(m, logoUrl, builtin));
+  const renderPanel = () => panel.replaceChildren(...previewContent(m, logoUrl, builtin, siteName));
   renderPanel();
 
   const warnings = h("div", { class: "warnings", role: "status", "aria-live": "polite" });
@@ -429,6 +529,9 @@ export async function settingsView({ name: wanted }, ctx) {
     timer = setTimeout(runPreview, PREVIEW_DELAY);
   }
   ctx.onLeave(() => clearTimeout(timer));
+
+  // ----- availability (server role) -----
+  const availability = server && detail.access ? await availabilityCard(name, detail, say, ctx) : null;
 
   // ----- editor (user themes) -----
   let editor;
@@ -581,7 +684,7 @@ export async function settingsView({ name: wanted }, ctx) {
           }
         },
       },
-      field("Display name", displayName, "Shown in the header when this theme is in use."),
+      field("Display name", displayName, server ? "The theme's name in the theme lists. The app name is set above." : "Shown in the header when this theme is in use."),
       field("Mode", mode),
       h("fieldset", {}, h("legend", {}, "Colours"), colourGrid("light", COLOUR_TOKENS, m.colours, (t, v) => {
         m.colours[t] = v;
@@ -624,7 +727,7 @@ export async function settingsView({ name: wanted }, ctx) {
     h(
       "div",
       { class: "settings-grid" },
-      h("div", { class: "settings-side" }, picker, actions, dupForm, importRetry, status, editor),
+      h("div", { class: "settings-side" }, picker, actions, dupForm, importRetry, status, availability, editor),
       h("div", { class: "preview-col" }, h("h2", { class: "card-label" }, builtin ? "Preview" : "Live preview"), panel),
     ),
   );

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::diag::Diagnostic;
 
+pub mod access;
 pub mod base64;
 mod store;
 

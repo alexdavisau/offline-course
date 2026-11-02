@@ -2424,3 +2424,21 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
     .cert-phrase { font-size: 11pt; }
   }
 }
+
+/* ---------- theme choice (Phase 15) ---------- */
+
+/* The account page's theme picker: a radio, a swatch and the name. */
+.theme-picker-pref { gap: 6px; }
+
+.theme-choice { display: flex; align-items: center; gap: 10px; }
+
+/* The swatch's colours are set from /api/theme through the CSSOM. */
+.theme-swatch { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 20px; border: 2px solid var(--line); border-radius: 6px; background: var(--surface); }
+
+.theme-swatch-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+.theme-unavailable { margin: 4px 0 0; }
+
+.app-name-card, .availability-card { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+
+.availability-card .card-label { margin: 0; }

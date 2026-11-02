@@ -44,12 +44,13 @@ export function visQuery(s) {
   return s.mode === "all" ? null : JSON.stringify(visRule(s));
 }
 
-/** What the rule means, in words; `name(target)` names a target. */
-export function visSummary(s, name = (t) => t.user || t.group) {
-  if (s.mode === "all") return "Everyone can see this course.";
+/** What the rule means, in words; `name(target)` names a target. `what`
+ * is what the rule is for ("see this course", or "use this theme"). */
+export function visSummary(s, name = (t) => t.user || t.group, what = "see this course") {
+  if (s.mode === "all") return `Everyone can ${what}.`;
   const names = s.targets.map(name).join(", ");
-  if (s.mode === "only") return s.targets.length ? `Only ${names} can see this course (and admins and facilitators).` : "Nobody but admins and facilitators can see this course.";
-  return s.targets.length ? `Everyone except ${names} can see this course.` : "Everyone can see this course (nobody is excepted).";
+  if (s.mode === "only") return s.targets.length ? `Only ${names} can ${what} (and admins and facilitators).` : `Nobody but admins and facilitators can ${what}.`;
+  return s.targets.length ? `Everyone except ${names} can ${what}.` : `Everyone can ${what} (nobody is excepted).`;
 }
 
 /** Whether the editor's state differs from `rule`. */
@@ -63,8 +64,10 @@ let editorSeq = 0;
  * The visibility editor: everyone / only… / everyone except…, and for the
  * last two the people (a search) and groups (a list) they name.
  * `names` maps a user id to how they read; `groups` are the live groups.
+ * `legend` and `what` word it for something other than a course (a
+ * theme's "Available to", Phase 15).
  */
-export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, onChange = () => {} }) {
+export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, onChange = () => {}, legend = "Who sees this course", what = "see this course", noun = "it" }) {
   let state = visState(rule);
   const n = ++editorSeq;
   const group = `vis-${n}`;
@@ -107,7 +110,7 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
     "Add group",
   );
   function draw() {
-    summary.textContent = visSummary(state, label);
+    summary.textContent = visSummary(state, label, what);
     if (state.mode === "all") return targetsBox.replaceChildren();
     targetsBox.replaceChildren(
       state.targets.length
@@ -118,13 +121,13 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
               h("li", { class: "member-row" }, h("span", { class: "member-name" }, label(t)), h("button", { type: "button", "aria-label": `Take ${label(t)} off the list`, onclick: () => set(visRemove(state, t)) }, "Remove")),
             ),
           )
-        : h("p", { class: "meta" }, state.mode === "only" ? "Add the people or groups who may see it." : "Add the people or groups who may not see it."),
+        : h("p", { class: "meta" }, state.mode === "only" ? `Add the people or groups who may ${what.replace(/ this \w+$/, "")} ${noun}.` : `Add the people or groups who may not ${what.replace(/ this \w+$/, "")} ${noun}.`),
       picker.el,
       h("div", { class: "field" }, h("label", { for: groupSelectId }, "Add a group"), h("div", { class: "inline-row" }, groupSelect, addGroup)),
     );
   }
   draw();
-  const el = h("fieldset", { class: "choices visibility-editor" }, h("legend", {}, "Who sees this course"), ...radios, summary, targetsBox);
+  const el = h("fieldset", { class: "choices visibility-editor" }, h("legend", {}, legend), ...radios, summary, targetsBox);
   return {
     el,
     value: () => state,

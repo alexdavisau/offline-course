@@ -568,6 +568,16 @@ fn apply_push(
         Some(v) => set.modules.iter().filter(|m| v.sees(&m.id)).collect(),
         None => Vec::new(),
     };
+    // The themes `user` may use, for a pushed theme: read before the
+    // transaction, and only when the push carries one.
+    let pushed_theme = prefs
+        .as_ref()
+        .is_some_and(|p| p.get("theme").is_some_and(Value::is_string));
+    let themes: Vec<String> = if pushed_theme {
+        super::theme::choice(state, Some(user)).eligible
+    } else {
+        Vec::new()
+    };
     let pushed: Vec<Pushed> = body
         .events
         .into_iter()
@@ -628,6 +638,7 @@ fn apply_push(
         let prefs = match (prefs, &body.prefs) {
             (Some(p), Some(pushed)) => {
                 let p = without_locked_avatar(conn, &user.id, p, &visible)?;
+                let p = without_unavailable_theme(conn, &user.id, p, &themes)?;
                 let stored =
                     set_if_newer_in(conn, &user.id, &p, pushed.updated_at).map_err(prefs_error)?;
                 Some(if stored {
@@ -681,13 +692,40 @@ fn without_locked_avatar(
     Ok(prefs)
 }
 
+/// A push's preferences without their `theme` when it is a theme `user`
+/// may not use (`themes`, [`super::theme::choice`]) and isn't the stored
+/// choice: the stored choice then stays, as `PUT /api/prefs` refuses it
+/// (403). The rest of the push is kept. A `null` (the default) always
+/// stands.
+fn without_unavailable_theme(
+    conn: &Connection,
+    user: &str,
+    mut prefs: Value,
+    themes: &[String],
+) -> Result<Value, ApiError> {
+    let Some(chosen) = prefs.get("theme").and_then(Value::as_str) else {
+        return Ok(prefs);
+    };
+    if themes.iter().any(|t| t == chosen) {
+        return Ok(prefs);
+    }
+    let stored = prefs::current_in(conn, user).map_err(internal)?.theme;
+    if stored.as_deref() != Some(chosen) {
+        if let Some(o) = prefs.as_object_mut() {
+            o.remove("theme");
+        }
+    }
+    Ok(prefs)
+}
+
 /// Stores a device's events, working files and preferences, all or
 /// nothing. Events are idempotent on `event_id`, so a retried push is
 /// harmless; each refused event comes back in `rejected` with its reason
 /// and nothing of it is kept, while the rest of the batch is. Files go
 /// through the same conflict rule as a page save (`base_seq`), each
 /// answered in order. Preferences: the later `updated_at` wins, less a
-/// locked avatar ([`without_locked_avatar`]).
+/// locked avatar ([`without_locked_avatar`]) and a theme the person may
+/// not use ([`without_unavailable_theme`]).
 ///
 /// The whole push is refused, with nothing written, for a file the lesson
 /// doesn't keep (422), a file or lesson over its size cap (413) or a time

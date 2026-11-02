@@ -308,7 +308,8 @@ impl CourseStore {
 
     /// Removes group `id` (sets `removed_at`), logging `group_remove`.
     /// 404 for an unknown or removed group; 409 while a visibility rule or
-    /// a live assignment names it, naming the courses.
+    /// a live assignment names it, naming the courses, or a theme's rule
+    /// names it, naming the themes.
     pub fn remove_group(&self, id: &str, by: Option<&str>) -> Result<Group, Refusal> {
         self.write(|tx, now| {
             let g = group(tx, id)?.ok_or_else(|| Refusal::NotFound("No such group".into()))?;
@@ -319,6 +320,17 @@ impl CourseStore {
                     g.name,
                     super::assign::listed(&naming),
                     if naming.len() == 1 { "it" } else { "them" },
+                )));
+            }
+            // A theme's rule (Phase 15): removing a group an "except" rule
+            // names would widen who may use the theme.
+            let themes = crate::theme::access::themes_naming(tx, id)?;
+            if !themes.is_empty() {
+                return Err(Refusal::Conflict(format!(
+                    "{} is still named by who may use the {} {}: change that first",
+                    g.name,
+                    if themes.len() == 1 { "theme" } else { "themes" },
+                    super::assign::listed(&themes),
                 )));
             }
             tx.execute(
