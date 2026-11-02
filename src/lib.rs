@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod avatars;
 pub mod check;
 pub mod courses;
 pub mod db;

@@ -1084,6 +1084,85 @@ async fn prefs_push_last_writer_wins_and_pull_returns_them() {
     assert_eq!(v["prefs"], Value::Null);
 }
 
+/// A pushed avatar the server's own standing has locked is dropped from
+/// the push, the stored one kept; the rest of the push is kept. An avatar
+/// this server doesn't know is a later app's, kept as sent.
+#[tokio::test]
+async fn a_pushed_locked_avatar_keeps_the_stored_one() {
+    let s = Server::new();
+    let alex = s.user("alex", &[UserRole::Learner]);
+    let token = s.pair(&alex, "local-a").await;
+    let now = s.now();
+    let lesson = |id: &str, key: &str| {
+        let mut e = passed(id, &alex.id);
+        e["lesson_id"] = json!(format!("mem/{key}"));
+        e
+    };
+    let stored_avatar = || {
+        s.server()
+            .prefs
+            .get(&alex.id)
+            .unwrap()
+            .and_then(|(p, _)| p.avatar)
+    };
+    // One lesson of three: the detective is locked, the teacher too.
+    let (status, v) = s
+        .push(
+            &token,
+            json!({
+                "events": [lesson("p1", "01-answer")],
+                "prefs": {"json": {"avatar": "detective", "game": false}, "updated_at": now - 300},
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["accepted"], 1, "{v}");
+    assert_eq!(v["prefs"], "stored", "{v}");
+    assert_eq!(stored_avatar(), None);
+    assert_eq!(
+        s.server().prefs.current(&alex.id).unwrap().game,
+        Some(false)
+    );
+    let (status, v) = s
+        .push(
+            &token,
+            json!({"prefs": {"json": {"avatar": "teacher"}, "updated_at": now - 290}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(stored_avatar(), None);
+    // The push that finishes the course may choose the detective.
+    let (status, v) = s
+        .push(
+            &token,
+            json!({
+                "events": [lesson("p2", "02-answers"), lesson("p3", "03-notes")],
+                "prefs": {"json": {"avatar": "detective"}, "updated_at": now - 200},
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(stored_avatar().as_deref(), Some("detective"));
+    // Locked again over a stored choice: the stored one stays.
+    let (status, _) = s
+        .push(
+            &token,
+            json!({"prefs": {"json": {"avatar": "terrydactyl"}, "updated_at": now - 100}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stored_avatar().as_deref(), Some("detective"));
+    // A later app's avatar is kept.
+    let (status, _) = s
+        .push(
+            &token,
+            json!({"prefs": {"json": {"avatar": "brontosaurus"}, "updated_at": now - 50}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stored_avatar().as_deref(), Some("brontosaurus"));
+}
+
 #[tokio::test]
 async fn push_over_the_batch_limits_is_refused() {
     let s = Server::new();

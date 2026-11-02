@@ -35,6 +35,7 @@ import { insightsRoute } from "./views/manage_insights.js";
 import { splitHash } from "./links.js";
 import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
+import { avatarImg, chosenAvatar } from "./avatars.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -99,6 +100,8 @@ async function loadPrefs() {
 /** The account page saved new preferences. */
 function prefsSaved(saved) {
   prefs = saved || {};
+  // The header's avatar follows a new choice at once.
+  if (summary) summary.avatar = chosenAvatar(prefs, summary);
   applyPrefs();
   renderHeader();
 }
@@ -134,10 +137,13 @@ async function loadSummary() {
 function renderHeader() {
   const end = [];
   if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
+  // The learner's avatar (identity, so shown with the game layer off too),
+  // or the generic icon when the summary couldn't load.
+  const face = () => (summary && summary.avatar ? avatarImg(summary.avatar, { size: 28, cls: "header-avatar" }) : icon("user"));
   // On the server the name opens the account page (an icon on phones).
-  if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your account", "aria-label": `Your account: ${learner.name}` }, icon("user"), h("span", { class: "account-name" }, learner.name)));
+  if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your account", "aria-label": `Your account: ${learner.name}` }, face(), h("span", { class: "account-name" }, learner.name)));
   // In the local app the name opens the profiles page.
-  else if (learner) end.push(h("a", { class: "learner account-link", href: "#/profiles", title: "Profiles", "aria-label": `Profiles: ${learner.name}` }, icon("user"), h("span", { class: "account-name" }, learner.name)));
+  else if (learner) end.push(h("a", { class: "learner account-link", href: "#/profiles", title: "Profiles", "aria-label": `Profiles: ${learner.name}` }, face(), h("span", { class: "account-name" }, learner.name)));
   if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
   // The local app has no window to close: the page stops it (I2).
   if (me && me.role === "local") end.push(quitButton(quitDeps));
@@ -541,7 +547,7 @@ async function route() {
       show(await progressView({}, ctx));
     } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
       setNav(null);
-      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved }));
+      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game }));
     } else if (parts[0] === "get-app" && parts.length === 1 && isServer() && me.id) {
       setNav("get-app");
       show(await getAppView({ prefs }));

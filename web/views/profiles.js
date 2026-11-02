@@ -77,7 +77,7 @@ export async function profilesView({ prefs, onSwitched, onPrefs }, ctx) {
       status,
     ),
     h("section", { class: "account-card" }, h("h2", {}, "Add a profile"), add),
-    prefsCard(prefs, onPrefs, "Kept with this profile, and with your account once it syncs.", ctx.me && ctx.me.os),
+    prefsCard(prefs, onPrefs, "Kept with this profile, and with your account once it syncs.", ctx.me && ctx.me.os, { summary: ctx.summary, game: !!(ctx.theme && ctx.theme.game) }),
     h(
       "section",
       { class: "account-card" },

@@ -433,6 +433,71 @@ async fn hidden_course_absent_from_every_learner_get() {
     }
 }
 
+/// Avatar unlocks (Avatars_Design section 2) come from the courses the
+/// person can see: finishing a course unlocks the detective, and hiding
+/// that course from them locks it again, while a choice made stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn avatar_unlocks_count_only_visible_courses() {
+    let env = Env::new();
+    env.import("").await;
+    let detective = |p: &Value| {
+        p["avatars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "detective")
+            .unwrap()["unlocked"]
+            .clone()
+    };
+    let check = |key: &str| format!("/api/lessons/{ID}/{key}/check");
+    let (status, v) = env
+        .json(
+            Method::POST,
+            &check("colour"),
+            Some(&env.lee),
+            Some(json!({"answer": "blue"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(v.get("new_avatars").is_none(), "{v}");
+    let (status, v) = env
+        .json(
+            Method::POST,
+            &check("shade"),
+            Some(&env.lee),
+            Some(json!({"answer": "green"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["new_avatars"][0]["id"], "detective", "{v}");
+    let (_, progress) = env.get("/api/progress", &env.lee).await;
+    assert_eq!(detective(&progress), true, "{progress}");
+    let (status, v) = env
+        .json(
+            Method::PUT,
+            "/api/prefs",
+            Some(&env.lee),
+            Some(json!({"avatar": "detective"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+
+    env.hide_from_all_but(&[&env.kim]).await;
+    let (_, progress) = env.get("/api/progress", &env.lee).await;
+    assert_eq!(detective(&progress), false, "{progress}");
+    assert_eq!(progress["avatar"], "detective");
+    // Kim, who can see it but hasn't finished it, can't choose it.
+    let (status, v) = env
+        .json(
+            Method::PUT,
+            "/api/prefs",
+            Some(&env.kim),
+            Some(json!({"avatar": "detective"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn hidden_course_acting_routes_404() {
     let env = Env::new();

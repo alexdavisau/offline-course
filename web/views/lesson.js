@@ -21,6 +21,7 @@ import { hiddenFile, present } from "./story_view.js";
 import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.js";
 import { osFamily, practiceOs, showOsBlocks, toolCheckMode, toolCommandText } from "../practice_os.js";
 import { practiceOsControl } from "./account.js";
+import { newAvatarLines } from "../avatars.js";
 
 // ---------- "doing it on" (tested in tests/js/practice_os_control.test.mjs) ----------
 
@@ -423,10 +424,11 @@ function renderGoals(card, goals, stretch, out, title = "Goals", msgPrefix = nul
   card.hidden = false;
 }
 
-/** The pass moment: a tick, "Passed", the XP earned (game on) and Next. */
-function renderPass(box, out, ctx, nextLink) {
+/** The pass moment: a tick, "Passed", the XP earned (game on) and Next,
+ * then a line for each avatar this pass unlocked (game on). */
+export function renderPass(box, out, ctx, nextLink) {
   const xp = ctx.theme.game && out.xp_awarded > 0 ? h("span", { class: "pass-xp" }, `+${out.xp_awarded} XP`) : null;
-  const parts = [h("span", { class: "pass-tick" }, icon("check", 22)), h("span", { class: "pass-word" }, "Passed"), xp, h("span", { class: "pass-gap" }), nextLink];
+  const parts = [h("span", { class: "pass-tick" }, icon("check", 22)), h("span", { class: "pass-word" }, "Passed"), xp, h("span", { class: "pass-gap" }), nextLink, ...newAvatarLines(out, ctx)];
   box.replaceChildren(...parts.filter(Boolean));
   box.hidden = false;
 }

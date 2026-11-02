@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 50 260 260" role="img" aria-label="Terry avatar: terry">
+  <rect x="140" y="50" width="260" height="260" rx="40" fill="#e7f6df"/>
+  <clipPath id="c"><rect x="140" y="50" width="260" height="260" rx="40"/></clipPath>
+  <g clip-path="url(#c)">
+      <!-- tail -->
+      <path d="M440 250 Q 560 270 620 330 Q 540 320 440 300 Z" fill="#5fb85f"/>
+      <!-- legs -->
+      <rect x="330" y="290" width="38" height="78" rx="14" fill="#3f8f3f"/>
+      <rect x="395" y="290" width="38" height="78" rx="14" fill="#3f8f3f"/>
+      <path d="M322 368 h56 v10 h-56 z M387 368 h56 v10 h-56 z" fill="#3f8f3f"/>
+      <!-- body -->
+      <ellipse cx="380" cy="255" rx="105" ry="72" fill="#5fb85f"/>
+      <ellipse cx="355" cy="275" rx="58" ry="40" fill="#c9ecb4"/>
+      <!-- spikes -->
+      <path d="M330 186 l12 -20 l12 20 z M362 182 l12 -22 l12 22 z M396 186 l12 -20 l12 20 z M430 196 l11 -18 l11 18 z" fill="#3f8f3f"/>
+      <!-- neck -->
+      <path d="M300 200 Q 300 260 340 270 L 360 210 Z" fill="#5fb85f"/>
+      <!-- head (upper) -->
+      <path d="M160 150 Q 160 100 230 100 L 300 100 Q 340 100 340 145 L 340 200 Q 280 196 200 192 Q 160 190 160 150 Z" fill="#5fb85f"/>
+      <!-- mouth inside -->
+      <path d="M178 200 Q 250 206 336 206 L 336 216 Q 250 218 180 214 Z" fill="#7a2b2b"/>
+      <!-- teeth upper -->
+      <path d="M180 192 l8 12 l8 -12 z M204 194 l8 12 l8 -12 z M228 195 l8 12 l8 -12 z M252 196 l8 12 l8 -12 z" fill="#fff"/>
+      <!-- lower jaw (chewing) -->
+      <g>
+        <path d="M180 214 Q 175 244 220 246 L 320 246 Q 340 244 336 214 Z" fill="#3f8f3f"/>
+        <path d="M196 214 l8 -11 l8 11 z M222 214 l8 -11 l8 11 z M248 214 l8 -11 l8 11 z" fill="#fff"/>
+      </g>
+      <!-- nostril, eye, brow -->
+      <circle cx="182" cy="128" r="4" fill="#3f8f3f"/>
+      <circle cx="270" cy="130" r="17" fill="#fff"/>
+      <circle cx="265" cy="132" r="8" fill="#1f2a1f"/>
+      <circle cx="262" cy="129" r="2.5" fill="#fff"/>
+      <path d="M250 106 q 22 -10 40 4" stroke="#3f8f3f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <!-- cheek -->
+      <ellipse cx="300" cy="170" rx="14" ry="8" fill="#ff9fb2" opacity=".6"/>
+      <!-- tiny arm with cannula -->
+      <path d="M318 250 q 6 18 -10 22 q -8 2 -6 -6" stroke="#3f8f3f" stroke-width="10" fill="none" stroke-linecap="round"/>
+      
+
+    
+  </g>
+</svg>

@@ -2,6 +2,7 @@
 //! recent activity and "continue". Pure: everything is computed from the
 //! learner's event list and the loaded modules; nothing is stored.
 
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::Serialize;
@@ -159,6 +160,28 @@ pub fn potential_xp(m: &Module, l: &Lesson, events: &[Event]) -> u32 {
     xp_with_aids(l, hinted, revealed)
 }
 
+/// The lesson's first pass at its current revision in `events` (sorted by
+/// time): its index, the XP it earned and whether a hint or the answer
+/// came before it. `None` when it hasn't been passed.
+fn pass_xp(events: &[Event], m: &Module, l: &Lesson) -> Option<(usize, u32, bool, bool)> {
+    let id = m.lesson_id(l);
+    let i = first_pass(events, &id, l)?;
+    let (hinted, revealed) = aids_before(events, &id, l, i);
+    Some((i, xp_with_aids(l, hinted, revealed), hinted, revealed))
+}
+
+/// The XP [`summarise`] counts over `modules`, alone: `events` must be
+/// sorted by time. The avatar unlocks read it after every pass.
+pub fn total_xp<M: Borrow<Module>>(events: &[Event], modules: &[M]) -> u32 {
+    modules
+        .iter()
+        .map(Borrow::borrow)
+        .flat_map(|m| m.lessons().map(move |l| (m, l)))
+        .filter_map(|(m, l)| pass_xp(events, m, l))
+        .map(|(_, earned, _, _)| earned)
+        .sum()
+}
+
 fn local_day(at: i64, tz_min: i32) -> i64 {
     (at + i64::from(tz_min) * 60).div_euclid(DAY)
 }
@@ -232,12 +255,9 @@ pub fn summarise(events: &[Event], modules: &[Module], tz_offset_min: i32, now: 
     let mut first_pass_xp: BTreeMap<usize, u32> = BTreeMap::new();
     for m in modules {
         for l in m.lessons() {
-            let id = m.lesson_id(l);
-            let Some(i) = first_pass(&events, &id, l) else {
+            let Some((i, earned, hinted, revealed)) = pass_xp(&events, m, l) else {
                 continue;
             };
-            let (hinted, revealed) = aids_before(&events, &id, l, i);
-            let earned = xp_with_aids(l, hinted, revealed);
             xp += earned;
             first_pass_xp.insert(i, earned);
             if revealed {

@@ -28,12 +28,13 @@ pub const OS_NAMES: [&str; 6] = [
 pub const LEGACY_KEYS: [&str; 3] = ["game", "editor_font_px", "reduced_motion"];
 
 /// Every key [`Prefs`] has. A `null` on any other key removes it.
-pub const KNOWN_KEYS: [&str; 5] = [
+pub const KNOWN_KEYS: [&str; 6] = [
     "game",
     "editor_font_px",
     "reduced_motion",
     "practice_os",
     "other_computer",
+    "avatar",
 ];
 
 /// The first app version that reads keys it doesn't know.
@@ -64,11 +65,40 @@ pub struct Prefs {
     /// reads as `false`.
     #[serde(default, deserialize_with = "null_is_false")]
     pub other_computer: bool,
+    /// The learner's avatar, one of [`crate::avatars::AVATARS`]; `None`
+    /// is Terry. Whether it may be chosen depends on their progress, so
+    /// the save handler checks that, not [`Prefs::problem`]; a stored id
+    /// this version doesn't know (a later app's) is kept and shows as Terry.
+    /// Read leniently: a value that isn't a string reads as none.
+    #[serde(default, deserialize_with = "string_or_none")]
+    pub avatar: Option<String>,
 }
 
 /// A bool where `null` means `false`.
 fn null_is_false<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(Option::<bool>::deserialize(d)?.unwrap_or(false))
+}
+
+/// A string, or `None` for anything else. Apps before 0.12.0 stored an
+/// `avatar` key as an unknown one, with any value.
+fn string_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => Some(s),
+        _ => None,
+    })
+}
+
+/// Keys typed since apps that stored unknown keys with any value (0.10.0):
+/// a save must give one a value of its type, and a stored value of another
+/// type is dropped when merging, as if never saved.
+const TYPED_SINCE_0_10: [&str; 1] = ["avatar"];
+
+/// Whether `v` is a value `key` of [`TYPED_SINCE_0_10`] may hold.
+fn typed_value_ok(key: &str, v: &Value) -> bool {
+    match key {
+        "avatar" => v.is_string() || v.is_null(),
+        _ => true,
+    }
 }
 
 impl Prefs {
@@ -124,6 +154,14 @@ pub fn check(json: &Value) -> Result<(Map<String, Value>, Prefs), PrefsProblem> 
             "The preferences are over {MAX_PREFS_BYTES} bytes"
         )));
     }
+    if TYPED_SINCE_0_10
+        .iter()
+        .any(|k| map.get(*k).is_some_and(|v| !typed_value_ok(k, v)))
+    {
+        return Err(PrefsProblem(
+            "The preferences have a value of the wrong type".to_string(),
+        ));
+    }
     let prefs: Prefs = serde_json::from_value(json.clone())
         .map_err(|_| PrefsProblem("The preferences have a value of the wrong type".to_string()))?;
     if let Some(problem) = prefs.problem() {
@@ -145,6 +183,9 @@ pub fn merge(
         },
         None => Map::new(),
     };
+    // A key typed since an older app stored it as unknown: a stored value
+    // of the wrong type is dropped (see the note below).
+    merged.retain(|k, v| typed_value_ok(k, v));
     for (k, v) in incoming {
         if v.is_null() && !KNOWN_KEYS.contains(&k.as_str()) {
             // A key this app doesn't know, cleared: gone, not kept as null.
@@ -158,6 +199,7 @@ pub fn merge(
     // gives one of them a type, an invalid stored value for that key must be
     // dropped (as if never saved) before this check, not fail the whole
     // row: otherwise every later save of that user's preferences is refused.
+    // `avatar` is the first such key ([`TYPED_SINCE_0_10`]).
     Ok(check(&Value::Object(merged))?)
 }
 
@@ -298,6 +340,15 @@ fn write(
     };
     let n = conn.execute(sql, params![user, serde_json::to_string(json)?, updated_at])?;
     Ok(n == 1)
+}
+
+/// The user's stored preferences on any connection to `progress.db`
+/// (inside a sync push's transaction), or the defaults before the first save.
+pub fn current_in(conn: &Connection, user: &str) -> anyhow::Result<Prefs> {
+    match PrefsStore::row(conn, user)? {
+        Some((json, _)) => Ok(serde_json::from_str(&json)?),
+        None => Ok(Prefs::default()),
+    }
 }
 
 /// [`PrefsStore::set_if_newer`] on any connection to `progress.db`, inside
