@@ -1,6 +1,11 @@
 id = "case-1"
-version = "0.1.1"
+version = "0.1.2"
 title = "Case 1: The dashboard that never blinked"
 kind = "case"
 summary = "A data mystery: the ops dashboard has said 99% on time all week, while customers ring about late parcels. Find the real number, and why nothing warned anyone."
 glyph = "c1"
+
+[certificate]
+# Solved by either route: the SQL lessons or "without SQL" both lead here.
+phrase = "solved"
+complete_when = ["five-decisions"]

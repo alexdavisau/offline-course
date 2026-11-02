@@ -94,7 +94,8 @@ async fn css(State(s): State<AppState>) -> Response {
 }
 
 async fn active(State(s): State<AppState>) -> Response {
-    let t = ThemeStore::new(&s.data_dir).active();
+    let store = ThemeStore::new(&s.data_dir);
+    let t = store.active();
     let logo_url = t
         .logo
         .as_ref()
@@ -106,6 +107,7 @@ async fn active(State(s): State<AppState>) -> Response {
         "mode": t.mode,
         "logo_url": logo_url,
         "builtin": ThemeStore::is_builtin(&t.name),
+        "app_name": store.app_name(),
     }))
     .into_response()
 }

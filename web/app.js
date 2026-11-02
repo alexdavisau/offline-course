@@ -9,6 +9,7 @@ import { libraryView } from "./views/library.js";
 import { moduleView } from "./views/module.js";
 import { lessonView } from "./views/lesson.js";
 import { progressView } from "./views/progress.js";
+import { certificateView } from "./views/certificate.js";
 import { settingsView } from "./views/settings.js";
 import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
@@ -68,8 +69,9 @@ async function loadTheme() {
   }
   applyPrefs();
   const logo = theme.logo_url ? h("img", { class: "logo", src: `${theme.logo_url}?v=${Date.now()}`, alt: "", width: 28, height: 28 }) : icon("mark", 28);
-  // Built-in themes are skins; a user theme is a brand, so its name leads.
-  const name = theme.builtin === false && theme.display_name ? theme.display_name : "Training";
+  // The deployment's name, worked out by the server (`app_name`: a user
+  // theme's name, "Training" under a built-in skin); certificates name it too.
+  const name = theme.app_name || "Training";
   brand.replaceChildren(logo, h("span", {}, name));
 }
 
@@ -542,6 +544,9 @@ async function route() {
     } else if (parts[0] === "l" && parts.length === 3) {
       setNav("library");
       show(await lessonView({ id: parts[1], key: parts[2], preview: params.get("preview") === "1" }, ctx));
+    } else if (parts[0] === "certificate" && parts.length === 2) {
+      setNav("progress");
+      show(await certificateView({ id: parts[1] }, ctx));
     } else if (parts[0] === "progress" && parts.length === 1) {
       setNav("progress");
       show(await progressView({}, ctx));

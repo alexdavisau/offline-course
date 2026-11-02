@@ -546,6 +546,34 @@ async fn hidden_course_acting_routes_404() {
     assert!(env.state.store.events_for(&env.lee.id).unwrap().is_empty());
 }
 
+/// A hidden course's certificate (Certificates_Design section 6) answers
+/// as an unknown course's does: 404, byte for byte, without its title.
+#[tokio::test(flavor = "multi_thread")]
+async fn hidden_course_certificate_is_404() {
+    let env = Env::new();
+    env.import("").await;
+    let path = format!("/api/certificate/{ID}");
+    let (status, body) = env.get(&path, &env.lee).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["complete"], false, "{body}");
+    env.hide_from_all_but(&[]).await;
+    let hidden = env
+        .call(Method::GET, &path, Some(&env.lee), None, None)
+        .await;
+    let unknown = env
+        .call(
+            Method::GET,
+            &format!("/api/certificate/{UNKNOWN}"),
+            Some(&env.lee),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(hidden.0, StatusCode::NOT_FOUND);
+    assert_eq!(hidden, as_if_hidden(unknown));
+    assert!(!String::from_utf8_lossy(&hidden.2).contains(TITLE));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn direct_link_to_hidden_course_matches_missing() {
     let env = Env::new();

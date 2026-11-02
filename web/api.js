@@ -101,6 +101,10 @@ export const exportThemeUrl = (name) => `${themePath(name)}/export`;
 export const importTheme = (doc) => request("POST", "/api/themes/import", doc);
 // `tz` is minutes east of UTC, so streaks count the learner's own days.
 export const progress = (tz) => request("GET", `/api/progress?tz=${encodeURIComponent(tz)}`);
+// A course's certificate (Phase 14): {complete: true, name, phrase, title,
+// completed_on, lessons, issuer, avatar}, or {complete: false, title, done,
+// total, remaining}. `tz` dates it in the learner's own day.
+export const certificate = (id, tz) => request("GET", `/api/certificate/${seg(id)}?tz=${encodeURIComponent(tz)}`);
 export const getLearner = () => request("GET", "/api/learner");
 // The signed-in user's preferences (server role): {game, editor_font_px,
 // reduced_motion}, each null when left to the default. PUT replaces them.

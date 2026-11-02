@@ -2348,3 +2348,67 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 .get-app-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .get-app-file details { flex-basis: 100%; }
 .get-app-sum, .get-app-address { overflow-wrap: anywhere; }
+
+/* Certificates (Phase 14): the sheet is A4 landscape, cream with dark ink
+ * in every theme mode, in the theme's fonts. Printing it (Download PDF)
+ * hides everything around it: the header, the event bar, the page's own
+ * controls. */
+.cert-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border-left: 4px solid var(--pass); }
+.cert-banner .icon { color: var(--pass); }
+.cert-banner-text { flex: 1 1 12rem; font-weight: 600; }
+.path-head .cert-link { margin-left: auto; }
+.cert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.cert-progress { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.cert-progress > * { margin: 0; }
+.cert-progress h2 { font-size: 18px; }
+.cert-remaining { margin: 0; padding-left: 1.2rem; }
+.certificate-sheet {
+  --cert-paper: #FBF5E6;
+  --cert-ink: #2A251E;
+  --cert-soft: #6B6152;
+  --cert-rule: #C9A85C;
+  page: certificate;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 64rem;
+  aspect-ratio: 297 / 210;
+  display: flex;
+  align-items: center;
+  gap: 4%;
+  padding: 5%;
+  background: var(--cert-paper);
+  color: var(--cert-ink);
+  border: 3px double var(--cert-rule);
+  outline: 1px solid var(--cert-rule);
+  outline-offset: -14px;
+  border-radius: 4px;
+  color-scheme: light;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.cert-art { flex: 0 0 30%; display: flex; justify-content: center; }
+.cert-avatar { width: 100%; height: auto; max-width: 240px; aspect-ratio: 1; }
+.cert-text { flex: 1; display: flex; flex-direction: column; gap: 0.4em; font-family: var(--font-body); min-width: 0; }
+.cert-text > p { margin: 0; overflow-wrap: anywhere; }
+.cert-kicker { font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.2em; font-size: 0.9rem; color: var(--cert-soft); }
+.cert-name { font-family: var(--font-display); font-size: clamp(1.6rem, 4vw, 2.8rem); font-weight: 700; line-height: 1.15; }
+.cert-phrase { font-size: clamp(1rem, 2vw, 1.25rem); color: var(--cert-soft); }
+.cert-title { font-family: var(--font-display); font-size: clamp(1.25rem, 3vw, 2rem); font-weight: 600; line-height: 1.2; padding-bottom: 0.5em; border-bottom: 1px solid var(--cert-rule); }
+.cert-meta, .cert-issuer { font-size: 0.95rem; color: var(--cert-soft); }
+@media (max-width: 640px) {
+  .certificate-sheet { aspect-ratio: auto; flex-direction: column; text-align: center; padding: 28px 20px; }
+  .cert-art { flex-basis: auto; width: 45%; }
+}
+@page certificate { size: A4 landscape; margin: 0; }
+@media print {
+  body:has(.certificate-sheet) { background: #fff; }
+  body:has(.certificate-sheet) > :not(#view),
+  body:has(.certificate-sheet) #view > :not(.certificate-page),
+  .certificate-page > :not(.certificate-sheet) { display: none !important; }
+  body:has(.certificate-sheet) #view, .certificate-page { margin: 0; padding: 0; max-width: none; }
+  .certificate-sheet { width: 297mm; height: 210mm; max-width: none; aspect-ratio: auto; border-radius: 0; break-inside: avoid; flex-direction: row; text-align: left; }
+  .cert-art { width: auto; flex-basis: 30%; }
+  .cert-name { font-size: 40pt; }
+  .cert-title { font-size: 26pt; }
+  .cert-phrase { font-size: 16pt; }
+}

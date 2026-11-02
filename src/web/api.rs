@@ -24,6 +24,7 @@ use super::{
 use crate::accounts::files::conflict_name;
 use crate::accounts::{unix_seconds, User, UserRole};
 use crate::avatars;
+use crate::certificate;
 use crate::check::answer::{parse_answers_file, ANSWERS_FILE};
 use crate::check::choice::letter;
 use crate::check::command::run_process;
@@ -79,6 +80,7 @@ pub fn routes(role: AppRole) -> Router<AppState> {
         .route("/api/lessons/{id}/{key}/hint", post(hint))
         .route("/api/lessons/{id}/{key}/story", post(story))
         .route("/api/progress", get(progress))
+        .route("/api/certificate/{id}", get(certificate))
         .route("/api/lessons/{id}/{key}/reset", post(reset))
         .route("/api/lessons/{id}/{key}/run", post(run))
         .route("/api/lessons/{id}/{key}/solution", post(solution))
@@ -541,11 +543,6 @@ fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
     Ok(Viewer::load(state, user.as_ref()))
 }
 
-/// The lessons of `m` that `learner` has done.
-fn done_set(state: &AppState, learner: &str, m: &Module) -> Result<HashSet<String>, ApiError> {
-    state.store.done_lessons(learner, m).map_err(internal)
-}
-
 /// The histories one request has read, by acting learner id: each is
 /// read once however many modules ask for it (R6). Per request only,
 /// never shared between requests or users.
@@ -812,8 +809,15 @@ async fn module_detail(
     // A member sees the event's lessons only, with their table's progress
     // (none before they are seated); gated ones are `locked` until the
     // reveal, and each chapter says its `part` in the event.
+    // On their own view, whether they have earned its certificate: the
+    // course page's banner (Certificates_Design section 5).
+    let mut earned = false;
     let (done, event) = match (&view, &who) {
-        (ModuleView::Own, Some(who)) => (done_set(&state, &who.id, m)?, None),
+        (ModuleView::Own, Some(who)) => {
+            let events = state.store.events_for(&who.id).map_err(internal)?;
+            earned = certificate::completed_at(&events, m).is_some();
+            (done_keys(&events, m), None)
+        }
         (ModuleView::Own, None) => (HashSet::new(), None),
         (ModuleView::Event(v), _) => match v.learner_id() {
             // By its exact id and per row, as the lesson page (P3).
@@ -862,12 +866,14 @@ async fn module_detail(
             Some(chapter)
         })
         .collect();
+    let cert = earned.then(|| json!({"phrase": certificate::phrase(m)}));
     Ok(Json(json!({
         "id": m.id,
         "title": m.title,
         "runs_here": module_runs_here(&state, m),
         "local_lessons": local_lessons(&state, m),
         "chapters": chapters,
+        "certificate": cert,
     }))
     .into_response())
 }
@@ -1723,7 +1729,7 @@ fn pass_unlocks(history: &[Event], modules: &[&Module], t: &Target, xp: u32) -> 
             if m.lesson(key).is_some() {
                 done.insert(key.clone());
             }
-            before.after_pass(xp, (done.len(), m.lessons().count()))
+            before.after_pass(xp, m, &done)
         }
         None => before,
     };
@@ -2252,19 +2258,7 @@ async fn progress(
 
 fn progress_body(state: AppState, headers: HeaderMap, q: HashMap<String, String>) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let tz = match q.get("tz") {
-        None => 0,
-        Some(v) => v
-            .parse::<i32>()
-            .ok()
-            .filter(|n| (-840..=840).contains(n))
-            .ok_or_else(|| {
-                error(
-                    StatusCode::BAD_REQUEST,
-                    "tz must be whole minutes east of UTC, -840 to 840",
-                )
-            })?,
-    };
+    let tz = tz_param(&q)?;
     let events = state.store.events_for(&who.id).map_err(internal)?;
     // Only the courses this person can see count ([`visibility`]).
     let summary = with_visible_modules(&state, &headers, |modules| {
@@ -2274,10 +2268,8 @@ fn progress_body(state: AppState, headers: HeaderMap, q: HashMap<String, String>
     // The avatars (Avatars_Design section 5): the chosen one, always shown,
     // and every one with whether it is unlocked, from the same numbers.
     let prefs = learner_prefs(&state, &who)?;
-    let standing = avatars::Standing::from_parts(
-        summary.xp,
-        summary.modules.iter().map(|m| (m.done, m.total)),
-    );
+    let standing =
+        avatars::Standing::from_parts(summary.xp, summary.modules.iter().map(|m| m.complete));
     body["avatar"] = json!(avatars::resolve(prefs.avatar.as_deref()).id);
     body["avatars"] = serde_json::to_value(avatars::listing(&standing)).map_err(internal)?;
     let game = !prefs.game_off();
@@ -2289,6 +2281,84 @@ fn progress_body(state: AppState, headers: HeaderMap, q: HashMap<String, String>
         avatars::hide_locked(&mut body["avatars"]);
     }
     body["game"] = json!(game);
+    Ok(Json(body).into_response())
+}
+
+/// The `tz` query parameter: whole minutes east of UTC, 0 when absent.
+fn tz_param(q: &HashMap<String, String>) -> Result<i32, ApiError> {
+    match q.get("tz") {
+        None => Ok(0),
+        Some(v) => v
+            .parse::<i32>()
+            .ok()
+            .filter(|n| (-840..=840).contains(n))
+            .ok_or_else(|| {
+                error(
+                    StatusCode::BAD_REQUEST,
+                    "tz must be whole minutes east of UTC, -840 to 840",
+                )
+            }),
+    }
+}
+
+/// A course's completion certificate (Certificates_Design section 6) for
+/// the current learner: what the page prints when it is earned, else how
+/// far along they are. A course they can't see answers as an unknown id.
+/// It shows whether or not the game layer is on: it is a record, not score.
+async fn certificate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    blocking(move || certificate_body(state, headers, id, q)).await
+}
+
+fn certificate_body(
+    state: AppState,
+    headers: HeaderMap,
+    id: String,
+    q: HashMap<String, String>,
+) -> ApiResult {
+    let set = state.modules.snapshot();
+    let viewer = viewer(&state, &headers)?;
+    let m = set
+        .modules
+        .iter()
+        .find(|m| m.id == id && viewer.sees(&m.id))
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("no module {id:?}")))?;
+    let who = learner(&state, &headers)?;
+    let tz = tz_param(&q)?;
+    let events = state.store.events_for(&who.id).map_err(internal)?;
+    let body = match certificate::status(&events, m) {
+        certificate::Progress::Complete {
+            completed_at,
+            lessons,
+        } => {
+            let prefs = learner_prefs(&state, &who)?;
+            json!({
+                "complete": true,
+                "name": who.name,
+                "phrase": certificate::phrase(m),
+                "title": m.title,
+                "completed_on": certificate::date(completed_at, tz),
+                "lessons": lessons,
+                "issuer": crate::theme::ThemeStore::new(&state.data_dir).app_name(),
+                "avatar": avatars::resolve(prefs.avatar.as_deref()).id,
+            })
+        }
+        certificate::Progress::Incomplete {
+            done,
+            total,
+            remaining,
+        } => json!({
+            "complete": false,
+            "title": m.title,
+            "done": done,
+            "total": total,
+            "remaining": remaining,
+        }),
+    };
     Ok(Json(body).into_response())
 }
 

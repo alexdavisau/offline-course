@@ -56,6 +56,11 @@ pub struct ModuleSummary {
     pub title: String,
     pub done: u32,
     pub total: u32,
+    /// Complete now, by [`course_complete`]: what unlocks Detective Terry.
+    pub complete: bool,
+    /// Its certificate is earned ([`crate::certificate::completed_at`]):
+    /// complete at some point, even if a revision has reopened a lesson since.
+    pub certificate: bool,
     pub chapters: Vec<ChapterSummary>,
 }
 
@@ -86,6 +91,19 @@ pub struct Summary {
     pub modules: Vec<ModuleSummary>,
     #[serde(rename = "continue")]
     pub continue_: Option<Continue>,
+}
+
+/// Whether `m` is complete for a learner who has done the lessons `done`
+/// (keys, at their current revision for "complete now"): every lesson
+/// listed in its `[certificate] complete_when`, or without that list every
+/// lesson of the module. A module with no lessons is never complete. The
+/// one definition (Certificates_Design section 2): certificates, the course
+/// page and Detective Terry all ask it.
+pub fn course_complete(m: &Module, done: &HashSet<String>) -> bool {
+    match &m.certificate.complete_when {
+        Some(keys) => !keys.is_empty() && keys.iter().all(|k| done.contains(k)),
+        None => m.lessons().next().is_some() && m.lessons().all(|l| done.contains(&l.key)),
+    }
 }
 
 /// XP at which level `l` (>= 1) is reached.
@@ -182,7 +200,7 @@ pub fn total_xp<M: Borrow<Module>>(events: &[Event], modules: &[M]) -> u32 {
         .sum()
 }
 
-fn local_day(at: i64, tz_min: i32) -> i64 {
+pub(crate) fn local_day(at: i64, tz_min: i32) -> i64 {
     (at + i64::from(tz_min) * 60).div_euclid(DAY)
 }
 
@@ -200,7 +218,7 @@ pub(crate) fn civil(days: i64) -> (i64, u32, u32) {
     (y, m, d)
 }
 
-fn date_string(days: i64) -> String {
+pub(crate) fn date_string(days: i64) -> String {
     let (y, m, d) = civil(days);
     format!("{y:04}-{m:02}-{d:02}")
 }
@@ -348,6 +366,8 @@ pub fn summarise(events: &[Event], modules: &[Module], tz_offset_min: i32, now: 
                 title: m.title.clone(),
                 done: done.len() as u32,
                 total: m.lessons().count() as u32,
+                complete: course_complete(m, &done),
+                certificate: crate::certificate::completed_at(&events, m).is_some(),
                 chapters: m
                     .chapters
                     .iter()

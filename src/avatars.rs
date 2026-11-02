@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::game::{level_for, total_xp};
+use crate::game::{course_complete, level_for, total_xp};
 use crate::module::Module;
 use crate::progress::{done_keys, Event};
 
@@ -21,7 +21,8 @@ pub enum Rule {
     Always,
     /// Reaching this level ([`crate::game::level_threshold`]).
     Level(u32),
-    /// Finishing every lesson of any one course the learner can see.
+    /// Finishing any one course the learner can see, as
+    /// [`crate::game::course_complete`] counts it (a case by one route).
     FinishCourse,
 }
 
@@ -96,25 +97,23 @@ impl Standing {
         }
     }
 
-    /// From a progress summary's numbers: its XP and each module's
-    /// `(done, total)`.
-    pub fn from_parts(xp: u32, modules: impl IntoIterator<Item = (u32, u32)>) -> Standing {
+    /// From a progress summary's numbers: its XP and whether each module
+    /// is complete ([`crate::game::ModuleSummary::complete`]).
+    pub fn from_parts(xp: u32, complete: impl IntoIterator<Item = bool>) -> Standing {
         Standing {
             xp,
-            finished_course: modules
-                .into_iter()
-                .any(|(done, total)| total > 0 && done == total),
+            finished_course: complete.into_iter().any(|c| c),
         }
     }
 
     /// The standing after one more pass, from this one (the standing
-    /// before it): `xp` more, and the passed lesson's course at `(done,
-    /// total)` with the pass counted. What [`Standing::of`] would work out
-    /// afresh with the pass added, without reading the history again.
-    pub fn after_pass(&self, xp: u32, (done, total): (usize, usize)) -> Standing {
+    /// before it): `xp` more, and the passed lesson's course `m` with the
+    /// lessons `done` (the pass counted). What [`Standing::of`] would work
+    /// out afresh with the pass added, without reading the history again.
+    pub fn after_pass(&self, xp: u32, m: &Module, done: &HashSet<String>) -> Standing {
         Standing {
             xp: self.xp + xp,
-            finished_course: self.finished_course || (total > 0 && done == total),
+            finished_course: self.finished_course || course_complete(m, done),
         }
     }
 
@@ -141,11 +140,9 @@ impl Standing {
     }
 }
 
-/// Whether every lesson of `m` is done. A course with no lessons is never
-/// finished.
+/// Whether `m` is complete over `events` ([`course_complete`]).
 fn finished(events: &[Event], m: &Module) -> bool {
-    let total = m.lessons().count();
-    total > 0 && done_keys(events, m).len() == total
+    course_complete(m, &done_keys(events, m))
 }
 
 impl Rule {
@@ -260,12 +257,11 @@ mod tests {
     #[test]
     fn a_whole_course_unlocks_the_detective() {
         let detective = find("detective").unwrap();
-        let short = Standing::from_parts(0, [(3, 4), (0, 2)]);
+        let short = Standing::from_parts(0, [false, false]);
         assert!(!short.unlocks(detective));
-        let done = Standing::from_parts(0, [(3, 4), (2, 2)]);
+        let done = Standing::from_parts(0, [false, true]);
         assert!(done.unlocks(detective));
-        // A course with no lessons finishes nothing.
-        assert!(!Standing::from_parts(0, [(0, 0)]).unlocks(detective));
+        assert!(!Standing::from_parts(0, []).unlocks(detective));
     }
 
     #[test]

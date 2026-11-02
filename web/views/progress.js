@@ -5,6 +5,7 @@
 import * as api from "../api.js";
 import { h, icon, progressBar, moduleHref, formatNumber } from "../ui.js";
 import { avatarImg, avatarName, avatarStrip } from "../avatars.js";
+import { certificateHref } from "./certificate.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -160,7 +161,7 @@ function chapterCard(c, i, state) {
   );
 }
 
-function modulePath(m) {
+export function modulePath(m) {
   let current = m.chapters.findIndex((c) => c.done < c.total);
   if (current < 0) current = m.chapters.length;
   const state = (c, i) => (c.total > 0 && c.done >= c.total ? "done" : i === current ? "current" : "later");
@@ -172,6 +173,8 @@ function modulePath(m) {
       { class: "path-head" },
       h("h2", {}, h("a", { href: moduleHref(m.id) }, m.title)),
       h("span", { class: "muted" }, `${formatNumber(m.done)} of ${plural(m.total, "lesson", "lessons")} done`),
+      // A record, not score: shown with the game layer off too.
+      m.certificate ? h("a", { class: "button cert-link", href: certificateHref(m.id), "aria-label": `Certificate for ${m.title}` }, "Certificate") : null,
     ),
     h("ol", { class: "path" }, m.chapters.map((c, i) => chapterCard(c, i, state(c, i)))),
   );

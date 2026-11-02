@@ -222,9 +222,27 @@ pub struct Module {
     /// Optional card tile overrides (design §3.9): 1–3 characters and `#rrggbb`.
     pub glyph: Option<String>,
     pub accent: Option<String>,
+    /// The `[certificate]` table (Certificates_Design sections 2 and 3).
+    pub certificate: CertificateSpec,
     pub root: PathBuf,
     pub chapters: Vec<Chapter>,
 }
+
+/// A module's `[certificate]` table: how its certificate words the
+/// completion, and which lessons complete it. Both optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CertificateSpec {
+    /// "has <phrase> <title>"; defaults from `kind` ([`crate::certificate::phrase`]).
+    #[serde(default)]
+    pub phrase: Option<String>,
+    /// Lesson keys that must all be done; without it, every lesson.
+    #[serde(default)]
+    pub complete_when: Option<Vec<String>>,
+}
+
+/// The longest certificate phrase, in characters.
+pub const MAX_PHRASE_CHARS: usize = 30;
 
 impl Module {
     pub fn lessons(&self) -> impl Iterator<Item = &Lesson> {
@@ -243,8 +261,16 @@ impl Module {
 /// The keys `module.toml` accepts (AUTHORING §2), as [`RawModule`] names
 /// them. `module_key_constants_match_serde` ties the two together, and
 /// `tests/course_starter.rs` ties §2's table to this list.
-pub const MODULE_TOML_KEYS: [&str; 8] = [
-    "id", "version", "title", "kind", "summary", "requires", "glyph", "accent",
+pub const MODULE_TOML_KEYS: [&str; 9] = [
+    "id",
+    "version",
+    "title",
+    "kind",
+    "summary",
+    "requires",
+    "glyph",
+    "accent",
+    "certificate",
 ];
 
 /// The top-level keys of a lesson's front matter (AUTHORING §4), the
@@ -277,6 +303,8 @@ struct RawModule {
     glyph: Option<String>,
     #[serde(default)]
     accent: Option<String>,
+    #[serde(default)]
+    certificate: CertificateSpec,
 }
 
 /// A card glyph is 1–3 visible characters.
@@ -805,7 +833,7 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                     ));
                     ok = false;
                 }
-                ok.then_some(r)
+                ok.then(|| (r, t.clone()))
             }
             Err(e) => {
                 let (line, msg) = toml_error(&t, &e, 1, "module.toml");
@@ -878,8 +906,17 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
     }
 
     diags.extend(builds_on_errors(&chapters, &failed));
+    if let Some((r, text)) = &raw {
+        diags.extend(certificate_errors(
+            &manifest,
+            text,
+            &r.certificate,
+            &chapters,
+            &failed,
+        ));
+    }
 
-    match raw {
+    match raw.map(|(r, _)| r) {
         Some(r) if diags.is_empty() => Ok(Module {
             id: r.id,
             version: r.version,
@@ -889,6 +926,7 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
             requires: r.requires,
             glyph: r.glyph,
             accent: r.accent,
+            certificate: r.certificate,
             root: root.to_path_buf(),
             chapters,
         }),
@@ -913,6 +951,70 @@ fn failed_lesson_keys(lesson_dir: &str, dir: &Path) -> Vec<String> {
         .find_map(|l| re.captures(l).map(|c| c[1].to_string()));
     keys.extend(explicit);
     keys
+}
+
+/// A certificate phrase is 1 to [`MAX_PHRASE_CHARS`] characters, not all
+/// spaces, with no control characters.
+fn valid_phrase(p: &str) -> bool {
+    let n = p.chars().count();
+    (1..=MAX_PHRASE_CHARS).contains(&n) && !p.trim().is_empty() && !p.chars().any(char::is_control)
+}
+
+/// The `[certificate]` table's problems: a phrase out of bounds, and a
+/// `complete_when` that is empty, repeats a key or names no lesson here.
+fn certificate_errors(
+    manifest: &Path,
+    toml: &str,
+    spec: &CertificateSpec,
+    chapters: &[Chapter],
+    failed: &HashSet<String>,
+) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    if let Some(p) = spec.phrase.as_deref().filter(|p| !valid_phrase(p)) {
+        out.push(diag(
+            manifest,
+            Some(key_line(toml, "phrase", 1)),
+            format!(
+                "`phrase` must be 1 to {MAX_PHRASE_CHARS} characters, with no control characters (got {p:?})"
+            ),
+        ));
+    }
+    let Some(keys) = &spec.complete_when else {
+        return out;
+    };
+    let line = Some(key_line(toml, "complete_when", 1));
+    if keys.is_empty() {
+        out.push(diag(
+            manifest,
+            line,
+            "`complete_when` must list at least one lesson key; leave it out to need every lesson",
+        ));
+    }
+    let mut seen = HashSet::new();
+    for k in keys {
+        if !seen.insert(k) {
+            out.push(diag(
+                manifest,
+                line,
+                format!("`complete_when` names \"{k}\" twice"),
+            ));
+            continue;
+        }
+        let here = chapters
+            .iter()
+            .flat_map(|c| c.lessons.iter())
+            .any(|l| l.key == *k);
+        if here {
+            continue;
+        }
+        let problem = if failed.contains(k) {
+            format!("`complete_when` names \"{k}\", which failed to load — fix that lesson's errors first")
+        } else {
+            format!("`complete_when` names \"{k}\", but there is no lesson \"{k}\" in this module")
+        };
+        out.push(diag(manifest, line, problem));
+    }
+    out
 }
 
 /// `builds_on` may only name lessons that come earlier in this module.
