@@ -11,10 +11,15 @@ cp -R "$mnt/Offline Course.app" "$work/"
 hdiutil detach "$mnt"
 app="$work/Offline Course.app"
 codesign --verify --deep --strict "$app"
+# Something already answering on 4747 would make this pass without the app.
+if curl -s -o /dev/null --max-time 2 http://127.0.0.1:4747/; then
+  echo "port 4747 is already in use before the launch" >&2; exit 1
+fi
 open "$app"
 log="$HOME/Library/Logs/Offline Course/trainer.log"
 for _ in $(seq 1 60); do
-  if curl -fsS http://127.0.0.1:4747/healthz | grep -q '"app":"trainer"'; then
+  body="$(curl -fs --max-time 2 http://127.0.0.1:4747/healthz || true)"
+  if [[ "$body" == *'"app":"trainer"'* ]]; then
     echo "the app answered on 4747"
     curl -fsS -X POST -H 'Origin: http://127.0.0.1:4747' http://127.0.0.1:4747/api/local/quit >/dev/null || true
     exit 0

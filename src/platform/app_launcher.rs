@@ -79,8 +79,10 @@ fn detach(command: &mut Command) {
 #[cfg(not(unix))]
 fn detach(_command: &mut Command) {}
 
-/// The last non-empty line written to `log` after byte `start`, without an
-/// `error: ` prefix. Reads at most the last 64 KiB.
+/// The reason in what was written to `log` after byte `start`: the last
+/// `error: ` line (an app already running may share the log and add its own
+/// lines), else the last non-empty line; without the prefix. Reads at most
+/// the last 64 KiB.
 fn last_line_since(log: &Path, start: u64) -> Option<String> {
     let mut file = std::fs::File::open(log).ok()?;
     let len = file.metadata().ok()?.len();
@@ -89,8 +91,11 @@ fn last_line_since(log: &Path, start: u64) -> Option<String> {
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).ok()?;
     let text = String::from_utf8_lossy(&bytes);
-    let line = text.lines().rev().map(str::trim).find(|l| !l.is_empty())?;
-    Some(line.strip_prefix("error: ").unwrap_or(line).to_string())
+    let mut lines = text.lines().rev().map(str::trim).filter(|l| !l.is_empty());
+    if let Some(error) = lines.clone().find_map(|l| l.strip_prefix("error: ")) {
+        return Some(error.to_string());
+    }
+    lines.next().map(str::to_string)
 }
 
 /// The alert's text for a failed start: the reason, then where the log is.
@@ -143,6 +148,20 @@ mod tests {
             last_line_since(&log, start).as_deref(),
             Some("cannot bind 127.0.0.1:4747: busy")
         );
+    }
+
+    #[test]
+    fn the_error_line_wins_over_a_running_apps_later_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("t.log");
+        let text = "error: cannot bind 127.0.0.1:4747: busy\nsynced 3 events\n";
+        std::fs::write(&log, text).unwrap();
+        assert_eq!(
+            last_line_since(&log, 0).as_deref(),
+            Some("cannot bind 127.0.0.1:4747: busy")
+        );
+        std::fs::write(&log, "stopped\n").unwrap();
+        assert_eq!(last_line_since(&log, 0).as_deref(), Some("stopped"));
     }
 
     #[test]
