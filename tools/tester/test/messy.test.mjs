@@ -53,7 +53,7 @@ test("a near miss changes exactly one letter or digit, and not just its case", (
   assert.equal(nearMissText("  ...  "), "  ...  x", "nothing to change: one character added");
 });
 
-const choice = { course: "q", key: "c", workArea: "answer", editable: [], checkType: "choice", choiceCounts: [3, 4], solution: { kind: "choice", list: ["b", "b,d"] } };
+const choice = { course: "q", key: "c", workArea: "answer", editable: [], checkType: "choice", choiceCounts: [3, 4], choiceOptional: [false, false], solution: { kind: "choice", list: ["b", "b,d"] } };
 
 test("a choice lesson draws no typed mistakes, and always its wrong pick, wrong set and under-pick", () => {
   const typed = ["empty", "nearMiss", "junk", "huge", "unicode", "html", "sqlShell"];
@@ -83,4 +83,14 @@ test("a run's draw (lctx without a solution, as the pass builds it) gives a choi
     for (const n of ["empty", "nearMiss", "junk", "huge", "unicode", "html", "sqlShell"]) assert.ok(!names.includes(n), `${n} seed ${seed}`);
   }
   assert.deepEqual(mistakesFor(lctx, solution, 1, { "q/c": ["hint"] }), ["hint"]);
+});
+
+test("choice mistakes target required questions only", () => {
+  // Only choose-N question is a stretch: wrongSingle stays, set mistakes go.
+  const stretch = { ...choice, choiceOptional: [false, true] };
+  assert.deepEqual(validMistakes(stretch).filter((n) => /Single|Set|Pick/.test(n)), ["wrongSingle"]);
+  // A required choose-N question is targeted, even after a stretch one.
+  const two = { ...choice, choiceCounts: [3, 4, 4], choiceOptional: [false, true, false], solution: { kind: "choice", list: ["b", "a,c", "b,d"] } };
+  assert.deepEqual(choiceWrong(two, "wrongSet"), { kind: "choice", list: ["b", "a,c", "a,b"] });
+  assert.deepEqual(choiceWrong(two, "underPick"), { kind: "choice", list: ["b", "a,c", "b"] });
 });

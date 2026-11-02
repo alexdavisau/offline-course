@@ -103,6 +103,7 @@ test("a choice lesson's solution is the correct letters from its front matter, w
   assert.equal(pick.checkType, "choice");
   assert.equal(pick.checkTimeoutSecs, 5);
   assert.deepEqual(pick.choiceCounts, [3, 4]);
+  assert.deepEqual(pick.choiceOptional, [false, true]);
   assert.deepEqual(readSolution(quiz, pick.chapterDir, pick.lessonDir, pick), { kind: "choice", list: ["b", "b,d"] });
   // Option letters count only options of the item they sit under.
   const final = lessons.find((l) => l.key === "final");

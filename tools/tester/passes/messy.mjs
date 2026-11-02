@@ -68,15 +68,16 @@ const lettersOf = (key) => key.split(",").filter(Boolean);
 
 /**
  * A choice lesson's wrong solution of `name`, from its key: a wrong single
- * pick (the first wrong letter, on the first choose-1 question), a wrong set
- * (the last correct swapped for the first wrong, on the first choose-N), or
- * an under-pick (the last correct dropped, on the first choose-N). Null when
+ * pick (the first wrong letter, on the first required choose-1 question), a wrong set
+ * (the last correct swapped for the first wrong, on the first required choose-N), or
+ * an under-pick (the last correct dropped, on the first required choose-N). Null when
  * the lesson has no question of that shape. Every other question stays right.
  */
 export function choiceWrong(ctx, name) {
   const list = [...ctx.solution.list];
   const want = name === "wrongSingle" ? (n) => n === 1 : (n) => n > 1;
-  const i = list.findIndex((key) => want(lettersOf(key).length));
+  // Stretch (optional) questions never block a pass, so a wrong answer there proves nothing.
+  const i = list.findIndex((key, j) => !ctx.choiceOptional?.[j] && want(lettersOf(key).length));
   if (i < 0) return null;
   const correct = lettersOf(list[i]);
   if (name === "underPick") list[i] = correct.slice(0, -1).join(",");

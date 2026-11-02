@@ -77,14 +77,14 @@ function checkTable(text) {
 function choiceItems(tables) {
   const items = [];
   for (const t of tables) {
-    if (t.head === "[[check.items]]") items.push({ options: 0, correct: [] });
+    if (t.head === "[[check.items]]") items.push({ options: 0, correct: [], optional: /^\s*optional\s*=\s*true\b/m.test(t.lines.join("\n")) });
     else if (t.head === "[[check.items.options]]" && items.length) {
       const item = items[items.length - 1];
       const letter = "abcdefgh"[item.options++];
       if (/^\s*correct\s*=\s*true\b/m.test(t.lines.join("\n"))) item.correct.push(letter);
     }
   }
-  return { choiceCounts: items.map((i) => i.options), choiceKeys: items.map((i) => i.correct.sort().join(",")) };
+  return { choiceCounts: items.map((i) => i.options), choiceKeys: items.map((i) => i.correct.sort().join(",")), choiceOptional: items.map((i) => i.optional) };
 }
 
 // Lessons in learner order: chapters, then lessons, each sorted by folder name.
@@ -107,6 +107,7 @@ export function listLessons(moduleDir) {
         checkTimeoutSecs: fm.check.timeoutSecs,
         choiceCounts: fm.check.choiceCounts ?? null,
         choiceKeys: fm.check.choiceKeys ?? null,
+        choiceOptional: fm.check.choiceOptional ?? null,
       });
     }
   }
