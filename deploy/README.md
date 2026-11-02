@@ -169,12 +169,17 @@ The measured class numbers are in the Plan 2c Task 9 report.
 The compose passes `--downloads-dir /data/downloads`, so the packages live on
 the data volume, in `/mnt/docker-data/data/trainer/downloads/<version>/`:
 everything `scripts/package` writes for that version, `SHA256SUMS` included.
-The server offers only its own version's folder, so each deploy of a new
-version needs that version's packages copied in first (from the Package
-workflow's `dist-all` artifact for the release commit; `sha256sum -c
-SHA256SUMS` before copying). The server image has no `cp`, so copy with the
-local `debian:bookworm-slim` helper as uid 1000. Older version folders can
-stay for a rollback. Check: signed in, `GET /api/downloads` lists the files.
+The server offers the newest version folder that is no newer than itself, no
+older than the oldest supported app (`OLDEST_SUPPORTED_APP` in
+`src/web/downloads.rs`, now 0.10.0) and has at least one listed file present;
+folders not named as a version are ignored. Apps are released monthly and the
+server deploys any time, so a server deploy needs no new packages: keep at
+least the current monthly release's folder. For an app release, copy that
+version's packages in (from the Package workflow's `dist-all` artifact for the
+release commit; `sha256sum -c SHA256SUMS` before copying). The server image
+has no `cp`, so copy with the local `debian:bookworm-slim` helper as uid 1000.
+Older version folders can stay for a rollback. Check: signed in, `GET
+/api/downloads` lists the files and `app_version` names the folder offered.
 
 ## Health
 

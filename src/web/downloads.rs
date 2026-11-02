@@ -2,9 +2,11 @@
 //! `scripts/package` builds, offered to signed-in learners.
 //!
 //! `--downloads-dir` holds `<version>/SHA256SUMS` and the files it names.
-//! The version is the running server's own, so the app offered is the one
-//! that matches this server, whatever newer folders sit beside it. What is
-//! offered is exactly the lines of that `SHA256SUMS` whose file is there;
+//! Apps are released monthly and the server deploys any time, so the folder
+//! offered is the newest one no newer than the running server and no older
+//! than [`OLDEST_SUPPORTED_APP`] that has at least one file to offer;
+//! folders whose name is not a version are ignored. What is offered is
+//! exactly the lines of that folder's `SHA256SUMS` whose file is there;
 //! `/downloads/{name}` serves a name only if it is one of them, so no path
 //! the client sends ever reaches the disk.
 
@@ -25,8 +27,15 @@ use tokio::io::{AsyncRead, ReadBuf};
 use super::api::internal;
 use super::auth::server_state;
 use super::{error, ApiError, AppState};
+use crate::module::parse_version;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The oldest app version this server supports. Older apps work with newer
+/// servers within a supported window, and this is the window's oldest end:
+/// stated here and nowhere else, and raised deliberately with a CHANGELOG
+/// entry, at which point a version check between app and server is built
+/// (none exists yet). Get the app never offers installers older than this.
+pub const OLDEST_SUPPORTED_APP: &str = "0.10.0";
 /// How much of a file each body frame carries.
 const CHUNK: usize = 64 * 1024;
 
@@ -48,10 +57,10 @@ struct Listed {
 
 /// The os, arch and kind of a package file name
 /// (`trainer-<version>-<os>-<arch>.<kind>`); a name that is not one is
-/// `("other", "", "other")`.
-fn classify(name: &str) -> (&'static str, String, &'static str) {
+/// `("other", "", "other")`. `version` is the folder's, not the server's.
+fn classify(name: &str, version: &str) -> (&'static str, String, &'static str) {
     let other = ("other", String::new(), "other");
-    let Some(rest) = name.strip_prefix(&format!("trainer-{VERSION}-")) else {
+    let Some(rest) = name.strip_prefix(&format!("trainer-{version}-")) else {
         return other;
     };
     let Some((os, tail)) = rest.split_once('-') else {
@@ -87,11 +96,32 @@ fn plain_name(name: &str) -> bool {
         && !name.contains("..")
 }
 
-/// The listed files: `SHA256SUMS` lines (`<hex>  <name>`, a `*` before the
-/// name marks binary mode) whose file exists. Empty when the folder, its
-/// `SHA256SUMS` or the version's folder is missing.
-fn listed(dir: &FsPath) -> Vec<Listed> {
-    let folder = dir.join(VERSION);
+/// The folder offered and its files: of the direct subfolders named as a
+/// version between [`OLDEST_SUPPORTED_APP`] and the server's VERSION
+/// (inclusive), the newest whose [`listed`] files are not empty. `None`
+/// when there is no such folder.
+fn offered(dir: &FsPath) -> Option<(String, Vec<Listed>)> {
+    let (oldest, server) = (
+        parse_version(OLDEST_SUPPORTED_APP)?,
+        parse_version(VERSION)?,
+    );
+    let mut versions: Vec<((u64, u64, u64), String)> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter_map(|name| Some((parse_version(&name)?, name)))
+        .filter(|(v, _)| *v >= oldest && *v <= server)
+        .collect();
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    versions.into_iter().find_map(|(_, name)| {
+        let files = listed(&dir.join(&name), &name);
+        (!files.is_empty()).then_some((name, files))
+    })
+}
+
+/// The listed files of one version folder: `SHA256SUMS` lines (`<hex>
+/// <name>`, a `*` before the name marks binary mode) whose file exists.
+/// Empty when the folder or its `SHA256SUMS` is missing.
+fn listed(folder: &FsPath, version: &str) -> Vec<Listed> {
     let Ok(sums) = std::fs::read_to_string(folder.join("SHA256SUMS")) else {
         return Vec::new();
     };
@@ -112,7 +142,7 @@ fn listed(dir: &FsPath) -> Vec<Listed> {
         if !meta.is_file() {
             continue;
         }
-        let (os, arch, kind) = classify(name);
+        let (os, arch, kind) = classify(name, version);
         out.push(Listed {
             name: name.to_string(),
             os,
@@ -125,15 +155,21 @@ fn listed(dir: &FsPath) -> Vec<Listed> {
     out
 }
 
-/// `{version, origin, files}`. `origin` is the address a local app pairs
-/// with ([`ServerConfig::pairing_origin`]), `null` when there is none.
+/// `{version, app_version, origin, files}`. `version` is the server's own;
+/// `app_version` is the folder offered ([`offered`]), `null` when none is.
+/// `origin` is the address a local app pairs with
+/// ([`ServerConfig::pairing_origin`]), `null` when there is none.
 async fn list(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let server = server_state(&state).ok_or_else(|| error(StatusCode::NOT_FOUND, "Not found"))?;
     let origin = server.config.pairing_origin();
     let dir = server.config.downloads_dir.clone();
-    let files = tokio::task::spawn_blocking(move || dir.map(|d| listed(&d)).unwrap_or_default())
+    let found = tokio::task::spawn_blocking(move || dir.and_then(|d| offered(&d)))
         .await
         .map_err(internal)?;
+    let (app_version, files) = match found {
+        Some((v, files)) => (Some(v), files),
+        None => (None, Vec::new()),
+    };
     let files: Vec<Value> = files
         .iter()
         .map(|f| {
@@ -144,7 +180,7 @@ async fn list(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
         })
         .collect();
     Ok(Json(
-        json!({ "version": VERSION, "origin": origin, "files": files }),
+        json!({ "version": VERSION, "app_version": app_version, "origin": origin, "files": files }),
     ))
 }
 
@@ -207,10 +243,11 @@ async fn fetch(State(state): State<AppState>, Path(name): Path<String>) -> Respo
     }
     let wanted = name.clone();
     let found = tokio::task::spawn_blocking(move || {
-        listed(&dir)
+        let (version, files) = offered(&dir)?;
+        files
             .into_iter()
             .find(|l| l.name == wanted)
-            .map(|l| dir.join(VERSION).join(l.name))
+            .map(|l| dir.join(version).join(l.name))
     })
     .await;
     let Ok(Some(path)) = found else {

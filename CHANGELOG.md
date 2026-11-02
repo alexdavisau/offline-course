@@ -20,6 +20,7 @@ Phase 11: the multiple-choice check.
 ### Changed
 
 - Security basics, part 2 0.2.0: chapter 10's practice questions (4 lessons, 23 questions) use the choice check instead of typed letters. Their progress restarts (revision 2).
+- Get the app offers the newest installers no newer than the server (and no older than the oldest supported app, 0.10.0), so a server update without new installers still offers the last release's. `/api/downloads` adds `app_version`, and the page says when the server runs a newer version than the app offered.
 
 ## [0.10.1] - 2026-11-01
 

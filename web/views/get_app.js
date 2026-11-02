@@ -110,6 +110,13 @@ function fileRow(file, primary) {
   );
 }
 
+// The installers offered may be older than the server (apps release monthly,
+// the server deploys any time); say so when they are.
+export function versionLine(list) {
+  const line = `Version ${list.app_version}.`;
+  return list.app_version === list.version ? line : `${line} This server runs ${list.version}; the app works with it.`;
+}
+
 export async function getAppView({ prefs = {}, nav = globalThis.navigator } = {}) {
   const root = h("div", { class: "get-app" }, h("h1", {}, "Get the app"));
   let list;
@@ -128,7 +135,7 @@ export async function getAppView({ prefs = {}, nav = globalThis.navigator } = {}
       h("section", { class: "account-card" }, h("h2", {}, `For your computer (${FAMILY_NAMES[family]})`), first.length ? h("ul", { class: "get-app-files" }, first.map((f) => fileRow(f, true))) : h("p", {}, "There is no download for this computer yet. The others are below.")),
     );
     if (rest.length) root.append(h("section", { class: "account-card" }, h("h2", {}, "Other computers"), h("ul", { class: "get-app-files" }, rest.map((f) => fileRow(f, false)))));
-    root.append(h("p", { class: "meta" }, `Version ${list.version}.`));
+    root.append(h("p", { class: "meta" }, versionLine(list)));
   }
   root.append(
     h("section", { class: "account-card" }, h("h2", {}, "The first time you open it"), h("p", { class: "meta" }, "The app isn't signed yet, so your computer will ask before it runs it."), h("ol", {}, firstLaunchSteps(family).map((s) => h("li", {}, s)))),

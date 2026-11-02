@@ -2,7 +2,7 @@
 // the unsigned first-launch steps, the headless steps.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { orderFiles, firstLaunchSteps, HEADLESS_STEPS, fileLabel, sizeText } from "../../web/views/get_app.js";
+import { orderFiles, firstLaunchSteps, HEADLESS_STEPS, fileLabel, sizeText, versionLine } from "../../web/views/get_app.js";
 
 const nav = (platform, userAgent = "") => ({ platform, userAgent });
 const f = (name, os, arch, kind, bytes = 30_000_000) => ({ name, os, arch, kind, bytes, sha256: "ab".repeat(32) });
@@ -68,4 +68,9 @@ test("labels and sizes read plainly", () => {
   assert.match(fileLabel(FILES[1]), /Debian|Ubuntu/);
   assert.match(fileLabel(FILES[3]), /macOS/);
   assert.match(fileLabel(FILES[5]), /installer/i);
+});
+
+test("the version line names the app's version, and the server's when they differ", () => {
+  assert.equal(versionLine({ version: "0.11.0", app_version: "0.11.0" }), "Version 0.11.0.");
+  assert.equal(versionLine({ version: "0.11.0", app_version: "0.10.1" }), "Version 0.10.1. This server runs 0.11.0; the app works with it.");
 });
