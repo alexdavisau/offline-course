@@ -1,0 +1,3 @@
+#!/bin/sh
+# hello: the ops kit's first tool. If it runs by name, the kit is on PATH.
+printf '%s\n' 'hello from the ops kit'

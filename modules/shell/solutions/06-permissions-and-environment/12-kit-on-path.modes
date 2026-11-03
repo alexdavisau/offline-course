@@ -1,0 +1,5 @@
+# 12-kit-on-path: the modes after the learner's chmod
+744 kit/bin/hello
+600 kit/api.env
+444 kit/README.txt
+644 kit/drop/upload.txt

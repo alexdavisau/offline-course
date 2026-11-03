@@ -1,0 +1,3 @@
+#!/bin/sh
+# depot-status: prints how many depots have reported in today.
+printf '%s\n' 'depot-status: 4 of 4 depots reporting'

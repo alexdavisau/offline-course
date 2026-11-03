@@ -660,7 +660,130 @@ def ch5():
           keep_text=[DRIVE[p].splitlines()[-1] for p in keep])
 
 
-CHAPTERS = [ch3, ch4, ch5]
+# ---------------------------------------------------------------------------
+# Chapter 6: Permissions and environment
+# ---------------------------------------------------------------------------
+
+def modes(lesson, entries):
+    """solutions/<chapter>/<lesson>.modes: the modes the finished work has
+    (AUTHORING section 9). The overlay copies bytes only, so a chmod task's
+    solution passes validate only with this list."""
+    lines = [f"# {lesson.split('/')[1]}: the modes after the learner's chmod"]
+    lines += [f"{m} {p}" for p, m in entries]
+    FILES["solutions/" + lesson + ".modes"] = text(lines)
+
+
+SITE = {
+    "site/index.html": "<h1>Larkspur Freight parcel tracking</h1>\n",
+    "site/track.html": "<p>Enter your consignment number.</p>\n",
+    "site/robots.txt": "User-agent: *\nDisallow: /uploads/\n",
+    "site/css/main.css": "body { font-family: sans-serif; }\n",
+    "site/js/track.js": "// track.js: looks up a consignment number.\n",
+    "site/uploads/manifest-1102.csv": "id,depot\nS-0001,SYD\n",
+    "site/config/site.ini": "host = track.larkspur-freight.example\n",
+}
+SITE_OPEN = ["site/config/site.ini", "site/js/track.js", "site/uploads/manifest-1102.csv"]
+
+DEPOT_STATUS = "depot-status: 4 of 4 depots reporting"
+HELLO = "hello from the ops kit"
+
+
+def chmod_setup(what, opened, closed):
+    """setup.sh for a find -perm task: the opened files get write for others,
+    as a careless upload might leave them; every other file loses it, so the
+    task is the same whatever modes the copy started with."""
+    lines = [
+        f"# setup.sh: makes {what} writable by everyone, as a careless upload might,",
+        "# and makes sure no other file is. o+w adds write for others; o-w takes it away.",
+        "chmod o-w " + " ".join(f"'{p}'" for p in sorted(closed)),
+        "chmod o+w " + " ".join(f"'{p}'" for p in sorted(opened)),
+        f'echo "setup done: {what} world-writable"',
+    ]
+    return text(lines)
+
+
+def ch6():
+    c = "06-permissions-and-environment"
+
+    lesson = f"{c}/03-chmod"
+    starter(lesson, "kit/report.sh", text([
+        "#!/bin/sh",
+        "# report.sh: prints the night's tracking summary. Only you should run it.",
+        "printf '%s\\n' 'Tracking summary: 412 parcels scanned, 3 exceptions'",
+    ]))
+    starter(lesson, "kit/secrets.env", text([
+        "# secrets.env: the tracking site's database password. Only you may read or change it.",
+        "DB_PASSWORD=not-a-real-password-7c1e",
+    ]))
+    modes(lesson, [("kit/report.sh", "744"), ("kit/secrets.env", "600")])
+
+    lesson = f"{c}/04-chmod-octal"
+    starter(lesson, "kit/backup.sh", text([
+        "#!/bin/sh",
+        "# backup.sh: will copy the kit's settings to the backup drive. The real one comes later in the course.",
+        "printf '%s\\n' 'backup: nothing to do yet'",
+    ]))
+    starter(lesson, "kit/api.key", text([
+        "# api.key: the parcel tracker's key. Only you may read or change it.",
+        "TRACKER_API_KEY=example-0000-1111",
+    ]))
+    starter(lesson, "kit/roster.csv", text(["user,shift", "nkovac,night", "btasker,day"]))
+    modes(lesson, [("kit/backup.sh", "750"), ("kit/api.key", "600"), ("kit/roster.csv", "640")])
+
+    lesson = f"{c}/07-find-by-permission"
+    for p, t in SITE.items():
+        starter(lesson, p, t)
+    starter(lesson, "setup.sh", chmod_setup(
+        "three files under site/", SITE_OPEN, [p for p in SITE if p not in SITE_OPEN]))
+    solution(lesson, "world-writable.txt", text(SITE_OPEN))
+    block(lesson, want=sorted(SITE_OPEN), all_files=sorted(SITE), opened=sorted(SITE_OPEN))
+
+    lesson = f"{c}/10-env-file"
+    starter(lesson, "show-depot.sh", text([
+        "# show-depot.sh: prints the DEPOT environment variable it was given,",
+        "# or an empty line if it was given none.",
+        "printf '%s\\n' \"$DEPOT\"",
+    ]))
+    solution(lesson, "env.sh", "export DEPOT=sydney\n")
+    solution(lesson, "child.txt", "sydney\n")
+
+    lesson = f"{c}/11-path"
+    starter(lesson, "bin/depot-status", text([
+        "#!/bin/sh",
+        "# depot-status: prints how many depots have reported in today.",
+        f"printf '%s\\n' '{DEPOT_STATUS}'",
+    ]))
+    solution(lesson, "where.txt", "/home/learner/work/bin/depot-status\n")
+    solution(lesson, "status.txt", DEPOT_STATUS + "\n")
+    modes(lesson, [("bin/depot-status", "744")])
+    block(lesson, status=DEPOT_STATUS)
+
+    lesson = f"{c}/12-kit-on-path"
+    starter(lesson, "kit/bin/hello", text([
+        "#!/bin/sh",
+        "# hello: the ops kit's first tool. If it runs by name, the kit is on PATH.",
+        f"printf '%s\\n' '{HELLO}'",
+    ]))
+    starter(lesson, "kit/api.env", text([
+        "# api.env: the kit's key for the parcel tracker. Only Tom may read or change it.",
+        "TRACKER_API_KEY=example-2222-3333",
+    ]))
+    starter(lesson, "kit/README.txt", text([
+        "Larkspur ops kit",
+        "Tools live in kit/bin. Load env.sh to run them by name.",
+    ]))
+    starter(lesson, "kit/drop/upload.txt", "Files dropped here are collected each night.\n")
+    starter(lesson, "setup.sh", chmod_setup(
+        "kit/drop/upload.txt", ["kit/drop/upload.txt"],
+        ["kit/bin/hello", "kit/api.env", "kit/README.txt"]))
+    solution(lesson, "env.sh", 'export PATH="$PWD/kit/bin:$PATH"\n')
+    solution(lesson, "found.txt", "kit/drop/upload.txt\n")
+    modes(lesson, [("kit/bin/hello", "744"), ("kit/api.env", "600"),
+                   ("kit/README.txt", "444"), ("kit/drop/upload.txt", "644")])
+    block(lesson, hello=HELLO, open_file="kit/drop/upload.txt")
+
+
+CHAPTERS = [ch3, ch4, ch5, ch6]
 
 
 # ---------------------------------------------------------------------------

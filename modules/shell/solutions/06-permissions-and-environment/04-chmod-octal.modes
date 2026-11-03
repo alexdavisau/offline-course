@@ -1,0 +1,4 @@
+# 04-chmod-octal: the modes after the learner's chmod
+750 kit/backup.sh
+600 kit/api.key
+640 kit/roster.csv
