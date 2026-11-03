@@ -966,7 +966,287 @@ def ch7():
           q3_files=sorted(p.split("/")[1] for p in q3))
 
 
-CHAPTERS = [ch3, ch4, ch5, ch6, ch7]
+# ---------------------------------------------------------------------------
+# Chapter 8: Text power tools
+# ---------------------------------------------------------------------------
+
+def hidden(lesson, rel, body):
+    """A file in the lesson folder that isn't a starter: only the check reads it."""
+    FILES[lesson + "/" + rel] = body
+
+
+SSHD_CONFIG = [
+    "# Larkspur tracking server: sshd settings",
+    "# Changed by tellery on 2026-11-02. Read the ops wiki before editing.",
+    "",
+    "Port 22",
+    "AddressFamily any",
+    "ListenAddress 0.0.0.0",
+    "",
+    "# Authentication",
+    "#LoginGraceTime 2m",
+    "PermitRootLogin yes",
+    "#PermitRootLogin prohibit-password",
+    "PubkeyAuthentication yes",
+    "PasswordAuthentication yes",
+    "KbdInteractiveAuthentication no",
+    "UsePAM yes",
+    "",
+    "# Forwarding and sessions",
+    "X11Forwarding no",
+    "PrintMotd no",
+    "ClientAliveInterval 300",
+    "SetEnv SUPPORT_TICKET=OPS#4471",
+    "AcceptEnv LANG LC_*",
+    "",
+    "Subsystem sftp /usr/lib/openssh/sftp-server",
+]
+
+
+def shipments(rng, ids, plan, heavy, light):
+    """Shipment rows for the csv-summary project.
+
+    plan: {category: (spellings, rows, over, at_50000, total or None, low, high)}.
+    Each category gets `over` rows above 50000 cents, `at_50000` rows of exactly
+    50000 and the rest between low and high; with a total, the last ordinary row
+    makes the category add up to it. heavy: (index, kg), the unique heaviest row.
+    light: weights under 100 kg (a text sort puts them first). Returns the rows
+    (id, depot, category as spelt, kg, cents) in file order.
+    """
+    cats = []
+    for cat, (spellings, n, *_rest) in plan.items():
+        cats += [cat] * n
+    cats = rng.shuffle(cats)
+    assert len(cats) == len(ids)
+    costs = {}
+    for cat, (spellings, n, over, at, total, low, high) in plan.items():
+        while True:
+            vals = [50001 + rng.below(40000) for _ in range(over)] + [50000] * at
+            plain = n - over - at
+            vals += [low + rng.below(high - low) for _ in range(plain)]
+            if total is None:
+                break
+            last = total - sum(vals[:-1])
+            if low <= last < 50000:
+                vals[-1] = last
+                break
+        costs[cat] = rng.shuffle(vals)
+    seen = {}
+    rows = []
+    for i, (rid, cat) in enumerate(zip(ids, cats)):
+        k = seen.get(cat, 0)
+        seen[cat] = k + 1
+        spellings = plan[cat][0]
+        spelt = spellings[k % len(spellings)]
+        if i == heavy[0]:
+            kg = heavy[1]
+        elif i in light:
+            kg = light[i]
+        else:
+            kg = 120 + rng.below(heavy[1] - 200)
+        rows.append((rid, rng.pick(DEPOTS), spelt, kg, costs[cat][k]))
+    return rows
+
+
+def shipment_report(rows):
+    """What report.sh prints for these rows, and the stretch's AVG lines."""
+    totals, counts = {}, {}
+    for _, _, spelt, _, cents in rows:
+        cat = spelt.lower().replace(" ", "-")
+        totals[cat] = totals.get(cat, 0) + cents
+        counts[cat] = counts.get(cat, 0) + 1
+    assert max(totals.values()) < 2 ** 31
+    top = max(rows, key=lambda r: r[3])
+    assert sum(1 for r in rows if r[3] == top[3]) == 1, "heaviest must be unique"
+    over = sum(1 for r in rows if r[4] > 50000)
+    assert any(r[4] == 50000 for r in rows), "a row at exactly 50000 pins >"
+    cats = [f"{c} {totals[c]}" for c in sorted(totals)]
+    avg = []
+    for c in sorted(totals):
+        cents = totals[c] / counts[c]
+        frac = cents - int(cents)
+        assert abs(frac - 0.5) > 0.05, f"{c}: average rounds on a tie"
+        avg.append(f"AVG {c} {round(cents) / 100:.2f}")
+    # A text sort, biggest first, puts "95" above "812": the trap's answer.
+    text_top = max(rows, key=lambda r: str(r[3]))
+    return {
+        "count": f"Shipments: {len(rows)}",
+        "cats": cats,
+        "names": sorted(totals),
+        "heaviest": f"Heaviest: {top[0]} ({top[3]} kg)",
+        "heaviest_text": f"Heaviest: {text_top[0]} ({text_top[3]} kg)",
+        "over": f"Over $500: {over}",
+        "over_ge": f"Over $500: {over + sum(1 for r in rows if r[4] == 50000)}",
+        "avg": avg,
+    }
+
+
+def csv_text(rows):
+    return text(["id,depot,category,weight_kg,cost_cents"] +
+                [f"{r[0]},{r[1]},{r[2]},{r[3]},{r[4]}" for r in rows])
+
+
+def ch8():
+    c = "08-text-power-tools"
+    rng = Lcg(8008)
+
+    lesson = f"{c}/01-grep-anchors"
+    active = [l for l in SSHD_CONFIG if l and not l.startswith("#")]
+    assert len(active) == 14 and any("#" in l for l in active)
+    starter(lesson, "config/sshd_config", text(SSHD_CONFIG))
+    solution(lesson, "active.txt", text(active))
+    block(lesson, want=active,
+          no_hash=[l for l in active if "#" not in l],
+          comments=len([l for l in SSHD_CONFIG if l.startswith("#")]))
+
+    lesson = f"{c}/02-tr"
+    exported = ["TELLERY", "NKovac", "KMori", "lferraro", "JADEYEMI", "BTasker", "MOsei"]
+    users = [u.lower() for u in exported]
+    starter(lesson, "users-export.txt", "".join(u + "\r\n" for u in exported))
+    solution(lesson, "users.txt", text(users))
+    block(lesson, want=users, upper=[u.upper() for u in exported])
+
+    lesson = f"{c}/04-sed-substitute"
+    links = [
+        "tracking http://track.larkspur-freight.example/",
+        "depots http://track.larkspur-freight.example/depots",
+        "status https://status.larkspur-freight.example/",
+        "manifests http://files.larkspur-freight.example/manifests/",
+        "api http://api.larkspur-freight.example/v2 backup http://api2.larkspur-freight.example/v2",
+        "wiki http://wiki.larkspur-freight.example/ops",
+    ]
+    secure = [l.replace("http://", "https://") for l in links]
+    starter(lesson, "links.txt", text(links))
+    solution(lesson, "links-secure.txt", text(secure))
+    block(lesson, want=secure, original=links)
+
+    lesson = f"{c}/05-sed-whole-line"
+    hardened = [{"PermitRootLogin yes": "PermitRootLogin no",
+                 "PasswordAuthentication yes": "PasswordAuthentication no"}.get(l, l) for l in SSHD_CONFIG]
+    starter(lesson, "config/sshd_config", text(SSHD_CONFIG))
+    solution(lesson, "sshd_config.hardened", text(hardened))
+    block(lesson, want=hardened, original=SSHD_CONFIG)
+
+    lesson = f"{c}/07-awk-fields"
+    auth, failed = auth_log()
+    ips = [l.split()[-4] for l in failed]
+    assert ips != [l.split()[8] for l in failed]
+    starter(lesson, "logs/auth.log", text(auth))
+    solution(lesson, "attackers.txt", text(ips))
+    block(lesson, want=ips, failed=len(failed))
+
+    lesson = f"{c}/08-awk-filter"
+    readings = [
+        ("cold-room-1", "3.8"), ("cold-room-2", "4.1"), ("freezer-1", "-18.2"),
+        ("dock-chiller", "6.4"), ("cold-room-1", "4.0"), ("cold-room-2", "5"),
+        ("freezer-1", "-17.9"), ("dock-chiller", "10.2"), ("cold-room-1", "5.3"),
+        ("cold-room-2", "4.6"), ("freezer-1", "-18.4"), ("dock-chiller", "7.9"),
+        ("cold-room-1", "4.4"), ("cold-room-2", "4.9"),
+    ]
+    rows = [(room, deg, ts(2, 22 * 60 + 15 * i)) for i, (room, deg) in enumerate(readings)]
+    warm = [f"{r} {t}" for r, d, t in rows if float(d) > 5]
+    assert len(warm) == 4 and any(float(d) == 5 for _, d, _ in rows)
+    starter(lesson, "readings.csv", text(["room,celsius,time"] + [",".join(r) for r in rows]))
+    solution(lesson, "warm.txt", text(warm))
+    block(lesson, want=warm,
+          with_five=[f"{r} {t}" for r, d, t in rows if float(d) >= 5],
+          swapped=[f"{t} {r}" for r, d, t in rows if float(d) > 5])
+
+    lesson = f"{c}/09-awk-sums"
+    attackers = {"203.0.113.45": 9, "198.51.100.200": 6, "203.0.113.77": 5,
+                 "192.0.2.66": 3, "198.51.100.9": 1}
+    who = ["root", "admin", "test", "oracle", "ubuntu"]
+    pairs = []
+    for ip, n in attackers.items():
+        pairs += [ip] * n
+    pairs = [f"{ip} {rng.pick(who)}" for ip in rng.shuffle(pairs)]
+    per_user = {}
+    for p in pairs:
+        u = p.split()[1]
+        per_user[u] = per_user.get(u, 0) + 1
+    starter(lesson, "failed-pairs.txt", text(pairs))
+    want = sorted(f"{ip} {n}" for ip, n in attackers.items())
+    solution(lesson, "per-ip.txt", text(want))
+    block(lesson, want=want, per_user=sorted(f"{u} {n}" for u, n in per_user.items()))
+
+    lesson = f"{c}/11-csv-summary"
+    plan_a = {
+        "cold-chain": (["Cold chain", "cold-chain", "COLD CHAIN"], 30, 6, 0, 1234500, 15000, 48000),
+        "general": (["General", "general", "GENERAL"], 22, 2, 1, 845210, 20000, 49000),
+        "hazardous": (["Hazardous", "HAZARDOUS", "hazardous"], 8, 1, 0, 120400, 3000, 15000),
+    }
+    rows_a = shipments(rng, [f"S-{n:04d}" for n in range(1, 61)], plan_a,
+                       heavy=(41, 812), light={6: 95, 23: 64, 50: 88})
+    plan_b = {
+        "cold-chain": (["Cold Chain", "cold chain", "Cold-Chain"], 17, 3, 1, None, 12000, 47000),
+        "general": (["general", "General"], 21, 2, 0, None, 18000, 46000),
+        "oversize": (["Oversize", "OVERSIZE"], 9, 1, 0, None, 30000, 49000),
+    }
+    rows_b = shipments(rng, [f"S-{n:04d}" for n in range(501, 548)], plan_b,
+                       heavy=(32, 1046), light={3: 97, 40: 72})
+    rep_a, rep_b = shipment_report(rows_a), shipment_report(rows_b)
+    assert rep_a["count"] == "Shipments: 60"
+    assert rep_a["cats"] == ["cold-chain 1234500", "general 845210", "hazardous 120400"]
+    assert rep_a["heaviest"] == "Heaviest: S-0042 (812 kg)"
+    assert rep_a["over"] == "Over $500: 9"
+    for k in ("count", "cats", "names", "heaviest", "over", "avg"):
+        assert rep_a[k] != rep_b[k], k
+    assert rep_a["heaviest_text"] != rep_a["heaviest"] and rep_b["heaviest_text"] != rep_b["heaviest"]
+    starter(lesson, "report.sh", text([
+        SHEBANG,
+        "# report.sh: a summary of Kenji's monthly shipments file.",
+        "# Usage: bash report.sh FILE   (a CSV: id,depot,category,weight_kg,cost_cents)",
+        "#",
+        "# 1. Shipments: N            the rows below the header",
+        "# 2. CATEGORY TOTAL          one line per category, total cost_cents, in name order;",
+        "#                            names in lower case, spaces made hyphens (cold-chain)",
+        "# 3. Heaviest: ID (N kg)     the shipment with the largest weight_kg",
+        "# 4. Over $500: N            how many cost more than 50000 cents",
+    ]))
+    starter(lesson, "shipments.csv", csv_text(rows_a))
+    starter(lesson, "backup.sh", FILES["solutions/07-shell-scripts/12-dated-backup/backup.sh"])
+    hidden(lesson, "shipments-b.csv", csv_text(rows_b))
+    solution(lesson, "report.sh", text([
+        SHEBANG,
+        "# report.sh: a summary of Kenji's monthly shipments file.",
+        "# Usage: bash report.sh FILE   (a CSV: id,depot,category,weight_kg,cost_cents)",
+        "set -euo pipefail",
+        "",
+        'file="$1"',
+        "",
+        "rows=$(awk -F, 'NR > 1 { print $1 }' \"$file\" | wc -l)",
+        'echo "Shipments: $rows"',
+        "",
+        "# Lower case, spaces made hyphens: Cold chain, COLD CHAIN and cold-chain agree.",
+        "tr 'A-Z ' 'a-z-' < \"$file\" |",
+        "    awk -F, 'NR > 1 { total[$3] += $5 } END { for (c in total) print c, total[c] }' |",
+        "    sort",
+        "",
+        "top=$(awk -F, 'NR > 1 { print $4, $1 }' \"$file\" | sort -rn | head -n 1)",
+        "kg=$(echo \"$top\" | awk '{ print $1 }')",
+        "id=$(echo \"$top\" | awk '{ print $2 }')",
+        'echo "Heaviest: $id ($kg kg)"',
+        "",
+        "over=$(awk -F, 'NR > 1 && $5 > 50000 { print $1 }' \"$file\" | wc -l)",
+        "echo 'Over $500:' \"$over\"",
+        "",
+        "# Stretch: the average cost per category, in dollars.",
+        "tr 'A-Z ' 'a-z-' < \"$file\" |",
+        "    awk -F, 'NR > 1 { total[$3] += $5; n[$3]++ }",
+        "        END { for (c in total) printf \"AVG %s %.2f\\n\", c, total[c] / n[c] / 100 }' |",
+        "    sort",
+    ]))
+    block(lesson,
+          count_a=rep_a["count"], cats_a=rep_a["cats"], names_a=rep_a["names"],
+          heaviest_a=rep_a["heaviest"], heaviest_text_a=rep_a["heaviest_text"],
+          over_a=rep_a["over"], over_ge_a=rep_a["over_ge"], avg_a=rep_a["avg"],
+          count_b=rep_b["count"], cats_b=rep_b["cats"], names_b=rep_b["names"],
+          heaviest_b=rep_b["heaviest"], heaviest_text_b=rep_b["heaviest_text"],
+          over_b=rep_b["over"], over_ge_b=rep_b["over_ge"], avg_b=rep_b["avg"],
+          header_count_a=f"Shipments: {len(rows_a) + 1}")
+
+
+CHAPTERS = [ch3, ch4, ch5, ch6, ch7, ch8]
 
 
 # ---------------------------------------------------------------------------
