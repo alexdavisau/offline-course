@@ -62,6 +62,6 @@ If `Q3 report.txt` comes out as missing, or bash says "too many arguments", put 
 
 ## Check
 
-The check runs a copy of `check-file.sh` with `bash` four times: `manifest.txt` (found), `nothere.txt` (missing), `Q3 report.txt` (found) and `run-sheet.csv`, a file the check adds to the copy (found).
+The check runs a copy of `check-file.sh` with `bash` five times: `manifest.txt` (found), `nothere.txt` (missing), `Q3 report.txt` (found), `run-sheet.csv`, a file the check adds to the copy (found), and `manifest.txt` again after the check has removed it from the copy (missing).
 
-Mistakes and their messages: always `found`; `-d` instead of `-f` (a file isn't a folder); `$1` unquoted (the name with a space); no spaces inside the brackets; another wording.
+Mistakes and their messages: always `found`; names compared instead of a file test; `-d` instead of `-f` (a file isn't a folder); `$1` unquoted (the name with a space); a missing space inside the brackets; another wording.

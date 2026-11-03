@@ -95,11 +95,11 @@ If the archive's name has the wrong date, work the date out with `date` by its n
 
 Five goals and a stretch, each checked on its own. Each goal runs `backup.sh` with `bash` in a fresh copy of the work folder, emptied of earlier backups, where `date +%Y-%m-%d` prints `2031-02-14` (so a typed-in date fails, and the script passes on any day).
 
-- **archive made with the date in its name:** `bash backup.sh orders` makes `backups/backup-2031-02-14.tar.gz` and prints its path.
+- **archive made with the date in its name:** `bash backup.sh orders` makes `backups/backup-2031-02-14.tar.gz` and prints its path; on a second day, 2032-07-09, it makes `backups/backup-2032-07-09.tar.gz`.
 - **archive holds the folder's files:** that archive holds the three files of `orders`.
 - **works for a folder with a space:** `bash backup.sh "Q3 orders"` makes an archive holding its two files.
-- **missing folder refused:** `bash backup.sh nothere`, and `bash backup.sh` with no folder, each exit with a code other than 0, print something on standard error and add nothing to `backups/`.
-- **log line added:** two runs of `bash backup.sh orders` leave two `2031-02-14 orders` lines in `backups/backup.log`.
+- **missing folder refused:** `bash backup.sh nothere`, and `bash backup.sh` with no folder, each exit with a code other than 0, print something on standard error and leave the work folder's files as they were.
+- **log line added:** two runs of `bash backup.sh orders` leave two `2031-02-14 orders` lines in `backups/backup.log`, and a run of `bash backup.sh "Q3 orders"` then adds `2031-02-14 Q3 orders`.
 - **strict mode on (stretch):** `backup.sh` turns on `-e`, `-u` and `-o pipefail` with `set`, in one line or several. This goal reads the script; the others only run it.
 
 It draws on: Variables in a script; A command's output in a variable: $(…); Arguments: $1, $2 and $#; Quote your variables; Decisions: if and [ ]; Exit codes; Stopping on errors: set -euo pipefail; and tar: a folder in one file.

@@ -23,9 +23,9 @@ The letters are bundled after one `-`:
 
 - `c`: create an archive;
 - `z`: compress it with gzip;
-- `f`: the archive's file name comes next.
+- `f`: the archive's file name follows.
 
-`f` must come **last** in the bundle, because the word straight after the letters is its file name: `-cfz minutes.tar.gz` would name the archive `z`.
+`f` must come **last** in the bundle, because whatever follows it in the bundle is read as the archive's name: `-cfz minutes.tar.gz` would name the archive `z`, and try to pack a file called `minutes.tar.gz`.
 
 `tar -tzf` lists what's in an archive without unpacking it (`t` for table of contents), and `tar -xzf` unpacks it.
 
@@ -39,7 +39,7 @@ minutes/april.txt
 minutes/may.txt
 ```
 
-The folder's name comes first in each path. Your prompt will look different, and macOS's `tar` may list the folder in another order.
+The folder's name comes first in each path. Your prompt and paths will look different, and macOS's `tar` may list the folder in another order.
 
 ## Try it
 

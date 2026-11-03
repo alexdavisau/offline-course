@@ -26,7 +26,7 @@ set -euo pipefail
 - `-u`: using a variable that was never set is an error, not an empty value;
 - `-o pipefail`: a pipeline fails if **any** part of it fails. Without it, only the last command counts, so `cat missing.txt | wc -l` "succeeds" and prints `0`.
 
-This is called **strict mode**. It's a bash feature: Ubuntu's `sh` can't do `pipefail`, which is one reason this course runs scripts with `bash`.
+This is called **strict mode**. Older versions of `sh`, such as Ubuntu 24.04's, have no `pipefail`, so scripts that use it should run with `bash`, as this course's do.
 
 ## Example
 

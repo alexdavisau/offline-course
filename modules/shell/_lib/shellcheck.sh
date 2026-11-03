@@ -295,29 +295,42 @@ tar_names() {
 # lesson's swaps, with globbing on), and runs bash SCRIPT ARGS in it, with
 # stdin empty. With $RUN_DATE set (YYYY-MM-DD), a date program that prints it
 # for +%Y-%m-%d and +%F, and runs the real date otherwise, comes first on PATH.
-# Leaves: RUN_DIR (the copy), RUN_OUT and RUN_ERR (files holding stdout and
-# stderr) and RUN_CODE (the exit code, also in the file $RUN_DIR/../code).
-# The folders go when the check exits (an EXIT trap: a check that sets its own
-# must call run_cleanup in it).
+# Leaves: RUN_DIR (the copy), RUN_BEFORE (a file listing the copy's files,
+# sorted, after the swaps and before the run), RUN_OUT and RUN_ERR (files
+# holding stdout and stderr) and RUN_CODE (the exit code, also in the file
+# $RUN_DIR/../code). The folders go when the check exits (an EXIT trap: a check
+# that sets its own must call run_cleanup in it). If the copy can't be made,
+# it prints a fail line and ends the check. It first removes runcopy.* folders
+# a day old or more, left by checks their timeout killed.
 _RUN_TOP=
 _RUN_N=0
+_run_broke() {
+    fail "couldn't copy the work folder"
+    exit 0
+}
 run_cleanup() {
     if [ -n "$_RUN_TOP" ]; then rm -rf "$_RUN_TOP"; fi
     _RUN_TOP=
 }
 run_copy() {
     if [ -z "$_RUN_TOP" ]; then
-        _RUN_TOP=$(mktemp -d "${TMPDIR:-/tmp}/runcopy.XXXXXX") || return 1
+        # A check killed by its timeout never runs its EXIT trap: sweep the
+        # copies such checks left, a day old or more (-mtime +0).
+        find "${TMPDIR:-/tmp}/" -maxdepth 1 -type d -name 'runcopy.*' -mtime +0 \
+            -exec rm -rf {} + 2>/dev/null
+        _RUN_TOP=$(mktemp -d "${TMPDIR:-/tmp}/runcopy.XXXXXX" 2>/dev/null) || _run_broke
         trap run_cleanup EXIT
     fi
     _RUN_N=$((_RUN_N + 1))
     _rc=$_RUN_TOP/$_RUN_N
-    mkdir "$_rc" "$_rc/bin" || return 1
-    cp -pR . "$_rc/work" || return 1
+    mkdir "$_rc" "$_rc/bin" 2>/dev/null || _run_broke
+    cp -pR . "$_rc/work" 2>/dev/null || _run_broke
     RUN_DIR=$_rc/work
     if [ -n "${RUN_SWAP-}" ]; then
         (cd "$RUN_DIR" && set +f && eval "$RUN_SWAP") >/dev/null 2>&1
     fi
+    RUN_BEFORE=$_rc/before
+    (cd "$RUN_DIR" && find . -type f | LC_ALL=C sort) >"$RUN_BEFORE"
     _RUN_PATH=$PATH
     if [ -n "${RUN_DATE-}" ]; then
         _real=$(command -v date)

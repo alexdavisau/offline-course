@@ -15,4 +15,4 @@ space fail double quotes
 made pass
 holds pass
 refused pass
-log pass
+log fail double quotes

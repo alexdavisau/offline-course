@@ -254,6 +254,15 @@ got=${got%|*}
 t "run_copy" "$got" "$(printf '3|1 a b\ntwo\n2031-02-14|oops|3|changed|0|changed')"
 t "run_copy cleans up" "$(yes_ test -d "$top")" no
 t "run_copy leaves the work alone" "$(cat data.txt)" one
+t "run_copy before" "$(RUN_SWAP='rm data.txt'; run_copy s.sh; cat "$RUN_BEFORE")" "./s.sh"
+# A copy that can't be made: one fail line, and the check ends.
+t "run_copy broken" "$(TMPDIR=$tmp/none run_copy s.sh; echo after)" '{"fail": "couldn'"'"'t copy the work folder"}'
+# Stale copies a day old are swept; fresh ones are kept.
+mkdir -p "$tmp/sw/runcopy.old" "$tmp/sw/runcopy.new"
+touch -t 202401010000 "$tmp/sw/runcopy.old"
+(TMPDIR=$tmp/sw run_copy s.sh) >/dev/null
+t "run_copy sweeps old" "$(yes_ test -d "$tmp/sw/runcopy.old")" no
+t "run_copy keeps new" "$(yes_ test -d "$tmp/sw/runcopy.new")" yes
 cd .. || exit 1
 
 if [ "$bad" -eq 0 ]; then echo "ok: shellcheck.sh"; else echo "$bad failed"; exit 1; fi

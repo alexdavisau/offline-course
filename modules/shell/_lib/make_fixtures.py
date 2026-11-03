@@ -961,6 +961,7 @@ def ch7():
     ]))
     block(lesson,
           shim_date="2031-02-14",
+          shim_date2="2032-07-09",
           order_files=sorted(p.split("/")[1] for p in proj_orders),
           q3_files=sorted(p.split("/")[1] for p in q3))
 

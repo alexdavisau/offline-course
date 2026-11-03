@@ -11,7 +11,7 @@ orders/order-1043.txt'
 a=orders.tar.gz
 if ! has_file "$a"; then
     if has_file z; then
-        fail "there's an archive called z: f takes the word straight after the letters as the archive's name, so put f last, as in -czf"
+        fail "there's an archive called z: f takes the rest of the bundle after it as the archive's name, so put f last, as in -czf"
     elif has_any_case . "$a"; then
         fail "the archive should be called orders.tar.gz, all in lower case"
     else

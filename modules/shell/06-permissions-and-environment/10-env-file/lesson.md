@@ -34,7 +34,7 @@ $ echo "$CLUB"
 rovers
 ```
 
-The single quotes save the line exactly as typed. Your prompt will look different.
+The single quotes save the line exactly as typed. Your prompt and paths will look different.
 
 ## Try it
 
