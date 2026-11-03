@@ -220,3 +220,27 @@ sha256_of() {
         openssl dgst -sha256 <"$1" | awk '{ print $NF }'
     fi
 }
+
+# perm_of PATH: the first 10 characters of ls -ld, such as -rw-r--r-- or
+# drwxr-x---, or nothing if PATH isn't there. Whatever ls adds after them (@,
+# + or . on some systems) and its columns are dropped, so only the mode is
+# compared. Links are not followed (-d lists a folder itself, not its files).
+perm_of() {
+    ls -ld "$1" 2>/dev/null | cut -c1-10
+}
+
+# looks_like_drvfs DIR: DIR holds at least one regular file and every one of
+# them shows -rwxrwxrwx. That is WSL on Windows with the working copy on /mnt/c
+# and the drive mounted without the metadata option: every file shows full
+# permissions and chmod changes nothing. A check that needs a mode tests this
+# first and points the learner to the Windows steps in the chmod lesson.
+# -perm -0777 (all these bits set) is the POSIX form BSD and GNU find share.
+looks_like_drvfs() {
+    [ -n "$(find "$1" -type f -print 2>/dev/null | head -n 1)" ] &&
+        [ -z "$(find "$1" -type f ! -perm -0777 -print 2>/dev/null | head -n 1)" ]
+}
+
+# fail_drvfs: the message for looks_like_drvfs, the same in every lesson.
+fail_drvfs() {
+    fail "every file in the work folder shows -rwxrwxrwx. On Windows that means WSL is ignoring chmod here: follow the Windows steps in the Example of the lesson chmod: changing permissions, then press Reset. Anywhere else, press Reset and set only the permissions the task asks for"
+}

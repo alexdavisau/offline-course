@@ -173,4 +173,32 @@ t "path_set star is not globbed" "$(path_set ps3)" "*"
 printf 'abc' > sh1
 t "sha256_of" "$(sha256_of sh1)" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
+# perm_of: the mode only, for files and folders; nothing for a missing path.
+mkdir -p pm/dir
+: > pm/a
+: > "pm/b c"
+chmod 640 pm/a
+chmod 755 "pm/b c"
+chmod 750 pm/dir
+t "perm_of file" "$(perm_of pm/a)" "-rw-r-----"
+t "perm_of space" "$(perm_of "pm/b c")" "-rwxr-xr-x"
+t "perm_of folder" "$(perm_of pm/dir)" "drwxr-x---"
+t "perm_of missing" "$(perm_of pm/none)" ""
+
+# looks_like_drvfs: every file 777, at least one; folders don't count.
+mkdir -p dv1/sub dv2 dv3 dv4
+: > dv1/a
+: > dv1/sub/b
+chmod 777 dv1/a dv1/sub/b
+: > dv2/a
+: > dv2/b
+chmod 777 dv2/a
+chmod 644 dv2/b
+: > dv4/a
+chmod 666 dv4/a
+t "drvfs all 777" "$(yes_ looks_like_drvfs dv1)" yes
+t "drvfs one not" "$(yes_ looks_like_drvfs dv2)" no
+t "drvfs empty" "$(yes_ looks_like_drvfs dv3)" no
+t "drvfs 666" "$(yes_ looks_like_drvfs dv4)" no
+
 if [ "$bad" -eq 0 ]; then echo "ok: shellcheck.sh"; else echo "$bad failed"; exit 1; fi
