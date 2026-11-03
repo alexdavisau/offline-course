@@ -9,7 +9,7 @@ share/ops/rosters/notes.md'
 
 f=tagged.txt
 if ! has_file "$f"; then
-    fail "there's no tagged.txt in the work folder yet — save grep's output with > tagged.txt"
+    fail "there's no tagged.txt in the work folder yet — save grep's output with > tagged.txt. If grep printed a usage message, the shell read # as the start of a comment: put '#incident' in single quotes"
     exit 0
 fi
 got=$(path_set "$f")
@@ -17,7 +17,7 @@ names=$(tr -d '\r' <"$f" | sed 's/:.*//' | grep -v '^$' | sed 's#^\./##' | LC_AL
 if [ "$got" = "$want" ]; then
     exit 0
 elif is_blank "$f"; then
-    fail "tagged.txt is empty: if grep sat waiting, the shell read # as the start of a comment. Put '#incident' in single quotes"
+    fail "tagged.txt is empty: grep found nothing. Search for '#incident', in single quotes, under share"
 elif [ "$names" = "$want" ]; then
     fail "tagged.txt holds the matching lines too — add -l so grep prints only the files' names"
 elif printf '%s\n' "$got" | grep -qx 'share/readme.txt'; then

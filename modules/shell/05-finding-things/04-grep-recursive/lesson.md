@@ -44,10 +44,10 @@ Press **Check** when you're done. Press **Reset** to start again.
 
 ## Hint
 
-Put `'#incident'` in single quotes. In bash, a word starting with `#` begins a comment, so without quotes grep never sees it and sits waiting: press Ctrl+C to stop it.
+Put `'#incident'` in single quotes. In bash, a word starting with `#` begins a comment, so the rest of the line, folder and `>` included, is ignored: grep complains it has nothing to search for, and no file is made.
 
 ## Check
 
 `tagged.txt` must list exactly the 3 files under `share` that contain `#incident` (written into the check), in any order.
 
-Mistakes and their messages: no `-l` (matching lines saved too); `#` unquoted (grep waits, so `tagged.txt` is empty); `incident` without the `#` (lists `share/readme.txt` too).
+Mistakes and their messages: no `-l` (matching lines saved too); `#` unquoted (in bash, grep prints a usage error and no `tagged.txt` is made, so the message for a missing file mentions the quotes; in zsh the unquoted word works); empty file (grep found nothing); `incident` without the `#` (lists `share/readme.txt` too).

@@ -4,7 +4,7 @@ revision = 1
 work_area = "terminal"
 editable = ["logs/access.log"]
 project = true
-builds_on = ["pipe", "grep", "grep-invert", "cut", "sort", "sort-unique", "what-uniq-needs", "uniq-count"]
+builds_on = ["head", "wc", "pipe", "grep", "grep-invert", "cut", "sort", "sort-unique", "what-uniq-needs", "uniq-count"]
 
 [check]
 type = "criteria"
@@ -85,4 +85,4 @@ Four goals and a stretch, each checked on its own; addresses and counts are writ
 - **not-found requests counted:** the first number in `notfound.txt` is 7. More than 7 gets "a 404 can also be part of a path or a size" (one path is `/track/40412` and one response is 404 bytes, so `grep 404` counts 9).
 - **different addresses counted (stretch):** the first number in `distinct.txt` is 41.
 
-It draws on: Your first pipe; grep: lines that contain some text; grep -v: the lines that don't match; cut: picking columns; sort: putting lines in order; sort -u: each line once; uniq only sees neighbours; and uniq -c: counting each line.
+It draws on: head: the first lines; wc: counting lines, words and bytes; Your first pipe; grep: lines that contain some text; grep -v: the lines that don't match; cut: picking columns; sort: putting lines in order; sort -u: each line once; uniq only sees neighbours; and uniq -c: counting each line.

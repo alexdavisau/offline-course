@@ -4,7 +4,7 @@ revision = 1
 work_area = "terminal"
 editable = ["setup.sh", "Shared Drive/Ops Notes/2026 Q3/dock 4 outage.md", "Shared Drive/Ops Notes/2026 Q3/dock 4 outage.bak", "Shared Drive/Ops Notes/2026 Q3/scanner swap.md", "Shared Drive/Ops Notes/2026 Q3/roster change.md", "Shared Drive/Ops Notes/2026 Q3/team lunch.md", "Shared Drive/Ops Notes/handover checklist.md", "Shared Drive/Ops Notes/cold room alarm.md", "Shared Drive/Ops Notes/cold room alarm.bak", "Shared Drive/Depot Logs/melbourne.md", "Shared Drive/Depot Logs/sydney.txt", "Shared Drive/Scans/delivery 0412.pdf", "Shared Drive/Scans/delivery 0807.pdf", "Shared Drive/Scans/delivery 1101.pdf", "Shared Drive/Scans/delivery 1102.pdf"]
 project = true
-builds_on = ["find-by-name", "find-by-type", "find-by-age", "grep-recursive", "what-is-xargs", "xargs", "spaces-in-names", "print0"]
+builds_on = ["wc", "find-by-name", "find-by-type", "find-by-age", "grep-recursive", "what-is-xargs", "xargs", "spaces-in-names", "print0"]
 
 [check]
 type = "criteria"
@@ -86,4 +86,4 @@ Four goals and a stretch, each checked on its own. Paths are compared inside `Sh
 - **old scans listed:** `old-scans.txt` lists the 2 scans `setup.sh` dates in 2025.
 - **folders listed (stretch):** `folders.txt` lists the four folders under `Shared Drive` (`Shared Drive` itself may be listed or not).
 
-It draws on: find: searching by name; find -type: files or folders; find -mtime: by age; grep -r: searching inside every file; xargs: lines into arguments; Using xargs; The spaces trap; and find -print0 and xargs -0.
+It draws on: wc: counting lines, words and bytes; find: searching by name; find -type: files or folders; find -mtime: by age; grep -r: searching inside every file; xargs: lines into arguments; Using xargs; The spaces trap; and find -print0 and xargs -0.

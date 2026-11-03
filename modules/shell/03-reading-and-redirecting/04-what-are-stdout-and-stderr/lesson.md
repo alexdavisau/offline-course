@@ -44,14 +44,16 @@ The exact wording of an error differs from system to system, so this course neve
 
 ## Example
 
-`photos` is a folder and `nothere` doesn't exist:
+`nothere` doesn't exist:
 
 ```
-$ ls photos nothere > list.txt
+$ ls nothere > list.txt
 ls: nothere: No such file or directory
+$ cat list.txt
+$
 ```
 
-The error still shows on the screen, because it's standard error. `list.txt` holds only what `ls` found in `photos`. Your prompt, paths and error wording will look different.
+The error shows on the screen, because it's standard error. `list.txt` is still made, because `>` creates its file before the command runs, but it's empty: `ls` had no results to print. Your prompt, paths and error wording will look different.
 
 ## Try it
 
