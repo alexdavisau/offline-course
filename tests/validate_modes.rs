@@ -203,3 +203,22 @@ fn the_lists_travel_in_a_package() {
     assert_eq!(lists, LISTS);
     assert!(course.skipped.is_empty(), "{:?}", course.skipped);
 }
+
+/// The modes go on validate's scratch copy only: the lesson's own starter
+/// files (what a learner's working copy is copied from) keep theirs.
+#[cfg(unix)]
+#[test]
+fn validate_leaves_the_starter_modes_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_t, root) = fixture_copy();
+    let kit = root.join("01-perms/01-lock-down/kit");
+    for f in ["report.sh", "secrets.env"] {
+        fs::set_permissions(kit.join(f), fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let r = validate_module(&root);
+    assert!(r.diagnostics.is_empty(), "{:#?}", r.diagnostics);
+    for f in ["report.sh", "secrets.env"] {
+        let mode = fs::metadata(kit.join(f)).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o644, "{f}");
+    }
+}

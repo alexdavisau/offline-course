@@ -12,11 +12,12 @@
 //! dotfile in the solution folder would be refused by their install
 //! (`names a dotfile`) and dropped by a 0.14.0 server's bundles.
 //!
-//! The modes are set on the scratch copies `validate`, preview and the
-//! tester build from the starter and the solution, after the overlay and
-//! after `.removed`; never on a learner's working copy. Where there are no
-//! Unix modes (Windows) setting them does nothing; the list is still
-//! checked.
+//! The modes are set on the scratch copies `validate` and preview build
+//! from the starter and the solution, after the overlay and after
+//! `.removed`; never on a learner's working copy. The tester only reads the
+//! list (it can't chmod through the browser). Only a terminal lesson may
+//! have one. Where there are no Unix modes (Windows) setting them does
+//! nothing; the list is still checked.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -25,7 +26,7 @@ use std::path::{Component, Path, PathBuf};
 use super::{removed_list, solution_dir, REMOVED_FILE};
 use crate::check::files::{safe_join, safe_join_existing};
 use crate::diag::Diagnostic;
-use crate::module::{Lesson, Module};
+use crate::module::{Lesson, Module, WorkArea};
 
 /// What ends a lesson's modes list's name: `<lesson folder>.modes`.
 pub const MODES_SUFFIX: &str = ".modes";
@@ -226,10 +227,13 @@ pub(crate) fn modes_list(l: &Lesson, sol: &Path, file: &Path) -> Modes {
             return out;
         }
     };
-    if l.work_area.keeps_answer() {
+    // Only a terminal lesson's learner can run `chmod`: in any other work
+    // area (editor, web, Neovim, answer, story) or with boxes for answers
+    // (`answers`, `choice`) the modes could never be the learner's work.
+    if l.work_area != WorkArea::Terminal || l.check.stores_answers() {
         out.problems.push((
             None,
-            format!("{name}: an answer lesson has no working copy of files to set modes on"),
+            format!("{name}: a modes list needs a terminal lesson: the learner runs chmod there"),
         ));
         return out;
     }
@@ -394,10 +398,12 @@ mod tests {
     use super::*;
     use crate::module::load_module;
 
-    /// The mini fixture's editor lesson, with the given starter files.
+    /// The mini fixture's editor lesson as a terminal lesson, with the
+    /// given starter files.
     fn lesson(editable: &[&str]) -> (Lesson, tempfile::TempDir) {
         let m = load_module(Path::new("tests/fixtures/mini")).unwrap();
         let mut l = m.lesson("02-file").unwrap().clone();
+        l.work_area = WorkArea::Terminal;
         let dir = tempfile::tempdir().unwrap();
         for e in editable {
             let p = dir.path().join(e);
@@ -541,15 +547,33 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_lesson_cannot_set_modes() {
-        let (mut l, _d) = lesson(&[]);
-        l.work_area = crate::module::WorkArea::Answer;
+    fn only_a_terminal_lesson_can_set_modes() {
+        use crate::module::WorkArea::*;
         let base = tempfile::tempdir().unwrap();
         let list = base.path().join("x.modes");
-        fs::write(&list, "644 answer.txt\n").unwrap();
+        fs::write(&list, "755 a.sh\n").unwrap();
+        for area in [Answer, Editor, Neovim, Web, Story] {
+            let (mut l, _d) = lesson(&["a.sh"]);
+            l.work_area = area;
+            let m = modes_list(&l, base.path(), &list);
+            assert!(m.entries.is_empty(), "{area:?}");
+            assert!(
+                m.problems[0].1.contains("needs a terminal lesson"),
+                "{area:?}: {m:?}"
+            );
+        }
+        // A choice lesson, even in a terminal work area.
+        let choice = load_module(Path::new("tests/fixtures_choice/valid")).unwrap();
+        let mut l = choice.lessons().next().unwrap().clone();
+        assert!(l.check.choice_key().is_some());
+        l.work_area = Terminal;
         let m = modes_list(&l, base.path(), &list);
-        assert!(m.entries.is_empty());
-        assert!(m.problems[0].1.contains("answer lesson"), "{m:?}");
+        assert!(m.problems[0].1.contains("needs a terminal lesson"), "{m:?}");
+        // The terminal lesson itself is fine.
+        let (l, _d) = lesson(&["a.sh"]);
+        let m = modes_list(&l, base.path(), &list);
+        assert!(m.problems.is_empty(), "{m:?}");
+        assert_eq!(m.entries.len(), 1);
     }
 
     #[cfg(unix)]
