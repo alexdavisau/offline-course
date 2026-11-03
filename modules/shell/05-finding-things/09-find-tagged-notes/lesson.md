@@ -61,7 +61,7 @@ Your prompt and paths will look different.
 
 ## Try it
 
-Your work folder holds `Shared Drive/`, with notes, depot logs and scans in folders whose names have spaces. First run `sh setup.sh`, which gives two scans old dates. Then, in the work folder:
+Your work folder holds `Shared Drive/`, with notes, depot logs and scans in folders whose names have spaces. First run `sh setup.sh`, which sets the scans' dates: two old, the rest today. Then, in the work folder:
 
 1. List the `.md` notes that mention `#incident`, one path per line, in `tagged.txt`. Some `.bak` copies mention it too: leave them out.
 2. Save how many there are in `count.txt`.

@@ -383,3 +383,62 @@ fn shell_lessons_starters_solutions_and_mistakes() {
     );
     assert!(variants > 0, "no mistake variants found");
 }
+
+/// The `find -mtime` lessons, run on a working copy whose files all carry an
+/// old date. A copy can keep the module's own dates (macOS clones the file,
+/// Windows keeps the last-write time) and a working copy can sit for months,
+/// so `setup.sh` must set every scan's date, fresh ones included. The learner's
+/// correct commands then pass whatever date the copy started with.
+#[test]
+fn find_mtime_lessons_pass_on_an_aged_copy() {
+    // (lesson, the learner's commands, goal)
+    const CASES: [(&str, &str, &str); 2] = [
+        (
+            "05-finding-things/03-find-by-age",
+            "sh setup.sh && find scans -type f -mtime +30 > old.txt",
+            "-",
+        ),
+        (
+            "05-finding-things/09-find-tagged-notes",
+            "sh setup.sh && find 'Shared Drive/Scans' -type f -mtime +30 > old-scans.txt",
+            "old",
+        ),
+    ];
+    let all = lessons();
+    let mut problems = Vec::new();
+    for shell in installed(&SHELLS) {
+        for (rel, commands, goal) in CASES {
+            let lesson = all
+                .iter()
+                .find(|l| l.rel == rel)
+                .unwrap_or_else(|| panic!("no lesson {rel}"));
+            let w = working_copy(lesson, &[]);
+            let aged = format!("find . -type f -exec touch -t 202401010000 {{}} + && {commands}");
+            let st = Command::new(shell.prog)
+                .args(shell.flags)
+                .args(["-c", &aged])
+                .current_dir(w.path())
+                .output()
+                .unwrap();
+            if !st.status.success() {
+                problems.push(format!(
+                    "[{}] {rel}: commands failed: {}",
+                    shell.name,
+                    String::from_utf8_lossy(&st.stderr)
+                ));
+                continue;
+            }
+            match run_goal(shell, lesson, goal, w.path()) {
+                Ok(f) if f.is_empty() => {}
+                Ok(f) => problems.push(format!("[{}] {rel} {goal}: {f:?}", shell.name)),
+                Err(e) => problems.push(format!("[{}] {rel} {goal}: check broke: {e}", shell.name)),
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}

@@ -1,0 +1,2 @@
+# find . -type f -exec touch -t 202401010000 {} +; find scans -type f -mtime +30 > old.txt
+- fail run sh setup.sh first

@@ -37,13 +37,13 @@ Your prompt and paths will look different.
 
 ## Try it
 
-Your work folder holds `scans/`, Larkspur's scanned delivery papers. Fresh copies all have today's date, so first run:
+Your work folder holds `scans/`, Larkspur's scanned delivery papers. Their dates are whatever the copy gave them, so first run:
 
 ```
 $ sh setup.sh
 ```
 
-It uses `touch -t` to give three scans old dates (`touch` with `-t` sets a file's date instead of making a file).
+`setup.sh` sets the scans' dates: three old, the rest today. It uses `touch -t` for the old ones (`touch` with `-t` sets a file's date instead of making a file), and plain `touch` on an existing file sets its date to now.
 
 Then save the path of every scan **older than 30 days** in a new file, `old.txt`.
 
@@ -57,4 +57,4 @@ Older than means more than, so the number needs a sign in front of it.
 
 `old.txt` must list exactly the 3 scans `setup.sh` dates in 2020 and 2025 (written into the check; the dates are fixed, so the answer never drifts), in any order.
 
-Mistakes and their messages: empty (`setup.sh` not run, or `-mtime -30`); every scan listed (no `-mtime`); the wrong scans.
+Mistakes and their messages: empty (`setup.sh` not run, or `-mtime -30`); every scan listed (no `-mtime`, or `setup.sh` not run on an old copy); the wrong scans.

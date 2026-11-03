@@ -1,0 +1,2 @@
+# sha256sum downloads/scanner-fw-2.3.txt downloads/scanner-fw-2.4.txt > hashes.txt; echo scanner-fw-2.3.txt > damaged.txt
+- fail its hash matches the published one

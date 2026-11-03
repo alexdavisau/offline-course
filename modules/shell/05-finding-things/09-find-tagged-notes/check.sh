@@ -122,7 +122,7 @@ old)
         elif is_blank old-scans.txt; then
             fail "old-scans.txt is empty: did you run sh setup.sh first?"
         elif [ "$got" = "$(sorted "$all_scans")" ]; then
-            fail "old-scans.txt lists every scan — keep the ones older than 30 days"
+            fail "old-scans.txt lists every scan — run sh setup.sh first (it sets the scans' dates), then keep the ones older than 30 days"
         else
             fail "old-scans.txt should list only the scans older than 30 days"
         fi

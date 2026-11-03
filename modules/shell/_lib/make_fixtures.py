@@ -230,11 +230,16 @@ def ch3():
         "Build 2026-10-21. Fixes: labels with long depot names.",
         "PAYLOAD 0c19e7a35bd24f60",
     ])
+    # The maker published the hash of the real 2.4; the download in the work
+    # folder was damaged on the way (one payload digit differs), so its hash
+    # doesn't match. Copying published.txt into hashes.txt then fails 2.4.
+    fw24_real = fw24.replace("PAYLOAD 0c19e7a35bd24f60", "PAYLOAD 0c19e7a35bd24f61")
+    assert fw24_real != fw24 and sha256(fw24_real) != sha256(fw24)
     published = text([
         "Published SHA-256 fingerprints, from the scanner maker's download page:",
         "",
         f"{sha256(fw23)}  scanner-fw-2.3.txt",
-        f"{sha256(fw24)}  scanner-fw-2.4.txt",
+        f"{sha256(fw24_real)}  scanner-fw-2.4.txt",
     ])
     lesson = f"{c}/08-fingerprint-a-file"
     starter(lesson, "downloads/scanner-fw-2.3.txt", fw23)
@@ -244,6 +249,9 @@ def ch3():
         f"{sha256(fw23)}  downloads/scanner-fw-2.3.txt",
         f"{sha256(fw24)}  downloads/scanner-fw-2.4.txt",
     ]))
+    solution(lesson, "damaged.txt", "scanner-fw-2.4.txt\n")
+    block(lesson, damaged="scanner-fw-2.4.txt", intact="scanner-fw-2.3.txt",
+          published_bad=sha256(fw24_real))
 
     # diff
     baseline = [
@@ -570,14 +578,18 @@ DRIVE_DIRS = ["Shared Drive", "Shared Drive/Depot Logs", "Shared Drive/Ops Notes
               "Shared Drive/Ops Notes/2026 Q3", "Shared Drive/Scans"]
 
 
-def setup_sh(what, dates):
+def setup_sh(what, dates, fresh):
+    """Sets every scan's date: the old ones back, the fresh ones to now. The
+    fresh ones are touched too because a copy can keep the module's own dates
+    (macOS clones, Windows copies) and a working copy can sit for a month."""
     lines = [
-        f"# setup.sh: gives {what} old dates, as if they were made long ago.",
-        "# touch -t sets a file's date and time, written as YYYYMMDDhhmm.",
+        f"# setup.sh: sets the scans' dates: {what} old, as if made long ago, the rest today.",
+        "# touch -t sets a file's date and time, written as YYYYMMDDhhmm; plain touch sets it to now.",
     ]
     for path, when in sorted(dates.items()):
         lines.append(f"touch -t {when} '{path}'")
-    lines.append('echo "setup done: old dates set"')
+    lines.append("touch " + " ".join(f"'{p}'" for p in sorted(fresh)))
+    lines.append('echo "setup done: scan dates set"')
     return text(lines)
 
 
@@ -600,8 +612,9 @@ def ch5():
     lesson = f"{c}/03-find-by-age"
     for name in SCANS:
         starter(lesson, f"scans/{name}", f"scan {name[:-4]}\n")
-    starter(lesson, "setup.sh", setup_sh("three of the scans",
-                                         {f"scans/{k}": v for k, v in SCANS_OLD.items()}))
+    starter(lesson, "setup.sh", setup_sh("three",
+                                         {f"scans/{k}": v for k, v in SCANS_OLD.items()},
+                                         [f"scans/{n}" for n in SCANS if n not in SCANS_OLD]))
     old = sorted(f"scans/{k}" for k in SCANS_OLD)
     solution(lesson, "old.txt", text(old))
     block(lesson, want=old, all_scans=sorted(f"scans/{n}" for n in SCANS))
@@ -627,7 +640,8 @@ def ch5():
     lesson = f"{c}/09-find-tagged-notes"
     for p, t in DRIVE.items():
         starter(lesson, p, t)
-    starter(lesson, "setup.sh", setup_sh("two of the scans", DRIVE_OLD))
+    starter(lesson, "setup.sh", setup_sh("two", DRIVE_OLD,
+                                         [p for p in DRIVE if "/Scans/" in p and p not in DRIVE_OLD]))
     tagged = sorted(p for p, t in DRIVE.items() if "#incident" in t and p.endswith(".md"))
     assert len(tagged) == 5
     baks = sorted(p for p in DRIVE if p.endswith(".bak"))

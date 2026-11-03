@@ -1,2 +1,2 @@
-# cd downloads && sha256sum scanner-fw-2.3.txt scanner-fw-2.4.txt > ../hashes.txt
+# cd downloads && sha256sum scanner-fw-2.3.txt scanner-fw-2.4.txt > ../hashes.txt && cd .. && echo scanner-fw-2.4.txt > damaged.txt
 - pass

@@ -24,7 +24,7 @@ if [ "$got" = "$want" ]; then
 elif is_blank "$f"; then
     fail "old.txt is empty: did you run sh setup.sh first? It gives three scans their old dates"
 elif [ "$got" = "$all_scans" ]; then
-    fail "old.txt lists every scan — add -mtime +30 to keep the ones changed more than 30 days ago"
+    fail "old.txt lists every scan — run sh setup.sh first (it sets the scans' dates), and add -mtime +30 to keep the ones changed more than 30 days ago"
 else
     fail "old.txt should list only the scans older than 30 days — -mtime +30, with a plus, means older"
 fi
