@@ -124,26 +124,38 @@ function readTree(dir, rel = "", files = {}) {
   return files;
 }
 
+// Content lines of a list file (`.removed`, a modes list), trimmed, without
+// blank lines and `#` comments; [] when there is no such file.
+function listLines(file) {
+  if (!fs.existsSync(file)) return [];
+  return fs
+    .readFileSync(file, "utf8")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+}
+
 // A lesson's reference solution: the typed answer, the answer boxes, or the
-// files overlay (with its `.removed` paths); else `none` and why.
+// files overlay (with its `.removed` paths and the file modes its
+// `solutions/<chapter>/<lesson>.modes` list sets, as [{mode, path}]); else
+// `none` and why. A task that only changes modes has a list and no folder.
 export function readSolution(moduleDir, chapterDir, lessonDir, lesson) {
   // A choice lesson has no solution file: its key is in the front matter.
   if (lesson?.checkType === "choice") return { kind: "choice", list: lesson.choiceKeys };
   const sol = path.join(moduleDir, "solutions", chapterDir, lessonDir);
-  if (!fs.existsSync(sol) || !fs.statSync(sol).isDirectory()) return { kind: "none", reason: "no solution" };
+  const modes = listLines(path.join(moduleDir, "solutions", chapterDir, `${lessonDir}.modes`)).map((l) => {
+    const [mode, ...rest] = l.split(/\s+/);
+    return { mode, path: rest.join(" ") };
+  });
+  if (!fs.existsSync(sol) || !fs.statSync(sol).isDirectory()) {
+    return modes.length ? { kind: "files", files: {}, removed: [], modes } : { kind: "none", reason: "no solution" };
+  }
   const answers = path.join(sol, "answers.toml");
   if (fs.existsSync(answers)) return { kind: "answers", list: parseAnswersToml(fs.readFileSync(answers, "utf8")) };
   const answer = path.join(sol, "answer.txt");
   if (fs.existsSync(answer)) return { kind: "answer", text: fs.readFileSync(answer, "utf8").trim() };
   const files = readTree(sol);
-  const removedFile = path.join(sol, ".removed");
-  const removed = fs.existsSync(removedFile)
-    ? fs
-        .readFileSync(removedFile, "utf8")
-        .split("\n")
-        .map((l) => l.trim())
-        .filter((l) => l && !l.startsWith("#"))
-    : [];
-  if (!Object.keys(files).length && !removed.length) return { kind: "none", reason: "empty solution" };
-  return { kind: "files", files, removed };
+  const removed = listLines(path.join(sol, ".removed"));
+  if (!Object.keys(files).length && !removed.length && !modes.length) return { kind: "none", reason: "empty solution" };
+  return { kind: "files", files, removed, modes };
 }

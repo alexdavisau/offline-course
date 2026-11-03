@@ -125,6 +125,8 @@ export async function playLesson(act, ctx, solution, { beforePath, wrongFirst, v
     if (solution.kind === "files") {
       if (ctx.workArea !== "editor") return { status: "not played", reason: `a ${ctx.workArea} lesson can't be played in the browser` };
       if (solution.removed.length) return { status: "not played", reason: "needs a file removed" };
+      // The editor can't chmod: a solution that sets modes needs a terminal.
+      if (solution.modes?.length) return { status: "not played", reason: "needs a file mode set" };
     }
 
     if (ctx.workArea === "story") {

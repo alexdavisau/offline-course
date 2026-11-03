@@ -1,0 +1,5 @@
+id = "modes"
+version = "0.1.0"
+title = "Modes"
+kind = "tech"
+summary = "A tiny fixture module whose solutions set file modes."

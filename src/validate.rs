@@ -12,6 +12,9 @@ use crate::image::{alt_text, image_ref, lesson_image, AssetProblem, ImageRef};
 use crate::module::{load_module, os_blocks, Lesson, Module, WorkArea};
 use crate::nvim::NvimConfig;
 
+pub(crate) mod modes;
+pub use modes::MODES_SUFFIX;
+
 pub struct ValidationReport {
     pub module_id: Option<String>,
     pub lessons_checked: usize,
@@ -662,7 +665,9 @@ fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOut
         return Ok(runner.run(m, l, work.path(), None, Some(&key)));
     }
     let sol = solution_dir(m, l);
-    if !sol.is_dir() {
+    // A task that only changes modes may have no solution files at all.
+    let has_modes = fs::symlink_metadata(modes::modes_file(m, l)).is_ok();
+    if !sol.is_dir() && !has_modes {
         return Err(format!(
             "no solution in solutions/{}/{}/",
             l.chapter_dir, l.lesson_dir
@@ -670,9 +675,18 @@ fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOut
     }
     let work = tempfile::tempdir().map_err(|e| format!("cannot create temp dir: {e}"))?;
     copy_starter(l, work.path()).map_err(|e| format!("cannot copy starter: {e}"))?;
-    copy_tree(&sol, work.path(), true).map_err(|e| format!("cannot copy solution: {e}"))?;
+    if sol.is_dir() {
+        copy_tree(&sol, work.path(), true).map_err(|e| format!("cannot copy solution: {e}"))?;
+    }
     apply_removed(work.path(), &removed_list(l, &sol))
         .map_err(|e| format!("cannot apply {REMOVED_FILE}: {e}"))?;
+    // Only the scratch copy: a learner's working copy is never chmodded.
+    modes::apply(work.path(), &modes::lesson_modes(m, l)).map_err(|e| {
+        format!(
+            "cannot apply solutions/{}/{}{MODES_SUFFIX}: {e}",
+            l.chapter_dir, l.lesson_dir
+        )
+    })?;
     let answer = fs::read_to_string(sol.join("answer.txt"))
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
@@ -989,6 +1003,7 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
         }
         out.extend(answers_solution_problem(m, l).map(|(d, _)| d));
         out.extend(removed_problems(m, l));
+        out.extend(modes::problems(m, l));
         out.extend(module_path_problems(m, l));
         if let Some(story) = &l.story {
             out.extend(crate::story::check::story_problems(l, story));
@@ -1219,6 +1234,8 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
     let mut diagnostics = Vec::new();
     let mut lessons_checked = 0;
     let mut skipped: Vec<(&str, &str)> = Vec::new();
+    // Lessons whose solution sets modes this system can't (Windows).
+    let mut unmoded: Vec<&str> = Vec::new();
     let mut refused = 0;
     for l in m.lessons() {
         lessons_checked += 1;
@@ -1243,6 +1260,7 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
             diagnostics.push(diag(Some(l.check_line), msg));
         }
         diagnostics.extend(removed_problems(&m, l));
+        diagnostics.extend(modes::problems(&m, l));
         diagnostics.extend(module_path_problems(&m, l));
         if let Some(why) = runner.skip(l) {
             skipped.push((&l.key, why));
@@ -1266,6 +1284,9 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
                 continue;
             }
         }
+        if !cfg!(unix) && !modes::lesson_modes(&m, l).entries.is_empty() {
+            unmoded.push(&l.key);
+        }
         match solution_with(runner, &m, l) {
             Ok(o) if o.passed => {}
             Ok(o) => {
@@ -1276,7 +1297,13 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
         }
     }
     diagnostics.extend(missing_projects(&m));
-    let notes = runner.notes(&skipped);
+    diagnostics.extend(modes::stray_lists(&m));
+    let mut notes = runner.notes(&skipped);
+    notes.extend(unmoded.iter().map(|key| {
+        format!(
+            "{key}: file modes not set: this system has no Unix file modes, so a check that tests them can fail here"
+        )
+    }));
     let refused = (refused > 0).then(|| {
         let lessons = match refused {
             1 => "1 lesson's check".to_string(),
