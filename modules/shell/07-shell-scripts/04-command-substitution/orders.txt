@@ -1,0 +1,12 @@
+LF-204101 Melbourne Canberra
+LF-204102 Perth Hobart
+LF-204103 Darwin Sydney
+LF-204104 Canberra Sydney
+LF-204105 Canberra Hobart
+LF-204106 Melbourne Perth
+LF-204107 Darwin Melbourne
+LF-204108 Adelaide Canberra
+LF-204109 Brisbane Canberra
+LF-204110 Adelaide Brisbane
+LF-204111 Adelaide Canberra
+LF-204112 Hobart Sydney

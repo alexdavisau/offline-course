@@ -783,7 +783,189 @@ def ch6():
     block(lesson, hello=HELLO, open_file="kit/drop/upload.txt")
 
 
-CHAPTERS = [ch3, ch4, ch5, ch6]
+# ---------------------------------------------------------------------------
+# Chapter 7: Shell scripts
+# ---------------------------------------------------------------------------
+
+SHEBANG = "#!/usr/bin/env bash"
+DEPOTS = ["Sydney", "Melbourne", "Brisbane", "Perth", "Adelaide", "Hobart", "Darwin", "Canberra"]
+
+
+def order_lines(rng, n, start):
+    """n consignment lines: number, from depot, to depot."""
+    out = []
+    for i in range(n):
+        a = rng.pick(DEPOTS)
+        b = rng.pick([d for d in DEPOTS if d != a])
+        out.append(f"LF-{start + i} {a} {b}")
+    return out
+
+
+def scan_lines(rng, n):
+    return [f"{ts(3, 1320 + 7 * i, rng.below(60))} scan LF-{205000 + rng.below(9000)}" for i in range(n)]
+
+
+def ch7():
+    c = "07-shell-scripts"
+    rng = Lcg(7007)
+
+    lesson = f"{c}/02-first-script"
+    starter(lesson, "hello.sh", text([
+        "# hello.sh: the ops kit's greeting. Replace this line with your script:",
+        "# a shebang line first, then the two echo lines.",
+    ]))
+    solution(lesson, "hello.sh", text([
+        SHEBANG,
+        "# hello.sh: the ops kit's greeting.",
+        "echo 'Larkspur ops kit'",
+        "echo 'Ready.'",
+    ]))
+
+    lesson = f"{c}/03-script-variables"
+    starter(lesson, "report.sh", text([
+        SHEBANG,
+        "# report.sh: says which depot this report is for.",
+        "# Set a variable called depot below, then print it in a line starting Depot:",
+    ]))
+    solution(lesson, "report.sh", text([
+        SHEBANG,
+        "# report.sh: says which depot this report is for.",
+        "depot=Sydney",
+        'echo "Depot: $depot"',
+    ]))
+
+    lesson = f"{c}/04-command-substitution"
+    orders = order_lines(rng, 12, 204101)
+    starter(lesson, "count.sh", text([
+        SHEBANG,
+        "# count.sh: says how many orders came in today, one per line of orders.txt.",
+    ]))
+    starter(lesson, "orders.txt", text(orders))
+    solution(lesson, "count.sh", text([
+        SHEBANG,
+        "# count.sh: says how many orders came in today, one per line of orders.txt.",
+        "lines=$(wc -l < orders.txt)",
+        'echo "orders.txt has $lines lines"',
+    ]))
+    more = order_lines(rng, 31, 204201)
+    block(lesson, lines=len(orders), more=len(more), more_orders=more)
+
+    lesson = f"{c}/05-script-arguments"
+    starter(lesson, "greet.sh", text([
+        SHEBANG,
+        "# greet.sh: greets someone from a depot. Usage: bash greet.sh NAME DEPOT",
+    ]))
+    solution(lesson, "greet.sh", text([
+        SHEBANG,
+        "# greet.sh: greets someone from a depot. Usage: bash greet.sh NAME DEPOT",
+        'echo "Hello $1, from $2 ($# arguments)"',
+    ]))
+
+    lesson = f"{c}/07-if-and-test"
+    starter(lesson, "check-file.sh", text([
+        SHEBANG,
+        "# check-file.sh: says whether the file named after it is here.",
+        "# Usage: bash check-file.sh NAME",
+    ]))
+    starter(lesson, "manifest.txt", text(order_lines(rng, 3, 204301)))
+    starter(lesson, "Q3 report.txt", "Q3: 1,204 consignments, 7 exceptions\n")
+    solution(lesson, "check-file.sh", text([
+        SHEBANG,
+        "# check-file.sh: says whether the file named after it is here.",
+        "# Usage: bash check-file.sh NAME",
+        'if [ -f "$1" ]; then',
+        '    echo "found $1"',
+        "else",
+        '    echo "missing $1"',
+        "fi",
+    ]))
+
+    lesson = f"{c}/09-for-loops"
+    logs = {"brisbane": 4, "melbourne": 7, "sydney": 11}
+    starter(lesson, "sizes.sh", text([
+        SHEBANG,
+        "# sizes.sh: prints how many lines each depot's log in logs/ has.",
+    ]))
+    for name, n in logs.items():
+        starter(lesson, f"logs/{name}.log", text(scan_lines(rng, n)))
+    starter(lesson, "logs/README.txt", "Scanner logs, one .log file per depot.\n")
+    solution(lesson, "sizes.sh", text([
+        SHEBANG,
+        "# sizes.sh: prints how many lines each depot's log in logs/ has.",
+        "for f in logs/*.log; do",
+        '    n=$(wc -l < "$f")',
+        '    echo "$f: $n lines"',
+        "done",
+    ]))
+    extra = scan_lines(rng, 5)
+    block(lesson,
+          want=[f"{k}.log: {v} lines" for k, v in sorted(logs.items())],
+          want_more=[f"{k}.log: {v} lines" for k, v in sorted({**logs, "alice springs": 5}.items())],
+          extra_log=extra)
+
+    lesson = f"{c}/10-strict-mode"
+    nightly = [
+        SHEBANG,
+        "# nightly.sh: counts tonight's scans into summary.txt, then says done.",
+        "input=scans/tonight.txt",
+        'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt',
+        "echo done",
+    ]
+    starter(lesson, "nightly.sh", text(nightly))
+    tonight = scan_lines(rng, 9)
+    starter(lesson, "scans/tonight.txt", text(tonight))
+    solution(lesson, "nightly.sh", text(nightly[:1] + ["set -euo pipefail"] + nightly[1:]))
+    more_scans = scan_lines(rng, 14)
+    block(lesson, more=len(more_scans), more_scans=more_scans)
+
+    lesson = f"{c}/11-tar"
+    tar_orders = {f"orders/order-{n}.txt": text(order_lines(rng, 2, n * 10)) for n in (1041, 1042, 1043)}
+    for p, t in tar_orders.items():
+        starter(lesson, p, t)
+    block(lesson, want=sorted(tar_orders))
+
+    lesson = f"{c}/12-dated-backup"
+    starter(lesson, "backup.sh", text([
+        SHEBANG,
+        "# backup.sh: archives a folder into backups/, named with today's date.",
+        "# Usage: bash backup.sh FOLDER",
+        "#",
+        "# 1. Stop at the first error.",
+        "# 2. With no folder, or a name that isn't a folder: say so on standard error, exit 1.",
+        "# 3. Work out today's date as YYYY-MM-DD.",
+        "# 4. Archive the folder as backups/backup-DATE.tar.gz and print the archive's path.",
+        "# 5. Add a line DATE FOLDER to backups/backup.log.",
+    ]))
+    proj_orders = {f"orders/order-{n}.txt": text(order_lines(rng, 2, n * 10)) for n in (2201, 2202, 2203)}
+    q3 = {"Q3 orders/october.txt": text(order_lines(rng, 3, 20310)),
+          "Q3 orders/september.txt": text(order_lines(rng, 3, 20290))}
+    for p, t in {**proj_orders, **q3}.items():
+        starter(lesson, p, t)
+    starter(lesson, "backups/keep.txt", "Backups land in this folder.\n")
+    solution(lesson, "backup.sh", text([
+        SHEBANG,
+        "# backup.sh: archives a folder into backups/, named with today's date.",
+        "# Usage: bash backup.sh FOLDER",
+        "set -euo pipefail",
+        "",
+        'if [ "$#" = 0 ] || [ ! -d "$1" ]; then',
+        '    echo "backup.sh: give the name of a folder to back up" >&2',
+        "    exit 1",
+        "fi",
+        "today=$(date +%Y-%m-%d)",
+        'archive="backups/backup-$today.tar.gz"',
+        'tar -czf "$archive" "$1"',
+        'echo "$archive"',
+        'echo "$today $1" >> backups/backup.log',
+    ]))
+    block(lesson,
+          shim_date="2031-02-14",
+          order_files=sorted(p.split("/")[1] for p in proj_orders),
+          q3_files=sorted(p.split("/")[1] for p in q3))
+
+
+CHAPTERS = [ch3, ch4, ch5, ch6, ch7]
 
 
 # ---------------------------------------------------------------------------
