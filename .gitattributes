@@ -19,3 +19,6 @@
 *.gz binary
 *.db binary
 *.sqlite binary
+
+# Fixtures whose Windows line endings are the point of the test
+tests/fixtures_shell_variants/07-shell-scripts/02-first-script/crlf/hello.sh -text
