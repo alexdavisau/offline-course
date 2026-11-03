@@ -1,4 +1,4 @@
-# path: bin/depot-status executable for its owner; where.txt an absolute path
+# path: bin/depot-status executable for its owner only; where.txt an absolute path
 # ending /bin/depot-status (only the ending is compared: the rest differs for
 # every learner); status.txt the line the program prints.
 . "$MODULE_DIR/_lib/shellcheck.sh"
@@ -16,9 +16,13 @@ if looks_like_drvfs .; then
     fail_drvfs
     exit 0
 fi
-case $(perm_of "$p") in
+m=$(perm_of "$p")
+case $m in
 ???x??????) ;;
 *) fail "bin/depot-status isn't executable for you yet — a program needs x before it can run by name" ;;
+esac
+case $m in
+??????x??? | ?????????x) fail "the group or others can run bin/depot-status too — only you should: take their x away with go-x" ;;
 esac
 
 if ! has_file where.txt; then

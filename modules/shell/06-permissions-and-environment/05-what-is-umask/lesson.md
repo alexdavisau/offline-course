@@ -7,21 +7,21 @@ work_area = "answer"
 type = "answer"
 match = "regex"
 expected = '''(?i)((it[’']?s|it is|it gets|mode)\s+)?0?640(\s*[,;(—-].*|\s+(because|since|as)\b.*)?'''
-hint = "work one digit at a time: owner, group, others. Each umask digit takes its bits away from a 6."
+hint = "work one digit at a time: owner, group, others. Each umask digit removes its bits from a 6."
 +++
 # umask: the default for new files
 
 ## Concept
 
-When a program makes a new file, nobody runs `chmod` on it. Its permissions come from a starting point and your **umask** ("user mask"), a setting every shell has.
+A new file's permissions come from a starting point and your **umask** ("user mask"), a setting every shell has. Type `umask` to see yours.
 
 - New files start from **666** (`rw-` for everyone: no execute, so nothing new can run by accident).
 - New folders start from **777** (they need `x` to be entered).
 - The umask names the permissions to **take away**, digit by digit, with the same 4, 2, 1 as `chmod`.
 
-A umask digit of 2 takes away write; 7 takes away everything. A digit can't go below nothing, so a 6 with 7 taken away is 0.
+It isn't subtraction: the umask **removes bits**. A umask digit of 2 removes write, and 7 removes all three. Removing a bit that isn't there changes nothing, so a 6 (`rw-`) with a umask digit of 1 (`x`) stays 6: there's no `x` to remove.
 
-The usual umask, 022, takes write away from the group and others: new files get 644 (`rw-r--r--`) and new folders 755. A private umask, 077, gives files 600. Type `umask` to see yours.
+The usual umask, 022, takes write away from the group and others: new files get 644 (`rw-r--r--`) and new folders 755. A private umask, 077, gives files 600.
 
 ## Example
 

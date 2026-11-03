@@ -43,11 +43,11 @@ As numbers they're a fourth digit in front: 4000 SUID, 2000 SGID, 1000 sticky. `
 ## Example
 
 ```
-$ ls -ld /tmp
-drwxrwxrwt  12 root  wheel  384 Nov  3 09:12 /tmp
+$ ls -ld /tmp/
+drwxrwxrwt  12 root  wheel  384 Nov  3 09:12 /tmp/
 ```
 
-The `t` at the end: everyone may write in `/tmp`, but nobody can delete another person's files. Your columns will look different.
+The `t` at the end: everyone may write in `/tmp`, but nobody can delete another person's files. The `/` at the end matters on a Mac, where `/tmp` is a link to the real folder. Your columns will look different.
 
 ## Try it
 

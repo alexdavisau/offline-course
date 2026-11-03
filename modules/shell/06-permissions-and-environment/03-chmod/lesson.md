@@ -50,10 +50,10 @@ Your prompt, paths and columns will look different.
 2. If it has no `[automount]` line, add these settings to it:
 
    ```
-   $ printf '[automount]\noptions = "metadata,umask=022"\n' | sudo tee -a /etc/wsl.conf
+   $ printf '\n[automount]\noptions = "metadata,umask=022"\n' | sudo tee -a /etc/wsl.conf
    ```
 
-   If it already has an `[automount]` line, open it with `sudo nano /etc/wsl.conf` and put the `options` line under that one instead (Ctrl+O then Enter saves, Ctrl+X quits).
+   If it already has an `[automount]` line, open it with `sudo nano /etc/wsl.conf` instead (Ctrl+O then Enter saves, Ctrl+X quits). With no `options` line under it, add `options = "metadata,umask=022"` there. With one already, keep it and add `metadata,umask=022` inside its quotes, after a comma: a second `options` line would not count.
 3. Open PowerShell from the Start menu, run `wsl --shutdown`, then press **Reopen** in the terminal here and **Reset** the lesson.
 
 `metadata` lets WSL keep each file's permissions. `umask=022` gives files that have none yet `-rwxr-xr-x`, rather than letting everyone change them.
@@ -71,7 +71,7 @@ Linux keeps permissions on every file in your working copy, so `chmod` works as 
 
 Your work folder holds Tom's `kit/` folder, with two files to lock down:
 
-- `kit/report.sh`: only you may run it. The group and others may still read it.
+- `kit/report.sh`: only you may run it, and only you may change it. The group and others may still read it.
 - `kit/secrets.env`: only you may read or change it, and nobody may run it. The group and others get nothing.
 
 Use `ls -l kit` to see where they start, then change them with `chmod`.
@@ -86,7 +86,7 @@ Press **Check** when you're done. Press **Reset** to start again.
 
 The check looks at the files' permissions now, not at the commands you typed, so it doesn't matter what they started as:
 
-- `kit/report.sh`: you can read and run it; the group and others can't run it.
+- `kit/report.sh`: you can read and run it; the group and others can't run it or change it.
 - `kit/secrets.env`: exactly `-rw-------`.
 
-Mistakes and their messages: nothing changed; `chmod +x` (everyone can run report.sh); the group or others left with some permission on `secrets.env`; `secrets.env` made runnable. If every file shows `-rwxrwxrwx`, the message points to the Windows steps above.
+Mistakes and their messages: nothing changed; `chmod +x` (everyone can run report.sh); `u+x` alone on a file the group may write (`-rwxrw-r--`); the group or others left with some permission on `secrets.env`; `secrets.env` made runnable. If every file shows `-rwxrwxrwx`, the message points to the Windows steps above.

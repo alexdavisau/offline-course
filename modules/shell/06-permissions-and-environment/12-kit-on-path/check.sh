@@ -44,6 +44,9 @@ run)
     if [ "$(at "$m" 4)" != x ]; then
         fail "kit/bin/hello isn't executable for you yet"
     fi
+    if [ "$(at "$m" 7)" = x ] || [ "$(at "$m" 10)" = x ]; then
+        fail "the group or others can run kit/bin/hello too — only you should: take their x away with go-x"
+    fi
     if [ "$(at "$m" 6)" = w ] || [ "$(at "$m" 9)" = w ]; then
         fail "the group or others can change kit/bin/hello — a tool anyone can change can be made to do anything: take their w away"
     fi

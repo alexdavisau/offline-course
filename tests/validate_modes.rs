@@ -267,7 +267,7 @@ fn shell_chapter_6_needs_its_modes_lists() {
         "{p:#?}"
     );
     assert!(
-        p[3].contains("12-kit-on-path/lesson.md:9: solution fails: hello can be run"),
+        p[3].contains("12-kit-on-path/lesson.md:9: solution fails: only you can run hello"),
         "{p:#?}"
     );
 }

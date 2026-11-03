@@ -41,9 +41,9 @@ Your prompt and paths will look different.
 
 ## Try it
 
-Your work folder holds `bin/depot-status`, a small program that isn't executable yet. In your work folder:
+Your work folder holds `bin/depot-status`, a small program. In your work folder:
 
-1. Make `bin/depot-status` executable for you.
+1. Make `bin/depot-status` so that only you may run it: execute for you, and not for the group or others.
 2. Put `bin` on `PATH`, as a full path.
 3. Save what `command -v depot-status` prints in a new file, `where.txt`.
 4. Run `depot-status` by name, and save what it prints in a new file, `status.txt`.
@@ -56,8 +56,8 @@ If `where.txt` holds `bin/depot-status` with no `/` in front, `PATH` holds a rel
 
 ## Check
 
-- `bin/depot-status` is executable for its owner.
+- `bin/depot-status` is executable for its owner, and not for the group or others.
 - `where.txt` holds one line that starts with `/` and ends with `/bin/depot-status`. Your folder's path is different for everyone, so only its ending is compared.
 - `status.txt` holds the line `depot-status` prints (written into the check).
 
-Mistakes and their messages: not executable; a relative folder on `PATH` ("where.txt doesn't start with /"); `where.txt` empty (not found); `status.txt` missing or different. If every file shows `-rwxrwxrwx`, the message points to the Windows steps in **chmod: changing permissions**.
+Mistakes and their messages: not executable; executable for the group or others too (`chmod +x`, or a starter that began as `-rwxr-xr-x`); a relative folder on `PATH` ("where.txt doesn't start with /"); `where.txt` empty (not found); `status.txt` missing or different. If every file shows `-rwxrwxrwx`, the message points to the Windows steps in **chmod: changing permissions**.

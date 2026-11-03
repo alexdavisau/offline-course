@@ -191,11 +191,13 @@ KIT_OK = (
 # WSL with the working copy on /mnt/c and no metadata option: every file shows
 # 777 and chmod changes nothing, so the variant ends with every file 777.
 ALL_777 = "find . -type f -exec chmod 777 {} +"
+KIT_755 = "chmod 755 kit/bin/hello kit/api.env kit/README.txt kit/drop/upload.txt; "
 KIT_GOALS_PASS = ["run pass", "secrets pass", "envsh pass", "byname pass", "fixed pass", "readme pass"]
 
 VARIANTS += [
     (f"{C6}/03-chmod", "ok", "starter", CHMOD_OK, ["- pass"]),
-    (f"{C6}/03-chmod", "ok-664", "starter664", CHMOD_OK, ["- pass"]),
+    (f"{C6}/03-chmod", "ok-664", "starter664", "chmod u+x,go-w kit/report.sh; chmod go= kit/secrets.env", ["- pass"]),
+    (f"{C6}/03-chmod", "u-plus-x-on-664", "starter664", CHMOD_OK, ["- fail the group or others can change kit/report.sh"]),
     (f"{C6}/03-chmod", "ok-exact", "starter", "chmod u+x,go-x kit/report.sh; chmod u=rw,go= kit/secrets.env", ["- pass"]),
     (f"{C6}/03-chmod", "ok-numbers", "starter", "chmod 744 kit/report.sh; chmod 600 kit/secrets.env", ["- pass"]),
     (f"{C6}/03-chmod", "not-set", "starter", "ls -l kit", ["- fail you can't run kit/report.sh yet", "- fail the group or others can still do something"]),
@@ -234,9 +236,16 @@ VARIANTS += [
     (f"{C6}/11-path", "relative", "starter", PATH_OK.replace("$PWD/bin", "bin"), ["- fail where.txt doesn't start with /: PATH has a relative folder in it"]),
     (f"{C6}/11-path", "not-executable", "starter", PATH_OK.replace("chmod u+x bin/depot-status; ", ""), ["- fail isn't executable for you yet"]),
     (f"{C6}/11-path", "ran-with-sh", "starter", "chmod u+x bin/depot-status; sh bin/depot-status > status.txt", ["- fail there's no where.txt"]),
+    # WSL with metadata,umask=022: the program starts as 755, executable for all.
+    (f"{C6}/11-path", "wsl-755-starters", "starter", "chmod 755 bin/depot-status; " + PATH_OK, ["- fail the group or others can run bin/depot-status too"]),
+    (f"{C6}/11-path", "ok-755-then-744", "starter", "chmod 755 bin/depot-status; chmod 744 bin/depot-status; " + PATH_OK.replace("chmod u+x bin/depot-status; ", ""), ["- pass"]),
+    (f"{C6}/11-path", "plus-x", "starter", PATH_OK.replace("chmod u+x", "chmod +x"), ["- fail the group or others can run bin/depot-status too"]),
     (f"{C6}/11-path", "drvfs", "starter", ALL_777 + "; " + PATH_OK + "; " + ALL_777, ["- fail WSL is ignoring chmod"]),
     (f"{C6}/12-kit-on-path", "ok-typed", "starter", KIT_OK, KIT_GOALS_PASS),
     (f"{C6}/12-kit-on-path", "ok-664", "starter664", KIT_OK, KIT_GOALS_PASS),
+    (f"{C6}/12-kit-on-path", "wsl-755-starters", "starter", KIT_755 + KIT_OK,
+     ["run fail the group or others can run kit/bin/hello too", "secrets pass", "envsh pass", "byname pass", "fixed pass", "readme pass"]),
+    (f"{C6}/12-kit-on-path", "ok-755-then-744", "starter", KIT_755 + KIT_OK + "; chmod 744 kit/bin/hello", KIT_GOALS_PASS),
     (f"{C6}/12-kit-on-path", "relative-path", "solution", "echo 'export PATH=\"kit/bin:$PATH\"' > env.sh", ["envsh fail adds a relative folder"]),
     (f"{C6}/12-kit-on-path", "path-typed-out", "solution", "echo 'export PATH=\"/home/tom/ops/kit/bin:$PATH\"' > env.sh", ["envsh fail hello isn't found", "byname fail hello isn't found"]),
     (f"{C6}/12-kit-on-path", "not-exported", "solution", "echo 'PATH=\"$PWD/kit/bin:$PATH\"' > env.sh", ["envsh pass", "byname pass"]),
