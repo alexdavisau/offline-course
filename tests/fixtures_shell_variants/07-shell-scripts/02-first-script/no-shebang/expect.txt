@@ -1,0 +1,5 @@
+# cat > 'hello.sh' <<'SCRIPT'
+# echo 'Larkspur ops kit'
+# echo 'Ready.'
+# SCRIPT
+- fail line 1 of hello.sh should be the shebang

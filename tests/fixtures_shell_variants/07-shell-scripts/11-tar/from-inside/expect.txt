@@ -1,0 +1,2 @@
+# cd orders && tar -czf ../orders.tar.gz .
+- fail without orders/ in front

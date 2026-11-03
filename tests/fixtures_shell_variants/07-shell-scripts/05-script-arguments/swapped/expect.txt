@@ -1,0 +1,5 @@
+# cat > 'greet.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# echo "Hello $2, from $1 ($# arguments)"
+# SCRIPT
+- fail the wrong way round

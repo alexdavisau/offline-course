@@ -1,0 +1,6 @@
+# cat > 'report.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# Depot=Sydney
+# echo "Depot: $Depot"
+# SCRIPT
+- fail called depot, in lower case

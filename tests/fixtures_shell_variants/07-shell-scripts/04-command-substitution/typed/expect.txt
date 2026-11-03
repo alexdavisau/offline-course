@@ -1,0 +1,5 @@
+# cat > 'count.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# echo "orders.txt has 12 lines"
+# SCRIPT
+- fail still says 12

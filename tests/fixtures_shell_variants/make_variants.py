@@ -262,6 +262,184 @@ VARIANTS += [
 ]
 
 
+# Chapter 7: each variant writes the learner's script with a here-document
+# (sc below), the way the editor would save it; the check then runs it.
+C7 = "07-shell-scripts"
+SB = "#!/usr/bin/env bash"
+
+
+def sc(name, *lines):
+    """Commands that save NAME holding LINES, as the editor would."""
+    return f"cat > '{name}' <<'SCRIPT'\n" + "".join(l + "\n" for l in lines) + "SCRIPT"
+
+
+BACKUP = [
+    SB,
+    "set -euo pipefail",
+    'if [ "$#" = 0 ] || [ ! -d "$1" ]; then',
+    '    echo "backup.sh: give the name of a folder to back up" >&2',
+    "    exit 1",
+    "fi",
+    "today=$(date +%Y-%m-%d)",
+    'archive="backups/backup-$today.tar.gz"',
+    'tar -czf "$archive" "$1"',
+    'echo "$archive"',
+    'echo "$today $1" >> backups/backup.log',
+]
+
+
+def backup(*edits):
+    """BACKUP with (old, new) line swaps; new None drops the line."""
+    lines = list(BACKUP)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc("backup.sh", *lines)
+
+
+ALL_BACKUP = ["made pass", "holds pass", "space pass", "refused pass", "log pass", "strict pass"]
+
+VARIANTS += [
+    # first-script
+    (f"{C7}/02-first-script", "ok", "starter", sc("hello.sh", SB, "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- pass"]),
+    (f"{C7}/02-first-script", "ok-bin-bash", "starter", sc("hello.sh", "#!/bin/bash", 'echo "Larkspur ops kit"', 'echo "Ready."'), ["- pass"]),
+    (f"{C7}/02-first-script", "ok-sh-printf", "starter", sc("hello.sh", "#!/bin/sh", "printf '%s\\n' 'Larkspur ops kit' 'Ready.'"), ["- pass"]),
+    (f"{C7}/02-first-script", "no-shebang", "starter", sc("hello.sh", "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- fail line 1 of hello.sh should be the shebang"]),
+    (f"{C7}/02-first-script", "blank-first", "starter", sc("hello.sh", "", SB, "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- fail the shebang must be line 1"]),
+    (f"{C7}/02-first-script", "comments-kept", "starter",
+     sc("hello.sh", "# hello.sh: the ops kit's greeting.", SB, "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- fail the shebang must be line 1"]),
+    (f"{C7}/02-first-script", "python-shebang", "starter", sc("hello.sh", "#!/usr/bin/env python3", "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- fail should name bash"]),
+    (f"{C7}/02-first-script", "no-full-stop", "starter", sc("hello.sh", SB, "echo 'Larkspur ops kit'", "echo 'Ready'"), ["- fail with its full stop"]),
+    (f"{C7}/02-first-script", "one-line", "starter", sc("hello.sh", SB, "echo 'Larkspur ops kit Ready.'"), ["- fail exactly two lines"]),
+    (f"{C7}/02-first-script", "typo", "starter", sc("hello.sh", SB, "echo 'Larkspur ops kit'", "ehco 'Ready.'"), ["- fail bash reported an error"]),
+    (f"{C7}/02-first-script", "crlf", "starter", "printf '#!/usr/bin/env bash\\r\\necho Larkspur ops kit\\r\\necho Ready.\\r\\n' > hello.sh", ["- fail Windows line endings"]),
+    # script-variables
+    (f"{C7}/03-script-variables", "ok", "starter", sc("report.sh", SB, "depot=Sydney", 'echo "Depot: $depot"'), ["- pass"]),
+    (f"{C7}/03-script-variables", "ok-braces", "starter", sc("report.sh", SB, 'depot="Sydney"', 'echo "Depot: ${depot}"'), ["- pass"]),
+    (f"{C7}/03-script-variables", "ok-export", "starter", sc("report.sh", SB, "export depot=Sydney", 'printf "%s\\n" "Depot: $depot"'), ["- pass"]),
+    (f"{C7}/03-script-variables", "spaces-round-equals", "starter", sc("report.sh", SB, "depot = Sydney", 'echo "Depot: $depot"'), ["- fail a space round = makes bash run depot as a command"]),
+    (f"{C7}/03-script-variables", "single-quotes", "starter", sc("report.sh", SB, "depot=Sydney", "echo 'Depot: $depot'"), ["- fail single quotes keep it"]),
+    (f"{C7}/03-script-variables", "typed", "starter", sc("report.sh", SB, "depot=Sydney", "echo 'Depot: Sydney'"), ["- fail still prints Sydney"]),
+    (f"{C7}/03-script-variables", "capital", "starter", sc("report.sh", SB, "Depot=Sydney", 'echo "Depot: $Depot"'), ["- fail called depot, in lower case"]),
+    (f"{C7}/03-script-variables", "no-dollar", "starter", sc("report.sh", SB, "depot=Sydney", 'echo "Depot: depot"'), ["- fail exactly Depot: Sydney"]),
+    # command-substitution
+    (f"{C7}/04-command-substitution", "ok", "starter", sc("count.sh", SB, "lines=$(wc -l < orders.txt)", 'echo "orders.txt has $lines lines"'), ["- pass"]),
+    (f"{C7}/04-command-substitution", "ok-cat-pipe", "starter", sc("count.sh", SB, "n=$(cat orders.txt | wc -l)", 'echo "orders.txt has $n lines"'), ["- pass"]),
+    (f"{C7}/04-command-substitution", "ok-padded", "starter", sc("count.sh", SB, "n=$(wc -l < orders.txt)", 'echo "orders.txt has       $n lines"'), ["- pass"]),
+    (f"{C7}/04-command-substitution", "typed", "starter", sc("count.sh", SB, 'echo "orders.txt has 12 lines"'), ["- fail still says 12"]),
+    (f"{C7}/04-command-substitution", "no-redirect", "starter", sc("count.sh", SB, "lines=$(wc -l orders.txt)", 'echo "orders.txt has $lines lines"'), ["- fail the file's name as well as the number"]),
+    (f"{C7}/04-command-substitution", "wording", "starter", sc("count.sh", SB, "lines=$(wc -l < orders.txt)", 'echo "$lines orders"'), ["- fail should print one line: orders.txt has N lines"]),
+    # script-arguments
+    (f"{C7}/05-script-arguments", "ok", "starter", sc("greet.sh", SB, 'echo "Hello $1, from $2 ($# arguments)"'), ["- pass"]),
+    (f"{C7}/05-script-arguments", "ok-braces", "starter", sc("greet.sh", SB, 'name="$1"', 'echo "Hello ${name}, from ${2} (${#} arguments)"'), ["- pass"]),
+    (f"{C7}/05-script-arguments", "typed-count", "starter", sc("greet.sh", SB, 'echo "Hello $1, from $2 (2 arguments)"'), ["- fail print $# instead of typing the number"]),
+    (f"{C7}/05-script-arguments", "typed-names", "starter", sc("greet.sh", SB, 'echo "Hello Tom, from Sydney ($# arguments)"'), ["- fail still prints Tom or Sydney"]),
+    (f"{C7}/05-script-arguments", "swapped", "starter", sc("greet.sh", SB, 'echo "Hello $2, from $1 ($# arguments)"'), ["- fail the wrong way round"]),
+    (f"{C7}/05-script-arguments", "no-comma", "starter", sc("greet.sh", SB, 'echo "Hello $1 from $2 ($# arguments)"'), ["- fail with its comma and brackets"]),
+    # if-and-test
+    (f"{C7}/07-if-and-test", "ok", "starter",
+     sc("check-file.sh", SB, 'if [ -f "$1" ]; then', '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- pass"]),
+    (f"{C7}/07-if-and-test", "ok-not", "starter",
+     sc("check-file.sh", SB, 'if [ ! -f "$1" ]; then echo "missing $1"; else echo "found $1"; fi'), ["- pass"]),
+    (f"{C7}/07-if-and-test", "always-found", "starter", sc("check-file.sh", SB, 'echo "found $1"'), ["- fail nothere.txt isn't in the work folder, but check-file.sh says found"]),
+    (f"{C7}/07-if-and-test", "dash-d", "starter",
+     sc("check-file.sh", SB, 'if [ -d "$1" ]; then', '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- fail -d tests for a folder"]),
+    (f"{C7}/07-if-and-test", "unquoted", "starter",
+     sc("check-file.sh", SB, "if [ -f $1 ]; then", '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- fail whose name has a space, the test broke"]),
+    (f"{C7}/07-if-and-test", "no-spaces", "starter",
+     sc("check-file.sh", SB, 'if [-f "$1"]; then', '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- fail need a space on each side"]),
+    (f"{C7}/07-if-and-test", "names-typed", "starter",
+     sc("check-file.sh", SB, "if [ \"$1\" = manifest.txt ] || [ \"$1\" = 'Q3 report.txt' ]; then", '    echo "found $1"', "else", '    echo "missing $1"', "fi"),
+     ["- fail run-sheet.csv is in the work folder, but check-file.sh says missing"]),
+    # for-loops
+    (f"{C7}/09-for-loops", "ok", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", '    n=$(wc -l < "$f")', '    echo "$f: $n lines"', "done"), ["- pass"]),
+    (f"{C7}/09-for-loops", "ok-bare-name", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", '    echo "${f#logs/}: $(wc -l < "$f") lines"', "done"), ["- pass"]),
+    (f"{C7}/09-for-loops", "ok-padded", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", '    n=$(wc -l < "$f")', '    echo "$f:       $n lines"', "done"), ["- pass"]),
+    (f"{C7}/09-for-loops", "typed", "starter",
+     sc("sizes.sh", SB, "echo 'logs/brisbane.log: 4 lines'", "echo 'logs/melbourne.log: 7 lines'", "echo 'logs/sydney.log: 11 lines'"), ["- fail printed the same three lines"]),
+    (f"{C7}/09-for-loops", "unquoted", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", "    n=$(wc -l < $f)", '    echo "$f: $n lines"', "done"), ["- fail a log whose name has a space broke the loop"]),
+    (f"{C7}/09-for-loops", "ls-split", "starter",
+     sc("sizes.sh", SB, "for f in $(ls logs/*.log); do", '    n=$(wc -l < "$f")', '    echo "$f: $n lines"', "done"), ["- fail a log whose name has a space broke the loop"]),
+    (f"{C7}/09-for-loops", "all-files", "starter",
+     sc("sizes.sh", SB, "for f in logs/*; do", '    n=$(wc -l < "$f")', '    echo "$f: $n lines"', "done"), ["- fail counted README.txt too"]),
+    (f"{C7}/09-for-loops", "wc-with-name", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", '    wc -l "$f"', "done"), ["- fail the number comes before the name"]),
+    # strict-mode
+    (f"{C7}/10-strict-mode", "ok", "solution", ":", ["- pass"]),
+    (f"{C7}/10-strict-mode", "ok-guard", "starter",
+     sc("nightly.sh", SB, "input=scans/tonight.txt", '[ -f "$input" ] || exit 1', 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "echo done"), ["- pass"]),
+    (f"{C7}/10-strict-mode", "e-only", "starter",
+     sc("nightly.sh", SB, "set -e", "input=scans/tonight.txt", 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "echo done"), ["- fail set -e alone doesn't see"]),
+    (f"{C7}/10-strict-mode", "pipefail-only", "starter",
+     sc("nightly.sh", SB, "set -o pipefail", "input=scans/tonight.txt", 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "echo done"), ["- fail with -e as well as -o pipefail"]),
+    (f"{C7}/10-strict-mode", "too-late", "starter",
+     sc("nightly.sh", SB, "input=scans/tonight.txt", 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "set -euo pipefail", "echo done"), ["- fail straight after the shebang"]),
+    (f"{C7}/10-strict-mode", "exit-1", "starter",
+     sc("nightly.sh", SB, "set -euo pipefail", "input=scans/tonight.txt", 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "echo done", "exit 1"), ["- fail should work as before and exit with 0"]),
+    (f"{C7}/10-strict-mode", "typed-summary", "starter",
+     sc("nightly.sh", SB, "set -euo pipefail", "input=scans/tonight.txt", 'cat "$input" > /dev/null',
+        'echo "scans: 9" > summary.txt', "echo done"), ["- fail should hold its new count"]),
+    # tar
+    (f"{C7}/11-tar", "ok", "starter", "tar -czf orders.tar.gz orders", ["- pass"]),
+    (f"{C7}/11-tar", "ok-slash", "starter", "tar -czf orders.tar.gz orders/", ["- pass"]),
+    (f"{C7}/11-tar", "ok-glob", "starter", "tar -czf orders.tar.gz orders/*", ["- pass"]),
+    (f"{C7}/11-tar", "ok-verbose", "starter", "tar -czvf orders.tar.gz orders; tar -tzf orders.tar.gz", ["- pass"]),
+    (f"{C7}/11-tar", "f-first", "starter", "tar -cfz orders.tar.gz orders", ["- fail an archive called z"]),
+    (f"{C7}/11-tar", "no-z", "starter", "tar -cf orders.tar.gz orders", ["- fail isn't compressed"]),
+    (f"{C7}/11-tar", "touched", "starter", "touch orders.tar.gz", ["- fail isn't compressed"]),
+    (f"{C7}/11-tar", "from-inside", "starter", "cd orders && tar -czf ../orders.tar.gz .", ["- fail without orders/ in front"]),
+    (f"{C7}/11-tar", "one-file", "starter", "tar -czf orders.tar.gz orders/order-1041.txt", ["- fail the three files of orders"]),
+    (f"{C7}/11-tar", "capital", "starter", "tar -czf Orders.tar.gz orders", ["- fail all in lower case"]),
+    # dated-backup
+    (f"{C7}/12-dated-backup", "ok-all", "starter", backup(), ALL_BACKUP),
+    (f"{C7}/12-dated-backup", "ok-strict-split", "starter", backup(("set -euo pipefail", "set -eu\nset -o pipefail")), ALL_BACKUP),
+    (f"{C7}/12-dated-backup", "ok-after-run", "starter", backup() + "\nbash backup.sh orders; bash backup.sh 'Q3 orders'; bash backup.sh orders", ALL_BACKUP),
+    (f"{C7}/12-dated-backup", "typed-date", "starter",
+     backup(("today=$(date +%Y-%m-%d)", "today=2026-11-04")),
+     ["made fail instead of typing it", "holds fail instead of typing it", "log fail instead of typing it", "refused pass", "strict pass"]),
+    (f"{C7}/12-dated-backup", "typed-old-date", "starter",
+     backup(("today=$(date +%Y-%m-%d)", "today=2026-10-31")),
+     ["made fail (the check sets it)", "holds fail instead of typing it", "log fail (the check sets it)", "refused pass"]),
+    (f"{C7}/12-dated-backup", "full-path-date", "starter",
+     backup(("today=$(date +%Y-%m-%d)", "today=$(/bin/date +%Y-%m-%d)")),
+     ["made fail call date by name", "log fail call date by name", "refused pass"]),
+    (f"{C7}/12-dated-backup", "unquoted", "starter",
+     backup(('if [ "$#" = 0 ] || [ ! -d "$1" ]; then', 'if [ "$#" = 0 ] || [ ! -d $1 ]; then'), ('tar -czf "$archive" "$1"', 'tar -czf "$archive" $1')),
+     ["space fail double quotes", "made pass", "holds pass", "refused pass", "log pass"]),
+    (f"{C7}/12-dated-backup", "no-guard", "starter",
+     backup(('if [ "$#" = 0 ] || [ ! -d "$1" ]; then', None), ('    echo "backup.sh: give the name of a folder to back up" >&2', None),
+            ("    exit 1", None), ("fi", None)),
+     ["refused fail bash backup.sh nothere", "made pass", "log pass"]),
+    (f"{C7}/12-dated-backup", "message-on-stdout", "starter",
+     backup(('    echo "backup.sh: give the name of a folder to back up" >&2', '    echo "backup.sh: give the name of a folder to back up"')),
+     ["refused fail should print a message on standard error", "made pass"]),
+    (f"{C7}/12-dated-backup", "exit-0", "starter",
+     backup(("    exit 1", "    exit 0")), ["refused fail should fail: exit 1", "made pass"]),
+    (f"{C7}/12-dated-backup", "log-overwrite", "starter",
+     backup(('echo "$today $1" >> backups/backup.log', 'echo "$today $1" > backups/backup.log')), ["log fail add each line with >>", "made pass"]),
+    (f"{C7}/12-dated-backup", "no-print", "starter",
+     backup(('echo "$archive"', None)), ["made fail didn't print its path", "holds pass", "log pass"]),
+    (f"{C7}/12-dated-backup", "outside-backups", "starter",
+     backup(('archive="backups/backup-$today.tar.gz"', 'archive="backup-$today.tar.gz"')), ["made fail should be in the backups folder", "log pass"]),
+    (f"{C7}/12-dated-backup", "archive-dot", "starter",
+     backup(('tar -czf "$archive" "$1"', 'tar -czf "$archive" --exclude=backups .')), ["holds fail the three files of orders", "made pass"]),
+    (f"{C7}/12-dated-backup", "no-strict", "starter",
+     backup(("set -euo pipefail", None)), ["strict fail", "made pass", "holds pass", "space pass", "refused pass", "log pass"]),
+]
+
+
 def editable(lesson):
     with open(os.path.join(MODULE, lesson, "lesson.md"), encoding="utf-8") as f:
         text = f.read()
@@ -355,7 +533,7 @@ def build(lesson, name, base, commands, expect):
         if gone:
             with open(os.path.join(out, ".removed"), "w", encoding="utf-8") as f:
                 f.write("".join(g + "\n" for g in gone))
-        lines = [f"# {commands}"]
+        lines = [f"# {line}" for line in commands.splitlines()]
         if base == "solution":
             lines.append("base solution")
         if base == "starter664":

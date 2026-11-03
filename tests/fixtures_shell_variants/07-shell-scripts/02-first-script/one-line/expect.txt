@@ -1,0 +1,5 @@
+# cat > 'hello.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# echo 'Larkspur ops kit Ready.'
+# SCRIPT
+- fail exactly two lines

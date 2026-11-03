@@ -1,0 +1,8 @@
+# cat > 'sizes.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# for f in $(ls logs/*.log); do
+#     n=$(wc -l < "$f")
+#     echo "$f: $n lines"
+# done
+# SCRIPT
+- fail a log whose name has a space broke the loop

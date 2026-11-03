@@ -1,0 +1,5 @@
+# cat > 'greet.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# echo "Hello Tom, from Sydney ($# arguments)"
+# SCRIPT
+- fail still prints Tom or Sydney
