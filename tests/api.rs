@@ -2420,6 +2420,81 @@ async fn solution_names_removed_and_new_files() {
     );
 }
 
+/// The mini fixture's `02-file` lesson made a terminal lesson, the only kind
+/// a modes list may belong to.
+fn as_terminal_lesson(modules: &Path) {
+    let file = modules.join("mini/01-basics/02-file/lesson.md");
+    let md = std::fs::read_to_string(&file).unwrap();
+    let run = "[run]\ncmd = [\"cat\", \"notes.txt\"]\n";
+    assert!(md.contains("work_area = \"editor\"") && md.contains(run));
+    // `[run]` is for editor lessons only.
+    std::fs::write(
+        &file,
+        md.replace("work_area = \"editor\"", "work_area = \"terminal\"")
+            .replace(run, ""),
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn solution_of_a_modes_only_lesson_is_the_starter_and_its_modes() {
+    // A task that only changes modes has a list and no solution folder:
+    // Show answer is the starter files and the File modes entry, never a 500.
+    let modules = fixture_copy();
+    as_terminal_lesson(modules.path());
+    std::fs::remove_dir_all(modules.path().join("mini/solutions/01-basics/02-file")).unwrap();
+    std::fs::write(
+        modules
+            .path()
+            .join("mini/solutions/01-basics/02-file.modes"),
+        "600 notes.txt\n",
+    )
+    .unwrap();
+    let starter =
+        std::fs::read_to_string(modules.path().join("mini/01-basics/02-file/notes.txt")).unwrap();
+    let f = fixture_from(modules.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (status, v) = send(&f.app, reveal("/api/lessons/mini/02-file/solution")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"files": [
+            {"name": "notes.txt", "content": starter},
+            {"name": "File modes", "content": "notes.txt: 600 (rw-------)\n"}
+        ]})
+    );
+}
+
+#[tokio::test]
+async fn solution_lists_file_modes_and_never_the_list_itself() {
+    // A modes list beside the solution folder is shown as one "File modes"
+    // entry, as `ls -l` reads them; its own name is never listed.
+    let modules = fixture_copy();
+    as_terminal_lesson(modules.path());
+    let sol = modules.path().join("mini/solutions/01-basics/02-file");
+    std::fs::create_dir_all(sol.join("bin")).unwrap();
+    std::fs::write(sol.join("bin/run.sh"), "echo hi\n").unwrap();
+    std::fs::write(
+        modules
+            .path()
+            .join("mini/solutions/01-basics/02-file.modes"),
+        "# chmod 600 notes.txt; chmod 750 bin/run.sh\n600 notes.txt\n750 bin/run.sh\n700 bin\n",
+    )
+    .unwrap();
+    let f = fixture_from(modules.path());
+    f.state.store.create_learner("Alex").unwrap();
+    let (status, v) = send(&f.app, reveal("/api/lessons/mini/02-file/solution")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"files": [
+            {"name": "notes.txt", "content": "done\n"},
+            {"name": "bin/run.sh", "content": "echo hi\n", "new": true},
+            {"name": "File modes", "content": "notes.txt: 600 (rw-------)\nbin/run.sh: 750 (rwxr-x---)\nbin/: 700 (rwx------)\n"}
+        ]})
+    );
+}
+
 #[tokio::test]
 async fn solution_new_files_skip_pycache_and_name_binary_files() {
     // Bundles never carry __pycache__, so Show answer doesn't list it either;

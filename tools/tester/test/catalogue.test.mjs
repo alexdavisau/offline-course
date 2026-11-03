@@ -67,7 +67,32 @@ test("a .removed-only solution skips blank and comment lines", () => {
     const d = path.join(tmp, "solutions", "01-a", "01-b");
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, ".removed"), "# why\n\n  a.txt \nsub/b.txt\n");
-    assert.deepEqual(readSolution(tmp, "01-a", "01-b", {}), { kind: "files", files: {}, removed: ["a.txt", "sub/b.txt"] });
+    assert.deepEqual(readSolution(tmp, "01-a", "01-b", {}), { kind: "files", files: {}, removed: ["a.txt", "sub/b.txt"], modes: [] });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a modes list beside the solution folder is read, and is never a solution file", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cat-"));
+  try {
+    const ch = path.join(tmp, "solutions", "01-a");
+    // A task that only changes modes: a list and no solution folder.
+    fs.mkdirSync(ch, { recursive: true });
+    fs.writeFileSync(path.join(ch, "01-b.modes"), "# chmod\n\n744 kit/report.sh\n 600  kit/my secrets.env \n");
+    assert.deepEqual(readSolution(tmp, "01-a", "01-b", {}), {
+      kind: "files",
+      files: {},
+      removed: [],
+      modes: [{ mode: "744", path: "kit/report.sh" }, { mode: "600", path: "kit/my secrets.env" }],
+    });
+    // With a folder too, the list stays out of the files.
+    fs.mkdirSync(path.join(ch, "01-c", "kit"), { recursive: true });
+    fs.writeFileSync(path.join(ch, "01-c", "kit", "backup.sh"), "cp a b\n");
+    fs.writeFileSync(path.join(ch, "01-c.modes"), "750 kit/backup.sh\n");
+    const s = readSolution(tmp, "01-a", "01-c", {});
+    assert.deepEqual(s.files, { "kit/backup.sh": "cp a b\n" });
+    assert.deepEqual(s.modes, [{ mode: "750", path: "kit/backup.sh" }]);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

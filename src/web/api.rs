@@ -2487,7 +2487,8 @@ async fn server_run(state: AppState, who: Learner, g: Gate, t: Target) -> ApiRes
 /// its starter content is never shown. After them come the solution's files
 /// that aren't starter files, with `"new": true`, so a move shows where the
 /// file went; one that isn't UTF-8 text also has `"binary": true` and no
-/// content.
+/// content. Last, when the solution sets file modes, one `"File modes"`
+/// entry lists them (`kit/backup.sh: 750 (rwxr-x---)`).
 fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
     // A choice lesson's key is in the lesson: each question with its
     // letters, stretch questions included.
@@ -2504,7 +2505,8 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
         .join("solutions")
         .join(&l.chapter_dir)
         .join(&l.lesson_dir);
-    if !sol.is_dir() {
+    let modes = crate::validate::modes::lesson_modes(m, l);
+    if !sol.is_dir() && modes.entries.is_empty() {
         return Ok(vec![]);
     }
     // An answers lesson shows each box with its answer, not the raw file.
@@ -2552,7 +2554,7 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
             files.push(json!({"name": name, "content": content}));
         }
     }
-    if !l.work_area.keeps_answer() {
+    if !l.work_area.keeps_answer() && sol.is_dir() {
         for name in new_solution_files(l, &sol)? {
             match String::from_utf8(std::fs::read(sol.join(&name))?) {
                 Ok(content) => files.push(json!({"name": name, "content": content, "new": true})),
@@ -2562,6 +2564,24 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
                 }
             }
         }
+    }
+    // The modes the finished work has, as `ls -l` shows them; the list
+    // file itself is never shown.
+    if !modes.entries.is_empty() {
+        let content: String = modes
+            .entries
+            .iter()
+            .map(|e| {
+                let path = e.path.to_string_lossy().replace('\\', "/");
+                let slash = if e.dir { "/" } else { "" };
+                format!(
+                    "{path}{slash}: {:03o} ({})\n",
+                    e.mode,
+                    crate::validate::modes::symbolic(e.mode)
+                )
+            })
+            .collect();
+        files.push(json!({"name": "File modes", "content": content}));
     }
     Ok(files)
 }
