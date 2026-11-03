@@ -1,0 +1,14 @@
+--- config/sshd_config.baseline	2026-11-03 09:12:00.144178749 +1100
++++ config/sshd_config	2026-11-03 09:12:00.144261850 +1100
+@@ -2,9 +2,9 @@
+ Port 22
+ AddressFamily any
+ ListenAddress 0.0.0.0
+-PermitRootLogin no
++PermitRootLogin yes
+ PubkeyAuthentication yes
+-PasswordAuthentication no
++PasswordAuthentication yes
+ KbdInteractiveAuthentication no
+ UsePAM yes
+ X11Forwarding no

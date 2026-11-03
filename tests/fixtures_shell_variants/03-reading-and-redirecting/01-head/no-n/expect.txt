@@ -1,0 +1,2 @@
+# head logs/access.log > first.txt
+- fail head's default

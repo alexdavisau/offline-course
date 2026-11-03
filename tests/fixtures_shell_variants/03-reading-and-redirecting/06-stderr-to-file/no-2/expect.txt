@@ -1,0 +1,2 @@
+# sh noisy.sh > out.txt
+- fail the warnings went to the screen

@@ -1,0 +1,2 @@
+# find 'Project Notes' -name '*.bak' -print0 | xargs -0 rm
+- pass

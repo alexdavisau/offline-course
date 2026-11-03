@@ -1,0 +1,2 @@
+# cut -d ' ' -f 1,8 logs/access.log > ips.txt
+- fail field 1 only

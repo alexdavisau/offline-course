@@ -1782,6 +1782,23 @@ async fn case_fixtures_untouched() {
     // bump is in module.toml, already listed).
     const V0_10_1: [&str; 1] =
         ["modules/neovim-config/03-plugins-and-packages/04-pack-start/check.lua"];
+    // Phase 16, shell 0.3.0: two edited helper files, exactly, plus the new
+    // generator and the new chapters 3 to 5 and their solutions, which are new
+    // folders (their own content, as a new module would be). Chapters 0 to 2
+    // stay pinned: any other edit to them trips the guard.
+    const P16_SHELL: [&str; 3] = [
+        "modules/shell/_lib/make_fixtures.py",
+        "modules/shell/_lib/shellcheck.sh",
+        "modules/shell/_lib/test_shellcheck.sh",
+    ];
+    const P16_SHELL_NEW: [&str; 6] = [
+        "modules/shell/03-reading-and-redirecting/",
+        "modules/shell/04-pipes-and-filters/",
+        "modules/shell/05-finding-things/",
+        "modules/shell/solutions/03-reading-and-redirecting/",
+        "modules/shell/solutions/04-pipes-and-filters/",
+        "modules/shell/solutions/05-finding-things/",
+    ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1820,10 +1837,12 @@ async fn case_fixtures_untouched() {
             .filter(|l| !P10_T9.contains(l))
             .filter(|l| !P10_CI2.contains(l))
             .filter(|l| !V0_10_1.contains(l))
+            .filter(|l| !P16_SHELL.contains(l))
+            .filter(|l| !P16_SHELL_NEW.iter().any(|p| l.starts_with(p)))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2 and 0.10.1: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1 and Phase 16 shell: {changed:?}"
         );
     }
 }

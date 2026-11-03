@@ -1,0 +1,4 @@
+# grep -v healthz logs/access.log | cut -d ' ' -f 1 | sort | uniq -c | sort -rn | head -n 5 | sed 's/^ *[0-9]* //' > top.txt
+base solution
+top pass
+counts fail count in front

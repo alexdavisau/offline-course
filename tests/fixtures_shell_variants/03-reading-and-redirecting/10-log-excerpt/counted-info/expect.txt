@@ -1,0 +1,3 @@
+# wc -l info.log > error-count.txt
+base solution
+count fail count errors.log

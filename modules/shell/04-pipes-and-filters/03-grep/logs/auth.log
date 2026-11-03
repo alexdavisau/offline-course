@@ -1,0 +1,40 @@
+2026-11-02T22:14:03+11:00 track sshd[4103]: Accepted publickey for tellery from 198.51.100.23 port 50100 ssh2
+2026-11-02T22:15:10+11:00 track sshd[4106]: Connection closed by 203.0.113.45 port 50137 [preauth]
+2026-11-02T22:16:17+11:00 track sshd[4109]: Failed password for root from 203.0.113.45 port 50174 ssh2
+2026-11-02T22:17:24+11:00 track sshd[4112]: pam_unix(sshd:session): session opened for user tellery(uid=1001) by (uid=0)
+2026-11-02T22:18:31+11:00 track sshd[4115]: Invalid user test from 203.0.113.77 port 50248
+2026-11-02T22:19:38+11:00 track sshd[4118]: Failed password for invalid user admin from 203.0.113.45 port 50285 ssh2
+2026-11-02T22:20:45+11:00 track sshd[4121]: Failed password for invalid user test from 203.0.113.77 port 50322 ssh2
+2026-11-02T22:21:52+11:00 track sshd[4124]: Disconnected from user nkovac 198.51.100.23 port 50359
+2026-11-02T22:22:59+11:00 track sshd[4127]: Received disconnect from 203.0.113.77 port 50396:11: Bye Bye [preauth]
+2026-11-02T22:23:06+11:00 track sshd[4130]: Accepted publickey for nkovac from 198.51.100.23 port 50433 ssh2
+2026-11-02T22:24:13+11:00 track sshd[4133]: Connection closed by 203.0.113.45 port 50470 [preauth]
+2026-11-02T22:25:20+11:00 track sshd[4136]: Failed password for root from 203.0.113.45 port 50507 ssh2
+2026-11-02T22:26:27+11:00 track sshd[4139]: pam_unix(sshd:session): session opened for user tellery(uid=1001) by (uid=0)
+2026-11-02T22:27:34+11:00 track sshd[4142]: Invalid user test from 203.0.113.77 port 50581
+2026-11-02T22:28:41+11:00 track sshd[4145]: Disconnected from user nkovac 198.51.100.23 port 50618
+2026-11-02T22:29:48+11:00 track sshd[4148]: Failed password for invalid user oracle from 198.51.100.200 port 50655 ssh2
+2026-11-02T22:30:55+11:00 track sshd[4151]: Received disconnect from 203.0.113.77 port 50692:11: Bye Bye [preauth]
+2026-11-02T22:31:02+11:00 track sshd[4154]: Accepted publickey for nkovac from 198.51.100.23 port 50729 ssh2
+2026-11-02T22:32:09+11:00 track sshd[4157]: Connection closed by 203.0.113.45 port 50766 [preauth]
+2026-11-02T22:33:16+11:00 track sshd[4160]: Failed password for root from 203.0.113.77 port 50803 ssh2
+2026-11-02T22:34:23+11:00 track sshd[4163]: pam_unix(sshd:session): session opened for user tellery(uid=1001) by (uid=0)
+2026-11-02T22:35:30+11:00 track sshd[4166]: Invalid user test from 203.0.113.77 port 50877
+2026-11-02T22:36:37+11:00 track sshd[4169]: Disconnected from user nkovac 198.51.100.23 port 50914
+2026-11-02T22:37:44+11:00 track sshd[4172]: Received disconnect from 203.0.113.77 port 50951:11: Bye Bye [preauth]
+2026-11-02T22:38:51+11:00 track sshd[4175]: Failed password for invalid user ubuntu from 203.0.113.45 port 50988 ssh2
+2026-11-02T22:39:58+11:00 track sshd[4178]: Accepted publickey for nkovac from 198.51.100.23 port 51025 ssh2
+2026-11-02T22:40:05+11:00 track sshd[4181]: Connection closed by 203.0.113.45 port 51062 [preauth]
+2026-11-02T22:41:12+11:00 track sshd[4184]: pam_unix(sshd:session): session opened for user tellery(uid=1001) by (uid=0)
+2026-11-02T22:42:19+11:00 track sshd[4187]: Invalid user test from 203.0.113.77 port 51136
+2026-11-02T22:43:26+11:00 track sshd[4190]: Disconnected from user nkovac 198.51.100.23 port 51173
+2026-11-02T22:44:33+11:00 track sshd[4193]: Failed password for root from 203.0.113.45 port 51210 ssh2
+2026-11-02T22:45:40+11:00 track sshd[4196]: Received disconnect from 203.0.113.77 port 51247:11: Bye Bye [preauth]
+2026-11-02T22:46:47+11:00 track sshd[4199]: Accepted publickey for tellery from 198.51.100.23 port 51284 ssh2
+2026-11-02T22:47:54+11:00 track sshd[4202]: Connection closed by 203.0.113.45 port 51321 [preauth]
+2026-11-02T22:48:01+11:00 track sshd[4205]: pam_unix(sshd:session): session opened for user tellery(uid=1001) by (uid=0)
+2026-11-02T22:49:08+11:00 track sshd[4208]: Failed password for invalid user admin from 198.51.100.200 port 51395 ssh2
+2026-11-02T22:50:15+11:00 track sshd[4211]: Invalid user test from 203.0.113.77 port 51432
+2026-11-02T22:51:22+11:00 track sshd[4214]: Disconnected from user nkovac 198.51.100.23 port 51469
+2026-11-02T22:52:29+11:00 track sshd[4217]: Received disconnect from 203.0.113.77 port 51506:11: Bye Bye [preauth]
+2026-11-02T22:53:36+11:00 track sshd[4220]: Accepted publickey for btasker from 198.51.100.23 port 51543 ssh2

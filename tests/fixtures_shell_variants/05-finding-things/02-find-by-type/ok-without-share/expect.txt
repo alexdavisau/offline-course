@@ -1,0 +1,2 @@
+# find share -mindepth 1 -type d > folders.txt
+- pass

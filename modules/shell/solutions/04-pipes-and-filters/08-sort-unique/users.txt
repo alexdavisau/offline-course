@@ -1,0 +1,6 @@
+admin
+guest
+oracle
+root
+test
+ubuntu

@@ -1,0 +1,4 @@
+# rm -r 'Shared Drive/Depot Logs'
+base solution
+backups fail 2 files that aren't .bak
+tagged pass

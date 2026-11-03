@@ -1,0 +1,2 @@
+# sh noisy.sh > out.txt 2> errors.txt
+- pass

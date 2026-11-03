@@ -1,0 +1,4 @@
+share/ops/fleet.csv
+share/finance/q3-costs.csv
+share/finance/invoices.csv
+share/budget.csv

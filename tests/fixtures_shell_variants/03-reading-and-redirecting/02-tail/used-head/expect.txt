@@ -1,0 +1,2 @@
+# head -n 3 logs/temps.log > latest.txt
+- fail the oldest

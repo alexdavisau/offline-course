@@ -1,0 +1,2 @@
+# diff config/sshd_config config/sshd_config.baseline > changes.txt
+- pass

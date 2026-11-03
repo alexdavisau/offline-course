@@ -1,0 +1,2 @@
+# tail logs/temps.log > latest.txt
+- fail tail's default

@@ -1,0 +1,6 @@
+2026-11-02T22:06:22+11:00 WARN db: query timeout after 5000 ms, retrying
+2026-11-02T22:12:44+11:00 ERROR depot-feed: Timeout waiting for MEL depot
+2026-11-02T22:21:17+11:00 ERROR api: upstream TIMEOUT on /track/40301
+2026-11-02T22:33:01+11:00 WARN db: connection timeout, pool at 20 of 20
+2026-11-02T22:42:34+11:00 ERROR depot-feed: Timeout waiting for PER depot
+2026-11-02T22:51:07+11:00 ERROR scanner-gw: TIMEOUT from scanner 7

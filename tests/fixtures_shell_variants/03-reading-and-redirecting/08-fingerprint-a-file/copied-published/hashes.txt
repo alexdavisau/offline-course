@@ -1,0 +1,4 @@
+Published SHA-256 fingerprints, from the scanner maker's download page:
+
+c076c3cc377e55bfe977bf130b985947b0894efafdce77c7427907d13f03f965  scanner-fw-2.3.txt
+2cdf03e9d055caf458942bc960538f2f6d7a671148bdbd0e249ecc4f7cf82a00  scanner-fw-2.4.txt

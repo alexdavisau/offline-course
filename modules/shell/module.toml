@@ -1,7 +1,7 @@
 id = "shell"
-version = "0.2.0"
+version = "0.3.0"
 title = "Shell"
 kind = "tech"
-summary = "Find your way around folders and files by typing commands in a terminal, then copy, move and delete them, and pick out many at once with patterns."
+summary = "Work in a terminal: find your way around folders and files, read and filter logs with pipes, and find files."
 requires = ["local"]
 glyph = "sh"

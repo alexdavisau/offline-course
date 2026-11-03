@@ -1,0 +1,2 @@
+# bash -c 'sh noisy.sh &> all.txt'
+- pass

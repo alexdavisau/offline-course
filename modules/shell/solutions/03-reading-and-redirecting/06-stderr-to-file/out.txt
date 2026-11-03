@@ -1,0 +1,3 @@
+backup: started
+backup: 412 files copied
+backup: finished

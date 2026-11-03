@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Shell 0.3.0: three new chapters, **Reading and redirecting** (`head`, `tail`, `wc`, standard output and standard error, `>>`, `2>`, `2>&1`, SHA-256 fingerprints, `diff`), **Pipes and filters** (`|`, `grep`, `grep -i`, `grep -v`, `cut`, `sort`, `sort -u`, `uniq -c`) and **Finding things** (`find` by name, type and age, `grep -r`, `xargs`, `find -print0` with `xargs -0`), 30 lessons, each chapter ending in a project for Larkspur Freight's IT lead. The course grows from 26 to 56 lessons. Re-import it on each server.
+- The shell course's check helpers gain `first_number`, `count_pairs`, `path_set` and `sha256_of`. Its logs and lists come from a seeded generator, `modules/shell/_lib/make_fixtures.py`, which also writes the literals each check compares with; `tests/shell_fixtures.rs` fails if a fixture or a literal drifts from it, and `tests/shell_lessons.rs` runs every shell check's starter, solution and recorded mistakes (`tests/fixtures_shell_variants/`) under `sh`, `dash`, `bash` and `bash --posix`, whichever are installed (`sh` always). A further test dates every file of the `find -mtime` lessons' starters back to 2024 and expects the right commands to pass, because a copy can keep the module's own file dates.
+- Where Shell 0.3.0 departs from its course plan (`Shell_ch3-8_Regex_ch1-4`), and why:
+  1. The access log's status code is field 8, not field 9 (`uniq-count`, `top-five-ips`): the plan's one-field ISO timestamps leave it there.
+  2. In `print0`, plain `xargs rm` deletes nothing at all, not just the space-free file: every path starts with `Project Notes`, which has a space. The check and the lesson say so.
+  3. The 30-line access log is shared by `head`, `wc`, `grep-invert`, `cut` and `uniq-count`; each lesson folder holds its own generated copy.
+  4. `find-by-name` adds a `budget.csv` loose in the work folder with a namesake under `share`, so an unquoted `*.csv` finds only `share/budget.csv` (in zsh and bash alike) and gets its own message.
+  5. `grep-recursive` has 3 tagged files, and `share/readme.txt` says "incident" without the `#`, to catch `grep -rl incident`.
+  6. The generator writes Finding things' folder trees too, not only logs and lists, so solutions and `.removed` lists can't drift from them.
+  7. After review: in `fingerprint-a-file` one download is damaged, so its hash differs from the published one, and the learner names it in `damaged.txt`. Copying `published.txt` no longer passes, and "compare by eye" finds something.
+  8. After review: both `setup.sh` files for `find -mtime` also `touch` the recent scans, so the lessons work on macOS and Windows copies and on working copies over 30 days old.
+
+### Changed
+
+- The Shell course has no `complete_when`, so a Shell certificate already earned is hidden until its holder passes the new lessons; it shows again once they are done.
+
 ## [0.14.0] - 2026-11-03
 
 Phase 15: the app name and each person's theme (server role).

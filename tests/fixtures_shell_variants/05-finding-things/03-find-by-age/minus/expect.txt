@@ -1,0 +1,2 @@
+# sh setup.sh; find scans -type f -mtime -30 > old.txt
+- fail with a plus

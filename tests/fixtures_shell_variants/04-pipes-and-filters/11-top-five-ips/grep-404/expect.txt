@@ -1,0 +1,3 @@
+# grep 404 logs/access.log | wc -l > notfound.txt
+base solution
+notfound fail part of a path or a size

@@ -1,0 +1,2 @@
+# find 'Project Notes' -name '*.bak' -delete
+- pass

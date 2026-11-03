@@ -1,0 +1,2 @@
+# find . -type f -exec touch -t 202401010000 {} +; sh setup.sh; find 'Shared Drive/Scans' -type f -mtime +30 > old-scans.txt
+old pass

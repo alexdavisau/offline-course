@@ -1,0 +1,2 @@
+# wc logs/access.log > count.txt
+- pass

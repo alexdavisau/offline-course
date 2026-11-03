@@ -1,0 +1,20 @@
+2026-11-03T01:24:00+11:00 ERROR tracker: parcel LF-40168 parcel weight missing
+2026-11-03T01:27:00+11:00 ERROR tracker: parcel LF-40169 depot feed dropped
+2026-11-03T01:30:00+11:00 ERROR tracker: parcel LF-40170 scanner did not answer
+2026-11-03T01:33:00+11:00 ERROR tracker: parcel LF-40171 label unreadable
+2026-11-03T01:36:00+11:00 ERROR tracker: parcel LF-40172 route lookup failed
+2026-11-03T02:30:00+11:00 ERROR tracker: parcel LF-40190 scanner did not answer
+2026-11-03T02:33:00+11:00 ERROR tracker: parcel LF-40191 label unreadable
+2026-11-03T02:36:00+11:00 ERROR tracker: parcel LF-40192 route lookup failed
+2026-11-03T02:39:00+11:00 ERROR tracker: parcel LF-40193 parcel weight missing
+2026-11-03T02:42:00+11:00 ERROR tracker: parcel LF-40194 depot feed dropped
+2026-11-03T03:39:00+11:00 ERROR tracker: parcel LF-40213 parcel weight missing
+2026-11-03T03:42:00+11:00 ERROR tracker: parcel LF-40214 depot feed dropped
+2026-11-03T03:45:00+11:00 ERROR tracker: parcel LF-40215 scanner did not answer
+2026-11-03T03:48:00+11:00 ERROR tracker: parcel LF-40216 label unreadable
+2026-11-03T03:51:00+11:00 ERROR tracker: parcel LF-40217 route lookup failed
+2026-11-03T04:45:00+11:00 ERROR tracker: parcel LF-40235 scanner did not answer
+2026-11-03T04:48:00+11:00 ERROR tracker: parcel LF-40236 label unreadable
+2026-11-03T04:51:00+11:00 ERROR tracker: parcel LF-40237 route lookup failed
+2026-11-03T04:54:00+11:00 ERROR tracker: parcel LF-40238 parcel weight missing
+2026-11-03T04:57:00+11:00 ERROR tracker: parcel LF-40239 depot feed dropped

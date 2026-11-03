@@ -1,0 +1,2 @@
+# cut -d ' ' -f 8 logs/access.log | uniq -c | sort -rn > status-counts.txt
+- fail uniq only joins neighbours

@@ -1,0 +1,2 @@
+# grep -rl '#incident' 'Shared Drive' > tagged.txt
+tagged fail list only the .md notes

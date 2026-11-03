@@ -1,0 +1,2 @@
+# sort -n -r maxtemps.txt > hottest.txt
+- pass

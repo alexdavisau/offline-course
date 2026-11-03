@@ -1,0 +1,4 @@
+share
+share/ops
+share/ops/rosters
+share/finance
