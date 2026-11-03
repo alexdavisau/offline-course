@@ -1,0 +1,8 @@
+share/readme.txt
+share/ops/rosters/notes.md
+share/ops/rosters/november.txt
+share/ops/handover.md
+share/ops/fleet.csv
+share/finance/q3-costs.csv
+share/finance/invoices.csv
+share/budget.csv

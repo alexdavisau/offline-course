@@ -1,0 +1,2 @@
+# find share -type f > csv-files.txt
+- fail don't end in .csv

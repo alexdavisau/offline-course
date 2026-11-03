@@ -1,0 +1,2 @@
+# shasum -a 256 downloads/scanner-fw-2.3.txt downloads/scanner-fw-2.4.txt > hashes.txt; echo scanner-fw-2.4.txt > damaged.txt
+- pass

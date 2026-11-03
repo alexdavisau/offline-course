@@ -1,0 +1,2 @@
+# find 'Shared Drive/Scans' -type f -mtime +30 > old-scans.txt
+old fail did you run sh setup.sh

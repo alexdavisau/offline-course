@@ -351,7 +351,27 @@ fn migration_keeps_local_verdicts() {
             Some(is) => diffs.extend(lesson_diffs(id, was, is, sql_runs.contains(id))),
         }
     }
-    for id in now.keys().filter(|k| !before.contains_key(*k)) {
+    // Lessons written after the migration have no "before" to keep. Each
+    // later chapter is let in by name, so any other new entry still fails.
+    // Phase 16: shell 0.3.0, chapters 3 to 5.
+    const AFTER_2C: [(&str, &str); 3] = [
+        ("shell", "03-reading-and-redirecting"),
+        ("shell", "04-pipes-and-filters"),
+        ("shell", "05-finding-things"),
+    ];
+    let later: std::collections::HashSet<String> = modules()
+        .iter()
+        .flat_map(|m| {
+            m.lessons()
+                .filter(|l| AFTER_2C.contains(&(m.id.as_str(), l.chapter_dir.as_str())))
+                .map(|l| m.lesson_id(l))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for id in now
+        .keys()
+        .filter(|k| !before.contains_key(*k) && !later.contains(*k))
+    {
         diffs.push(format!("{id}: new in the snapshot"));
     }
     assert!(

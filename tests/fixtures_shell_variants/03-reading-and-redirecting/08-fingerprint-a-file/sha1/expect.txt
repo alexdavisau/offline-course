@@ -1,0 +1,2 @@
+# shasum downloads/scanner-fw-2.3.txt downloads/scanner-fw-2.4.txt > hashes.txt
+- fail that's SHA-1

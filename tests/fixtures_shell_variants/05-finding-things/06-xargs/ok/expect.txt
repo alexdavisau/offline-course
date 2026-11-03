@@ -1,0 +1,2 @@
+# find build -name '*.tmp' | xargs rm
+- pass

@@ -1,0 +1,2 @@
+# grep -v 'healthz' logs/access.log > real.txt
+- pass

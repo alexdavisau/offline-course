@@ -1,0 +1,3 @@
+share/finance/q3-costs.csv
+share/ops/handover.md
+share/ops/rosters/notes.md

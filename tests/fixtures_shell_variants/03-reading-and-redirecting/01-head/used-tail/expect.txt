@@ -1,0 +1,2 @@
+# tail -n 4 logs/access.log > first.txt
+- fail the last 4 lines

@@ -1,0 +1,2 @@
+# sort -r maxtemps.txt > hottest.txt
+- fail sorted as text

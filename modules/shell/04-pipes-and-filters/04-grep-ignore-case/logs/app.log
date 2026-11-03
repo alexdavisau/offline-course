@@ -1,0 +1,23 @@
+2026-11-02T22:00:00+11:00 INFO api: GET /track/40211 200 in 41 ms
+2026-11-02T22:03:11+11:00 INFO api: GET /track/40218 200 in 39 ms
+2026-11-02T22:06:22+11:00 WARN db: query timeout after 5000 ms, retrying
+2026-11-02T22:09:33+11:00 INFO api: GET /login 200 in 12 ms
+2026-11-02T22:12:44+11:00 ERROR depot-feed: Timeout waiting for MEL depot
+2026-11-02T22:15:55+11:00 INFO api: GET /track/40233 200 in 44 ms
+2026-11-02T22:18:06+11:00 INFO worker: 18 labels printed
+2026-11-02T22:21:17+11:00 ERROR api: upstream TIMEOUT on /track/40301
+2026-11-02T22:24:28+11:00 INFO api: GET /track/40301 200 in 52 ms
+2026-11-02T22:27:39+11:00 WARN cache: 3 entries evicted
+2026-11-02T22:30:50+11:00 INFO api: GET /track/40355 200 in 40 ms
+2026-11-02T22:33:01+11:00 WARN db: connection timeout, pool at 20 of 20
+2026-11-02T22:36:12+11:00 INFO worker: 7 labels printed
+2026-11-02T22:39:23+11:00 INFO api: GET /track/40360 200 in 38 ms
+2026-11-02T22:42:34+11:00 ERROR depot-feed: Timeout waiting for PER depot
+2026-11-02T22:45:45+11:00 INFO api: GET /track/40372 200 in 41 ms
+2026-11-02T22:48:56+11:00 INFO worker: 11 labels printed
+2026-11-02T22:51:07+11:00 ERROR scanner-gw: TIMEOUT from scanner 7
+2026-11-02T22:54:18+11:00 INFO api: GET /track/40380 200 in 43 ms
+2026-11-02T22:57:29+11:00 INFO api: GET /static/app.js 200 in 3 ms
+2026-11-02T23:00:40+11:00 WARN api: slow response on /track/40391 (812 ms)
+2026-11-02T23:03:51+11:00 INFO api: GET /track/40391 200 in 812 ms
+2026-11-02T23:06:02+11:00 INFO worker: nightly label run finished

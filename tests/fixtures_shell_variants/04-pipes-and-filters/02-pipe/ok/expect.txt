@@ -1,0 +1,2 @@
+# ls photos/dock | wc -l > photo-count.txt
+- pass

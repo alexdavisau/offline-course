@@ -1,0 +1,4 @@
+# grep -v healthz logs/access.log | cut -d ' ' -f 1 | sort | uniq -c | sort -rn | head -n 6 > top.txt
+base solution
+top fail 5 lines
+monitor pass

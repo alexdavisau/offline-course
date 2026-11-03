@@ -1,0 +1,2 @@
+# head -4 logs/access.log > first.txt
+- pass

@@ -1,0 +1,2 @@
+# grep Failed password logs/auth.log > failed.txt
+- fail more than one file

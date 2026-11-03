@@ -1,0 +1,2 @@
+# grep 'failed password' logs/auth.log > failed.txt
+- fail case-sensitive

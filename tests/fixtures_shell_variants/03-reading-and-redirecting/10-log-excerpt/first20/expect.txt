@@ -1,0 +1,3 @@
+# head -n 20 errors.log > last20.txt
+base solution
+last20 fail not the last 20

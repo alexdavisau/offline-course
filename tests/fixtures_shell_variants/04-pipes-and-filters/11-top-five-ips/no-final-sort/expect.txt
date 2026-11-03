@@ -1,0 +1,3 @@
+# grep -v healthz logs/access.log | cut -d ' ' -f 1 | sort | uniq -c | head -n 5 > top.txt
+base solution
+top fail

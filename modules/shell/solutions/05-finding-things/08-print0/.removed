@@ -1,0 +1,5 @@
+# find 'Project Notes' -name '*.bak' -print0 | xargs -0 rm
+Project Notes/Depot Visits/sydney visit.bak
+Project Notes/minutes 3 Nov.bak
+Project Notes/old draft.bak
+Project Notes/plan.bak
