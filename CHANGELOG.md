@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- File modes in solutions, for `chmod` tasks: `solutions/<chapter>/<lesson>.modes`, beside the lesson's solution folder, one `<octal mode> <path>` per line (`750 kit/backup.sh`), `#` comments and blank lines allowed. `validate`, preview and the tester set the modes on their scratch copy after the overlay and `.removed`; a learner's working copy is never touched. A task that only changes modes needs no solution folder. `validate` and install report bad lines at their line (a mode that isn't three octal digits or sets setuid, setgid or sticky; a path that leaves the working copy, isn't in the finished work, is in `.removed` or is listed twice; a folder that would lock its owner out) and a `.modes` file inside a solution folder; `validate` also reports a list with no matching lesson folder. Show answer ends with a **File modes** entry (`kit/backup.sh: 750 (rwxr-x---)`). On Windows setting modes does nothing, and `validate` notes each lesson it couldn't set them for.
+- The list is a plain file, not a dotfile, so apps and servers before 0.15.0 carry it in downloads and packages and ignore it (a dotfile in the solution folder would make their install refuse the module). On them, preview and `validate` of a lesson that needs its modes fail; learners' checks are unaffected. AUTHORING section 9.
+
 ## [0.14.0] - 2026-11-03
 
 Phase 15: the app name and each person's theme (server role).
