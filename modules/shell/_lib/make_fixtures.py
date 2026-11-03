@@ -1059,7 +1059,10 @@ def shipment_report(rows):
     top = max(rows, key=lambda r: r[3])
     assert sum(1 for r in rows if r[3] == top[3]) == 1, "heaviest must be unique"
     over = sum(1 for r in rows if r[4] > 50000)
-    assert any(r[4] == 50000 for r in rows), "a row at exactly 50000 pins >"
+    at = sum(1 for r in rows if r[4] == 50000)
+    # Two rows at exactly 50000: then >= counts over + 2, and a header that
+    # isn't skipped (cost_cents > 50000 is true as text) counts over + 1.
+    assert at == 2, "two rows at exactly 50000 pin >, apart from the header"
     cats = [f"{c} {totals[c]}" for c in sorted(totals)]
     avg = []
     for c in sorted(totals):
@@ -1076,7 +1079,8 @@ def shipment_report(rows):
         "heaviest": f"Heaviest: {top[0]} ({top[3]} kg)",
         "heaviest_text": f"Heaviest: {text_top[0]} ({text_top[3]} kg)",
         "over": f"Over $500: {over}",
-        "over_ge": f"Over $500: {over + sum(1 for r in rows if r[4] == 50000)}",
+        "over_ge": f"Over $500: {over + at}",
+        "over_header": f"Over $500: {over + 1}",
         "avg": avg,
     }
 
@@ -1084,6 +1088,9 @@ def shipment_report(rows):
 def csv_text(rows):
     return text(["id,depot,category,weight_kg,cost_cents"] +
                 [f"{r[0]},{r[1]},{r[2]},{r[3]},{r[4]}" for r in rows])
+
+
+SEED_B = 8101
 
 
 def ch8():
@@ -1171,7 +1178,7 @@ def ch8():
 
     lesson = f"{c}/11-csv-summary"
     plan_a = {
-        "cold-chain": (["Cold chain", "cold-chain", "COLD CHAIN"], 30, 6, 0, 1234500, 15000, 48000),
+        "cold-chain": (["Cold chain", "cold-chain", "COLD CHAIN"], 30, 6, 1, 1234500, 15000, 48000),
         "general": (["General", "general", "GENERAL"], 22, 2, 1, 845210, 20000, 49000),
         "hazardous": (["Hazardous", "HAZARDOUS", "hazardous"], 8, 1, 0, 120400, 3000, 15000),
     }
@@ -1180,9 +1187,11 @@ def ch8():
     plan_b = {
         "cold-chain": (["Cold Chain", "cold chain", "Cold-Chain"], 17, 3, 1, None, 12000, 47000),
         "general": (["general", "General"], 21, 2, 0, None, 18000, 46000),
-        "oversize": (["Oversize", "OVERSIZE"], 9, 1, 0, None, 30000, 49000),
+        "oversize": (["Oversize", "OVERSIZE"], 9, 1, 1, None, 30000, 49000),
     }
-    rows_b = shipments(rng, [f"S-{n:04d}" for n in range(501, 548)], plan_b,
+    # The second month has its own generator, so a change to the first file
+    # leaves it alone.
+    rows_b = shipments(Lcg(SEED_B), [f"S-{n:04d}" for n in range(501, 548)], plan_b,
                        heavy=(32, 1046), light={3: 97, 40: 72})
     rep_a, rep_b = shipment_report(rows_a), shipment_report(rows_b)
     assert rep_a["count"] == "Shipments: 60"
@@ -1239,10 +1248,10 @@ def ch8():
     block(lesson,
           count_a=rep_a["count"], cats_a=rep_a["cats"], names_a=rep_a["names"],
           heaviest_a=rep_a["heaviest"], heaviest_text_a=rep_a["heaviest_text"],
-          over_a=rep_a["over"], over_ge_a=rep_a["over_ge"], avg_a=rep_a["avg"],
+          over_a=rep_a["over"], over_ge_a=rep_a["over_ge"], over_header_a=rep_a["over_header"], avg_a=rep_a["avg"],
           count_b=rep_b["count"], cats_b=rep_b["cats"], names_b=rep_b["names"],
           heaviest_b=rep_b["heaviest"], heaviest_text_b=rep_b["heaviest_text"],
-          over_b=rep_b["over"], over_ge_b=rep_b["over_ge"], avg_b=rep_b["avg"],
+          over_b=rep_b["over"], over_ge_b=rep_b["over_ge"], over_header_b=rep_b["over_header"], avg_b=rep_b["avg"],
           header_count_a=f"Shipments: {len(rows_a) + 1}")
 
 

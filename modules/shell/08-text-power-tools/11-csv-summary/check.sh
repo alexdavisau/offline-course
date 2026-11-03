@@ -18,24 +18,26 @@ hazardous'
 heaviest_a='Heaviest: S-0042 (812 kg)'
 heaviest_text_a='Heaviest: S-0007 (95 kg)'
 over_a='Over $500: 9'
-over_ge_a='Over $500: 10'
+over_ge_a='Over $500: 11'
+over_header_a='Over $500: 10'
 avg_a='AVG cold-chain 411.50
 AVG general 384.19
 AVG hazardous 150.50'
 count_b='Shipments: 47'
-cats_b='cold-chain 639307
-general 751229
-oversize 364329'
+cats_b='cold-chain 668045
+general 723390
+oversize 401645'
 names_b='cold-chain
 general
 oversize'
 heaviest_b='Heaviest: S-0533 (1046 kg)'
 heaviest_text_b='Heaviest: S-0504 (97 kg)'
 over_b='Over $500: 6'
-over_ge_b='Over $500: 7'
-avg_b='AVG cold-chain 376.06
-AVG general 357.73
-AVG oversize 404.81'
+over_ge_b='Over $500: 8'
+over_header_b='Over $500: 7'
+avg_b='AVG cold-chain 392.97
+AVG general 344.47
+AVG oversize 446.27'
 header_count_a='Shipments: 61'
 # --- end generated ---
 
@@ -76,6 +78,8 @@ names_ok() {
     lines=$(cat_lines "$1")
     if [ -z "$lines" ]; then
         fail "report.sh prints no category lines: one per category, its name, a space and its total"
+    elif printf '%s\n' "$lines" | awk '{ print $1 }' | grep -qix 'category'; then
+        fail "the header line's category column is printed as a category: skip the header with NR > 1"
     elif printf '%s\n' "$lines" | awk '{ $NF = ""; print }' | grep -q '[A-Z]'; then
         fail "a category name still has capitals: make the names lower case with tr 'A-Z' 'a-z'"
     elif printf '%s\n' "$lines" | awk 'NF != 2' | grep -q .; then
@@ -192,6 +196,8 @@ over)
             :
         elif [ "$got_b" = "$over_a" ]; then
             same_as_a "Over \$500: line"
+        elif [ "$got_b" = "$over_header_b" ]; then
+            fail "with another month's file, the Over \$500: count includes the header line: skip the header with NR > 1"
         else
             fail "with another month's file, the Over \$500: count is wrong: count the rows of the file named by \$1 whose cost_cents is above 50000"
         fi
@@ -201,8 +207,10 @@ over)
         fail "bash stopped at \$5, an unset argument: in double quotes, the shell reads \$500 as \$5 then 00. Put that text in single quotes, or write \\\$500"
     elif [ -z "$got" ]; then
         missing "Over \$500:"
+    elif [ "$got" = "$over_header_a" ]; then
+        fail "the Over \$500: count includes the header line (awk compares the word cost_cents with 50000 as text): skip the header with NR > 1"
     elif [ "$got" = "$over_ge_a" ]; then
-        fail "the Over \$500: count includes a shipment of exactly 50000 cents: more than means >, not >="
+        fail "the Over \$500: count includes the shipments of exactly 50000 cents: more than means >, not >="
     else
         fail "the Over \$500: line should count the shipments whose cost_cents (field 5) is above 50000, skipping the header"
     fi

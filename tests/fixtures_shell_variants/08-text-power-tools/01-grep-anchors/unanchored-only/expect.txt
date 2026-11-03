@@ -1,0 +1,2 @@
+# grep -v '#' config/sshd_config > active.txt
+- fail missing the SetEnv line

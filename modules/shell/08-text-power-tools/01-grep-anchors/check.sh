@@ -43,7 +43,7 @@ if [ "$got" = "$want" ]; then
     exit 0
 elif is_blank "$f"; then
     fail "active.txt is empty — keep the lines that aren't comments or blank"
-elif [ "$got" = "$no_hash" ]; then
+elif [ "$got" = "$no_hash" ] || { ! grep -q 'SetEnv' "$f" && ! grep -q '^#' "$f"; }; then
     fail "active.txt is missing the SetEnv line, whose value holds a #: a comment is a # at the start of a line, so anchor it, '^#'"
 elif ! grep -qv '^#' "$f"; then
     fail "active.txt holds only the comment lines: that's the opposite. Add -v to drop them"

@@ -67,11 +67,11 @@ No field in these files holds a comma, so `-F,` is safe here (the limit from the
 
 ## Example
 
-One step of the pattern, for a different job: the biggest cake order in a bakery's CSV (`id,cake,serves`).
+One step of the pattern, for a different job: how many different cakes a bakery's CSV (`id,cake,serves`) holds.
 
 ```
-$ awk -F, 'NR > 1 { print $3, $1 }' cakes.csv | sort -rn | head -n 1
-40 C-118
+$ awk -F, 'NR > 1 { print $2 }' cakes.csv | sort -u | wc -l
+5
 ```
 
 Your prompt and paths will look different.
@@ -111,7 +111,7 @@ Five goals and a stretch, each checked on its own. Each goal runs a copy of `rep
 - **category names cleaned:** every category appears once, in lower case with hyphens.
 - **totals per category, in name order:** the category lines, each with its total `cost_cents`, sorted by name.
 - **heaviest shipment named:** the `Heaviest:` line, with weights compared as numbers.
-- **expensive shipments counted:** the `Over $500:` line counts `cost_cents` above 50000; a shipment of exactly 50000 isn't counted.
+- **expensive shipments counted:** the `Over $500:` line counts `cost_cents` above 50000; shipments of exactly 50000 aren't counted, and nor is the header line.
 - **average per category in dollars (stretch):** one `AVG` line per category, in any order.
 
 Runs of spaces count as one, so a Mac's padded `wc` passes. Every line that doesn't start `Shipments:`, `Heaviest:`, `Over` or `AVG` counts as a category line.

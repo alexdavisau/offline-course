@@ -1,48 +1,48 @@
 id,depot,category,weight_kg,cost_cents
-S-0501,Sydney,general,401,32422
-S-0502,Hobart,General,394,23256
-S-0503,Perth,Oversize,777,38643
-S-0504,Perth,Cold Chain,97,43855
-S-0505,Hobart,cold chain,185,51827
-S-0506,Melbourne,OVERSIZE,327,33813
-S-0507,Melbourne,general,241,45828
-S-0508,Adelaide,General,903,23629
-S-0509,Hobart,general,928,20735
-S-0510,Brisbane,General,406,32536
-S-0511,Darwin,Cold-Chain,746,31114
-S-0512,Canberra,general,703,89150
-S-0513,Canberra,Cold Chain,791,26023
-S-0514,Hobart,cold chain,358,14233
-S-0515,Adelaide,General,332,41265
-S-0516,Brisbane,general,409,40209
-S-0517,Melbourne,Cold-Chain,744,45628
-S-0518,Melbourne,Oversize,359,51100
-S-0519,Perth,Cold Chain,493,50000
-S-0520,Darwin,cold chain,797,44866
-S-0521,Hobart,General,132,18125
-S-0522,Darwin,general,767,28966
-S-0523,Perth,OVERSIZE,235,36515
-S-0524,Perth,Oversize,477,45431
-S-0525,Melbourne,General,772,26141
-S-0526,Perth,Cold-Chain,346,68213
-S-0527,Adelaide,Cold Chain,177,37669
-S-0528,Brisbane,cold chain,630,14843
-S-0529,Canberra,OVERSIZE,926,32905
-S-0530,Brisbane,Oversize,682,42192
-S-0531,Darwin,general,441,37619
-S-0532,Melbourne,General,129,34665
-S-0533,Hobart,Cold-Chain,1046,12696
-S-0534,Perth,general,237,28064
-S-0535,Brisbane,General,232,80639
-S-0536,Brisbane,Cold Chain,535,44282
-S-0537,Sydney,OVERSIZE,615,48545
-S-0538,Hobart,cold chain,507,76910
-S-0539,Adelaide,Cold-Chain,177,18767
-S-0540,Canberra,general,239,34993
-S-0541,Perth,General,72,22213
-S-0542,Darwin,general,623,28006
-S-0543,Hobart,Cold Chain,518,27257
-S-0544,Brisbane,General,811,26502
-S-0545,Hobart,general,584,36266
-S-0546,Canberra,cold chain,597,31124
-S-0547,Canberra,Oversize,266,35185
+S-0501,Darwin,Cold Chain,708,70906
+S-0502,Sydney,Oversize,871,43393
+S-0503,Adelaide,general,631,38621
+S-0504,Canberra,General,97,31911
+S-0505,Hobart,OVERSIZE,814,30336
+S-0506,Melbourne,cold chain,253,50000
+S-0507,Melbourne,general,585,53229
+S-0508,Sydney,Cold-Chain,801,37078
+S-0509,Perth,Cold Chain,891,44978
+S-0510,Canberra,General,137,29610
+S-0511,Sydney,Oversize,265,47291
+S-0512,Brisbane,cold chain,533,20730
+S-0513,Perth,general,249,22964
+S-0514,Hobart,General,357,41188
+S-0515,Sydney,general,200,18998
+S-0516,Hobart,General,503,45347
+S-0517,Perth,general,937,27510
+S-0518,Hobart,Cold-Chain,395,23637
+S-0519,Melbourne,Cold Chain,623,33262
+S-0520,Melbourne,cold chain,591,34355
+S-0521,Adelaide,General,533,36117
+S-0522,Hobart,Cold-Chain,826,73414
+S-0523,Brisbane,Cold Chain,248,43211
+S-0524,Darwin,cold chain,652,19275
+S-0525,Canberra,general,135,38006
+S-0526,Canberra,General,925,38996
+S-0527,Hobart,OVERSIZE,378,44020
+S-0528,Adelaide,Cold-Chain,850,19941
+S-0529,Brisbane,Oversize,211,33399
+S-0530,Melbourne,OVERSIZE,360,63345
+S-0531,Melbourne,general,159,22633
+S-0532,Perth,General,505,19546
+S-0533,Perth,general,1046,41192
+S-0534,Sydney,Cold Chain,778,38162
+S-0535,Perth,cold chain,881,37537
+S-0536,Melbourne,General,758,45034
+S-0537,Perth,Oversize,817,42221
+S-0538,Adelaide,OVERSIZE,195,47640
+S-0539,Darwin,general,207,21255
+S-0540,Hobart,Cold-Chain,501,55025
+S-0541,Adelaide,Cold Chain,72,30494
+S-0542,Brisbane,General,866,41978
+S-0543,Canberra,Oversize,506,50000
+S-0544,Brisbane,general,912,65744
+S-0545,Darwin,General,687,23445
+S-0546,Melbourne,cold chain,563,36040
+S-0547,Hobart,general,169,20066
