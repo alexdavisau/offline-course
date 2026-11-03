@@ -201,4 +201,59 @@ t "drvfs one not" "$(yes_ looks_like_drvfs dv2)" no
 t "drvfs empty" "$(yes_ looks_like_drvfs dv3)" no
 t "drvfs 666" "$(yes_ looks_like_drvfs dv4)" no
 
+# squeezed: padding inside and before a line made single, blank lines kept.
+printf 'orders.txt has       12 lines\r\n\n  a\tb  \n\n' > sq1
+t "squeezed" "$(squeezed sq1)" "$(printf 'orders.txt has 12 lines\n\na b')"
+
+# script_ready: missing, blank, CRLF and fine.
+printf '#!/usr/bin/env bash\r\necho hi\r\n' > crlf.sh
+printf '  \n' > blank.sh
+printf '#!/usr/bin/env bash\necho hi\n' > ok.sh
+t "script_ready missing" "$(script_ready none.sh)" '{"fail": "there'"'"'s no none.sh in the work folder — press Reset to get it back"}'
+t "script_ready missing status" "$(script_ready none.sh >/dev/null; echo "$?")" 1
+t "script_ready blank" "$(script_ready blank.sh | grep -c empty)" 1
+t "script_ready crlf" "$(script_ready crlf.sh | grep -c 'line endings')" 1
+t "script_ready ok" "$(script_ready ok.sh; echo "$?")" 0
+
+# is_gzip and tar_names: compressed or not; ./ prefixes, folders and ._ files dropped.
+mkdir -p tn/box "tn/Q3 box"
+printf 'a\n' > tn/box/a.txt
+printf 'b\n' > tn/box/b.txt
+printf 'c\n' > "tn/Q3 box/c d.txt"
+printf 'x\n' > tn/box/._a.txt
+(cd tn && tar -czf ../tn1.tar.gz box && tar -cf ../tn2.tar box && tar -czf ../tn3.tar.gz . && tar -czf ../tn4.tar.gz "Q3 box")
+t "is_gzip yes" "$(yes_ is_gzip tn1.tar.gz)" yes
+t "is_gzip no" "$(yes_ is_gzip tn2.tar)" no
+t "is_gzip missing" "$(yes_ is_gzip none.tar.gz)" no
+t "tar_names" "$(tar_names tn1.tar.gz)" "$(printf 'box/a.txt\nbox/b.txt')"
+t "tar_names dot" "$(tar_names tn3.tar.gz | grep -c '^box/')" 2
+t "tar_names dot prefix" "$(tar_names tn3.tar.gz | grep -c '^\./')" 0
+t "tar_names space" "$(tar_names tn4.tar.gz)" "Q3 box/c d.txt"
+t "tar_names unreadable" "$(tar_names sq1)" ""
+
+# run_copy: a copy, swaps, the date shim, exit code and streams; the working
+# copy is untouched. In a subshell, since run_copy sets its own EXIT trap.
+mkdir rc && cd rc || exit 1
+printf 'one\n' > data.txt
+printf '#!/usr/bin/env bash\necho "$# $1"\ncat data.txt\ndate +%%Y-%%m-%%d\necho oops >&2\necho changed > data.txt\nexit 3\n' > s.sh
+got=$(
+    RUN_SWAP='printf "two\n" > data.txt'
+    RUN_DATE=2031-02-14
+    run_copy s.sh 'a b'
+    printf '%s|' "$RUN_CODE" "$(cat "$RUN_OUT")" "$(cat "$RUN_ERR")" "$(cat "$RUN_DIR/../code")" "$(cat "$RUN_DIR/data.txt")"
+    RUN_SWAP=
+    RUN_DATE=
+    run_copy s.sh
+    printf '%s|' "$(sed -n 3p "$RUN_OUT" | grep -c 2031-02-14)"
+    printf 'more\n' >> "$RUN_DIR/data.txt"
+    run_again s.sh x
+    printf '%s|%s' "$(sed -n 2p "$RUN_OUT")" "$_RUN_TOP"
+)
+top=${got##*|}
+got=${got%|*}
+t "run_copy" "$got" "$(printf '3|1 a b\ntwo\n2031-02-14|oops|3|changed|0|changed')"
+t "run_copy cleans up" "$(yes_ test -d "$top")" no
+t "run_copy leaves the work alone" "$(cat data.txt)" one
+cd .. || exit 1
+
 if [ "$bad" -eq 0 ]; then echo "ok: shellcheck.sh"; else echo "$bad failed"; exit 1; fi
