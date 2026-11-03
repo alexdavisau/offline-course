@@ -86,7 +86,12 @@ fn solution(m: &Module, l: &Lesson, work: &Path) {
         .join("solutions")
         .join(&l.chapter_dir)
         .join(&l.lesson_dir);
-    copy_dir(&sol, work);
+    // A lesson whose task only changes file modes has no solution folder
+    // (AUTHORING section 9); those lessons postdate the migration, so their
+    // verdicts aren't compared.
+    if sol.is_dir() {
+        copy_dir(&sol, work);
+    }
     if let Ok(text) = fs::read_to_string(sol.join(".removed")) {
         for line in text.lines().map(str::trim) {
             if line.is_empty() || line.starts_with('#') {
