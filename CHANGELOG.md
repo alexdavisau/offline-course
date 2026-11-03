@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-04
+
+Phase 16, first part: Shell 0.3.0 (chapters 3 to 5) and file modes in solutions.
+
 ### Added
 
 - Shell 0.3.0: three new chapters, **Reading and redirecting** (`head`, `tail`, `wc`, standard output and standard error, `>>`, `2>`, `2>&1`, SHA-256 fingerprints, `diff`), **Pipes and filters** (`|`, `grep`, `grep -i`, `grep -v`, `cut`, `sort`, `sort -u`, `uniq -c`) and **Finding things** (`find` by name, type and age, `grep -r`, `xargs`, `find -print0` with `xargs -0`), 30 lessons, each chapter ending in a project for Larkspur Freight's IT lead. The course grows from 26 to 56 lessons. Re-import it on each server.
