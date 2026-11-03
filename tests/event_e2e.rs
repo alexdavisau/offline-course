@@ -1787,23 +1787,25 @@ async fn case_fixtures_untouched() {
     // folders (their own content, as a new module would be). Chapters 0 to 2
     // stay pinned: any other edit to them trips the guard. Chapter 6 (its
     // folder, and its solutions folder with the `.modes` lists in it) follows
-    // on the same branch, on the same terms, and so does chapter 7.
+    // on the same branch, on the same terms, and so do chapters 7 and 8.
     const P16_SHELL: [&str; 3] = [
         "modules/shell/_lib/make_fixtures.py",
         "modules/shell/_lib/shellcheck.sh",
         "modules/shell/_lib/test_shellcheck.sh",
     ];
-    const P16_SHELL_NEW: [&str; 10] = [
+    const P16_SHELL_NEW: [&str; 12] = [
         "modules/shell/03-reading-and-redirecting/",
         "modules/shell/04-pipes-and-filters/",
         "modules/shell/05-finding-things/",
         "modules/shell/06-permissions-and-environment/",
         "modules/shell/07-shell-scripts/",
+        "modules/shell/08-text-power-tools/",
         "modules/shell/solutions/03-reading-and-redirecting/",
         "modules/shell/solutions/04-pipes-and-filters/",
         "modules/shell/solutions/05-finding-things/",
         "modules/shell/solutions/06-permissions-and-environment/",
         "modules/shell/solutions/07-shell-scripts/",
+        "modules/shell/solutions/08-text-power-tools/",
     ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {

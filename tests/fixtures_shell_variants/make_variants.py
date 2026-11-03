@@ -451,6 +451,157 @@ VARIANTS += [
 ]
 
 
+C8 = "08-text-power-tools"
+
+REPORT = [
+    SB,
+    "set -euo pipefail",
+    'file="$1"',
+    "rows=$(awk -F, 'NR > 1 { print $1 }' \"$file\" | wc -l)",
+    'echo "Shipments: $rows"',
+    "tr 'A-Z ' 'a-z-' < \"$file\" | awk -F, 'NR > 1 { total[$3] += $5 } END { for (c in total) print c, total[c] }' | sort",
+    "top=$(awk -F, 'NR > 1 { print $4, $1 }' \"$file\" | sort -rn | head -n 1)",
+    "kg=$(echo \"$top\" | awk '{ print $1 }')",
+    "id=$(echo \"$top\" | awk '{ print $2 }')",
+    'echo "Heaviest: $id ($kg kg)"',
+    "over=$(awk -F, 'NR > 1 && $5 > 50000 { print $1 }' \"$file\" | wc -l)",
+    "echo 'Over $500:' \"$over\"",
+    "tr 'A-Z ' 'a-z-' < \"$file\" | awk -F, 'NR > 1 { total[$3] += $5; n[$3]++ } END { for (c in total) printf \"AVG %s %.2f\\n\", c, total[c] / n[c] / 100 }' | sort",
+]
+
+
+def report(*edits):
+    """REPORT with (old, new) line swaps; new None drops the line."""
+    lines = list(REPORT)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc("report.sh", *lines)
+
+
+R_CATS = REPORT[5]
+R_TOP = REPORT[6]
+R_OVER = REPORT[10]
+R_AVG = REPORT[12]
+ALL_REPORT = ["counted pass", "cleaned pass", "totals pass", "heaviest pass", "over pass", "average pass"]
+TYPED_REPORT = sc("report.sh", SB,
+                  "echo 'Shipments: 60'", "echo 'cold-chain 1234500'", "echo 'general 845210'",
+                  "echo 'hazardous 120400'", "echo 'Heaviest: S-0042 (812 kg)'", "echo 'Over $500: 9'",
+                  "echo 'AVG cold-chain 411.50'", "echo 'AVG general 384.19'", "echo 'AVG hazardous 150.50'")
+NAMED = ("for c in cold-chain general hazardous; do "
+         "t=$(tr 'A-Z ' 'a-z-' < \"$file\" | awk -F, -v c=\"$c\" '$3 == c { t += $5 } END { print t }'); "
+         'echo "$c $t"; done')
+
+VARIANTS += [
+    # grep-anchors
+    (f"{C8}/01-grep-anchors", "ok", "starter", "grep -v '^#' config/sshd_config | grep -v '^$' > active.txt", ["- pass"]),
+    (f"{C8}/01-grep-anchors", "ok-two-e", "starter", "grep -v -e '^#' -e '^$' config/sshd_config > active.txt", ["- pass"]),
+    (f"{C8}/01-grep-anchors", "ok-capital-first", "starter", "grep '^[A-Z]' config/sshd_config > active.txt", ["- pass"]),
+    (f"{C8}/01-grep-anchors", "unanchored", "starter", "grep -v '#' config/sshd_config | grep -v '^$' > active.txt", ["- fail missing the SetEnv line"]),
+    (f"{C8}/01-grep-anchors", "blanks-left", "starter", "grep -v '^#' config/sshd_config > active.txt", ["- fail still has blank lines"]),
+    (f"{C8}/01-grep-anchors", "comments-left", "starter", "grep -v '^$' config/sshd_config > active.txt", ["- fail still has comment lines"]),
+    (f"{C8}/01-grep-anchors", "no-v", "starter", "grep '^#' config/sshd_config > active.txt", ["- fail only the comment lines"]),
+    # tr
+    (f"{C8}/02-tr", "ok", "starter", "tr -d '\\r' < users-export.txt | tr 'A-Z' 'a-z' > users.txt", ["- pass"]),
+    (f"{C8}/02-tr", "ok-classes", "starter", "tr -d '\\r' < users-export.txt | tr '[:upper:]' '[:lower:]' > users.txt", ["- pass"]),
+    (f"{C8}/02-tr", "ok-cat-pipe", "starter", "cat users-export.txt | tr 'A-Z' 'a-z' | tr -d '\\r' > users.txt", ["- pass"]),
+    (f"{C8}/02-tr", "cr-left", "starter", "tr 'A-Z' 'a-z' < users-export.txt > users.txt", ["- fail still has Windows line endings"]),
+    (f"{C8}/02-tr", "caps-left", "starter", "tr -d '\\r' < users-export.txt > users.txt", ["- fail still have capitals"]),
+    (f"{C8}/02-tr", "upper", "starter", "tr -d '\\r' < users-export.txt | tr 'a-z' 'A-Z' > users.txt", ["- fail all in capitals"]),
+    (f"{C8}/02-tr", "file-arg", "starter", "tr 'A-Z' 'a-z' users-export.txt > users.txt", ["- fail tr takes no file name"]),
+    (f"{C8}/02-tr", "newlines-deleted", "starter", "tr -d '\\r\\n' < users-export.txt | tr 'A-Z' 'a-z' > users.txt", ["- fail run together"]),
+    # sed-substitute
+    (f"{C8}/04-sed-substitute", "ok", "starter", "sed 's#http://#https://#g' links.txt > links-secure.txt", ["- pass"]),
+    (f"{C8}/04-sed-substitute", "ok-escaped", "starter", "sed 's/http:\\/\\//https:\\/\\//g' links.txt > links-secure.txt", ["- pass"]),
+    (f"{C8}/04-sed-substitute", "ok-colon", "starter", "sed 's|http:|https:|g' links.txt > links-secure.txt", ["- pass"]),
+    (f"{C8}/04-sed-substitute", "httpss", "starter", "sed 's/http/https/g' links.txt > links-secure.txt", ["- fail became httpss"]),
+    (f"{C8}/04-sed-substitute", "no-g", "starter", "sed 's#http://#https://#' links.txt > links-secure.txt", ["- fail add g"]),
+    (f"{C8}/04-sed-substitute", "copied", "starter", "cp links.txt links-secure.txt", ["- fail the same as links.txt"]),
+    (f"{C8}/04-sed-substitute", "overwrote", "starter", "sed 's#http://#https://#g' links.txt > links.txt", ["- fail links.txt has changed"]),
+    # sed-whole-line
+    (f"{C8}/05-sed-whole-line", "ok", "starter",
+     "sed -e 's/^PermitRootLogin .*/PermitRootLogin no/' -e 's/^PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > sshd_config.hardened",
+     ["- pass"]),
+    (f"{C8}/05-sed-whole-line", "ok-semicolon", "starter",
+     "sed 's/^PermitRootLogin .*/PermitRootLogin no/; s/^PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > sshd_config.hardened",
+     ["- pass"]),
+    (f"{C8}/05-sed-whole-line", "unanchored", "starter",
+     "sed -e 's/PermitRootLogin .*/PermitRootLogin no/' -e 's/PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > sshd_config.hardened",
+     ["- fail changed too"]),
+    (f"{C8}/05-sed-whole-line", "one-only", "starter",
+     "sed 's/^PermitRootLogin .*/PermitRootLogin no/' config/sshd_config > sshd_config.hardened", ["- fail only one of the two"]),
+    (f"{C8}/05-sed-whole-line", "yes-to-no", "starter", "sed 's/yes/no/' config/sshd_config > sshd_config.hardened", ["- fail other settings changed"]),
+    (f"{C8}/05-sed-whole-line", "in-config", "starter",
+     "sed -e 's/^PermitRootLogin .*/PermitRootLogin no/' -e 's/^PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > config/sshd_config.hardened",
+     ["- fail in the config folder"]),
+    (f"{C8}/05-sed-whole-line", "overwrote", "starter",
+     "sed 's/^PermitRootLogin .*/PermitRootLogin no/' config/sshd_config > config/sshd_config", ["- fail config/sshd_config has changed"]),
+    # awk-fields
+    (f"{C8}/07-awk-fields", "ok", "starter", "grep 'Failed password' logs/auth.log | awk '{ print $(NF-3) }' > attackers.txt", ["- pass"]),
+    (f"{C8}/07-awk-fields", "ok-awk-pattern", "starter", "awk '/Failed password/ { print $(NF-3) }' logs/auth.log > attackers.txt", ["- pass"]),
+    (f"{C8}/07-awk-fields", "field-9", "starter", "grep 'Failed password' logs/auth.log | awk '{ print $9 }' > attackers.txt", ["- fail aren't addresses"]),
+    (f"{C8}/07-awk-fields", "no-brackets", "starter", "grep 'Failed password' logs/auth.log | awk '{ print $NF-3 }' > attackers.txt", ["- fail Put the sum in brackets"]),
+    (f"{C8}/07-awk-fields", "all-lines", "starter", "awk '{ print $(NF-3) }' logs/auth.log > attackers.txt", ["- fail keep only the Failed password lines"]),
+    (f"{C8}/07-awk-fields", "sorted", "starter", "grep 'Failed password' logs/auth.log | awk '{ print $(NF-3) }' | sort -u > attackers.txt", ["- fail don't sort"]),
+    # awk-filter
+    (f"{C8}/08-awk-filter", "ok", "starter", "awk -F, 'NR > 1 && $2 > 5 { print $1, $3 }' readings.csv > warm.txt", ["- pass"]),
+    (f"{C8}/08-awk-filter", "ok-joined", "starter", "awk -F, 'NR > 1 && $2 > 5 { print $1 \"  \" $3 }' readings.csv > warm.txt", ["- pass"]),
+    (f"{C8}/08-awk-filter", "at-least", "starter", "awk -F, 'NR > 1 && $2 >= 5 { print $1, $3 }' readings.csv > warm.txt", ["- fail exactly 5 degrees"]),
+    (f"{C8}/08-awk-filter", "header", "starter", "awk -F, '$2 > 5 { print $1, $3 }' readings.csv > warm.txt", ["- fail skip it with NR > 1"]),
+    (f"{C8}/08-awk-filter", "no-F", "starter", "awk 'NR > 1 && $2 > 5 { print $1, $3 }' readings.csv > warm.txt", ["- fail Give it -F,"]),
+    (f"{C8}/08-awk-filter", "whole-lines", "starter", "awk -F, 'NR > 1 && $2 > 5' readings.csv > warm.txt", ["- fail holds whole lines"]),
+    (f"{C8}/08-awk-filter", "swapped", "starter", "awk -F, 'NR > 1 && $2 > 5 { print $3, $1 }' readings.csv > warm.txt", ["- fail the room first"]),
+    # awk-sums
+    (f"{C8}/09-awk-sums", "ok", "starter", "awk '{ n[$1]++ } END { for (k in n) print k, n[k] }' failed-pairs.txt > per-ip.txt", ["- pass"]),
+    (f"{C8}/09-awk-sums", "ok-sorted", "starter", "awk '{ n[$1]++ } END { for (k in n) print k, n[k] }' failed-pairs.txt | sort > per-ip.txt", ["- pass"]),
+    (f"{C8}/09-awk-sums", "ok-uniq-c", "starter", "cut -d ' ' -f 1 failed-pairs.txt | sort | uniq -c > per-ip.txt", ["- pass"]),
+    (f"{C8}/09-awk-sums", "per-user", "starter", "awk '{ n[$2]++ } END { for (k in n) print k, n[k] }' failed-pairs.txt > per-ip.txt", ["- fail counts the usernames"]),
+    (f"{C8}/09-awk-sums", "no-end", "starter", "awk '{ n[$1]++; print $1, n[$1] }' failed-pairs.txt > per-ip.txt", ["- fail more than one line"]),
+    (f"{C8}/09-awk-sums", "one-total", "starter", "awk '{ n++ } END { print n }' failed-pairs.txt > per-ip.txt", ["- fail not one total"]),
+    # csv-summary
+    (f"{C8}/11-csv-summary", "ok-all", "starter", report(), ALL_REPORT),
+    (f"{C8}/11-csv-summary", "ok-tail-padded", "starter",
+     report(("rows=$(awk -F, 'NR > 1 { print $1 }' \"$file\" | wc -l)", "rows=$(tail -n +2 \"$file\" | wc -l)"),
+            ('echo "Shipments: $rows"', 'echo "Shipments:     $rows"'),
+            ("echo 'Over $500:' \"$over\"", 'echo "Over \\$500: $over"')), ALL_REPORT),
+    (f"{C8}/11-csv-summary", "ok-after-run", "starter", report() + "\nbash report.sh shipments.csv > out.txt", ALL_REPORT),
+    (f"{C8}/11-csv-summary", "no-stretch", "starter", report((R_AVG, None)),
+     ["average fail no AVG lines", "counted pass", "cleaned pass", "totals pass", "heaviest pass", "over pass"]),
+    (f"{C8}/11-csv-summary", "typed", "starter", TYPED_REPORT,
+     ["counted fail still prints this month's", "cleaned fail still prints this month's", "totals fail still prints this month's",
+      "heaviest fail still prints this month's", "over fail still prints this month's", "average fail still prints this month's"]),
+    (f"{C8}/11-csv-summary", "ignores-argument", "starter", report(('file="$1"', "file=shipments.csv")),
+     ["counted fail still prints this month's", "totals fail still prints this month's", "heaviest fail still prints this month's",
+      "over fail still prints this month's"]),
+    (f"{C8}/11-csv-summary", "header-counted", "starter",
+     report(("rows=$(awk -F, 'NR > 1 { print $1 }' \"$file\" | wc -l)", "rows=$(wc -l < \"$file\")")),
+     ["counted fail includes the header", "totals pass", "over pass"]),
+    (f"{C8}/11-csv-summary", "not-cleaned", "starter",
+     report((R_CATS, "awk -F, 'NR > 1 { total[$3] += $5 } END { for (c in total) print c, total[c] }' \"$file\" | sort")),
+     ["cleaned fail still has capitals", "totals fail still has capitals", "counted pass", "heaviest pass"]),
+    (f"{C8}/11-csv-summary", "no-hyphens", "starter", report((R_CATS, R_CATS.replace("'A-Z ' 'a-z-'", "'A-Z' 'a-z'"))),
+     ["cleaned fail still has a space", "totals fail still has a space", "counted pass"]),
+    (f"{C8}/11-csv-summary", "reverse-order", "starter", report((R_CATS, R_CATS[:-len("sort")] + "sort -r")),
+     ["totals fail not in name order", "cleaned pass", "counted pass"]),
+    (f"{C8}/11-csv-summary", "named-categories", "starter", report((R_CATS, NAMED)),
+     ["cleaned fail not by naming this month's categories", "totals fail with another month's file", "counted pass", "heaviest pass"]),
+    (f"{C8}/11-csv-summary", "text-sort", "starter", report((R_TOP, R_TOP.replace("sort -rn", "sort -r"))),
+     ["heaviest fail sorted as text", "counted pass", "over pass"]),
+    (f"{C8}/11-csv-summary", "at-least-50000", "starter", report((R_OVER, R_OVER.replace("$5 > 50000", "$5 >= 50000"))),
+     ["over fail exactly 50000", "heaviest pass"]),
+    (f"{C8}/11-csv-summary", "dollar-in-double-quotes", "starter", report(("echo 'Over $500:' \"$over\"", 'echo "Over $500: $over"')),
+     ["over fail in double quotes", "counted pass"]),
+    (f"{C8}/11-csv-summary", "dollar-no-strict", "starter",
+     report(("set -euo pipefail", None), ("echo 'Over $500:' \"$over\"", 'echo "Over $500: $over"')),
+     ["over fail the line reads Over 00:", "counted pass"]),
+    (f"{C8}/11-csv-summary", "crash", "starter", report(('file="$1"', 'file="$1"\nawk -F, {')),
+     ["counted fail bash reported an error", "over fail bash reported an error"]),
+]
+
+
 def editable(lesson):
     with open(os.path.join(MODULE, lesson, "lesson.md"), encoding="utf-8") as f:
         text = f.read()

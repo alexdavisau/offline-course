@@ -1,0 +1,2 @@
+# sed 's#http://#https://#' links.txt > links-secure.txt
+- fail add g

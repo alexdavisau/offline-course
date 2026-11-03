@@ -1,0 +1,2 @@
+# sed 's/^PermitRootLogin .*/PermitRootLogin no/' config/sshd_config > config/sshd_config
+- fail config/sshd_config has changed

@@ -1,0 +1,2 @@
+# sed -e 's/^PermitRootLogin .*/PermitRootLogin no/' -e 's/^PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > sshd_config.hardened
+- pass

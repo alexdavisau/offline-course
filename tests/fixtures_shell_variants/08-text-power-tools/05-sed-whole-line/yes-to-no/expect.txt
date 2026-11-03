@@ -1,0 +1,2 @@
+# sed 's/yes/no/' config/sshd_config > sshd_config.hardened
+- fail other settings changed

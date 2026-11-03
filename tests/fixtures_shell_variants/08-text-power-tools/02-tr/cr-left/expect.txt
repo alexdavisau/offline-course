@@ -1,0 +1,2 @@
+# tr 'A-Z' 'a-z' < users-export.txt > users.txt
+- fail still has Windows line endings

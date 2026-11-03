@@ -1,0 +1,9 @@
+Shipments: 60
+cold-chain 1234500
+general 845210
+hazardous 120400
+Heaviest: S-0042 (812 kg)
+Over $500: 9
+AVG cold-chain 411.50
+AVG general 384.19
+AVG hazardous 150.50

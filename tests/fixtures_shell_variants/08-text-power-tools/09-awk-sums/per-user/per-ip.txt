@@ -1,0 +1,5 @@
+ubuntu 7
+admin 5
+oracle 3
+root 5
+test 4

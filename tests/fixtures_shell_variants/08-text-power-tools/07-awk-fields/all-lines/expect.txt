@@ -1,0 +1,2 @@
+# awk '{ print $(NF-3) }' logs/auth.log > attackers.txt
+- fail keep only the Failed password lines

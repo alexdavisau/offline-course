@@ -1,0 +1,2 @@
+# awk '/Failed password/ { print $(NF-3) }' logs/auth.log > attackers.txt
+- pass

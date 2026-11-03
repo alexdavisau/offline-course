@@ -1,0 +1,2 @@
+# grep '^#' config/sshd_config > active.txt
+- fail only the comment lines

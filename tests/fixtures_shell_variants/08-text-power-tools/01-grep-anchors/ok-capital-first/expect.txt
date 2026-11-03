@@ -1,0 +1,2 @@
+# grep '^[A-Z]' config/sshd_config > active.txt
+- pass
