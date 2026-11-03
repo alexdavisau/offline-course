@@ -1,0 +1,2 @@
+# chmod 744 kit/report.sh; chmod 600 kit/secrets.env
+- pass

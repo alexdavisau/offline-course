@@ -1,0 +1,4 @@
+# rm env.sh
+base solution
+envsh fail there's no env.sh
+byname fail there's no env.sh

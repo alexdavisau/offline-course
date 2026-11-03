@@ -1,0 +1,2 @@
+# export PATH="$PWD/bin:$PATH"; command -v depot-status > where.txt; depot-status > status.txt
+- fail isn't executable for you yet

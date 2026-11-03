@@ -1,0 +1,2 @@
+# sh setup.sh; find site -type f > world-writable.txt
+- fail lists every file

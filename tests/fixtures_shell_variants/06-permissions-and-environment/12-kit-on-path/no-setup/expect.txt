@@ -1,0 +1,2 @@
+# find kit -type f -perm -0002 > found.txt
+fixed fail run sh setup.sh first

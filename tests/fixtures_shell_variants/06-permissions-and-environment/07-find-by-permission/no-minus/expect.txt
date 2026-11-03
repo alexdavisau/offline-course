@@ -1,0 +1,2 @@
+# sh setup.sh; find site -type f -perm 0002 > world-writable.txt
+- fail put a minus in front

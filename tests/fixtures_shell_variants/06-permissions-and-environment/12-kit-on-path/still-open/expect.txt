@@ -1,0 +1,2 @@
+# sh setup.sh; find kit -type f -perm -0002 > found.txt
+fixed fail still world-writable

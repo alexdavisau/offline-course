@@ -1,0 +1,2 @@
+# chmod u+x bin/depot-status; export PATH="bin:$PATH"; command -v depot-status > where.txt; depot-status > status.txt
+- fail where.txt doesn't start with /: PATH has a relative folder in it

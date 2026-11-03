@@ -1,0 +1,2 @@
+DEPOT=sydney
+export DEPOT

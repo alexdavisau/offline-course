@@ -7,9 +7,16 @@ result is saved as an overlay: new and changed files, and a `.removed` list for
 files that went. So each variant is a real working copy, not a hand-made guess.
 tests/shell_lessons.rs then checks each one under sh, dash, bash and bash --posix.
 
-Usage, from the repository root:  python3 tests/fixtures_shell_variants/make_variants.py
-It rewrites every variant folder it lists (and only those). Add rows to VARIANTS
-for new lessons.
+Usage, from the repository root:  python3 tests/fixtures_shell_variants/make_variants.py [PREFIX]
+It rewrites every variant folder it lists (and only those), or only those whose
+lesson starts with PREFIX (such as 06-). Add rows to VARIANTS for new lessons.
+
+File modes: the commands run with umask 022, on starter files set to 644 (base
+"starter") or 664 (base "starter664", the installer's other usual umask), with
+the solution's files 644 and its <lesson>.modes applied (base "solution"). Every
+file whose mode ends up other than 644, or that the commands changed, is listed
+in the variant's `.modes`, and
+tests/shell_lessons.rs sets the same modes, so a chmod mistake is recorded too.
 """
 
 import os
@@ -25,6 +32,7 @@ HERE = os.path.join(ROOT, "tests", "fixtures_shell_variants")
 C3 = "03-reading-and-redirecting"
 C4 = "04-pipes-and-filters"
 C5 = "05-finding-things"
+C6 = "06-permissions-and-environment"
 
 HEAD = "Tracker errors, night of 2 November"
 LOG_EXCERPT = (
@@ -169,6 +177,82 @@ VARIANTS = [
 ]
 
 
+CHMOD_OK = "chmod u+x kit/report.sh; chmod go= kit/secrets.env"
+OCTAL_OK = "chmod 750 kit/backup.sh; chmod 600 kit/api.key; chmod 640 kit/roster.csv"
+FIND_OK = "sh setup.sh; find site -type f -perm -0002 > world-writable.txt"
+ENV_OK = "echo 'export DEPOT=sydney' > env.sh; . ./env.sh; sh show-depot.sh > child.txt"
+PATH_OK = ("chmod u+x bin/depot-status; export PATH=\"$PWD/bin:$PATH\"; "
+           "command -v depot-status > where.txt; depot-status > status.txt")
+KIT_OK = (
+    "sh setup.sh; chmod u+x,go-w kit/bin/hello; chmod 600 kit/api.env; "
+    "find kit -type f -perm -0002 > found.txt; chmod o-w kit/drop/upload.txt; "
+    "echo 'export PATH=\"$PWD/kit/bin:$PATH\"' > env.sh; chmod 444 kit/README.txt"
+)
+# WSL with the working copy on /mnt/c and no metadata option: every file shows
+# 777 and chmod changes nothing, so the variant ends with every file 777.
+ALL_777 = "find . -type f -exec chmod 777 {} +"
+KIT_GOALS_PASS = ["run pass", "secrets pass", "envsh pass", "byname pass", "fixed pass", "readme pass"]
+
+VARIANTS += [
+    (f"{C6}/03-chmod", "ok", "starter", CHMOD_OK, ["- pass"]),
+    (f"{C6}/03-chmod", "ok-664", "starter664", CHMOD_OK, ["- pass"]),
+    (f"{C6}/03-chmod", "ok-exact", "starter", "chmod u+x,go-x kit/report.sh; chmod u=rw,go= kit/secrets.env", ["- pass"]),
+    (f"{C6}/03-chmod", "ok-numbers", "starter", "chmod 744 kit/report.sh; chmod 600 kit/secrets.env", ["- pass"]),
+    (f"{C6}/03-chmod", "not-set", "starter", "ls -l kit", ["- fail you can't run kit/report.sh yet", "- fail the group or others can still do something"]),
+    (f"{C6}/03-chmod", "plus-x", "starter", "chmod +x kit/report.sh; chmod go= kit/secrets.env", ["- fail +x with nobody in front"]),
+    (f"{C6}/03-chmod", "a-plus-x", "starter", "chmod a+x kit/report.sh; chmod go= kit/secrets.env", ["- fail +x with nobody in front"]),
+    (f"{C6}/03-chmod", "go-r-on-664", "starter664", "chmod u+x kit/report.sh; chmod go-r kit/secrets.env", ["- fail the group or others can still do something with kit/secrets.env"]),
+    (f"{C6}/03-chmod", "secrets-runnable", "starter", "chmod u+x kit/report.sh; chmod 700 kit/secrets.env", ["- fail kit/secrets.env can be run"]),
+    (f"{C6}/03-chmod", "drvfs", "starter", ALL_777, ["- fail WSL is ignoring chmod"]),
+    # WSL with metadata,umask=022: a starter shows 755 until chmod sets it.
+    (f"{C6}/03-chmod", "wsl-755-starters", "starter", "chmod 755 kit/report.sh kit/secrets.env; " + CHMOD_OK,
+     ["- fail the group or others can run kit/report.sh too", "- fail kit/secrets.env can be run"]),
+    (f"{C6}/04-chmod-octal", "ok", "starter", OCTAL_OK, ["- pass"]),
+    (f"{C6}/04-chmod-octal", "ok-664", "starter664", OCTAL_OK, ["- pass"]),
+    (f"{C6}/04-chmod-octal", "not-set", "starter", "ls -l kit", ["- fail kit/backup.sh isn't right yet"]),
+    (f"{C6}/04-chmod-octal", "others-wrong", "starter", "chmod 755 kit/backup.sh; chmod 600 kit/api.key; chmod 640 kit/roster.csv", ["- fail the others digit is wrong"]),
+    (f"{C6}/04-chmod-octal", "two-wrong", "starter", "chmod 570 kit/backup.sh; chmod 600 kit/api.key; chmod 640 kit/roster.csv", ["- fail the owner and group digits are wrong"]),
+    (f"{C6}/04-chmod-octal", "drvfs", "starter", ALL_777, ["- fail WSL is ignoring chmod"]),
+    (f"{C6}/07-find-by-permission", "ok", "starter", FIND_OK, ["- pass"]),
+    (f"{C6}/07-find-by-permission", "ok-664", "starter664", FIND_OK, ["- pass"]),
+    (f"{C6}/07-find-by-permission", "ok-dot", "starter", "sh setup.sh; find . -type f -perm -0002 > world-writable.txt", ["- pass"]),
+    (f"{C6}/07-find-by-permission", "ok-symbolic", "starter", "sh setup.sh; find site -type f -perm -o+w 2>/dev/null > world-writable.txt", ["- pass"]),
+    (f"{C6}/07-find-by-permission", "no-setup", "starter", "find site -type f -perm -0002 > world-writable.txt", ["- fail run sh setup.sh first"]),
+    (f"{C6}/07-find-by-permission", "no-minus", "starter", "sh setup.sh; find site -type f -perm 0002 > world-writable.txt", ["- fail put a minus in front"]),
+    (f"{C6}/07-find-by-permission", "no-perm", "starter", "sh setup.sh; find site -type f > world-writable.txt", ["- fail lists every file"]),
+    (f"{C6}/07-find-by-permission", "drvfs", "starter",
+     ALL_777 + "; find site -type f -perm -0002 > world-writable.txt; " + ALL_777, ["- fail WSL is ignoring chmod"]),
+    (f"{C6}/10-env-file", "ok", "starter", ENV_OK, ["- pass"]),
+    (f"{C6}/10-env-file", "ok-two-lines", "starter", "printf 'DEPOT=sydney\\nexport DEPOT\\n' > env.sh; . ./env.sh; sh show-depot.sh > child.txt", ["- pass"]),
+    (f"{C6}/10-env-file", "no-export", "starter", "echo 'DEPOT=sydney' > env.sh; . ./env.sh; sh show-depot.sh > child.txt", ["- fail the child saw nothing: env.sh sets DEPOT but doesn't export it"]),
+    (f"{C6}/10-env-file", "ran-with-sh", "starter", "echo 'export DEPOT=sydney' > env.sh; sh env.sh; sh show-depot.sh > child.txt", ["- fail child.txt is empty"]),
+    (f"{C6}/10-env-file", "no-env-file", "starter", "sh show-depot.sh > child.txt", ["- fail there's no env.sh"]),
+    (f"{C6}/10-env-file", "capital", "starter", "echo 'export DEPOT=Sydney' > env.sh; . ./env.sh; sh show-depot.sh > child.txt", ["- fail all in lower case"]),
+    (f"{C6}/11-path", "ok", "starter", PATH_OK, ["- pass"]),
+    (f"{C6}/11-path", "ok-664", "starter664", PATH_OK, ["- pass"]),
+    (f"{C6}/11-path", "ok-not-exported", "starter", PATH_OK.replace("export PATH", "PATH"), ["- pass"]),
+    (f"{C6}/11-path", "relative", "starter", PATH_OK.replace("$PWD/bin", "bin"), ["- fail where.txt doesn't start with /: PATH has a relative folder in it"]),
+    (f"{C6}/11-path", "not-executable", "starter", PATH_OK.replace("chmod u+x bin/depot-status; ", ""), ["- fail isn't executable for you yet"]),
+    (f"{C6}/11-path", "ran-with-sh", "starter", "chmod u+x bin/depot-status; sh bin/depot-status > status.txt", ["- fail there's no where.txt"]),
+    (f"{C6}/11-path", "drvfs", "starter", ALL_777 + "; " + PATH_OK + "; " + ALL_777, ["- fail WSL is ignoring chmod"]),
+    (f"{C6}/12-kit-on-path", "ok-typed", "starter", KIT_OK, KIT_GOALS_PASS),
+    (f"{C6}/12-kit-on-path", "ok-664", "starter664", KIT_OK, KIT_GOALS_PASS),
+    (f"{C6}/12-kit-on-path", "relative-path", "solution", "echo 'export PATH=\"kit/bin:$PATH\"' > env.sh", ["envsh fail adds a relative folder"]),
+    (f"{C6}/12-kit-on-path", "path-typed-out", "solution", "echo 'export PATH=\"/home/tom/ops/kit/bin:$PATH\"' > env.sh", ["envsh fail hello isn't found", "byname fail hello isn't found"]),
+    (f"{C6}/12-kit-on-path", "not-exported", "solution", "echo 'PATH=\"$PWD/kit/bin:$PATH\"' > env.sh", ["envsh pass", "byname pass"]),
+    (f"{C6}/12-kit-on-path", "no-env-file", "solution", "rm env.sh", ["envsh fail there's no env.sh", "byname fail there's no env.sh"]),
+    (f"{C6}/12-kit-on-path", "not-executable", "solution", "chmod 644 kit/bin/hello", ["run fail isn't executable for you yet", "byname fail", "secrets pass"]),
+    (f"{C6}/12-kit-on-path", "group-writable", "starter664", "chmod u+x kit/bin/hello", ["run fail the group or others can change kit/bin/hello"]),
+    (f"{C6}/12-kit-on-path", "secrets-open", "solution", "chmod 640 kit/api.env", ["secrets fail kit/api.env should give you read and write"]),
+    (f"{C6}/12-kit-on-path", "no-setup", "starter", "find kit -type f -perm -0002 > found.txt", ["fixed fail run sh setup.sh first"]),
+    (f"{C6}/12-kit-on-path", "still-open", "starter", "sh setup.sh; find kit -type f -perm -0002 > found.txt", ["fixed fail still world-writable"]),
+    (f"{C6}/12-kit-on-path", "drvfs", "starter",
+     ALL_777 + "; echo 'export PATH=\"$PWD/kit/bin:$PATH\"' > env.sh; find kit -type f -perm -0002 > found.txt; " + ALL_777,
+     ["run fail WSL is ignoring chmod", "secrets fail WSL is ignoring chmod", "fixed fail WSL is ignoring chmod", "envsh pass", "byname pass"]),
+    (f"{C6}/12-kit-on-path", "no-stretch", "solution", "chmod 644 kit/README.txt", ["readme fail", "run pass", "secrets pass", "fixed pass"]),
+]
+
+
 def editable(lesson):
     with open(os.path.join(MODULE, lesson, "lesson.md"), encoding="utf-8") as f:
         text = f.read()
@@ -180,7 +264,7 @@ def editable(lesson):
 
 def overlay_solution(lesson, work):
     sol = os.path.join(MODULE, "solutions", lesson)
-    for dirpath, _, files in os.walk(sol):
+    for dirpath, _, files in os.walk(sol):  # nothing for a modes-only lesson
         for name in files:
             src = os.path.join(dirpath, name)
             rel = os.path.relpath(src, sol)
@@ -189,6 +273,7 @@ def overlay_solution(lesson, work):
             dst = os.path.join(work, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(src, dst)
+            os.chmod(dst, 0o644)
     removed = os.path.join(sol, ".removed")
     if os.path.exists(removed):
         for line in open(removed, encoding="utf-8").read().splitlines():
@@ -199,6 +284,23 @@ def overlay_solution(lesson, work):
                     shutil.rmtree(p)
                 elif os.path.exists(p):
                     os.remove(p)
+    modes = sol + ".modes"
+    if os.path.exists(modes):
+        for line in open(modes, encoding="utf-8").read().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                mode, rel = line.split(" ", 1)
+                os.chmod(os.path.join(work, rel.strip()), int(mode, 8))
+
+
+def file_modes(root):
+    """Every file's mode, as {path: mode}."""
+    out = {}
+    for dirpath, _, files in os.walk(root):
+        for name in files:
+            p = os.path.join(dirpath, name)
+            out[os.path.relpath(p, root)] = os.stat(p).st_mode & 0o7777
+    return out
 
 
 def snapshot(root):
@@ -217,9 +319,11 @@ def build(lesson, name, base, commands, expect):
             dst = os.path.join(work, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(os.path.join(MODULE, lesson, rel), dst)
+            os.chmod(dst, 0o664 if base == "starter664" else 0o644)
         if base == "solution":
             overlay_solution(lesson, work)
         before = snapshot(work)
+        modes_before = file_modes(work)
         subprocess.run(["sh", "-c", commands], cwd=work, capture_output=True, timeout=60)
         after = snapshot(work)
         out = os.path.join(HERE, lesson, name)
@@ -231,6 +335,13 @@ def build(lesson, name, base, commands, expect):
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with open(dst, "wb") as f:
                     f.write(data)
+        # Every mode other than 644, and every mode the commands changed (a
+        # solution's 744 put back to 644 must be recorded too).
+        modes = {rel: m for rel, m in file_modes(work).items()
+                 if m != 0o644 or modes_before.get(rel, m) != m}
+        if modes:
+            with open(os.path.join(out, ".modes"), "w", encoding="utf-8") as f:
+                f.write("".join(f"{m:03o} {rel}\n" for rel, m in sorted(modes.items())))
         gone = sorted(rel for rel in before if rel not in after)
         if gone:
             with open(os.path.join(out, ".removed"), "w", encoding="utf-8") as f:
@@ -238,17 +349,22 @@ def build(lesson, name, base, commands, expect):
         lines = [f"# {commands}"]
         if base == "solution":
             lines.append("base solution")
+        if base == "starter664":
+            lines.append("starter 664")
         lines += expect
         with open(os.path.join(out, "expect.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
 
-def main():
-    for row in VARIANTS:
+def main(argv):
+    os.umask(0o022)
+    prefix = argv[0] if argv else ""
+    rows = [row for row in VARIANTS if row[0].startswith(prefix)]
+    for row in rows:
         build(*row)
-    print(f"wrote {len(VARIANTS)} variants")
+    print(f"wrote {len(rows)} variants")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

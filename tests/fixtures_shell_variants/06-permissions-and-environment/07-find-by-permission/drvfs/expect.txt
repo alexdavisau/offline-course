@@ -1,0 +1,2 @@
+# find . -type f -exec chmod 777 {} +; find site -type f -perm -0002 > world-writable.txt; find . -type f -exec chmod 777 {} +
+- fail WSL is ignoring chmod

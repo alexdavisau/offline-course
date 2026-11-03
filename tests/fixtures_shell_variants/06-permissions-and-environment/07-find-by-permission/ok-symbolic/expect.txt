@@ -1,0 +1,2 @@
+# sh setup.sh; find site -type f -perm -o+w 2>/dev/null > world-writable.txt
+- pass

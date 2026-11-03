@@ -1,0 +1,2 @@
+# find site -type f -perm -0002 > world-writable.txt
+- fail run sh setup.sh first

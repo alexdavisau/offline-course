@@ -1,0 +1,4 @@
+kit/drop/upload.txt
+kit/README.txt
+kit/api.env
+kit/bin/hello

@@ -1,0 +1,2 @@
+# find . -type f -exec chmod 777 {} +; chmod u+x bin/depot-status; export PATH="$PWD/bin:$PATH"; command -v depot-status > where.txt; depot-status > status.txt; find . -type f -exec chmod 777 {} +
+- fail WSL is ignoring chmod

@@ -1,0 +1,4 @@
+# echo 'export PATH="/home/tom/ops/kit/bin:$PATH"' > env.sh
+base solution
+envsh fail hello isn't found
+byname fail hello isn't found

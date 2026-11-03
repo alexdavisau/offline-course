@@ -1,0 +1,2 @@
+# chmod u+x,go-x kit/report.sh; chmod u=rw,go= kit/secrets.env
+- pass

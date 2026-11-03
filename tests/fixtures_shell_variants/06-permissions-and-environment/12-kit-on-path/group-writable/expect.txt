@@ -1,0 +1,3 @@
+# chmod u+x kit/bin/hello
+starter 664
+run fail the group or others can change kit/bin/hello

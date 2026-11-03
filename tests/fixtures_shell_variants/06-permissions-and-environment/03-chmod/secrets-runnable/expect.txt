@@ -1,0 +1,2 @@
+# chmod u+x kit/report.sh; chmod 700 kit/secrets.env
+- fail kit/secrets.env can be run
