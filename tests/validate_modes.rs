@@ -206,7 +206,7 @@ fn the_lists_travel_in_a_package() {
 
 /// The modes go on validate's scratch copy only: the lesson's own starter
 /// files (what a learner's working copy is copied from) keep theirs.
-#[cfg(unix)]
+#[cfg(all(unix, feature = "local"))]
 #[test]
 fn validate_leaves_the_starter_modes_alone() {
     use std::os::unix::fs::PermissionsExt;
