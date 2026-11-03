@@ -1782,7 +1782,7 @@ async fn case_fixtures_untouched() {
     // bump is in module.toml, already listed).
     const V0_10_1: [&str; 1] =
         ["modules/neovim-config/03-plugins-and-packages/04-pack-start/check.lua"];
-    // Phase 16, shell 0.3.0: two edited helper files, exactly, plus the new
+    // Phase 16, shell 0.3.0 and 0.4.0: two edited helper files, exactly, plus the new
     // generator and the new chapters 3 to 5 and their solutions, which are new
     // folders (their own content, as a new module would be). Chapters 0 to 2
     // stay pinned: any other edit to them trips the guard. Chapter 6 (its

@@ -358,7 +358,7 @@ fn migration_keeps_local_verdicts() {
     }
     // Lessons written after the migration have no "before" to keep. Each
     // later chapter is let in by name, so any other new entry still fails.
-    // Phase 16: shell 0.3.0, chapters 3 to 5, then chapters 6 to 8.
+    // Phase 16: shell 0.3.0 (chapters 3 to 5), then 0.4.0 (chapters 6 to 8).
     const AFTER_2C: [(&str, &str); 6] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
