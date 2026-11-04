@@ -1,0 +1,39 @@
+# Mistake variants for regex/dot (format: literals.toml).
+
+[[variant]]
+pattern = "R17"
+verdict = "fail"
+message = '''doesn't match "RA7", which it should'''
+
+[[variant]]
+pattern = "R..7"
+verdict = "fail"
+message = '''doesn't match "R17", which it should'''
+
+[[variant]]
+pattern = ".17"
+verdict = "fail"
+message = '''doesn't match "RA7"'''
+
+[[variant]]
+pattern = "R.7."
+verdict = "fail"
+message = '''doesn't match "R17"'''
+
+[[variant]]
+pattern = "..7"
+verdict = "fail"
+message = '''matches "S17", which it shouldn't'''
+
+[[variant]]
+pattern = "R..?7"
+verdict = "fail"
+message = '''matches "R117", which it shouldn't: it has two characters between R and 7'''
+
+[[variant]]
+pattern = "R.7"
+verdict = "pass"
+
+[[variant]]
+pattern = "R(.)7"
+verdict = "pass"

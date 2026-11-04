@@ -1,0 +1,22 @@
+mode = "whole"
+
+[[match]]
+text = "track.larkspur-freight.example"
+
+[[reject]]
+text = "Track.larkspur-freight.example"
+why = "capitals count"
+
+[[reject]]
+text = "track.larkspur-freight.examples"
+why = "the s at the end is extra"
+
+[[reject]]
+text = "trackxlarkspur-freight.example"
+hidden = true
+why = "an unescaped dot matches any character, which is how a lookalike domain slips through an allow-list"
+
+[[reject]]
+text = "track.larkspur-freightXexample"
+hidden = true
+why = "an unescaped dot matches any character, which is how a lookalike domain slips through an allow-list"

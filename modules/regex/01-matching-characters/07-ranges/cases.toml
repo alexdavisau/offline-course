@@ -1,0 +1,36 @@
+mode = "whole"
+
+[[match]]
+text = "B07"
+
+[[match]]
+text = "B42"
+
+[[match]]
+text = "B00"
+hidden = true
+
+[[match]]
+text = "B99"
+hidden = true
+
+[[reject]]
+text = "B7"
+why = "it has one digit, not two"
+
+[[reject]]
+text = "BA1"
+why = "A isn't a digit"
+
+[[reject]]
+text = "b07"
+why = "capitals count"
+
+[[reject]]
+text = "B100"
+why = "it has three digits"
+
+[[reject]]
+text = "B0O"
+hidden = true
+why = "the last character is the capital letter O, not a zero"

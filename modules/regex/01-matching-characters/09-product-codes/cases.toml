@@ -1,0 +1,84 @@
+mode = "whole"
+
+[[match]]
+text = "AB-1234"
+goal = "every valid code matches"
+
+[[match]]
+text = "ZQ-0007"
+goal = "every valid code matches"
+
+[[match]]
+text = "MX-9990"
+goal = "every valid code matches"
+hidden = true
+
+[[match]]
+text = "AA-0000"
+goal = "every valid code matches"
+hidden = true
+
+[[reject]]
+text = "ab-1234"
+goal = "lower case rejected"
+
+[[reject]]
+text = "Ab-1234"
+goal = "lower case rejected"
+
+[[reject]]
+text = "AB-123"
+goal = "wrong lengths rejected"
+
+[[reject]]
+text = "AB-12345"
+goal = "wrong lengths rejected"
+
+[[reject]]
+text = "ABC-1234"
+goal = "wrong lengths rejected"
+
+[[reject]]
+text = "A-1234"
+goal = "wrong lengths rejected"
+
+[[reject]]
+text = "AB1234"
+goal = "other separators rejected"
+
+[[reject]]
+text = "AB_1234"
+goal = "other separators rejected"
+
+[[reject]]
+text = "AB 1234"
+goal = "other separators rejected"
+
+[[reject]]
+text = "AB–1234"
+goal = "other separators rejected"
+why = "that's an en dash, not a hyphen"
+
+[[reject]]
+text = "A1-1234"
+goal = "letters and digits in their places"
+
+[[reject]]
+text = "AB-12a4"
+goal = "letters and digits in their places"
+
+[[reject]]
+text = "12-ABCD"
+goal = "letters and digits in their places"
+
+[[reject]]
+text = "IO-1234"
+goal = "no I or O in the letters"
+
+[[reject]]
+text = "AO-0001"
+goal = "no I or O in the letters"
+
+[[match]]
+text = "AH-1234"
+goal = "no I or O in the letters"

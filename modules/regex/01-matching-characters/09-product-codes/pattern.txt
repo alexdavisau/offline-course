@@ -1,0 +1,2 @@
+# Larkspur product codes: two capital letters, a hyphen, four digits.
+# Write your pattern on the line below these notes.

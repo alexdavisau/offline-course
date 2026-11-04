@@ -1,0 +1,21 @@
+mode = "whole"
+
+[[match]]
+text = "Out for delivery"
+
+[[reject]]
+text = "out for delivery"
+why = "capitals count, and this one starts with a small o"
+
+[[reject]]
+text = "Out for  delivery"
+why = "it has two spaces before delivery"
+
+[[reject]]
+text = "Out for delivery."
+why = "the full stop is one character more"
+
+[[reject]]
+text = "Out for delivery today"
+hidden = true
+why = "the whole text must match, with nothing after it"

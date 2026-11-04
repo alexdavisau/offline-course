@@ -1,0 +1,54 @@
+# Mistake variants for regex/negated-classes (format: literals.toml).
+
+[[variant]]
+pattern = "[0-9][0-9].[0-9]"
+verdict = "fail"
+message = '''matches "1225", which it shouldn't: its third character is a digit'''
+
+[[variant]]
+pattern = "[0-9][0-9][.,][0-9]"
+verdict = "fail"
+message = '''doesn't match "12 5", which it should: the separator can be any character that isn't a digit, a space too'''
+
+[[variant]]
+pattern = "[0-9][0-9][0-9^][0-9]"
+verdict = "fail"
+message = '''doesn't match "12.5", which it should'''
+
+[[variant]]
+pattern = "[0-9][0-9]^[0-9][0-9]"
+verdict = "fail"
+message = '''doesn't match "12.5"'''
+
+[[variant]]
+pattern = "[0-9][^0-9][0-9]"
+verdict = "fail"
+message = '''doesn't match "12.5"'''
+
+[[variant]]
+pattern = "[0-9][0-9][^0-9][0-9][0-9]"
+verdict = "fail"
+message = '''doesn't match "12.5"'''
+
+[[variant]]
+pattern = "[0-9][0-9][^0-9][0-9"
+verdict = "fail"
+message = "pattern.txt isn't a valid pattern: unterminated character set"
+
+[[variant]]
+pattern = "[0-9][0-9][^0-8][0-9]"
+verdict = "fail"
+message = '''matches "1295", which it shouldn't'''
+
+[[variant]]
+pattern = "[0-8][0-9][^0-9][0-9]"
+verdict = "fail"
+message = '''doesn't match "98.6", which it should'''
+
+[[variant]]
+pattern = "[0-9][0-9][^0123456789][0-9]"
+verdict = "pass"
+
+[[variant]]
+pattern = "[0-9][0-9][^0-9][0-9]"
+verdict = "pass"

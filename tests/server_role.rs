@@ -1073,9 +1073,9 @@ async fn sandbox_off_keeps_code_local() {
             seen += 1;
         }
     }
-    // 106, plus shell chapter 7's eight script lessons (editor, `command` check, `[run] cmd`)
-    // and chapter 8's project, csv-summary.
-    assert_eq!(seen, 115, "editor lessons");
+    // 106, plus shell chapter 7's eight script lessons (editor, `command` check, `[run] cmd`),
+    // chapter 8's project, csv-summary, and Regex chapter 1's seven pattern lessons.
+    assert_eq!(seen, 122, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 
@@ -1234,7 +1234,9 @@ async fn bundled_placement() {
             assert_eq!(v["runs_here"], here, "{id}");
             // The Run button shows exactly when the lesson has a Run here.
             assert_eq!(v["run_here"], here && l.run.is_some(), "{id}");
-            if here && l.work_area == WorkArea::Editor {
+            // Except the Regex course's: a pattern has nothing to run, and
+            // its check reports up to three failing samples instead.
+            if here && l.work_area == WorkArea::Editor && m.id != "regex" {
                 assert!(l.run.is_some(), "{id}: every bundled code lesson has a Run");
             }
             // The spec's cases, independent of the predicate.

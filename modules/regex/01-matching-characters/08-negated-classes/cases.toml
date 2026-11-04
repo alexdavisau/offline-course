@@ -1,0 +1,43 @@
+mode = "whole"
+
+[[match]]
+text = "12.5"
+
+[[match]]
+text = "12,5"
+
+[[match]]
+text = "12 5"
+hidden = true
+why = "the separator can be any character that isn't a digit, a space too"
+
+[[match]]
+text = "07-3"
+hidden = true
+why = "the separator can be any character that isn't a digit, a hyphen too"
+
+[[match]]
+text = "98.6"
+hidden = true
+
+[[reject]]
+text = "1225"
+why = "its third character is a digit, not a separator"
+
+[[reject]]
+text = "12.55"
+why = "it has two digits after the separator"
+
+[[reject]]
+text = "2.5"
+why = "it has one digit before the separator"
+
+[[reject]]
+text = "1.25"
+hidden = true
+why = "the separator comes after two digits"
+
+[[reject]]
+text = "1295"
+hidden = true
+why = "its third character is a digit, not a separator"

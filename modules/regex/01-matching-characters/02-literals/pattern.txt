@@ -1,0 +1,2 @@
+# Write your pattern on the line below these notes.
+# Lines that start with # are notes: the check skips them.

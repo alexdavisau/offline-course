@@ -1,0 +1,44 @@
+# Mistake variants for regex/character-classes (format: literals.toml).
+
+[[variant]]
+pattern = "ST-[ODC]"
+verdict = "fail"
+message = '''doesn't match "ST-P", which it should'''
+
+[[variant]]
+pattern = "ST-."
+verdict = "fail"
+message = '''matches "ST-A", which it shouldn't'''
+
+[[variant]]
+pattern = "ST-[OPDCopdc]"
+verdict = "fail"
+message = '''matches "ST-o", which it shouldn't: capitals count'''
+
+[[variant]]
+pattern = "ST-[O,P,D,C]"
+verdict = "fail"
+message = '''matches "ST-,", which it shouldn't: a comma inside [ ] is one more character in the set'''
+
+[[variant]]
+pattern = "ST-[O P D C]"
+verdict = "fail"
+message = '''matches "ST- ", which it shouldn't: a space inside [ ]'''
+
+[[variant]]
+pattern = "[Ss][Tt]-[OPDC]"
+verdict = "fail"
+message = '''matches "st-O", which it shouldn't'''
+
+[[variant]]
+pattern = "ST-OPDC"
+verdict = "fail"
+message = '''doesn't match "ST-O"'''
+
+[[variant]]
+pattern = "ST-[CDOP]"
+verdict = "pass"
+
+[[variant]]
+pattern = "ST-[OOPDC]"
+verdict = "pass"

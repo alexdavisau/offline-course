@@ -1,0 +1,34 @@
+# Mistake variants for regex/escaping (format: literals.toml).
+
+[[variant]]
+pattern = "track.larkspur-freight.example"
+verdict = "fail"
+message = '''matches "trackxlarkspur-freight.example", which it shouldn't: an unescaped dot matches any character'''
+
+[[variant]]
+pattern = 'track\.larkspur-freight.example'
+verdict = "fail"
+message = '''matches "track.larkspur-freightXexample", which it shouldn't: an unescaped dot'''
+
+[[variant]]
+pattern = 'track/.larkspur-freight/.example'
+verdict = "fail"
+message = '''doesn't match "track.larkspur-freight.example"'''
+
+[[variant]]
+pattern = 'track\.larkspur-freight\.examples'
+verdict = "fail"
+message = '''doesn't match "track.larkspur-freight.example"'''
+
+[[variant]]
+pattern = '[Tt]rack\.larkspur-freight\.example'
+verdict = "fail"
+message = '''matches "Track.larkspur-freight.example", which it shouldn't: capitals count'''
+
+[[variant]]
+pattern = 'track\.larkspur\-freight\.example'
+verdict = "pass"
+
+[[variant]]
+pattern = 'track[.]larkspur-freight[.]example'
+verdict = "pass"

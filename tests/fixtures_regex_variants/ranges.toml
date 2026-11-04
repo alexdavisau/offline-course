@@ -1,0 +1,45 @@
+# Mistake variants for regex/ranges (format: literals.toml).
+
+[[variant]]
+pattern = "B[0-9]"
+verdict = "fail"
+message = '''doesn't match "B07", which it should'''
+
+[[variant]]
+pattern = "B[0-99]"
+verdict = "fail"
+message = '''doesn't match "B07"'''
+
+[[variant]]
+pattern = "B[1-9][0-9]"
+verdict = "fail"
+message = '''doesn't match "B07"'''
+
+[[variant]]
+pattern = "B[0-9][0-9][0-9]"
+verdict = "fail"
+message = '''doesn't match "B07"'''
+
+[[variant]]
+pattern = "[Bb][0-9][0-9]"
+verdict = "fail"
+message = '''matches "b07", which it shouldn't: capitals count'''
+
+[[variant]]
+pattern = "B[0-9A-Z][0-9]"
+verdict = "fail"
+message = '''matches "BA1", which it shouldn't'''
+
+[[variant]]
+pattern = "B[0-9][0-9A-Z]"
+verdict = "fail"
+message = '''matches "B0O", which it shouldn't: the last character is the capital letter O'''
+
+[[variant]]
+pattern = "B.."
+verdict = "fail"
+message = '''matches "BA1", which it shouldn't'''
+
+[[variant]]
+pattern = "B[0123456789][0-9]"
+verdict = "pass"
