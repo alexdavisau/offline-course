@@ -676,6 +676,25 @@ class Sub(Base):
         self.assertEqual(len(fails), 1)
         self.assertTrue(fails[0].startswith("rule.txt has a replacement that isn't valid: invalid group reference 2"))
 
+    def test_trimmed_blanks_noted_in_a_rule(self):
+        note = (
+            "rule.txt: blanks at the start and end of each line are trimmed, so a replacement can't end"
+            " in a space (a pattern can write one there as [ ])"
+        )
+        # A replacement that ended in a space has lost it.
+        fails = self.check(self.CASES, "[0-9]{4} (?=[0-9]{4}) -> **** \n", file="rule.txt")
+        self.assertEqual(fails[-1], note)
+        self.assertEqual(len(fails), 2)
+        # So has a pattern that started with one.
+        fails = self.check(self.CASES, " [0-9]{4} -> x", file="rule.txt")
+        self.assertEqual(fails[-1], note)
+        # Blanks after a bare " ->" are the usual empty replacement: no note.
+        cases = 'mode = "sub"\nfile = "rule.txt"\n[[match]]\ntext = "x1y"\nwant = "x"\n'
+        self.assertNotIn(note, self.check(cases, "[0-9] -> ", file="rule.txt"))
+        # Passing work gets no note.
+        rule = r"[0-9]{4} [0-9]{4} [0-9]{4} ([0-9]{4}) -> **** **** **** \1  "
+        self.assertEqual(self.check(self.CASES, rule, file="rule.txt"), [])
+
     def test_several_rules_in_order(self):
         cases = """
         mode = "sub"

@@ -50,7 +50,8 @@ one or more.
 At most three failures are printed per Check, in this order: the visible
 samples (matches, then rejects), then the hidden ones; a message that is
 word for word the same as an earlier one isn't repeated; plus, when blanks
-were trimmed from either end of the pattern line, one note after them.
+were trimmed from either end of the pattern line (or of a rule's line, except
+the blanks after a bare " ->"), one note after them.
 Messages name our sample text, never the learner's pattern. No flags are added: `(?i)` is the
 learner's.
 
@@ -72,6 +73,10 @@ MODES = ("whole", "find", "first", "findall", "groups", "sub")
 MAX_FAILS = 3
 MAX_SAMPLE = 120
 TRIMMED_BLANKS = "blanks at the start and end of the line are trimmed: write a space there as [ ] or a tab as \\t"
+TRIMMED_RULE_BLANKS = (
+    "blanks at the start and end of each line are trimmed, so a replacement can't end in a space"
+    " (a pattern can write one there as [ ])"
+)
 CASE_KEYS = {"text", "why", "hidden", "goal", "want"}
 TOP_KEYS = {"mode", "file", "match", "reject"}
 
@@ -261,15 +266,23 @@ def ends_in_lone_backslash(line):
 
 
 def read_rules(work_dir, file):
+    """(rules, problem, trimmed): the flag says whether blanks that could
+    matter were trimmed off a rule's line: any at its start, or at its end
+    after a replacement (after a bare " ->" they are the usual way to write
+    an empty replacement)."""
     lines, problem = read_lines(work_dir, file)
     if problem:
-        return None, problem
+        return None, problem, False
     if not lines:
         return None, (
             "%s has no rule yet: write PATTERN -> REPLACEMENT on a line that doesn't start with #" % file
-        )
+        ), False
     if file == "rule.txt" and len(lines) > 1:
-        return None, "%s should hold one rule; it has %d lines that aren't comments" % (file, len(lines))
+        return None, "%s should hold one rule; it has %d lines that aren't comments" % (file, len(lines)), False
+    trimmed = any(
+        untrimmed != untrimmed.lstrip() or (untrimmed != untrimmed.rstrip() and not line.endswith(" ->"))
+        for line, untrimmed in lines
+    )
     rules = []
     for n, (line, _) in enumerate(lines, 1):
         label = file if len(lines) == 1 else "%s rule %d" % (file, n)
@@ -278,16 +291,16 @@ def read_rules(work_dir, file):
         elif line.endswith(" ->"):
             pattern, replacement = line[:-3], ""
         elif line.startswith("->"):
-            return None, "%s has no pattern before \" -> \"" % label
+            return None, "%s has no pattern before \" -> \"" % label, False
         else:
-            return None, "%s has no \" -> \": write PATTERN -> REPLACEMENT" % label
+            return None, "%s has no \" -> \": write PATTERN -> REPLACEMENT" % label, False
         if not pattern:
-            return None, "%s has no pattern before \" -> \"" % label
+            return None, "%s has no pattern before \" -> \"" % label, False
         compiled, problem = compile_or_message(pattern, label)
         if problem:
-            return None, problem
+            return None, problem, False
         rules.append((label, compiled, replacement))
-    return rules, None
+    return rules, None, trimmed
 
 
 def try_case(mode, kind, case, compiled):
@@ -402,11 +415,12 @@ def run(lesson_dir, work_dir, goal=None):
         cases = [(k, c) for k, c in cases if c.get("goal") == goal]
         if not cases:
             raise AuthorError("cases.toml has no samples for the goal %r" % goal)
-    trimmed = False
     if mode == "sub":
-        compiled, problem = read_rules(work_dir, file)
+        compiled, problem, trimmed = read_rules(work_dir, file)
+        note = TRIMMED_RULE_BLANKS
     else:
         compiled, problem, trimmed = read_pattern(work_dir, file)
+        note = TRIMMED_BLANKS
     if problem:
         return [problem]
     ordered = [kc for kc in cases if not kc[1].get("hidden")] + [kc for kc in cases if kc[1].get("hidden")]
@@ -423,7 +437,7 @@ def run(lesson_dir, work_dir, goal=None):
     # A space typed at either end of the pattern is gone, and the failures
     # above don't say so: say it once, after them.
     if fails and trimmed:
-        fails.append("%s: %s" % (file, TRIMMED_BLANKS))
+        fails.append("%s: %s" % (file, note))
     return fails
 
 
