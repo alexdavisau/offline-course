@@ -236,7 +236,7 @@ def read_pattern(work_dir, file):
     # Only when the line really had a space after the backslash: a pattern
     # typed ending in a lone backslash gets Python's message alone.
     if problem and trimmed_end and ends_in_lone_backslash(line):
-        problem += ": spaces at the end of the line are trimmed, so write a space there as [ ]"
+        problem += ": blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t"
     return compiled, problem
 
 

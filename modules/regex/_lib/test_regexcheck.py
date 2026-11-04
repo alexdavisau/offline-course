@@ -123,7 +123,7 @@ class ReadingPatternFile(Base):
             fails,
             [
                 "pattern.txt isn't a valid pattern: bad escape (end of pattern) at position 31: "
-                "spaces at the end of the line are trimmed, so write a space there as [ ]"
+                "blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t"
             ],
         )
         # An escaped backslash at the end is fine, and gets no such note.
@@ -145,7 +145,7 @@ class ReadingPatternFile(Base):
         # A tab after it is trimmed too, so the note comes back.
         fails = self.check(WHOLE, "abc\\\t\n")
         self.assertEqual(len(fails), 1)
-        self.assertIn("spaces at the end of the line are trimmed", fails[0])
+        self.assertIn("blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t", fails[0])
 
     def test_other_file_name(self):
         cases = 'file = "codes.txt"\n' + WHOLE.replace('mode = "whole"', "")
