@@ -1,0 +1,55 @@
+# The search finds the pattern anywhere in the line, so a pattern for the
+# whole line needs ^ and $.
+mode = "find"
+
+[[match]]
+text = "freight depot 2026"
+
+[[match]]
+text = "9 green kangaroos run"
+
+[[match]]
+text = "LARKSPUR2026"
+
+[[reject]]
+text = "parcel42"
+why = "only 8 characters"
+
+[[reject]]
+text = "delivery depot van"
+why = "there's no digit"
+
+[[reject]]
+text = "204816204816"
+why = "there's no letter: digits aren't letters"
+
+[[match]]
+text = "Tom's van is number 7!"
+hidden = true
+why = "symbols are allowed, and the digit can come last"
+
+[[match]]
+text = "K-204816-2048"
+hidden = true
+why = "the only letter can come first"
+
+[[match]]
+text = "correct horse battery staple 42"
+hidden = true
+why = "a long passphrase with spaces is fine"
+
+[[match]]
+text = "crème brûlée 2026"
+hidden = true
+why = "every character counts towards the length, accented letters too"
+
+[[reject]]
+text = "depot 20481"
+hidden = true
+why = "only 11 characters: it needs at least 12"
+
+[[reject]]
+text = "2048 1620 4816"
+hidden = true
+why = "there's no letter: spaces aren't letters"
+

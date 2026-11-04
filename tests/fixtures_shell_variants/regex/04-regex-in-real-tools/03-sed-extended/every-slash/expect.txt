@@ -1,0 +1,2 @@
+# sed 's#/#-#g' deliveries.txt > deliveries-iso.txt
+- fail the slash in 3/4 changed too

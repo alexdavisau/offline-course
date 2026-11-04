@@ -1,0 +1,2 @@
+# grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' logs/app.log | sort -u > dates.txt
+- fail without sort or uniq

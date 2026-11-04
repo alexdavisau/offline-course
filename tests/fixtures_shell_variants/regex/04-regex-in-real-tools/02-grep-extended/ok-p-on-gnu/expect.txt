@@ -1,0 +1,2 @@
+# grep -oP '\d{4}-\d{2}-\d{2}' logs/app.log > dates.txt
+- pass

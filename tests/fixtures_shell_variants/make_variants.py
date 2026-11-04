@@ -10,6 +10,8 @@ tests/shell_lessons.rs then checks each one under sh, dash, bash and bash --posi
 Usage, from the repository root:  python3 tests/fixtures_shell_variants/make_variants.py [PREFIX]
 It rewrites every variant folder it lists (and only those), or only those whose
 lesson starts with PREFIX (such as 06-). Add rows to VARIANTS for new lessons.
+A lesson written `regex/<chapter>/<lesson>` is the Regex course's (its grep and
+sed lessons); its variants go in `regex/` here.
 
 File modes: the commands run with umask 022, on starter files set to 644 (base
 "starter") or 664 (base "starter664", the installer's other usual umask), with
@@ -607,8 +609,79 @@ VARIANTS += [
 ]
 
 
+# The Regex course's grep and sed lessons. The variants run with this
+# computer's tools (GNU here); "a Mac" rows record what macOS's BSD tools leave
+# behind when they refuse an option, since the commands themselves would pass here.
+R4 = "regex/04-regex-in-real-tools"
+DATES = "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+ISO = r"s#([0-9]{2})/([0-9]{2})/([0-9]{4})#\3-\2-\1#g"
+VARIANTS += [
+    (f"{R4}/02-grep-extended", "ok", "starter", f"grep -oE '{DATES}' logs/app.log > dates.txt", ["- pass"]),
+    (f"{R4}/02-grep-extended", "ok-posix-class", "starter",
+     "grep -oE '[[:digit:]]{4}-[[:digit:]]{2}-[[:digit:]]{2}' logs/app.log > dates.txt", ["- pass"]),
+    (f"{R4}/02-grep-extended", "ok-ignore-case", "starter", f"grep -oiE '{DATES}' logs/app.log > dates.txt", ["- pass"]),
+    (f"{R4}/02-grep-extended", "ok-in-logs", "starter", f"cd logs && grep -oE '{DATES}' app.log > ../dates.txt", ["- pass"]),
+    (f"{R4}/02-grep-extended", "ok-basic-intervals", "starter",
+     r"grep -o '[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}' logs/app.log > dates.txt", ["- pass"]),
+    (f"{R4}/02-grep-extended", "ok-looser-counts", "starter",
+     "grep -oE '[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}' logs/app.log > dates.txt", ["- pass"]),
+    # Right on Linux, and the check can't see the command; a Mac refuses -P (next row).
+    (f"{R4}/02-grep-extended", "ok-p-on-gnu", "starter", r"grep -oP '\d{4}-\d{2}-\d{2}' logs/app.log > dates.txt", ["- pass"]),
+    (f"{R4}/02-grep-extended", "p-on-a-mac", "starter",
+     "# a Mac: grep -oP ... > dates.txt; BSD grep has no -P, so only the empty file is left\n: > dates.txt",
+     ["- fail -P, where \\d works, is GNU grep's only"]),
+    (f"{R4}/02-grep-extended", "backslash-d", "starter", r"grep -oE '\d{4}-\d{2}-\d{2}' logs/app.log > dates.txt",
+     ["- fail grep -E reads \\d as a plain d"]),
+    (f"{R4}/02-grep-extended", "no-E", "starter", f"grep -o '{DATES}' logs/app.log > dates.txt", ["- fail Without -E, {4} isn't a count"]),
+    (f"{R4}/02-grep-extended", "no-o", "starter", f"grep -E '{DATES}' logs/app.log > dates.txt", ["- fail add -o"]),
+    (f"{R4}/02-grep-extended", "recursive", "starter", f"grep -roE '{DATES}' logs > dates.txt", ["- fail starts with the file's name"]),
+    (f"{R4}/02-grep-extended", "digits-and-hyphens", "starter", "grep -oE '[0-9-]+' logs/app.log > dates.txt", ["- fail aren't ISO dates"]),
+    (f"{R4}/02-grep-extended", "three-numbers", "starter", "grep -oE '[0-9]+-[0-9]+-[0-9]+' logs/app.log > dates.txt", ["- fail aren't ISO dates"]),
+    (f"{R4}/02-grep-extended", "dots", "starter", "grep -oE '....-..-..' logs/app.log > dates.txt", ["- fail aren't ISO dates"]),
+    (f"{R4}/02-grep-extended", "four-digits-first", "starter", "grep -oE '[0-9]{4}-[0-9-]+' logs/app.log > dates.txt", ["- fail aren't ISO dates"]),
+    (f"{R4}/02-grep-extended", "anchored", "starter", f"grep -oE '^{DATES}' logs/app.log > dates.txt", ["- fail Is there a ^ in your pattern?"]),
+    (f"{R4}/02-grep-extended", "whole-words", "starter", f"grep -owE '{DATES}' logs/app.log > dates.txt", ["- fail Did you use -w?"]),
+    (f"{R4}/02-grep-extended", "sorted", "starter", f"grep -oE '{DATES}' logs/app.log | sort -u > dates.txt", ["- fail without sort or uniq"]),
+    (f"{R4}/02-grep-extended", "not-saved", "starter", f"grep -oE '{DATES}' logs/app.log", ["- fail there's no dates.txt"]),
+    (f"{R4}/02-grep-extended", "log-overwritten", "starter", f"grep -oE '{DATES}' logs/app.log > logs/app.log", ["- fail logs/app.log has changed"]),
+    (f"{R4}/03-sed-extended", "ok", "starter", f"sed -E '{ISO}' deliveries.txt > deliveries-iso.txt", ["- pass"]),
+    (f"{R4}/03-sed-extended", "ok-slash", "starter",
+     r"sed -E 's/([0-9]{2})\/([0-9]{2})\/([0-9]{4})/\3-\2-\1/g' deliveries.txt > deliveries-iso.txt", ["- pass"]),
+    (f"{R4}/03-sed-extended", "ok-posix-class", "starter",
+     r"sed -E 's#([[:digit:]]{2})/([[:digit:]]{2})/([[:digit:]]{4})#\3-\2-\1#g' deliveries.txt > deliveries-iso.txt", ["- pass"]),
+    (f"{R4}/03-sed-extended", "ok-basic-escaped", "starter",
+     r"sed 's#\([0-9]\{2\}\)/\([0-9]\{2\}\)/\([0-9]\{4\}\)#\3-\2-\1#g' deliveries.txt > deliveries-iso.txt", ["- pass"]),
+    # Right with GNU sed, and the check can't see the command; a sed without -r refuses it (next row).
+    (f"{R4}/03-sed-extended", "ok-r-on-gnu", "starter", f"sed -r '{ISO}' deliveries.txt > deliveries-iso.txt", ["- pass"]),
+    (f"{R4}/03-sed-extended", "r-refused", "starter",
+     "# a sed without -r (older macOS and BSD): sed -r ... > deliveries-iso.txt leaves only the empty file\n: > deliveries-iso.txt",
+     ["- fail -r is GNU sed's older name for -E"]),
+    (f"{R4}/03-sed-extended", "swapped", "starter",
+     r"sed -E 's#([0-9]{2})/([0-9]{2})/([0-9]{4})#\3-\1-\2#g' deliveries.txt > deliveries-iso.txt", ["- fail the day and month are swapped"]),
+    (f"{R4}/03-sed-extended", "year-last", "starter",
+     r"sed -E 's#([0-9]{2})/([0-9]{2})/([0-9]{4})#\1-\2-\3#g' deliveries.txt > deliveries-iso.txt", ["- fail the year must come first"]),
+    (f"{R4}/03-sed-extended", "no-g", "starter",
+     r"sed -E 's#([0-9]{2})/([0-9]{2})/([0-9]{4})#\3-\2-\1#' deliveries.txt > deliveries-iso.txt", ["- fail add g"]),
+    (f"{R4}/03-sed-extended", "every-slash", "starter", "sed 's#/#-#g' deliveries.txt > deliveries-iso.txt", ["- fail the slash in 3/4 changed too"]),
+    (f"{R4}/03-sed-extended", "backslash-d", "starter",
+     r"sed -E 's#(\d{2})/(\d{2})/(\d{4})#\3-\2-\1#g' deliveries.txt > deliveries-iso.txt", ["- fail GNU sed doesn't read \\d"]),
+    (f"{R4}/03-sed-extended", "no-E", "starter", f"sed '{ISO}' deliveries.txt > deliveries-iso.txt", ["- fail Use sed -E"]),
+    (f"{R4}/03-sed-extended", "in-place", "starter", f"sed -i -E '{ISO}' deliveries.txt", ["- fail deliveries.txt has changed"]),
+    (f"{R4}/03-sed-extended", "copied", "starter", "cp deliveries.txt deliveries-iso.txt", ["- fail the same as deliveries.txt"]),
+    (f"{R4}/03-sed-extended", "not-saved", "starter", f"sed -E '{ISO}' deliveries.txt", ["- fail there's no deliveries-iso.txt"]),
+]
+
+
+def module_of(lesson):
+    """(module folder, lesson path inside it): `regex/...` is the Regex course's."""
+    if lesson.startswith("regex/"):
+        return os.path.join(ROOT, "modules", "regex"), lesson[len("regex/"):]
+    return MODULE, lesson
+
+
 def editable(lesson):
-    with open(os.path.join(MODULE, lesson, "lesson.md"), encoding="utf-8") as f:
+    module, lesson = module_of(lesson)
+    with open(os.path.join(module, lesson, "lesson.md"), encoding="utf-8") as f:
         text = f.read()
     for line in text.splitlines():
         if line.startswith("editable = "):
@@ -617,7 +690,8 @@ def editable(lesson):
 
 
 def overlay_solution(lesson, work):
-    sol = os.path.join(MODULE, "solutions", lesson)
+    module, rel = module_of(lesson)
+    sol = os.path.join(module, "solutions", rel)
     for dirpath, _, files in os.walk(sol):  # nothing for a modes-only lesson
         for name in files:
             src = os.path.join(dirpath, name)
@@ -672,7 +746,7 @@ def build(lesson, name, base, commands, expect):
         for rel in editable(lesson):
             dst = os.path.join(work, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(os.path.join(MODULE, lesson, rel), dst)
+            shutil.copyfile(os.path.join(module_of(lesson)[0], module_of(lesson)[1], rel), dst)
             os.chmod(dst, 0o664 if base == "starter664" else 0o644)
         if base == "solution":
             overlay_solution(lesson, work)

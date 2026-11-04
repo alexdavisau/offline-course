@@ -1,0 +1,2 @@
+# cp deliveries.txt deliveries-iso.txt
+- fail the same as deliveries.txt

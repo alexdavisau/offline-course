@@ -1,0 +1,2 @@
+# grep -oE '[[:digit:]]{4}-[[:digit:]]{2}-[[:digit:]]{2}' logs/app.log > dates.txt
+- pass

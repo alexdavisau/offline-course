@@ -1,0 +1,2 @@
+# grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' logs/app.log > logs/app.log
+- fail logs/app.log has changed

@@ -1,0 +1,236 @@
+# 40 phone numbers: 20 shown in the lesson and 20 hidden (the second
+# column). Each line is one phone number; the rules in rules.txt are applied
+# in order, and each line must become its want. Short numbers (8 digits)
+# are graded only by the stretch goal, so the required goals pass whether
+# or not a learner flags them.
+mode = "sub"
+file = "rules.txt"
+
+[[match]]
+text = "+61 2 5550 1234"
+want = "+61255501234"
+goal = "spaces, brackets and hyphens removed"
+
+[[match]]
+text = "+61 491 570 156"
+want = "+61491570156"
+goal = "spaces, brackets and hyphens removed"
+
+[[match]]
+text = "+61-2-5550-4410"
+want = "+61255504410"
+goal = "spaces, brackets and hyphens removed"
+
+[[match]]
+text = "+612 5550 0189"
+want = "+61255500189"
+goal = "spaces, brackets and hyphens removed"
+
+[[match]]
+text = "(+61) 491 570 157"
+want = "+61491570157"
+goal = "spaces, brackets and hyphens removed"
+
+[[match]]
+text = "(02) 5550 1234"
+want = "+61255501234"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "02-5550-1234"
+want = "+61255501234"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "0255501234"
+want = "+61255501234"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "0491 570 156"
+want = "+61491570156"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "02 5550 9021"
+want = "+61255509021"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "0491570158"
+want = "+61491570158"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "(02)5550-3376"
+want = "+61255503376"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "0491-570-159"
+want = "+61491570159"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "02 5550 0042"
+want = "+61255500042"
+goal = "a leading 0 becomes +61"
+
+[[match]]
+text = "+61491570156"
+want = "+61491570156"
+goal = "numbers already in +61 form unchanged"
+why = "already clean"
+
+[[match]]
+text = "+61255501234"
+want = "+61255501234"
+goal = "numbers already in +61 form unchanged"
+why = "already clean"
+
+[[match]]
+text = "+61255506010"
+want = "+61255506010"
+goal = "numbers already in +61 form unchanged"
+why = "already clean"
+
+[[match]]
+text = "+61491570110"
+want = "+61491570110"
+goal = "numbers already in +61 form unchanged"
+why = "already clean"
+
+[[match]]
+text = "5550 1234"
+want = "CHECK: 55501234"
+goal = "short numbers flagged"
+
+[[match]]
+text = "5550-8765"
+want = "CHECK: 55508765"
+goal = "short numbers flagged"
+
+[[match]]
+text = "(02) 5550 2219"
+want = "+61255502219"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "02-5550-7310"
+want = "+61255507310"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "0255504477"
+want = "+61255504477"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "0491 570 006"
+want = "+61491570006"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "0491570313"
+want = "+61491570313"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "+61 491 570 737"
+want = "+61491570737"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "+61 2 5550 6802"
+want = "+61255506802"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "+61491570157"
+want = "+61491570157"
+hidden = true
+goal = "works on a second column"
+why = "already clean"
+
+[[match]]
+text = "+61255508100"
+want = "+61255508100"
+hidden = true
+goal = "works on a second column"
+why = "already clean"
+
+[[match]]
+text = "02  5550 1188"
+want = "+61255501188"
+hidden = true
+goal = "works on a second column"
+why = "two spaces in a row"
+
+[[match]]
+text = "0491 570 110"
+want = "+61491570110"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "+61-491-570-313"
+want = "+61491570313"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "02 5550 0000"
+want = "+61255500000"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "0491-570-737"
+want = "+61491570737"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "+612 5550 9999"
+want = "+61255509999"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "(02) 5550-6611"
+want = "+61255506611"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "(02)  5550 7070"
+want = "+61255507070"
+hidden = true
+goal = "works on a second column"
+why = "two spaces after the brackets"
+
+[[match]]
+text = "0491570006"
+want = "+61491570006"
+hidden = true
+goal = "works on a second column"
+
+[[match]]
+text = "5550 4321"
+want = "CHECK: 55504321"
+hidden = true
+goal = "short numbers flagged"
+
+[[match]]
+text = "55501111"
+want = "CHECK: 55501111"
+hidden = true
+goal = "short numbers flagged"
+why = "no separators, but still only 8 digits"

@@ -1,0 +1,2 @@
+# grep -roE '[0-9]{4}-[0-9]{2}-[0-9]{2}' logs > dates.txt
+- fail starts with the file's name

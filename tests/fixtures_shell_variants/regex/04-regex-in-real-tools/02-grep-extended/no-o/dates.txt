@@ -1,0 +1,8 @@
+2026-11-02T22:14:07+11:00 INFO tracker 2.10-rc-01 started, manifest 0042-17 loaded
+2026-11-02T22:15:30+11:00 INFO parcel LF-2041 booked for delivery on 2026-11-04
+2026-11-02T22:16:02+11:00 WARN depot SYD closed 2026-11-03, parcels moved to 2026-11-04
+2026-11-02T22:17:45+11:00 INFO invoice 2026-118 sent to kmori
+2026-11-02T22:18:11+11:00 ERROR upload date 03/11/2026 isn't ISO, line skipped
+2026-11-02T22:19:00+11:00 INFO callback for tellery on 02-5550-0199
+2026-11-02T23:59:58+11:00 INFO nightly report queued
+2026-11-03T00:00:03+11:00 INFO retention keeps logs since 2026-10-04

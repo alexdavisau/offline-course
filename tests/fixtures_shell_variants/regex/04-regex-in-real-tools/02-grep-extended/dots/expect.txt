@@ -1,0 +1,2 @@
+# grep -oE '....-..-..' logs/app.log > dates.txt
+- fail aren't ISO dates

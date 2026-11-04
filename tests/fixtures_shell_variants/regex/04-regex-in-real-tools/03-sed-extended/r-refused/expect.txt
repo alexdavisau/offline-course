@@ -1,0 +1,3 @@
+# # a sed without -r (older macOS and BSD): sed -r ... > deliveries-iso.txt leaves only the empty file
+# : > deliveries-iso.txt
+- fail -r is GNU sed's older name for -E
