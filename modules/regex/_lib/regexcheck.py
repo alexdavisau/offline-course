@@ -83,11 +83,14 @@ class BadRule(Exception):
 
 
 def show(text):
-    """A sample as the learner reads it: in double quotes, with tabs and
-    other control characters written as escapes."""
+    """A sample as the learner reads it: in double quotes, with a double
+    quote inside written as \", and tabs and other control characters
+    written as escapes."""
     out = []
     for ch in text:
-        if ch == "\t":
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\t":
             out.append("\\t")
         elif ch == "\n":
             out.append("\\n")
@@ -199,8 +202,10 @@ def read_lines(work_dir, file):
     if text.startswith("﻿"):
         text = text[1:]
     lines = []
-    for line in text.splitlines():
-        stripped = line.strip()
+    # Only a real line break ends a line: str.splitlines() would also split
+    # on form feeds, U+2028 and the like inside a pasted pattern.
+    for line in text.split("\n"):
+        stripped = line.rstrip("\r").strip()
         if stripped and not stripped.startswith("#"):
             lines.append(stripped)
     return lines, None
@@ -223,7 +228,17 @@ def read_pattern(work_dir, file):
         return None, "%s has no pattern yet: write it on a line that doesn't start with #" % file
     if len(lines) > 1:
         return None, "%s should hold one pattern; it has %d lines that aren't comments" % (file, len(lines))
-    return compile_or_message(lines[0], file)
+    compiled, problem = compile_or_message(lines[0], file)
+    if problem and ends_in_lone_backslash(lines[0]):
+        problem += ": spaces at the end of the line are trimmed, so write a space there as [ ]"
+    return compiled, problem
+
+
+def ends_in_lone_backslash(line):
+    """True when the line ends in an odd number of backslashes: an escape
+    whose character was a space the trimming took away."""
+    n = len(line) - len(line.rstrip("\\"))
+    return n % 2 == 1
 
 
 def read_rules(work_dir, file):
@@ -243,6 +258,8 @@ def read_rules(work_dir, file):
             pattern, replacement = line.split(" -> ", 1)
         elif line.endswith(" ->"):
             pattern, replacement = line[:-3], ""
+        elif line.startswith("->"):
+            return None, "%s has no pattern before \" -> \"" % label
         else:
             return None, "%s has no \" -> \": write PATTERN -> REPLACEMENT" % label
         if not pattern:
@@ -266,7 +283,10 @@ def try_case(mode, kind, case, compiled):
     if kind == "reject":
         if m is None:
             return None
-        return with_why("your pattern matches %s, which it shouldn't" % show(text), case)
+        message = "your pattern matches %s, which it shouldn't" % show(text)
+        if m.group(0) == "" and text != "":
+            message += " (it matches an empty piece of the text: something in it can match nothing)"
+        return with_why(message, case)
     if m is None:
         return with_why("your pattern doesn't match %s, which it should" % show(text), case)
     if mode in ("whole", "find"):
@@ -284,7 +304,10 @@ def try_case(mode, kind, case, compiled):
         got = compiled.findall(text)
         if [list(g) if isinstance(g, tuple) else g for g in got] == want:
             return None
-        message = "in %s findall gives %s; it should be %s" % (show(text), show_value(got), show_value(want))
+        # Tuples shown as lists, as want (from TOML) is, so the brackets
+        # aren't mistaken for part of the difference.
+        shown = [list(g) if isinstance(g, tuple) else g for g in got]
+        message = "in %s findall gives %s; it should be %s" % (show(text), show_value(shown), show_value(want))
         if got and isinstance(got[0], tuple) and want and isinstance(want[0], str):
             message += " (findall gives one text per match only when the pattern has one capturing group)"
         return with_why(message, case)

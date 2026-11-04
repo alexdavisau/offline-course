@@ -108,6 +108,31 @@ class ReadingPatternFile(Base):
             ["pattern.txt isn't plain UTF-8 text: press Reset and write it again"],
         )
 
+    def test_only_line_breaks_split_lines(self):
+        # A form feed or U+2028 inside the line is part of the pattern, not a
+        # second line: it fails as a pattern, it isn't "2 lines".
+        for sep in ["\x0c", "\u2028", "\x1e"]:
+            with self.subTest(sep=repr(sep)):
+                fails = self.check(WHOLE, "[A-Z][A-Z]" + sep + "-[0-9]\n")
+                self.assertEqual(len(fails), 2)
+                self.assertNotIn("lines that aren't comments", fails[0])
+
+    def test_trimmed_space_after_a_backslash(self):
+        fails = self.check(WHOLE, "[A-Z][A-Z]-[0-9][0-9][0-9][0-9]\\ \n")
+        self.assertEqual(
+            fails,
+            [
+                "pattern.txt isn't a valid pattern: bad escape (end of pattern) at position 31: "
+                "spaces at the end of the line are trimmed, so write a space there as [ ]"
+            ],
+        )
+        # An escaped backslash at the end is fine, and gets no such note.
+        cases = '[[match]]\ntext = "a\\\\"\n'
+        self.assertEqual(self.check(cases, "a\\\\"), [])
+        fails = self.check(WHOLE, "(AB\\\\")
+        self.assertEqual(len(fails), 1)
+        self.assertNotIn("trimmed", fails[0])
+
     def test_other_file_name(self):
         cases = 'file = "codes.txt"\n' + WHOLE.replace('mode = "whole"', "")
         self.assertEqual(self.check(cases, "[A-Z][A-Z]-[0-9]{4}", file="codes.txt"), [])
@@ -229,7 +254,7 @@ class FailCapAndHidden(Base):
             self.check(cases, "zzz"),
             [
                 'your pattern doesn\'t match "a\\tb", which it should',
-                'your pattern doesn\'t match "say "hi"", which it should',
+                'your pattern doesn\'t match "say \\"hi\\"", which it should',
             ],
         )
 
@@ -303,6 +328,33 @@ class Find(Base):
         )
 
 
+class EmptyMatch(Base):
+    CASES = """
+    mode = "find"
+
+    [[match]]
+    text = "order 42"
+
+    [[reject]]
+    text = "no digits"
+    """
+
+    def test_empty_match_on_a_reject_says_so(self):
+        self.assertEqual(
+            self.check(self.CASES, "[0-9]*"),
+            [
+                'your pattern matches "no digits", which it shouldn\'t (it matches an empty piece '
+                "of the text: something in it can match nothing)"
+            ],
+        )
+
+    def test_real_match_gets_no_note(self):
+        self.assertEqual(
+            self.check(self.CASES, "[a-z]"),
+            ['your pattern matches "no digits", which it shouldn\'t'],
+        )
+
+
 class First(Base):
     CASES = """
     mode = "first"
@@ -322,14 +374,16 @@ class First(Base):
     def test_greedy_fails_with_both_texts(self):
         self.assertEqual(
             self.check(self.CASES, '".*"'),
-            ['in "name="Ana" depot="SYD"" your pattern\'s first match is ""Ana" depot="SYD""; it should be ""Ana""'],
+            ['in "name=\\"Ana\\" depot=\\"SYD\\"" your pattern\'s first match is '
+             '"\\"Ana\\" depot=\\"SYD\\""; it should be "\\"Ana\\""'],
         )
 
     def test_reject_means_no_match(self):
         self.assertEqual(
             self.check(self.CASES, "[a-z]+"),
             [
-                'in "name="Ana" depot="SYD"" your pattern\'s first match is "name"; it should be ""Ana""',
+                'in "name=\\"Ana\\" depot=\\"SYD\\"" your pattern\'s first match is "name"; '
+                'it should be "\\"Ana\\""',
                 'your pattern matches "no quotes here", which it shouldn\'t',
             ],
         )
@@ -337,7 +391,7 @@ class First(Base):
     def test_no_match(self):
         self.assertEqual(
             self.check(self.CASES, "'[^']*'"),
-            ['your pattern doesn\'t match "name="Ana" depot="SYD"", which it should'],
+            ['your pattern doesn\'t match "name=\\"Ana\\" depot=\\"SYD\\"", which it should'],
         )
 
 
@@ -372,7 +426,7 @@ class Findall(Base):
         fails = self.check(self.CASES, r"(GET|POST) /files/(\S+)")
         self.assertEqual(
             fails[0],
-            'in "GET /files/a.pdf POST /files/b.csv" findall gives [("GET", "a.pdf"), ("POST", "b.csv")]; '
+            'in "GET /files/a.pdf POST /files/b.csv" findall gives [["GET", "a.pdf"], ["POST", "b.csv"]]; '
             'it should be ["a.pdf", "b.csv"] (findall gives one text per match only when the pattern has '
             "one capturing group)",
         )
@@ -380,6 +434,13 @@ class Findall(Base):
     def test_tuples_compare_as_lists(self):
         cases = 'mode = "findall"\n[[match]]\ntext = "a=1 b=2"\nwant = [["a", "1"], ["b", "2"]]\n'
         self.assertEqual(self.check(cases, r"(\w)=(\d)"), [])
+
+    def test_tuples_shown_as_lists_like_want(self):
+        cases = 'mode = "findall"\n[[match]]\ntext = "a=1"\nwant = [["a", "2"]]\n'
+        self.assertEqual(
+            self.check(cases, r"(\w)=(\d)"),
+            ['in "a=1" findall gives [["a", "1"]]; it should be [["a", "2"]]'],
+        )
 
     def test_reject(self):
         self.assertEqual(
@@ -501,6 +562,10 @@ class Sub(Base):
         self.assertEqual(self.check(cases, "[0-9] -> ", file="rule.txt"), [])
 
     def test_rule_problems(self):
+        self.assertEqual(
+            self.check(self.CASES, " -> ****", file="rule.txt"),
+            ['rule.txt has no pattern before " -> "'],
+        )
         self.assertEqual(
             self.check(self.CASES, "1234", file="rule.txt"),
             ['rule.txt has no " -> ": write PATTERN -> REPLACEMENT'],
