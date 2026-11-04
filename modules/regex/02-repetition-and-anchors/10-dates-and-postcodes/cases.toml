@@ -1,0 +1,102 @@
+mode = "find"
+
+[[match]]
+text = "2026-11-03 2000"
+goal = "valid records match"
+
+[[match]]
+text = "2025-01-31 0800"
+goal = "valid records match"
+
+[[match]]
+text = "2026-12-01 6000"
+goal = "valid records match"
+hidden = true
+
+[[match]]
+text = "2026-09-29 4000"
+goal = "valid records match"
+hidden = true
+
+[[reject]]
+text = "03/11/2026 2000"
+goal = "only ISO dates"
+
+[[reject]]
+text = "2026-11-3 2000"
+goal = "only ISO dates"
+why = "the day has one digit"
+
+[[reject]]
+text = "26-11-03 2000"
+goal = "only ISO dates"
+why = "the year has two digits"
+
+[[reject]]
+text = "2026/11/03 2000"
+goal = "only ISO dates"
+why = "an ISO date uses hyphens"
+
+[[reject]]
+text = "2026-21-03 2000"
+goal = "months and days roughly in range"
+why = "a month starts with 0 or 1 (a real calendar check needs code)"
+
+[[reject]]
+text = "2026-11-43 2000"
+goal = "months and days roughly in range"
+why = "a day starts with 0 to 3 (a real calendar check needs code)"
+
+[[reject]]
+text = "2026-11-03 200"
+goal = "postcode exactly four digits"
+
+[[reject]]
+text = "2026-11-03 20001"
+goal = "postcode exactly four digits"
+
+[[reject]]
+text = "2026-11-03 2OOO"
+goal = "postcode exactly four digits"
+why = "those are capital letter Os, not zeros"
+
+[[reject]]
+text = "x2026-11-03 2000"
+goal = "nothing before or after"
+
+[[reject]]
+text = "2026-11-03 2000 extra"
+goal = "nothing before or after"
+
+[[reject]]
+text = "2026-11-03 2000 "
+goal = "nothing before or after"
+hidden = true
+why = "a space at the end is something after"
+
+[[reject]]
+text = "٢٠٢٦-١١-٠٣ ٢٠٠٠"
+goal = "only the digits 0 to 9"
+why = "those are Arabic-Indic digits, which \\d matches and [0-9] doesn't"
+
+[[reject]]
+text = "٢٠٢٦-11-03 2000"
+goal = "only the digits 0 to 9"
+hidden = true
+why = "the year is in Arabic-Indic digits"
+
+[[reject]]
+text = "2026-11-0٣ 2000"
+goal = "only the digits 0 to 9"
+hidden = true
+why = "the day's last digit is an Arabic-Indic three"
+
+[[reject]]
+text = "2026-11-03 ٢٠٠٠"
+goal = "only the digits 0 to 9"
+hidden = true
+why = "the postcode is in Arabic-Indic digits"
+
+[[match]]
+text = "2026-11-03 2000"
+goal = "only the digits 0 to 9"

@@ -62,9 +62,9 @@ fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
         .collect()
 }
 
-/// The bundled course's shape, from `modules/*`: 112
-/// lessons the oracle covers, 70 with a `python` check (Regex chapter 1's
-/// seven pattern lessons among them) and 42 with `sql_rows` (no lesson has
+/// The bundled course's shape, from `modules/*`: 120
+/// lessons the oracle covers, 78 with a `python` check (Regex chapter 1's
+/// seven pattern lessons and chapter 2's eight among them) and 42 with `sql_rows` (no lesson has
 /// both).
 #[test]
 fn parity_covers_every_python_and_sql_lesson() {
@@ -88,7 +88,7 @@ fn parity_covers_every_python_and_sql_lesson() {
     assert_eq!(skipped, ["vim/tidy-the-config", "vim/tidy-the-file"]);
     let python = ls.iter().filter(|(_, l)| has_python(&l.check)).count();
     let sql = ls.iter().filter(|(_, l)| has_sql_rows(&l.check)).count();
-    assert_eq!((ls.len(), python, sql), (112, 70, 42));
+    assert_eq!((ls.len(), python, sql), (120, 78, 42));
     // Every one can be done on a server with the sandbox on, so every one
     // must give the local verdict there.
     let refused: Vec<String> = ls
@@ -423,26 +423,26 @@ fn sandbox_parity() {
 
     // The inputs, derived from `modules/*` and pinned, so the oracle can't
     // quietly shrink to starters and solutions. Every lesson has a starter
-    // and a solution, every `python` lesson a missing-file input (70).
-    // Default: one variant per lesson (112). PARITY_FULL=1: every variant
-    // (578) and every distinct case mistake (156), 1028 inputs in all.
+    // and a solution, every `python` lesson a missing-file input (78).
+    // Default: one variant per lesson (120). PARITY_FULL=1: every variant
+    // (616) and every distinct case mistake (156), 1090 inputs in all.
     let lessons = ls.len();
     assert_eq!(count(&|n| n == "starter"), lessons);
     assert_eq!(count(&|n| n == "solution"), lessons);
-    assert_eq!(missing_count, 70, "missing-file inputs");
+    assert_eq!(missing_count, 78, "missing-file inputs");
     if full {
         assert_eq!(
             (mutant_count, case_count),
-            (578, 156),
+            (616, 156),
             "variants, case mistakes"
         );
-        assert_eq!(inputs.len(), 1028);
+        assert_eq!(inputs.len(), 1090);
     } else {
         assert_eq!(
             (mutant_count, case_count),
             (lessons, 0),
             "variants, case mistakes"
         );
-        assert_eq!(inputs.len(), 3 * lessons + 70);
+        assert_eq!(inputs.len(), 3 * lessons + 78);
     }
 }

@@ -119,7 +119,11 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
 fn every_regex_lesson_has_variants() {
     let m = regex();
     let ls = regex_lessons(&m);
-    assert_eq!(ls.len(), 7, "chapter 1: six editor lessons and the project");
+    assert_eq!(
+        ls.len(),
+        15,
+        "chapter 1: six editor lessons and the project; chapter 2: seven and the project"
+    );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
     let keys: BTreeSet<String> = ls.iter().map(|l| l.key.clone()).collect();
     let files: BTreeSet<String> = fs::read_dir(DIR)

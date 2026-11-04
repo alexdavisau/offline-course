@@ -1,0 +1,38 @@
+mode = "find"
+
+[[match]]
+text = "2000"
+
+[[match]]
+text = "0800"
+
+[[match]]
+text = "6000"
+hidden = true
+
+[[reject]]
+text = "20001"
+why = "it has five digits"
+
+[[reject]]
+text = "Sydney 2000"
+why = "there's text before the postcode"
+
+[[reject]]
+text = "2000 "
+why = "there's a space after the postcode, and $ allows nothing after"
+
+[[reject]]
+text = "200"
+hidden = true
+why = "it has three digits"
+
+[[reject]]
+text = "2O00"
+hidden = true
+why = "the second character is the letter O, not a zero"
+
+[[reject]]
+text = "postcode 2000 NSW"
+hidden = true
+why = "there's text before and after the postcode"

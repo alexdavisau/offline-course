@@ -1,0 +1,69 @@
+# Mistake variants for regex/shorthand-classes (format: literals.toml).
+
+[[variant]]
+pattern = 'user_id=\w*'
+verdict = "fail"
+message = '''matches "user_id=", which it shouldn't: the ID is missing'''
+
+[[variant]]
+pattern = 'user_id=\w'
+verdict = "fail"
+message = '''doesn't match "user_id=kmori", which it should'''
+
+[[variant]]
+pattern = "user_id=.+"
+verdict = "fail"
+message = '''matches "user_id=ab-c", which it shouldn't: a hyphen isn't a word character'''
+
+[[variant]]
+pattern = 'user_id=\S+'
+verdict = "fail"
+message = '''matches "user_id=ab-c", which it shouldn't'''
+
+[[variant]]
+pattern = "user_id=[a-z]+"
+verdict = "fail"
+message = '''doesn't match "user_id=btasker_2", which it should'''
+
+[[variant]]
+pattern = "user_id=[a-z0-9_]+"
+verdict = "fail"
+message = '''doesn't match "user_id=JAdeyemi", which it should: capitals are word characters too'''
+
+[[variant]]
+pattern = "user_id=[A-Za-z0-9]+"
+verdict = "fail"
+message = '''doesn't match "user_id=btasker_2", which it should'''
+
+[[variant]]
+pattern = 'user_id=[\w\s]+'
+verdict = "fail"
+message = '''matches "user_id=kmori tellery", which it shouldn't: a space isn't a word character'''
+
+[[variant]]
+pattern = 'user_id=\w+\W?'
+verdict = "fail"
+message = '''matches "user_id=kmori.", which it shouldn't'''
+
+[[variant]]
+pattern = 'user_id=\W+'
+verdict = "fail"
+message = '''doesn't match "user_id=kmori", which it should'''
+
+[[variant]]
+pattern = 'user_id=\d+'
+verdict = "fail"
+message = '''doesn't match "user_id=kmori", which it should'''
+
+[[variant]]
+pattern = 'user_id=\\w+'
+verdict = "fail"
+message = '''doesn't match "user_id=kmori", which it should'''
+
+[[variant]]
+pattern = "user_id=[A-Za-z0-9_]+"
+verdict = "pass"
+
+[[variant]]
+pattern = 'user_id=\w\w*'
+verdict = "pass"

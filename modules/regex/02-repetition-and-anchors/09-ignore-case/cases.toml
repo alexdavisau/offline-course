@@ -1,0 +1,35 @@
+mode = "find"
+
+[[match]]
+text = "ERROR disk full"
+
+[[match]]
+text = "Error: retry"
+
+[[match]]
+text = "error"
+hidden = true
+why = "the word can be the whole line"
+
+[[match]]
+text = "eRRoR 42"
+hidden = true
+why = "any mix of capitals counts"
+
+[[reject]]
+text = "errors: 0"
+why = "errors is a different word"
+
+[[reject]]
+text = "no error"
+why = "the line doesn't start with error"
+
+[[reject]]
+text = "errored at 03:00"
+hidden = true
+why = "errored is a different word"
+
+[[reject]]
+text = "Errors found"
+hidden = true
+why = "Errors is a different word"

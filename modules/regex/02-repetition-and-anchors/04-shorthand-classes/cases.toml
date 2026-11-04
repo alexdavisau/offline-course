@@ -1,0 +1,34 @@
+mode = "whole"
+
+[[match]]
+text = "user_id=kmori"
+
+[[match]]
+text = "user_id=btasker_2"
+
+[[match]]
+text = "user_id=42"
+hidden = true
+
+[[match]]
+text = "user_id=JAdeyemi"
+hidden = true
+why = "capitals are word characters too"
+
+[[reject]]
+text = "user_id="
+why = "the ID is missing"
+
+[[reject]]
+text = "user_id=ab-c"
+why = "a hyphen isn't a word character"
+
+[[reject]]
+text = "user_id=kmori tellery"
+hidden = true
+why = "a space isn't a word character"
+
+[[reject]]
+text = "user_id=kmori."
+hidden = true
+why = "a full stop isn't a word character"

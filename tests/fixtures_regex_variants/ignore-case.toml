@@ -1,0 +1,59 @@
+# Mistake variants for regex/ignore-case (format: literals.toml).
+
+[[variant]]
+pattern = '^error\b'
+verdict = "fail"
+message = '''doesn't match "ERROR disk full", which it should'''
+
+[[variant]]
+pattern = '(?i)error\b'
+verdict = "fail"
+message = '''matches "no error", which it shouldn't: the line doesn't start with error'''
+
+[[variant]]
+pattern = '(?i)^error'
+verdict = "fail"
+message = '''matches "errors: 0", which it shouldn't: errors is a different word'''
+
+[[variant]]
+pattern = '^(?i)error\b'
+verdict = "fail"
+message = "pattern.txt isn't a valid pattern: global flags not at the start of the expression at position 1"
+
+[[variant]]
+pattern = '(?I)^error\b'
+verdict = "fail"
+message = "pattern.txt isn't a valid pattern: unknown extension ?I"
+
+[[variant]]
+pattern = '(?i)^error[^s]'
+verdict = "fail"
+message = '''doesn't match "error", which it should: the word can be the whole line'''
+
+[[variant]]
+pattern = '(?i)^error\W'
+verdict = "fail"
+message = '''doesn't match "error", which it should'''
+
+[[variant]]
+pattern = '(?i)\berror\b'
+verdict = "fail"
+message = '''matches "no error", which it shouldn't'''
+
+[[variant]]
+pattern = '^(ERROR|Error|error)\b'
+verdict = "fail"
+message = '''doesn't match "eRRoR 42", which it should: any mix of capitals counts'''
+
+[[variant]]
+pattern = '(?i)^error[^a-z]'
+verdict = "fail"
+message = '''doesn't match "error", which it should'''
+
+[[variant]]
+pattern = '^[Ee][Rr][Rr][Oo][Rr]\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?i)^ERROR\b'
+verdict = "pass"

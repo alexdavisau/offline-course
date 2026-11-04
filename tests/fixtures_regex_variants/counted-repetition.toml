@@ -1,0 +1,74 @@
+# Mistake variants for regex/counted-repetition (format: literals.toml).
+
+[[variant]]
+pattern = "[A-Z]{3}-[0-9]{6}"
+verdict = "fail"
+message = '''doesn't match "KMOR-000731", which it should'''
+
+[[variant]]
+pattern = "[A-Z]{3,}-[0-9]{6}"
+verdict = "fail"
+message = '''matches "PALET-204816", which it shouldn't: it has 5 capitals'''
+
+[[variant]]
+pattern = "[A-Z]{2,4}-[0-9]{6}"
+verdict = "fail"
+message = '''matches "PL-204816", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-Z]{3,4}-[0-9]{6,}"
+verdict = "fail"
+message = '''matches "PAL-2048160", which it shouldn't: it has 7 digits'''
+
+[[variant]]
+pattern = "[A-Z]{3,4}-[0-9]{5,6}"
+verdict = "fail"
+message = '''matches "PAL-20481", which it shouldn't: it has 5 digits'''
+
+[[variant]]
+pattern = "[A-Z]{3,4}-[0-9]+"
+verdict = "fail"
+message = '''matches "PAL-20481", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-Z]{3-4}-[0-9]{6}"
+verdict = "fail"
+message = '''doesn't match "PAL-204816", which it should'''
+
+[[variant]]
+pattern = "[A-Z]{3, 4}-[0-9]{6}"
+verdict = "fail"
+message = '''doesn't match "PAL-204816", which it should'''
+
+[[variant]]
+pattern = "[A-Za-z]{3,4}-[0-9]{6}"
+verdict = "fail"
+message = '''matches "pal-204816", which it shouldn't: the letters are capitals'''
+
+[[variant]]
+pattern = "[A-Z0-9]{3,4}-[0-9]{6}"
+verdict = "fail"
+message = '''matches "PA7-204816", which it shouldn't'''
+
+[[variant]]
+pattern = ".{3,4}-[0-9]{6}"
+verdict = "fail"
+message = '''matches "PA7-204816", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-Z]{3,4}.[0-9]{6}"
+verdict = "fail"
+message = '''matches "PAL 204816", which it shouldn't: the separator is a hyphen'''
+
+[[variant]]
+pattern = "[A-Z]{3,4}-[0-9]{5}."
+verdict = "fail"
+message = '''matches "PAL-20481X", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-Z][A-Z][A-Z][A-Z]?-[0-9]{6}"
+verdict = "pass"
+
+[[variant]]
+pattern = "[A-Z]{3}[A-Z]?-[0-9][0-9][0-9][0-9][0-9][0-9]"
+verdict = "pass"

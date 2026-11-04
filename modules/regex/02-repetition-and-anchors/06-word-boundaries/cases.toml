@@ -1,0 +1,33 @@
+mode = "find"
+
+[[match]]
+text = "user root logged in"
+
+[[match]]
+text = "root:x:0:0"
+
+[[match]]
+text = "login by root"
+hidden = true
+why = "root can end the line"
+
+[[match]]
+text = "(root)"
+hidden = true
+
+[[reject]]
+text = "chroot"
+why = "root is the end of a longer word"
+
+[[reject]]
+text = "rooted"
+why = "root is the start of a longer word"
+
+[[reject]]
+text = "roots"
+why = "root is the start of a longer word"
+
+[[reject]]
+text = "root_backup"
+hidden = true
+why = "an underscore is a word character, so root_backup is one word"

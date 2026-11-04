@@ -1,0 +1,64 @@
+# Mistake variants for regex/lazy (format: literals.toml). Mode `first`:
+# the first match's text is compared.
+
+[[variant]]
+pattern = '".*"'
+verdict = "fail"
+message = '''in "name=\"Ana\" depot=\"SYD\"" your pattern's first match is "\"Ana\" depot=\"SYD\""; it should be "\"Ana\""'''
+
+[[variant]]
+pattern = '".+"'
+verdict = "fail"
+message = '''your pattern's first match is "\"Ana\" depot=\"SYD\""'''
+
+[[variant]]
+pattern = '".+?"'
+verdict = "fail"
+message = '''in "name=\"\" depot=\"BNE\"" your pattern's first match is "\"\" depot=\""; it should be "\"\"": an empty value is still a pair of quotes'''
+
+[[variant]]
+pattern = '"[^"]+"'
+verdict = "fail"
+message = '''it should be "\"\"": an empty value is still a pair of quotes'''
+
+[[variant]]
+pattern = '"\w*"'
+verdict = "fail"
+message = '''first match is "\"SYD\""; it should be "\"Ben Tasker\"": a value can hold a space'''
+
+[[variant]]
+pattern = '"[A-Za-z]+"'
+verdict = "fail"
+message = '''first match is "\"SYD\""; it should be "\"Ben Tasker\""'''
+
+[[variant]]
+pattern = '".*?'
+verdict = "fail"
+message = '''your pattern's first match is "\""; it should be "\"Ana\""'''
+
+[[variant]]
+pattern = '="[^"]*"'
+verdict = "fail"
+message = '''your pattern's first match is "=\"Ana\""; it should be "\"Ana\""'''
+
+[[variant]]
+pattern = '[^"]*'
+verdict = "fail"
+message = '''your pattern's first match is "name="'''
+
+[[variant]]
+pattern = '.*?'
+verdict = "fail"
+message = '''your pattern's first match is ""; it should be "\"Ana\""'''
+
+[[variant]]
+pattern = '"[^"]*"'
+verdict = "pass"
+
+[[variant]]
+pattern = '".*?"'
+verdict = "pass"
+
+[[variant]]
+pattern = '"[^"]*?"'
+verdict = "pass"

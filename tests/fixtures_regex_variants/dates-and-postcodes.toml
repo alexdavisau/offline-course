@@ -1,0 +1,99 @@
+# Mistake variants for regex/dates-and-postcodes (format: product-codes.toml).
+
+[[variant]]
+pattern = '^\d{4}-[01]\d-[0-3]\d \d{4}$'
+verdict = "pass"
+stretch = "fail"
+message = '''only the digits 0 to 9: your pattern matches "٢٠٢٦-11-03 2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9] \d{4}$'
+verdict = "pass"
+stretch = "fail"
+message = '''only the digits 0 to 9: your pattern matches "2026-11-03 ٢٠٠٠", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3]\d [0-9]{4}$'
+verdict = "pass"
+stretch = "fail"
+message = '''only the digits 0 to 9: your pattern matches "2026-11-0٣ 2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9] [0-9]{4}$'
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '^[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9] [0-9][0-9][0-9][0-9]$'
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9][ ][0-9]{4}$'
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '[0-9]{4}-[01][0-9]-[0-3][0-9] [0-9]{4}'
+verdict = "fail"
+message = '''nothing before or after: your pattern matches "x2026-11-03 2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9] [0-9]{4}'
+verdict = "fail"
+message = '''postcode exactly four digits: your pattern matches "2026-11-03 20001", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9] [0-9]{4}\s*$'
+verdict = "fail"
+message = '''nothing before or after: your pattern matches "2026-11-03 2000 ", which it shouldn't: a space at the end is something after'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{4}$'
+verdict = "fail"
+message = '''months and days roughly in range: your pattern matches "2026-21-03 2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-9]{2} [0-9]{4}$'
+verdict = "fail"
+message = '''months and days roughly in range: your pattern matches "2026-11-43 2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9] [0-9]{3,4}$'
+verdict = "fail"
+message = '''postcode exactly four digits: your pattern matches "2026-11-03 200", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9] .{4}$'
+verdict = "fail"
+message = '''postcode exactly four digits: your pattern matches "2026-11-03 2OOO", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}.[01][0-9].[0-3][0-9] [0-9]{4}$'
+verdict = "fail"
+message = '''only ISO dates: your pattern matches "2026/11/03 2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{2,4}-[01][0-9]-[0-3][0-9] [0-9]{4}$'
+verdict = "fail"
+message = '''only ISO dates: your pattern matches "26-11-03 2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01]?[0-9]-[0-3]?[0-9] [0-9]{4}$'
+verdict = "fail"
+message = '''only ISO dates: your pattern matches "2026-11-3 2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-2]-[0-3][0-9] [0-9]{4}$'
+verdict = "fail"
+message = '''valid records match: your pattern doesn't match "2026-09-29 4000", which it should'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][01] [0-9]{4}$'
+verdict = "fail"
+message = '''valid records match: your pattern doesn't match "2026-09-29 4000", which it should'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9]\s[0-9]{4}$'
+verdict = "pass"
+stretch = "pass"

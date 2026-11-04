@@ -1,0 +1,59 @@
+# Mistake variants for regex/anchors (format: literals.toml).
+
+[[variant]]
+pattern = "[0-9]{4}"
+verdict = "fail"
+message = '''matches "20001", which it shouldn't: it has five digits'''
+
+[[variant]]
+pattern = "^[0-9]{4}"
+verdict = "fail"
+message = '''matches "2000 ", which it shouldn't: there's a space after the postcode, and $ allows nothing after'''
+
+[[variant]]
+pattern = "[0-9]{4}$"
+verdict = "fail"
+message = '''matches "Sydney 2000", which it shouldn't: there's text before the postcode'''
+
+[[variant]]
+pattern = "^[0-9]+$"
+verdict = "fail"
+message = '''matches "20001", which it shouldn't'''
+
+[[variant]]
+pattern = "^[0-9]{3,4}$"
+verdict = "fail"
+message = '''matches "200", which it shouldn't: it has three digits'''
+
+[[variant]]
+pattern = "^....$"
+verdict = "fail"
+message = '''matches "2O00", which it shouldn't: the second character is the letter O'''
+
+[[variant]]
+pattern = '^[0-9]{4}\s*$'
+verdict = "fail"
+message = '''matches "2000 ", which it shouldn't'''
+
+[[variant]]
+pattern = "[0-9]*"
+verdict = "fail"
+message = '''matches "Sydney 2000", which it shouldn't: there's text before the postcode (it matches an empty piece of the text'''
+
+[[variant]]
+pattern = '\b[0-9]{4}\b'
+verdict = "fail"
+message = '''matches "Sydney 2000", which it shouldn't'''
+
+[[variant]]
+pattern = "$[0-9]{4}^"
+verdict = "fail"
+message = '''doesn't match "2000", which it should'''
+
+[[variant]]
+pattern = '^\d{4}$'
+verdict = "pass"
+
+[[variant]]
+pattern = "^[0-9][0-9][0-9][0-9]$"
+verdict = "pass"

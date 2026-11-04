@@ -1,0 +1,51 @@
+mode = "whole"
+
+[[match]]
+text = "PAL-204816"
+
+[[match]]
+text = "KMOR-000731"
+
+[[match]]
+text = "ZZZZ-999999"
+hidden = true
+
+[[match]]
+text = "ABC-000000"
+hidden = true
+
+[[reject]]
+text = "PL-204816"
+why = "it has 2 capitals, not 3 or 4"
+
+[[reject]]
+text = "PALET-204816"
+why = "it has 5 capitals, not 3 or 4"
+
+[[reject]]
+text = "PAL-20481"
+why = "it has 5 digits, not 6"
+
+[[reject]]
+text = "PAL-2048160"
+why = "it has 7 digits, not 6"
+
+[[reject]]
+text = "pal-204816"
+hidden = true
+why = "the letters are capitals"
+
+[[reject]]
+text = "PA7-204816"
+hidden = true
+why = "7 isn't a capital letter"
+
+[[reject]]
+text = "PAL 204816"
+hidden = true
+why = "the separator is a hyphen"
+
+[[reject]]
+text = "PAL-20481X"
+hidden = true
+why = "the last of the six is a letter, not a digit"
