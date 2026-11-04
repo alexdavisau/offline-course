@@ -24,17 +24,17 @@ verdict = "pass"
 [[variant]]
 pattern = 'for (?P<user>\w+) from (?P<ip>[0-9.]+)'
 verdict = "fail"
-message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a login'''
+message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a successful login'''
 
 [[variant]]
 pattern = '\w+ for (?P<user>\w+) from (?P<ip>[0-9.]+)'
 verdict = "fail"
-message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a login'''
+message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a successful login'''
 
 [[variant]]
 pattern = '(?P<user>\w+) from (?P<ip>[0-9.]+)'
 verdict = "fail"
-message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a login'''
+message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a successful login'''
 
 [[variant]]
 pattern = '^Accepted \w+ for (\w+) from ([0-9.]+)'
@@ -95,3 +95,8 @@ message = '''in "Accepted password for kmori from 192.0.2.15 port 51234 ssh2" th
 pattern = '^Accepted \w+ for (?P<user>\w+) (?P<ip>[0-9.]+)'
 verdict = "fail"
 message = '''your pattern doesn't match "Accepted password for kmori from 192.0.2.15 port 51234 ssh2", which it should'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>[a-z_]+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern doesn't match "Accepted publickey for deploy2 from 203.0.113.8 port 40210 ssh2", which it should: a user name can hold digits'''

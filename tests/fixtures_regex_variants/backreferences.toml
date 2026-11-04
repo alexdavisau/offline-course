@@ -113,3 +113,27 @@ message = '''your pattern doesn't match "Leave it at the depot depot", which it 
 pattern = '(\w+) \1\W'
 verdict = "fail"
 message = '''your pattern doesn't match "Leave it at the depot depot", which it should: the doubled word can end the line'''
+
+[[variant]]
+pattern = '\s(\w+) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Kenji Kenji signed for the parcel", which it should: the doubled word can start the line'''
+
+[[variant]]
+pattern = '[ ](\w+) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Kenji Kenji signed for the parcel", which it should: the doubled word can start the line'''
+
+[[variant]]
+pattern = '(?<= )(\w+) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Kenji Kenji signed for the parcel", which it should: the doubled word can start the line'''
+
+[[variant]]
+pattern = ' (\w+) \1\b'
+verdict = "fail"
+message = '''pattern.txt: blanks at the start and end of the line are trimmed'''
+
+[[variant]]
+pattern = '(?:^| )(\w+) \1(?: |$)'
+verdict = "pass"

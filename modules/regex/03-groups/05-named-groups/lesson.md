@@ -54,4 +54,4 @@ The user comes straight after `for `, and the address straight after `from `. A 
 
 ## Check
 
-Mode `groups`: each `Accepted` line must match with `user` and `ip` as shown; the other lines must not match at all. Hidden: logins for `lferraro` from `198.51.100.200` and for `svc_backup` (an underscore) from `192.0.2.7`; no match on `Postponed publickey for kmori from 192.0.2.15 port 51240 ssh2 [preauth]` or on a failed attempt for an invalid user. `^Accepted \w+ for (?P<user>\w+) from (?P<ip>[0-9.]+)` passes, and so does `(?P<ip>\S+)` for the address.
+Mode `groups`: each `Accepted` line must match with `user` and `ip` as shown; the other lines must not match at all. Hidden: logins for `lferraro` from `198.51.100.200` for `svc_backup` (an underscore) from `192.0.2.7` and for `deploy2` (a digit) from `203.0.113.8`; no match on `Postponed publickey for kmori from 192.0.2.15 port 51240 ssh2 [preauth]` or on a failed attempt for an invalid user. `^Accepted \w+ for (?P<user>\w+) from (?P<ip>[0-9.]+)` passes, and so does `(?P<ip>\S+)` for the address.

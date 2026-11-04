@@ -49,8 +49,9 @@ one or more.
 
 At most three failures are printed per Check, in this order: the visible
 samples (matches, then rejects), then the hidden ones; a message that is
-word for word the same as an earlier one isn't repeated. Messages name our
-sample text, never the learner's pattern. No flags are added: `(?i)` is the
+word for word the same as an earlier one isn't repeated; plus, when blanks
+were trimmed from either end of the pattern line, one note after them.
+Messages name our sample text, never the learner's pattern. No flags are added: `(?i)` is the
 learner's.
 
 A mistake in `cases.toml` (a missing `text`, an unknown key or mode, a goal
@@ -70,7 +71,7 @@ import tomllib
 MODES = ("whole", "find", "first", "findall", "groups", "sub")
 MAX_FAILS = 3
 MAX_SAMPLE = 120
-TRIMMED_BLANKS = "blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t"
+TRIMMED_BLANKS = "blanks at the start and end of the line are trimmed: write a space there as [ ] or a tab as \\t"
 CASE_KEYS = {"text", "why", "hidden", "goal", "want"}
 TOP_KEYS = {"mode", "file", "match", "reject"}
 
@@ -188,9 +189,9 @@ def check_case(kind, row, mode):
 
 
 def read_lines(work_dir, file):
-    """The file's non-comment lines as (trimmed, had_trailing_space) pairs,
-    or a learner-facing message. The flag says whether the trimming took
-    anything off the end of the line."""
+    """The file's non-comment lines as (trimmed, untrimmed) pairs, or a
+    learner-facing message. The untrimmed line (without its \r) shows
+    what the trimming took off either end."""
     path = os.path.join(work_dir, file)
     try:
         with open(path, "rb") as f:
@@ -212,7 +213,7 @@ def read_lines(work_dir, file):
         line = line.rstrip("\r")
         stripped = line.strip()
         if stripped and not stripped.startswith("#"):
-            lines.append((stripped, line != line.rstrip()))
+            lines.append((stripped, line))
     return lines, None
 
 
@@ -234,8 +235,8 @@ def compile_or_message(pattern, label):
 
 
 def read_pattern(work_dir, file):
-    """(compiled, problem, trimmed_end): the flag says whether blanks were
-    trimmed off the end of the pattern's line."""
+    """(compiled, problem, trimmed): the flag says whether blanks were
+    trimmed off either end of the pattern's line."""
     lines, problem = read_lines(work_dir, file)
     if problem:
         return None, problem, False
@@ -243,13 +244,13 @@ def read_pattern(work_dir, file):
         return None, "%s has no pattern yet: write it on a line that doesn't start with #" % file, False
     if len(lines) > 1:
         return None, "%s should hold one pattern; it has %d lines that aren't comments" % (file, len(lines)), False
-    line, trimmed_end = lines[0]
+    line, untrimmed = lines[0]
     compiled, problem = compile_or_message(line, file)
-    # Only when the line really had a space after the backslash: a pattern
+    # Only when the line really had a blank after the backslash: a pattern
     # typed ending in a lone backslash gets Python's message alone.
-    if problem and trimmed_end and ends_in_lone_backslash(line):
+    if problem and untrimmed != untrimmed.rstrip() and ends_in_lone_backslash(line):
         problem += ": " + TRIMMED_BLANKS
-    return compiled, problem, trimmed_end
+    return compiled, problem, untrimmed != line
 
 
 def ends_in_lone_backslash(line):
@@ -334,10 +335,10 @@ def try_case(mode, kind, case, compiled):
         # pattern, not the sample.
         if got and isinstance(got[0], tuple) and want and isinstance(want[0], str):
             n = len(got[0])
-            kind = "pairs" if n == 2 else "groups of %d" % n
+            shape = "pairs" if n == 2 else "groups of %d" % n
             message += (
                 " (your pattern has %d capturing groups, so findall gives %s: keep one capturing group"
-                " and make the others non-capturing with (?:…))" % (n, kind)
+                " and make the others non-capturing with (?:…))" % (n, shape)
             )
         return message
     return try_groups(case, m)
@@ -401,11 +402,11 @@ def run(lesson_dir, work_dir, goal=None):
         cases = [(k, c) for k, c in cases if c.get("goal") == goal]
         if not cases:
             raise AuthorError("cases.toml has no samples for the goal %r" % goal)
-    trimmed_end = False
+    trimmed = False
     if mode == "sub":
         compiled, problem = read_rules(work_dir, file)
     else:
-        compiled, problem, trimmed_end = read_pattern(work_dir, file)
+        compiled, problem, trimmed = read_pattern(work_dir, file)
     if problem:
         return [problem]
     ordered = [kc for kc in cases if not kc[1].get("hidden")] + [kc for kc in cases if kc[1].get("hidden")]
@@ -419,9 +420,9 @@ def run(lesson_dir, work_dir, goal=None):
             fails.append(message)
             if len(fails) == MAX_FAILS:
                 break
-    # A space typed at the end of the pattern is gone, and the failures
+    # A space typed at either end of the pattern is gone, and the failures
     # above don't say so: say it once, after them.
-    if fails and trimmed_end:
+    if fails and trimmed:
         fails.append("%s: %s" % (file, TRIMMED_BLANKS))
     return fails
 

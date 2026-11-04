@@ -49,4 +49,4 @@ Capture a word, then a space, then the same text again. `the theme` starts with 
 
 ## Check
 
-Mode `find`. Matches the two notes above and, hidden, `Signed for by by Kenji`, `Sent to Sydney Sydney depot`, `Leave it at the depot depot` (at the end of the line); rejects `the theme`, `a b a` and, hidden, `Bathe the dog before pickup` (bathe ends in the), `Drop a box at a bay` and `Out for delivery`. `\b(\w+) \1\b` passes, and so does `\b(\w+)\s+\1\b`.
+Mode `find`. Matches the two notes above and, hidden, `Signed for by by Kenji`, `Sent to Sydney Sydney depot`, `Leave it at the depot depot` (at the end of the line), `Kenji Kenji signed for the parcel` (at the start); rejects `the theme`, `a b a` and, hidden, `Bathe the dog before pickup` (bathe ends in the), `Drop a box at a bay` and `Out for delivery`. `\b(\w+) \1\b` passes, and so does `\b(\w+)\s+\1\b`.

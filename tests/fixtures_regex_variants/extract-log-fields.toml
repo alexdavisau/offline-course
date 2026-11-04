@@ -102,7 +102,7 @@ message = '''result captured: your pattern has no group named "result": write it
 pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>[a-z]+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
 verdict = "fail"
 stretch = "fail"
-message = '''every login line matches: your pattern doesn't match "Failed password for invalid user svc_backup from 203.0.113.45 port 52500 ssh2", which it should'''
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2", which it should'''
 
 [[variant]]
 pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user)?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
@@ -139,3 +139,9 @@ pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<name>\w+) 
 verdict = "fail"
 stretch = "pass"
 message = '''user captured, invalid users too: your pattern has no group named "user": write it as (?P<user>…)'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>[a-z_]+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2", which it should'''

@@ -29,3 +29,9 @@ text = '192.0.2.30 - kmori [2026-11-02T22:19:00+11:00] "DELETE /parcels/301 HTTP
 want = ["403"]
 hidden = true
 why = "the path holds 301, which isn't the status"
+
+[[match]]
+text = '203.0.113.250 - - [2026-11-02T22:20:41+11:00] "GET /status HTTP/2.0" 200 1043'
+want = ["200"]
+hidden = true
+why = "the request is HTTP/2.0, and the address ends in 250, three digits before a space"

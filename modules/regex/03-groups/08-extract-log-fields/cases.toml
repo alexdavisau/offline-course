@@ -135,7 +135,7 @@ goal = "every login line matches"
 hidden = true
 
 [[match]]
-text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+text = "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2"
 want = {}
 goal = "every login line matches"
 hidden = true
@@ -405,7 +405,7 @@ goal = "result captured"
 hidden = true
 
 [[match]]
-text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+text = "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2"
 want = { result = "Failed" }
 goal = "result captured"
 hidden = true
@@ -584,8 +584,8 @@ goal = "user captured, invalid users too"
 hidden = true
 
 [[match]]
-text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
-want = { user = "git" }
+text = "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2"
+want = { user = "test123" }
 goal = "user captured, invalid users too"
 hidden = true
 
@@ -763,7 +763,7 @@ goal = "address captured"
 hidden = true
 
 [[match]]
-text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+text = "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2"
 want = { ip = "203.0.113.250" }
 goal = "address captured"
 hidden = true
@@ -941,7 +941,7 @@ goal = "port captured as digits"
 hidden = true
 
 [[match]]
-text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+text = "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2"
 want = { port = "33190" }
 goal = "port captured as digits"
 hidden = true

@@ -123,7 +123,7 @@ class ReadingPatternFile(Base):
             fails,
             [
                 "pattern.txt isn't a valid pattern: bad escape (end of pattern) at position 31: "
-                "blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t"
+                "blanks at the start and end of the line are trimmed: write a space there as [ ] or a tab as \\t"
             ],
         )
         # An escaped backslash at the end is fine, and gets no such note.
@@ -145,7 +145,7 @@ class ReadingPatternFile(Base):
         # A tab after it is trimmed too, so the note comes back.
         fails = self.check(WHOLE, "abc\\\t\n")
         self.assertEqual(len(fails), 1)
-        self.assertIn("blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t", fails[0])
+        self.assertIn("blanks at the start and end of the line are trimmed: write a space there as [ ] or a tab as \\t", fails[0])
 
     def test_trimmed_space_noted_after_the_failures(self):
         cases = 'mode = "find"\n[[reject]]\ntext = "GETTER /"\nwhy = "a longer word"\n'
@@ -153,12 +153,28 @@ class ReadingPatternFile(Base):
             self.check(cases, "^GET \n"),
             [
                 'your pattern matches "GETTER /", which it shouldn\'t: a longer word',
-                "pattern.txt: blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t",
+                "pattern.txt: blanks at the start and end of the line are trimmed: write a space there as [ ] or a tab as \\t",
             ],
         )
         # Passing work, or a line with nothing trimmed, gets no note.
+        self.assertEqual(self.check(cases, "  ^GET[ ]\n"), [])
         self.assertEqual(self.check(cases, "^GET[ ]  \n"), [])
         self.assertEqual(len(self.check(cases, "^GET\n")), 1)
+
+    def test_trimmed_leading_space_noted(self):
+        cases = 'mode = "find"\n[[reject]]\ntext = "BIGET /"\n'
+        self.assertEqual(
+            self.check(cases, " GET\n"),
+            [
+                'your pattern matches "BIGET /", which it shouldn\'t',
+                "pattern.txt: blanks at the start and end of the line are trimmed: write a space there as [ ] "
+                "or a tab as \\t",
+            ],
+        )
+        # A lone backslash at the end with only a leading blank gets
+        # Python's message alone.
+        fails = self.check(cases, " GET\\\n")
+        self.assertEqual(fails, ["pattern.txt isn't a valid pattern: bad escape (end of pattern) at position 3"])
 
     def test_other_file_name(self):
         cases = 'file = "codes.txt"\n' + WHOLE.replace('mode = "whole"', "")

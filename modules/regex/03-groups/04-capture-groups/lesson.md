@@ -47,4 +47,4 @@ Three digits alone also match the path's `204` and parts of the address and date
 
 ## Check
 
-Mode `findall`: each line's list must be exactly the status. `" ([0-9]{3})` passes, and so does `HTTP/1\.1" (\d{3})`. Hidden lines: one whose size is `-` and whose path holds `500`, one with two more quoted fields after the size, and one whose path holds `301`.
+Mode `findall`: each line's list must be exactly the status. `" ([0-9]{3})` passes, and so does `HTTP/[0-9.]+" (\d{3})`. Hidden lines: one whose size is `-` and whose path holds `500`, one with two more quoted fields after the size, one whose path holds `301`, and an `HTTP/2.0` request from `203.0.113.250` (an address ending in three digits before a space).

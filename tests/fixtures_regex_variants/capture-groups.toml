@@ -7,6 +7,11 @@ verdict = "pass"
 
 [[variant]]
 pattern = 'HTTP/1\.1" (\d{3})'
+verdict = "fail"
+message = '''your pattern doesn't match "203.0.113.250 - - [2026-11-02T22:20:41+11:00] \"GET /status HTTP/2.0\" 200 1043", which it should: the request is HTTP/2.0, and the address ends in 250, three digits before a space'''
+
+[[variant]]
+pattern = 'HTTP/[0-9.]+" (\d{3})'
 verdict = "pass"
 
 [[variant]]
@@ -113,3 +118,18 @@ message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204
 pattern = '(\d{3}) \S+$'
 verdict = "fail"
 message = '''your pattern doesn't match "203.0.113.9 - - [2026-11-02T22:18:11+11:00] \"GET /track/LF-2041 HTTP/1.1\" 200 512 \"-\" \"curl/8.5.0\"", which it should: a log line can carry more quoted fields after the size'''
+
+[[variant]]
+pattern = '(\d{3}) (?:\d+|-)'
+verdict = "fail"
+message = '''in "203.0.113.250 - - [2026-11-02T22:20:41+11:00] \"GET /status HTTP/2.0\" 200 1043" findall gives ["250", "200"]; it should be ["200"]: the request is HTTP/2.0, and the address ends in 250, three digits before a space'''
+
+[[variant]]
+pattern = '(\d{3}) [\d-]'
+verdict = "fail"
+message = '''in "203.0.113.250 - - [2026-11-02T22:20:41+11:00] \"GET /status HTTP/2.0\" 200 1043" findall gives ["250", "200"]; it should be ["200"]: the request is HTTP/2.0, and the address ends in 250, three digits before a space'''
+
+[[variant]]
+pattern = '(\d{3})(?= [\d-])'
+verdict = "fail"
+message = '''in "203.0.113.250 - - [2026-11-02T22:20:41+11:00] \"GET /status HTTP/2.0\" 200 1043" findall gives ["250", "200"]; it should be ["200"]: the request is HTTP/2.0, and the address ends in 250, three digits before a space'''

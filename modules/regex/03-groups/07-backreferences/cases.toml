@@ -20,6 +20,11 @@ text = "Leave it at the depot depot"
 hidden = true
 why = "the doubled word can end the line"
 
+[[match]]
+text = "Kenji Kenji signed for the parcel"
+hidden = true
+why = "the doubled word can start the line"
+
 [[reject]]
 text = "the theme"
 why = "the and theme are different words"

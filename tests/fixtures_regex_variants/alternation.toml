@@ -75,7 +75,7 @@ message = '''your pattern matches "GETTER /", which it shouldn't: the method is 
 [[variant]]
 pattern = '^GET |^DELETE '
 verdict = "fail"
-message = '''pattern.txt: blanks at the end of the line are trimmed: write a space as [ ] or a tab as \t'''
+message = '''pattern.txt: blanks at the start and end of the line are trimmed: write a space there as [ ] or a tab as \t'''
 
 [[variant]]
 pattern = '^(GET|DELETE)'
