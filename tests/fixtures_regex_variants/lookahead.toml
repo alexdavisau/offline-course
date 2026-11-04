@@ -1,0 +1,181 @@
+# Mistake variants for regex/lookahead (format: product-codes.toml). Mode
+# `find`: lookaheads that look only where they stand, classes that leave
+# out spaces, symbols or accents, and lengths off by one. Any character
+# counts, so .{12} without $ is the same test as .{12,}$ and passes.
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z]).{12,}$'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[a-zA-Z]).{12,}'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?=.*[0-9])(?=.*[A-Za-z]).{12,}'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(?=.{12,}$)(?=.*\d)(?=.*[A-Za-z])'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?i)^(?=.*[0-9])(?=.*[a-z]).{12,}$'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(?=\D*\d)(?=[^A-Za-z]*[A-Za-z]).{12,}$'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(?=.*[A-Za-z])(?=.*[0-9]).{12,}$'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z]).{12}'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[a-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "LARKSPUR2026", which it should'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*\w).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "204816204816", which it shouldn't: there's no letter: digits aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*\D).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048 1620 4816", which it shouldn't: there's no letter: spaces aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z]).{11,}$'
+verdict = "fail"
+message = '''your pattern matches "depot 20481", which it shouldn't: only 11 characters: it needs at least 12'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z]).{13,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "LARKSPUR2026", which it should'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z]).{12}$'
+verdict = "fail"
+message = '''your pattern doesn't match "freight depot 2026", which it should'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z])[A-Za-z0-9]{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "freight depot 2026", which it should'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z])[A-Za-z0-9 ]{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "Tom's van is number 7!", which it should: symbols are allowed, and the digit can come last'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z])[ -~]{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "crème brûlée 2026", which it should: every character counts towards the length, accented letters too'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z])\w{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "freight depot 2026", which it should'''
+
+[[variant]]
+pattern = '^(?=[0-9])(?=.*[A-Za-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "freight depot 2026", which it should'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=[A-Za-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "9 green kangaroos run", which it should'''
+
+[[variant]]
+pattern = '^(?=\d)(?=[A-Za-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "freight depot 2026", which it should'''
+
+[[variant]]
+pattern = '^.{12,}(?=.*[0-9])(?=.*[A-Za-z])'
+verdict = "fail"
+message = '''your pattern doesn't match "9 green kangaroos run", which it should'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z])'
+verdict = "fail"
+message = '''your pattern matches "parcel42", which it shouldn't: only 8 characters (it matches an empty piece of the text: something in it can match nothing)'''
+
+[[variant]]
+pattern = '^(?=.*[0-9]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "204816204816", which it shouldn't: there's no letter: digits aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*[A-Za-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "delivery depot van", which it shouldn't: there's no digit'''
+
+[[variant]]
+pattern = '^.{12,}$'
+verdict = "fail"
+message = '''your pattern matches "delivery depot van", which it shouldn't: there's no digit'''
+
+[[variant]]
+pattern = '^(?=.*[0-9]|.*[A-Za-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "delivery depot van", which it shouldn't: there's no digit'''
+
+[[variant]]
+pattern = '^(?=.*[0-9].*[A-Za-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "freight depot 2026", which it should'''
+
+[[variant]]
+pattern = '^(?=.*[A-Za-z].*[0-9]).{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "9 green kangaroos run", which it should'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z]).+$'
+verdict = "fail"
+message = '''your pattern matches "parcel42", which it shouldn't: only 8 characters'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z])(\w+\s?)+$'
+verdict = "fail"
+message = '''your pattern matches "parcel42", which it shouldn't: only 8 characters'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z])[^ ]{12,}$'
+verdict = "fail"
+message = '''your pattern doesn't match "freight depot 2026", which it should'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[^\d ]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048_1620-4816!", which it shouldn't: there's no letter: symbols aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[^0-9\s]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048_1620-4816!", which it shouldn't: there's no letter: symbols aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[^\W\d]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048_1620-4816!", which it shouldn't: there's no letter: symbols aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048_1620-4816!", which it shouldn't: there's no letter: symbols aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[^\W\d_]).{12,}$'
+verdict = "pass"
+

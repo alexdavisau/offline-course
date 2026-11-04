@@ -1,0 +1,42 @@
+mode = "find"
+
+[[match]]
+text = "GET /status"
+
+[[match]]
+text = "DELETE /parcels/7"
+
+[[match]]
+text = "GET /parcels?status=POST"
+hidden = true
+
+[[match]]
+text = "DELETE /"
+hidden = true
+
+[[reject]]
+text = "POST /x"
+why = "the method is POST"
+
+[[reject]]
+text = "xGET /"
+why = "GET isn't at the start of the line"
+
+[[reject]]
+text = "GETTER /"
+why = "the method is GETTER, a longer word"
+
+[[reject]]
+text = "xDELETE /"
+hidden = true
+why = "DELETE isn't at the start of the line: each alternative needs its own ^"
+
+[[reject]]
+text = "DELETED /parcels/7"
+hidden = true
+why = "the method is DELETED, a longer word"
+
+[[reject]]
+text = "POST /parcels/DELETE /7"
+hidden = true
+why = "the method is POST: DELETE comes later in the line"

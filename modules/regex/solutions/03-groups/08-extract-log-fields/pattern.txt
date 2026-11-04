@@ -1,0 +1,1 @@
+^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)

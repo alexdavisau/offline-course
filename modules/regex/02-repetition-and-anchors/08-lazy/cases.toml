@@ -1,0 +1,40 @@
+mode = "first"
+
+[[match]]
+text = 'name="Ana" depot="SYD"'
+want = '"Ana"'
+
+[[match]]
+text = 'name="Kenji" depot="MEL"'
+want = '"Kenji"'
+
+[[match]]
+text = 'name="Ben Tasker" depot="SYD"'
+want = '"Ben Tasker"'
+why = "a value can hold a space"
+
+[[match]]
+text = 'name="Tom" role="IT lead"'
+want = '"Tom"'
+
+[[match]]
+text = 'name="" depot="BNE"'
+want = '""'
+hidden = true
+why = "an empty value is still a pair of quotes"
+
+[[match]]
+text = 'id=7 name="Jo" depot="PER"'
+want = '"Jo"'
+hidden = true
+
+[[match]]
+text = 'name="Unit 4, Botany" depot="SYD"'
+want = '"Unit 4, Botany"'
+hidden = true
+why = "a value can hold digits and punctuation"
+
+[[reject]]
+text = 'name=Ana depot=SYD'
+hidden = true
+why = "there are no quotes in it"

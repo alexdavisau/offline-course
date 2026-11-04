@@ -1,0 +1,135 @@
+# Mistake variants for regex/capture-groups (format: literals.toml). Mode
+# `findall`: each message shows the list findall gave and the one it should be.
+
+[[variant]]
+pattern = '" ([0-9]{3})'
+verdict = "pass"
+
+[[variant]]
+pattern = 'HTTP/1\.1" (\d{3})'
+verdict = "fail"
+message = '''your pattern doesn't match "203.0.113.250 - - [2026-11-02T22:20:41+11:00] \"GET /status HTTP/2.0\" 200 1043", which it should: the request is HTTP/2.0, and the address ends in 250, three digits before a space'''
+
+[[variant]]
+pattern = 'HTTP/[0-9.]+" (\d{3})'
+verdict = "pass"
+
+[[variant]]
+pattern = '" (\d{3}) '
+verdict = "pass"
+
+[[variant]]
+pattern = '" (\d+)'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?<=" )\d{3}'
+verdict = "pass"
+
+[[variant]]
+pattern = '\] ".*" (\d{3})'
+verdict = "pass"
+
+[[variant]]
+pattern = '\s(\d{3})\s'
+verdict = "pass"
+
+[[variant]]
+pattern = '(\d{3})'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["203", "113", "202", "204", "404", "512"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '(\d+)'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["203", "0", "113", "45", "2026", "11", "02", "22", "14", "07", "11", "00", "204", "1", "1", "404", "512"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '\d{3}'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["203", "113", "202", "204", "404", "512"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '(\d{3}) '
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["203", "113", "202", "204", "404", "512"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '\b(\d{3})\b'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["203", "113", "204", "404", "512"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '([1-5]\d\d)'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["203", "113", "202", "204", "404", "512"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '(\d{3}) \d+'
+verdict = "fail"
+message = '''your pattern doesn't match "198.51.100.20 - - [2026-11-02T22:17:45+11:00] \"GET /parcels/500 HTTP/1.1\" 304 -", which it should: here the size is -, as when nothing was sent, and the path holds 500'''
+
+[[variant]]
+pattern = '(\d{3}) [0-9]+$'
+verdict = "fail"
+message = '''your pattern doesn't match "198.51.100.20 - - [2026-11-02T22:17:45+11:00] \"GET /parcels/500 HTTP/1.1\" 304 -", which it should: here the size is -, as when nothing was sent, and the path holds 500'''
+
+[[variant]]
+pattern = '" \d{3}'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["\" 404"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '(" \d{3})'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["\" 404"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '" (.*) '
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["404 512"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '" (.*?) '
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives [""]; it should be ["404"]'''
+
+[[variant]]
+pattern = '" (\S+)'
+verdict = "fail"
+message = '''in "203.0.113.9 - - [2026-11-02T22:18:11+11:00] \"GET /track/LF-2041 HTTP/1.1\" 200 512 \"-\" \"curl/8.5.0\"" findall gives ["200", "\"curl/8.5.0\""]; it should be ["200"]: a log line can carry more quoted fields after the size'''
+
+[[variant]]
+pattern = '"(\d{3})'
+verdict = "fail"
+message = '''your pattern doesn't match "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512", which it should'''
+
+[[variant]]
+pattern = '(\d{3}) (\d+|-)'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives [["404", "512"]]; it should be ["404"] (your pattern has 2 capturing groups, so findall gives pairs: keep one capturing group and make the others non-capturing with (?:…))'''
+
+[[variant]]
+pattern = '(\d{3})$'
+verdict = "fail"
+message = '''in "203.0.113.45 - - [2026-11-02T22:14:07+11:00] \"GET /parcels/204 HTTP/1.1\" 404 512" findall gives ["512"]; it should be ["404"]'''
+
+[[variant]]
+pattern = '(\d{3}) \S+$'
+verdict = "fail"
+message = '''your pattern doesn't match "203.0.113.9 - - [2026-11-02T22:18:11+11:00] \"GET /track/LF-2041 HTTP/1.1\" 200 512 \"-\" \"curl/8.5.0\"", which it should: a log line can carry more quoted fields after the size'''
+
+[[variant]]
+pattern = '(\d{3}) (?:\d+|-)'
+verdict = "fail"
+message = '''in "203.0.113.250 - - [2026-11-02T22:20:41+11:00] \"GET /status HTTP/2.0\" 200 1043" findall gives ["250", "200"]; it should be ["200"]: the request is HTTP/2.0, and the address ends in 250, three digits before a space'''
+
+[[variant]]
+pattern = '(\d{3}) [\d-]'
+verdict = "fail"
+message = '''in "203.0.113.250 - - [2026-11-02T22:20:41+11:00] \"GET /status HTTP/2.0\" 200 1043" findall gives ["250", "200"]; it should be ["200"]: the request is HTTP/2.0, and the address ends in 250, three digits before a space'''
+
+[[variant]]
+pattern = '(\d{3})(?= [\d-])'
+verdict = "fail"
+message = '''in "203.0.113.250 - - [2026-11-02T22:20:41+11:00] \"GET /status HTTP/2.0\" 200 1043" findall gives ["250", "200"]; it should be ["200"]: the request is HTTP/2.0, and the address ends in 250, three digits before a space'''

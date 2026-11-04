@@ -1,0 +1,2 @@
+# grep -onE '[0-9]{4}-[0-9]{2}-[0-9]{2}' logs/app.log > dates.txt
+- fail drop -n

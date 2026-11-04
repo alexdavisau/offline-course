@@ -1,0 +1,54 @@
+mode = "whole"
+
+[[match]]
+text = "ORD7"
+
+[[match]]
+text = "ORD2048"
+
+[[match]]
+text = "ORD2048B"
+
+[[match]]
+text = "ORD0"
+hidden = true
+
+[[match]]
+text = "ORD95Z"
+hidden = true
+
+[[match]]
+text = "ORD31A"
+hidden = true
+
+[[reject]]
+text = "ORD"
+why = "it has no digits"
+
+[[reject]]
+text = "ORDB"
+why = "it has no digits"
+
+[[reject]]
+text = "ORD12BC"
+why = "it has two letters at the end"
+
+[[reject]]
+text = "ORD2048b"
+hidden = true
+why = "the letter at the end is a capital"
+
+[[reject]]
+text = "OR7"
+hidden = true
+why = "every order number starts with ORD"
+
+[[reject]]
+text = "ORD20-48"
+hidden = true
+why = "only digits come between ORD and the letter"
+
+[[reject]]
+text = "ORD2048-"
+hidden = true
+why = "only a capital letter may follow the digits"

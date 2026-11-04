@@ -1,0 +1,2 @@
+# Lucia's phone column: one PATTERN -> REPLACEMENT rule per line, applied in order.
+# Write your rules below these notes.

@@ -1,0 +1,2 @@
+# Larkspur's sshd log: named groups result, user, ip and port for every login line.
+# Write your pattern on the line below these notes.

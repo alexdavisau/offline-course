@@ -1,0 +1,1 @@
+^Accepted \w+ for (?P<user>\w+) from (?P<ip>[0-9.]+)

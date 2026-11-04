@@ -1,0 +1,108 @@
+# Mistake variants for regex/alternation (format: literals.toml).
+
+[[variant]]
+pattern = '^GET\b|^DELETE\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(GET|DELETE)\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(?:GET|DELETE)\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(GET |DELETE )'
+verdict = "pass"
+
+[[variant]]
+pattern = '^GET |^DELETE[ ]'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(GET|DELETE)[ ]'
+verdict = "pass"
+
+[[variant]]
+pattern = '^GET\s|^DELETE\s'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(GET|DELETE) /'
+verdict = "pass"
+
+[[variant]]
+pattern = '^GET|DELETE'
+verdict = "fail"
+message = '''your pattern matches "GETTER /", which it shouldn't: the method is GETTER, a longer word'''
+
+[[variant]]
+pattern = '^GET |DELETE '
+verdict = "fail"
+message = '''your pattern matches "xDELETE /", which it shouldn't: DELETE isn't at the start of the line: each alternative needs its own ^'''
+
+[[variant]]
+pattern = '^GET\b|DELETE\b'
+verdict = "fail"
+message = '''your pattern matches "xDELETE /", which it shouldn't: DELETE isn't at the start of the line: each alternative needs its own ^'''
+
+[[variant]]
+pattern = '^(GET )|(DELETE )'
+verdict = "fail"
+message = '''your pattern matches "xDELETE /", which it shouldn't: DELETE isn't at the start of the line: each alternative needs its own ^'''
+
+[[variant]]
+pattern = 'GET|DELETE'
+verdict = "fail"
+message = '''your pattern matches "xGET /", which it shouldn't: GET isn't at the start of the line'''
+
+[[variant]]
+pattern = 'GET |DELETE '
+verdict = "fail"
+message = '''your pattern matches "xGET /", which it shouldn't: GET isn't at the start of the line'''
+
+[[variant]]
+pattern = '\bGET\b|\bDELETE\b'
+verdict = "fail"
+message = '''your pattern matches "POST /parcels/DELETE /7", which it shouldn't: the method is POST: DELETE comes later in the line'''
+
+[[variant]]
+pattern = '^GET|^DELETE'
+verdict = "fail"
+message = '''your pattern matches "GETTER /", which it shouldn't: the method is GETTER, a longer word'''
+
+[[variant]]
+pattern = '^GET |^DELETE '
+verdict = "fail"
+message = '''pattern.txt: blanks at the start and end of the line are trimmed: write a space there as [ ] or a tab as \t'''
+
+[[variant]]
+pattern = '^(GET|DELETE)'
+verdict = "fail"
+message = '''your pattern matches "GETTER /", which it shouldn't: the method is GETTER, a longer word'''
+
+[[variant]]
+pattern = '^GET |^DEL'
+verdict = "fail"
+message = '''your pattern matches "DELETED /parcels/7", which it shouldn't: the method is DELETED, a longer word'''
+
+[[variant]]
+pattern = '^\w+ '
+verdict = "fail"
+message = '''your pattern matches "POST /x", which it shouldn't: the method is POST'''
+
+[[variant]]
+pattern = '^[A-Z]+ '
+verdict = "fail"
+message = '''your pattern matches "POST /x", which it shouldn't: the method is POST'''
+
+[[variant]]
+pattern = '^GET |^DELETE |'
+verdict = "fail"
+message = '''your pattern matches "POST /x", which it shouldn't: the method is POST (it matches an empty piece of the text: something in it can match nothing)'''
+
+[[variant]]
+pattern = '^G|^D'
+verdict = "fail"
+message = '''your pattern matches "GETTER /", which it shouldn't: the method is GETTER, a longer word'''

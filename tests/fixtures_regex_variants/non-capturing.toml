@@ -1,0 +1,121 @@
+# Mistake variants for regex/non-capturing (format: literals.toml). Mode
+# `findall`: each message shows the list findall gave and the one it should be.
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(\S+)'
+verdict = "pass"
+
+[[variant]]
+pattern = '^(?:GET|POST) /files/([^ ]+)'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(.+?)[ ]'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?:GET|POST) /files/([\w.-]+)'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?:GET|POST) /files/([^ ]+) \d+'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?:GET|POST) /files/([^.]+\.\S+)'
+verdict = "pass"
+
+[[variant]]
+pattern = '(GET|POST) /files/(\S+)'
+verdict = "fail"
+message = '''in "GET /files/rates-2026.pdf 200" findall gives [["GET", "rates-2026.pdf"]]; it should be ["rates-2026.pdf"] (your pattern has 2 capturing groups, so findall gives pairs: keep one capturing group and make the others non-capturing with (?:…))'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(\S+) (\d+)'
+verdict = "fail"
+message = '''in "GET /files/rates-2026.pdf 200" findall gives [["rates-2026.pdf", "200"]]; it should be ["rates-2026.pdf"] (your pattern has 2 capturing groups, so findall gives pairs: keep one capturing group and make the others non-capturing with (?:…))'''
+
+[[variant]]
+pattern = '/files/(\S+)'
+verdict = "fail"
+message = '''your pattern matches "DELETE /files/old-rates.pdf 204", which it shouldn't: only GET and POST requests count'''
+
+[[variant]]
+pattern = '\w+ /files/(\S+)'
+verdict = "fail"
+message = '''your pattern matches "DELETE /files/old-rates.pdf 204", which it shouldn't: only GET and POST requests count'''
+
+[[variant]]
+pattern = '(?:G|P)\w+ /files/(\S+)'
+verdict = "fail"
+message = '''your pattern matches "PUT /files/manifest.csv 201", which it shouldn't: only GET and POST requests count'''
+
+[[variant]]
+pattern = '(?:GET|POST) \S+/(\S+)'
+verdict = "fail"
+message = '''your pattern matches "GET /admin/config.php 200", which it shouldn't: that file isn't under /files/'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(.*)'
+verdict = "fail"
+message = '''in "GET /files/rates-2026.pdf 200" findall gives ["rates-2026.pdf 200"]; it should be ["rates-2026.pdf"]'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(\S*)'
+verdict = "fail"
+message = '''your pattern matches "GET /files/ 404", which it shouldn't: there's no file name after /files/'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(.*?) '
+verdict = "fail"
+message = '''in "GET /files/rates-2026.pdf 200" findall gives [""]; it should be ["rates-2026.pdf"]'''
+
+[[variant]]
+pattern = '(?:GET|POST) (/files/\S+)'
+verdict = "fail"
+message = '''in "GET /files/rates-2026.pdf 200" findall gives ["/files/rates-2026.pdf"]; it should be ["rates-2026.pdf"]'''
+
+[[variant]]
+pattern = '(?:GET|POST)/files/(\S+)'
+verdict = "fail"
+message = '''your pattern doesn't match "GET /files/rates-2026.pdf 200", which it should'''
+
+[[variant]]
+pattern = 'GET|POST /files/(\S+)'
+verdict = "fail"
+message = '''in "GET /files/rates-2026.pdf 200" findall gives [""]; it should be ["rates-2026.pdf"]'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(\w+\.\w+)'
+verdict = "fail"
+message = '''your pattern doesn't match "GET /files/rates-2026.pdf 200", which it should'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(\w+.\w+)'
+verdict = "fail"
+message = '''in "GET /files/rates-2026.pdf 200" findall gives ["rates-2026"]; it should be ["rates-2026.pdf"]'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/([\w-]+.\w+)'
+verdict = "fail"
+message = '''in "GET /files/archive.tar.gz 304" findall gives ["archive.tar"]; it should be ["archive.tar.gz"]: a file name can hold more than one dot'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/([\w-]+\.\w+)'
+verdict = "fail"
+message = '''in "GET /files/archive.tar.gz 304" findall gives ["archive.tar"]; it should be ["archive.tar.gz"]: a file name can hold more than one dot'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/([a-z-]+\.[a-z]{3})'
+verdict = "fail"
+message = '''your pattern doesn't match "GET /files/rates-2026.pdf 200", which it should'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/(\S+\.(?:pdf|csv))'
+verdict = "fail"
+message = '''your pattern doesn't match "POST /files/Pallet-Labels.PDF 201", which it should: a file name can hold capitals'''
+
+[[variant]]
+pattern = '(?:GET|POST) /files/([^/]+)'
+verdict = "fail"
+message = '''in "GET /files/rates-2026.pdf 200" findall gives ["rates-2026.pdf 200"]; it should be ["rates-2026.pdf"]'''

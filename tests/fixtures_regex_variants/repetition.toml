@@ -1,0 +1,79 @@
+# Mistake variants for regex/repetition (format: literals.toml).
+
+[[variant]]
+pattern = "ORD[0-9]*[A-Z]?"
+verdict = "fail"
+message = '''matches "ORD", which it shouldn't: it has no digits'''
+
+[[variant]]
+pattern = "ORD[0-9]+[A-Z]*"
+verdict = "fail"
+message = '''matches "ORD12BC", which it shouldn't: it has two letters at the end'''
+
+[[variant]]
+pattern = "ORD[0-9]+[A-Z]"
+verdict = "fail"
+message = '''doesn't match "ORD7", which it should'''
+
+[[variant]]
+pattern = "ORD[0-9][A-Z]?"
+verdict = "fail"
+message = '''doesn't match "ORD2048", which it should'''
+
+[[variant]]
+pattern = "ORD.+"
+verdict = "fail"
+message = '''matches "ORD12BC", which it shouldn't'''
+
+[[variant]]
+pattern = "ORD[0-9]+.?"
+verdict = "fail"
+message = '''matches "ORD2048b", which it shouldn't: the letter at the end is a capital'''
+
+[[variant]]
+pattern = "ORD[0-9]+[A-Za-z]?"
+verdict = "fail"
+message = '''matches "ORD2048b", which it shouldn't'''
+
+[[variant]]
+pattern = "ORD?[0-9]+[A-Z]?"
+verdict = "fail"
+message = '''matches "OR7", which it shouldn't: every order number starts with ORD'''
+
+[[variant]]
+pattern = "ORD[0-9-]+[A-Z]?"
+verdict = "fail"
+message = '''matches "ORD20-48", which it shouldn't'''
+
+[[variant]]
+pattern = "ORD[1-9]+[A-Z]?"
+verdict = "fail"
+message = '''doesn't match "ORD2048", which it should'''
+
+[[variant]]
+pattern = "#ORD[0-9]+[A-Z]?"
+verdict = "fail"
+message = "pattern.txt has no pattern yet"
+
+[[variant]]
+pattern = "ORD[0-9]+[A-Z]+"
+verdict = "fail"
+message = '''doesn't match "ORD7", which it should'''
+
+[[variant]]
+pattern = "ORD[0-9][0-9]*[A-Z]?"
+verdict = "pass"
+
+[[variant]]
+pattern = "ORD[0-9]+[A-Z]?"
+verdict = "pass"
+
+[[variant]]
+pattern = 'ORD[0-9]+[B-Z]?'
+verdict = "fail"
+message = '''doesn't match "ORD31A", which it should'''
+
+[[variant]]
+pattern = 'ORD[0-9]+[^a-z]?'
+verdict = "fail"
+message = '''matches "ORD2048-", which it shouldn't: only a capital letter may follow the digits'''

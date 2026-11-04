@@ -1,0 +1,52 @@
+mode = "find"
+
+[[match]]
+text = "09:30"
+
+[[match]]
+text = "17:45:20"
+
+[[match]]
+text = "00:00"
+hidden = true
+
+[[match]]
+text = "23:59:59"
+hidden = true
+
+[[reject]]
+text = "9:30"
+why = "the hour has one digit"
+
+[[reject]]
+text = "09:30:5"
+why = "the seconds have one digit"
+
+[[reject]]
+text = "09:30:"
+why = "the colon is there but the seconds aren't"
+
+[[reject]]
+text = "09:3045"
+hidden = true
+why = "the seconds are there without their colon"
+
+[[reject]]
+text = "09:30:15:20"
+hidden = true
+why = "there's only one seconds part"
+
+[[reject]]
+text = "09:3O"
+hidden = true
+why = "the last character is the letter O, not a zero"
+
+[[reject]]
+text = "at 09:30"
+hidden = true
+why = "there's text before the time"
+
+[[reject]]
+text = "09:30 "
+hidden = true
+why = "there's a space after the time"

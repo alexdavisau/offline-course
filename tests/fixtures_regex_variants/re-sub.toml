@@ -1,0 +1,162 @@
+# Mistake variants for regex/re-sub (format: product-codes.toml). Mode
+# `sub`: `pattern` is the whole of rule.txt, and each fail's message pins
+# what the line became and what it should be.
+
+[[variant]]
+pattern = '\b[0-9]{4} [0-9]{4} [0-9]{4} ([0-9]{4})\b -> **** **** **** \1'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \1'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b(?:\d{4} ){3}(\d{4})\b -> **** **** **** \1'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b[0-9]{4} [0-9]{4} [0-9]{4} (?P<last>[0-9]{4})\b -> **** **** **** \g<last>'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b(\d{4}) (\d{4}) (\d{4}) (\d{4})\b -> **** **** **** \4'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b(\d{4} ){3}(\d{4})\b -> **** **** **** \2'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?<!\d)\d{4} \d{4} \d{4} (\d{4})(?!\d) -> **** **** **** \1'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4}(?= \d{4}\b) -> **** **** ****'
+verdict = "pass"
+
+[[variant]]
+pattern = '''
+# mask card numbers
+\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \g<1>'''
+verdict = "pass"
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} \d{4}\b -> **** **** **** ****'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card **** **** **** **** paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '\b[0-9]{4} [0-9]{4} [0-9]{4} [0-9]{4}\b -> \g<0>'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card 4532 0151 1283 4821 paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '\d{4} -> ****'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card **** **** **** **** paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '\d{4} \d{4} \d{4} (\d{4}) -> **** **** **** \1'
+verdict = "fail"
+message = '''"account 12345 6789 0123 4567" becomes "account 1**** **** **** 4567"; it should be "account 12345 6789 0123 4567": 12345 has five digits, so this isn't four groups of four'''
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} (\d{4}) -> **** **** **** \1'
+verdict = "fail"
+message = '''"serial 4532 0151 1283 48210" becomes "serial **** **** **** 48210"; it should be "serial 4532 0151 1283 48210": 48210 has five digits, so this isn't four groups of four'''
+
+[[variant]]
+pattern = '\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \1'
+verdict = "fail"
+message = '''"account 12345 6789 0123 4567" becomes "account 1**** **** **** 4567"; it should be "account 12345 6789 0123 4567": 12345 has five digits, so this isn't four groups of four'''
+
+[[variant]]
+pattern = '(\d{4} ){3}(\d{4}) -> **** **** **** \2'
+verdict = "fail"
+message = '''"account 12345 6789 0123 4567" becomes "account 1**** **** **** 4567"; it should be "account 12345 6789 0123 4567": 12345 has five digits, so this isn't four groups of four'''
+
+[[variant]]
+pattern = '\b(\d{4} ){3}(\d{4})\b -> **** **** **** \1'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card **** **** **** 1283  paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '''\b(?:\d{4} ){3} -> **** **** **** '''
+verdict = "fail"
+message = '''rule.txt: blanks at the start and end of each line are trimmed, so a replacement can't end in a space (a pattern can write one there as [ ])'''
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** $1'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card **** **** **** $1 paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \\1'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card **** **** **** \1 paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '\d{4} (?=\d{4}) -> ****'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card ************4821 paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '[0-9]{4} [0-9]{4} [0-9]{4} -> **** **** ****'
+verdict = "fail"
+message = '''"ref 1234 5678 9012 sent" becomes "ref **** **** **** sent"; it should be "ref 1234 5678 9012 sent": three groups of four digits aren't a card number: a card has four'''
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} (\d{4})\b -> ****-****-****-\1'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card ****-****-****-4821 paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '^(.*)\b\d{4} \d{4} \d{4} (\d{4})\b -> \1**** **** **** \2'
+verdict = "fail"
+message = '''"split 4532 0151 1283 4821 and 5425 2334 3010 9904" becomes "split 4532 0151 1283 4821 and **** **** **** 9904"; it should be "split **** **** **** 4821 and **** **** **** 9904": a line can hold two card numbers'''
+
+[[variant]]
+pattern = '(?<= )\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \1'
+verdict = "fail"
+message = '''"4024 0071 5336 2240" becomes "4024 0071 5336 2240"; it should be "**** **** **** 2240": a card number can fill the whole line'''
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} (\d{4})\b->**** **** **** \1'
+verdict = "fail"
+message = '''rule.txt has no " -> ": write PATTERN -> REPLACEMENT'''
+
+[[variant]]
+pattern = '''
+\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \1
+\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \1'''
+verdict = "fail"
+message = '''rule.txt should hold one rule; it has 2 lines that aren't comments'''
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \2'
+verdict = "fail"
+message = '''rule.txt has a replacement that isn't valid: invalid group reference 2 at position 16'''
+
+[[variant]]
+pattern = '\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \0'
+verdict = "fail"
+message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card **** **** **** \x00 paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '\b[0-9 ]{15}([0-9]{4})\b -> **** **** **** \1'
+verdict = "fail"
+message = '''"parts 12 345 678 901 2345" becomes "parts **** **** **** 2345"; it should be "parts 12 345 678 901 2345": these 16 digits aren't in four groups of four'''
+
+[[variant]]
+pattern = '\b[\d ]{15}(\d{4})\b -> **** **** **** \1'
+verdict = "fail"
+message = '''"parts 12 345 678 901 2345" becomes "parts **** **** **** 2345"; it should be "parts 12 345 678 901 2345": these 16 digits aren't in four groups of four'''
+
+[[variant]]
+pattern = '\b\d{4}.\d{4}.\d{4}.(\d{4})\b -> **** **** **** \1'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b(\d{4} ?){3}(\d{4})\b -> **** **** **** \2'
+verdict = "pass"
+

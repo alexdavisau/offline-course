@@ -1,0 +1,41 @@
+mode = "whole"
+
+[[match]]
+text = "ST-O"
+
+[[match]]
+text = "ST-D"
+
+[[match]]
+text = "ST-P"
+hidden = true
+
+[[match]]
+text = "ST-C"
+hidden = true
+
+[[reject]]
+text = "ST-A"
+why = "A isn't one of the four codes"
+
+[[reject]]
+text = "ST-OP"
+why = "a class matches one character, and this has two"
+
+[[reject]]
+text = "ST-o"
+why = "capitals count"
+
+[[reject]]
+text = "st-O"
+why = "capitals count"
+
+[[reject]]
+text = "ST-,"
+hidden = true
+why = "a comma inside [ ] is one more character in the set"
+
+[[reject]]
+text = "ST- "
+hidden = true
+why = "a space inside [ ] is one more character in the set"

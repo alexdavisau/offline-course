@@ -1,0 +1,74 @@
+# Mistake variants for regex/word-boundaries (format: literals.toml).
+
+[[variant]]
+pattern = "root"
+verdict = "fail"
+message = '''matches "chroot", which it shouldn't: root is the end of a longer word'''
+
+[[variant]]
+pattern = '\broot'
+verdict = "fail"
+message = '''matches "rooted", which it shouldn't: root is the start of a longer word'''
+
+[[variant]]
+pattern = 'root\b'
+verdict = "fail"
+message = '''matches "chroot", which it shouldn't'''
+
+[[variant]]
+pattern = " root "
+verdict = "fail"
+message = '''matches "chroot", which it shouldn't'''
+
+[[variant]]
+pattern = "[ ]root[ ]"
+verdict = "fail"
+message = '''doesn't match "root:x:0:0", which it should'''
+
+[[variant]]
+pattern = "^root"
+verdict = "fail"
+message = '''doesn't match "user root logged in", which it should'''
+
+[[variant]]
+pattern = '\Wroot\W'
+verdict = "fail"
+message = '''doesn't match "root:x:0:0", which it should'''
+
+[[variant]]
+pattern = '\broot[^a-z]'
+verdict = "fail"
+message = '''doesn't match "login by root", which it should: root can end the line'''
+
+[[variant]]
+pattern = '\broot[^a-z]?'
+verdict = "fail"
+message = '''matches "rooted", which it shouldn't'''
+
+[[variant]]
+pattern = '\broot\W'
+verdict = "fail"
+message = '''doesn't match "login by root", which it should'''
+
+[[variant]]
+pattern = '\broot(?![a-z])'
+verdict = "fail"
+message = '''matches "root_backup", which it shouldn't: an underscore is a word character'''
+
+[[variant]]
+pattern = '\<root\>'
+verdict = "fail"
+message = '''doesn't match "user root logged in", which it should'''
+
+[[variant]]
+pattern = '\\broot\\b'
+verdict = "fail"
+message = '''doesn't match "user root logged in", which it should'''
+
+[[variant]]
+pattern = '\bro+t\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b[r]oot\b'
+verdict = "pass"

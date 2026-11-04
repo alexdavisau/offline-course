@@ -1,0 +1,7 @@
+id = "regex"
+version = "0.1.0"
+title = "Regex"
+kind = "tech"
+summary = "Describe text with patterns: check codes and dates, pull fields out of log lines, and clean up data, in Python's flavour and then in grep and sed. The last chapter builds on the Shell course's Pipes and filters and Text power tools."
+requires = ["local"]
+glyph = ".*"

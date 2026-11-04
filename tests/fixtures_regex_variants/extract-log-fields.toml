@@ -1,0 +1,147 @@
+# Mistake variants for regex/extract-log-fields (format: product-codes.toml).
+# Mode `groups`: messages name the group and the text it should hold.
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) .* for (invalid user )?(?P<user>\S+) from (?P<ip>\S+) port (?P<port>\d+)'
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) (?P<method>\S+) for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) [\w/-]+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>\d+\.\d+\.\d+\.\d+) port (?P<port>\d+)'
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (invalid )?(user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+) ssh2'
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+)'
+verdict = "pass"
+stretch = "fail"
+message = '''port captured as digits: your pattern has no group named "port": write it as (?P<port>…)'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>.*)'
+verdict = "pass"
+stretch = "fail"
+message = '''port captured as digits: in "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2" the group "port" is "52114 ssh2"; it should be "52114"'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2", which it should'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?P<user>\w+).* from (?P<ip>[0-9.]+) port (?P<port>\d+)'
+verdict = "fail"
+stretch = "pass"
+message = '''user captured, invalid users too: in "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2" the group "user" is "invalid"; it should be "admin"'''
+
+[[variant]]
+pattern = '^(?P<result>\w+) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "pass"
+message = '''other lines ignored: your pattern matches "Postponed publickey for kmori from 192.0.2.15 port 51230 ssh2 [preauth]", which it shouldn't: that isn't a login line'''
+
+[[variant]]
+pattern = 'for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "pass"
+message = '''result captured: your pattern has no group named "result": write it as (?P<result>…)'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \w+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Accepted keyboard-interactive/pam for jadeyemi from 198.51.100.61 port 60111 ssh2", which it should'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) (?:password|publickey) for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Accepted keyboard-interactive/pam for jadeyemi from 198.51.100.61 port 60111 ssh2", which it should'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+) ssh2$'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Accepted publickey for tellery from 198.51.100.20 port 50120 ssh2: ED25519 SHA256:p2Xk9vLq", which it should: sshd can add the key's type after ssh2'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)$'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2", which it should'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>\d{5})'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed publickey for btasker from 192.0.2.30 port 2222 ssh2", which it should'''
+
+[[variant]]
+pattern = '^Failed|Accepted \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''result captured: your pattern has no group named "result": write it as (?P<result>…)'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>[a-z]+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2", which it should'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user)?(?P<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2", which it should'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>\d+\.\d+\.\d+\.\d{1,2}) port (?P<port>\d+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user ubuntu from 203.0.113.250 port 33012 ssh2", which it should'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+) from (?P<ip>\d+) port (?P<port>\d+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2", which it should'''
+
+[[variant]]
+pattern = '(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>\w+)'
+verdict = "fail"
+stretch = "fail"
+message = '''address captured: your pattern has no group named "ip": write it as (?P<ip>…)'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?<user>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: pattern.txt isn't a valid pattern: unknown extension ?<u at position 56: Python writes a named group as (?P<name>…)'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<name>\w+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "pass"
+message = '''user captured, invalid users too: your pattern has no group named "user": write it as (?P<user>…)'''
+
+[[variant]]
+pattern = '^(?P<result>Failed|Accepted) \S+ for (?:invalid user )?(?P<user>[a-z_]+) from (?P<ip>[0-9.]+) port (?P<port>[0-9]+)'
+verdict = "fail"
+stretch = "fail"
+message = '''every login line matches: your pattern doesn't match "Failed password for invalid user test123 from 203.0.113.250 port 33190 ssh2", which it should'''

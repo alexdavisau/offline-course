@@ -1,0 +1,139 @@
+# Mistake variants for regex/backreferences (format: literals.toml).
+
+[[variant]]
+pattern = '\b(\w+) \1\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b(\w+)\s+\1\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b([A-Za-z]+) \1\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b(\w+) \1(?!\w)'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?<!\w)(\w+) \1(?!\w)'
+verdict = "pass"
+
+[[variant]]
+pattern = '(?i)\b(\w+) \1\b'
+verdict = "pass"
+
+[[variant]]
+pattern = '(\w+) \1'
+verdict = "fail"
+message = '''your pattern matches "the theme", which it shouldn't: the and theme are different words'''
+
+[[variant]]
+pattern = '(\w+) \1\b'
+verdict = "fail"
+message = '''your pattern matches "Bathe the dog before pickup", which it shouldn't: bathe ends in the, but it's a different word'''
+
+[[variant]]
+pattern = '\b(\w+) \1'
+verdict = "fail"
+message = '''your pattern matches "the theme", which it shouldn't: the and theme are different words'''
+
+[[variant]]
+pattern = '\b(\w+)\b \1'
+verdict = "fail"
+message = '''your pattern matches "the theme", which it shouldn't: the and theme are different words'''
+
+[[variant]]
+pattern = '(\b\w+\b) \1'
+verdict = "fail"
+message = '''your pattern matches "the theme", which it shouldn't: the and theme are different words'''
+
+[[variant]]
+pattern = '(\w+) (\w+)'
+verdict = "fail"
+message = '''your pattern matches "the theme", which it shouldn't: the and theme are different words'''
+
+[[variant]]
+pattern = '(\w+).*\1'
+verdict = "fail"
+message = '''your pattern matches "the theme", which it shouldn't: the and theme are different words'''
+
+[[variant]]
+pattern = '\b(\w+)\b.*\b\1\b'
+verdict = "fail"
+message = '''your pattern matches "a b a", which it shouldn't: the two a's aren't next to each other'''
+
+[[variant]]
+pattern = '\b(\w+) \\1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Parcel left at the the front door", which it should'''
+
+[[variant]]
+pattern = '\b(\w) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Parcel left at the the front door", which it should'''
+
+[[variant]]
+pattern = 'the the'
+verdict = "fail"
+message = '''your pattern doesn't match "Please check check the label", which it should'''
+
+[[variant]]
+pattern = '\b(\w+) \2\b'
+verdict = "fail"
+message = '''pattern.txt isn't a valid pattern: invalid group reference 2 at position 9'''
+
+[[variant]]
+pattern = '\b([a-z]+) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Sent to Sydney Sydney depot", which it should: a doubled word can start with a capital'''
+
+[[variant]]
+pattern = '^(\w+) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Parcel left at the the front door", which it should'''
+
+[[variant]]
+pattern = '(\w+)\s+\1'
+verdict = "fail"
+message = '''your pattern matches "the theme", which it shouldn't: the and theme are different words'''
+
+[[variant]]
+pattern = '\b(\w+) \1\s'
+verdict = "fail"
+message = '''your pattern doesn't match "Leave it at the depot depot", which it should: the doubled word can end the line'''
+
+[[variant]]
+pattern = '\b(\w+) \1\W'
+verdict = "fail"
+message = '''your pattern doesn't match "Leave it at the depot depot", which it should: the doubled word can end the line'''
+
+[[variant]]
+pattern = '(\w+) \1\W'
+verdict = "fail"
+message = '''your pattern doesn't match "Leave it at the depot depot", which it should: the doubled word can end the line'''
+
+[[variant]]
+pattern = '\s(\w+) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Kenji Kenji signed for the parcel", which it should: the doubled word can start the line'''
+
+[[variant]]
+pattern = '[ ](\w+) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Kenji Kenji signed for the parcel", which it should: the doubled word can start the line'''
+
+[[variant]]
+pattern = '(?<= )(\w+) \1\b'
+verdict = "fail"
+message = '''your pattern doesn't match "Kenji Kenji signed for the parcel", which it should: the doubled word can start the line'''
+
+[[variant]]
+pattern = ' (\w+) \1\b'
+verdict = "fail"
+message = '''pattern.txt: blanks at the start and end of the line are trimmed'''
+
+[[variant]]
+pattern = '(?:^| )(\w+) \1(?: |$)'
+verdict = "pass"

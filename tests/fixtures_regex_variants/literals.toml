@@ -1,0 +1,45 @@
+# Mistake variants for regex/literals: each `pattern` is the whole of
+# pattern.txt; `verdict` is pass or fail; a fail's `message` is a substring
+# of one of the check's failure messages. Run by tests/regex_variants.rs.
+
+[[variant]]
+pattern = "out for delivery"
+verdict = "fail"
+message = '''doesn't match "Out for delivery", which it should'''
+
+[[variant]]
+pattern = "Out for  delivery"
+verdict = "fail"
+message = '''doesn't match "Out for delivery"'''
+
+[[variant]]
+pattern = "Out for delivery."
+verdict = "fail"
+message = '''doesn't match "Out for delivery"'''
+
+[[variant]]
+pattern = "Out for delivery today"
+verdict = "fail"
+message = '''doesn't match "Out for delivery"'''
+
+[[variant]]
+pattern = "# Write your pattern on the line below these notes.\n# Out for delivery\n"
+verdict = "fail"
+message = "pattern.txt has no pattern yet"
+
+[[variant]]
+pattern = "Out for delivery\nout for delivery\n"
+verdict = "fail"
+message = "it has 2 lines that aren't comments"
+
+[[variant]]
+pattern = "# notes\n\n   Out for delivery   \n"
+verdict = "pass"
+
+[[variant]]
+pattern = "Out for delivery\r\n"
+verdict = "pass"
+
+[[variant]]
+pattern = "Out for deliver[y]"
+verdict = "pass"

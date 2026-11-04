@@ -1,0 +1,263 @@
+# Mistake variants for regex/clean-phone-numbers (format: product-codes.toml).
+# Mode `sub` with several rules: `pattern` is the whole of rules.txt. A
+# project's messages read "<goal>: <message>"; `stretch` is the stretch goal's
+# own verdict.
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> +61
+^([0-9]{8})$ -> CHECK: \1'''
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0(\d{9})$ -> +61\1
+^(?P<n>\d{8})$ -> CHECK: \g<n>'''
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '''
+[^0-9+] ->
+^0 -> +61
+^\d{8}$ -> CHECK: \g<0>'''
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '''
+# brackets, spaces and hyphens out first
+[\s()-] ->
+# then the leading 0
+^0(?=\d{9}$) -> +61
+^(\d{4})(\d{4})$ -> CHECK: \1\2'''
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> +61
+^(\d+)$ -> CHECK: \1'''
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = '''
+\D ->
+^0 -> +61
+^61 -> +61'''
+verdict = "pass"
+stretch = "fail"
+message = '''short numbers flagged: "5550 1234" becomes "55501234"; it should be "CHECK: 55501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> +61'''
+verdict = "pass"
+stretch = "fail"
+message = '''short numbers flagged: "5550 1234" becomes "55501234"; it should be "CHECK: 55501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-]+ ->
+^(?:\+61|0) -> +61'''
+verdict = "pass"
+stretch = "fail"
+message = '''short numbers flagged: "5550 1234" becomes "55501234"; it should be "CHECK: 55501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0? -> +61
+^\+61\+61 -> +61'''
+verdict = "pass"
+stretch = "fail"
+message = '''short numbers flagged: "5550 1234" becomes "+6155501234"; it should be "CHECK: 55501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0?(\d{8,9})$ -> +61\1'''
+verdict = "pass"
+stretch = "fail"
+message = '''short numbers flagged: "5550 1234" becomes "+6155501234"; it should be "CHECK: 55501234"'''
+
+[[variant]]
+pattern = '''
+^(\d{4})[ -]?(\d{4})$ -> CHECK: \1\2
+[ ()-] ->
+^0 -> +61'''
+verdict = "pass"
+stretch = "fail"
+message = '''short numbers flagged: "5550 1234" becomes "CHECK:55501234"; it should be "CHECK: 55501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> +61
+^(\d{8})$ -> CHECK:\1'''
+verdict = "pass"
+stretch = "fail"
+message = '''short numbers flagged: "5550 1234" becomes "CHECK:55501234"; it should be "CHECK: 55501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> +61
+^(\d{8})$ -> CHECK: \0'''
+verdict = "pass"
+stretch = "fail"
+message = '''short numbers flagged: "5550 1234" becomes "CHECK: \x00"; it should be "CHECK: 55501234"'''
+
+[[variant]]
+pattern = '''
+^0 -> +61
+[ ()-] ->'''
+verdict = "fail"
+stretch = "fail"
+message = '''a leading 0 becomes +61: "(02) 5550 1234" becomes "0255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+0 -> +61'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "+61 2 5550 1234" becomes "+612555+611234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+\D ->
+^0 -> +61'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "+61 2 5550 1234" becomes "61255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[^0-9] ->
+^0 -> +61'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "+61 2 5550 1234" becomes "61255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0? -> +61'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "+61 2 5550 1234" becomes "+61+61255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+(\d{9})$ -> +61\1'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "+61 2 5550 1234" becomes "+61+61255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+0?(\d{9})$ -> +61\1'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "+61 2 5550 1234" becomes "+61+61255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+\s ->
+^0 -> +61'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "+61-2-5550-4410" becomes "+61-2-5550-4410"; it should be "+61255504410"'''
+
+[[variant]]
+pattern = '''
+[ -] ->
+^0 -> +61'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "(+61) 491 570 157" becomes "(+61)491570157"; it should be "+61491570157"'''
+
+[[variant]]
+pattern = '''
+[ ()] ->
+^0 -> +61'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: "+61-2-5550-4410" becomes "+61-2-5550-4410"; it should be "+61255504410"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^02 -> +612'''
+verdict = "fail"
+stretch = "fail"
+message = '''a leading 0 becomes +61: "0491 570 156" becomes "0491570156"; it should be "+61491570156"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> 61'''
+verdict = "fail"
+stretch = "fail"
+message = '''a leading 0 becomes +61: "(02) 5550 1234" becomes "61255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> +610'''
+verdict = "fail"
+stretch = "fail"
+message = '''a leading 0 becomes +61: "(02) 5550 1234" becomes "+610255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^(?!\+) -> +61'''
+verdict = "fail"
+stretch = "fail"
+message = '''a leading 0 becomes +61: "(02) 5550 1234" becomes "+610255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> +61
+(\d{8}) -> CHECK: \1'''
+verdict = "fail"
+stretch = "pass"
+message = '''spaces, brackets and hyphens removed: "+61 2 5550 1234" becomes "+CHECK: 61255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^(\d+)$ -> CHECK: \1
+^0 -> +61'''
+verdict = "fail"
+stretch = "pass"
+message = '''a leading 0 becomes +61: "(02) 5550 1234" becomes "CHECK: 0255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 -> \+61'''
+verdict = "fail"
+stretch = "fail"
+message = '''a leading 0 becomes +61: "(02) 5550 1234" becomes "\+61255501234"; it should be "+61255501234"'''
+
+[[variant]]
+pattern = '''
+[ ()-] ->
+^0 ->+61
+'''
+verdict = "fail"
+stretch = "fail"
+message = '''spaces, brackets and hyphens removed: rules.txt rule 2 has no " -> ": write PATTERN -> REPLACEMENT'''
+

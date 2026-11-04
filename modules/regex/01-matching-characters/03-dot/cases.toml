@@ -1,0 +1,31 @@
+mode = "whole"
+
+[[match]]
+text = "R17"
+
+[[match]]
+text = "RA7"
+
+[[match]]
+text = "R-7"
+
+[[match]]
+text = "R 7"
+hidden = true
+why = "the middle character can be anything, a space too"
+
+[[reject]]
+text = "R7"
+why = "there's nothing between R and 7"
+
+[[reject]]
+text = "R117"
+why = "it has two characters between R and 7"
+
+[[reject]]
+text = "S17"
+
+[[reject]]
+text = "r17"
+hidden = true
+why = "capitals count"

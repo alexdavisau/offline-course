@@ -1,0 +1,57 @@
+# Each line has the rule applied (every match on the line), and must become
+# its want. A line without a card number must come out unchanged.
+mode = "sub"
+file = "rule.txt"
+
+[[match]]
+text = "card 4532 0151 1283 4821 paid 64.90"
+want = "card **** **** **** 4821 paid 64.90"
+
+[[match]]
+text = "refund 5425 2334 3010 9904 for kmori"
+want = "refund **** **** **** 9904 for kmori"
+
+[[match]]
+text = "order 2041 for tellery, 3 items"
+want = "order 2041 for tellery, 3 items"
+why = "there's no card number on this line, so it stays as it is"
+
+[[match]]
+text = "callback 0491 570 156 after 5pm"
+want = "callback 0491 570 156 after 5pm"
+why = "a phone number isn't a card number"
+
+[[match]]
+text = "ref 1234 5678 9012 sent"
+want = "ref 1234 5678 9012 sent"
+why = "three groups of four digits aren't a card number: a card has four"
+
+[[match]]
+text = "4024 0071 5336 2240"
+want = "**** **** **** 2240"
+hidden = true
+why = "a card number can fill the whole line"
+
+[[match]]
+text = "split 4532 0151 1283 4821 and 5425 2334 3010 9904"
+want = "split **** **** **** 4821 and **** **** **** 9904"
+hidden = true
+why = "a line can hold two card numbers"
+
+[[match]]
+text = "account 12345 6789 0123 4567"
+want = "account 12345 6789 0123 4567"
+hidden = true
+why = "12345 has five digits, so this isn't four groups of four"
+
+[[match]]
+text = "serial 4532 0151 1283 48210"
+want = "serial 4532 0151 1283 48210"
+hidden = true
+why = "48210 has five digits, so this isn't four groups of four"
+
+[[match]]
+text = "parts 12 345 678 901 2345"
+want = "parts 12 345 678 901 2345"
+hidden = true
+why = "these 16 digits aren't in four groups of four"

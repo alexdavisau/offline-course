@@ -1,0 +1,73 @@
+# Mistake variants for regex/product-codes (format: literals.toml). A
+# project's messages read "<goal>: <message>"; `pass` means every required
+# goal passes; `stretch`, when given, is the stretch goal's own pass or fail,
+# and a `message` may then name the stretch goal's failure.
+
+[[variant]]
+pattern = "[A-Z][A-Z]-[0-9][0-9][0-9][0-9]"
+verdict = "pass"
+stretch = "fail"
+message = '''no I or O in the letters: your pattern matches "IO-1234", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-HJ-NP-Z][A-HJ-NP-Z]-[0-9][0-9][0-9][0-9]"
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = "[ABCDEFGHJKLMNPQRSTUVWXYZ][A-HJ-NP-Z]-[0-9][0-9][0-9][0-9]"
+verdict = "pass"
+stretch = "pass"
+
+[[variant]]
+pattern = "[A-Za-z][A-Za-z]-[0-9][0-9][0-9][0-9]"
+verdict = "fail"
+message = '''lower case rejected: your pattern matches "ab-1234", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-Z][A-Z].[0-9][0-9][0-9][0-9]"
+verdict = "fail"
+message = '''other separators rejected: your pattern matches "AB_1234", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-Z][A-Z][^0-9][0-9][0-9][0-9][0-9]"
+verdict = "fail"
+message = '''matches "AB–1234", which it shouldn't: that's an en dash, not a hyphen'''
+
+[[variant]]
+pattern = "[A-Z][A-Z]-[0-9][0-9][0-9]"
+verdict = "fail"
+message = '''every valid code matches: your pattern doesn't match "AB-1234", which it should'''
+
+[[variant]]
+pattern = "[A-Z0-9][A-Z0-9]-[0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z]"
+verdict = "fail"
+message = '''letters and digits in their places: your pattern matches "A1-1234", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-Z][A-Z]-[0-9][0-9][0-9][0-9][0-9]"
+verdict = "fail"
+message = '''doesn't match "AB-1234"'''
+
+[[variant]]
+pattern = "[A-Z][A-Z]-[0-9][0-9][0-9][0-9]\n[A-Z][A-Z]-[0-9][0-9][0-9][0-9]\n"
+verdict = "fail"
+message = "pattern.txt should hold one pattern; it has 2 lines that aren't comments"
+
+[[variant]]
+pattern = "[A-HJ-NP-Z][A-NP-Z]-[0-9][0-9][0-9][0-9]"
+verdict = "pass"
+stretch = "fail"
+message = '''no I or O in the letters: your pattern matches "AI-1234", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-HJ-NP-Z][A-HJ-Z]-[0-9][0-9][0-9][0-9]"
+verdict = "pass"
+stretch = "fail"
+message = '''no I or O in the letters: your pattern matches "AO-0001", which it shouldn't'''
+
+[[variant]]
+pattern = "[A-HJ-Z][A-HJ-NP-Z]-[0-9][0-9][0-9][0-9]"
+verdict = "pass"
+stretch = "fail"
+message = '''no I or O in the letters: your pattern matches "OA-1234", which it shouldn't'''

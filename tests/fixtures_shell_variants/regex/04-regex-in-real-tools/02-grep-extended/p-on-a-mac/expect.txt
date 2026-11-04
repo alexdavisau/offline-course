@@ -1,0 +1,3 @@
+# # a Mac: grep -oP ... > dates.txt; BSD grep has no -P, so only the empty file is left
+# : > dates.txt
+- fail -P, where \d works, is GNU grep's only

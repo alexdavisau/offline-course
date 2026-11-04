@@ -1,11 +1,14 @@
-//! The shell module's terminal lessons, run under every POSIX shell a check may
-//! meet: `sh`, `dash`, `bash` and `bash --posix` (macOS's `sh`), whichever are
-//! installed (`sh` always). For each lesson whose check runs a `check.sh`:
+//! The shell module's terminal lessons, and the Regex course's two (grep and
+//! sed), run under every POSIX shell a check may meet: `sh`, `dash`, `bash`
+//! and `bash --posix` (macOS's `sh`), whichever are installed (`sh` always).
+//! For each lesson whose check runs a `check.sh`:
 //!
 //! - the starter fails (at least one required goal);
 //! - the solution passes every goal, stretch goals included;
 //! - each mistake variant in `tests/fixtures_shell_variants/<chapter>/<lesson>/<variant>/`
-//!   gives the verdict its `expect.txt` names.
+//!   (`tests/fixtures_shell_variants/regex/<chapter>/<lesson>/<variant>/` for
+//!   the Regex course, where every such lesson must have some) gives the
+//!   verdict its `expect.txt` names.
 //!
 //! A variant folder is an overlay laid over the starter (or over the starter and
 //! the solution, with `base solution` in `expect.txt`), with an optional
@@ -72,9 +75,9 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn module() -> PathBuf {
-    root().join("modules/shell")
-}
+/// The modules whose terminal lessons this runs, each with the folder under
+/// `tests/fixtures_shell_variants` that holds its variants.
+const MODULES: [(&str, &str); 2] = [("shell", ""), ("regex", "regex")];
 
 fn installed(shells: &[Shell]) -> Vec<&Shell> {
     shells
@@ -97,6 +100,9 @@ struct Goal {
 }
 
 struct Lesson {
+    module: PathBuf,
+    /// The module's folder under `tests/fixtures_shell_variants` ("" for shell).
+    fixtures: &'static str,
     rel: String, // chapter/lesson
     editable: Vec<String>,
     goals: Vec<Goal>,
@@ -122,10 +128,17 @@ fn front_matter(path: &Path) -> toml::Value {
     toml::from_str(&body[..end]).unwrap()
 }
 
-/// Every lesson of the module whose check runs `check.sh`.
+/// Every lesson of the modules whose check runs `check.sh`.
 fn lessons() -> Vec<Lesson> {
     let mut out = Vec::new();
-    let mut chapters: Vec<_> = fs::read_dir(module())
+    for (id, fixtures) in MODULES {
+        module_lessons(&root().join("modules").join(id), fixtures, &mut out);
+    }
+    out
+}
+
+fn module_lessons(module: &Path, fixtures: &'static str, out: &mut Vec<Lesson>) {
+    let mut chapters: Vec<_> = fs::read_dir(module)
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -133,7 +146,7 @@ fn lessons() -> Vec<Lesson> {
         .collect();
     chapters.sort();
     for ch in chapters {
-        let mut ls: Vec<_> = fs::read_dir(module().join(&ch))
+        let mut ls: Vec<_> = fs::read_dir(module.join(&ch))
             .unwrap()
             .filter_map(|e| e.ok())
             .filter(|e| e.path().join("check.sh").is_file())
@@ -142,7 +155,7 @@ fn lessons() -> Vec<Lesson> {
         ls.sort();
         for l in ls {
             let rel = format!("{ch}/{l}");
-            let fm = front_matter(&module().join(&rel).join("lesson.md"));
+            let fm = front_matter(&module.join(&rel).join("lesson.md"));
             let editable = fm
                 .get("editable")
                 .and_then(|v| v.as_array())
@@ -167,8 +180,10 @@ fn lessons() -> Vec<Lesson> {
                 }
                 other => panic!("{rel}: unexpected check type {other}"),
             }
-            let check_sh = fs::read_to_string(module().join(&rel).join("check.sh")).unwrap();
+            let check_sh = fs::read_to_string(module.join(&rel).join("check.sh")).unwrap();
             out.push(Lesson {
+                module: module.to_path_buf(),
+                fixtures,
                 rel,
                 editable,
                 goals,
@@ -176,7 +191,6 @@ fn lessons() -> Vec<Lesson> {
             });
         }
     }
-    out
 }
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -255,7 +269,7 @@ impl Overlay {
     /// A lesson's solution: its folder (absent for a modes-only lesson) and
     /// the `<lesson>.modes` beside it.
     fn solution(lesson: &Lesson) -> Overlay {
-        let dir = module().join("solutions").join(&lesson.rel);
+        let dir = lesson.module.join("solutions").join(&lesson.rel);
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
         let modes = dir.with_file_name(format!("{name}.modes"));
         Overlay { dir, modes }
@@ -274,7 +288,7 @@ impl Overlay {
 /// turn, its files 644, then its `.removed` and its modes list.
 fn working_copy(lesson: &Lesson, overlays: &[&Overlay], starter_mode: u32) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let src = module().join(&lesson.rel);
+    let src = lesson.module.join(&lesson.rel);
     for rel in &lesson.editable {
         let dst = dir.path().join(rel);
         fs::create_dir_all(dst.parent().unwrap()).unwrap();
@@ -301,7 +315,7 @@ fn run_goal(
     goal: &str,
     work: &Path,
 ) -> Result<Vec<String>, String> {
-    let lesson_dir = module().join(&lesson.rel);
+    let lesson_dir = lesson.module.join(&lesson.rel);
     let tmp = tempfile::tempdir().unwrap();
     let mut cmd = Command::new(shell.prog);
     cmd.args(shell.flags).arg(lesson_dir.join("check.sh"));
@@ -315,7 +329,7 @@ fn run_goal(
         .env("HOME", tmp.path())
         .env("TMPDIR", tmp.path())
         .env("LANG", "C.UTF-8")
-        .env("MODULE_DIR", module())
+        .env("MODULE_DIR", &lesson.module)
         .env("LESSON_DIR", &lesson_dir)
         .env("WORK_DIR", work)
         .output()
@@ -351,6 +365,7 @@ fn run_goal(
 fn variants_dir(lesson: &Lesson) -> PathBuf {
     root()
         .join("tests/fixtures_shell_variants")
+        .join(lesson.fixtures)
         .join(&lesson.rel)
 }
 
@@ -425,6 +440,9 @@ fn run_shell(shell: &Shell, all: &[Lesson]) -> (Vec<String>, usize) {
         let tag = format!("[{}] {}", shell.name, lesson.rel);
         // The mistake variants.
         let Ok(entries) = fs::read_dir(variants_dir(lesson)) else {
+            if !lesson.fixtures.is_empty() {
+                problems.push(format!("{tag}: no mistake variants"));
+            }
             continue;
         };
         let mut vs: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();

@@ -1,0 +1,102 @@
+# Mistake variants for regex/named-groups (format: literals.toml). Mode
+# `groups`: each message names the group and the text it should hold.
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>\w+) from (?P<ip>[0-9.]+)'
+verdict = "pass"
+
+[[variant]]
+pattern = '^Accepted \S+ for (?P<user>\S+) from (?P<ip>\S+)'
+verdict = "pass"
+
+[[variant]]
+pattern = 'Accepted .* for (?P<user>\w+) from (?P<ip>\d+\.\d+\.\d+\.\d+)'
+verdict = "pass"
+
+[[variant]]
+pattern = '^Accepted (password|publickey) for (?P<user>\w+) from (?P<ip>[\d.]+) port \d+'
+verdict = "pass"
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>[^ ]+) from (?P<ip>[^ ]+)'
+verdict = "pass"
+
+[[variant]]
+pattern = 'for (?P<user>\w+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a successful login'''
+
+[[variant]]
+pattern = '\w+ for (?P<user>\w+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a successful login'''
+
+[[variant]]
+pattern = '(?P<user>\w+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern matches "Failed password for kmori from 192.0.2.15 port 51230 ssh2", which it shouldn't: a failed attempt isn't a successful login'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (\w+) from ([0-9.]+)'
+verdict = "fail"
+message = '''your pattern has no group named "user": write it as (?P<user>…)'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?<user>\w+) from (?<ip>[0-9.]+)'
+verdict = "fail"
+message = '''pattern.txt isn't a valid pattern: unknown extension ?<u at position 19: Python writes a named group as (?P<name>…)'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<username>\w+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern has no group named "user": write it as (?P<user>…)'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>\w+) from (?P<ip>.*)'
+verdict = "fail"
+message = '''in "Accepted password for kmori from 192.0.2.15 port 51234 ssh2" the group "ip" is "192.0.2.15 port 51234 ssh2"; it should be "192.0.2.15"'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>\w+) from (?P<ip>\d+)'
+verdict = "fail"
+message = '''in "Accepted password for kmori from 192.0.2.15 port 51234 ssh2" the group "ip" is "192"; it should be "192.0.2.15"'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>\w+) from (?P<ip>\d+\.\d+\.\d+)'
+verdict = "fail"
+message = '''in "Accepted password for kmori from 192.0.2.15 port 51234 ssh2" the group "ip" is "192.0.2"; it should be "192.0.2.15"'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>\w+) from (?P<ip>\d+\.\d+\.\d+\.\d{1,2})'
+verdict = "fail"
+message = '''in "Accepted password for lferraro from 198.51.100.200 port 61004 ssh2" the group "ip" is "198.51.100.20"; it should be "198.51.100.200"'''
+
+[[variant]]
+pattern = '^Accepted password for (?P<user>\w+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern doesn't match "Accepted publickey for tellery from 198.51.100.20 port 50022 ssh2", which it should'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>[a-z]+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern doesn't match "Accepted publickey for svc_backup from 192.0.2.7 port 40100 ssh2", which it should: a user name can hold an underscore'''
+
+[[variant]]
+pattern = 'Accepted|for (?P<user>\w+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''in "Accepted password for kmori from 192.0.2.15 port 51234 ssh2" the group "user" matched nothing; it should be "kmori"'''
+
+[[variant]]
+pattern = '^Accepted.*(?P<user>\w+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''in "Accepted password for kmori from 192.0.2.15 port 51234 ssh2" the group "user" is "i"; it should be "kmori"'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>\w+) (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern doesn't match "Accepted password for kmori from 192.0.2.15 port 51234 ssh2", which it should'''
+
+[[variant]]
+pattern = '^Accepted \w+ for (?P<user>[a-z_]+) from (?P<ip>[0-9.]+)'
+verdict = "fail"
+message = '''your pattern doesn't match "Accepted publickey for deploy2 from 203.0.113.8 port 40210 ssh2", which it should: a user name can hold digits'''
