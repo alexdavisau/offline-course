@@ -289,10 +289,11 @@ def try_case(mode, kind, case, compiled):
     if kind == "reject":
         if m is None:
             return None
-        message = "your pattern matches %s, which it shouldn't" % show(text)
+        message = with_why("your pattern matches %s, which it shouldn't" % show(text), case)
+        # After the why, so the sample's reason stays next to the sample.
         if m.group(0) == "" and text != "":
             message += " (it matches an empty piece of the text: something in it can match nothing)"
-        return with_why(message, case)
+        return message
     if m is None:
         return with_why("your pattern doesn't match %s, which it should" % show(text), case)
     if mode in ("whole", "find"):

@@ -362,6 +362,16 @@ class EmptyMatch(Base):
             ],
         )
 
+    def test_note_comes_after_the_why(self):
+        cases = self.CASES + 'why = "it has no digits"\n'
+        self.assertEqual(
+            self.check(cases, "x?"),
+            [
+                'your pattern matches "no digits", which it shouldn\'t: it has no digits (it matches an '
+                "empty piece of the text: something in it can match nothing)"
+            ],
+        )
+
     def test_real_match_gets_no_note(self):
         self.assertEqual(
             self.check(self.CASES, "[a-z]"),
