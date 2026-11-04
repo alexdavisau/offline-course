@@ -56,4 +56,4 @@ An ID can't be empty, and a hyphen isn't a word character.
 
 ## Check
 
-Mode `whole`. Matches `user_id=kmori`, `user_id=btasker_2` and, hidden, `user_id=42`, `user_id=JAdeyemi`; rejects `user_id=`, `user_id=ab-c` and, hidden, `user_id=kmori tellery` (a space) and `user_id=kmori.`. `[A-Za-z0-9_]+` passes as well as `\w+`.
+Mode `whole`. Matches `user_id=kmori`, `user_id=btasker_2` and, hidden, `user_id=42`, `user_id=JAdeyemi`; rejects `user_id=`, `user_id=ab-c` and, hidden, `user_id=kmori tellery` (a space), `user_id=kmori.` and `user_id=k^mori`. `[A-Za-z0-9_]+` passes as well as `\w+`.

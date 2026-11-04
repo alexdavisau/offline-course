@@ -54,4 +54,4 @@ The letters have a range of counts and the digits an exact one.
 
 ## Check
 
-Mode `whole`. Matches `PAL-204816`, `KMOR-000731` and, hidden, `ZZZZ-999999`, `ABC-000000`; rejects `PL-204816`, `PALET-204816`, `PAL-20481`, `PAL-2048160` and, hidden, `pal-204816`, `PA7-204816`, `PAL 204816`, `PAL-20481X`.
+Mode `whole`. Matches `PAL-204816`, `KMOR-000731` and, hidden, `ZZZZ-999999`, `ABC-000000`; rejects `PL-204816`, `PALET-204816`, `PAL-20481`, `PAL-2048160` and, hidden, `pal-204816`, `PA7-204816`, `PAL 204816`, `PAL204816`, `PAL-20481X`.

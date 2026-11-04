@@ -18,6 +18,24 @@ text = "2026-09-29 4000"
 goal = "valid records match"
 hidden = true
 
+[[match]]
+text = "2026-10-20 3000"
+goal = "valid records match"
+hidden = true
+why = "October is month 10, and a day can end in 0"
+
+[[match]]
+text = "2025-06-30 7000"
+goal = "valid records match"
+hidden = true
+why = "a day can end in 0"
+
+[[match]]
+text = "2026-12-10 2600"
+goal = "valid records match"
+hidden = true
+why = "a day can end in 0"
+
 [[reject]]
 text = "03/11/2026 2000"
 goal = "only ISO dates"
@@ -75,6 +93,18 @@ hidden = true
 why = "a space at the end is something after"
 
 [[reject]]
+text = "2026-11-03  2000"
+goal = "nothing before or after"
+hidden = true
+why = "there are two spaces: a record has exactly one between the date and the postcode"
+
+[[reject]]
+text = "2026-11-03T2000"
+goal = "nothing before or after"
+hidden = true
+why = "the date and the postcode are separated by one space"
+
+[[reject]]
 text = "٢٠٢٦-١١-٠٣ ٢٠٠٠"
 goal = "only the digits 0 to 9"
 why = "those are Arabic-Indic digits, which \\d matches and [0-9] doesn't"
@@ -84,6 +114,12 @@ text = "٢٠٢٦-11-03 2000"
 goal = "only the digits 0 to 9"
 hidden = true
 why = "the year is in Arabic-Indic digits"
+
+[[reject]]
+text = "2026-1١-03 2000"
+goal = "only the digits 0 to 9"
+hidden = true
+why = "the month's last digit is an Arabic-Indic one"
 
 [[reject]]
 text = "2026-11-0٣ 2000"

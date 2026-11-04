@@ -49,4 +49,4 @@ The value ends at the first `"` after it starts. A value may hold a space, and m
 
 ## Check
 
-Mode `first`: the first match in each line must be exactly the quoted value. Both `".*?"` and `"[^"]*"` pass. Hidden lines: `name="" depot="BNE"` gives `""`, `id=7 name="Jo" depot="PER"` gives `"Jo"`, and `name=Ana depot=SYD` must give no match at all.
+Mode `first`: the first match in each line must be exactly the quoted value. Both `".*?"` and `"[^"]*"` pass. Hidden lines: `name="" depot="BNE"` gives `""`, `id=7 name="Jo" depot="PER"` gives `"Jo"`, `name="Unit 4, Botany" depot="SYD"` gives `"Unit 4, Botany"`, and `name=Ana depot=SYD` must give no match at all.

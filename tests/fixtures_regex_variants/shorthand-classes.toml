@@ -67,3 +67,8 @@ verdict = "pass"
 [[variant]]
 pattern = 'user_id=\w\w*'
 verdict = "pass"
+
+[[variant]]
+pattern = 'user_id=[A-z0-9_]+'
+verdict = "fail"
+message = '''matches "user_id=k^mori", which it shouldn't: ^ isn't a word character'''

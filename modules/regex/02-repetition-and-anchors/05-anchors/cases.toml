@@ -20,7 +20,7 @@ why = "there's text before the postcode"
 
 [[reject]]
 text = "2000 "
-why = "there's a space after the postcode, and $ allows nothing after"
+why = "there's a space after the postcode, and a valid line has nothing after it"
 
 [[reject]]
 text = "200"

@@ -67,3 +67,13 @@ verdict = "pass"
 [[variant]]
 pattern = "ORD[0-9]+[A-Z]?"
 verdict = "pass"
+
+[[variant]]
+pattern = 'ORD[0-9]+[B-Z]?'
+verdict = "fail"
+message = '''doesn't match "ORD31A", which it should'''
+
+[[variant]]
+pattern = 'ORD[0-9]+[^a-z]?'
+verdict = "fail"
+message = '''matches "ORD2048-", which it shouldn't: only a capital letter may follow the digits'''

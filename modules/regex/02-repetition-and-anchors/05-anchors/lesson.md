@@ -20,7 +20,7 @@ timeout_secs = 15
 - `$` at the end matches the end of the line;
 - both together make the pattern cover the whole line, as the check made it until now.
 
-A space before the `$` must be in the pattern, or the line doesn't match: `$` means nothing at all comes after.
+If the line ends in a space, the pattern must include it: `$` means nothing at all comes after.
 
 In Python, `$` also matches just before a line break at the very end of the text. The samples here never end in one.
 

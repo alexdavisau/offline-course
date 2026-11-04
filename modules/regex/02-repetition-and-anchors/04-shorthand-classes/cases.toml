@@ -32,3 +32,8 @@ why = "a space isn't a word character"
 text = "user_id=kmori."
 hidden = true
 why = "a full stop isn't a word character"
+
+[[reject]]
+text = "user_id=k^mori"
+hidden = true
+why = "^ isn't a word character"

@@ -53,4 +53,4 @@ Ask of each part whether it may be missing: the digits may not, the letter may, 
 
 ## Check
 
-Mode `whole`. Matches `ORD7`, `ORD2048`, `ORD2048B` and, hidden, `ORD0`, `ORD95Z`; rejects `ORD`, `ORDB`, `ORD12BC` and, hidden, `ORD2048b` (a lower-case letter), `OR7`, `ORD20-48`.
+Mode `whole`. Matches `ORD7`, `ORD2048`, `ORD2048B` and, hidden, `ORD0`, `ORD95Z`, `ORD31A`; rejects `ORD`, `ORDB`, `ORD12BC` and, hidden, `ORD2048b` (a lower-case letter), `OR7`, `ORD20-48`, `ORD2048-`.

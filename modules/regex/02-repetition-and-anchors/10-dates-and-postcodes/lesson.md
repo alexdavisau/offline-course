@@ -85,7 +85,7 @@ Kenji Mori is checking Larkspur's delivery records before they're loaded. A vali
 
 | Goal | Samples |
 | --- | --- |
-| valid records match | `2026-11-03 2000`, `2025-01-31 0800`, and two hidden |
+| valid records match | `2026-11-03 2000`, `2025-01-31 0800`, and five hidden |
 | only ISO dates | `03/11/2026 2000`, `2026-11-3 2000`, `26-11-03 2000`, `2026/11/03 2000` |
 | months and days roughly in range | `2026-21-03 2000`, `2026-11-43 2000` |
 | postcode exactly four digits | `2026-11-03 200`, `2026-11-03 20001`, `2026-11-03 2OOO` (letter O) |
@@ -103,4 +103,4 @@ The check searches anywhere in the line, so a record with extra text at either e
 
 ## Check
 
-Mode `find`, one goal per `goal` in `cases.toml`. Hidden valid records `2026-12-01 6000`, `2026-09-29 4000`; hidden rejects `2026-11-03 2000 ` (a space at the end) and, for the stretch goal, the record with Arabic-Indic digits in only the year, only the day or only the postcode. The stretch goal needs `[0-9]` wherever a digit goes: `\d` lets those digits through. Draws on **Counting: {n} and {n,m}**, **Shortcuts: \d, \w and \s**, **Anchors: ^ and $**, **Ranges: [0-9] and [A-Z]** and **Writing a class**.
+Mode `find`, one goal per `goal` in `cases.toml`. Hidden valid records `2026-12-01 6000`, `2026-09-29 4000`, `2026-10-20 3000`, `2025-06-30 7000`, `2026-12-10 2600` (so October and days ending in 0 must match); hidden rejects `2026-11-03 2000 ` (a space at the end), `2026-11-03  2000` (two spaces), `2026-11-03T2000` and, for the stretch goal, the record with Arabic-Indic digits in only the year, only the month, only the day or only the postcode. The stretch goal needs `[0-9]` wherever a digit goes: `\d` lets those digits through. Draws on **Counting: {n} and {n,m}**, **Shortcuts: \d, \w and \s**, **Anchors: ^ and $**, **Ranges: [0-9] and [A-Z]** and **Writing a class**.

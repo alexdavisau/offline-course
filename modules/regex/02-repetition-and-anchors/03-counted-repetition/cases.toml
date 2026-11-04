@@ -49,3 +49,8 @@ why = "the separator is a hyphen"
 text = "PAL-20481X"
 hidden = true
 why = "the last of the six is a letter, not a digit"
+
+[[reject]]
+text = "PAL204816"
+hidden = true
+why = "the hyphen is missing"

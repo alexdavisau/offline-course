@@ -17,6 +17,10 @@ hidden = true
 text = "ORD95Z"
 hidden = true
 
+[[match]]
+text = "ORD31A"
+hidden = true
+
 [[reject]]
 text = "ORD"
 why = "it has no digits"
@@ -43,3 +47,8 @@ why = "every order number starts with ORD"
 text = "ORD20-48"
 hidden = true
 why = "only digits come between ORD and the letter"
+
+[[reject]]
+text = "ORD2048-"
+hidden = true
+why = "only a capital letter may follow the digits"

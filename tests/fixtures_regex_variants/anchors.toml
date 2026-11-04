@@ -8,7 +8,7 @@ message = '''matches "20001", which it shouldn't: it has five digits'''
 [[variant]]
 pattern = "^[0-9]{4}"
 verdict = "fail"
-message = '''matches "2000 ", which it shouldn't: there's a space after the postcode, and $ allows nothing after'''
+message = '''matches "2000 ", which it shouldn't: there's a space after the postcode, and a valid line has nothing after it'''
 
 [[variant]]
 pattern = "[0-9]{4}$"

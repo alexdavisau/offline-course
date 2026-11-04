@@ -97,3 +97,39 @@ message = '''valid records match: your pattern doesn't match "2026-09-29 4000", 
 pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9]\s[0-9]{4}$'
 verdict = "pass"
 stretch = "pass"
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9] +[0-9]{4}$'
+verdict = "fail"
+message = '''nothing before or after: your pattern matches "2026-11-03  2000", which it shouldn't: there are two spaces'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9]\s+[0-9]{4}$'
+verdict = "fail"
+message = '''nothing before or after: your pattern matches "2026-11-03  2000", which it shouldn't'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][0-9].[0-9]{4}$'
+verdict = "fail"
+message = '''nothing before or after: your pattern matches "2026-11-03T2000", which it shouldn't: the date and the postcode are separated by one space'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][1-9]-[0-3][0-9] [0-9]{4}$'
+verdict = "fail"
+message = '''valid records match: your pattern doesn't match "2026-10-20 3000", which it should: October is month 10, and a day can end in 0'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01][0-9]-[0-3][1-9] [0-9]{4}$'
+verdict = "fail"
+message = '''valid records match: your pattern doesn't match "2025-06-30 7000", which it should: a day can end in 0'''
+
+[[variant]]
+pattern = '^[0-9]{4}-[01]\d-[0-3][0-9] [0-9]{4}$'
+verdict = "pass"
+stretch = "fail"
+message = '''only the digits 0 to 9: your pattern matches "2026-1١-03 2000", which it shouldn't: the month's last digit is an Arabic-Indic one'''
+
+[[variant]]
+pattern = '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) [0-9]{4}$'
+verdict = "pass"
+stretch = "pass"

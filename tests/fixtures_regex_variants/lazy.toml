@@ -62,3 +62,18 @@ verdict = "pass"
 [[variant]]
 pattern = '"[^"]*?"'
 verdict = "pass"
+
+[[variant]]
+pattern = '"[A-Za-z ]*"'
+verdict = "fail"
+message = '''first match is "\"SYD\""; it should be "\"Unit 4, Botany\""'''
+
+[[variant]]
+pattern = '"[a-zA-Z ]*"'
+verdict = "fail"
+message = '''it should be "\"Unit 4, Botany\"": a value can hold digits and punctuation'''
+
+[[variant]]
+pattern = '"[\w ]*"'
+verdict = "fail"
+message = '''it should be "\"Unit 4, Botany\""'''

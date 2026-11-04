@@ -28,6 +28,12 @@ text = 'id=7 name="Jo" depot="PER"'
 want = '"Jo"'
 hidden = true
 
+[[match]]
+text = 'name="Unit 4, Botany" depot="SYD"'
+want = '"Unit 4, Botany"'
+hidden = true
+why = "a value can hold digits and punctuation"
+
 [[reject]]
 text = 'name=Ana depot=SYD'
 hidden = true
