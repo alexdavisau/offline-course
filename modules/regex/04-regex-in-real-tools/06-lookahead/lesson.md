@@ -62,4 +62,4 @@ Two lookaheads, one for a digit and one for a letter, then the length. Where can
 
 ## Check
 
-Mode `find`. `^(?=.*[0-9])(?=.*[A-Za-z]).{12,}$` passes, and so does a third lookahead for the length, `(?=.{12,}$)`. Hidden lines: ones that must match with symbols and the digit last, with the only letter first, a long passphrase, and accented letters; ones that must not with exactly 11 characters, and with only digits and spaces.
+Mode `find`. `^(?=.*[0-9])(?=.*[A-Za-z]).{12,}$` passes, and so does a third lookahead for the length, `(?=.{12,}$)`. Hidden lines: ones that must match with symbols and the digit last, with the only letter first, a long passphrase, and accented letters; ones that must not with exactly 11 characters, with only digits and spaces, and with only digits and symbols.

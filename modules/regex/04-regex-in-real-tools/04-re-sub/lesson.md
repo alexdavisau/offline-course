@@ -57,4 +57,4 @@ Match all four groups, but capture only the last, and write the first three back
 
 ## Check
 
-Mode `sub`: the rule is applied to each line, and each line must become what it should. `\1` and `\g<name>` both pass. Hidden lines: a card number filling the whole line, a line with two card numbers, and two lines whose four groups aren't all four digits long (`12345 6789 0123 4567` and `4532 0151 1283 48210`), which must stay unchanged.
+Mode `sub`: the rule is applied to each line, and each line must become what it should. `\1` and `\g<name>` both pass. Hidden lines: a card number filling the whole line, a line with two card numbers, and two lines whose four groups aren't all four digits long (`12345 6789 0123 4567` and `4532 0151 1283 48210`), and 16 digits in other groups (`12 345 678 901 2345`), which must all stay unchanged.

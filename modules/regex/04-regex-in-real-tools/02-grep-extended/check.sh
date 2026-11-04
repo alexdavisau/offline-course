@@ -69,12 +69,16 @@ elif printf '%s\n' "$got" | grep -q 'app\.log:'; then
     fail "each line of dates.txt starts with the file's name: grep adds it when it searches a folder (-r) or several files. Search logs/app.log alone"
 elif printf '%s\n' "$got" | grep -qE 'INFO|WARN|ERROR'; then
     fail "dates.txt holds whole lines of the log: add -o, so grep prints only the part that matched, one per line"
+elif printf '%s\n' "$got" | grep -q '^[0-9][0-9]*:[0-9]'; then
+    fail "each line of dates.txt starts with a line number and a colon: drop -n, so grep prints only the dates"
+elif [ "$(printf '%s\n' "$got" | grep -c '^[0-9][0-9]*$')" = 1 ] && [ "$(printf '%s\n' "$got" | wc -l | tr -d ' ')" = 1 ]; then
+    fail "dates.txt holds a single number: -c counts the matching lines rather than printing the matches. Drop -c and use -o"
 elif printf '%s\n' "$got" | grep -qv '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$'; then
     fail "dates.txt has lines that aren't ISO dates, such as part of an invoice, phone or version number: an ISO date is four digits, a hyphen, two digits, a hyphen and two digits"
 elif [ "$got" = "$starts" ]; then
     fail "dates.txt has only the dates that start each line: the four dates inside the messages are missing. Is there a ^ in your pattern?"
 elif [ "$got" = "$inside" ]; then
-    fail "dates.txt is missing the dates in the timestamps at the start of each line: a date with a T straight after it is still a date. Did you use -w?"
+    fail "dates.txt is missing the dates in the timestamps at the start of each line: a date with a T straight after it is still a date. Did you use -w, or \\b after the date?"
 elif [ "$(printf '%s\n' "$got" | sort -u)" = "$(printf '%s\n' "$want" | sort -u)" ]; then
     fail "dates.txt has the right dates, but not each one as often as it appears, in the order it appears: keep grep -o's output as it is, without sort or uniq"
 else

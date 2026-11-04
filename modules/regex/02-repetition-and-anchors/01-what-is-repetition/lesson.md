@@ -40,7 +40,7 @@ Three symbols say how many times **the thing before** them may appear:
 | `+` | one or more times |
 | `?` | zero or one time: it's optional |
 
-"The thing before" is one item: a single character, a dot or a class. So `ab+` repeats only the `b`, and `[0-9]+` is one or more digits, which needn't be the same digit. Later in the course a group of several characters can be repeated too.
+"The thing before" is one item: a single character, a dot or a class. So `ab+` repeats only the `b`, and `[0-9]+` is one or more digits, which needn't be the same digit. The **Groups** chapter's **Grouping: ( )** shows how to repeat a group of several characters.
 
 In a regex `*` doesn't mean "anything", as it does in the shell's file-name patterns: on its own it repeats nothing, so `*` first in a pattern is an error.
 

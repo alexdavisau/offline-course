@@ -49,3 +49,9 @@ text = "serial 4532 0151 1283 48210"
 want = "serial 4532 0151 1283 48210"
 hidden = true
 why = "48210 has five digits, so this isn't four groups of four"
+
+[[match]]
+text = "parts 12 345 678 901 2345"
+want = "parts 12 345 678 901 2345"
+hidden = true
+why = "these 16 digits aren't in four groups of four"

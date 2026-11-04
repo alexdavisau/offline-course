@@ -151,9 +151,31 @@ verdict = "fail"
 message = '''your pattern matches "parcel42", which it shouldn't: only 8 characters'''
 
 [[variant]]
-pattern = '''
-^(?=.*[0-9])(?=.*[A-Za-z])[^ ]{12,}$
-'''
+pattern = '^(?=.*[0-9])(?=.*[A-Za-z])[^ ]{12,}$'
 verdict = "fail"
 message = '''your pattern doesn't match "freight depot 2026", which it should'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[^\d ]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048_1620-4816!", which it shouldn't: there's no letter: symbols aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[^0-9\s]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048_1620-4816!", which it shouldn't: there's no letter: symbols aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[^\W\d]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048_1620-4816!", which it shouldn't: there's no letter: symbols aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*[0-9])(?=.*[A-z]).{12,}$'
+verdict = "fail"
+message = '''your pattern matches "2048_1620-4816!", which it shouldn't: there's no letter: symbols aren't letters'''
+
+[[variant]]
+pattern = '^(?=.*\d)(?=.*[^\W\d_]).{12,}$'
+verdict = "pass"
 

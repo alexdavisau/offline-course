@@ -1,2 +1,2 @@
 # grep -owE '[0-9]{4}-[0-9]{2}-[0-9]{2}' logs/app.log > dates.txt
-- fail Did you use -w?
+- fail Did you use -w, or

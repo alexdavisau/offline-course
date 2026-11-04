@@ -138,9 +138,25 @@ verdict = "fail"
 message = '''rule.txt has a replacement that isn't valid: invalid group reference 2 at position 16'''
 
 [[variant]]
-pattern = '''
-\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \0
-'''
+pattern = '\b\d{4} \d{4} \d{4} (\d{4})\b -> **** **** **** \0'
 verdict = "fail"
 message = '''"card 4532 0151 1283 4821 paid 64.90" becomes "card **** **** **** \x00 paid 64.90"; it should be "card **** **** **** 4821 paid 64.90"'''
+
+[[variant]]
+pattern = '\b[0-9 ]{15}([0-9]{4})\b -> **** **** **** \1'
+verdict = "fail"
+message = '''"parts 12 345 678 901 2345" becomes "parts **** **** **** 2345"; it should be "parts 12 345 678 901 2345": these 16 digits aren't in four groups of four'''
+
+[[variant]]
+pattern = '\b[\d ]{15}(\d{4})\b -> **** **** **** \1'
+verdict = "fail"
+message = '''"parts 12 345 678 901 2345" becomes "parts **** **** **** 2345"; it should be "parts 12 345 678 901 2345": these 16 digits aren't in four groups of four'''
+
+[[variant]]
+pattern = '\b\d{4}.\d{4}.\d{4}.(\d{4})\b -> **** **** **** \1'
+verdict = "pass"
+
+[[variant]]
+pattern = '\b(\d{4} ?){3}(\d{4})\b -> **** **** **** \2'
+verdict = "pass"
 

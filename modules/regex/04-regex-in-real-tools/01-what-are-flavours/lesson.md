@@ -26,7 +26,7 @@ why = "`\\d` is Python's shortcut. GNU grep -E reads it as a plain `d`, so on Li
 
 [[check.items.options]]
 text = "`(?:[0-9]){4}`"
-why = "POSIX has no non-capturing groups: GNU grep warns about the `?` and finds nothing, and macOS's grep refuses the pattern."
+why = "POSIX has no non-capturing groups: GNU grep finds nothing (newer versions also warn about the `?`), and macOS's grep refuses the pattern."
 +++
 # One idea, several flavours
 
@@ -48,10 +48,11 @@ The same ideas in the two flavours (in Python, `[[:space:]]` isn't a blank at al
 
 | Idea | Python | `grep -E` and `sed -E` |
 | --- | --- | --- |
+| a word character | `\w` | `[[:alnum:]_]` |
 | one blank | `\s` | `[[:space:]]` |
 | ignore case | `(?i)` at the start | `grep -i` |
 | as few as possible | `.*?` | none |
-| a named group | `(?P<day>…)` | none: groups are only numbered |
+| a named group | `(?P<day>…)` | none: groups are only numbered (PCRE, `grep -P`, and JavaScript write `(?<day>…)`) |
 
 ## Try it
 
