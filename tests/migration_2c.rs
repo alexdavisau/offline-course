@@ -360,7 +360,7 @@ fn migration_keeps_local_verdicts() {
     // later chapter is let in by name, so any other new entry still fails.
     // Phase 16: shell 0.3.0 (chapters 3 to 5), then 0.4.0 (chapters 6 to 8),
     // then the Regex course.
-    const AFTER_2C: [(&str, &str); 8] = [
+    const AFTER_2C: [(&str, &str); 9] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -369,6 +369,7 @@ fn migration_keeps_local_verdicts() {
         ("shell", "08-text-power-tools"),
         ("regex", "01-matching-characters"),
         ("regex", "02-repetition-and-anchors"),
+        ("regex", "03-groups"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

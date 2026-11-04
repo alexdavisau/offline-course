@@ -1,0 +1,53 @@
+mode = "findall"
+
+[[match]]
+text = "GET /files/rates-2026.pdf 200"
+want = ["rates-2026.pdf"]
+
+[[match]]
+text = "POST /files/manifest.csv 201"
+want = ["manifest.csv"]
+
+[[match]]
+text = "GET /files/depot_readings.csv 200"
+want = ["depot_readings.csv"]
+
+[[match]]
+text = "POST /files/Pallet-Labels.PDF 201"
+want = ["Pallet-Labels.PDF"]
+hidden = true
+why = "a file name can hold capitals"
+
+[[match]]
+text = "GET /files/archive.tar.gz 304"
+want = ["archive.tar.gz"]
+hidden = true
+why = "a file name can hold more than one dot"
+
+[[reject]]
+text = "DELETE /files/old-rates.pdf 204"
+why = "only GET and POST requests count"
+
+[[reject]]
+text = "GET /status 200"
+why = "that isn't a file under /files/"
+
+[[reject]]
+text = "HEAD /files/rates-2026.pdf 200"
+hidden = true
+why = "only GET and POST requests count"
+
+[[reject]]
+text = "GET /files/ 404"
+hidden = true
+why = "there's no file name after /files/"
+
+[[reject]]
+text = "PUT /files/manifest.csv 201"
+hidden = true
+why = "only GET and POST requests count"
+
+[[reject]]
+text = "GET /admin/config.php 200"
+hidden = true
+why = "that file isn't under /files/"

@@ -121,8 +121,9 @@ fn every_regex_lesson_has_variants() {
     let ls = regex_lessons(&m);
     assert_eq!(
         ls.len(),
-        15,
-        "chapter 1: six editor lessons and the project; chapter 2: seven and the project"
+        22,
+        "chapter 1: six editor lessons and the project; chapter 2: seven and the project; \
+         chapter 3: six and the project"
     );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
     let keys: BTreeSet<String> = ls.iter().map(|l| l.key.clone()).collect();

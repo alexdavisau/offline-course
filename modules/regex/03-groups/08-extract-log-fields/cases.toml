@@ -1,0 +1,989 @@
+# 50 log lines, 30 shown in the lesson and 20 hidden. Each login line is
+# a [[match]] once per goal (the stretch goal too); each other line is a
+# [[reject]] under "other lines ignored".
+mode = "groups"
+
+[[match]]
+text = "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50022 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for root from 203.0.113.45 port 52200 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Accepted password for kmori from 192.0.2.15 port 51234 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.45 port 52316 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for nkovac from 198.51.100.34 port 49822 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Accepted password for nkovac from 198.51.100.34 port 49830 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.9 port 40404 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Accepted keyboard-interactive/pam for jadeyemi from 198.51.100.61 port 60111 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed publickey for btasker from 192.0.2.30 port 2222 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Accepted publickey for btasker from 192.0.2.30 port 2224 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for invalid user ubuntu from 203.0.113.250 port 33012 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed none for invalid user admin from 203.0.113.9 port 40410 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Accepted publickey for lferraro from 192.0.2.7 port 55001 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for mosei from 198.51.100.3 port 61000 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Accepted password for mosei from 198.51.100.3 port 61004 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for root from 203.0.113.250 port 33100 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.9 port 40422 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50110 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.45 port 52401 ssh2"
+want = {}
+goal = "every login line matches"
+
+[[match]]
+text = "Failed password for invalid user user from 203.0.113.9 port 40430 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50120 ssh2: ED25519 SHA256:p2Xk9vLq"
+want = {}
+goal = "every login line matches"
+hidden = true
+why = "sshd can add the key's type after ssh2"
+
+[[match]]
+text = "Failed password for root from 192.0.2.200 port 22022 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Failed keyboard-interactive/pam for invalid user ubuntu from 203.0.113.77 port 41234 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Accepted password for jadeyemi from 198.51.100.61 port 1022 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Failed password for btasker from 192.0.2.30 port 2226 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for kmori from 192.0.2.15 port 51240 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Failed none for invalid user postgres from 203.0.113.9 port 40500 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user admin from 198.51.100.200 port 45001 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Accepted password for lferraro from 192.0.2.7 port 55010 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Failed publickey for invalid user deploy from 203.0.113.77 port 41300 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user svc_backup from 203.0.113.45 port 52500 ssh2"
+want = {}
+goal = "every login line matches"
+hidden = true
+
+[[reject]]
+text = "Connection closed by 192.0.2.7 port 40022"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "Invalid user admin from 203.0.113.45 port 52114"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "Disconnected from user tellery 198.51.100.20 port 50022"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "pam_unix(sshd:session): session opened for user kmori(uid=1003) by (uid=0)"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "Received disconnect from 203.0.113.45 port 52114:11: Bye Bye [preauth]"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "Disconnected from invalid user admin 203.0.113.45 port 52114 [preauth]"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.45 user=root"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "Server listening on :: port 22."
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "Connection reset by authenticating user root 203.0.113.250 port 33100 [preauth]"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "Postponed publickey for kmori from 192.0.2.15 port 51230 ssh2 [preauth]"
+goal = "other lines ignored"
+why = "that isn't a login line"
+
+[[reject]]
+text = "error: maximum authentication attempts exceeded for root from 203.0.113.45 port 52200 ssh2 [preauth]"
+goal = "other lines ignored"
+hidden = true
+why = "that line reports too many attempts, not a login"
+
+[[reject]]
+text = "Postponed keyboard-interactive/pam for jadeyemi from 198.51.100.61 port 60100 ssh2 [preauth]"
+goal = "other lines ignored"
+hidden = true
+why = "a postponed attempt isn't a login"
+
+[[reject]]
+text = "PAM 2 more authentication failures; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.45 user=root"
+goal = "other lines ignored"
+hidden = true
+why = "that isn't a login line"
+
+[[reject]]
+text = "Connection closed by invalid user oracle 203.0.113.9 port 40404 [preauth]"
+goal = "other lines ignored"
+hidden = true
+why = "that isn't a login line"
+
+[[reject]]
+text = "pam_unix(sshd:session): session closed for user tellery"
+goal = "other lines ignored"
+hidden = true
+why = "that isn't a login line"
+
+[[reject]]
+text = "Accepted key ED25519 SHA256:p2Xk9vLq found at /home/tellery/.ssh/authorized_keys:1"
+goal = "other lines ignored"
+hidden = true
+why = "that line says a key was found, not that anyone logged in"
+
+[[reject]]
+text = "Disconnecting invalid user admin 203.0.113.45 port 52114: Too many authentication failures [preauth]"
+goal = "other lines ignored"
+hidden = true
+why = "that isn't a login line"
+
+[[match]]
+text = "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50022 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for root from 203.0.113.45 port 52200 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Accepted password for kmori from 192.0.2.15 port 51234 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.45 port 52316 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for nkovac from 198.51.100.34 port 49822 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Accepted password for nkovac from 198.51.100.34 port 49830 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.9 port 40404 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Accepted keyboard-interactive/pam for jadeyemi from 198.51.100.61 port 60111 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+
+[[match]]
+text = "Failed publickey for btasker from 192.0.2.30 port 2222 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Accepted publickey for btasker from 192.0.2.30 port 2224 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for invalid user ubuntu from 203.0.113.250 port 33012 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Failed none for invalid user admin from 203.0.113.9 port 40410 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Accepted publickey for lferraro from 192.0.2.7 port 55001 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for mosei from 198.51.100.3 port 61000 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Accepted password for mosei from 198.51.100.3 port 61004 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for root from 203.0.113.250 port 33100 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.9 port 40422 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50110 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.45 port 52401 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+
+[[match]]
+text = "Failed password for invalid user user from 203.0.113.9 port 40430 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50120 ssh2: ED25519 SHA256:p2Xk9vLq"
+want = { result = "Accepted" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed password for root from 192.0.2.200 port 22022 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed keyboard-interactive/pam for invalid user ubuntu from 203.0.113.77 port 41234 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Accepted password for jadeyemi from 198.51.100.61 port 1022 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed password for btasker from 192.0.2.30 port 2226 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for kmori from 192.0.2.15 port 51240 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed none for invalid user postgres from 203.0.113.9 port 40500 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user admin from 198.51.100.200 port 45001 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Accepted password for lferraro from 192.0.2.7 port 55010 ssh2"
+want = { result = "Accepted" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed publickey for invalid user deploy from 203.0.113.77 port 41300 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user svc_backup from 203.0.113.45 port 52500 ssh2"
+want = { result = "Failed" }
+goal = "result captured"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2"
+want = { user = "admin" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50022 ssh2"
+want = { user = "tellery" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for root from 203.0.113.45 port 52200 ssh2"
+want = { user = "root" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Accepted password for kmori from 192.0.2.15 port 51234 ssh2"
+want = { user = "kmori" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.45 port 52316 ssh2"
+want = { user = "test" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for nkovac from 198.51.100.34 port 49822 ssh2"
+want = { user = "nkovac" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Accepted password for nkovac from 198.51.100.34 port 49830 ssh2"
+want = { user = "nkovac" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.9 port 40404 ssh2"
+want = { user = "oracle" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Accepted keyboard-interactive/pam for jadeyemi from 198.51.100.61 port 60111 ssh2"
+want = { user = "jadeyemi" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed publickey for btasker from 192.0.2.30 port 2222 ssh2"
+want = { user = "btasker" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Accepted publickey for btasker from 192.0.2.30 port 2224 ssh2"
+want = { user = "btasker" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for invalid user ubuntu from 203.0.113.250 port 33012 ssh2"
+want = { user = "ubuntu" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed none for invalid user admin from 203.0.113.9 port 40410 ssh2"
+want = { user = "admin" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Accepted publickey for lferraro from 192.0.2.7 port 55001 ssh2"
+want = { user = "lferraro" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for mosei from 198.51.100.3 port 61000 ssh2"
+want = { user = "mosei" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Accepted password for mosei from 198.51.100.3 port 61004 ssh2"
+want = { user = "mosei" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for root from 203.0.113.250 port 33100 ssh2"
+want = { user = "root" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.9 port 40422 ssh2"
+want = { user = "test" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50110 ssh2"
+want = { user = "tellery" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.45 port 52401 ssh2"
+want = { user = "oracle" }
+goal = "user captured, invalid users too"
+
+[[match]]
+text = "Failed password for invalid user user from 203.0.113.9 port 40430 ssh2"
+want = { user = "user" }
+goal = "user captured, invalid users too"
+hidden = true
+why = "a guessed user name can be any word, even user"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50120 ssh2: ED25519 SHA256:p2Xk9vLq"
+want = { user = "tellery" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Failed password for root from 192.0.2.200 port 22022 ssh2"
+want = { user = "root" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Failed keyboard-interactive/pam for invalid user ubuntu from 203.0.113.77 port 41234 ssh2"
+want = { user = "ubuntu" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Accepted password for jadeyemi from 198.51.100.61 port 1022 ssh2"
+want = { user = "jadeyemi" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+want = { user = "git" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Failed password for btasker from 192.0.2.30 port 2226 ssh2"
+want = { user = "btasker" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for kmori from 192.0.2.15 port 51240 ssh2"
+want = { user = "kmori" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Failed none for invalid user postgres from 203.0.113.9 port 40500 ssh2"
+want = { user = "postgres" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user admin from 198.51.100.200 port 45001 ssh2"
+want = { user = "admin" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Accepted password for lferraro from 192.0.2.7 port 55010 ssh2"
+want = { user = "lferraro" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Failed publickey for invalid user deploy from 203.0.113.77 port 41300 ssh2"
+want = { user = "deploy" }
+goal = "user captured, invalid users too"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user svc_backup from 203.0.113.45 port 52500 ssh2"
+want = { user = "svc_backup" }
+goal = "user captured, invalid users too"
+hidden = true
+why = "a user name can hold an underscore"
+
+[[match]]
+text = "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2"
+want = { ip = "203.0.113.45" }
+goal = "address captured"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50022 ssh2"
+want = { ip = "198.51.100.20" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for root from 203.0.113.45 port 52200 ssh2"
+want = { ip = "203.0.113.45" }
+goal = "address captured"
+
+[[match]]
+text = "Accepted password for kmori from 192.0.2.15 port 51234 ssh2"
+want = { ip = "192.0.2.15" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.45 port 52316 ssh2"
+want = { ip = "203.0.113.45" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for nkovac from 198.51.100.34 port 49822 ssh2"
+want = { ip = "198.51.100.34" }
+goal = "address captured"
+
+[[match]]
+text = "Accepted password for nkovac from 198.51.100.34 port 49830 ssh2"
+want = { ip = "198.51.100.34" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.9 port 40404 ssh2"
+want = { ip = "203.0.113.9" }
+goal = "address captured"
+
+[[match]]
+text = "Accepted keyboard-interactive/pam for jadeyemi from 198.51.100.61 port 60111 ssh2"
+want = { ip = "198.51.100.61" }
+goal = "address captured"
+
+[[match]]
+text = "Failed publickey for btasker from 192.0.2.30 port 2222 ssh2"
+want = { ip = "192.0.2.30" }
+goal = "address captured"
+
+[[match]]
+text = "Accepted publickey for btasker from 192.0.2.30 port 2224 ssh2"
+want = { ip = "192.0.2.30" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for invalid user ubuntu from 203.0.113.250 port 33012 ssh2"
+want = { ip = "203.0.113.250" }
+goal = "address captured"
+
+[[match]]
+text = "Failed none for invalid user admin from 203.0.113.9 port 40410 ssh2"
+want = { ip = "203.0.113.9" }
+goal = "address captured"
+
+[[match]]
+text = "Accepted publickey for lferraro from 192.0.2.7 port 55001 ssh2"
+want = { ip = "192.0.2.7" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for mosei from 198.51.100.3 port 61000 ssh2"
+want = { ip = "198.51.100.3" }
+goal = "address captured"
+
+[[match]]
+text = "Accepted password for mosei from 198.51.100.3 port 61004 ssh2"
+want = { ip = "198.51.100.3" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for root from 203.0.113.250 port 33100 ssh2"
+want = { ip = "203.0.113.250" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.9 port 40422 ssh2"
+want = { ip = "203.0.113.9" }
+goal = "address captured"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50110 ssh2"
+want = { ip = "198.51.100.20" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.45 port 52401 ssh2"
+want = { ip = "203.0.113.45" }
+goal = "address captured"
+
+[[match]]
+text = "Failed password for invalid user user from 203.0.113.9 port 40430 ssh2"
+want = { ip = "203.0.113.9" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50120 ssh2: ED25519 SHA256:p2Xk9vLq"
+want = { ip = "198.51.100.20" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed password for root from 192.0.2.200 port 22022 ssh2"
+want = { ip = "192.0.2.200" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed keyboard-interactive/pam for invalid user ubuntu from 203.0.113.77 port 41234 ssh2"
+want = { ip = "203.0.113.77" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Accepted password for jadeyemi from 198.51.100.61 port 1022 ssh2"
+want = { ip = "198.51.100.61" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+want = { ip = "203.0.113.250" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed password for btasker from 192.0.2.30 port 2226 ssh2"
+want = { ip = "192.0.2.30" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for kmori from 192.0.2.15 port 51240 ssh2"
+want = { ip = "192.0.2.15" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed none for invalid user postgres from 203.0.113.9 port 40500 ssh2"
+want = { ip = "203.0.113.9" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user admin from 198.51.100.200 port 45001 ssh2"
+want = { ip = "198.51.100.200" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Accepted password for lferraro from 192.0.2.7 port 55010 ssh2"
+want = { ip = "192.0.2.7" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed publickey for invalid user deploy from 203.0.113.77 port 41300 ssh2"
+want = { ip = "203.0.113.77" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user svc_backup from 203.0.113.45 port 52500 ssh2"
+want = { ip = "203.0.113.45" }
+goal = "address captured"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2"
+want = { port = "52114" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50022 ssh2"
+want = { port = "50022" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for root from 203.0.113.45 port 52200 ssh2"
+want = { port = "52200" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Accepted password for kmori from 192.0.2.15 port 51234 ssh2"
+want = { port = "51234" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.45 port 52316 ssh2"
+want = { port = "52316" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for nkovac from 198.51.100.34 port 49822 ssh2"
+want = { port = "49822" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Accepted password for nkovac from 198.51.100.34 port 49830 ssh2"
+want = { port = "49830" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.9 port 40404 ssh2"
+want = { port = "40404" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Accepted keyboard-interactive/pam for jadeyemi from 198.51.100.61 port 60111 ssh2"
+want = { port = "60111" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed publickey for btasker from 192.0.2.30 port 2222 ssh2"
+want = { port = "2222" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Accepted publickey for btasker from 192.0.2.30 port 2224 ssh2"
+want = { port = "2224" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for invalid user ubuntu from 203.0.113.250 port 33012 ssh2"
+want = { port = "33012" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed none for invalid user admin from 203.0.113.9 port 40410 ssh2"
+want = { port = "40410" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Accepted publickey for lferraro from 192.0.2.7 port 55001 ssh2"
+want = { port = "55001" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for mosei from 198.51.100.3 port 61000 ssh2"
+want = { port = "61000" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Accepted password for mosei from 198.51.100.3 port 61004 ssh2"
+want = { port = "61004" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for root from 203.0.113.250 port 33100 ssh2"
+want = { port = "33100" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for invalid user test from 203.0.113.9 port 40422 ssh2"
+want = { port = "40422" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50110 ssh2"
+want = { port = "50110" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for invalid user oracle from 203.0.113.45 port 52401 ssh2"
+want = { port = "52401" }
+goal = "port captured as digits"
+
+[[match]]
+text = "Failed password for invalid user user from 203.0.113.9 port 40430 ssh2"
+want = { port = "40430" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50120 ssh2: ED25519 SHA256:p2Xk9vLq"
+want = { port = "50120" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Failed password for root from 192.0.2.200 port 22022 ssh2"
+want = { port = "22022" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Failed keyboard-interactive/pam for invalid user ubuntu from 203.0.113.77 port 41234 ssh2"
+want = { port = "41234" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Accepted password for jadeyemi from 198.51.100.61 port 1022 ssh2"
+want = { port = "1022" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user git from 203.0.113.250 port 33190 ssh2"
+want = { port = "33190" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Failed password for btasker from 192.0.2.30 port 2226 ssh2"
+want = { port = "2226" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Accepted publickey for kmori from 192.0.2.15 port 51240 ssh2"
+want = { port = "51240" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Failed none for invalid user postgres from 203.0.113.9 port 40500 ssh2"
+want = { port = "40500" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user admin from 198.51.100.200 port 45001 ssh2"
+want = { port = "45001" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Accepted password for lferraro from 192.0.2.7 port 55010 ssh2"
+want = { port = "55010" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Failed publickey for invalid user deploy from 203.0.113.77 port 41300 ssh2"
+want = { port = "41300" }
+goal = "port captured as digits"
+hidden = true
+
+[[match]]
+text = "Failed password for invalid user svc_backup from 203.0.113.45 port 52500 ssh2"
+want = { port = "52500" }
+goal = "port captured as digits"
+hidden = true

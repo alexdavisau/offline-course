@@ -1,0 +1,43 @@
+mode = "find"
+
+[[match]]
+text = "Parcel left at the the front door"
+
+[[match]]
+text = "Please check check the label"
+
+[[match]]
+text = "Signed for by by Kenji"
+hidden = true
+
+[[match]]
+text = "Sent to Sydney Sydney depot"
+hidden = true
+why = "a doubled word can start with a capital"
+
+[[match]]
+text = "Leave it at the depot depot"
+hidden = true
+why = "the doubled word can end the line"
+
+[[reject]]
+text = "the theme"
+why = "the and theme are different words"
+
+[[reject]]
+text = "a b a"
+why = "the two a's aren't next to each other"
+
+[[reject]]
+text = "Bathe the dog before pickup"
+hidden = true
+why = "bathe ends in the, but it's a different word"
+
+[[reject]]
+text = "Drop a box at a bay"
+hidden = true
+why = "the two a's aren't next to each other"
+
+[[reject]]
+text = "Out for delivery"
+hidden = true

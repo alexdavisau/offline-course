@@ -1074,9 +1074,9 @@ async fn sandbox_off_keeps_code_local() {
         }
     }
     // 106, plus shell chapter 7's eight script lessons (editor, `command` check, `[run] cmd`),
-    // chapter 8's project, csv-summary, and Regex chapter 1's seven pattern lessons and
-    // chapter 2's eight.
-    assert_eq!(seen, 130, "editor lessons");
+    // chapter 8's project, csv-summary, and Regex chapter 1's seven pattern lessons,
+    // chapter 2's eight and chapter 3's seven.
+    assert_eq!(seen, 137, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

@@ -1,0 +1,46 @@
+mode = "groups"
+
+[[match]]
+text = "Accepted password for kmori from 192.0.2.15 port 51234 ssh2"
+want = { user = "kmori", ip = "192.0.2.15" }
+
+[[match]]
+text = "Accepted publickey for tellery from 198.51.100.20 port 50022 ssh2"
+want = { user = "tellery", ip = "198.51.100.20" }
+
+[[match]]
+text = "Accepted publickey for btasker from 203.0.113.8 port 2222 ssh2"
+want = { user = "btasker", ip = "203.0.113.8" }
+
+[[match]]
+text = "Accepted password for lferraro from 198.51.100.200 port 61004 ssh2"
+want = { user = "lferraro", ip = "198.51.100.200" }
+hidden = true
+
+[[match]]
+text = "Accepted publickey for svc_backup from 192.0.2.7 port 40100 ssh2"
+want = { user = "svc_backup", ip = "192.0.2.7" }
+hidden = true
+why = "a user name can hold an underscore"
+
+[[reject]]
+text = "Failed password for kmori from 192.0.2.15 port 51230 ssh2"
+why = "a failed attempt isn't a login"
+
+[[reject]]
+text = "Connection closed by 192.0.2.7 port 40022"
+why = "that isn't a login"
+
+[[reject]]
+text = "Disconnected from user tellery 198.51.100.20 port 50022"
+why = "that's the end of a session, not a login"
+
+[[reject]]
+text = "Postponed publickey for kmori from 192.0.2.15 port 51240 ssh2 [preauth]"
+hidden = true
+why = "a postponed attempt isn't a login"
+
+[[reject]]
+text = "Failed password for invalid user admin from 203.0.113.45 port 52114 ssh2"
+hidden = true
+why = "a failed attempt isn't a login"
