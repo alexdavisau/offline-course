@@ -1,0 +1,2 @@
+# echo 'export DEPOT=sydney' > env.sh; . ./env.sh; sh show-depot.sh > child.txt
+- pass

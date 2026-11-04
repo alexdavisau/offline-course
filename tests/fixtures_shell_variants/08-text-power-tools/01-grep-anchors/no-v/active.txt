@@ -1,0 +1,6 @@
+# Larkspur tracking server: sshd settings
+# Changed by tellery on 2026-11-02. Read the ops wiki before editing.
+# Authentication
+#LoginGraceTime 2m
+#PermitRootLogin prohibit-password
+# Forwarding and sessions

@@ -1,7 +1,7 @@
 id = "shell"
-version = "0.3.0"
+version = "0.4.0"
 title = "Shell"
 kind = "tech"
-summary = "Work in a terminal: find your way around folders and files, read and filter logs with pipes, and find files."
+summary = "Work in a terminal: find your way around folders and files, read and filter logs with pipes, find files, set permissions, and write small scripts with grep, awk and sed."
 requires = ["local"]
 glyph = "sh"

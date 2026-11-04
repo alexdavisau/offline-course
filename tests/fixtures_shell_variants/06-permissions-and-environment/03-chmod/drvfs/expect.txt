@@ -1,0 +1,2 @@
+# find . -type f -exec chmod 777 {} +
+- fail WSL is ignoring chmod

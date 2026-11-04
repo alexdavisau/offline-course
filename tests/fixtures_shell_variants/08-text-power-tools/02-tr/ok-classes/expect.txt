@@ -1,0 +1,2 @@
+# tr -d '\r' < users-export.txt | tr '[:upper:]' '[:lower:]' > users.txt
+- pass

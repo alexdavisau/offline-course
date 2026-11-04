@@ -1,0 +1,2 @@
+# ls -l kit
+- fail kit/backup.sh isn't right yet

@@ -1,0 +1,2 @@
+# awk '{ n++ } END { print n }' failed-pairs.txt > per-ip.txt
+- fail not one total

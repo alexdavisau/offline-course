@@ -1,0 +1,7 @@
+# cat > 'sizes.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# for f in logs/*.log; do
+#     wc -l "$f"
+# done
+# SCRIPT
+- fail the number comes before the name

@@ -1,0 +1,2 @@
+# chmod 755 bin/depot-status; chmod 744 bin/depot-status; export PATH="$PWD/bin:$PATH"; command -v depot-status > where.txt; depot-status > status.txt
+- pass

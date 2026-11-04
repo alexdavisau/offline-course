@@ -1,0 +1,2 @@
+# chmod 750 kit/backup.sh; chmod 600 kit/api.key; chmod 640 kit/roster.csv
+- pass

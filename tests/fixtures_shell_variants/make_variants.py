@@ -7,9 +7,16 @@ result is saved as an overlay: new and changed files, and a `.removed` list for
 files that went. So each variant is a real working copy, not a hand-made guess.
 tests/shell_lessons.rs then checks each one under sh, dash, bash and bash --posix.
 
-Usage, from the repository root:  python3 tests/fixtures_shell_variants/make_variants.py
-It rewrites every variant folder it lists (and only those). Add rows to VARIANTS
-for new lessons.
+Usage, from the repository root:  python3 tests/fixtures_shell_variants/make_variants.py [PREFIX]
+It rewrites every variant folder it lists (and only those), or only those whose
+lesson starts with PREFIX (such as 06-). Add rows to VARIANTS for new lessons.
+
+File modes: the commands run with umask 022, on starter files set to 644 (base
+"starter") or 664 (base "starter664", the installer's other usual umask), with
+the solution's files 644 and its <lesson>.modes applied (base "solution"). Every
+file whose mode ends up other than 644, or that the commands changed, is listed
+in the variant's `.modes`, and
+tests/shell_lessons.rs sets the same modes, so a chmod mistake is recorded too.
 """
 
 import os
@@ -25,6 +32,7 @@ HERE = os.path.join(ROOT, "tests", "fixtures_shell_variants")
 C3 = "03-reading-and-redirecting"
 C4 = "04-pipes-and-filters"
 C5 = "05-finding-things"
+C6 = "06-permissions-and-environment"
 
 HEAD = "Tracker errors, night of 2 November"
 LOG_EXCERPT = (
@@ -169,6 +177,436 @@ VARIANTS = [
 ]
 
 
+CHMOD_OK = "chmod u+x kit/report.sh; chmod go= kit/secrets.env"
+OCTAL_OK = "chmod 750 kit/backup.sh; chmod 600 kit/api.key; chmod 640 kit/roster.csv"
+FIND_OK = "sh setup.sh; find site -type f -perm -0002 > world-writable.txt"
+ENV_OK = "echo 'export DEPOT=sydney' > env.sh; . ./env.sh; sh show-depot.sh > child.txt"
+PATH_OK = ("chmod u+x bin/depot-status; export PATH=\"$PWD/bin:$PATH\"; "
+           "command -v depot-status > where.txt; depot-status > status.txt")
+KIT_OK = (
+    "sh setup.sh; chmod u+x,go-w kit/bin/hello; chmod 600 kit/api.env; "
+    "find kit -type f -perm -0002 > found.txt; chmod o-w kit/drop/upload.txt; "
+    "echo 'export PATH=\"$PWD/kit/bin:$PATH\"' > env.sh; chmod 444 kit/README.txt"
+)
+# WSL with the working copy on /mnt/c and no metadata option: every file shows
+# 777 and chmod changes nothing, so the variant ends with every file 777.
+ALL_777 = "find . -type f -exec chmod 777 {} +"
+KIT_755 = "chmod 755 kit/bin/hello kit/api.env kit/README.txt kit/drop/upload.txt; "
+KIT_GOALS_PASS = ["run pass", "secrets pass", "envsh pass", "byname pass", "fixed pass", "readme pass"]
+
+VARIANTS += [
+    (f"{C6}/03-chmod", "ok", "starter", CHMOD_OK, ["- pass"]),
+    (f"{C6}/03-chmod", "ok-664", "starter664", "chmod u+x,go-w kit/report.sh; chmod go= kit/secrets.env", ["- pass"]),
+    (f"{C6}/03-chmod", "u-plus-x-on-664", "starter664", CHMOD_OK, ["- fail the group or others can change kit/report.sh"]),
+    (f"{C6}/03-chmod", "ok-exact", "starter", "chmod u+x,go-x kit/report.sh; chmod u=rw,go= kit/secrets.env", ["- pass"]),
+    (f"{C6}/03-chmod", "ok-numbers", "starter", "chmod 744 kit/report.sh; chmod 600 kit/secrets.env", ["- pass"]),
+    (f"{C6}/03-chmod", "not-set", "starter", "ls -l kit", ["- fail you can't run kit/report.sh yet", "- fail the group or others can still do something"]),
+    (f"{C6}/03-chmod", "plus-x", "starter", "chmod +x kit/report.sh; chmod go= kit/secrets.env", ["- fail +x with nobody in front"]),
+    (f"{C6}/03-chmod", "a-plus-x", "starter", "chmod a+x kit/report.sh; chmod go= kit/secrets.env", ["- fail +x with nobody in front"]),
+    (f"{C6}/03-chmod", "go-r-on-664", "starter664", "chmod u+x kit/report.sh; chmod go-r kit/secrets.env", ["- fail the group or others can still do something with kit/secrets.env"]),
+    (f"{C6}/03-chmod", "secrets-runnable", "starter", "chmod u+x kit/report.sh; chmod 700 kit/secrets.env", ["- fail kit/secrets.env can be run"]),
+    (f"{C6}/03-chmod", "drvfs", "starter", ALL_777, ["- fail WSL is ignoring chmod"]),
+    # WSL with metadata,umask=022: a starter shows 755 until chmod sets it.
+    (f"{C6}/03-chmod", "wsl-755-starters", "starter", "chmod 755 kit/report.sh kit/secrets.env; " + CHMOD_OK,
+     ["- fail the group or others can run kit/report.sh too", "- fail kit/secrets.env can be run"]),
+    (f"{C6}/04-chmod-octal", "ok", "starter", OCTAL_OK, ["- pass"]),
+    (f"{C6}/04-chmod-octal", "ok-664", "starter664", OCTAL_OK, ["- pass"]),
+    (f"{C6}/04-chmod-octal", "not-set", "starter", "ls -l kit", ["- fail kit/backup.sh isn't right yet"]),
+    (f"{C6}/04-chmod-octal", "others-wrong", "starter", "chmod 755 kit/backup.sh; chmod 600 kit/api.key; chmod 640 kit/roster.csv", ["- fail the others digit is wrong"]),
+    (f"{C6}/04-chmod-octal", "two-wrong", "starter", "chmod 570 kit/backup.sh; chmod 600 kit/api.key; chmod 640 kit/roster.csv", ["- fail the owner and group digits are wrong"]),
+    (f"{C6}/04-chmod-octal", "drvfs", "starter", ALL_777, ["- fail WSL is ignoring chmod"]),
+    (f"{C6}/07-find-by-permission", "ok", "starter", FIND_OK, ["- pass"]),
+    (f"{C6}/07-find-by-permission", "ok-664", "starter664", FIND_OK, ["- pass"]),
+    (f"{C6}/07-find-by-permission", "ok-dot", "starter", "sh setup.sh; find . -type f -perm -0002 > world-writable.txt", ["- pass"]),
+    (f"{C6}/07-find-by-permission", "ok-symbolic", "starter", "sh setup.sh; find site -type f -perm -o+w 2>/dev/null > world-writable.txt", ["- pass"]),
+    (f"{C6}/07-find-by-permission", "no-setup", "starter", "find site -type f -perm -0002 > world-writable.txt", ["- fail run sh setup.sh first"]),
+    (f"{C6}/07-find-by-permission", "no-minus", "starter", "sh setup.sh; find site -type f -perm 0002 > world-writable.txt", ["- fail put a minus in front"]),
+    (f"{C6}/07-find-by-permission", "no-perm", "starter", "sh setup.sh; find site -type f > world-writable.txt", ["- fail lists every file"]),
+    (f"{C6}/07-find-by-permission", "drvfs", "starter",
+     ALL_777 + "; find site -type f -perm -0002 > world-writable.txt; " + ALL_777, ["- fail WSL is ignoring chmod"]),
+    (f"{C6}/10-env-file", "ok", "starter", ENV_OK, ["- pass"]),
+    (f"{C6}/10-env-file", "ok-two-lines", "starter", "printf 'DEPOT=sydney\\nexport DEPOT\\n' > env.sh; . ./env.sh; sh show-depot.sh > child.txt", ["- pass"]),
+    (f"{C6}/10-env-file", "no-export", "starter", "echo 'DEPOT=sydney' > env.sh; . ./env.sh; sh show-depot.sh > child.txt", ["- fail the child saw nothing: env.sh sets DEPOT but doesn't export it"]),
+    (f"{C6}/10-env-file", "ran-with-sh", "starter", "echo 'export DEPOT=sydney' > env.sh; sh env.sh; sh show-depot.sh > child.txt", ["- fail child.txt is empty"]),
+    (f"{C6}/10-env-file", "no-env-file", "starter", "sh show-depot.sh > child.txt", ["- fail there's no env.sh"]),
+    (f"{C6}/10-env-file", "capital", "starter", "echo 'export DEPOT=Sydney' > env.sh; . ./env.sh; sh show-depot.sh > child.txt", ["- fail all in lower case"]),
+    (f"{C6}/11-path", "ok", "starter", PATH_OK, ["- pass"]),
+    (f"{C6}/11-path", "ok-664", "starter664", PATH_OK, ["- pass"]),
+    (f"{C6}/11-path", "ok-not-exported", "starter", PATH_OK.replace("export PATH", "PATH"), ["- pass"]),
+    (f"{C6}/11-path", "relative", "starter", PATH_OK.replace("$PWD/bin", "bin"), ["- fail where.txt doesn't start with /: PATH has a relative folder in it"]),
+    (f"{C6}/11-path", "not-executable", "starter", PATH_OK.replace("chmod u+x bin/depot-status; ", ""), ["- fail isn't executable for you yet"]),
+    (f"{C6}/11-path", "ran-with-sh", "starter", "chmod u+x bin/depot-status; sh bin/depot-status > status.txt", ["- fail there's no where.txt"]),
+    # WSL with metadata,umask=022: the program starts as 755, executable for all.
+    (f"{C6}/11-path", "wsl-755-starters", "starter", "chmod 755 bin/depot-status; " + PATH_OK, ["- fail the group or others can run bin/depot-status too"]),
+    (f"{C6}/11-path", "ok-755-then-744", "starter", "chmod 755 bin/depot-status; chmod 744 bin/depot-status; " + PATH_OK.replace("chmod u+x bin/depot-status; ", ""), ["- pass"]),
+    (f"{C6}/11-path", "plus-x", "starter", PATH_OK.replace("chmod u+x", "chmod +x"), ["- fail the group or others can run bin/depot-status too"]),
+    (f"{C6}/11-path", "drvfs", "starter", ALL_777 + "; " + PATH_OK + "; " + ALL_777, ["- fail WSL is ignoring chmod"]),
+    (f"{C6}/12-kit-on-path", "ok-typed", "starter", KIT_OK, KIT_GOALS_PASS),
+    (f"{C6}/12-kit-on-path", "ok-664", "starter664", KIT_OK, KIT_GOALS_PASS),
+    (f"{C6}/12-kit-on-path", "wsl-755-starters", "starter", KIT_755 + KIT_OK,
+     ["run fail the group or others can run kit/bin/hello too", "secrets pass", "envsh pass", "byname pass", "fixed pass", "readme pass"]),
+    (f"{C6}/12-kit-on-path", "ok-755-then-744", "starter", KIT_755 + KIT_OK + "; chmod 744 kit/bin/hello", KIT_GOALS_PASS),
+    (f"{C6}/12-kit-on-path", "relative-path", "solution", "echo 'export PATH=\"kit/bin:$PATH\"' > env.sh", ["envsh fail adds a relative folder"]),
+    (f"{C6}/12-kit-on-path", "path-typed-out", "solution", "echo 'export PATH=\"/home/tom/ops/kit/bin:$PATH\"' > env.sh", ["envsh fail hello isn't found", "byname fail hello isn't found"]),
+    (f"{C6}/12-kit-on-path", "not-exported", "solution", "echo 'PATH=\"$PWD/kit/bin:$PATH\"' > env.sh", ["envsh pass", "byname pass"]),
+    (f"{C6}/12-kit-on-path", "no-env-file", "solution", "rm env.sh", ["envsh fail there's no env.sh", "byname fail there's no env.sh"]),
+    (f"{C6}/12-kit-on-path", "not-executable", "solution", "chmod 644 kit/bin/hello", ["run fail isn't executable for you yet", "byname fail", "secrets pass"]),
+    (f"{C6}/12-kit-on-path", "group-writable", "starter664", "chmod u+x kit/bin/hello", ["run fail the group or others can change kit/bin/hello"]),
+    (f"{C6}/12-kit-on-path", "secrets-open", "solution", "chmod 640 kit/api.env", ["secrets fail kit/api.env should give you read and write"]),
+    (f"{C6}/12-kit-on-path", "no-setup", "starter", "find kit -type f -perm -0002 > found.txt", ["fixed fail run sh setup.sh first"]),
+    (f"{C6}/12-kit-on-path", "still-open", "starter", "sh setup.sh; find kit -type f -perm -0002 > found.txt", ["fixed fail still world-writable"]),
+    (f"{C6}/12-kit-on-path", "drvfs", "starter",
+     ALL_777 + "; echo 'export PATH=\"$PWD/kit/bin:$PATH\"' > env.sh; find kit -type f -perm -0002 > found.txt; " + ALL_777,
+     ["run fail WSL is ignoring chmod", "secrets fail WSL is ignoring chmod", "fixed fail WSL is ignoring chmod", "envsh pass", "byname pass"]),
+    (f"{C6}/12-kit-on-path", "no-stretch", "solution", "chmod 644 kit/README.txt", ["readme fail", "run pass", "secrets pass", "fixed pass"]),
+]
+
+
+# Chapter 7: each variant writes the learner's script with a here-document
+# (sc below), the way the editor would save it; the check then runs it.
+C7 = "07-shell-scripts"
+SB = "#!/usr/bin/env bash"
+
+
+def sc(name, *lines):
+    """Commands that save NAME holding LINES, as the editor would."""
+    return f"cat > '{name}' <<'SCRIPT'\n" + "".join(l + "\n" for l in lines) + "SCRIPT"
+
+
+BACKUP = [
+    SB,
+    "set -euo pipefail",
+    'if [ "$#" = 0 ] || [ ! -d "$1" ]; then',
+    '    echo "backup.sh: give the name of a folder to back up" >&2',
+    "    exit 1",
+    "fi",
+    "today=$(date +%Y-%m-%d)",
+    'archive="backups/backup-$today.tar.gz"',
+    'tar -czf "$archive" "$1"',
+    'echo "$archive"',
+    'echo "$today $1" >> backups/backup.log',
+]
+
+
+def backup(*edits):
+    """BACKUP with (old, new) line swaps; new None drops the line."""
+    lines = list(BACKUP)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc("backup.sh", *lines)
+
+
+ALL_BACKUP = ["made pass", "holds pass", "space pass", "refused pass", "log pass", "strict pass"]
+
+VARIANTS += [
+    # first-script
+    (f"{C7}/02-first-script", "ok", "starter", sc("hello.sh", SB, "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- pass"]),
+    (f"{C7}/02-first-script", "ok-bin-bash", "starter", sc("hello.sh", "#!/bin/bash", 'echo "Larkspur ops kit"', 'echo "Ready."'), ["- pass"]),
+    (f"{C7}/02-first-script", "ok-sh-printf", "starter", sc("hello.sh", "#!/bin/sh", "printf '%s\\n' 'Larkspur ops kit' 'Ready.'"), ["- pass"]),
+    (f"{C7}/02-first-script", "no-shebang", "starter", sc("hello.sh", "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- fail line 1 of hello.sh should be the shebang"]),
+    (f"{C7}/02-first-script", "blank-first", "starter", sc("hello.sh", "", SB, "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- fail the shebang must be line 1"]),
+    (f"{C7}/02-first-script", "comments-kept", "starter",
+     sc("hello.sh", "# hello.sh: the ops kit's greeting.", SB, "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- fail the shebang must be line 1"]),
+    (f"{C7}/02-first-script", "python-shebang", "starter", sc("hello.sh", "#!/usr/bin/env python3", "echo 'Larkspur ops kit'", "echo 'Ready.'"), ["- fail should name bash"]),
+    (f"{C7}/02-first-script", "no-full-stop", "starter", sc("hello.sh", SB, "echo 'Larkspur ops kit'", "echo 'Ready'"), ["- fail with its full stop"]),
+    (f"{C7}/02-first-script", "one-line", "starter", sc("hello.sh", SB, "echo 'Larkspur ops kit Ready.'"), ["- fail exactly two lines"]),
+    (f"{C7}/02-first-script", "typo", "starter", sc("hello.sh", SB, "echo 'Larkspur ops kit'", "ehco 'Ready.'"), ["- fail bash reported an error"]),
+    (f"{C7}/02-first-script", "crlf", "starter", "printf '#!/usr/bin/env bash\\r\\necho Larkspur ops kit\\r\\necho Ready.\\r\\n' > hello.sh", ["- fail Windows line endings"]),
+    # script-variables
+    (f"{C7}/03-script-variables", "ok", "starter", sc("report.sh", SB, "depot=Sydney", 'echo "Depot: $depot"'), ["- pass"]),
+    (f"{C7}/03-script-variables", "ok-braces", "starter", sc("report.sh", SB, 'depot="Sydney"', 'echo "Depot: ${depot}"'), ["- pass"]),
+    (f"{C7}/03-script-variables", "ok-export", "starter", sc("report.sh", SB, "export depot=Sydney", 'printf "%s\\n" "Depot: $depot"'), ["- pass"]),
+    (f"{C7}/03-script-variables", "spaces-round-equals", "starter", sc("report.sh", SB, "depot = Sydney", 'echo "Depot: $depot"'), ["- fail a space round = makes bash run depot as a command"]),
+    (f"{C7}/03-script-variables", "single-quotes", "starter", sc("report.sh", SB, "depot=Sydney", "echo 'Depot: $depot'"), ["- fail single quotes keep it"]),
+    (f"{C7}/03-script-variables", "typed", "starter", sc("report.sh", SB, "depot=Sydney", "echo 'Depot: Sydney'"), ["- fail still prints Sydney"]),
+    (f"{C7}/03-script-variables", "capital", "starter", sc("report.sh", SB, "Depot=Sydney", 'echo "Depot: $Depot"'), ["- fail called depot, in lower case"]),
+    (f"{C7}/03-script-variables", "no-dollar", "starter", sc("report.sh", SB, "depot=Sydney", 'echo "Depot: depot"'), ["- fail exactly Depot: Sydney"]),
+    # command-substitution
+    (f"{C7}/04-command-substitution", "ok", "starter", sc("count.sh", SB, "lines=$(wc -l < orders.txt)", 'echo "orders.txt has $lines lines"'), ["- pass"]),
+    (f"{C7}/04-command-substitution", "ok-cat-pipe", "starter", sc("count.sh", SB, "n=$(cat orders.txt | wc -l)", 'echo "orders.txt has $n lines"'), ["- pass"]),
+    (f"{C7}/04-command-substitution", "ok-padded", "starter", sc("count.sh", SB, "n=$(wc -l < orders.txt)", 'echo "orders.txt has       $n lines"'), ["- pass"]),
+    (f"{C7}/04-command-substitution", "typed", "starter", sc("count.sh", SB, 'echo "orders.txt has 12 lines"'), ["- fail still says 12"]),
+    (f"{C7}/04-command-substitution", "no-redirect", "starter", sc("count.sh", SB, "lines=$(wc -l orders.txt)", 'echo "orders.txt has $lines lines"'), ["- fail the file's name as well as the number"]),
+    (f"{C7}/04-command-substitution", "wording", "starter", sc("count.sh", SB, "lines=$(wc -l < orders.txt)", 'echo "$lines orders"'), ["- fail should print one line: orders.txt has N lines"]),
+    # script-arguments
+    (f"{C7}/05-script-arguments", "ok", "starter", sc("greet.sh", SB, 'echo "Hello $1, from $2 ($# arguments)"'), ["- pass"]),
+    (f"{C7}/05-script-arguments", "ok-braces", "starter", sc("greet.sh", SB, 'name="$1"', 'echo "Hello ${name}, from ${2} (${#} arguments)"'), ["- pass"]),
+    (f"{C7}/05-script-arguments", "typed-count", "starter", sc("greet.sh", SB, 'echo "Hello $1, from $2 (2 arguments)"'), ["- fail print $# instead of typing the number"]),
+    (f"{C7}/05-script-arguments", "typed-names", "starter", sc("greet.sh", SB, 'echo "Hello Tom, from Sydney ($# arguments)"'), ["- fail still prints Tom or Sydney"]),
+    (f"{C7}/05-script-arguments", "swapped", "starter", sc("greet.sh", SB, 'echo "Hello $2, from $1 ($# arguments)"'), ["- fail the wrong way round"]),
+    (f"{C7}/05-script-arguments", "no-comma", "starter", sc("greet.sh", SB, 'echo "Hello $1 from $2 ($# arguments)"'), ["- fail with its comma and brackets"]),
+    # if-and-test
+    (f"{C7}/07-if-and-test", "ok", "starter",
+     sc("check-file.sh", SB, 'if [ -f "$1" ]; then', '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- pass"]),
+    (f"{C7}/07-if-and-test", "ok-not", "starter",
+     sc("check-file.sh", SB, 'if [ ! -f "$1" ]; then echo "missing $1"; else echo "found $1"; fi'), ["- pass"]),
+    (f"{C7}/07-if-and-test", "always-found", "starter", sc("check-file.sh", SB, 'echo "found $1"'), ["- fail nothere.txt isn't in the work folder, but check-file.sh says found"]),
+    (f"{C7}/07-if-and-test", "dash-d", "starter",
+     sc("check-file.sh", SB, 'if [ -d "$1" ]; then', '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- fail -d tests for a folder"]),
+    (f"{C7}/07-if-and-test", "unquoted", "starter",
+     sc("check-file.sh", SB, "if [ -f $1 ]; then", '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- fail whose name has a space, the test broke"]),
+    (f"{C7}/07-if-and-test", "no-spaces", "starter",
+     sc("check-file.sh", SB, 'if [-f "$1"]; then', '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- fail need a space on each side"]),
+    (f"{C7}/07-if-and-test", "names-typed", "starter",
+     sc("check-file.sh", SB, "if [ \"$1\" = manifest.txt ] || [ \"$1\" = 'Q3 report.txt' ]; then", '    echo "found $1"', "else", '    echo "missing $1"', "fi"),
+     ["- fail run-sheet.csv is in the work folder, but check-file.sh says missing"]),
+    (f"{C7}/07-if-and-test", "name-compare", "starter",
+     sc("check-file.sh", SB, 'if [ "$1" = nothere.txt ]; then', '    echo "missing $1"', "else", '    echo "found $1"', "fi"),
+     ["- fail manifest.txt isn't in the work folder, but check-file.sh says found"]),
+    (f"{C7}/07-if-and-test", "missing-bracket-space", "starter",
+     sc("check-file.sh", SB, 'if [ -f "$1"]; then', '    echo "found $1"', "else", '    echo "missing $1"', "fi"), ["- fail need a space on each side"]),
+    # for-loops
+    (f"{C7}/09-for-loops", "ok", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", '    n=$(wc -l < "$f")', '    echo "$f: $n lines"', "done"), ["- pass"]),
+    (f"{C7}/09-for-loops", "ok-bare-name", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", '    echo "${f#logs/}: $(wc -l < "$f") lines"', "done"), ["- pass"]),
+    (f"{C7}/09-for-loops", "ok-padded", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", '    n=$(wc -l < "$f")', '    echo "$f:       $n lines"', "done"), ["- pass"]),
+    (f"{C7}/09-for-loops", "typed", "starter",
+     sc("sizes.sh", SB, "echo 'logs/brisbane.log: 4 lines'", "echo 'logs/melbourne.log: 7 lines'", "echo 'logs/sydney.log: 11 lines'"), ["- fail printed the same three lines"]),
+    (f"{C7}/09-for-loops", "unquoted", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", "    n=$(wc -l < $f)", '    echo "$f: $n lines"', "done"), ["- fail a log whose name has a space broke the loop"]),
+    (f"{C7}/09-for-loops", "ls-split", "starter",
+     sc("sizes.sh", SB, "for f in $(ls logs/*.log); do", '    n=$(wc -l < "$f")', '    echo "$f: $n lines"', "done"), ["- fail a log whose name has a space broke the loop"]),
+    (f"{C7}/09-for-loops", "all-files", "starter",
+     sc("sizes.sh", SB, "for f in logs/*; do", '    n=$(wc -l < "$f")', '    echo "$f: $n lines"', "done"), ["- fail counted README.txt too"]),
+    (f"{C7}/09-for-loops", "wc-with-name", "starter",
+     sc("sizes.sh", SB, "for f in logs/*.log; do", '    wc -l "$f"', "done"), ["- fail the number comes before the name"]),
+    # strict-mode
+    (f"{C7}/10-strict-mode", "ok", "solution", ":", ["- pass"]),
+    (f"{C7}/10-strict-mode", "ok-guard", "starter",
+     sc("nightly.sh", SB, "input=scans/tonight.txt", '[ -f "$input" ] || exit 1', 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "echo done"), ["- pass"]),
+    (f"{C7}/10-strict-mode", "e-only", "starter",
+     sc("nightly.sh", SB, "set -e", "input=scans/tonight.txt", 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "echo done"), ["- fail set -e alone doesn't see"]),
+    (f"{C7}/10-strict-mode", "pipefail-only", "starter",
+     sc("nightly.sh", SB, "set -o pipefail", "input=scans/tonight.txt", 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "echo done"), ["- fail with -e as well as -o pipefail"]),
+    (f"{C7}/10-strict-mode", "too-late", "starter",
+     sc("nightly.sh", SB, "input=scans/tonight.txt", 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "set -euo pipefail", "echo done"), ["- fail straight after the shebang"]),
+    (f"{C7}/10-strict-mode", "exit-1", "starter",
+     sc("nightly.sh", SB, "set -euo pipefail", "input=scans/tonight.txt", 'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt', "echo done", "exit 1"), ["- fail should work as before and exit with 0"]),
+    (f"{C7}/10-strict-mode", "typed-summary", "starter",
+     sc("nightly.sh", SB, "set -euo pipefail", "input=scans/tonight.txt", 'cat "$input" > /dev/null',
+        'echo "scans: 9" > summary.txt', "echo done"), ["- fail should hold its new count"]),
+    # tar
+    (f"{C7}/11-tar", "ok", "starter", "tar -czf orders.tar.gz orders", ["- pass"]),
+    (f"{C7}/11-tar", "ok-slash", "starter", "tar -czf orders.tar.gz orders/", ["- pass"]),
+    (f"{C7}/11-tar", "ok-glob", "starter", "tar -czf orders.tar.gz orders/*", ["- pass"]),
+    (f"{C7}/11-tar", "ok-verbose", "starter", "tar -czvf orders.tar.gz orders; tar -tzf orders.tar.gz", ["- pass"]),
+    (f"{C7}/11-tar", "f-first", "starter", "tar -cfz orders.tar.gz orders", ["- fail an archive called z"]),
+    (f"{C7}/11-tar", "no-z", "starter", "tar -cf orders.tar.gz orders", ["- fail isn't compressed"]),
+    (f"{C7}/11-tar", "touched", "starter", "touch orders.tar.gz", ["- fail isn't compressed"]),
+    (f"{C7}/11-tar", "from-inside", "starter", "cd orders && tar -czf ../orders.tar.gz .", ["- fail without orders/ in front"]),
+    (f"{C7}/11-tar", "one-file", "starter", "tar -czf orders.tar.gz orders/order-1041.txt", ["- fail the three files of orders"]),
+    (f"{C7}/11-tar", "capital", "starter", "tar -czf Orders.tar.gz orders", ["- fail all in lower case"]),
+    # dated-backup
+    (f"{C7}/12-dated-backup", "ok-all", "starter", backup(), ALL_BACKUP),
+    (f"{C7}/12-dated-backup", "ok-strict-split", "starter", backup(("set -euo pipefail", "set -eu\nset -o pipefail")), ALL_BACKUP),
+    (f"{C7}/12-dated-backup", "ok-after-run", "starter", backup() + "\nbash backup.sh orders; bash backup.sh 'Q3 orders'; bash backup.sh orders", ALL_BACKUP),
+    (f"{C7}/12-dated-backup", "typed-date", "starter",
+     backup(("today=$(date +%Y-%m-%d)", "today=2026-11-04")),
+     ["made fail instead of typing it", "holds fail instead of typing it", "log fail instead of typing it", "refused pass", "strict pass"]),
+    (f"{C7}/12-dated-backup", "typed-old-date", "starter",
+     backup(("today=$(date +%Y-%m-%d)", "today=2026-10-31")),
+     ["made fail (the check sets it)", "holds fail instead of typing it", "log fail (the check sets it)", "refused pass"]),
+    (f"{C7}/12-dated-backup", "full-path-date", "starter",
+     backup(("today=$(date +%Y-%m-%d)", "today=$(/bin/date +%Y-%m-%d)")),
+     ["made fail call date by name", "log fail call date by name", "refused pass"]),
+    (f"{C7}/12-dated-backup", "unquoted", "starter",
+     backup(('if [ "$#" = 0 ] || [ ! -d "$1" ]; then', 'if [ "$#" = 0 ] || [ ! -d $1 ]; then'), ('tar -czf "$archive" "$1"', 'tar -czf "$archive" $1')),
+     ["space fail double quotes", "made pass", "holds pass", "refused pass", "log fail double quotes"]),
+    (f"{C7}/12-dated-backup", "no-guard", "starter",
+     backup(('if [ "$#" = 0 ] || [ ! -d "$1" ]; then', None), ('    echo "backup.sh: give the name of a folder to back up" >&2', None),
+            ("    exit 1", None), ("fi", None)),
+     ["refused fail bash backup.sh nothere", "made pass", "log pass"]),
+    (f"{C7}/12-dated-backup", "message-on-stdout", "starter",
+     backup(('    echo "backup.sh: give the name of a folder to back up" >&2', '    echo "backup.sh: give the name of a folder to back up"')),
+     ["refused fail should print a message on standard error", "made pass"]),
+    (f"{C7}/12-dated-backup", "exit-0", "starter",
+     backup(("    exit 1", "    exit 0")), ["refused fail should fail: exit 1", "made pass"]),
+    (f"{C7}/12-dated-backup", "log-overwrite", "starter",
+     backup(('echo "$today $1" >> backups/backup.log', 'echo "$today $1" > backups/backup.log')), ["log fail add each line with >>", "made pass"]),
+    (f"{C7}/12-dated-backup", "no-print", "starter",
+     backup(('echo "$archive"', None)), ["made fail didn't print its path", "holds pass", "log pass"]),
+    (f"{C7}/12-dated-backup", "outside-backups", "starter",
+     backup(('archive="backups/backup-$today.tar.gz"', 'archive="backup-$today.tar.gz"')), ["made fail should be in the backups folder", "log pass"]),
+    (f"{C7}/12-dated-backup", "archive-dot", "starter",
+     backup(('tar -czf "$archive" "$1"', 'tar -czf "$archive" --exclude=backups .')), ["holds fail the three files of orders", "made pass"]),
+    (f"{C7}/12-dated-backup", "fixed-date", "starter",
+     backup(("today=$(date +%Y-%m-%d)", "today=2031-02-14")),
+     ["made fail on another day", "holds pass", "log pass", "refused pass"]),
+    (f"{C7}/12-dated-backup", "log-hardcoded", "starter",
+     backup(('echo "$today $1" >> backups/backup.log', 'echo "$today orders" >> backups/backup.log')),
+     ["log fail use the folder the script was given", "made pass", "space pass"]),
+    (f"{C7}/12-dated-backup", "no-strict", "starter",
+     backup(("set -euo pipefail", None)), ["strict fail", "made pass", "holds pass", "space pass", "refused pass", "log pass"]),
+]
+
+
+C8 = "08-text-power-tools"
+
+REPORT = [
+    SB,
+    "set -euo pipefail",
+    'file="$1"',
+    "rows=$(awk -F, 'NR > 1 { print $1 }' \"$file\" | wc -l)",
+    'echo "Shipments: $rows"',
+    "tr 'A-Z ' 'a-z-' < \"$file\" | awk -F, 'NR > 1 { total[$3] += $5 } END { for (c in total) print c, total[c] }' | sort",
+    "top=$(awk -F, 'NR > 1 { print $4, $1 }' \"$file\" | sort -rn | head -n 1)",
+    "kg=$(echo \"$top\" | awk '{ print $1 }')",
+    "id=$(echo \"$top\" | awk '{ print $2 }')",
+    'echo "Heaviest: $id ($kg kg)"',
+    "over=$(awk -F, 'NR > 1 && $5 > 50000 { print $1 }' \"$file\" | wc -l)",
+    "echo 'Over $500:' \"$over\"",
+    "tr 'A-Z ' 'a-z-' < \"$file\" | awk -F, 'NR > 1 { total[$3] += $5; n[$3]++ } END { for (c in total) printf \"AVG %s %.2f\\n\", c, total[c] / n[c] / 100 }' | sort",
+]
+
+
+def report(*edits):
+    """REPORT with (old, new) line swaps; new None drops the line."""
+    lines = list(REPORT)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc("report.sh", *lines)
+
+
+R_CATS = REPORT[5]
+R_TOP = REPORT[6]
+R_OVER = REPORT[10]
+R_AVG = REPORT[12]
+ALL_REPORT = ["counted pass", "cleaned pass", "totals pass", "heaviest pass", "over pass", "average pass"]
+TYPED_REPORT = sc("report.sh", SB,
+                  "echo 'Shipments: 60'", "echo 'cold-chain 1234500'", "echo 'general 845210'",
+                  "echo 'hazardous 120400'", "echo 'Heaviest: S-0042 (812 kg)'", "echo 'Over $500: 9'",
+                  "echo 'AVG cold-chain 411.50'", "echo 'AVG general 384.19'", "echo 'AVG hazardous 150.50'")
+NAMED = ("for c in cold-chain general hazardous; do "
+         "t=$(tr 'A-Z ' 'a-z-' < \"$file\" | awk -F, -v c=\"$c\" '$3 == c { t += $5 } END { print t }'); "
+         'echo "$c $t"; done')
+
+VARIANTS += [
+    # grep-anchors
+    (f"{C8}/01-grep-anchors", "ok", "starter", "grep -v '^#' config/sshd_config | grep -v '^$' > active.txt", ["- pass"]),
+    (f"{C8}/01-grep-anchors", "ok-two-e", "starter", "grep -v -e '^#' -e '^$' config/sshd_config > active.txt", ["- pass"]),
+    (f"{C8}/01-grep-anchors", "ok-capital-first", "starter", "grep '^[A-Z]' config/sshd_config > active.txt", ["- pass"]),
+    (f"{C8}/01-grep-anchors", "unanchored", "starter", "grep -v '#' config/sshd_config | grep -v '^$' > active.txt", ["- fail missing the SetEnv line"]),
+    (f"{C8}/01-grep-anchors", "unanchored-only", "starter", "grep -v '#' config/sshd_config > active.txt", ["- fail missing the SetEnv line"]),
+    (f"{C8}/01-grep-anchors", "blanks-left", "starter", "grep -v '^#' config/sshd_config > active.txt", ["- fail still has blank lines"]),
+    (f"{C8}/01-grep-anchors", "comments-left", "starter", "grep -v '^$' config/sshd_config > active.txt", ["- fail still has comment lines"]),
+    (f"{C8}/01-grep-anchors", "no-v", "starter", "grep '^#' config/sshd_config > active.txt", ["- fail only the comment lines"]),
+    # tr
+    (f"{C8}/02-tr", "ok", "starter", "tr -d '\\r' < users-export.txt | tr 'A-Z' 'a-z' > users.txt", ["- pass"]),
+    (f"{C8}/02-tr", "ok-classes", "starter", "tr -d '\\r' < users-export.txt | tr '[:upper:]' '[:lower:]' > users.txt", ["- pass"]),
+    (f"{C8}/02-tr", "ok-cat-pipe", "starter", "cat users-export.txt | tr 'A-Z' 'a-z' | tr -d '\\r' > users.txt", ["- pass"]),
+    (f"{C8}/02-tr", "cr-left", "starter", "tr 'A-Z' 'a-z' < users-export.txt > users.txt", ["- fail still has Windows line endings"]),
+    (f"{C8}/02-tr", "caps-left", "starter", "tr -d '\\r' < users-export.txt > users.txt", ["- fail still have capitals"]),
+    (f"{C8}/02-tr", "upper", "starter", "tr -d '\\r' < users-export.txt | tr 'a-z' 'A-Z' > users.txt", ["- fail all in capitals"]),
+    (f"{C8}/02-tr", "file-arg", "starter", "tr 'A-Z' 'a-z' users-export.txt > users.txt", ["- fail tr takes no file name"]),
+    (f"{C8}/02-tr", "newlines-deleted", "starter", "tr -d '\\r\\n' < users-export.txt | tr 'A-Z' 'a-z' > users.txt", ["- fail run together"]),
+    # sed-substitute
+    (f"{C8}/04-sed-substitute", "ok", "starter", "sed 's#http://#https://#g' links.txt > links-secure.txt", ["- pass"]),
+    (f"{C8}/04-sed-substitute", "ok-escaped", "starter", "sed 's/http:\\/\\//https:\\/\\//g' links.txt > links-secure.txt", ["- pass"]),
+    (f"{C8}/04-sed-substitute", "ok-colon", "starter", "sed 's|http:|https:|g' links.txt > links-secure.txt", ["- pass"]),
+    (f"{C8}/04-sed-substitute", "httpss", "starter", "sed 's/http/https/g' links.txt > links-secure.txt", ["- fail became httpss"]),
+    (f"{C8}/04-sed-substitute", "no-g", "starter", "sed 's#http://#https://#' links.txt > links-secure.txt", ["- fail add g"]),
+    (f"{C8}/04-sed-substitute", "copied", "starter", "cp links.txt links-secure.txt", ["- fail the same as links.txt"]),
+    (f"{C8}/04-sed-substitute", "overwrote", "starter", "sed 's#http://#https://#g' links.txt > links.txt", ["- fail links.txt has changed"]),
+    # sed-whole-line
+    (f"{C8}/05-sed-whole-line", "ok", "starter",
+     "sed -e 's/^PermitRootLogin .*/PermitRootLogin no/' -e 's/^PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > sshd_config.hardened",
+     ["- pass"]),
+    (f"{C8}/05-sed-whole-line", "ok-semicolon", "starter",
+     "sed 's/^PermitRootLogin .*/PermitRootLogin no/; s/^PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > sshd_config.hardened",
+     ["- pass"]),
+    (f"{C8}/05-sed-whole-line", "unanchored", "starter",
+     "sed -e 's/PermitRootLogin .*/PermitRootLogin no/' -e 's/PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > sshd_config.hardened",
+     ["- fail changed too"]),
+    (f"{C8}/05-sed-whole-line", "one-only", "starter",
+     "sed 's/^PermitRootLogin .*/PermitRootLogin no/' config/sshd_config > sshd_config.hardened", ["- fail only one of the two"]),
+    (f"{C8}/05-sed-whole-line", "yes-to-no", "starter", "sed 's/yes/no/' config/sshd_config > sshd_config.hardened", ["- fail other settings changed"]),
+    (f"{C8}/05-sed-whole-line", "in-config", "starter",
+     "sed -e 's/^PermitRootLogin .*/PermitRootLogin no/' -e 's/^PasswordAuthentication .*/PasswordAuthentication no/' config/sshd_config > config/sshd_config.hardened",
+     ["- fail in the config folder"]),
+    (f"{C8}/05-sed-whole-line", "overwrote", "starter",
+     "sed 's/^PermitRootLogin .*/PermitRootLogin no/' config/sshd_config > config/sshd_config", ["- fail config/sshd_config has changed"]),
+    # awk-fields
+    (f"{C8}/07-awk-fields", "ok", "starter", "grep 'Failed password' logs/auth.log | awk '{ print $(NF-3) }' > attackers.txt", ["- pass"]),
+    (f"{C8}/07-awk-fields", "ok-awk-pattern", "starter", "awk '/Failed password/ { print $(NF-3) }' logs/auth.log > attackers.txt", ["- pass"]),
+    (f"{C8}/07-awk-fields", "field-9", "starter", "grep 'Failed password' logs/auth.log | awk '{ print $9 }' > attackers.txt", ["- fail aren't addresses"]),
+    (f"{C8}/07-awk-fields", "no-brackets", "starter", "grep 'Failed password' logs/auth.log | awk '{ print $NF-3 }' > attackers.txt", ["- fail Put the sum in brackets"]),
+    (f"{C8}/07-awk-fields", "all-lines", "starter", "awk '{ print $(NF-3) }' logs/auth.log > attackers.txt", ["- fail keep only the Failed password lines"]),
+    (f"{C8}/07-awk-fields", "sorted", "starter", "grep 'Failed password' logs/auth.log | awk '{ print $(NF-3) }' | sort -u > attackers.txt", ["- fail don't sort"]),
+    # awk-filter
+    (f"{C8}/08-awk-filter", "ok", "starter", "awk -F, 'NR > 1 && $2 > 5 { print $1, $3 }' readings.csv > warm.txt", ["- pass"]),
+    (f"{C8}/08-awk-filter", "ok-joined", "starter", "awk -F, 'NR > 1 && $2 > 5 { print $1 \"  \" $3 }' readings.csv > warm.txt", ["- pass"]),
+    (f"{C8}/08-awk-filter", "at-least", "starter", "awk -F, 'NR > 1 && $2 >= 5 { print $1, $3 }' readings.csv > warm.txt", ["- fail exactly 5 degrees"]),
+    (f"{C8}/08-awk-filter", "header", "starter", "awk -F, '$2 > 5 { print $1, $3 }' readings.csv > warm.txt", ["- fail skip it with NR > 1"]),
+    (f"{C8}/08-awk-filter", "no-F", "starter", "awk 'NR > 1 && $2 > 5 { print $1, $3 }' readings.csv > warm.txt", ["- fail Give it -F,"]),
+    (f"{C8}/08-awk-filter", "whole-lines", "starter", "awk -F, 'NR > 1 && $2 > 5' readings.csv > warm.txt", ["- fail holds whole lines"]),
+    (f"{C8}/08-awk-filter", "swapped", "starter", "awk -F, 'NR > 1 && $2 > 5 { print $3, $1 }' readings.csv > warm.txt", ["- fail the room first"]),
+    # awk-sums
+    (f"{C8}/09-awk-sums", "ok", "starter", "awk '{ n[$1]++ } END { for (k in n) print k, n[k] }' failed-pairs.txt > per-ip.txt", ["- pass"]),
+    (f"{C8}/09-awk-sums", "ok-sorted", "starter", "awk '{ n[$1]++ } END { for (k in n) print k, n[k] }' failed-pairs.txt | sort > per-ip.txt", ["- pass"]),
+    (f"{C8}/09-awk-sums", "ok-uniq-c", "starter", "cut -d ' ' -f 1 failed-pairs.txt | sort | uniq -c > per-ip.txt", ["- pass"]),
+    (f"{C8}/09-awk-sums", "per-user", "starter", "awk '{ n[$2]++ } END { for (k in n) print k, n[k] }' failed-pairs.txt > per-ip.txt", ["- fail counts the usernames"]),
+    (f"{C8}/09-awk-sums", "no-end", "starter", "awk '{ n[$1]++; print $1, n[$1] }' failed-pairs.txt > per-ip.txt", ["- fail more than one line"]),
+    (f"{C8}/09-awk-sums", "one-total", "starter", "awk '{ n++ } END { print n }' failed-pairs.txt > per-ip.txt", ["- fail not one total"]),
+    # csv-summary
+    (f"{C8}/11-csv-summary", "ok-all", "starter", report(), ALL_REPORT),
+    (f"{C8}/11-csv-summary", "ok-tail-padded", "starter",
+     report(("rows=$(awk -F, 'NR > 1 { print $1 }' \"$file\" | wc -l)", "rows=$(tail -n +2 \"$file\" | wc -l)"),
+            ('echo "Shipments: $rows"', 'echo "Shipments:     $rows"'),
+            ("echo 'Over $500:' \"$over\"", 'echo "Over \\$500: $over"')), ALL_REPORT),
+    (f"{C8}/11-csv-summary", "ok-after-run", "starter", report() + "\nbash report.sh shipments.csv > out.txt", ALL_REPORT),
+    (f"{C8}/11-csv-summary", "no-stretch", "starter", report((R_AVG, None)),
+     ["average fail no AVG lines", "counted pass", "cleaned pass", "totals pass", "heaviest pass", "over pass"]),
+    (f"{C8}/11-csv-summary", "typed", "starter", TYPED_REPORT,
+     ["counted fail still prints this month's", "cleaned fail still prints this month's", "totals fail still prints this month's",
+      "heaviest fail still prints this month's", "over fail still prints this month's", "average fail still prints this month's"]),
+    (f"{C8}/11-csv-summary", "ignores-argument", "starter", report(('file="$1"', "file=shipments.csv")),
+     ["counted fail still prints this month's", "totals fail still prints this month's", "heaviest fail still prints this month's",
+      "over fail still prints this month's"]),
+    (f"{C8}/11-csv-summary", "header-counted", "starter",
+     report(("rows=$(awk -F, 'NR > 1 { print $1 }' \"$file\" | wc -l)", "rows=$(wc -l < \"$file\")")),
+     ["counted fail includes the header", "totals pass", "over pass"]),
+    (f"{C8}/11-csv-summary", "not-cleaned", "starter",
+     report((R_CATS, "awk -F, 'NR > 1 { total[$3] += $5 } END { for (c in total) print c, total[c] }' \"$file\" | sort")),
+     ["cleaned fail still has capitals", "totals fail still has capitals", "counted pass", "heaviest pass"]),
+    (f"{C8}/11-csv-summary", "no-hyphens", "starter", report((R_CATS, R_CATS.replace("'A-Z ' 'a-z-'", "'A-Z' 'a-z'"))),
+     ["cleaned fail still has a space", "totals fail still has a space", "counted pass"]),
+    (f"{C8}/11-csv-summary", "reverse-order", "starter", report((R_CATS, R_CATS[:-len("sort")] + "sort -r")),
+     ["totals fail not in name order", "cleaned pass", "counted pass"]),
+    (f"{C8}/11-csv-summary", "named-categories", "starter", report((R_CATS, NAMED)),
+     ["cleaned fail not by naming this month's categories", "totals fail with another month's file", "counted pass", "heaviest pass"]),
+    (f"{C8}/11-csv-summary", "text-sort", "starter", report((R_TOP, R_TOP.replace("sort -rn", "sort -r"))),
+     ["heaviest fail sorted as text", "counted pass", "over pass"]),
+    (f"{C8}/11-csv-summary", "at-least-50000", "starter", report((R_OVER, R_OVER.replace("$5 > 50000", "$5 >= 50000"))),
+     ["over fail exactly 50000", "heaviest pass"]),
+    (f"{C8}/11-csv-summary", "header-not-skipped", "starter", report((R_OVER, R_OVER.replace("'NR > 1 && $5 > 50000", "'$5 > 50000"))),
+     ["over fail includes the header line", "counted pass", "heaviest pass"]),
+    (f"{C8}/11-csv-summary", "header-in-totals", "starter", report((R_CATS, R_CATS.replace("'NR > 1 { total", "'{ total"))),
+     ["totals fail skip the header with NR > 1", "cleaned fail skip the header with NR > 1", "counted pass"]),
+    (f"{C8}/11-csv-summary", "dollar-in-double-quotes", "starter", report(("echo 'Over $500:' \"$over\"", 'echo "Over $500: $over"')),
+     ["over fail in double quotes", "counted pass"]),
+    (f"{C8}/11-csv-summary", "dollar-no-strict", "starter",
+     report(("set -euo pipefail", None), ("echo 'Over $500:' \"$over\"", 'echo "Over $500: $over"')),
+     ["over fail the line reads Over 00:", "counted pass"]),
+    (f"{C8}/11-csv-summary", "crash", "starter", report(('file="$1"', 'file="$1"\nawk -F, {')),
+     ["counted fail bash reported an error", "over fail bash reported an error"]),
+]
+
+
 def editable(lesson):
     with open(os.path.join(MODULE, lesson, "lesson.md"), encoding="utf-8") as f:
         text = f.read()
@@ -180,7 +618,7 @@ def editable(lesson):
 
 def overlay_solution(lesson, work):
     sol = os.path.join(MODULE, "solutions", lesson)
-    for dirpath, _, files in os.walk(sol):
+    for dirpath, _, files in os.walk(sol):  # nothing for a modes-only lesson
         for name in files:
             src = os.path.join(dirpath, name)
             rel = os.path.relpath(src, sol)
@@ -189,6 +627,7 @@ def overlay_solution(lesson, work):
             dst = os.path.join(work, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(src, dst)
+            os.chmod(dst, 0o644)
     removed = os.path.join(sol, ".removed")
     if os.path.exists(removed):
         for line in open(removed, encoding="utf-8").read().splitlines():
@@ -199,6 +638,23 @@ def overlay_solution(lesson, work):
                     shutil.rmtree(p)
                 elif os.path.exists(p):
                     os.remove(p)
+    modes = sol + ".modes"
+    if os.path.exists(modes):
+        for line in open(modes, encoding="utf-8").read().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                mode, rel = line.split(" ", 1)
+                os.chmod(os.path.join(work, rel.strip()), int(mode, 8))
+
+
+def file_modes(root):
+    """Every file's mode, as {path: mode}."""
+    out = {}
+    for dirpath, _, files in os.walk(root):
+        for name in files:
+            p = os.path.join(dirpath, name)
+            out[os.path.relpath(p, root)] = os.stat(p).st_mode & 0o7777
+    return out
 
 
 def snapshot(root):
@@ -217,9 +673,11 @@ def build(lesson, name, base, commands, expect):
             dst = os.path.join(work, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(os.path.join(MODULE, lesson, rel), dst)
+            os.chmod(dst, 0o664 if base == "starter664" else 0o644)
         if base == "solution":
             overlay_solution(lesson, work)
         before = snapshot(work)
+        modes_before = file_modes(work)
         subprocess.run(["sh", "-c", commands], cwd=work, capture_output=True, timeout=60)
         after = snapshot(work)
         out = os.path.join(HERE, lesson, name)
@@ -231,24 +689,36 @@ def build(lesson, name, base, commands, expect):
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with open(dst, "wb") as f:
                     f.write(data)
+        # Every mode other than 644, and every mode the commands changed (a
+        # solution's 744 put back to 644 must be recorded too).
+        modes = {rel: m for rel, m in file_modes(work).items()
+                 if m != 0o644 or modes_before.get(rel, m) != m}
+        if modes:
+            with open(os.path.join(out, ".modes"), "w", encoding="utf-8") as f:
+                f.write("".join(f"{m:03o} {rel}\n" for rel, m in sorted(modes.items())))
         gone = sorted(rel for rel in before if rel not in after)
         if gone:
             with open(os.path.join(out, ".removed"), "w", encoding="utf-8") as f:
                 f.write("".join(g + "\n" for g in gone))
-        lines = [f"# {commands}"]
+        lines = [f"# {line}" for line in commands.splitlines()]
         if base == "solution":
             lines.append("base solution")
+        if base == "starter664":
+            lines.append("starter 664")
         lines += expect
         with open(os.path.join(out, "expect.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
 
-def main():
-    for row in VARIANTS:
+def main(argv):
+    os.umask(0o022)
+    prefix = argv[0] if argv else ""
+    rows = [row for row in VARIANTS if row[0].startswith(prefix)]
+    for row in rows:
         build(*row)
-    print(f"wrote {len(VARIANTS)} variants")
+    print(f"wrote {len(rows)} variants")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

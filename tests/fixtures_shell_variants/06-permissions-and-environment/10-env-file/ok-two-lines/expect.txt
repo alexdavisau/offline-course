@@ -1,0 +1,2 @@
+# printf 'DEPOT=sydney\nexport DEPOT\n' > env.sh; . ./env.sh; sh show-depot.sh > child.txt
+- pass

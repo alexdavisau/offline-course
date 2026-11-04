@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+echo 'Shipments: 60'
+echo 'cold-chain 1234500'
+echo 'general 845210'
+echo 'hazardous 120400'
+echo 'Heaviest: S-0042 (812 kg)'
+echo 'Over $500: 9'
+echo 'AVG cold-chain 411.50'
+echo 'AVG general 384.19'
+echo 'AVG hazardous 150.50'

@@ -1,0 +1,2 @@
+# grep 'Failed password' logs/auth.log | awk '{ print $9 }' > attackers.txt
+- fail aren't addresses

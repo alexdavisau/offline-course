@@ -86,7 +86,12 @@ fn solution(m: &Module, l: &Lesson, work: &Path) {
         .join("solutions")
         .join(&l.chapter_dir)
         .join(&l.lesson_dir);
-    copy_dir(&sol, work);
+    // A lesson whose task only changes file modes has no solution folder
+    // (AUTHORING section 9); those lessons postdate the migration, so their
+    // verdicts aren't compared.
+    if sol.is_dir() {
+        copy_dir(&sol, work);
+    }
     if let Ok(text) = fs::read_to_string(sol.join(".removed")) {
         for line in text.lines().map(str::trim) {
             if line.is_empty() || line.starts_with('#') {
@@ -353,11 +358,14 @@ fn migration_keeps_local_verdicts() {
     }
     // Lessons written after the migration have no "before" to keep. Each
     // later chapter is let in by name, so any other new entry still fails.
-    // Phase 16: shell 0.3.0, chapters 3 to 5.
-    const AFTER_2C: [(&str, &str); 3] = [
+    // Phase 16: shell 0.3.0 (chapters 3 to 5), then 0.4.0 (chapters 6 to 8).
+    const AFTER_2C: [(&str, &str); 6] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
+        ("shell", "06-permissions-and-environment"),
+        ("shell", "07-shell-scripts"),
+        ("shell", "08-text-power-tools"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

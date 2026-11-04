@@ -9,10 +9,13 @@
 //!
 //! A variant folder is an overlay laid over the starter (or over the starter and
 //! the solution, with `base solution` in `expect.txt`), with an optional
-//! `.removed` list as in a solution. `expect.txt` lines, `#` for comments:
+//! `.removed` list as in a solution and an optional `.modes` list (`644 kit/a`
+//! per line, as a solution's `<lesson>.modes`), set after the overlay.
+//! `expect.txt` lines, `#` for comments:
 //!
 //! ```text
 //! base solution             # optional: start from the solution, not the starter
+//! starter 664               # optional: starter files 664, not 644 (the umask)
 //! - fail >> adds            # a lesson with one check: `-`, then pass or fail <text>
 //! report fail the heading   # a project: the goal's argument to check.sh
 //! apart pass
@@ -20,10 +23,19 @@
 //!
 //! `fail <text>` passes when some fail line contains `<text>`; a bare `fail`, on any failure. Goals a variant
 //! doesn't name aren't asserted. Windows runners have no WSL, so this is unix only.
+//!
+//! File modes: a working copy's starter files get the mode a download gets from
+//! the installer's umask, 644 (or 664 for `starter 664`), and files laid over
+//! them get 644, before any `.modes` list is applied. A lesson whose check reads
+//! modes runs its starter and solution with both 644 and 664 starters, so a
+//! `chmod` check that tests a change rather than a target state fails here. The solution's list is
+//! `solutions/<chapter>/<lesson>.modes`, beside its folder, which a modes-only
+//! lesson doesn't have.
 
 #![cfg(all(feature = "local", unix))]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -88,6 +100,8 @@ struct Lesson {
     rel: String, // chapter/lesson
     editable: Vec<String>,
     goals: Vec<Goal>,
+    /// Its check reads file modes (`perm_of`, `looks_like_drvfs`, `-perm`).
+    reads_modes: bool,
 }
 
 /// The goal argument in a run line such as `exec sh "$LESSON_DIR/check.sh" apart`.
@@ -153,10 +167,12 @@ fn lessons() -> Vec<Lesson> {
                 }
                 other => panic!("{rel}: unexpected check type {other}"),
             }
+            let check_sh = fs::read_to_string(module().join(&rel).join("check.sh")).unwrap();
             out.push(Lesson {
                 rel,
                 editable,
                 goals,
+                reads_modes: check_sh.contains("perm"),
             });
         }
     }
@@ -168,7 +184,7 @@ fn copy_tree(from: &Path, to: &Path) {
         let e = e.unwrap();
         let name = e.file_name();
         let n = name.to_string_lossy();
-        if n == ".removed" || n == "expect.txt" || n == "answer.txt" {
+        if n == ".removed" || n == ".modes" || n == "expect.txt" || n == "answer.txt" {
             continue;
         }
         let dst = to.join(&name);
@@ -198,18 +214,82 @@ fn apply_removed(overlay: &Path, work: &Path) {
     }
 }
 
-/// A fresh working copy: the starter, then each overlay in turn.
-fn working_copy(lesson: &Lesson, overlays: &[PathBuf]) -> tempfile::TempDir {
+fn set_mode(p: &Path, mode: u32) {
+    fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Every file under `dir` gets `mode`.
+fn chmod_files(dir: &Path, mode: u32) {
+    for e in fs::read_dir(dir).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_dir() {
+            chmod_files(&e.path(), mode);
+        } else {
+            set_mode(&e.path(), mode);
+        }
+    }
+}
+
+/// A `.modes` list (`<octal> <path>` per line, `#` comments) set on `work`.
+fn apply_modes(list: &Path, work: &Path) {
+    let Ok(text) = fs::read_to_string(list) else {
+        return;
+    };
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (mode, rel) = line.split_once(' ').expect("mode then path");
+        let mode = u32::from_str_radix(mode, 8).expect("octal mode");
+        set_mode(&work.join(rel.trim()), mode);
+    }
+}
+
+/// An overlay folder and the modes list set after it.
+struct Overlay {
+    dir: PathBuf,
+    modes: PathBuf,
+}
+
+impl Overlay {
+    /// A lesson's solution: its folder (absent for a modes-only lesson) and
+    /// the `<lesson>.modes` beside it.
+    fn solution(lesson: &Lesson) -> Overlay {
+        let dir = module().join("solutions").join(&lesson.rel);
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let modes = dir.with_file_name(format!("{name}.modes"));
+        Overlay { dir, modes }
+    }
+
+    /// A mistake variant: its folder and the `.modes` inside it.
+    fn variant(dir: &Path) -> Overlay {
+        Overlay {
+            dir: dir.to_path_buf(),
+            modes: dir.join(".modes"),
+        }
+    }
+}
+
+/// A fresh working copy: the starter with `starter_mode`, then each overlay in
+/// turn, its files 644, then its `.removed` and its modes list.
+fn working_copy(lesson: &Lesson, overlays: &[&Overlay], starter_mode: u32) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let src = module().join(&lesson.rel);
     for rel in &lesson.editable {
         let dst = dir.path().join(rel);
         fs::create_dir_all(dst.parent().unwrap()).unwrap();
-        fs::copy(src.join(rel), dst).unwrap();
+        fs::copy(src.join(rel), &dst).unwrap();
+        set_mode(&dst, starter_mode);
     }
     for o in overlays {
-        copy_tree(o, dir.path());
-        apply_removed(o, dir.path());
+        if o.dir.is_dir() {
+            let tmp = tempfile::tempdir().unwrap();
+            copy_tree(&o.dir, tmp.path());
+            chmod_files(tmp.path(), 0o644);
+            copy_tree(tmp.path(), dir.path());
+            apply_removed(&o.dir, dir.path());
+        }
+        apply_modes(&o.modes, dir.path());
     }
     dir
 }
@@ -281,17 +361,49 @@ fn shell_lessons_starters_solutions_and_mistakes() {
         shells.iter().any(|s| s.name == "sh"),
         "sh must be installed"
     );
+    // One thread per shell: each runs every lesson, and their findings are
+    // joined at the end.
+    let all = lessons();
+    let per_shell: Vec<(Vec<String>, usize)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = shells
+            .iter()
+            .map(|shell| {
+                let all = &all;
+                scope.spawn(move || run_shell(shell, all))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let variants: usize = per_shell.iter().map(|(_, v)| v).sum();
+    let problems: Vec<String> = per_shell.into_iter().flat_map(|(p, _)| p).collect();
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+    assert!(variants > 0, "no mistake variants found");
+}
+
+/// Every lesson's starter, solution and mistake variants under one shell: the
+/// problems found, and how many variants ran (counted under `sh` only).
+fn run_shell(shell: &Shell, all: &[Lesson]) -> (Vec<String>, usize) {
     let mut problems = Vec::new();
     let mut variants = 0;
-    for lesson in lessons() {
-        let solution = module().join("solutions").join(&lesson.rel);
-        for shell in &shells {
-            let tag = format!("[{}] {}", shell.name, lesson.rel);
+    for lesson in all {
+        let solution = Overlay::solution(lesson);
+        let modes: &[u32] = if lesson.reads_modes {
+            &[0o644, 0o664]
+        } else {
+            &[0o644]
+        };
+        for &starter_mode in modes {
+            let tag = format!("[{}] {} (starter {starter_mode:o})", shell.name, lesson.rel);
             // The starter fails some required goal.
-            let w = working_copy(&lesson, &[]);
+            let w = working_copy(lesson, &[], starter_mode);
             let mut any_fail = false;
             for g in lesson.goals.iter().filter(|g| !g.optional) {
-                match run_goal(shell, &lesson, &g.arg, w.path()) {
+                match run_goal(shell, lesson, &g.arg, w.path()) {
                     Ok(f) if !f.is_empty() => any_fail = true,
                     Ok(_) => {}
                     Err(e) => problems.push(format!("{tag} starter {}: check broke: {e}", g.arg)),
@@ -301,87 +413,92 @@ fn shell_lessons_starters_solutions_and_mistakes() {
                 problems.push(format!("{tag}: the starter passes"));
             }
             // The solution passes every goal, stretch included.
-            let w = working_copy(&lesson, std::slice::from_ref(&solution));
+            let w = working_copy(lesson, &[&solution], starter_mode);
             for g in &lesson.goals {
-                match run_goal(shell, &lesson, &g.arg, w.path()) {
+                match run_goal(shell, lesson, &g.arg, w.path()) {
                     Ok(f) if f.is_empty() => {}
                     Ok(f) => problems.push(format!("{tag} solution {}: {f:?}", g.arg)),
                     Err(e) => problems.push(format!("{tag} solution {}: check broke: {e}", g.arg)),
                 }
             }
-            // The mistake variants.
-            let Ok(entries) = fs::read_dir(variants_dir(&lesson)) else {
-                continue;
+        }
+        let tag = format!("[{}] {}", shell.name, lesson.rel);
+        // The mistake variants.
+        let Ok(entries) = fs::read_dir(variants_dir(lesson)) else {
+            continue;
+        };
+        let mut vs: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        vs.sort();
+        for v in vs {
+            let vname = v.file_name().unwrap().to_string_lossy().into_owned();
+            let expect = fs::read_to_string(v.join("expect.txt"))
+                .unwrap_or_else(|_| panic!("{}: no expect.txt", v.display()));
+            let mut base = false;
+            let mut starter_mode = 0o644;
+            let mut wants = Vec::new();
+            for line in expect.lines().map(str::trim) {
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                if line == "base solution" {
+                    base = true;
+                    continue;
+                }
+                if line == "starter 664" {
+                    starter_mode = 0o664;
+                    continue;
+                }
+                let (goal, rest) = line.split_once(' ').expect("goal then verdict");
+                wants.push((goal.to_string(), rest.to_string()));
+            }
+            assert!(
+                !wants.is_empty(),
+                "{}: expect.txt names no goal",
+                v.display()
+            );
+            let variant = Overlay::variant(&v);
+            let overlays: Vec<&Overlay> = if base {
+                vec![&solution, &variant]
+            } else {
+                vec![&variant]
             };
-            let mut vs: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
-            vs.sort();
-            for v in vs {
-                let vname = v.file_name().unwrap().to_string_lossy().into_owned();
-                let expect = fs::read_to_string(v.join("expect.txt"))
-                    .unwrap_or_else(|_| panic!("{}: no expect.txt", v.display()));
-                let mut overlays = Vec::new();
-                let mut wants = Vec::new();
-                for line in expect.lines().map(str::trim) {
-                    if line.is_empty() || line.starts_with('#') {
-                        continue;
-                    }
-                    if line == "base solution" {
-                        overlays.push(solution.clone());
-                        continue;
-                    }
-                    let (goal, rest) = line.split_once(' ').expect("goal then verdict");
-                    wants.push((goal.to_string(), rest.to_string()));
-                }
+            let w = working_copy(lesson, &overlays, starter_mode);
+            if shell.name == "sh" {
+                variants += 1;
+            }
+            for (goal, want) in wants {
                 assert!(
-                    !wants.is_empty(),
-                    "{}: expect.txt names no goal",
-                    v.display()
+                    lesson.goals.iter().any(|g| g.arg == goal),
+                    "{}: no goal {goal} in {}",
+                    v.display(),
+                    lesson.rel
                 );
-                overlays.push(v.clone());
-                let w = working_copy(&lesson, &overlays);
-                if shell.name == "sh" {
-                    variants += 1;
-                }
-                for (goal, want) in wants {
-                    assert!(
-                        lesson.goals.iter().any(|g| g.arg == goal),
-                        "{}: no goal {goal} in {}",
-                        v.display(),
-                        lesson.rel
-                    );
-                    let got = match run_goal(shell, &lesson, &goal, w.path()) {
-                        Ok(f) => f,
-                        Err(e) => {
-                            problems.push(format!("{tag} {vname} {goal}: check broke: {e}"));
-                            continue;
-                        }
-                    };
-                    let ok = if want == "pass" {
-                        got.is_empty()
-                    } else if want == "fail" {
-                        !got.is_empty()
-                    } else if let Some(text) = want.strip_prefix("fail ") {
-                        got.iter().any(|m| m.contains(text))
-                    } else {
-                        panic!(
-                            "{}: verdict must be pass, fail or fail <text>: {want}",
-                            v.display()
-                        );
-                    };
-                    if !ok {
-                        problems.push(format!("{tag} {vname} {goal}: wanted {want}, got {got:?}"));
+                let got = match run_goal(shell, lesson, &goal, w.path()) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        problems.push(format!("{tag} {vname} {goal}: check broke: {e}"));
+                        continue;
                     }
+                };
+                let ok = if want == "pass" {
+                    got.is_empty()
+                } else if want == "fail" {
+                    !got.is_empty()
+                } else if let Some(text) = want.strip_prefix("fail ") {
+                    got.iter().any(|m| m.contains(text))
+                } else {
+                    panic!(
+                        "{}: verdict must be pass, fail or fail <text>: {want}",
+                        v.display()
+                    );
+                };
+                if !ok {
+                    problems.push(format!("{tag} {vname} {goal}: wanted {want}, got {got:?}"));
                 }
             }
         }
     }
-    assert!(
-        problems.is_empty(),
-        "{} problems:\n{}",
-        problems.len(),
-        problems.join("\n")
-    );
-    assert!(variants > 0, "no mistake variants found");
+    (problems, variants)
 }
 
 /// The `find -mtime` lessons, run on a working copy whose files all carry an
@@ -412,7 +529,7 @@ fn find_mtime_lessons_pass_on_an_aged_copy() {
                 .iter()
                 .find(|l| l.rel == rel)
                 .unwrap_or_else(|| panic!("no lesson {rel}"));
-            let w = working_copy(lesson, &[]);
+            let w = working_copy(lesson, &[], 0o644);
             let aged = format!("find . -type f -exec touch -t 202401010000 {{}} + && {commands}");
             let st = Command::new(shell.prog)
                 .args(shell.flags)

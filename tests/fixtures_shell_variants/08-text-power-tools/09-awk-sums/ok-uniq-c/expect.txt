@@ -1,0 +1,2 @@
+# cut -d ' ' -f 1 failed-pairs.txt | sort | uniq -c > per-ip.txt
+- pass

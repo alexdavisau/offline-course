@@ -222,3 +222,52 @@ fn validate_leaves_the_starter_modes_alone() {
         assert_eq!(mode, 0o644, "{f}");
     }
 }
+
+/// The shell course's Permissions and environment chapter: its four `chmod`
+/// lessons pass `validate` only with their lists, and every other lesson is
+/// unaffected. (The bundled module itself validates in the gates.)
+#[cfg(all(unix, feature = "local"))]
+#[test]
+fn shell_chapter_6_needs_its_modes_lists() {
+    const CH: &str = "solutions/06-permissions-and-environment";
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("shell");
+    copy_dir(Path::new("modules/shell"), &root);
+    let mut removed = Vec::new();
+    for e in fs::read_dir(root.join(CH)).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "modes") {
+            removed.push(p.file_name().unwrap().to_string_lossy().into_owned());
+            fs::remove_file(p).unwrap();
+        }
+    }
+    removed.sort();
+    assert_eq!(
+        removed,
+        [
+            "03-chmod.modes",
+            "04-chmod-octal.modes",
+            "11-path.modes",
+            "12-kit-on-path.modes"
+        ]
+    );
+    let p = problems(&root);
+    assert_eq!(p.len(), 4, "{p:#?}");
+    // The two modes-only lessons have no solution folder at all.
+    assert!(
+        p[0].contains("03-chmod/lesson.md: no solution in"),
+        "{p:#?}"
+    );
+    assert!(
+        p[1].contains("04-chmod-octal/lesson.md: no solution in"),
+        "{p:#?}"
+    );
+    assert!(
+        p[2].contains("11-path/lesson.md:7: solution fails: bin/depot-status isn't executable"),
+        "{p:#?}"
+    );
+    assert!(
+        p[3].contains("12-kit-on-path/lesson.md:9: solution fails: only you can run hello"),
+        "{p:#?}"
+    );
+}

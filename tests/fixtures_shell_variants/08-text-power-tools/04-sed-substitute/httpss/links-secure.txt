@@ -1,0 +1,6 @@
+tracking https://track.larkspur-freight.example/
+depots https://track.larkspur-freight.example/depots
+status httpss://status.larkspur-freight.example/
+manifests https://files.larkspur-freight.example/manifests/
+api https://api.larkspur-freight.example/v2 backup https://api2.larkspur-freight.example/v2
+wiki https://wiki.larkspur-freight.example/ops

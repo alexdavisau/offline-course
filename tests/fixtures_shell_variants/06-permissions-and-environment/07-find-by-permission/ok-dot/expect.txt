@@ -1,0 +1,2 @@
+# sh setup.sh; find . -type f -perm -0002 > world-writable.txt
+- pass

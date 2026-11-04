@@ -1,0 +1,2 @@
+# grep 'Failed password' logs/auth.log | awk '{ print $(NF-3) }' | sort -u > attackers.txt
+- fail don't sort

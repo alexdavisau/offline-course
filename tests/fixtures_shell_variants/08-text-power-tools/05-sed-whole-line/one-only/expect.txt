@@ -1,0 +1,2 @@
+# sed 's/^PermitRootLogin .*/PermitRootLogin no/' config/sshd_config > sshd_config.hardened
+- fail only one of the two

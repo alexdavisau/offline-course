@@ -1,0 +1,3 @@
+# ls -l kit
+- fail you can't run kit/report.sh yet
+- fail the group or others can still do something

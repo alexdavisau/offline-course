@@ -1,0 +1,6 @@
+# chmod 644 kit/README.txt
+base solution
+readme fail
+run pass
+secrets pass
+fixed pass

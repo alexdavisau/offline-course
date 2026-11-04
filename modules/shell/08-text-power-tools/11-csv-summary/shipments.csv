@@ -1,0 +1,61 @@
+id,depot,category,weight_kg,cost_cents
+S-0001,Hobart,Cold chain,322,34999
+S-0002,Brisbane,cold-chain,524,33331
+S-0003,Perth,General,263,43019
+S-0004,Darwin,COLD CHAIN,612,15361
+S-0005,Hobart,Hazardous,725,11013
+S-0006,Sydney,HAZARDOUS,272,11525
+S-0007,Adelaide,general,95,43631
+S-0008,Canberra,GENERAL,388,35989
+S-0009,Sydney,Cold chain,204,50000
+S-0010,Darwin,cold-chain,134,22283
+S-0011,Hobart,COLD CHAIN,322,68871
+S-0012,Canberra,General,197,26315
+S-0013,Sydney,general,127,45917
+S-0014,Sydney,Cold chain,468,17979
+S-0015,Adelaide,GENERAL,241,37111
+S-0016,Adelaide,hazardous,296,4326
+S-0017,Hobart,cold-chain,638,54888
+S-0018,Canberra,COLD CHAIN,667,31111
+S-0019,Sydney,Hazardous,230,50689
+S-0020,Darwin,Cold chain,727,38886
+S-0021,Canberra,HAZARDOUS,711,22769
+S-0022,Adelaide,General,339,29665
+S-0023,Sydney,hazardous,559,9915
+S-0024,Adelaide,cold-chain,64,60707
+S-0025,Hobart,COLD CHAIN,693,67562
+S-0026,Adelaide,general,366,32135
+S-0027,Melbourne,Cold chain,313,41748
+S-0028,Hobart,GENERAL,374,77207
+S-0029,Sydney,cold-chain,545,33592
+S-0030,Brisbane,COLD CHAIN,571,25685
+S-0031,Adelaide,Cold chain,724,45527
+S-0032,Sydney,cold-chain,401,75743
+S-0033,Perth,Hazardous,662,5654
+S-0034,Brisbane,General,208,40979
+S-0035,Melbourne,COLD CHAIN,427,26979
+S-0036,Perth,Cold chain,320,32756
+S-0037,Sydney,cold-chain,316,40193
+S-0038,Brisbane,COLD CHAIN,158,84907
+S-0039,Darwin,Cold chain,427,47265
+S-0040,Sydney,cold-chain,473,31017
+S-0041,Darwin,HAZARDOUS,475,4509
+S-0042,Hobart,general,812,20292
+S-0043,Hobart,COLD CHAIN,623,32724
+S-0044,Darwin,GENERAL,632,46623
+S-0045,Brisbane,General,145,31803
+S-0046,Hobart,general,533,24038
+S-0047,Canberra,Cold chain,193,47536
+S-0048,Hobart,GENERAL,460,33118
+S-0049,Canberra,General,644,23545
+S-0050,Brisbane,cold-chain,201,49613
+S-0051,Sydney,general,88,32792
+S-0052,Adelaide,COLD CHAIN,503,30992
+S-0053,Adelaide,GENERAL,441,39429
+S-0054,Hobart,Cold chain,293,43492
+S-0055,Adelaide,General,680,26308
+S-0056,Hobart,general,259,50000
+S-0057,Adelaide,cold-chain,553,23431
+S-0058,Canberra,COLD CHAIN,532,25322
+S-0059,Melbourne,GENERAL,600,61356
+S-0060,Canberra,General,212,43938

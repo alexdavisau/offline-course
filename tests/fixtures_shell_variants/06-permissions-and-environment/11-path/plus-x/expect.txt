@@ -1,0 +1,2 @@
+# chmod +x bin/depot-status; export PATH="$PWD/bin:$PATH"; command -v depot-status > where.txt; depot-status > status.txt
+- fail the group or others can run bin/depot-status too

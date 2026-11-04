@@ -1,0 +1,5 @@
+# cat > 'check-file.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# echo "found $1"
+# SCRIPT
+- fail nothere.txt isn't in the work folder, but check-file.sh says found

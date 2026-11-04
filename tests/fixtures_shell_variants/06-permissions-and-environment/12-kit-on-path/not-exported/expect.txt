@@ -1,0 +1,4 @@
+# echo 'PATH="$PWD/kit/bin:$PATH"' > env.sh
+base solution
+envsh pass
+byname pass

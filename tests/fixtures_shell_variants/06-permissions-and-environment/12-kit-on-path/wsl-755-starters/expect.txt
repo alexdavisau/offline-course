@@ -1,0 +1,7 @@
+# chmod 755 kit/bin/hello kit/api.env kit/README.txt kit/drop/upload.txt; sh setup.sh; chmod u+x,go-w kit/bin/hello; chmod 600 kit/api.env; find kit -type f -perm -0002 > found.txt; chmod o-w kit/drop/upload.txt; echo 'export PATH="$PWD/kit/bin:$PATH"' > env.sh; chmod 444 kit/README.txt
+run fail the group or others can run kit/bin/hello too
+secrets pass
+envsh pass
+byname pass
+fixed pass
+readme pass

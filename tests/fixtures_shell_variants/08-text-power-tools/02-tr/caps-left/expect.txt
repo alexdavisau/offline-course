@@ -1,0 +1,2 @@
+# tr -d '\r' < users-export.txt > users.txt
+- fail still have capitals

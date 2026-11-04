@@ -1,0 +1,6 @@
+# cat > 'count.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# lines=$(wc -l < orders.txt)
+# echo "$lines orders"
+# SCRIPT
+- fail should print one line: orders.txt has N lines

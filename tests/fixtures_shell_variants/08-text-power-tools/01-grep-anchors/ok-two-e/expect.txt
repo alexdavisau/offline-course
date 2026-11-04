@@ -1,0 +1,2 @@
+# grep -v -e '^#' -e '^$' config/sshd_config > active.txt
+- pass

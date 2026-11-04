@@ -1,0 +1,2 @@
+# cp links.txt links-secure.txt
+- fail the same as links.txt

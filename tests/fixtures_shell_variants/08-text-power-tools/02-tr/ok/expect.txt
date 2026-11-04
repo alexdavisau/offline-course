@@ -1,0 +1,2 @@
+# tr -d '\r' < users-export.txt | tr 'A-Z' 'a-z' > users.txt
+- pass

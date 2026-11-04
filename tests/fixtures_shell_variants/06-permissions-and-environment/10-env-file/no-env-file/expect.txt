@@ -1,0 +1,2 @@
+# sh show-depot.sh > child.txt
+- fail there's no env.sh

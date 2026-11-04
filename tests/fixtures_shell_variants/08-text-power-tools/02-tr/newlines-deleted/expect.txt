@@ -1,0 +1,2 @@
+# tr -d '\r\n' < users-export.txt | tr 'A-Z' 'a-z' > users.txt
+- fail run together

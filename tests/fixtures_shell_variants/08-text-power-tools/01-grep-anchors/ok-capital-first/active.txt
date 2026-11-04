@@ -1,0 +1,14 @@
+Port 22
+AddressFamily any
+ListenAddress 0.0.0.0
+PermitRootLogin yes
+PubkeyAuthentication yes
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM yes
+X11Forwarding no
+PrintMotd no
+ClientAliveInterval 300
+SetEnv SUPPORT_TICKET=OPS#4471
+AcceptEnv LANG LC_*
+Subsystem sftp /usr/lib/openssh/sftp-server

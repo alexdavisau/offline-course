@@ -1,0 +1,2 @@
+# chmod u+x bin/depot-status; sh bin/depot-status > status.txt
+- fail there's no where.txt

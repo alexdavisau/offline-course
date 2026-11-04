@@ -1,0 +1,2 @@
+# chmod 570 kit/backup.sh; chmod 600 kit/api.key; chmod 640 kit/roster.csv
+- fail the owner and group digits are wrong

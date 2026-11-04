@@ -1,0 +1,3 @@
+# echo 'export PATH="kit/bin:$PATH"' > env.sh
+base solution
+envsh fail adds a relative folder

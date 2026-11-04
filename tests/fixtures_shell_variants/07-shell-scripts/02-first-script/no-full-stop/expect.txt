@@ -1,0 +1,6 @@
+# cat > 'hello.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# echo 'Larkspur ops kit'
+# echo 'Ready'
+# SCRIPT
+- fail with its full stop

@@ -1,0 +1,2 @@
+# echo 'DEPOT=sydney' > env.sh; . ./env.sh; sh show-depot.sh > child.txt
+- fail the child saw nothing: env.sh sets DEPOT but doesn't export it

@@ -1,0 +1,6 @@
+# cat > 'hello.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# echo 'Larkspur ops kit'
+# ehco 'Ready.'
+# SCRIPT
+- fail bash reported an error

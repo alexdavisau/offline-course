@@ -1,0 +1,6 @@
+# find . -type f -exec chmod 777 {} +; echo 'export PATH="$PWD/kit/bin:$PATH"' > env.sh; find kit -type f -perm -0002 > found.txt; find . -type f -exec chmod 777 {} +
+run fail WSL is ignoring chmod
+secrets fail WSL is ignoring chmod
+fixed fail WSL is ignoring chmod
+envsh pass
+byname pass

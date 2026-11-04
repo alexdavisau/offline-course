@@ -1,0 +1,3 @@
+# 03-chmod: the modes after the learner's chmod
+744 kit/report.sh
+600 kit/secrets.env

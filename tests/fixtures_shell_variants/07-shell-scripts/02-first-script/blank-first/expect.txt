@@ -1,0 +1,7 @@
+# cat > 'hello.sh' <<'SCRIPT'
+# 
+# #!/usr/bin/env bash
+# echo 'Larkspur ops kit'
+# echo 'Ready.'
+# SCRIPT
+- fail the shebang must be line 1

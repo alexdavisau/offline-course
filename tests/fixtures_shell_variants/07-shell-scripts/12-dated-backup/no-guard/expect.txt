@@ -1,0 +1,12 @@
+# cat > 'backup.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# set -euo pipefail
+# today=$(date +%Y-%m-%d)
+# archive="backups/backup-$today.tar.gz"
+# tar -czf "$archive" "$1"
+# echo "$archive"
+# echo "$today $1" >> backups/backup.log
+# SCRIPT
+refused fail bash backup.sh nothere
+made pass
+log pass

@@ -1,0 +1,3 @@
+# chmod 640 kit/api.env
+base solution
+secrets fail kit/api.env should give you read and write

@@ -660,7 +660,602 @@ def ch5():
           keep_text=[DRIVE[p].splitlines()[-1] for p in keep])
 
 
-CHAPTERS = [ch3, ch4, ch5]
+# ---------------------------------------------------------------------------
+# Chapter 6: Permissions and environment
+# ---------------------------------------------------------------------------
+
+def modes(lesson, entries):
+    """solutions/<chapter>/<lesson>.modes: the modes the finished work has
+    (AUTHORING section 9). The overlay copies bytes only, so a chmod task's
+    solution passes validate only with this list."""
+    lines = [f"# {lesson.split('/')[1]}: the modes after the learner's chmod"]
+    lines += [f"{m} {p}" for p, m in entries]
+    FILES["solutions/" + lesson + ".modes"] = text(lines)
+
+
+SITE = {
+    "site/index.html": "<h1>Larkspur Freight parcel tracking</h1>\n",
+    "site/track.html": "<p>Enter your consignment number.</p>\n",
+    "site/robots.txt": "User-agent: *\nDisallow: /uploads/\n",
+    "site/css/main.css": "body { font-family: sans-serif; }\n",
+    "site/js/track.js": "// track.js: looks up a consignment number.\n",
+    "site/uploads/manifest-1102.csv": "id,depot\nS-0001,SYD\n",
+    "site/config/site.ini": "host = track.larkspur-freight.example\n",
+}
+SITE_OPEN = ["site/config/site.ini", "site/js/track.js", "site/uploads/manifest-1102.csv"]
+
+DEPOT_STATUS = "depot-status: 4 of 4 depots reporting"
+HELLO = "hello from the ops kit"
+
+
+def chmod_setup(what, opened, closed):
+    """setup.sh for a find -perm task: the opened files get write for others,
+    as a careless upload might leave them; every other file loses it, so the
+    task is the same whatever modes the copy started with."""
+    lines = [
+        f"# setup.sh: makes {what} writable by everyone, as a careless upload might,",
+        "# and makes sure no other file is. o+w adds write for others; o-w takes it away.",
+        "chmod o-w " + " ".join(f"'{p}'" for p in sorted(closed)),
+        "chmod o+w " + " ".join(f"'{p}'" for p in sorted(opened)),
+        f'echo "setup done: {what} world-writable"',
+    ]
+    return text(lines)
+
+
+def ch6():
+    c = "06-permissions-and-environment"
+
+    lesson = f"{c}/03-chmod"
+    starter(lesson, "kit/report.sh", text([
+        "#!/bin/sh",
+        "# report.sh: prints the night's tracking summary. Only you should run it.",
+        "printf '%s\\n' 'Tracking summary: 412 parcels scanned, 3 exceptions'",
+    ]))
+    starter(lesson, "kit/secrets.env", text([
+        "# secrets.env: the tracking site's database password. Only you may read or change it.",
+        "DB_PASSWORD=not-a-real-password-7c1e",
+    ]))
+    modes(lesson, [("kit/report.sh", "744"), ("kit/secrets.env", "600")])
+
+    lesson = f"{c}/04-chmod-octal"
+    starter(lesson, "kit/backup.sh", text([
+        "#!/bin/sh",
+        "# backup.sh: will copy the kit's settings to the backup drive. The real one comes later in the course.",
+        "printf '%s\\n' 'backup: nothing to do yet'",
+    ]))
+    starter(lesson, "kit/api.key", text([
+        "# api.key: the parcel tracker's key. Only you may read or change it.",
+        "TRACKER_API_KEY=example-0000-1111",
+    ]))
+    starter(lesson, "kit/roster.csv", text(["user,shift", "nkovac,night", "btasker,day"]))
+    modes(lesson, [("kit/backup.sh", "750"), ("kit/api.key", "600"), ("kit/roster.csv", "640")])
+
+    lesson = f"{c}/07-find-by-permission"
+    for p, t in SITE.items():
+        starter(lesson, p, t)
+    starter(lesson, "setup.sh", chmod_setup(
+        "three files under site/", SITE_OPEN, [p for p in SITE if p not in SITE_OPEN]))
+    solution(lesson, "world-writable.txt", text(SITE_OPEN))
+    block(lesson, want=sorted(SITE_OPEN), all_files=sorted(SITE), opened=sorted(SITE_OPEN))
+
+    lesson = f"{c}/10-env-file"
+    starter(lesson, "show-depot.sh", text([
+        "# show-depot.sh: prints the DEPOT environment variable it was given,",
+        "# or an empty line if it was given none.",
+        "printf '%s\\n' \"$DEPOT\"",
+    ]))
+    solution(lesson, "env.sh", "export DEPOT=sydney\n")
+    solution(lesson, "child.txt", "sydney\n")
+
+    lesson = f"{c}/11-path"
+    starter(lesson, "bin/depot-status", text([
+        "#!/bin/sh",
+        "# depot-status: prints how many depots have reported in today.",
+        f"printf '%s\\n' '{DEPOT_STATUS}'",
+    ]))
+    solution(lesson, "where.txt", "/home/learner/work/bin/depot-status\n")
+    solution(lesson, "status.txt", DEPOT_STATUS + "\n")
+    modes(lesson, [("bin/depot-status", "744")])
+    block(lesson, status=DEPOT_STATUS)
+
+    lesson = f"{c}/12-kit-on-path"
+    starter(lesson, "kit/bin/hello", text([
+        "#!/bin/sh",
+        "# hello: the ops kit's first tool. If it runs by name, the kit is on PATH.",
+        f"printf '%s\\n' '{HELLO}'",
+    ]))
+    starter(lesson, "kit/api.env", text([
+        "# api.env: the kit's key for the parcel tracker. Only Tom may read or change it.",
+        "TRACKER_API_KEY=example-2222-3333",
+    ]))
+    starter(lesson, "kit/README.txt", text([
+        "Larkspur ops kit",
+        "Tools live in kit/bin. Load env.sh to run them by name.",
+    ]))
+    starter(lesson, "kit/drop/upload.txt", "Files dropped here are collected each night.\n")
+    starter(lesson, "setup.sh", chmod_setup(
+        "kit/drop/upload.txt", ["kit/drop/upload.txt"],
+        ["kit/bin/hello", "kit/api.env", "kit/README.txt"]))
+    solution(lesson, "env.sh", 'export PATH="$PWD/kit/bin:$PATH"\n')
+    solution(lesson, "found.txt", "kit/drop/upload.txt\n")
+    modes(lesson, [("kit/bin/hello", "744"), ("kit/api.env", "600"),
+                   ("kit/README.txt", "444"), ("kit/drop/upload.txt", "644")])
+    block(lesson, hello=HELLO, open_file="kit/drop/upload.txt")
+
+
+# ---------------------------------------------------------------------------
+# Chapter 7: Shell scripts
+# ---------------------------------------------------------------------------
+
+SHEBANG = "#!/usr/bin/env bash"
+DEPOTS = ["Sydney", "Melbourne", "Brisbane", "Perth", "Adelaide", "Hobart", "Darwin", "Canberra"]
+
+
+def order_lines(rng, n, start):
+    """n consignment lines: number, from depot, to depot."""
+    out = []
+    for i in range(n):
+        a = rng.pick(DEPOTS)
+        b = rng.pick([d for d in DEPOTS if d != a])
+        out.append(f"LF-{start + i} {a} {b}")
+    return out
+
+
+def scan_lines(rng, n):
+    return [f"{ts(3, 1320 + 7 * i, rng.below(60))} scan LF-{205000 + rng.below(9000)}" for i in range(n)]
+
+
+def ch7():
+    c = "07-shell-scripts"
+    rng = Lcg(7007)
+
+    lesson = f"{c}/02-first-script"
+    starter(lesson, "hello.sh", text([
+        "# hello.sh: the ops kit's greeting. Replace this line with your script:",
+        "# a shebang line first, then the two echo lines.",
+    ]))
+    solution(lesson, "hello.sh", text([
+        SHEBANG,
+        "# hello.sh: the ops kit's greeting.",
+        "echo 'Larkspur ops kit'",
+        "echo 'Ready.'",
+    ]))
+
+    lesson = f"{c}/03-script-variables"
+    starter(lesson, "report.sh", text([
+        SHEBANG,
+        "# report.sh: says which depot this report is for.",
+        "# Set a variable called depot below, then print it in a line starting Depot:",
+    ]))
+    solution(lesson, "report.sh", text([
+        SHEBANG,
+        "# report.sh: says which depot this report is for.",
+        "depot=Sydney",
+        'echo "Depot: $depot"',
+    ]))
+
+    lesson = f"{c}/04-command-substitution"
+    orders = order_lines(rng, 12, 204101)
+    starter(lesson, "count.sh", text([
+        SHEBANG,
+        "# count.sh: says how many orders came in today, one per line of orders.txt.",
+    ]))
+    starter(lesson, "orders.txt", text(orders))
+    solution(lesson, "count.sh", text([
+        SHEBANG,
+        "# count.sh: says how many orders came in today, one per line of orders.txt.",
+        "lines=$(wc -l < orders.txt)",
+        'echo "orders.txt has $lines lines"',
+    ]))
+    more = order_lines(rng, 31, 204201)
+    block(lesson, lines=len(orders), more=len(more), more_orders=more)
+
+    lesson = f"{c}/05-script-arguments"
+    starter(lesson, "greet.sh", text([
+        SHEBANG,
+        "# greet.sh: greets someone from a depot. Usage: bash greet.sh NAME DEPOT",
+    ]))
+    solution(lesson, "greet.sh", text([
+        SHEBANG,
+        "# greet.sh: greets someone from a depot. Usage: bash greet.sh NAME DEPOT",
+        'echo "Hello $1, from $2 ($# arguments)"',
+    ]))
+
+    lesson = f"{c}/07-if-and-test"
+    starter(lesson, "check-file.sh", text([
+        SHEBANG,
+        "# check-file.sh: says whether the file named after it is here.",
+        "# Usage: bash check-file.sh NAME",
+    ]))
+    starter(lesson, "manifest.txt", text(order_lines(rng, 3, 204301)))
+    starter(lesson, "Q3 report.txt", "Q3: 1,204 consignments, 7 exceptions\n")
+    solution(lesson, "check-file.sh", text([
+        SHEBANG,
+        "# check-file.sh: says whether the file named after it is here.",
+        "# Usage: bash check-file.sh NAME",
+        'if [ -f "$1" ]; then',
+        '    echo "found $1"',
+        "else",
+        '    echo "missing $1"',
+        "fi",
+    ]))
+
+    lesson = f"{c}/09-for-loops"
+    logs = {"brisbane": 4, "melbourne": 7, "sydney": 11}
+    starter(lesson, "sizes.sh", text([
+        SHEBANG,
+        "# sizes.sh: prints how many lines each depot's log in logs/ has.",
+    ]))
+    for name, n in logs.items():
+        starter(lesson, f"logs/{name}.log", text(scan_lines(rng, n)))
+    starter(lesson, "logs/README.txt", "Scanner logs, one .log file per depot.\n")
+    solution(lesson, "sizes.sh", text([
+        SHEBANG,
+        "# sizes.sh: prints how many lines each depot's log in logs/ has.",
+        "for f in logs/*.log; do",
+        '    n=$(wc -l < "$f")',
+        '    echo "$f: $n lines"',
+        "done",
+    ]))
+    extra = scan_lines(rng, 5)
+    block(lesson,
+          want=[f"{k}.log: {v} lines" for k, v in sorted(logs.items())],
+          want_more=[f"{k}.log: {v} lines" for k, v in sorted({**logs, "alice springs": 5}.items())],
+          extra_log=extra)
+
+    lesson = f"{c}/10-strict-mode"
+    nightly = [
+        SHEBANG,
+        "# nightly.sh: counts tonight's scans into summary.txt, then says done.",
+        "input=scans/tonight.txt",
+        'count=$(cat "$input" | wc -l)',
+        'echo "scans: $count" > summary.txt',
+        "echo done",
+    ]
+    starter(lesson, "nightly.sh", text(nightly))
+    tonight = scan_lines(rng, 9)
+    starter(lesson, "scans/tonight.txt", text(tonight))
+    solution(lesson, "nightly.sh", text(nightly[:1] + ["set -euo pipefail"] + nightly[1:]))
+    more_scans = scan_lines(rng, 14)
+    block(lesson, more=len(more_scans), more_scans=more_scans)
+
+    lesson = f"{c}/11-tar"
+    tar_orders = {f"orders/order-{n}.txt": text(order_lines(rng, 2, n * 10)) for n in (1041, 1042, 1043)}
+    for p, t in tar_orders.items():
+        starter(lesson, p, t)
+    block(lesson, want=sorted(tar_orders))
+
+    lesson = f"{c}/12-dated-backup"
+    starter(lesson, "backup.sh", text([
+        SHEBANG,
+        "# backup.sh: archives a folder into backups/, named with today's date.",
+        "# Usage: bash backup.sh FOLDER",
+        "#",
+        "# 1. Stop at the first error.",
+        "# 2. With no folder, or a name that isn't a folder: say so on standard error, exit 1.",
+        "# 3. Work out today's date as YYYY-MM-DD.",
+        "# 4. Archive the folder as backups/backup-DATE.tar.gz and print the archive's path.",
+        "# 5. Add a line DATE FOLDER to backups/backup.log.",
+    ]))
+    proj_orders = {f"orders/order-{n}.txt": text(order_lines(rng, 2, n * 10)) for n in (2201, 2202, 2203)}
+    q3 = {"Q3 orders/october.txt": text(order_lines(rng, 3, 20310)),
+          "Q3 orders/september.txt": text(order_lines(rng, 3, 20290))}
+    for p, t in {**proj_orders, **q3}.items():
+        starter(lesson, p, t)
+    starter(lesson, "backups/keep.txt", "Backups land in this folder.\n")
+    solution(lesson, "backup.sh", text([
+        SHEBANG,
+        "# backup.sh: archives a folder into backups/, named with today's date.",
+        "# Usage: bash backup.sh FOLDER",
+        "set -euo pipefail",
+        "",
+        'if [ "$#" = 0 ] || [ ! -d "$1" ]; then',
+        '    echo "backup.sh: give the name of a folder to back up" >&2',
+        "    exit 1",
+        "fi",
+        "today=$(date +%Y-%m-%d)",
+        'archive="backups/backup-$today.tar.gz"',
+        'tar -czf "$archive" "$1"',
+        'echo "$archive"',
+        'echo "$today $1" >> backups/backup.log',
+    ]))
+    block(lesson,
+          shim_date="2031-02-14",
+          shim_date2="2032-07-09",
+          order_files=sorted(p.split("/")[1] for p in proj_orders),
+          q3_files=sorted(p.split("/")[1] for p in q3))
+
+
+# ---------------------------------------------------------------------------
+# Chapter 8: Text power tools
+# ---------------------------------------------------------------------------
+
+def hidden(lesson, rel, body):
+    """A file in the lesson folder that isn't a starter: only the check reads it."""
+    FILES[lesson + "/" + rel] = body
+
+
+SSHD_CONFIG = [
+    "# Larkspur tracking server: sshd settings",
+    "# Changed by tellery on 2026-11-02. Read the ops wiki before editing.",
+    "",
+    "Port 22",
+    "AddressFamily any",
+    "ListenAddress 0.0.0.0",
+    "",
+    "# Authentication",
+    "#LoginGraceTime 2m",
+    "PermitRootLogin yes",
+    "#PermitRootLogin prohibit-password",
+    "PubkeyAuthentication yes",
+    "PasswordAuthentication yes",
+    "KbdInteractiveAuthentication no",
+    "UsePAM yes",
+    "",
+    "# Forwarding and sessions",
+    "X11Forwarding no",
+    "PrintMotd no",
+    "ClientAliveInterval 300",
+    "SetEnv SUPPORT_TICKET=OPS#4471",
+    "AcceptEnv LANG LC_*",
+    "",
+    "Subsystem sftp /usr/lib/openssh/sftp-server",
+]
+
+
+def shipments(rng, ids, plan, heavy, light):
+    """Shipment rows for the csv-summary project.
+
+    plan: {category: (spellings, rows, over, at_50000, total or None, low, high)}.
+    Each category gets `over` rows above 50000 cents, `at_50000` rows of exactly
+    50000 and the rest between low and high; with a total, the last ordinary row
+    makes the category add up to it. heavy: (index, kg), the unique heaviest row.
+    light: weights under 100 kg (a text sort puts them first). Returns the rows
+    (id, depot, category as spelt, kg, cents) in file order.
+    """
+    cats = []
+    for cat, (spellings, n, *_rest) in plan.items():
+        cats += [cat] * n
+    cats = rng.shuffle(cats)
+    assert len(cats) == len(ids)
+    costs = {}
+    for cat, (spellings, n, over, at, total, low, high) in plan.items():
+        while True:
+            vals = [50001 + rng.below(40000) for _ in range(over)] + [50000] * at
+            plain = n - over - at
+            vals += [low + rng.below(high - low) for _ in range(plain)]
+            if total is None:
+                break
+            last = total - sum(vals[:-1])
+            if low <= last < 50000:
+                vals[-1] = last
+                break
+        costs[cat] = rng.shuffle(vals)
+    seen = {}
+    rows = []
+    for i, (rid, cat) in enumerate(zip(ids, cats)):
+        k = seen.get(cat, 0)
+        seen[cat] = k + 1
+        spellings = plan[cat][0]
+        spelt = spellings[k % len(spellings)]
+        if i == heavy[0]:
+            kg = heavy[1]
+        elif i in light:
+            kg = light[i]
+        else:
+            kg = 120 + rng.below(heavy[1] - 200)
+        rows.append((rid, rng.pick(DEPOTS), spelt, kg, costs[cat][k]))
+    return rows
+
+
+def shipment_report(rows):
+    """What report.sh prints for these rows, and the stretch's AVG lines."""
+    totals, counts = {}, {}
+    for _, _, spelt, _, cents in rows:
+        cat = spelt.lower().replace(" ", "-")
+        totals[cat] = totals.get(cat, 0) + cents
+        counts[cat] = counts.get(cat, 0) + 1
+    assert max(totals.values()) < 2 ** 31
+    top = max(rows, key=lambda r: r[3])
+    assert sum(1 for r in rows if r[3] == top[3]) == 1, "heaviest must be unique"
+    over = sum(1 for r in rows if r[4] > 50000)
+    at = sum(1 for r in rows if r[4] == 50000)
+    # Two rows at exactly 50000: then >= counts over + 2, and a header that
+    # isn't skipped (cost_cents > 50000 is true as text) counts over + 1.
+    assert at == 2, "two rows at exactly 50000 pin >, apart from the header"
+    cats = [f"{c} {totals[c]}" for c in sorted(totals)]
+    avg = []
+    for c in sorted(totals):
+        cents = totals[c] / counts[c]
+        frac = cents - int(cents)
+        assert abs(frac - 0.5) > 0.05, f"{c}: average rounds on a tie"
+        avg.append(f"AVG {c} {round(cents) / 100:.2f}")
+    # A text sort, biggest first, puts "95" above "812": the trap's answer.
+    text_top = max(rows, key=lambda r: str(r[3]))
+    return {
+        "count": f"Shipments: {len(rows)}",
+        "cats": cats,
+        "names": sorted(totals),
+        "heaviest": f"Heaviest: {top[0]} ({top[3]} kg)",
+        "heaviest_text": f"Heaviest: {text_top[0]} ({text_top[3]} kg)",
+        "over": f"Over $500: {over}",
+        "over_ge": f"Over $500: {over + at}",
+        "over_header": f"Over $500: {over + 1}",
+        "avg": avg,
+    }
+
+
+def csv_text(rows):
+    return text(["id,depot,category,weight_kg,cost_cents"] +
+                [f"{r[0]},{r[1]},{r[2]},{r[3]},{r[4]}" for r in rows])
+
+
+SEED_B = 8101
+
+
+def ch8():
+    c = "08-text-power-tools"
+    rng = Lcg(8008)
+
+    lesson = f"{c}/01-grep-anchors"
+    active = [l for l in SSHD_CONFIG if l and not l.startswith("#")]
+    assert len(active) == 14 and any("#" in l for l in active)
+    starter(lesson, "config/sshd_config", text(SSHD_CONFIG))
+    solution(lesson, "active.txt", text(active))
+    block(lesson, want=active,
+          no_hash=[l for l in active if "#" not in l],
+          comments=len([l for l in SSHD_CONFIG if l.startswith("#")]))
+
+    lesson = f"{c}/02-tr"
+    exported = ["TELLERY", "NKovac", "KMori", "lferraro", "JADEYEMI", "BTasker", "MOsei"]
+    users = [u.lower() for u in exported]
+    starter(lesson, "users-export.txt", "".join(u + "\r\n" for u in exported))
+    solution(lesson, "users.txt", text(users))
+    block(lesson, want=users, upper=[u.upper() for u in exported])
+
+    lesson = f"{c}/04-sed-substitute"
+    links = [
+        "tracking http://track.larkspur-freight.example/",
+        "depots http://track.larkspur-freight.example/depots",
+        "status https://status.larkspur-freight.example/",
+        "manifests http://files.larkspur-freight.example/manifests/",
+        "api http://api.larkspur-freight.example/v2 backup http://api2.larkspur-freight.example/v2",
+        "wiki http://wiki.larkspur-freight.example/ops",
+    ]
+    secure = [l.replace("http://", "https://") for l in links]
+    starter(lesson, "links.txt", text(links))
+    solution(lesson, "links-secure.txt", text(secure))
+    block(lesson, want=secure, original=links)
+
+    lesson = f"{c}/05-sed-whole-line"
+    hardened = [{"PermitRootLogin yes": "PermitRootLogin no",
+                 "PasswordAuthentication yes": "PasswordAuthentication no"}.get(l, l) for l in SSHD_CONFIG]
+    starter(lesson, "config/sshd_config", text(SSHD_CONFIG))
+    solution(lesson, "sshd_config.hardened", text(hardened))
+    block(lesson, want=hardened, original=SSHD_CONFIG)
+
+    lesson = f"{c}/07-awk-fields"
+    auth, failed = auth_log()
+    ips = [l.split()[-4] for l in failed]
+    assert ips != [l.split()[8] for l in failed]
+    starter(lesson, "logs/auth.log", text(auth))
+    solution(lesson, "attackers.txt", text(ips))
+    block(lesson, want=ips, failed=len(failed))
+
+    lesson = f"{c}/08-awk-filter"
+    readings = [
+        ("cold-room-1", "3.8"), ("cold-room-2", "4.1"), ("freezer-1", "-18.2"),
+        ("dock-chiller", "6.4"), ("cold-room-1", "4.0"), ("cold-room-2", "5"),
+        ("freezer-1", "-17.9"), ("dock-chiller", "10.2"), ("cold-room-1", "5.3"),
+        ("cold-room-2", "4.6"), ("freezer-1", "-18.4"), ("dock-chiller", "7.9"),
+        ("cold-room-1", "4.4"), ("cold-room-2", "4.9"),
+    ]
+    rows = [(room, deg, ts(2, 22 * 60 + 15 * i)) for i, (room, deg) in enumerate(readings)]
+    warm = [f"{r} {t}" for r, d, t in rows if float(d) > 5]
+    assert len(warm) == 4 and any(float(d) == 5 for _, d, _ in rows)
+    starter(lesson, "readings.csv", text(["room,celsius,time"] + [",".join(r) for r in rows]))
+    solution(lesson, "warm.txt", text(warm))
+    block(lesson, want=warm,
+          with_five=[f"{r} {t}" for r, d, t in rows if float(d) >= 5],
+          swapped=[f"{t} {r}" for r, d, t in rows if float(d) > 5])
+
+    lesson = f"{c}/09-awk-sums"
+    attackers = {"203.0.113.45": 9, "198.51.100.200": 6, "203.0.113.77": 5,
+                 "192.0.2.66": 3, "198.51.100.9": 1}
+    who = ["root", "admin", "test", "oracle", "ubuntu"]
+    pairs = []
+    for ip, n in attackers.items():
+        pairs += [ip] * n
+    pairs = [f"{ip} {rng.pick(who)}" for ip in rng.shuffle(pairs)]
+    per_user = {}
+    for p in pairs:
+        u = p.split()[1]
+        per_user[u] = per_user.get(u, 0) + 1
+    starter(lesson, "failed-pairs.txt", text(pairs))
+    want = sorted(f"{ip} {n}" for ip, n in attackers.items())
+    solution(lesson, "per-ip.txt", text(want))
+    block(lesson, want=want, per_user=sorted(f"{u} {n}" for u, n in per_user.items()))
+
+    lesson = f"{c}/11-csv-summary"
+    plan_a = {
+        "cold-chain": (["Cold chain", "cold-chain", "COLD CHAIN"], 30, 6, 1, 1234500, 15000, 48000),
+        "general": (["General", "general", "GENERAL"], 22, 2, 1, 845210, 20000, 49000),
+        "hazardous": (["Hazardous", "HAZARDOUS", "hazardous"], 8, 1, 0, 120400, 3000, 15000),
+    }
+    rows_a = shipments(rng, [f"S-{n:04d}" for n in range(1, 61)], plan_a,
+                       heavy=(41, 812), light={6: 95, 23: 64, 50: 88})
+    plan_b = {
+        "cold-chain": (["Cold Chain", "cold chain", "Cold-Chain"], 17, 3, 1, None, 12000, 47000),
+        "general": (["general", "General"], 21, 2, 0, None, 18000, 46000),
+        "oversize": (["Oversize", "OVERSIZE"], 9, 1, 1, None, 30000, 49000),
+    }
+    # The second month has its own generator, so a change to the first file
+    # leaves it alone.
+    rows_b = shipments(Lcg(SEED_B), [f"S-{n:04d}" for n in range(501, 548)], plan_b,
+                       heavy=(32, 1046), light={3: 97, 40: 72})
+    rep_a, rep_b = shipment_report(rows_a), shipment_report(rows_b)
+    assert rep_a["count"] == "Shipments: 60"
+    assert rep_a["cats"] == ["cold-chain 1234500", "general 845210", "hazardous 120400"]
+    assert rep_a["heaviest"] == "Heaviest: S-0042 (812 kg)"
+    assert rep_a["over"] == "Over $500: 9"
+    for k in ("count", "cats", "names", "heaviest", "over", "avg"):
+        assert rep_a[k] != rep_b[k], k
+    assert rep_a["heaviest_text"] != rep_a["heaviest"] and rep_b["heaviest_text"] != rep_b["heaviest"]
+    starter(lesson, "report.sh", text([
+        SHEBANG,
+        "# report.sh: a summary of Kenji's monthly shipments file.",
+        "# Usage: bash report.sh FILE   (a CSV: id,depot,category,weight_kg,cost_cents)",
+        "#",
+        "# 1. Shipments: N            the rows below the header",
+        "# 2. CATEGORY TOTAL          one line per category, total cost_cents, in name order;",
+        "#                            names in lower case, spaces made hyphens (cold-chain)",
+        "# 3. Heaviest: ID (N kg)     the shipment with the largest weight_kg",
+        "# 4. Over $500: N            how many cost more than 50000 cents",
+    ]))
+    starter(lesson, "shipments.csv", csv_text(rows_a))
+    starter(lesson, "backup.sh", FILES["solutions/07-shell-scripts/12-dated-backup/backup.sh"])
+    hidden(lesson, "shipments-b.csv", csv_text(rows_b))
+    solution(lesson, "report.sh", text([
+        SHEBANG,
+        "# report.sh: a summary of Kenji's monthly shipments file.",
+        "# Usage: bash report.sh FILE   (a CSV: id,depot,category,weight_kg,cost_cents)",
+        "set -euo pipefail",
+        "",
+        'file="$1"',
+        "",
+        "rows=$(awk -F, 'NR > 1 { print $1 }' \"$file\" | wc -l)",
+        'echo "Shipments: $rows"',
+        "",
+        "# Lower case, spaces made hyphens: Cold chain, COLD CHAIN and cold-chain agree.",
+        "tr 'A-Z ' 'a-z-' < \"$file\" |",
+        "    awk -F, 'NR > 1 { total[$3] += $5 } END { for (c in total) print c, total[c] }' |",
+        "    sort",
+        "",
+        "top=$(awk -F, 'NR > 1 { print $4, $1 }' \"$file\" | sort -rn | head -n 1)",
+        "kg=$(echo \"$top\" | awk '{ print $1 }')",
+        "id=$(echo \"$top\" | awk '{ print $2 }')",
+        'echo "Heaviest: $id ($kg kg)"',
+        "",
+        "over=$(awk -F, 'NR > 1 && $5 > 50000 { print $1 }' \"$file\" | wc -l)",
+        "echo 'Over $500:' \"$over\"",
+        "",
+        "# Stretch: the average cost per category, in dollars.",
+        "tr 'A-Z ' 'a-z-' < \"$file\" |",
+        "    awk -F, 'NR > 1 { total[$3] += $5; n[$3]++ }",
+        "        END { for (c in total) printf \"AVG %s %.2f\\n\", c, total[c] / n[c] / 100 }' |",
+        "    sort",
+    ]))
+    block(lesson,
+          count_a=rep_a["count"], cats_a=rep_a["cats"], names_a=rep_a["names"],
+          heaviest_a=rep_a["heaviest"], heaviest_text_a=rep_a["heaviest_text"],
+          over_a=rep_a["over"], over_ge_a=rep_a["over_ge"], over_header_a=rep_a["over_header"], avg_a=rep_a["avg"],
+          count_b=rep_b["count"], cats_b=rep_b["cats"], names_b=rep_b["names"],
+          heaviest_b=rep_b["heaviest"], heaviest_text_b=rep_b["heaviest_text"],
+          over_b=rep_b["over"], over_ge_b=rep_b["over_ge"], over_header_b=rep_b["over_header"], avg_b=rep_b["avg"],
+          header_count_a=f"Shipments: {len(rows_a) + 1}")
+
+
+CHAPTERS = [ch3, ch4, ch5, ch6, ch7, ch8]
 
 
 # ---------------------------------------------------------------------------
