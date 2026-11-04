@@ -133,6 +133,20 @@ class ReadingPatternFile(Base):
         self.assertEqual(len(fails), 1)
         self.assertNotIn("trimmed", fails[0])
 
+    def test_lone_backslash_without_a_trailing_space(self):
+        # Typed with nothing after it, a lone backslash gets Python's message
+        # alone: no space was trimmed.
+        for text in ["abc\\", "abc\\\n", "abc\\\r\n"]:
+            with self.subTest(text=repr(text)):
+                self.assertEqual(
+                    self.check(WHOLE, text),
+                    ["pattern.txt isn't a valid pattern: bad escape (end of pattern) at position 3"],
+                )
+        # A tab after it is trimmed too, so the note comes back.
+        fails = self.check(WHOLE, "abc\\\t\n")
+        self.assertEqual(len(fails), 1)
+        self.assertIn("spaces at the end of the line are trimmed", fails[0])
+
     def test_other_file_name(self):
         cases = 'file = "codes.txt"\n' + WHOLE.replace('mode = "whole"', "")
         self.assertEqual(self.check(cases, "[A-Z][A-Z]-[0-9]{4}", file="codes.txt"), [])

@@ -186,7 +186,9 @@ def check_case(kind, row, mode):
 
 
 def read_lines(work_dir, file):
-    """The file's non-comment lines, trimmed, or a learner-facing message."""
+    """The file's non-comment lines as (trimmed, had_trailing_space) pairs,
+    or a learner-facing message. The flag says whether the trimming took
+    anything off the end of the line."""
     path = os.path.join(work_dir, file)
     try:
         with open(path, "rb") as f:
@@ -205,9 +207,10 @@ def read_lines(work_dir, file):
     # Only a real line break ends a line: str.splitlines() would also split
     # on form feeds, U+2028 and the like inside a pasted pattern.
     for line in text.split("\n"):
-        stripped = line.rstrip("\r").strip()
+        line = line.rstrip("\r")
+        stripped = line.strip()
         if stripped and not stripped.startswith("#"):
-            lines.append(stripped)
+            lines.append((stripped, line != line.rstrip()))
     return lines, None
 
 
@@ -228,8 +231,11 @@ def read_pattern(work_dir, file):
         return None, "%s has no pattern yet: write it on a line that doesn't start with #" % file
     if len(lines) > 1:
         return None, "%s should hold one pattern; it has %d lines that aren't comments" % (file, len(lines))
-    compiled, problem = compile_or_message(lines[0], file)
-    if problem and ends_in_lone_backslash(lines[0]):
+    line, trimmed_end = lines[0]
+    compiled, problem = compile_or_message(line, file)
+    # Only when the line really had a space after the backslash: a pattern
+    # typed ending in a lone backslash gets Python's message alone.
+    if problem and trimmed_end and ends_in_lone_backslash(line):
         problem += ": spaces at the end of the line are trimmed, so write a space there as [ ]"
     return compiled, problem
 
@@ -252,7 +258,7 @@ def read_rules(work_dir, file):
     if file == "rule.txt" and len(lines) > 1:
         return None, "%s should hold one rule; it has %d lines that aren't comments" % (file, len(lines))
     rules = []
-    for n, line in enumerate(lines, 1):
+    for n, (line, _) in enumerate(lines, 1):
         label = file if len(lines) == 1 else "%s rule %d" % (file, n)
         if " -> " in line:
             pattern, replacement = line.split(" -> ", 1)
