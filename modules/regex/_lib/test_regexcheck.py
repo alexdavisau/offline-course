@@ -147,6 +147,19 @@ class ReadingPatternFile(Base):
         self.assertEqual(len(fails), 1)
         self.assertIn("blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t", fails[0])
 
+    def test_trimmed_space_noted_after_the_failures(self):
+        cases = 'mode = "find"\n[[reject]]\ntext = "GETTER /"\nwhy = "a longer word"\n'
+        self.assertEqual(
+            self.check(cases, "^GET \n"),
+            [
+                'your pattern matches "GETTER /", which it shouldn\'t: a longer word',
+                "pattern.txt: blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t",
+            ],
+        )
+        # Passing work, or a line with nothing trimmed, gets no note.
+        self.assertEqual(self.check(cases, "^GET[ ]  \n"), [])
+        self.assertEqual(len(self.check(cases, "^GET\n")), 1)
+
     def test_other_file_name(self):
         cases = 'file = "codes.txt"\n' + WHOLE.replace('mode = "whole"', "")
         self.assertEqual(self.check(cases, "[A-Z][A-Z]-[0-9]{4}", file="codes.txt"), [])
@@ -173,6 +186,20 @@ class CompileErrors(Base):
         fails = self.check(WHOLE, "AB(?i)-1234")
         self.assertEqual(len(fails), 1)
         self.assertIn("isn't a valid pattern: global flags not at the start", fails[0])
+
+    def test_another_tools_named_group(self):
+        self.assertEqual(
+            self.check(WHOLE, r"(?<code>AB)-1234"),
+            [
+                "pattern.txt isn't a valid pattern: unknown extension ?<c at position 1: "
+                "Python writes a named group as (?P<name>…)"
+            ],
+        )
+        # A look-behind is Python's own: a broken one gets no note.
+        for pattern in (r"(?<=AB", r"(?<!AB"):
+            fails = self.check(WHOLE, pattern)
+            self.assertEqual(len(fails), 1)
+            self.assertNotIn("named group", fails[0])
 
     def test_nothing_to_repeat(self):
         fails = self.check(WHOLE, "*AB")
@@ -451,8 +478,19 @@ class Findall(Base):
         self.assertEqual(
             fails[0],
             'in "GET /files/a.pdf POST /files/b.csv" findall gives [["GET", "a.pdf"], ["POST", "b.csv"]]; '
-            'it should be ["a.pdf", "b.csv"] (findall gives one text per match only when the pattern has '
-            "one capturing group)",
+            'it should be ["a.pdf", "b.csv"] (your pattern has 2 capturing groups, so findall gives pairs: '
+            "keep one capturing group and make the others non-capturing with (?:…))",
+        )
+
+    def test_three_groups_and_the_note_after_the_why(self):
+        cases = 'mode = "findall"\n[[match]]\ntext = "GET /a 200"\nwant = ["200"]\nwhy = "the status"\n'
+        self.assertEqual(
+            self.check(cases, r"(\w+) (\S+) (\d+)"),
+            [
+                'in "GET /a 200" findall gives [["GET", "/a", "200"]]; it should be ["200"]: the status '
+                "(your pattern has 3 capturing groups, so findall gives groups of 3: keep one capturing group "
+                "and make the others non-capturing with (?:…))"
+            ],
         )
 
     def test_tuples_compare_as_lists(self):
@@ -499,7 +537,19 @@ class Groups(Base):
     def test_missing_name(self):
         self.assertEqual(
             self.check(self.NAMED, r"for (?:invalid user )?(?P<name>\S+) from (?P<ip>[0-9.]+)"),
-            ['your pattern has no group named "user"'],
+            ['your pattern has no group named "user": write it as (?P<user>…)'],
+        )
+
+    def test_missing_name_said_once(self):
+        cases = self.NAMED + """
+    [[match]]
+    text = "Accepted publickey for tellery from 198.51.100.20 port 50022 ssh2"
+    want = { user = "tellery", ip = "198.51.100.20" }
+    why = "a why that would make each message different"
+    """
+        self.assertEqual(
+            self.check(cases, r"for (?:invalid user )?(\S+) from (\S+)"),
+            ['your pattern has no group named "user": write it as (?P<user>…)'],
         )
 
     def test_wrong_value(self):

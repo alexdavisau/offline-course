@@ -48,7 +48,8 @@ allowed), and a file named `rule.txt` holds one rule while any other holds
 one or more.
 
 At most three failures are printed per Check, in this order: the visible
-samples (matches, then rejects), then the hidden ones. Messages name our
+samples (matches, then rejects), then the hidden ones; a message that is
+word for word the same as an earlier one isn't repeated. Messages name our
 sample text, never the learner's pattern. No flags are added: `(?i)` is the
 learner's.
 
@@ -69,6 +70,7 @@ import tomllib
 MODES = ("whole", "find", "first", "findall", "groups", "sub")
 MAX_FAILS = 3
 MAX_SAMPLE = 120
+TRIMMED_BLANKS = "blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t"
 CASE_KEYS = {"text", "why", "hidden", "goal", "want"}
 TOP_KEYS = {"mode", "file", "match", "reject"}
 
@@ -214,30 +216,40 @@ def read_lines(work_dir, file):
     return lines, None
 
 
+# Python's message for another tool's named group, (?<name>…): "unknown
+# extension ?<u". (?<= and (?<! are look-behinds, which Python has.
+OTHER_NAMED_GROUP = re.compile(r"unknown extension \?<[^=!]")
+
+
 def compile_or_message(pattern, label):
     try:
         return re.compile(pattern), None
     except re.error as e:
-        return None, "%s isn't a valid pattern: %s" % (label, e)
+        message = "%s isn't a valid pattern: %s" % (label, e)
+        if OTHER_NAMED_GROUP.match(str(e)):
+            message += ": Python writes a named group as (?P<name>…)"
+        return None, message
     except (OverflowError, RecursionError, ValueError) as e:
         return None, "%s isn't a valid pattern: %s" % (label, e)
 
 
 def read_pattern(work_dir, file):
+    """(compiled, problem, trimmed_end): the flag says whether blanks were
+    trimmed off the end of the pattern's line."""
     lines, problem = read_lines(work_dir, file)
     if problem:
-        return None, problem
+        return None, problem, False
     if not lines:
-        return None, "%s has no pattern yet: write it on a line that doesn't start with #" % file
+        return None, "%s has no pattern yet: write it on a line that doesn't start with #" % file, False
     if len(lines) > 1:
-        return None, "%s should hold one pattern; it has %d lines that aren't comments" % (file, len(lines))
+        return None, "%s should hold one pattern; it has %d lines that aren't comments" % (file, len(lines)), False
     line, trimmed_end = lines[0]
     compiled, problem = compile_or_message(line, file)
     # Only when the line really had a space after the backslash: a pattern
     # typed ending in a lone backslash gets Python's message alone.
     if problem and trimmed_end and ends_in_lone_backslash(line):
-        problem += ": blanks at the end of the line are trimmed: write a space as [ ] or a tab as \\t"
-    return compiled, problem
+        problem += ": " + TRIMMED_BLANKS
+    return compiled, problem, trimmed_end
 
 
 def ends_in_lone_backslash(line):
@@ -314,10 +326,20 @@ def try_case(mode, kind, case, compiled):
         # Tuples shown as lists, as want (from TOML) is, so the brackets
         # aren't mistaken for part of the difference.
         shown = [list(g) if isinstance(g, tuple) else g for g in got]
-        message = "in %s findall gives %s; it should be %s" % (show(text), show_value(shown), show_value(want))
+        message = with_why(
+            "in %s findall gives %s; it should be %s" % (show(text), show_value(shown), show_value(want)),
+            case,
+        )
+        # After the why, as the empty-match note is: it's about the
+        # pattern, not the sample.
         if got and isinstance(got[0], tuple) and want and isinstance(want[0], str):
-            message += " (findall gives one text per match only when the pattern has one capturing group)"
-        return with_why(message, case)
+            n = len(got[0])
+            kind = "pairs" if n == 2 else "groups of %d" % n
+            message += (
+                " (your pattern has %d capturing groups, so findall gives %s: keep one capturing group"
+                " and make the others non-capturing with (?:…))" % (n, kind)
+            )
+        return message
     return try_groups(case, m)
 
 
@@ -338,7 +360,8 @@ def try_groups(case, m):
     names = m.re.groupindex
     for name, w in want.items():
         if name not in names:
-            return with_why("your pattern has no group named %s" % show(name), case)
+            # The same for every sample, so no why: run() prints it once.
+            return "your pattern has no group named %s: write it as (?P<%s>…)" % (show(name), name)
         problem = group_problem(text, "the group %s" % show(name), m.group(name), w)
         if problem:
             return with_why(problem, case)
@@ -378,10 +401,11 @@ def run(lesson_dir, work_dir, goal=None):
         cases = [(k, c) for k, c in cases if c.get("goal") == goal]
         if not cases:
             raise AuthorError("cases.toml has no samples for the goal %r" % goal)
+    trimmed_end = False
     if mode == "sub":
         compiled, problem = read_rules(work_dir, file)
     else:
-        compiled, problem = read_pattern(work_dir, file)
+        compiled, problem, trimmed_end = read_pattern(work_dir, file)
     if problem:
         return [problem]
     ordered = [kc for kc in cases if not kc[1].get("hidden")] + [kc for kc in cases if kc[1].get("hidden")]
@@ -391,10 +415,14 @@ def run(lesson_dir, work_dir, goal=None):
             message = try_case(mode, kind, case, compiled)
         except BadRule as e:
             return [str(e)]
-        if message:
+        if message and message not in fails:
             fails.append(message)
             if len(fails) == MAX_FAILS:
                 break
+    # A space typed at the end of the pattern is gone, and the failures
+    # above don't say so: say it once, after them.
+    if fails and trimmed_end:
+        fails.append("%s: %s" % (file, TRIMMED_BLANKS))
     return fails
 
 
