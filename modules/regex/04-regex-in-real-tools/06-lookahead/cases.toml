@@ -53,7 +53,6 @@ text = "2048 1620 4816"
 hidden = true
 why = "there's no letter: spaces aren't letters"
 
-
 [[reject]]
 text = "2048_1620-4816!"
 hidden = true

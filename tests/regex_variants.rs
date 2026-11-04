@@ -189,6 +189,65 @@ fn visible_samples_are_in_the_lesson() {
     assert!(missing.is_empty(), "not shown: {missing:#?}");
 }
 
+/// In a project, every sample names one of the lesson's goals (an item's
+/// `args[0]`) and every goal has samples. A missing goal stops the check
+/// script, but a mistyped one would only drop the sample from every goal,
+/// and the script never sees the goal list, so it is checked here.
+#[test]
+fn every_project_sample_names_a_goal() {
+    #[derive(Deserialize)]
+    struct Cases {
+        #[serde(default)]
+        r#match: Vec<Sample>,
+        #[serde(default)]
+        reject: Vec<Sample>,
+    }
+    #[derive(Deserialize)]
+    struct Sample {
+        text: String,
+        goal: Option<String>,
+    }
+    let m = regex();
+    let mut projects = 0;
+    let mut problems = Vec::new();
+    for l in regex_lessons(&m) {
+        let CheckSpec::Criteria { items } = &l.check else {
+            continue;
+        };
+        projects += 1;
+        let goals: BTreeSet<&str> = items
+            .iter()
+            .map(|i| match &i.check {
+                CheckSpec::Python { args, .. } if args.len() == 1 => args[0].as_str(),
+                _ => panic!(
+                    "{}: goal {:?} isn't regexcheck.py with one argument",
+                    l.key, i.name
+                ),
+            })
+            .collect();
+        let cases: Cases =
+            toml::from_str(&fs::read_to_string(l.dir.join("cases.toml")).unwrap()).unwrap();
+        let mut named = BTreeSet::new();
+        for s in cases.r#match.iter().chain(&cases.reject) {
+            match s.goal.as_deref() {
+                Some(g) if goals.contains(g) => {
+                    named.insert(g);
+                }
+                Some(g) => problems.push(format!(
+                    "{}: {:?} names no goal of the lesson: {g:?}",
+                    l.key, s.text
+                )),
+                None => problems.push(format!("{}: {:?} has no goal", l.key, s.text)),
+            }
+        }
+        for g in goals.difference(&named) {
+            problems.push(format!("{}: no sample for the goal {g:?}", l.key));
+        }
+    }
+    assert_eq!(projects, 4, "one project per chapter");
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
 #[test]
 fn regex_variants_in_the_sandbox() {
     let m = regex();

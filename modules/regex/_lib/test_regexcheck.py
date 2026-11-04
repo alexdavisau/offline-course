@@ -78,8 +78,17 @@ class ReadingPatternFile(Base):
     def test_ends_are_trimmed(self):
         self.assertEqual(self.check(WHOLE, "  \t[A-Z][A-Z]-[0-9][0-9][0-9][0-9]   \n"), [])
 
+    def test_only_spaces_and_tabs_are_trimmed(self):
+        # A no-break space pasted from a web page stays part of the pattern,
+        # so no note says a blank was trimmed.
+        for end in ["\u00a0", "\u2028", "\x0c"]:
+            with self.subTest(end=repr(end)):
+                fails = self.check(WHOLE, "[A-Z][A-Z]-[0-9][0-9][0-9][0-9]" + end + "\n")
+                self.assertEqual(len(fails), 2)
+                self.assertFalse(any("trimmed" in f for f in fails))
+
     def test_crlf_and_bom(self):
-        text = "﻿# note\r\n[A-Z][A-Z]-[0-9][0-9][0-9][0-9]\r\n"
+        text = "\ufeff# note\r\n[A-Z][A-Z]-[0-9][0-9][0-9][0-9]\r\n"
         self.assertEqual(self.check(WHOLE, text), [])
 
     def test_no_pattern(self):
@@ -343,6 +352,14 @@ class Goals(Base):
             ],
         )
 
+    def test_a_sample_without_a_goal_is_the_authors(self):
+        # Filtered out of every goal, it would never be tried: stop instead.
+        cases = self.CASES + '\n[[reject]]\ntext = "AB-12345"\nhidden = true\n'
+        for goal in ["valid codes match", "lower case rejected"]:
+            with self.subTest(goal=goal):
+                with self.assertRaisesRegex(regexcheck.AuthorError, "AB-12345.*has no goal"):
+                    self.check(cases, "x", goal=goal)
+
     def test_no_goal_runs_everything(self):
         self.assertEqual(len(self.check(self.CASES, "[a-zA-Z]+-[0-9]+")), 2)
 
@@ -603,6 +620,10 @@ class Groups(Base):
         self.assertEqual(
             self.check(cases, r"(\d\d):(\d\d)"),
             ['your pattern has 2 capturing groups; "09:30" needs 3'],
+        )
+        self.assertEqual(
+            self.check(cases, r"\d\d:(\d\d)"),
+            ['your pattern has 1 capturing group; "09:30" needs 3'],
         )
         self.assertEqual(
             self.check(cases, r"(\d\d):(\d)(\d)?"),

@@ -41,7 +41,7 @@ extra groups are fine; with a list, the pattern's groups must be exactly the
 list. A `want` value of `false` means "this group matched nothing".
 
 Reading the pattern file: blank lines and lines starting with `#` (after any
-leading spaces) are ignored, and the rest is trimmed at both ends. It must
+leading spaces) are ignored, and the rest is trimmed of spaces and tabs at both ends. It must
 leave exactly one pattern, except in `sub` mode, where each line is a rule
 `PATTERN -> REPLACEMENT`, split at the first ` -> ` (an empty replacement is
 allowed), and a file named `rule.txt` holds one rule while any other holds
@@ -50,14 +50,17 @@ one or more.
 At most three failures are printed per Check, in this order: the visible
 samples (matches, then rejects), then the hidden ones; a message that is
 word for word the same as an earlier one isn't repeated; plus, when blanks
-were trimmed from either end of the pattern line (or of a rule's line, except
-the blanks after a bare " ->"), one note after them.
-Messages name our sample text, never the learner's pattern. No flags are added: `(?i)` is the
-learner's.
+(spaces and tabs) were trimmed from either end of the pattern line (or of a
+rule's line, except the blanks after a bare " ->"), one note after them.
+Messages name our sample text, never the learner's pattern. No flags are
+added: `(?i)` is the learner's.
 
 A mistake in `cases.toml` (a missing `text`, an unknown key or mode, a goal
-no case names) is the author's, so the script stops with an error, which
-`validate` reports as a crash.
+no case names, or, when a goal is asked for, a case with no goal) is the
+author's, so the script stops with an error, which `validate` reports as a
+crash. A goal mistyped in `cases.toml` can't be seen here, since the script
+never sees the lesson's goal list: tests/regex_variants.rs checks that every
+project case names one of the lesson's goals.
 
 Standard library only; it runs in the server sandbox's CPython 3.15 (no
 processes, no signals) and in any local Python from 3.11 (`tomllib`).
@@ -77,6 +80,10 @@ TRIMMED_RULE_BLANKS = (
     "blanks at the start and end of each line are trimmed, so a replacement can't end in a space"
     " (a pattern can write one there as [ ])"
 )
+# What the trimming takes off each end of a line, and all the notes call
+# "blanks": a no-break space or other Unicode space pasted from a web page is
+# kept, as part of the pattern.
+BLANKS = " \t"
 CASE_KEYS = {"text", "why", "hidden", "goal", "want"}
 TOP_KEYS = {"mode", "file", "match", "reject"}
 
@@ -112,15 +119,12 @@ def show(text):
 
 
 def show_value(value):
-    """A findall or groups result, written with double quotes."""
-    if value is None:
-        return "nothing"
+    """A findall result, or a `want` list, written with double quotes:
+    strings, and lists or tuples of them."""
     if isinstance(value, str):
         return show(value)
-    if isinstance(value, (list, tuple)):
-        inner = ", ".join(show_value(v) for v in value)
-        return "(" + inner + ")" if isinstance(value, tuple) else "[" + inner + "]"
-    return str(value)
+    inner = ", ".join(show_value(v) for v in value)
+    return "(" + inner + ")" if isinstance(value, tuple) else "[" + inner + "]"
 
 
 def with_why(message, case):
@@ -209,14 +213,14 @@ def read_lines(work_dir, file):
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return None, "%s isn't plain UTF-8 text: press Reset and write it again" % file
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         text = text[1:]
     lines = []
     # Only a real line break ends a line: str.splitlines() would also split
     # on form feeds, U+2028 and the like inside a pasted pattern.
     for line in text.split("\n"):
         line = line.rstrip("\r")
-        stripped = line.strip()
+        stripped = line.strip(BLANKS)
         if stripped and not stripped.startswith("#"):
             lines.append((stripped, line))
     return lines, None
@@ -253,7 +257,7 @@ def read_pattern(work_dir, file):
     compiled, problem = compile_or_message(line, file)
     # Only when the line really had a blank after the backslash: a pattern
     # typed ending in a lone backslash gets Python's message alone.
-    if problem and untrimmed != untrimmed.rstrip() and ends_in_lone_backslash(line):
+    if problem and untrimmed != untrimmed.rstrip(BLANKS) and ends_in_lone_backslash(line):
         problem += ": " + TRIMMED_BLANKS
     return compiled, problem, untrimmed != line
 
@@ -280,7 +284,8 @@ def read_rules(work_dir, file):
     if file == "rule.txt" and len(lines) > 1:
         return None, "%s should hold one rule; it has %d lines that aren't comments" % (file, len(lines)), False
     trimmed = any(
-        untrimmed != untrimmed.lstrip() or (untrimmed != untrimmed.rstrip() and not line.endswith(" ->"))
+        untrimmed != untrimmed.lstrip(BLANKS)
+        or (untrimmed != untrimmed.rstrip(BLANKS) and not line.endswith(" ->"))
         for line, untrimmed in lines
     )
     rules = []
@@ -294,8 +299,6 @@ def read_rules(work_dir, file):
             return None, "%s has no pattern before \" -> \"" % label, False
         else:
             return None, "%s has no \" -> \": write PATTERN -> REPLACEMENT" % label, False
-        if not pattern:
-            return None, "%s has no pattern before \" -> \"" % label, False
         compiled, problem = compile_or_message(pattern, label)
         if problem:
             return None, problem, False
@@ -363,7 +366,8 @@ def try_groups(case, m):
         got = m.groups()
         if len(got) != len(want):
             return with_why(
-                "your pattern has %d capturing groups; %s needs %d" % (len(got), show(text), len(want)),
+                "your pattern has %d capturing %s; %s needs %d"
+                % (len(got), "group" if len(got) == 1 else "groups", show(text), len(want)),
                 case,
             )
         for n, (g, w) in enumerate(zip(got, want), 1):
@@ -412,6 +416,12 @@ def run(lesson_dir, work_dir, goal=None):
     Raises AuthorError for a mistake in cases.toml."""
     mode, file, cases = load_cases(lesson_dir)
     if goal is not None:
+        for kind, case in cases:
+            if "goal" not in case:
+                raise AuthorError(
+                    "cases.toml: the [[%s]] %r has no goal: in a project every sample names its goal"
+                    % (kind, case["text"])
+                )
         cases = [(k, c) for k, c in cases if c.get("goal") == goal]
         if not cases:
             raise AuthorError("cases.toml has no samples for the goal %r" % goal)

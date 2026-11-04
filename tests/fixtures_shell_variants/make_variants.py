@@ -746,11 +746,12 @@ def snapshot(root):
 
 
 def build(lesson, name, base, commands, expect):
+    module, lesson_dir = module_of(lesson)
     with tempfile.TemporaryDirectory() as work:
         for rel in editable(lesson):
             dst = os.path.join(work, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(os.path.join(module_of(lesson)[0], module_of(lesson)[1], rel), dst)
+            shutil.copyfile(os.path.join(module, lesson_dir, rel), dst)
             os.chmod(dst, 0o664 if base == "starter664" else 0o644)
         if base == "solution":
             overlay_solution(lesson, work)
