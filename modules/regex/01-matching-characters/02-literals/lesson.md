@@ -17,7 +17,7 @@ Letters, digits and spaces are **plain characters**: each one in a pattern must 
 In these lessons your pattern goes in `pattern.txt`, in the editor, on a line of its own:
 
 - lines starting with `#` are notes for you, and the check skips them, as it skips blank lines;
-- spaces at the start and end of the pattern's line are ignored; spaces between characters count.
+- spaces at the start and end of the pattern's line are ignored; spaces between characters count (**Writing a class**, later in this chapter, shows how to match one at an end).
 
 **Check** saves the file and tries your pattern on sample texts: some it must match, some it must not. It reports up to three samples that went wrong. The lesson lists most samples; a few more are hidden, and a hidden one is named when it goes wrong.
 

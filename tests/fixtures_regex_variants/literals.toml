@@ -41,5 +41,5 @@ pattern = "Out for delivery\r\n"
 verdict = "pass"
 
 [[variant]]
-pattern = "Out for deliver."
+pattern = "Out for deliver[y]"
 verdict = "pass"

@@ -12,7 +12,7 @@ timeout_secs = 15
 
 ## Concept
 
-A `.` (a dot) in a pattern matches **any one character**: a letter, a digit, a space or a punctuation mark.
+A `.` (a dot) in a pattern matches **any one character** (except a line break): a letter, a digit, a space or a punctuation mark.
 
 It matches exactly one. Never none, and never two: each dot stands for one position in the text, just as each plain character does.
 

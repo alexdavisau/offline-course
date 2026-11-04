@@ -52,4 +52,4 @@ Each digit is its own position, so it needs its own class.
 
 ## Check
 
-Mode `whole`. Matches `B07`, `B42` and, hidden, `B00`, `B99`; rejects `B7`, `BA1`, `b07`, `B100` and, hidden, `B0O` (a letter O).
+Mode `whole`. Matches `B07`, `B42` and, hidden, `B00`, `B99`; rejects `B7`, `BA1`, `b07`, `B100` and, hidden, `B0O` (a letter O) and `C07`.

@@ -99,4 +99,4 @@ Write the code one position at a time: what may each of the seven characters be?
 
 ## Check
 
-Mode `whole`, one goal per `goal` in `cases.toml`. Hidden valid codes `MX-9990`, `AA-0000`. The stretch goal needs a class with two runs and a gap, such as `[A-HJ-NP-Z]`. Draws on **Plain characters**, **Escaping: a backslash makes it plain**, **Writing a class**, **Ranges: [0-9] and [A-Z]** and **Negated classes: [^…]**.
+Mode `whole`, one goal per `goal` in `cases.toml`. Hidden valid codes `MX-9990`, `AA-0000`; hidden stretch rejects `AI-1234`, `OA-1234`, so I and O are each caught in both positions. The stretch goal needs a class with two runs and a gap, such as `[A-HJ-NP-Z]`. Draws on **Plain characters**, **Escaping: a backslash makes it plain**, **Writing a class**, **Ranges: [0-9] and [A-Z]** and **Negated classes: [^…]**.

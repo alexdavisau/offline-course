@@ -44,4 +44,4 @@ Listing the separators you can think of will miss one: describe the separator by
 
 ## Check
 
-Mode `whole`. Matches `12.5`, `12,5` and, hidden, `12 5`, `07-3`, `98.6`; rejects `1225`, `12.55`, `2.5` and, hidden, `1.25`, `1295` (so `[0-8]` in any position fails).
+Mode `whole`. Matches `12.5`, `12,5` and, hidden, `12 5`, `07-3`, `98.6`; rejects `1225`, `12.55`, `2.5` and, hidden, `1.25`, `1295`, `1O.5` (a letter O), `12.x` (so `[0-8]` in any position, or a dot where a digit belongs, fails).

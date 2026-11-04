@@ -41,5 +41,10 @@ verdict = "fail"
 message = '''matches "BA1", which it shouldn't'''
 
 [[variant]]
+pattern = "[A-Z][0-9][0-9]"
+verdict = "fail"
+message = '''matches "C07", which it shouldn't: every bay number starts with B'''
+
+[[variant]]
 pattern = "B[0123456789][0-9]"
 verdict = "pass"

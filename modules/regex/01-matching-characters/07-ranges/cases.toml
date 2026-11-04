@@ -34,3 +34,8 @@ why = "it has three digits"
 text = "B0O"
 hidden = true
 why = "the last character is the capital letter O, not a zero"
+
+[[reject]]
+text = "C07"
+hidden = true
+why = "every bay number starts with B"

@@ -9,7 +9,7 @@
 //! [[variant]]
 //! pattern = "R..7"            # the whole of pattern.txt
 //! verdict = "fail"            # or "pass": every required goal passes
-//! message = 'matches "R117"'  # a fail: some message contains this
+//! message = 'matches "R117"'  # a fail or a failed stretch goal: some message contains this
 //! stretch = "fail"            # optional, projects: the stretch goal's verdict
 //! ```
 //!
@@ -143,9 +143,9 @@ fn every_regex_lesson_has_variants() {
             "{key}: fewer than three mistakes"
         );
         assert!(
-            vs.iter()
-                .all(|v| (v.verdict == "fail") == v.message.is_some()),
-            "{key}: each fail names a message, and only fails do"
+            vs.iter().all(|v| v.message.is_some()
+                == (v.verdict == "fail" || v.stretch.as_deref() == Some("fail"))),
+            "{key}: each fail (or failed stretch goal) names a message, and only those do"
         );
     }
 }

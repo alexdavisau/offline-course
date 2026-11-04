@@ -41,3 +41,13 @@ why = "the separator comes after two digits"
 text = "1295"
 hidden = true
 why = "its third character is a digit, not a separator"
+
+[[reject]]
+text = "1O.5"
+hidden = true
+why = "its second character is the letter O, not a digit"
+
+[[reject]]
+text = "12.x"
+hidden = true
+why = "its last character isn't a digit"

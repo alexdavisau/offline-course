@@ -79,6 +79,16 @@ goal = "no I or O in the letters"
 text = "AO-0001"
 goal = "no I or O in the letters"
 
+[[reject]]
+text = "AI-1234"
+goal = "no I or O in the letters"
+hidden = true
+
+[[reject]]
+text = "OA-1234"
+goal = "no I or O in the letters"
+hidden = true
+
 [[match]]
 text = "AH-1234"
 goal = "no I or O in the letters"

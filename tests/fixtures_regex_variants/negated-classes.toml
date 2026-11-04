@@ -46,6 +46,21 @@ verdict = "fail"
 message = '''doesn't match "98.6", which it should'''
 
 [[variant]]
+pattern = "..[^0-9]."
+verdict = "fail"
+message = '''matches "1O.5", which it shouldn't: its second character is the letter O'''
+
+[[variant]]
+pattern = "[0-9].[^0-9][0-9]"
+verdict = "fail"
+message = '''matches "1O.5", which it shouldn't'''
+
+[[variant]]
+pattern = "[0-9][0-9][^0-9]."
+verdict = "fail"
+message = '''matches "12.x", which it shouldn't: its last character isn't a digit'''
+
+[[variant]]
 pattern = "[0-9][0-9][^0123456789][0-9]"
 verdict = "pass"
 
