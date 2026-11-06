@@ -68,11 +68,14 @@ fn trial(m: &Module, dir: &str, item: Option<usize>, pass: &[&str], fail: &[&str
 }
 
 const CH1: &str = "01-controls-and-change";
+const CH2: &str = "02-hashes-salts-and-macs";
 
 #[test]
 fn part_1_chapter_1_answers() {
     let m = module("security-practitioner-1");
-    assert!(m.lessons().all(|l| l.chapter_dir == CH1));
+    assert!(m
+        .lessons()
+        .all(|l| [CH1, CH2].contains(&l.chapter_dir.as_str())));
 
     // impact-analysis: N(5; a whole number).
     trial(
@@ -343,6 +346,7 @@ fn part_1_chapter_1_choice_keys() {
     let m = module("security-practitioner-1");
     let keys: Vec<(String, Vec<String>)> = m
         .lessons()
+        .filter(|l| l.chapter_dir == CH1)
         .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
         .collect();
     let want = [
@@ -357,6 +361,76 @@ fn part_1_chapter_1_choice_keys() {
         assert_eq!(dir, wdir);
         assert_eq!(key, &vec![wkey.to_string()], "{dir}");
     }
+}
+
+#[test]
+fn part_1_chapter_2_answers() {
+    let m = module("security-practitioner-1");
+
+    // python-for-crypto: N(5; a whole number).
+    trial(
+        &m,
+        "01-python-for-crypto",
+        None,
+        &["5", "five", "5 bytes", "5.0", "Five bytes"],
+        &["4", "6", "8", "4 or 5", ""],
+    );
+
+    // key-stretching: N(100000; a whole number).
+    trial(
+        &m,
+        "07-key-stretching",
+        None,
+        &[
+            "100000",
+            "100,000",
+            "1e5",
+            "100000 guesses",
+            "about 100,000",
+            "100000.0",
+        ],
+        &[
+            "10000000000",
+            "1000000000000000",
+            "1000000",
+            "10000",
+            "100",
+            "",
+        ],
+    );
+}
+
+/// Chapter 2's choice lessons: the correct letters, with chapter 1's, spread
+/// a, b, c and d twice each over the module so far (course plan section 26).
+#[test]
+fn part_1_chapter_2_choice_keys() {
+    let m = module("security-practitioner-1");
+    let keys: Vec<(String, Vec<String>)> = m
+        .lessons()
+        .filter(|l| l.chapter_dir == CH2)
+        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
+        .collect();
+    let want = [
+        ("03-collisions", "d"),
+        ("05-salts", "b"),
+        ("10-encoding-is-not-encryption", "a"),
+    ];
+    assert_eq!(keys.len(), want.len());
+    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
+        assert_eq!(dir, wdir);
+        assert_eq!(key, &vec![wkey.to_string()], "{dir}");
+    }
+    let mut counts = std::collections::BTreeMap::new();
+    for l in m.lessons() {
+        for k in l.check.choice_key().unwrap_or_default() {
+            *counts.entry(k).or_insert(0) += 1;
+        }
+    }
+    let spread: Vec<(String, i32)> = counts.into_iter().collect();
+    assert_eq!(
+        spread,
+        [("a", 2), ("b", 2), ("c", 2), ("d", 2)].map(|(k, n)| (k.to_string(), n))
+    );
 }
 
 /// The adventure plays to every ending, one good (reached by two routes)

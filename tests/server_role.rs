@@ -1076,8 +1076,9 @@ async fn sandbox_off_keeps_code_local() {
     // 106, plus shell chapter 7's eight script lessons (editor, `command` check, `[run] cmd`),
     // chapter 8's project, csv-summary, and Regex chapter 1's seven pattern lessons,
     // chapter 2's eight, chapter 3's seven and chapter 4's three (re-sub, lookahead and
-    // the project; its grep and sed lessons are terminal lessons).
-    assert_eq!(seen, 140, "editor lessons");
+    // the project; its grep and sed lessons are terminal lessons), and Security practitioner
+    // part 1's six crypto lessons (chapter 2).
+    assert_eq!(seen, 146, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

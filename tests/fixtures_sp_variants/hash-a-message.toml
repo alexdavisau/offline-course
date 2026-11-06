@@ -1,0 +1,67 @@
+# hash-a-message: main.py prints the SHA-256 of message, worked out.
+
+[[variant]]
+name = "encoded in a variable first, utf-8 named"
+verdict = "pass"
+main = '''
+import hashlib
+
+message = "release pallet 4471 to bay 3"
+
+data = message.encode("utf-8")
+h = hashlib.sha256(data)
+print(h.hexdigest())
+'''
+
+[[variant]]
+name = "capitals"
+verdict = "pass"
+replace = [[".hexdigest())", ".hexdigest().upper())"]]
+
+[[variant]]
+name = "hash typed in"
+verdict = "fail"
+message = "printed the same hash as for the first message"
+replace = [["print(hashlib.sha256(message.encode()).hexdigest())", "print('daf4f15d0ca2f4bd8a8adbc7f9d03f07f9e8a0b303755ea535f0cc319dc21298')"]]
+
+[[variant]]
+name = "MD5"
+verdict = "fail"
+message = "that's MD5, not SHA-256"
+replace = [["hashlib.sha256(", "hashlib.md5("]]
+
+[[variant]]
+name = "SHA-1"
+verdict = "fail"
+message = "that's SHA-1, not SHA-256"
+replace = [["hashlib.sha256(", "hashlib.sha1("]]
+
+[[variant]]
+name = "raw digest bytes"
+verdict = "fail"
+message = "use .hexdigest() for the hash as text"
+replace = [[".hexdigest()", ".digest()"]]
+
+[[variant]]
+name = "text not encoded"
+verdict = "fail"
+message = "TypeError: Strings must be encoded before hashing"
+replace = [["message.encode()", "message"]]
+
+[[variant]]
+name = "the word message hashed"
+verdict = "fail"
+message = "isn't the SHA-256 of message"
+replace = [["message.encode()", "b\"message\""]]
+
+[[variant]]
+name = "nothing printed"
+verdict = "fail"
+message = "printed nothing"
+replace = [["print(hashlib.sha256(message.encode()).hexdigest())", "digest = hashlib.sha256(message.encode()).hexdigest()"]]
+
+[[variant]]
+name = "the message printed too"
+verdict = "fail"
+message = "printed 2 lines"
+replace = [["print(hashlib", "print(message)\nprint(hashlib"]]

@@ -1,0 +1,69 @@
+# hmac-a-message: valid or forged for each message, with compare_digest.
+
+[[variant]]
+name = "hmac.digest, a verdict variable"
+verdict = "pass"
+replace = [["""    expected = hmac.new(key.encode(), messages[i].encode(), hashlib.sha256).hexdigest()
+    if hmac.compare_digest(expected, tags[i]):
+        print("valid")
+    else:
+        print("forged")""", """    mine = hmac.digest(key.encode(), messages[i].encode(), "sha256").hex()
+    verdict = "forged"
+    if hmac.compare_digest(mine, tags[i]):
+        verdict = "valid"
+    print(verdict)"""]]
+
+[[variant]]
+name = "capitals"
+verdict = "pass"
+replace = [['print("valid")', 'print("VALID")']]
+
+[[variant]]
+name = "== instead of compare_digest"
+verdict = "fail"
+message = "hmac.compare_digest(a, b), not =="
+replace = [["if hmac.compare_digest(expected, tags[i]):", "if expected == tags[i]:"]]
+
+[[variant]]
+name = "compare_digest and == together"
+verdict = "fail"
+message = "still compared with == or !="
+replace = [["if hmac.compare_digest(expected, tags[i]):", "if hmac.compare_digest(expected, tags[i]) and expected == tags[i]:"]]
+
+[[variant]]
+name = "verdicts typed in"
+verdict = "fail"
+message = "the same verdicts as for the starter's"
+replace = [["""for i in range(len(messages)):
+    expected = hmac.new(key.encode(), messages[i].encode(), hashlib.sha256).hexdigest()
+    if hmac.compare_digest(expected, tags[i]):
+        print("valid")
+    else:
+        print("forged")""", """hmac.compare_digest("a", "a")
+print("valid")
+print("forged")
+print("valid")"""]]
+
+[[variant]]
+name = "a plain SHA-256, no key"
+verdict = "fail"
+message = "every message came out forged"
+replace = [["expected = hmac.new(key.encode(), messages[i].encode(), hashlib.sha256).hexdigest()", "expected = hashlib.sha256(messages[i].encode()).hexdigest()"]]
+
+[[variant]]
+name = "key and message swapped"
+verdict = "fail"
+message = "every message came out forged"
+replace = [["hmac.new(key.encode(), messages[i].encode(), hashlib.sha256)", "hmac.new(messages[i].encode(), key.encode(), hashlib.sha256)"]]
+
+[[variant]]
+name = "the first two messages only"
+verdict = "fail"
+message = "printed 2 lines"
+replace = [["for i in range(len(messages)):", "for i in range(2):"]]
+
+[[variant]]
+name = "verdicts the wrong way round"
+verdict = "fail"
+message = "which isn't right"
+replace = [["print(\"valid\")\n    else:\n        print(\"forged\")", "print(\"forged\")\n    else:\n        print(\"valid\")"]]

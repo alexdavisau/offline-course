@@ -1,0 +1,70 @@
+# salt-and-hash: make_record gives salt$hash; check reads the salt back.
+
+[[variant]]
+name = "f-strings, os.urandom for the salt, == in check"
+verdict = "pass"
+main = '''
+import hashlib
+import os
+
+
+def make_record(password):
+    salt = os.urandom(16).hex()
+    return f"{salt}${hashlib.sha256((salt + password).encode()).hexdigest()}"
+
+
+def check(password, record):
+    salt = record.split("$")[0]
+    stored = record.split("$")[1]
+    if hashlib.sha256((salt + password).encode()).hexdigest() == stored:
+        return True
+    return False
+'''
+
+[[variant]]
+name = "random instead of secrets"
+verdict = "fail"
+message = "not random"
+replace = [["import secrets\n", "import random\nimport secrets\n"], ["secrets.token_hex(16)", "'%032x' % random.getrandbits(128)"]]
+
+[[variant]]
+name = "password hashed without the salt"
+verdict = "fail"
+message = "of the password alone"
+replace = [["digest = hashlib.sha256((salt + password).encode()).hexdigest()\n    return salt", "digest = hashlib.sha256(password.encode()).hexdigest()\n    return salt"]]
+
+[[variant]]
+name = "password then salt"
+verdict = "fail"
+message = "the password then the salt"
+replace = [["digest = hashlib.sha256((salt + password).encode()).hexdigest()\n    return salt", "digest = hashlib.sha256((password + salt).encode()).hexdigest()\n    return salt"]]
+
+[[variant]]
+name = "a short salt"
+verdict = "fail"
+message = "32 hex characters"
+replace = [["secrets.token_hex(16)", "secrets.token_hex(4)"]]
+
+[[variant]]
+name = "one fixed salt for everyone"
+verdict = "fail"
+message = "the same record twice"
+replace = [["salt = secrets.token_hex(16)", "salt = '5eed5eed5eed5eed5eed5eed5eed5eed'"]]
+
+[[variant]]
+name = "check makes a new record"
+verdict = "fail"
+message = "check said False for the right password"
+replace = [["    parts = record.split(\"$\")\n    salt = parts[0]\n    digest = hashlib.sha256((salt + password).encode()).hexdigest()\n    return digest == parts[1]", "    return make_record(password) == record"]]
+
+[[variant]]
+name = "check gives back text"
+verdict = "fail"
+message = "give back True or False"
+replace = [["return digest == parts[1]", "return \"yes\" if digest == parts[1] else \"no\""]]
+
+[[variant]]
+name = "check gives back nothing"
+verdict = "fail"
+message = "check gave back None"
+replace = [["return digest == parts[1]", "print(digest == parts[1])"]]

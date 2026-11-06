@@ -35,7 +35,7 @@ Security basics sorted controls by purpose into preventive, detective and correc
 - **Preventive**: stops a problem before it happens.
 - **Detective**: notices it while or after it happens.
 - **Corrective**: puts things right afterwards.
-- **Deterrent**: discourages someone from trying (a warning sign, a visible camera).
+- **Deterrent**: discourages someone from trying (a warning sign, a visible camera). The exam objectives list it as **deterring**; it's the same type.
 - **Compensating**: stands in when the normal control can't be used, giving similar protection another way.
 - **Directive**: tells people what to do (a policy, a "staff only" sign, a procedure).
 

@@ -1,0 +1,57 @@
+# hash-the-files: main.py prints the one file whose hash doesn't match.
+
+[[variant]]
+name = "a while loop, the path printed"
+verdict = "pass"
+replace = [["""for i in range(len(names)):
+    data = open("firmware/" + names[i], "rb").read()
+    if hashlib.sha256(data).hexdigest() != published[i]:
+        print(names[i])""", """i = 0
+while i < len(names):
+    path = "firmware/" + names[i]
+    digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+    if not digest == published[i]:
+        print(path)
+    i = i + 1"""]]
+
+[[variant]]
+name = "name typed in"
+verdict = "fail"
+message = "still printed cold-room.bin"
+replace = [["""for i in range(len(names)):
+    data = open("firmware/" + names[i], "rb").read()
+    if hashlib.sha256(data).hexdigest() != published[i]:
+        print(names[i])""", 'print("cold-room.bin")']]
+
+[[variant]]
+name = "every name printed"
+verdict = "fail"
+message = "printed every file's name"
+replace = [["    if hashlib.sha256(data).hexdigest() != published[i]:\n        print(names[i])", "    print(names[i])"]]
+
+[[variant]]
+name = "the matching files printed"
+verdict = "fail"
+message = "printed 3 lines"
+replace = [["!= published[i]", "== published[i]"]]
+
+[[variant]]
+name = "only the ends compared"
+verdict = "fail"
+message = "printed nothing"
+replace = [["    if hashlib.sha256(data).hexdigest() != published[i]:", "    digest = hashlib.sha256(data).hexdigest()\n    if digest[0:8] != published[i][0:8] or digest[60:] != published[i][60:]:"]]
+
+[[variant]]
+name = "the folder left out"
+verdict = "fail"
+message = "FileNotFoundError"
+replace = [['open("firmware/" + names[i], "rb")', 'open(names[i], "rb")']]
+
+[[variant]]
+name = "the starter, nothing added"
+verdict = "fail"
+message = "printed nothing"
+replace = [["""for i in range(len(names)):
+    data = open("firmware/" + names[i], "rb").read()
+    if hashlib.sha256(data).hexdigest() != published[i]:
+        print(names[i])""", ""]]
