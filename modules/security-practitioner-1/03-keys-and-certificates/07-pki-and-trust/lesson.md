@@ -13,20 +13,20 @@ Why the difference?"""
 hint = "the same certificate works on one device and not on another. What differs between the devices, not the certificate?"
 
 [[check.items.options]]
-text = "the certificate has expired"
-why = "An expired certificate would warn on the staff laptops too: they're checking the same certificate."
+text = "the certificate has expired, and phones check dates more strictly than laptops"
+why = "Every browser checks the dates, so an expired certificate would warn on the staff laptops too: they're checking the same certificate."
 
 [[check.items.options]]
-text = "the certificate is self-signed"
+text = "the certificate is self-signed, so only Larkspur's own devices accept it"
 why = "Its issuer is Larkspur Internal CA, not the site itself, so it does have a chain. The question is where that chain ends."
 
 [[check.items.options]]
-text = "the customer's phone doesn't support HTTPS"
+text = "the customer's phone doesn't support the TLS version the site uses"
 
 [[check.items.options]]
-text = "its chain ends at Larkspur's internal root, which IT added to the staff laptops' trusted stores but which isn't in the phone's"
+text = "its chain ends at Larkspur's internal root, which only the staff laptops trust"
 correct = true
-why = "An internal CA is trusted only where its root has been installed. Staff laptops have it; a customer's phone only has public CAs' roots."
+why = "An internal CA is trusted only where its root has been installed. IT added it to the staff laptops' trusted stores; a customer's phone only has public CAs' roots."
 +++
 # Chains of trust
 
@@ -56,4 +56,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. The internal root, present on staff laptops but not on the phone, is the only right pick. Expired is the tempting trap (it would warn everywhere); self-signed is the second (the issuer is the internal CA, so there is a chain). The phone supports HTTPS: it's warning about trust, not encryption.
+One question, four options. The internal root, present on staff laptops but not on the phone, is the only right pick. Expired is the tempting trap (it would warn everywhere); self-signed is the second (the issuer is the internal CA, so there is a chain). A TLS version problem would fail the connection, not warn about verifying the certificate.

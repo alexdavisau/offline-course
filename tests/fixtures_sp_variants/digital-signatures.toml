@@ -86,3 +86,9 @@ name = "a third verdict word"
 verdict = "fail"
 message = "print only valid or tampered"
 replace = [['print("tampered")', 'print("forged")']]
+
+[[variant]]
+name = "two-argument pow, then %"
+verdict = "fail"
+message = "give pow all three arguments"
+replace = [["signature = pow(digest_number(release), d, n)", "signature = pow(digest_number(release), d) % n"]]

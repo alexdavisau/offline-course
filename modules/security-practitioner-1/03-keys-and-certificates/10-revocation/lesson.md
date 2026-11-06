@@ -40,7 +40,7 @@ Sometimes a certificate must be cancelled before it expires: its private key lea
 
 ## Example
 
-A school's mail server downloads its CA's CRL every morning at 9. A certificate revoked at 8:15 today is already on the list.
+A school's mail server downloads its CA's CRL every morning at 9. The CA publishes a fresh CRL at 8:30 each morning, so a certificate revoked at 8:15 today is already on it; one revoked at 8:45 waits until tomorrow's.
 
 When a client presents that certificate at 10, the mail server finds its serial number in the fresh **CRL** and refuses it: here the list was new enough to catch it.
 

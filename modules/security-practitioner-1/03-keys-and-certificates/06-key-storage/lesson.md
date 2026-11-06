@@ -20,22 +20,24 @@ correct = true
 why = "An HSM is tamper-resistant hardware built for high-value keys. The key is used inside it and never leaves, and a second unit can hold a protected backup."
 
 [[check.items.options]]
-text = "an encrypted file in Tom's password manager"
+text = "key escrow: Tom keeps a copy on a USB stick in the office safe"
+why = "Escrow means a copy outside the hardware, which breaks the rule that the key never leaves it. An HSM backs up to a second HSM instead."
 
 [[check.items.options]]
-text = "the secure enclave on Margaret's phone"
+text = "a key in a cloud provider's key management system (KMS)"
+why = "A KMS runs on the provider's hardware, not hardware Larkspur controls."
 +++
 # Where keys live
 
 ## Concept
 
-A key is only as safe as where it's kept. In hardware, the key is used inside the chip and never leaves it.
+A key is only as safe as where it's kept. In hardware, the key is kept in the chip and is used or released only under the chip's rules.
 
 - **TPM** (Trusted Platform Module): a chip in one computer, holding that device's keys, such as its disk encryption key. Its keys are tied to that device.
-- **HSM** (hardware security module): dedicated, tamper-resistant hardware for high-value keys, such as a certificate authority's. Units can be paired so a backup survives one failing.
+- **HSM** (hardware security module): dedicated, tamper-resistant hardware for high-value keys, such as a payment system's signing keys. Units can be paired so a backup survives one failing.
 - **Secure enclave**: a protected part of a device's processor, for that device's keys.
-- **KMS** (key management system): a service, often in the cloud, that creates, stores, rotates and logs the use of keys for many systems.
-- **Key escrow**: a trusted party keeps a copy of a key, so data can be recovered if the key is lost.
+- **KMS** (key management system): a service, often in the cloud, that creates, stores and rotates keys for many systems.
+- **Key escrow**: a trusted party keeps a copy of a key, for recovery if it's lost.
 
 The exam objectives also list key "tools" without naming any.
 
@@ -43,7 +45,7 @@ The exam objectives also list key "tools" without naming any.
 
 A school's laptops use full-disk encryption. Each laptop's disk key sits in its own **TPM**, which releases it only when that laptop starts up unchanged.
 
-Pull the drive out and put it in another computer, and there's no key: it never left the first laptop's chip.
+Pull the drive out and put it in another computer, and there's no key: the TPM will only unseal it for the first laptop, started up unchanged.
 
 ## Try it
 
@@ -51,4 +53,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. The HSM is the only right pick: tamper-resistant, built for a CA's key, and backed up to a second unit. The TPM is the tempting trap (tamper-resistant, but tied to one server). A password manager isn't hardware, and a secure enclave on someone's phone is tied to that phone.
+One question, four options. The HSM is the only right pick: tamper-resistant, built for a CA's key, and backed up to a second unit. The TPM is the tempting trap (tamper-resistant, but tied to one server). Key escrow puts a copy outside the hardware, and a cloud KMS runs on hardware Larkspur doesn't control.

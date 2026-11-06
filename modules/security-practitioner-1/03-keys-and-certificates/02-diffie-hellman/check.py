@@ -33,10 +33,16 @@ def run():
         return "work each power out with pow(base, exponent, p), not ** and %: ** builds the whole power first, which real key sizes make impossible"
     if not cc.calls(path, "pow"):
         return "work each value out with pow(base, exponent, p), as the Concept shows"
+    if cc.pow_without_modulus(path):
+        return "give pow all three arguments, pow(base, exponent, p): pow(base, exponent) then % builds the whole power first, as ** does"
     if "hollin_secret" in cc.assigned_names(path, "larkspur_key"):
         return "larkspur_key uses hollin_secret, which never leaves Hollin: work it out from hollin_public and larkspur_secret"
     if "larkspur_secret" in cc.assigned_names(path, "hollin_key"):
         return "hollin_key uses larkspur_secret, which never leaves Larkspur: work it out from larkspur_public and hollin_secret"
+    if "larkspur_key" in cc.assigned_names(path, "hollin_key"):
+        return "hollin_key is copied from larkspur_key: work it out on Hollin's side, from larkspur_public and hollin_secret, so the check can see both sides agree"
+    if "hollin_key" in cc.assigned_names(path, "larkspur_key"):
+        return "larkspur_key is copied from hollin_key: work it out on Larkspur's side, from hollin_public and larkspur_secret, so the check can see both sides agree"
     first = None
     for p, g, a, b in CASES:
         label = f"with p = {p}, g = {g}, larkspur_secret = {a}, hollin_secret = {b}"

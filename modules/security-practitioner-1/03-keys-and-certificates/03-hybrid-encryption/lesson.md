@@ -15,7 +15,7 @@ hint = "which kind of encryption is fast enough for a whole page, and where woul
 [[check.items.options]]
 text = "a symmetric session key, agreed for this connection"
 correct = true
-why = "The handshake agrees a fresh session key, and fast symmetric encryption, such as AES, protects every byte of the page with it."
+why = "The handshake agrees a session key by Diffie–Hellman, and fast symmetric encryption, such as AES, protects every byte of the page with it."
 
 [[check.items.options]]
 text = "the server's RSA private key, as Sam says"
@@ -39,13 +39,13 @@ Asymmetric encryption needs no shared secret but is slow; symmetric encryption i
 
 Protecting data while it crosses a network like this is **transport encryption**.
 
-Each connection makes a new session key and throws it away afterwards. So a server private key stolen later can't unlock recordings of earlier sessions: that's **forward secrecy**.
+Each connection agrees its session key with a fresh, throwaway Diffie–Hellman exchange (**ephemeral** keys), so the session key is never sent, even encrypted. A server private key stolen later can't unlock recordings of earlier sessions: that's **forward secrecy**. Older TLS could instead send the session key encrypted with the server's RSA key, which gives no forward secrecy.
 
 ## Example
 
 An attacker recorded a library's HTTPS traffic for a year, then stole the web server's private key.
 
-With forward secrecy, the recordings stay unreadable. The private key only proved the server's identity in each handshake; the session keys that encrypted the pages were made fresh, used once and discarded, and the attacker never had them.
+With forward secrecy, the recordings stay unreadable. The private key only proved the server's identity in each handshake; the session keys were agreed by throwaway Diffie–Hellman exchanges, never sent and then discarded, so the private key can't recover them.
 
 ## Try it
 

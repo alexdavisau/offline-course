@@ -56,6 +56,8 @@ def run():
         return "work each power out with pow(base, exponent, n), not ** and %: ** builds the whole power first, which real key sizes make impossible"
     if not cc.calls(path, "pow"):
         return "sign and check with pow(base, exponent, n), as the Concept shows"
+    if cc.pow_without_modulus(path):
+        return "give pow all three arguments, pow(base, exponent, n): pow(base, exponent) then % builds the whole power first, as ** does"
     first_sig, first_verdicts = None, None
     for (key, release, messages, signatures), label, signs in CASES:
         n, e, d = key

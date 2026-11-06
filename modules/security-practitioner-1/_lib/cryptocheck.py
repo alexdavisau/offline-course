@@ -11,8 +11,8 @@
   the sandbox alike.
 - AST helpers for the "how" goals: which modules a file imports, whether it
   calls a function, and whether it compares two worked-out values with == or !=.
-- For the toy key exchange and signatures: whether a file uses the ** operator,
-  which names an assignment reads, the whole numbers in a printed line, and
+- For the toy key exchange and signatures: whether a file uses the ** operator
+  or pow without its third argument, which names an assignment reads, the whole numbers in a printed line, and
   running main.py with values swapped while keeping both what it printed and
   its variables.
 """
@@ -231,9 +231,20 @@ def assigned_names(path, target):
 
 
 def run_and_load(path, values, label):
-    """Run main.py with top-level values swapped, as checkkit.run_with does, and
-    give back (module, printed): its variables and what it printed."""
-    return checkkit._exec_with(path, values, label)
+    """Run main.py with top-level values swapped and give back (module, printed):
+    its variables and what it printed. Uses checkkit's public load_with and
+    run_with, so the file runs twice; each run is a fresh copy of the values."""
+    return checkkit.load_with(path, values, label), checkkit.run_with(path, values, label)
+
+
+def pow_without_modulus(path):
+    """True if the file calls pow with anything but three arguments: pow(b, e)
+    then % builds the whole power first, as ** does."""
+    for n in ast.walk(tree(path)):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "pow":
+            if len(n.args) != 3 or n.keywords:
+                return True
+    return False
 
 
 def whole_numbers(line):

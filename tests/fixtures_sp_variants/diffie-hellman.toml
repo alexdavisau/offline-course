@@ -125,3 +125,15 @@ message = "hollin_key is missing"
 replace = [
     ["hollin_key = pow(larkspur_public, hollin_secret, p)", "their_key = pow(larkspur_public, hollin_secret, p)"],
 ]
+
+[[variant]]
+name = "two-argument pow, then %"
+verdict = "fail"
+message = "give pow all three arguments"
+replace = [["larkspur_public = pow(g, larkspur_secret, p)", "larkspur_public = pow(g, larkspur_secret) % p"]]
+
+[[variant]]
+name = "Hollin's key copied from Larkspur's"
+verdict = "fail"
+message = "hollin_key is copied from larkspur_key"
+replace = [["hollin_key = pow(larkspur_public, hollin_secret, p)", "hollin_key = larkspur_key"]]

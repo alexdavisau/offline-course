@@ -8,7 +8,7 @@ type = "answer"
 # dock.syd.larkspur-freight.example); lead-ins ("it's", "the host") and a
 # reason allowed, as in every name answer in this course. A part of it
 # (dock, syd) or a second host after it fails.
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?(host|hostname|host\s+name|name|site|server|address|domain|subdomain)\s+|the\s+)?(dock\.syd(\.larkspur-freight\.example)?(\s+(server|host|site))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*|\s+(isn[’']t|is\s+not)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?(host|hostname|host\s+name|name|site|server|address|domain|subdomain)\s+|the\s+)?(dock\.syd(\.larkspur-freight\.example)?([’']s)?(\s+(server|host|site|certificate|cert|one))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*|\s+(isn[’']t|is\s+not)\b.*)?'''
 match = "regex"
 hint = "a wildcard stands for one label, the part between two dots. Count the labels in front of larkspur-freight.example in each host."
 +++
@@ -21,7 +21,7 @@ A certificate printout, such as `openssl x509 -text` gives, has a handful of fie
 - **Subject**: who it was issued to. `CN` is the common name.
 - **SANs** (subject alternative names): every name it covers. Browsers match the address against these, not the CN.
 - **Issuer**: the CA that signed it. An issuer the same as the subject means self-signed.
-- **Validity**: `Not Before` and `Not After`. Outside those dates it's invalid.
+- **Validity**: `Not Before` and `Not After`. Outside those dates it's invalid. A public CA's certificate now lasts 200 days at most; internal and self-signed ones set their own.
 - **Public Key**: the algorithm and size, judged as in **Algorithms and key lengths**.
 - **Signature**: how the CA signed it: SHA-256, not MD5 or SHA-1.
 
@@ -35,8 +35,8 @@ A vet clinic's certificate, trimmed:
 Subject: CN=*.vetclinic.example
 Issuer:  CN=Tallowood Issuing CA 2
 Validity
-  Not Before: 2026-04-01
-  Not After : 2027-04-01
+  Not Before: 2026-07-01
+  Not After : 2027-01-15
 Public Key: RSA 2048 bit
 Signature: sha256WithRSAEncryption
 SANs:
@@ -53,7 +53,7 @@ Sam has printed the certificate on Larkspur's main web servers, trimmed:
 Subject: CN=larkspur-freight.example
 Issuer:  CN=Tallowood Issuing CA 2
 Validity
-  Not Before: 2026-02-01
+  Not Before: 2026-08-01
   Not After : 2027-02-01
 Public Key: RSA 2048 bit
 Signature: sha256WithRSAEncryption
