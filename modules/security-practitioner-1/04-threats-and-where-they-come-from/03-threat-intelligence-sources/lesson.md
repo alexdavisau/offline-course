@@ -18,9 +18,10 @@ why = "A feed of indicators lists the attackers' infrastructure to block. It can
 
 [[check.items.options]]
 text = "the freight industry sharing group's weekly alerts"
+why = "The sharing group warns members about threats to the sector. It doesn't search the forums for each member's own logins."
 
 [[check.items.options]]
-text = "dark web monitoring for Larkspur's logins"
+text = "a dark web monitoring service"
 correct = true
 why = "Stolen logins are traded on criminal forums and markets. Dark web monitoring watches those places for Larkspur's domain and alerts when its data turns up."
 

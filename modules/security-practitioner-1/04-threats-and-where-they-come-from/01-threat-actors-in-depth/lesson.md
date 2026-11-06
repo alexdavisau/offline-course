@@ -23,7 +23,7 @@ text = "an insider, since the list was on Larkspur's own system"
 text = "an unskilled attacker, since one freelancer worked alone"
 
 [[check.items.options]]
-text = "a competitor, since a rival firm wants the list"
+text = "a competitor, since it directs the attack"
 correct = true
 why = "A rival business wants the list for a commercial advantage and paid for the attack: the competitor is the actor, and the hired hacker is the means."
 +++

@@ -31,7 +31,7 @@ text = "embedded content in an email"
 
 [[check.items]]
 label = "Item 2"
-question = """Lucia gets a message in Larkspur's workplace chat from "Accounts Payable, Coastline", marked External. It has a "shared invoice" link that asks her to sign in. No email arrived.
+question = """Lucia gets a message in Larkspur's workplace chat from "Accounts Payable, Coastline", marked External. It has a "shared invoice" link that asks her to sign in.
 
 Which vector is it?"""
 hint = "where did the message actually arrive?"
@@ -76,7 +76,7 @@ why = "The stick was the route in: external media that posed as a keyboard and t
 
 [[check.items]]
 label = "Item 4"
-question = """Kenji installs a free "PDF Merge Pro" add-on from his browser's store to combine delivery dockets. Weeks later, payroll's session cookies are being sent from his browser to 198.51.100.23. No PDF was ever opened outside the browser, and none came by email.
+question = """Kenji installs a free "PDF Merge Pro" add-on from his browser's store to combine delivery dockets. Weeks later, payroll's session cookies are being sent from his browser to 198.51.100.23. No PDF came by email.
 
 Which vector is it?"""
 hint = "the PDFs are a cover story. What could read his payroll session?"
@@ -98,7 +98,7 @@ text = "a fake CAPTCHA asking him to paste a command"
 
 [[check.items]]
 label = "Item 5"
-question = """A contractor, hired for one day to fix the dock doors, plugs his own laptop into a spare network socket to download a manual. The laptop is infected, and within the hour it's scanning Larkspur's internal network. He works for himself, and doesn't run any of Larkspur's IT.
+question = """A contractor, hired for one day to fix the dock doors, plugs his own laptop into a spare network socket to download a manual. The laptop is infected, and within the hour it's scanning Larkspur's internal network.
 
 Which vector is it?"""
 hint = "he isn't a company with standing access to Larkspur's systems. What did he bring in?"
@@ -189,7 +189,7 @@ text = "spoofing the door's fingerprint reader"
 
 [[check.items]]
 label = "Stretch: item 9"
-question = """A dispatcher who was fired last month still has a working login. He copies Margaret's private emails and posts them on a public forum "so everyone can see what she's really like". He asks for nothing.
+question = """A dispatcher who was fired last month still has a working login. He copies Margaret's private emails and posts them on a public forum under the banner "Larkspur Workers' Voice", "so everyone can see what she's really like". He asks for nothing.
 
 Pick the threat actor and the motivation."""
 hint = "one answer is who he is; the other is why he did it to one person."
@@ -197,6 +197,7 @@ optional = true
 
 [[check.items.options]]
 text = "hacktivist"
+why = "The banner borrows a cause, but he used access Larkspur gave him to hit one manager, and the cause asks for nothing to change."
 
 [[check.items.options]]
 text = "insider"
@@ -227,7 +228,7 @@ One incident from a community radio station, worked through:
 
 A presenter gets a text: "Your parcel is held. Pay $2.99 here." The link opens a fake courier page.
 
-The route in was a text message, so it's **SMS** (smishing). It isn't a QR code: nothing was scanned.
+The route in was a text message, so it's **SMS** (smishing). It isn't a watering hole: nobody went looking for the page.
 
 ## Try it
 

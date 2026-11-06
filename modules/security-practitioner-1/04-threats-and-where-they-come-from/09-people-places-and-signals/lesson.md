@@ -9,8 +9,8 @@ type = "choice"
 label = "Your answer"
 question = """At the Sydney depot, a man in a courier's vest walks through the badge-only cold-room door right behind Ben, who has his hands full and doesn't look back. The man photographs the delivery schedule on the wall and leaves.
 
-Hugo wants a control that would have stopped the man getting in, not just recorded him. Which one?"""
-hint = "the man never used a badge. What would have kept the door from letting two people through on one?"
+Which control would have stopped him getting in?"""
+hint = "what would have kept the door from letting two people through on one sign-in?"
 
 [[check.items.options]]
 text = "CCTV covering the cold-room door"
@@ -26,7 +26,8 @@ text = "replacing the badges with harder-to-clone cards"
 why = "The man never used a badge, so a better one changes nothing. He walked in on Ben's."
 
 [[check.items.options]]
-text = "a sign on the door: badge holders only"
+text = "a PIN pad as well as the badge reader"
+why = "A PIN guards Ben's badge, not the door behind him: the man walked in on Ben's sign-in."
 +++
 # People, places and signals
 
@@ -52,4 +53,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. The access vestibule is the only right pick: it lets one person through at a time, so nobody can follow a badge holder in. CCTV is the tempting trap (it records the man; it doesn't stop him). Harder-to-clone badges fail: he never used one. A sign may deter, but it didn't stop a man who walked in unnoticed.
+One question, four options. The access vestibule is the only right pick: it lets one person through at a time, so nobody can follow a badge holder in. CCTV is the tempting trap (it records the man; it doesn't stop him). A PIN pad is the other trap (stronger sign-in, but the man never signed in: he walked in on Ben's). Harder-to-clone badges fail for the same reason.

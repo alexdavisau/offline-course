@@ -17,7 +17,7 @@ text = "the malware was encrypted, so the antivirus couldn't read it"
 why = "There was no malware to encrypt: nothing new was installed. Every step ran a tool that's part of Windows."
 
 [[check.items.options]]
-text = "it only used tools that are a trusted part of Windows"
+text = "it only used trusted, built-in programs"
 correct = true
 why = "That's living off the land. Signature-based antivirus looks for known bad files, and PowerShell and remote management are trusted parts of the system, so there was nothing to match."
 
@@ -37,7 +37,7 @@ An **advanced persistent threat** (**APT**) is an attacker, usually state-sponso
 - write or buy its own tools (**advanced**);
 - stay hidden for months, a long **dwell time**, taking data a little at a time.
 
-APTs often **live off the land**: they use tools already built into the system, such as PowerShell, remote management and scheduled tasks. **Fileless** techniques run in memory and write nothing to disk. Signature-based antivirus looks for known bad files, so both leave it little to catch. Spotting them takes unusual behaviour, such as an admin tool running at 3 am on a reception PC.
+APTs often **live off the land**: they use tools already built into the system, such as PowerShell, remote management and scheduled tasks. **Fileless** techniques run in memory and write nothing to disk. Signature-based antivirus looks for known bad files, so both leave it little to catch. Spotting them takes unusual behaviour, such as a backup tool copying files to an unknown address.
 
 The exam objectives also list APT as a **threat vector**, a route an attack takes in, and living-off-the-land tools under endpoints: **Supply chain and endpoint vectors** comes back to them.
 

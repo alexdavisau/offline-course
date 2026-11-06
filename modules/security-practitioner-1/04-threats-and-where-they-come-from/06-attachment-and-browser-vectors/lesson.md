@@ -35,16 +35,16 @@ text = "the attacker must have cloned Kenji's phone"
 
 - **macros**: small programs in Office files, which run once you allow them;
 - **RTF** (rich text) files, whose embedded objects can exploit the program that opens them;
-- **PDF** files with embedded scripts, links or exploits aimed at the reader.
+- **PDF** files with embedded scripts, links or exploits for the reader.
 
 **Browser** vectors:
 
-- **extensions**, which can read every page you open;
-- **JavaScript** running on a page;
-- **password manager autofill**, which a look-alike or hacked page can trick;
+- **extensions**, which can read every page;
+- **JavaScript** on a page;
+- **password manager autofill**: it matches the saved site, so it won't fill a look-alike domain, but a hacked page on the real site can hide a form for it to fill;
 - **cookies** and **session tokens**: once you sign in, MFA included, the site gives your browser a token meaning "already signed in". Anyone who copies it, with malware or a fake sign-in page that relays everything, is treated as you.
 
-Short sessions, tying a token to one device and asking again before risky actions all limit a stolen token.
+Short sessions, tokens tied to one device and asking again before risky actions limit the damage.
 
 ## Example
 

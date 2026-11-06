@@ -746,6 +746,17 @@ fn part_1_chapter_4_answers() {
             "dock-pc-07, RDP on 3389",
             "dock-pc-07 since it's a staff PC",
             "dock-pc-07 as it was never meant to face the internet",
+            "dock-pc-07 is the riskiest",
+            "dock-pc-07 is the riskiest exposure",
+            "dock-pc-07, the dock office PC",
+            "dock-pc-07, password-only RDP",
+            "dock-pc-07: open RDP",
+            "dock-pc-07 - open to the internet",
+            "dock-pc-07, exposed RDP",
+            "dock-pc-07, internet-facing RDP",
+            "dock-pc-07 RDP open to internet",
+            "dock-pc-07 3389",
+            "dock-pc-07 remote desktop on 3389",
         ],
         &[
             "vpn-gw",
@@ -767,6 +778,10 @@ fn part_1_chapter_4_answers() {
             "dock-pc-07, vpn-gw",
             "dock-pc-07 or vpn-gw",
             "vpn-gw, then dock-pc-07",
+            "dock-pc-07, then vpn-gw",
+            "dock-pc-07 & vpn-gw",
+            "vpn-gw is the riskiest",
+            "www is the riskiest",
             "all of them",
             "",
         ],
@@ -775,8 +790,8 @@ fn part_1_chapter_4_answers() {
 
 /// Chapter 4's choice lessons and project items: the correct letters, each
 /// item pinned, the stretch's two included. The chapter spreads a 4, b 5,
-/// c 5, d 4 and the module stays within one of even (course plan section
-/// 26; controller's ruling 2 for this chapter).
+/// c 5, d 4, and the test pins the module's spread (a 8, b 8, c 9, d 8)
+/// (course plan section 26; controller's ruling 2 for this chapter).
 #[test]
 fn part_1_chapter_4_choice_keys() {
     let m = module("security-practitioner-1");
