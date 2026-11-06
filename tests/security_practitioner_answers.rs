@@ -70,13 +70,14 @@ fn trial(m: &Module, dir: &str, item: Option<usize>, pass: &[&str], fail: &[&str
 const CH1: &str = "01-controls-and-change";
 const CH2: &str = "02-hashes-salts-and-macs";
 const CH3: &str = "03-keys-and-certificates";
+const CH4: &str = "04-threats-and-where-they-come-from";
 
 #[test]
 fn part_1_chapter_1_answers() {
     let m = module("security-practitioner-1");
     assert!(m
         .lessons()
-        .all(|l| [CH1, CH2, CH3].contains(&l.chapter_dir.as_str())));
+        .all(|l| [CH1, CH2, CH3, CH4].contains(&l.chapter_dir.as_str())));
 
     // impact-analysis: N(5; a whole number).
     trial(
@@ -698,6 +699,136 @@ fn part_1_chapter_3_choice_keys() {
     assert_eq!(
         spread,
         [("a", 4), ("b", 3), ("c", 4), ("d", 4)].map(|(k, n)| (k.to_string(), n))
+    );
+}
+
+#[test]
+fn part_1_chapter_4_answers() {
+    let m = module("security-practitioner-1");
+
+    // network-and-remote-vectors: U(dock-pc-07; RDP on 3389 open to the
+    // internet), from a printed exposure list of four hosts.
+    trial(
+        &m,
+        "07-network-and-remote-vectors",
+        None,
+        &[
+            "dock-pc-07",
+            "DOCK-PC-07",
+            "Dock-PC-07",
+            "dock pc 07",
+            "dock-pc-7",
+            "dock-pc-07.",
+            "`dock-pc-07`",
+            "dock-pc-07.larkspur-freight.example",
+            "192.0.2.47",
+            "dock-pc-07 (192.0.2.47)",
+            "the host dock-pc-07",
+            "host dock-pc-07",
+            "the PC dock-pc-07",
+            "the dock-pc-07 host",
+            "dock-pc-07's RDP",
+            "It's dock-pc-07",
+            "it's dock-pc-07",
+            "I think it's dock-pc-07",
+            "I'd say dock-pc-07",
+            "The answer is dock-pc-07",
+            "dock-pc-07, because RDP is open to the internet",
+            "dock-pc-07 because RDP is open to the internet",
+            "dock-pc-07 with RDP on 3389",
+            "dock-pc-07 with RDP open to the internet",
+            "dock-pc-07 on 3389",
+            "dock-pc-07 running RDP",
+            "dock-pc-07 exposing remote desktop",
+            "dock-pc-07 (RDP)",
+            "dock-pc-07: RDP open, password only",
+            "dock-pc-07 — remote desktop straight to the internet",
+            "dock-pc-07, RDP on 3389",
+            "dock-pc-07 since it's a staff PC",
+            "dock-pc-07 as it was never meant to face the internet",
+        ],
+        &[
+            "vpn-gw",
+            "the VPN gateway",
+            "www",
+            "mail",
+            "192.0.2.30",
+            "192.0.2.10",
+            "RDP",
+            "3389",
+            "port 3389",
+            "remote desktop",
+            "dock",
+            "dock-pc",
+            "dock-pc-08",
+            "dock-pc-17",
+            "pc-07",
+            "dock-pc-07 and vpn-gw",
+            "dock-pc-07, vpn-gw",
+            "dock-pc-07 or vpn-gw",
+            "vpn-gw, then dock-pc-07",
+            "all of them",
+            "",
+        ],
+    );
+}
+
+/// Chapter 4's choice lessons and project items: the correct letters, each
+/// item pinned, the stretch's two included. The chapter spreads a 4, b 5,
+/// c 5, d 4 and the module stays within one of even (course plan section
+/// 26; controller's ruling 2 for this chapter).
+#[test]
+fn part_1_chapter_4_choice_keys() {
+    let m = module("security-practitioner-1");
+    let keys: Vec<(String, Vec<String>)> = m
+        .lessons()
+        .filter(|l| l.chapter_dir == CH4)
+        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
+        .collect();
+    let want: [(&str, &[&str]); 9] = [
+        ("01-threat-actors-in-depth", &["d"]),
+        ("02-motivations", &["a"]),
+        ("03-threat-intelligence-sources", &["c"]),
+        ("04-apt", &["b"]),
+        ("05-message-and-image-vectors", &["d"]),
+        ("06-attachment-and-browser-vectors", &["a"]),
+        ("08-supply-chain-and-endpoint-vectors", &["c"]),
+        ("09-people-places-and-signals", &["b"]),
+        (
+            "10-name-the-vector",
+            &["c", "a", "d", "b", "a", "d", "c", "b", "b,c"],
+        ),
+    ];
+    assert_eq!(keys.len(), want.len());
+    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
+        assert_eq!(dir, wdir);
+        assert_eq!(
+            key,
+            &wkey.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
+            "{dir}"
+        );
+    }
+    let count = |chapters: &[&str]| {
+        let mut counts = std::collections::BTreeMap::new();
+        for l in m
+            .lessons()
+            .filter(|l| chapters.contains(&l.chapter_dir.as_str()))
+        {
+            for k in l.check.choice_key().unwrap_or_default() {
+                for letter in k.split(',') {
+                    *counts.entry(letter.to_string()).or_insert(0) += 1;
+                }
+            }
+        }
+        counts.into_iter().collect::<Vec<(String, i32)>>()
+    };
+    assert_eq!(
+        count(&[CH4]),
+        [("a", 4), ("b", 5), ("c", 5), ("d", 4)].map(|(k, n)| (k.to_string(), n))
+    );
+    assert_eq!(
+        count(&[CH1, CH2, CH3, CH4]),
+        [("a", 8), ("b", 8), ("c", 9), ("d", 8)].map(|(k, n)| (k.to_string(), n))
     );
 }
 

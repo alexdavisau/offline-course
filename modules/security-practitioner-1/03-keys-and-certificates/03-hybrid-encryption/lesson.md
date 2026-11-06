@@ -15,11 +15,11 @@ hint = "which kind of encryption is fast enough for a whole page, and where woul
 [[check.items.options]]
 text = "a symmetric session key, agreed for this connection"
 correct = true
-why = "The handshake agrees a session key by Diffie–Hellman, and fast symmetric encryption, such as AES, protects every byte of the page with it."
+why = "In modern TLS, the handshake agrees a session key by Diffie–Hellman, and fast symmetric encryption, such as AES, protects every byte of the page with it."
 
 [[check.items.options]]
 text = "the server's RSA private key, as Sam says"
-why = "The private key only proves the server is genuine during the handshake. RSA is far too slow for a whole page, and anything a private key encrypts can be read by anyone with the public key."
+why = "In modern TLS, the private key only proves the server is genuine during the handshake. RSA is far too slow for a whole page, and anything a private key encrypts can be read by anyone with the public key."
 
 [[check.items.options]]
 text = "Lucia's password, which only she and the server know"
