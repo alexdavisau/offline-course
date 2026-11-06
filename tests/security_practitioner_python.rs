@@ -69,6 +69,7 @@ struct Variant {
     replace: Option<Vec<(String, String)>>,
     kdf: Option<String>,
     #[serde(default)]
+    #[cfg_attr(not(feature = "local"), allow(dead_code))]
     sandbox_only: bool,
 }
 
