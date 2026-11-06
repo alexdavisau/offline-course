@@ -23,7 +23,8 @@ why = "The normal control can't be used on these controllers, so a different one
 text = "deterrent"
 
 [[check.items.options]]
-text = "corrective"
+text = "detective"
+why = "The jump host's monitoring is detective, but what the segment is for is to stand in for the multi-factor sign-in the controllers can't have."
 +++
 # Six types of control
 
@@ -52,4 +53,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Compensating is the only right pick: the separate segment stands in for multi-factor sign-in, which the controllers can't use. Directive is the tempting wrong one (it's the newest-sounding word); deterrent and corrective fail.
+One question, four options. Compensating is the only right pick: the separate segment stands in for multi-factor sign-in, which the controllers can't use. Detective is the tempting wrong one: the jump host is monitored, but the question asks what the control is in relation to the missing multi-factor sign-in. Directive (nobody is told to do anything) and deterrent fail.

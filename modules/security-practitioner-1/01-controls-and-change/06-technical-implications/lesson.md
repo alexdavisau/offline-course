@@ -23,7 +23,8 @@ correct = true
 why = "An allow list blocks whatever it doesn't name, so the new server stays blocked until the change adds it."
 
 [[check.items.options]]
-text = "restart every laptop"
+text = "add a deny-list rule for the new server"
+why = "A deny-list rule blocks what it names. The firewall here uses an allow list, and the new server needs letting through, not blocking."
 +++
 # Technical implications of a change
 
@@ -32,9 +33,9 @@ text = "restart every laptop"
 A change touches more than the thing being changed. Before approval, check:
 
 - **Allow lists and deny lists.** An **allow list** permits only what it names and blocks the rest; a **deny list** blocks what it names and permits the rest. A new system may need adding to one, or it won't work, or won't be protected.
-- **Restricted activities**: what nobody may do during the change (such as editing the same system).
+- **Restricted activities**: only the approved work is done; anything outside the change's scope waits for its own approval.
 - **Downtime**: how long users lose the service, and whether that fits the window.
-- **Restarts**: a **service restart** restarts a background service (a web server, say), interrupting everything that uses it; an **application restart** restarts only the one program, which affects fewer people.
+- **Restarts**: a **service restart** restarts a background service (a web server, say) and everything it hosts; an **application restart** restarts only the one program whose settings changed.
 - **Legacy applications**: old software that can't take the change, which may need to stay behind or be isolated.
 
 ## Example
@@ -49,4 +50,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Adding the server to the allow list is the only right pick. "Nothing" is the tempting wrong one (that's a deny list, the Example's case). Turning the allow list off and restarting laptops fail.
+One question, four options. Adding the server to the allow list is the only right pick. "Nothing" is the tempting wrong one (that's a deny list, the Example's case). Turning the allow list off fails, and so does adding a deny-list rule (it would block the server, and this firewall uses an allow list).

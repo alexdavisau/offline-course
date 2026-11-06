@@ -18,7 +18,7 @@ Before a change is approved, someone works out its **impact**:
 - **Who's affected?** The people who use those systems, and when.
 - **What could fail?** And how bad that would be.
 
-A **dependency table** helps: one row per system, listing what each one needs. To find a change's reach, look down the table for every row that names the thing being changed. A system that needs something else, not the changed thing, isn't affected.
+A **dependency table** helps: one row per system, listing what each one needs. To find a change's reach, look down the table for every row that names the thing being changed. A system whose row doesn't name it can still be hit through one that does, so follow those links too when you plan the change.
 
 ## Example
 

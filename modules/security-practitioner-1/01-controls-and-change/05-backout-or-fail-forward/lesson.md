@@ -20,10 +20,12 @@ text = "fail forward: keep trying fixes until it works"
 why = "Failing forward makes sense when going back is worse or impossible, and the fix is known. Here neither is true, and the window is running out."
 
 [[check.items.options]]
-text = "leave it half-done until morning"
+text = "start the upgrade again from the beginning"
+why = "Starting again repeats a step that just failed, with no fix known, and eats the time the backout needs."
 
 [[check.items.options]]
-text = "ask users to test it"
+text = "restore the backup after the window, in the morning"
+why = "The backup is the right tool, but after 4 am people need the system: back out inside the window."
 +++
 # Back out or fail forward
 
@@ -49,4 +51,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Backing out to the 1 am state is the only right pick: a tested backout fits in the window and the fix is unknown. Failing forward is the tempting wrong one. Leaving it half-done and asking users to test fail.
+One question, four options. Backing out to the 1 am state is the only right pick: a tested backout fits in the window and the fix is unknown. Failing forward is the tempting wrong one. Starting again from the beginning fails (it repeats the failure with no fix), and so does restoring after the window (people need the system by then).

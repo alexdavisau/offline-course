@@ -106,6 +106,15 @@ fn part_1_chapter_1_answers() {
             "tls_min, because it appears with - and +",
             "tls_min (it went from 1.0 to 1.2)",
             "tls_min because the minimum was raised",
+            "tls_min 1.2",
+            "tls_min: 1.0 to 1.2",
+            "tls_min to 1.2",
+            "tls_min_version",
+            "minimum TLS version 1.2",
+            "tls_min, from 1.0 to 1.2",
+            "tls_min from 1.0 to 1.2",
+            "tls_min 1.0 -> 1.2",
+            "tls_min as their minimum was raised",
         ],
         &[
             "1.2",
@@ -119,6 +128,10 @@ fn part_1_chapter_1_answers() {
             "backup_hour",
             "tls_min and port",
             "not tls_min",
+            "tls_min = 1.2, port = 443",
+            "tls_min from 1.0 to 1.2 and port to 8443",
+            "tls_min changed and so did port",
+            "tls_min = high",
         ],
     );
 
@@ -144,6 +157,17 @@ fn part_1_chapter_1_answers() {
             "the scanners, because their firmware only speaks TLS 1.0",
             "scanners since the firmware is old",
             "the scanners (firmware)",
+            "the depot scanners",
+            "depot scanners",
+            "the warehouse scanners",
+            "hand-held scanners",
+            "hand held scanners",
+            "the barcode scanners",
+            "handheld devices",
+            "scanner devices",
+            "the handheld scanner devices",
+            "the scanners at depots",
+            "the scanners as their firmware is old",
         ],
         &[
             "the tracking app",
@@ -155,6 +179,9 @@ fn part_1_chapter_1_answers() {
             "TLS 1.0",
             "firmware",
             "the scanners and the app",
+            "the test scanner",
+            "not the scanners",
+            "the scanners' firmware",
             "",
         ],
     );
@@ -177,6 +204,10 @@ fn part_1_chapter_1_answers() {
             "Backout plan.",
             "It's the backout plan",
             "a backout plan, because rollback says none",
+            "a tested backout plan",
+            "the backout plan is missing",
+            "backout procedure",
+            "rollback steps",
         ],
         &[
             "testing", "approval", "backup", "a backup", "the date", "tested",
@@ -212,6 +243,15 @@ fn part_1_chapter_1_answers() {
             "the board",
             "the change advisory board (CAB)",
             "the CAB, since it's a normal change",
+            "CAB, chaired by Hugo",
+            "the board, chaired by Hugo",
+            "Hugo, the IT service manager",
+            "Hugo's CAB",
+            "Hugo Brandt's board",
+            "the change board",
+            "change approval board",
+            "change control board",
+            "Hugo and the CAB",
         ],
         &[
             "sam",
@@ -220,6 +260,7 @@ fn part_1_chapter_1_answers() {
             "nobody",
             "the database vendor",
             "hugo and sam",
+            "the board of directors",
         ],
     );
     trial(
@@ -239,6 +280,8 @@ fn part_1_chapter_1_answers() {
             "Directive.",
             "It's directive",
             "directive, because it tells staff what to do",
+            "a directive sign",
+            "directive type",
         ],
         &[
             "deterrent",
@@ -279,6 +322,10 @@ fn part_1_chapter_1_answers() {
             "restart the application",
             "an application restart",
             "application restart, because only the app changed",
+            "restart the booking app",
+            "restart the booking application",
+            "application restart only",
+            "application restart, not a service restart",
         ],
         &[
             "service restart",
@@ -312,7 +359,8 @@ fn part_1_chapter_1_choice_keys() {
     }
 }
 
-/// The adventure plays to every ending (AUTHORING section 15; plan section
+/// The adventure plays to every ending, one good (reached by two routes)
+/// and three fatal (AUTHORING section 15; plan section
 /// 31, item 6): the computed best path is the plan's, each ending's path
 /// replays, and each fatal ending's "Go back" step is on that path and is
 /// the scene whose choice sealed it.
@@ -349,13 +397,19 @@ fn the_friday_change_plays_to_every_ending() {
                 "ask-ben",
                 "same-night",
                 "backout",
-                "tonight",
                 "rescheduled",
             ]),
             Ending::Good,
             None,
         ),
         (p(&["start", "push-now"]), Ending::Fatal, Some("start")),
+        (
+            p(&[
+                "start", "request", "depmap", "staging", "ask-ben", "backout", "tonight",
+            ]),
+            Ending::Fatal,
+            Some("backout"),
+        ),
         (
             p(&[
                 "start",
@@ -387,7 +441,7 @@ fn the_friday_change_plays_to_every_ending() {
         .map(|sc| sc.id.clone())
         .collect();
     assert_eq!(reached, all);
-    // The good endings rest on the fact the final question asks about.
+    // The good ending rests on the fact the final question asks about.
     let st = replay(&s, &best).unwrap();
     assert!(st.facts.contains(&"legacy-firmware".to_string()));
 }

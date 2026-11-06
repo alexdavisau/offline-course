@@ -4,11 +4,13 @@ work_area = "answer"
 
 [check]
 type = "answer"
-# The setting's name: tls_min, tls min, tls-min, tls minimum, minimum tls,
-# with "setting", "version", "value" or "line" after it, its new value
-# ("tls_min = 1.2") or "changed from 1.0 to 1.2"; lead-ins and a reason
-# allowed, as in every word answer in this course.
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((tls[\s_-]?min(imum)?|min(imum)?[\s_-]tls)(\s+(version|setting|value|line))?(\s*=.*|\s+(changed|went|was|raised|moved|from)\b.*)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+# The setting's name: tls_min, tls min, tls-min, tls_min_version, tls
+# minimum, minimum tls, with "setting", "version", "value" or "line" after
+# it, then optionally its value or change, numbers only ("= 1.2", "1.2",
+# ": 1.0 to 1.2", "to 1.2", ", from 1.0 to 1.2", "changed from 1.0 to 1.2",
+# "1.0 -> 1.2"); lead-ins and a reason allowed, as in every word answer in
+# this course. A second setting after it ("and port", ", port = 443") fails.
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((tls[\s_-]?min(imum)?(_version)?|min(imum)?[\s_-]tls)(\s+(version|setting|value|line))?(\s*[:=,]?\s*((changed|went|was\s+(raised|changed)|raised|moved)\b\s*)?((from\s+)?\d(\.\d)?(\s*(->|→|to)\s*\d(\.\d)?)?|(to|->|→)\s*\d(\.\d)?)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "the answer is the name before the equals sign, not the number after it."
 +++
@@ -58,4 +60,4 @@ Look for the line that appears twice, once with `-` and once with `+`.
 
 ## Check
 
-The answer must be the setting's name: tls_min (also accepted, ignoring capitals: tls min, tls-min, tls minimum, minimum TLS, the tls_min setting, the minimum TLS version, tls_min = 1.2, tls_min changed from 1.0 to 1.2, lead-ins such as It's tls_min, and a short reason after it). 1.2 and 1.0 fail (values, not the setting); tls fails; site, port and retry fail (unchanged lines); backup_hour fails (the Example's setting).
+The answer must be the setting's name: tls_min (also accepted, ignoring capitals: tls min, tls-min, tls minimum, minimum TLS, the tls_min setting, the minimum TLS version, tls_min_version, tls_min = 1.2, tls_min 1.2, tls_min to 1.2, tls_min: 1.0 to 1.2, tls_min changed from 1.0 to 1.2, lead-ins such as It's tls_min, and a short reason after it). 1.2 and 1.0 fail (values, not the setting); tls fails; site, port and retry fail (unchanged lines); backup_hour fails (the Example's setting); a second setting after it (tls_min and port, tls_min = 1.2, port = 443) fails.

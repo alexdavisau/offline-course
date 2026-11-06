@@ -9,19 +9,19 @@ type = "answers"
 
 [[check.items]]
 label = "The missing part of the request"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((back[\s-]?out|roll[\s-]?back)(\s+plan)?|way\s+back)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((tested\s+)?((back[\s-]?out|roll[\s-]?back)(\s+(plan|procedure|steps))?|way\s+back)(\s+(is|was)\s+missing)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
-hint = "it says what happens if the upgrade goes wrong. Which line is empty?"
+hint = "which part of a change plan does the request leave out?"
 
 [[check.items]]
 label = "Change type, given it's planned and reviewed"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(normal(\s+change)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(normal(\s+change)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "it isn't pre-approved, and nothing is broken."
 
 [[check.items]]
 label = "Who approves it"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(change\s+advisory\s+board|cab|hugo(\s+brandt)?|hugo[’']?s\s+board|board)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((hugo(\s+brandt)?[’']?s\s+)?(cab|board|change\s+(advisory|approval|control)\s+board|change\s+board)|hugo(\s+brandt)?(\s+and\s+the\s+(cab|board|change\s+advisory\s+board))?)(\s*,?\s*(chaired|led|run)\s+by\s+hugo(\s+brandt)?|\s*,\s*the\s+it\s+service\s+manager|\s+and\s+hugo(\s+brandt)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "the person asking for a change doesn't approve it."
 
@@ -33,19 +33,19 @@ hint = "count the systems the request names, not the database itself."
 
 [[check.items]]
 label = "The reminder sign's control type"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(directive(\s+control)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(directive(\s+(control|sign|type))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
-hint = "the sign tells staff what to do; it doesn't stop anyone or warn them off."
+hint = "compare it with the library sign in **Six types of control**: does this one warn people off, or something else?"
 
 [[check.items]]
 label = "The document to update if the database moves server"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((network|architecture|system)\s+)?diagrams?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((network|architecture|system)\s+)?diagrams?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "which document shows where each server is?"
 
 [[check.items]]
 label = "Stretch: the restart needed when only the booking app's settings change"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((application|app)(\s+restart)?|restart(\s+the)?\s+(application|app))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((application|app)(\s+restart)?(\s+only)?|restart(\s+the)?(\s+booking)?\s+(application|app)(\s+only)?)(\s*,?\s*not\s+(a\s+)?service(\s+restart)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "only one program changed, not a background service."
 optional = true
@@ -58,15 +58,15 @@ This is the chapter's project. There's no new idea in it. Sam has sent a change 
 
 ## Example
 
-One line from a dental practice's review of a different request:
+One line from a dental practice's change request, and one box of its review:
 
 > "The appointment server crashed at 9 am and patients can't book. Restart it now."
 
 | Box | Answer |
 |---|---|
-| Change type | emergency (an outage, fixed now, reviewed afterwards) |
+| Change type | emergency |
 
-Ask what each line of the request tells you, and what's missing from it.
+It's an outage, fixed now and reviewed afterwards. Ask what each line of the request tells you, and what's missing from it.
 
 ## Try it
 
@@ -77,7 +77,6 @@ Change:  upgrade the booking database
 When:    Saturday, 1 am to 3 am
 Tested:  yes, in staging
 Affects: booking, tracking app
-Rollback: none listed
 Note:    a sign goes on the booking
          screens reminding staff not
          to start bookings during
@@ -105,12 +104,12 @@ For the systems affected, count what the "Affects" line names. For the sign, ask
 
 Six required boxes and one stretch, each matched on its own, ignoring capitals; each answer may be followed by a short reason:
 
-- the missing part: backout plan (also a backout plan, back-out plan, backout, rollback, rollback plan, a way back; testing and backup fail);
+- the missing part: backout plan (also a backout plan, a tested backout plan, back-out plan, backout, backout procedure, rollback, rollback plan, rollback steps, a way back, the backout plan is missing; testing and backup fail);
 - change type: normal (also a normal change; standard and emergency fail);
-- who approves: the change advisory board (also CAB, the CAB, the board, Hugo, Hugo Brandt, Hugo's board; Sam and Tom fail);
+- who approves: the change advisory board (also CAB, the CAB, the board, the change board, change approval board, change control board, Hugo, Hugo Brandt, Hugo's board or CAB, Hugo Brandt's board, Hugo and the CAB, CAB, chaired by Hugo, Hugo, the IT service manager; Sam, Tom, Hugo and Sam, and the board of directors fail);
 - systems affected: 2 (number match: 2, two, 2 systems; 1 and 3 fail);
-- the sign: directive (also a directive control; deterrent and preventive fail);
+- the sign: directive (also a directive control, a directive sign, directive type; deterrent and preventive fail);
 - the document: network diagram (also diagram, diagrams, the network diagram, architecture diagram, system diagram; policy fails);
-- stretch: application restart (also application, app restart, restart the application; service restart and reboot fail).
+- stretch: application restart (also application, app restart, restart the application, restart the booking app, application restart only, application restart, not a service restart; service restart and reboot fail).
 
 It draws on: Four categories of control; Six types of control; Who approves a change; Impact analysis; Back out or fail forward; Technical implications of a change; and Document the change.

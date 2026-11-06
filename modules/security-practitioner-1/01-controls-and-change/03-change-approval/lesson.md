@@ -18,10 +18,11 @@ why = "Approval comes from someone other than the person asking, so a second set
 text = "nobody: it's routine"
 
 [[check.items.options]]
-text = "the database vendor"
+text = "Hugo alone, as IT service manager"
+why = "One manager doesn't approve a normal change on his own: the board reviews it, so the people it affects get a say."
 
 [[check.items.options]]
-text = "the change advisory board, after review"
+text = "the change advisory board"
 correct = true
 why = "It's a normal change: planned, not pre-approved, not urgent. Normal changes go to the change advisory board."
 +++
@@ -45,10 +46,10 @@ So a reset is a **standard change**: pre-approved, no board review needed.
 
 ## Try it
 
-Larkspur's change advisory board is chaired by **Hugo Brandt**, the IT service manager. It meets every Tuesday.
+**Hugo Brandt** is Larkspur's IT service manager. He chairs the change advisory board, which meets every Tuesday.
 
 Read the question, pick an answer, then press **Check**. Press **Reset** to clear your pick.
 
 ## Check
 
-One question, four options. The change advisory board is the only right pick: a planned change that isn't pre-approved is a normal change. Sam, as the expert, is the tempting wrong one (requester approving their own change). Nobody and the vendor fail.
+One question, four options. The change advisory board is the only right pick: a planned change that isn't pre-approved is a normal change. Sam, as the expert, is the tempting wrong one (requester approving their own change). Hugo alone fails (one manager, not the board, and the board is what reviews a normal change); nobody fails.
