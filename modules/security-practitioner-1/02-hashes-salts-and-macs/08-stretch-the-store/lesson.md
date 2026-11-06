@@ -15,7 +15,7 @@ python = "main.py"
 
 ## Concept
 
-Real code stretches with `hashlib.pbkdf2_hmac`, or a bcrypt or Argon2 library. **This course's Python doesn't have `pbkdf2_hmac`**, so `kdf.py` in your folder does the same job, byte for byte. Your own Python may have it, so it can work when you press **Run** and still fail the check: use `kdf.py`.
+Real code stretches with `hashlib.pbkdf2_hmac`, or a bcrypt or Argon2 library. **This course's Python doesn't have `pbkdf2_hmac`**, so `kdf.py` in your folder does the same job, byte for byte. The check can't use it, even if **Run** worked because your own Python has it: use `kdf.py`.
 
 - `import kdf` brings in `kdf.py` from the same folder: the file's name, without `.py`.
 - `kdf.pbkdf2_sha256(pw, salt, n)` gives back 32 bytes, stretched from the password `pw` and the salt over `n` iterations. Password and salt can be text.

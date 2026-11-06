@@ -67,3 +67,14 @@ name = "verdicts the wrong way round"
 verdict = "fail"
 message = "which isn't right"
 replace = [["print(\"valid\")\n    else:\n        print(\"forged\")", "print(\"forged\")\n    else:\n        print(\"valid\")"]]
+
+[[variant]]
+name = "a length guard and a last-item test"
+verdict = "pass"
+replace = [["for i in range(len(messages)):\n", "if len(messages) != len(tags):\n    print(\"mismatch\")\nfor i in range(len(messages)):\n    if i == len(messages) - 1:\n        pass\n"]]
+
+[[variant]]
+name = "a length guard, but != on the tags"
+verdict = "fail"
+message = "hmac.compare_digest(a, b), not =="
+replace = [["for i in range(len(messages)):\n", "if len(messages) != len(tags):\n    print(\"mismatch\")\nfor i in range(len(messages)):\n"], ["    if hmac.compare_digest(expected, tags[i]):\n        print(\"valid\")\n    else:\n        print(\"forged\")", "    if tags[i] != expected:\n        print(\"forged\")\n    else:\n        print(\"valid\")"]]

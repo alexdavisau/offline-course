@@ -18,7 +18,7 @@ python = "main.py"
 `import secrets` brings in Python's module for security-grade random values:
 
 - `secrets.token_hex(16)` gives 16 random bytes as 32 hex characters: a good salt.
-- Use `secrets`, never `random`, for anything security depends on. `random` is built for games and simulations: anyone who sees a few of its numbers can work out the rest.
+- Use `secrets`, never `random`, for anything security depends on. `random` is built for games and simulations: anyone who sees enough of its output (624 of its 32-bit numbers, for Python's) can work out every number that follows.
 
 A store keeps the salt and the hash together in one text, with a `$` between them. To take a record apart, `.split("$")` cuts it at each `$`:
 

@@ -14,7 +14,7 @@ hint = "each guess now costs as many hashes as there are iterations. Does that m
 
 SHA-256 is built to be fast, and that helps an attacker: a rig of graphics cards can try billions of password guesses a second against a stolen salted hash.
 
-**Key stretching** makes each guess expensive. Instead of hashing once, it repeats the work many times, the **iterations**, so every guess costs the attacker that many hashes. One login costs the server a fraction of a second; millions of guesses cost the attacker years.
+**Key stretching** makes each guess expensive. Instead of hashing once, it repeats the work many times, the **iterations**, so every guess costs the attacker that many hashes. One login costs the server a fraction of a second; for the attacker, billions of guesses a second become thousands.
 
 - **PBKDF2** repeats a keyed hash a set number of times. The count is stored with the record, so it can be raised as computers get faster.
 - **bcrypt** has a cost setting that does the same job.

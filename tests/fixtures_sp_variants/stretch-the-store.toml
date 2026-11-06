@@ -103,3 +103,20 @@ def pbkdf2_sha256(password, salt, iterations):
     return hashlib.sha256((password + salt).encode()).digest()
 '''
 replace = [["# Try them out: press Run.", "# Try them out: press Run!"]]
+
+[[variant]]
+name = "kdf.py edited to call pbkdf2_hmac"
+verdict = "fail"
+message = "kdf.py now calls hashlib.pbkdf2_hmac"
+kdf = '''
+import hashlib
+
+
+def pbkdf2_sha256(password, salt, iterations):
+    if isinstance(password, str):
+        password = password.encode()
+    if isinstance(salt, str):
+        salt = salt.encode()
+    return hashlib.pbkdf2_hmac("sha256", password, salt, iterations)
+'''
+replace = [["# Try them out: press Run.", "# Try them out: press Run!"]]

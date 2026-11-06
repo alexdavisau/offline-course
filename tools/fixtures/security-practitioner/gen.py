@@ -23,8 +23,8 @@ Part 1, Hashes, salts and MACs:
 - stretch-the-store and password-store: kdf.py, the course's pure-Python
   PBKDF2-HMAC-SHA256 (the sandbox's Python has no hashlib.pbkdf2_hmac).
 - password-store: store.txt, one name:record line per member of staff. Planted:
-  six old records (unsalted SHA-256 hex) and two new ones
-  (pbkdf2$10000$<salt>$<hash>).
+  six old records (unsalted SHA-256 hex), Joy's and Kenji's identical because
+  they share a password, and two new ones (pbkdf2$10000$<salt>$<hash>).
 
 To add a chapter: write a function like part1_hashes() that calls write(), and
 add it to CHAPTERS.
@@ -134,6 +134,7 @@ WORDS = ["harbour", "copper", "lantern", "meadow", "pallet", "willow", "granite"
 # Six old records (before the upgrade) and two new (Sam and Rosa joined since).
 STAFF_OLD = ["ben", "joy", "kenji", "lucia", "nadia", "tom"]
 STAFF_NEW = ["sam", "rosa"]
+SHARED = ("joy", "kenji")  # one password, two identical old records
 
 
 def firmware_file(rng, device):
@@ -178,8 +179,14 @@ def part1_hashes():
 
     stretch = kdf_function()
     lines = []
+    passwords = {}
     for name in STAFF_OLD:
         pw = password(rng)
+        if name == SHARED[1]:
+            # Planted: Kenji chose the same password as Joy, so their old records
+            # are identical (the salts lesson's question says so).
+            pw = passwords[SHARED[0]]
+        passwords[name] = pw
         lines.append(f"{name}:{hashlib.sha256(pw.encode()).hexdigest()}")
         FACTS.append(f"password-store: {name} (old) {pw}")
     for name in STAFF_NEW:

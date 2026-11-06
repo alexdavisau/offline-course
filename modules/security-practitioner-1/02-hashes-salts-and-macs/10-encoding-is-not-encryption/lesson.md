@@ -38,7 +38,7 @@ text = "obfuscated: hidden well enough for a chat inside Larkspur"
 
 ## Concept
 
-Three ways of changing how data looks, and none of them keeps a secret:
+Two ways of changing how data looks, and neither keeps a secret:
 
 - **Encoding** writes bytes in another form so they travel safely as plain text. **Base64** is the common one: letters, digits, `+` and `/`, often ending in `=` padding. Anyone can reverse it, with no key:
 
@@ -47,8 +47,7 @@ Three ways of changing how data looks, and none of them keeps a secret:
   print(base64.b64encode(b"hi"))   # b'aGk='
   ```
 
-- **Obfuscation** makes something hard to understand without a key: scrambled code, renamed variables, a value reversed. It slows a casual reader and stops nobody determined.
-- **Steganography** hides data inside something else, such as a message in an image's pixels. Its protection is that nobody knows to look.
+- **Obfuscation** makes something hard to understand, using a trick rather than a key: scrambled code, renamed variables, a value reversed. Anyone who learns the trick can undo it. The exam counts **steganography** as a kind of obfuscation: data hidden inside something else, such as a message in an image's pixels, protected only by nobody knowing to look.
 
 **Encryption** needs a key to reverse, and **hashing** can't be reversed at all. When you meet a "protected" value, ask what it would take to get the original back.
 

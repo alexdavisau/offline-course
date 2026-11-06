@@ -25,7 +25,9 @@ NEW = [
     ("marble-kestrel-64", 2000, "0f1e2d3c4b5a69788796a5b4c3d2e1f0", "3c1311309392bfbf348c393264ae103cad6aadd2623da0d7ece34357611edea5"),
     ("copper-tundra-15", 1000, "aa55aa55aa55aa55aa55aa55aa55aa55", "966b9a028c1c613c214d2a1f160df3731f60308bc196e751c0b636f866a3eb95"),
 ]
-NEW_RECORD = re.compile(r"pbkdf2\$10000\$[0-9a-f]{32}\$[0-9a-f]{64}")
+# A stretched record at any count; the count must be at least 10,000 (more is fine).
+STRETCHED = re.compile(r"pbkdf2\$([1-9][0-9]*)\$[0-9a-f]{32}\$[0-9a-f]{64}")
+MIN_ITERATIONS = 10000
 
 
 def old_record(password):
@@ -51,8 +53,14 @@ def login(m, password, record, what):
 
 
 def verifies(record, password):
-    salt, digest = record.split("$")[2:]
-    return digest == cc.pbkdf2_sha256(password, salt, 10000).hex()
+    count, salt, digest = record.split("$")[1:]
+    return digest == cc.pbkdf2_sha256(password, salt, int(count)).hex()
+
+
+def count_of(record):
+    """The iteration count of a well-formed stretched record, else None."""
+    match = STRETCHED.fullmatch(record) if isinstance(record, str) else None
+    return int(match.group(1)) if match else None
 
 
 def run():
@@ -79,12 +87,15 @@ def run():
             got = login(m, pw, old_record(pw), "the right password on an old record")
             if got is None:
                 return "login gave back None for the right password on an old record, so there's nothing to upgrade yet"
-            if not isinstance(got, str) or not NEW_RECORD.fullmatch(got):
+            count = count_of(got)
+            if count is None:
                 if got == old_record(pw):
                     return "login gave back the old record unchanged: make a new stretched record from the password and give that back"
                 return f"login gave back {got!r} for an old record: it should be a new record, pbkdf2$10000$salt$hash (salt 32 hex, hash 64 hex)"
+            if count < MIN_ITERATIONS:
+                return f"the new record uses {count} iterations: use at least 10000"
             if not verifies(got, pw):
-                return "the new record's hash isn't kdf.pbkdf2_sha256(password, salt, 10000) in hex, with the salt's text as it is"
+                return "the new record's hash isn't kdf.pbkdf2_sha256(password, salt, iterations) in hex, with the salt's text as it is"
             seen.append(got)
         if seen[0] == seen[1]:
             return "two upgrades of the same old record gave the same new record: make a fresh salt for every record"
@@ -95,8 +106,12 @@ def run():
             got = login(m, pw, record, f"the right password on a new record ({iterations} iterations)")
             if got is None:
                 return f"login refused the right password on a new record made with {iterations} iterations: read the iterations and the salt from the record"
-            if got != record:
-                return f"login changed a new record ({iterations} iterations) on a right password: give back the same record, unchanged"
+            if got == record:
+                continue
+            # Upgrading a record to more iterations than it has is fine too.
+            count = count_of(got)
+            if count is None or count <= iterations or count < MIN_ITERATIONS or not verifies(got, pw):
+                return f"login changed a new record ({iterations} iterations) on a right password: give back the same record, unchanged (or a valid upgrade to more iterations)"
         return None
     if goal == "wrong":
         # Refusing everything would pass the cases below, so the right password must

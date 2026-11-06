@@ -26,23 +26,27 @@ A **manifest** lists each file's published hash beside its name, the way `sha256
 
 ## Example
 
+A program that reads itself, then splits a bakery's manifest line:
+
 ```python
-data = open("manifest.txt", "rb").read()
+data = open("main.py", "rb").read()
 print(len(data))
-lines = open("manifest.txt").read().splitlines()
+lines = open("main.py").read().splitlines()
 print(len(lines))
-print(lines[0].split()[1])
+print(lines[0])
+print("9f2c41ab  bakery-menu.txt".split())
 ```
 
-Output:
+Output, once these six lines are all of `main.py`:
 
 ```
-325
-4
-handheld.bin
+174
+6
+data = open("main.py", "rb").read()
+['9f2c41ab', 'bakery-menu.txt']
 ```
 
-The manifest is 325 bytes long and has 4 lines, and the second word of the first line is a file's name. Copy it into `main.py` and press **Run** to see it for yourself.
+The file is 174 bytes in 6 lines, and `.split()` cut the manifest line into its hash and its name. Copy it into `main.py` and press **Run** to see it for yourself.
 
 ## Try it
 

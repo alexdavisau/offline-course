@@ -22,9 +22,14 @@ import sys
 import checkkit
 
 KDF_MESSAGE = (
-    "the course's Python has no hashlib.pbkdf2_hmac (or scrypt): it worked when "
-    "you pressed Run because your own Python has it, but the check can't use it. "
-    "Use kdf.pbkdf2_sha256 from kdf.py instead, as the Concept shows"
+    "the course's Python has no hashlib.pbkdf2_hmac (or scrypt), so the check "
+    "can't use it, even if Run worked in your own Python. Use kdf.pbkdf2_sha256 "
+    "from kdf.py instead, as the Concept shows"
+)
+KDF_FILE_MESSAGE = (
+    "kdf.py now calls hashlib.pbkdf2_hmac (or scrypt), which the course's Python "
+    "doesn't have, so the check can't use it, even if Run worked in your own Python. "
+    "Put kdf.py back as it came: its plain-Python version does the same job"
 )
 _KDF_NAMES = ("pbkdf2_hmac", "scrypt")
 
@@ -99,17 +104,68 @@ def calls(path, name):
     return False
 
 
+_DIGEST_CALLS = ("hexdigest", "hex", "digest", "pbkdf2_sha256")
+_TAG_LIKE = ("tag", "digest", "hash", "record", "stored", "expected")
+
+
+def _is_numeric(node):
+    """A side that is plainly a number: a numeric literal, len(...) or int(...), or arithmetic."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (int, float)) and not isinstance(node.value, bool)
+    if isinstance(node, ast.BinOp) or isinstance(node, ast.UnaryOp):
+        return True
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("len", "int")
+
+
+def _digest_names(t):
+    """Names that hold a hash or a tag: named like one (tag, digest, hash, record,
+    stored, expected), or assigned from a digest call (.hexdigest(), .hex(),
+    .digest(), kdf.pbkdf2_sha256) or from another such name (parts = record.split("$"))."""
+    names = set()
+    for n in ast.walk(t):
+        for name in [n.id] if isinstance(n, ast.Name) else [a.arg for a in n.args.args] if isinstance(n, ast.FunctionDef) else []:
+            if name != "hashlib" and any(w in name.lower() for w in _TAG_LIKE):
+                names.add(name)
+    assigns = [n for n in ast.walk(t) if isinstance(n, ast.Assign)]
+    changed = True
+    while changed:
+        changed = False
+        for a in assigns:
+            if not _is_numeric(a.value) and _digest_like(a.value, names):
+                for target in a.targets:
+                    for n in ast.walk(target):
+                        if isinstance(n, ast.Name) and n.id not in names:
+                            names.add(n.id)
+                            changed = True
+    return names
+
+
+def _digest_like(node, names):
+    for n in ast.walk(node):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _DIGEST_CALLS:
+            return True
+        if isinstance(n, ast.Name) and n.id in names:
+            return True
+    return False
+
+
 def compares_values(path):
-    """True if an == or != compares two worked-out values: neither side is a plain
-    constant (a string, a number, None). `parts[0] == "pbkdf2"` and `len(x) != 64`
-    are fine; `digest == tag` isn't."""
-    for n in ast.walk(tree(path)):
+    """True if an == or != compares a hash or a tag: one side is digest-like (a
+    .hexdigest(), .hex() or .digest() call, kdf's result, or a name holding a
+    hash, a tag, a record or a part of one) and neither side is a constant or
+    plainly a number. `parts[0] == "pbkdf2"`, `len(tags) != 3` and
+    `int(parts[1]) < 10000` are fine; `digest == parts[3]` isn't."""
+    t = tree(path)
+    names = _digest_names(t)
+    for n in ast.walk(t):
         if isinstance(n, ast.Compare):
             sides = [n.left] + list(n.comparators)
             for op, a, b in zip(n.ops, sides, sides[1:]):
-                if isinstance(op, (ast.Eq, ast.NotEq)) and not (
-                    isinstance(a, ast.Constant) or isinstance(b, ast.Constant)
-                ):
+                if not isinstance(op, (ast.Eq, ast.NotEq)):
+                    continue
+                if isinstance(a, ast.Constant) or isinstance(b, ast.Constant) or _is_numeric(a) or _is_numeric(b):
+                    continue
+                if _digest_like(a, names) or _digest_like(b, names):
                     return True
     return False
 
@@ -120,22 +176,27 @@ def uses_random(path):
 
 
 RANDOM_MESSAGE = (
-    "make the salt with secrets (secrets.token_hex(16)), not random: random's "
-    "numbers can be worked out by anyone who sees a few of them"
+    "make the salt with secrets (secrets.token_hex(16)), not random: anyone who "
+    "sees enough of random's output (624 of its 32-bit numbers) can work out "
+    "every number that follows"
 )
 
 
 def kdf_guard(path):
-    """Fail with KDF_MESSAGE if main.py uses pbkdf2_hmac or scrypt, and from now on
+    """Fail with KDF_MESSAGE if main.py (or the kdf.py beside it) uses pbkdf2_hmac
+    or scrypt, and from now on
     turn any fail line that names them (a crash in the sandbox) into it too."""
     real_report = checkkit.report
 
     def report(failures):
-        real_report([KDF_MESSAGE if any(k in f for k in _KDF_NAMES) else f for f in failures])
+        real_report([KDF_MESSAGE if f != KDF_FILE_MESSAGE and any(k in f for k in _KDF_NAMES) else f for f in failures])
 
     checkkit.report = report
     if any(uses_name(path, k) for k in _KDF_NAMES):
         checkkit._stop(KDF_MESSAGE)
+    kdf = os.path.join(os.path.dirname(path), "kdf.py")
+    if os.path.exists(kdf) and any(uses_name(kdf, k) for k in _KDF_NAMES):
+        checkkit._stop(KDF_FILE_MESSAGE)
 
 
 def work_path(name="main.py"):

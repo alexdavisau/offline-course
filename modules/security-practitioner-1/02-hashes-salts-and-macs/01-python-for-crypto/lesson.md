@@ -29,9 +29,9 @@ The tools come in **modules**, files of ready-made code. `import hashlib` at the
 ## Example
 
 ```python
-city = "Zürich"
-data = city.encode()
-print(len(city))
+price = "€20"
+data = price.encode()
+print(len(price))
 print(len(data))
 print(data)
 ```
@@ -39,12 +39,12 @@ print(data)
 Output:
 
 ```
-6
-7
-b'Z\xc3\xbcrich'
+3
+5
+b'\xe2\x82\xac20'
 ```
 
-`ü` became two bytes, shown as `\xc3\xbc`. The other five letters are one byte each.
+The euro sign is one character but three bytes, shown as `\xe2\x82\xac`; the digits are one byte each. Accented letters take two bytes; symbols like `€` take three, and emoji four.
 
 ## Try it
 
@@ -58,7 +58,7 @@ Type a whole number, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 
-Count the bytes, not the letters. Look at the Example to see what an accented letter does.
+Count the bytes, not the letters. Look at the Concept's `naïve` to see what an accented letter does.
 
 ## Check
 
