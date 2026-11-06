@@ -60,7 +60,10 @@ fn trial(m: &Module, dir: &str, item: Option<usize>, pass: &[&str], fail: &[&str
         assert!(passes(m, dir, item, a), "{dir} {item:?}: {a:?} should pass");
     }
     for a in fail {
-        assert!(!passes(m, dir, item, a), "{dir} {item:?}: {a:?} should fail");
+        assert!(
+            !passes(m, dir, item, a),
+            "{dir} {item:?}: {a:?} should fail"
+        );
     }
 }
 
@@ -175,7 +178,9 @@ fn part_1_chapter_1_answers() {
             "It's the backout plan",
             "a backout plan, because rollback says none",
         ],
-        &["testing", "approval", "backup", "a backup", "the date", "tested"],
+        &[
+            "testing", "approval", "backup", "a backup", "the date", "tested",
+        ],
     );
     trial(
         &m,
@@ -208,7 +213,14 @@ fn part_1_chapter_1_answers() {
             "the change advisory board (CAB)",
             "the CAB, since it's a normal change",
         ],
-        &["sam", "tom", "the vendor", "nobody", "the database vendor", "hugo and sam"],
+        &[
+            "sam",
+            "tom",
+            "the vendor",
+            "nobody",
+            "the database vendor",
+            "hugo and sam",
+        ],
     );
     trial(
         &m,
@@ -228,7 +240,13 @@ fn part_1_chapter_1_answers() {
             "It's directive",
             "directive, because it tells staff what to do",
         ],
-        &["deterrent", "preventive", "detective", "compensating", "managerial"],
+        &[
+            "deterrent",
+            "preventive",
+            "detective",
+            "compensating",
+            "managerial",
+        ],
     );
     trial(
         &m,
@@ -243,7 +261,12 @@ fn part_1_chapter_1_answers() {
             "the system diagram",
             "the network diagram, since the server moves",
         ],
-        &["policy", "the change request", "the SOP", "the backout plan"],
+        &[
+            "policy",
+            "the change request",
+            "the SOP",
+            "the backout plan",
+        ],
     );
     trial(
         &m,
@@ -257,7 +280,12 @@ fn part_1_chapter_1_answers() {
             "an application restart",
             "application restart, because only the app changed",
         ],
-        &["service restart", "reboot", "restart the server", "a full restart"],
+        &[
+            "service restart",
+            "reboot",
+            "restart the server",
+            "a full restart",
+        ],
     );
 }
 
@@ -298,19 +326,44 @@ fn the_friday_change_plays_to_every_ending() {
     let s = load_story(&l.dir).unwrap_or_else(|e| panic!("{e:?}"));
     let p = |ids: &[&str]| ids.iter().map(|i| i.to_string()).collect::<Vec<_>>();
 
-    let best = p(&["start", "request", "depmap", "staging", "ask-ben", "backout", "rescheduled"]);
+    let best = p(&[
+        "start",
+        "request",
+        "depmap",
+        "staging",
+        "ask-ben",
+        "backout",
+        "rescheduled",
+    ]);
     assert_eq!(best_path(&s).unwrap(), best);
 
     let endings = [
         (best.clone(), Ending::Good, None),
         (
-            p(&["start", "hugo", "emergency", "depmap", "ana", "ask-ben", "same-night", "backout", "tonight", "rescheduled"]),
+            p(&[
+                "start",
+                "hugo",
+                "emergency",
+                "depmap",
+                "ana",
+                "ask-ben",
+                "same-night",
+                "backout",
+                "tonight",
+                "rescheduled",
+            ]),
             Ending::Good,
             None,
         ),
         (p(&["start", "push-now"]), Ending::Fatal, Some("start")),
         (
-            p(&["start", "request", "depmap", "staging", "fail-forward-blind"]),
+            p(&[
+                "start",
+                "request",
+                "depmap",
+                "staging",
+                "fail-forward-blind",
+            ]),
             Ending::Fatal,
             Some("staging"),
         ),
