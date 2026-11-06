@@ -1,0 +1,340 @@
+//! Security Practitioner's typed answers (course plan section 31, item 8;
+//! AUTHORING section 13): every word (W) and number (N) check accepts its
+//! listed variants, a lead-in and a reason after it, and rejects the likely
+//! wrong answers. Each case is graded by the lesson's real check, read from
+//! `modules/security-practitioner-*`.
+
+use std::path::Path;
+use trainer::check::{run_check, CheckContext, CheckSpec};
+use trainer::module::{load_module, Lesson, Module};
+
+fn module(id: &str) -> Module {
+    load_module(Path::new("modules").join(id).as_path())
+        .unwrap_or_else(|e| panic!("{id} loads: {e:?}"))
+}
+
+fn lesson<'a>(m: &'a Module, dir: &str) -> &'a Lesson {
+    m.lessons()
+        .find(|l| l.lesson_dir == dir)
+        .unwrap_or_else(|| panic!("{dir} missing"))
+}
+
+/// Grades `input` in `lesson` (an `answer` check), or in box `item` of an
+/// `answers` check with every other box empty.
+fn passes(m: &Module, dir: &str, item: Option<usize>, input: &str) -> bool {
+    let l = lesson(m, dir);
+    let tmp = tempfile::tempdir().unwrap();
+    match (item, &l.check) {
+        (None, _) => {
+            let ctx = CheckContext {
+                module_dir: &m.root,
+                lesson_dir: &l.dir,
+                work_dir: tmp.path(),
+                answer: Some(input),
+                answers: None,
+                nvim_lesson: false,
+                exec: trainer::check::exec::default_exec(),
+            };
+            run_check(&l.check, &ctx).passed
+        }
+        (Some(i), CheckSpec::Answers { items }) => {
+            let mut boxes = vec![String::new(); items.len()];
+            boxes[i] = input.to_string();
+            let ctx = CheckContext {
+                module_dir: &m.root,
+                lesson_dir: &l.dir,
+                work_dir: tmp.path(),
+                answer: None,
+                answers: Some(&boxes),
+                nvim_lesson: false,
+                exec: trainer::check::exec::default_exec(),
+            };
+            run_check(&l.check, &ctx).criteria.unwrap()[i].passed
+        }
+        (Some(_), _) => panic!("{dir} isn't an answers lesson"),
+    }
+}
+
+fn trial(m: &Module, dir: &str, item: Option<usize>, pass: &[&str], fail: &[&str]) {
+    for a in pass {
+        assert!(passes(m, dir, item, a), "{dir} {item:?}: {a:?} should pass");
+    }
+    for a in fail {
+        assert!(!passes(m, dir, item, a), "{dir} {item:?}: {a:?} should fail");
+    }
+}
+
+const CH1: &str = "01-controls-and-change";
+
+#[test]
+fn part_1_chapter_1_answers() {
+    let m = module("security-practitioner-1");
+    assert!(m.lessons().all(|l| l.chapter_dir == CH1));
+
+    // impact-analysis: N(5; a whole number).
+    trial(
+        &m,
+        "04-impact-analysis",
+        None,
+        &["5", "five", "5 systems", "5.0", "Five systems."],
+        &["6", "7", "4", "5 or 6", ""],
+    );
+
+    // document-the-change: W(tls_min | tls min | tls_min setting |
+    // minimum tls | tls minimum).
+    trial(
+        &m,
+        "07-document-the-change",
+        None,
+        &[
+            "tls_min",
+            "TLS_MIN",
+            "tls min",
+            "tls-min",
+            "tls minimum",
+            "minimum TLS",
+            "the tls_min setting",
+            "the minimum TLS version",
+            "`tls_min`",
+            "It's tls_min",
+            "I think it's tls_min.",
+            "tls_min = 1.2",
+            "tls_min changed from 1.0 to 1.2",
+            "tls_min, because it appears with - and +",
+            "tls_min (it went from 1.0 to 1.2)",
+            "tls_min because the minimum was raised",
+        ],
+        &[
+            "1.2",
+            "1.0",
+            "tls",
+            "TLS version",
+            "tls_max",
+            "site",
+            "port",
+            "retry",
+            "backup_hour",
+            "tls_min and port",
+            "not tls_min",
+        ],
+    );
+
+    // the-friday-change, final question: W(handheld scanners | scanners |
+    // the scanners | scanner | the handheld scanners | handhelds).
+    trial(
+        &m,
+        "08-the-friday-change",
+        None,
+        &[
+            "handheld scanners",
+            "scanners",
+            "the scanners",
+            "scanner",
+            "the handheld scanners",
+            "handhelds",
+            "the handhelds",
+            "Scanners.",
+            "all the scanners",
+            "the 180 scanners",
+            "the scanners at the depots",
+            "It's the handheld scanners",
+            "the scanners, because their firmware only speaks TLS 1.0",
+            "scanners since the firmware is old",
+            "the scanners (firmware)",
+        ],
+        &[
+            "the tracking app",
+            "the tracking site",
+            "the customer app",
+            "the API",
+            "printers",
+            "cold-room controllers",
+            "TLS 1.0",
+            "firmware",
+            "the scanners and the app",
+            "",
+        ],
+    );
+
+    // change-review, the project's seven boxes.
+    let p = "09-change-review";
+    trial(
+        &m,
+        p,
+        Some(0),
+        &[
+            "backout plan",
+            "a backout plan",
+            "rollback plan",
+            "back-out plan",
+            "backout",
+            "rollback",
+            "roll back plan",
+            "a way back",
+            "Backout plan.",
+            "It's the backout plan",
+            "a backout plan, because rollback says none",
+        ],
+        &["testing", "approval", "backup", "a backup", "the date", "tested"],
+    );
+    trial(
+        &m,
+        p,
+        Some(1),
+        &[
+            "normal",
+            "a normal change",
+            "normal change",
+            "Normal.",
+            "It's a normal change",
+            "normal, because it isn't pre-approved",
+        ],
+        &["standard", "emergency", "a standard change", "not normal"],
+    );
+    trial(
+        &m,
+        p,
+        Some(2),
+        &[
+            "change advisory board",
+            "the change advisory board",
+            "CAB",
+            "the CAB",
+            "hugo",
+            "Hugo Brandt",
+            "Hugo's board",
+            "Hugo’s board",
+            "the board",
+            "the change advisory board (CAB)",
+            "the CAB, since it's a normal change",
+        ],
+        &["sam", "tom", "the vendor", "nobody", "the database vendor", "hugo and sam"],
+    );
+    trial(
+        &m,
+        p,
+        Some(3),
+        &["2", "two", "2 systems", "2.0"],
+        &["1", "3", "4"],
+    );
+    trial(
+        &m,
+        p,
+        Some(4),
+        &[
+            "directive",
+            "a directive control",
+            "Directive.",
+            "It's directive",
+            "directive, because it tells staff what to do",
+        ],
+        &["deterrent", "preventive", "detective", "compensating", "managerial"],
+    );
+    trial(
+        &m,
+        p,
+        Some(5),
+        &[
+            "network diagram",
+            "diagram",
+            "diagrams",
+            "the network diagram",
+            "architecture diagram",
+            "the system diagram",
+            "the network diagram, since the server moves",
+        ],
+        &["policy", "the change request", "the SOP", "the backout plan"],
+    );
+    trial(
+        &m,
+        p,
+        Some(6),
+        &[
+            "application restart",
+            "application",
+            "app restart",
+            "restart the application",
+            "an application restart",
+            "application restart, because only the app changed",
+        ],
+        &["service restart", "reboot", "restart the server", "a full restart"],
+    );
+}
+
+/// The choice lessons' correct letters, spread over a to d across the
+/// chapter (course plan section 26).
+#[test]
+fn part_1_chapter_1_choice_keys() {
+    let m = module("security-practitioner-1");
+    let keys: Vec<(String, Vec<String>)> = m
+        .lessons()
+        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
+        .collect();
+    let want = [
+        ("01-control-categories", "c"),
+        ("02-control-types", "b"),
+        ("03-change-approval", "d"),
+        ("05-backout-or-fail-forward", "a"),
+        ("06-technical-implications", "c"),
+    ];
+    assert_eq!(keys.len(), want.len());
+    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
+        assert_eq!(dir, wdir);
+        assert_eq!(key, &vec![wkey.to_string()], "{dir}");
+    }
+}
+
+/// The adventure plays to every ending (AUTHORING section 15; plan section
+/// 31, item 6): the computed best path is the plan's, each ending's path
+/// replays, and each fatal ending's "Go back" step is on that path and is
+/// the scene whose choice sealed it.
+#[test]
+fn the_friday_change_plays_to_every_ending() {
+    use trainer::story::engine::{best_path, replay};
+    use trainer::story::{load_story, Ending};
+
+    let m = module("security-practitioner-1");
+    let l = lesson(&m, "08-the-friday-change");
+    let s = load_story(&l.dir).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = |ids: &[&str]| ids.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+
+    let best = p(&["start", "request", "depmap", "staging", "ask-ben", "backout", "rescheduled"]);
+    assert_eq!(best_path(&s).unwrap(), best);
+
+    let endings = [
+        (best.clone(), Ending::Good, None),
+        (
+            p(&["start", "hugo", "emergency", "depmap", "ana", "ask-ben", "same-night", "backout", "tonight", "rescheduled"]),
+            Ending::Good,
+            None,
+        ),
+        (p(&["start", "push-now"]), Ending::Fatal, Some("start")),
+        (
+            p(&["start", "request", "depmap", "staging", "fail-forward-blind"]),
+            Ending::Fatal,
+            Some("staging"),
+        ),
+    ];
+    let mut reached = std::collections::BTreeSet::new();
+    for (path, ending, decisive) in endings {
+        let st = replay(&s, &path).unwrap_or_else(|(e, _)| panic!("{path:?}: {e:?}"));
+        assert_eq!(st.ending, Some(ending), "{path:?}");
+        let last = path.last().unwrap();
+        assert_eq!(s.scenes[last].decisive.as_deref(), decisive, "{last}");
+        if let Some(d) = decisive {
+            assert!(path.contains(&d.to_string()), "{last}: go back to {d}");
+        }
+        reached.insert(last.clone());
+    }
+    // Every ending in the story is one of those.
+    let all: std::collections::BTreeSet<String> = s
+        .scenes
+        .values()
+        .filter(|sc| sc.ending.is_some())
+        .map(|sc| sc.id.clone())
+        .collect();
+    assert_eq!(reached, all);
+    // The good endings rest on the fact the final question asks about.
+    let st = replay(&s, &best).unwrap();
+    assert!(st.facts.contains(&"legacy-firmware".to_string()));
+}

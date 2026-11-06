@@ -1,0 +1,7 @@
+id = "security-practitioner-1"
+version = "0.1.0"
+title = "Security practitioner, part 1"
+kind = "tech"
+summary = "Security concepts, change, cryptography, threats and weaknesses, part 1 of 4. Prepares you, with parts 2 to 4, for the CompTIA Security+ (SY0-801) exam. Builds on Security basics, parts 1 and 2; Shell (Reading and redirecting to Text power tools); Regex (Matching characters to Regex in real tools); Python (Values to Functions); SQL (Asking questions to Joins)."
+requires = ["local"]
+glyph = "sp"

@@ -1,0 +1,19 @@
+[[facts]]
+id = "cab-form"
+text = "Larkspur's change policy: a normal change goes to the change advisory board, which meets on Tuesdays. Only an outage or an attack in progress makes an emergency change."
+
+[[facts]]
+id = "dependency-map"
+text = "Three things call the tracking API: the public tracking site, the customer app and the 180 handheld scanners at the depots."
+
+[[facts]]
+id = "staging-fail"
+text = "In staging, with TLS 1.2 required, the site and the app connect, but the test scanner fails with \"handshake failed\"."
+
+[[facts]]
+id = "legacy-firmware"
+text = "The handheld scanners' firmware speaks only TLS 1.0. A firmware update adds TLS 1.2, and Ben needs a week to load it onto every scanner."
+
+[[facts]]
+id = "backout-tested"
+text = "Sam tested a backout in staging: setting the API back to TLS 1.0 brings the test scanner back within two minutes."

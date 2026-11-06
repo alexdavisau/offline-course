@@ -1,0 +1,52 @@
++++
+key = "backout-or-fail-forward"
+work_area = "answer"
+
+[check]
+type = "choice"
+
+[[check.items]]
+label = "Your answer"
+question = "At 2.40 am, halfway through a database upgrade in a maintenance window that ends at 4 am, the upgrade fails a check. A tested backup from 1 am exists, and nobody knows the fix. What now?"
+hint = "can you get back to a known-good state before the window closes?"
+
+[[check.items.options]]
+text = "back out to the 1 am state inside the window"
+correct = true
+why = "A tested way back exists and there's time to use it, while the fix is unknown: backing out returns to a known-good state before people need the system."
+
+[[check.items.options]]
+text = "fail forward: keep trying fixes until it works"
+why = "Failing forward makes sense when going back is worse or impossible, and the fix is known. Here neither is true, and the window is running out."
+
+[[check.items.options]]
+text = "leave it half-done until morning"
+
+[[check.items.options]]
+text = "ask users to test it"
++++
+# Back out or fail forward
+
+## Concept
+
+A change is done in a **maintenance window**: an agreed time when downtime does least harm, often overnight. It's planned with **test results** from a trial run, and follows **standard operating procedures** (**SOPs**): written, step-by-step instructions for routine work.
+
+Before it starts, it needs a **backout plan**: how to return to the last good state if it goes wrong, such as restoring a tested backup. The backout must fit inside the window.
+
+Sometimes going back is worse than pushing on: the old version can't read data the change has already converted, say. Then the team may **fail forward**: carry on to a fix rather than reverse.
+
+The rule of thumb: if you can get back to a known-good state in time, and the fix is unknown, back out.
+
+## Example
+
+A community radio station is moving its music library to new software. Halfway through, the old software's files have already been converted and can't be read by it any more. One track list fails to import, and the fix (re-import that list) is known and takes ten minutes.
+
+Going back isn't possible and the fix is known, so the station **fails forward**.
+
+## Try it
+
+Read the question, pick an answer, then press **Check**. Press **Reset** to clear your pick.
+
+## Check
+
+One question, four options. Backing out to the 1 am state is the only right pick: a tested backout fits in the window and the fix is unknown. Failing forward is the tempting wrong one. Leaving it half-done and asking users to test fail.

@@ -1,0 +1,54 @@
++++
+key = "change-approval"
+work_area = "answer"
+
+[check]
+type = "choice"
+
+[[check.items]]
+label = "Your answer"
+question = "Sam wants to move the booking system's database to a bigger server next month. It's planned, it isn't on the pre-approved list, and nothing is on fire. Who approves it?"
+hint = "the expert who asks for a change isn't the one who approves it."
+
+[[check.items.options]]
+text = "Sam, as the expert"
+why = "Approval comes from someone other than the person asking, so a second set of eyes sees the plan."
+
+[[check.items.options]]
+text = "nobody: it's routine"
+
+[[check.items.options]]
+text = "the database vendor"
+
+[[check.items.options]]
+text = "the change advisory board, after review"
+correct = true
+why = "It's a normal change: planned, not pre-approved, not urgent. Normal changes go to the change advisory board."
++++
+# Who approves a change
+
+## Concept
+
+Security basics' **Baselines and change management** gave the steps: request, assess, approve, test, schedule, and a way back. Security+ adds who approves which kind of change:
+
+- A **standard change** is low risk and done often the same way, so it's **pre-approved**: no meeting needed.
+- A **normal change** is anything else that's planned. The **change advisory board** (**CAB**), a group from IT and the business, reviews and approves it.
+- An **emergency change** fixes an outage or an attack now, approved quickly by a few named people and reviewed afterwards.
+
+Every change has an **owner**, who answers for it, and **stakeholders**, the people it affects, who get a say before it's approved.
+
+## Example
+
+A council's IT desk resets forgotten passwords many times a day, the same way each time. It's on the council's list of standard changes.
+
+So a reset is a **standard change**: pre-approved, no board review needed.
+
+## Try it
+
+Larkspur's change advisory board is chaired by **Hugo Brandt**, the IT service manager. It meets every Tuesday.
+
+Read the question, pick an answer, then press **Check**. Press **Reset** to clear your pick.
+
+## Check
+
+One question, four options. The change advisory board is the only right pick: a planned change that isn't pre-approved is a normal change. Sam, as the expert, is the tempting wrong one (requester approving their own change). Nobody and the vendor fail.

@@ -1,0 +1,116 @@
++++
+key = "change-review"
+work_area = "answer"
+project = true
+builds_on = ["control-categories", "control-types", "change-approval", "impact-analysis", "backout-or-fail-forward", "technical-implications", "document-the-change"]
+
+[check]
+type = "answers"
+
+[[check.items]]
+label = "The missing part of the request"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((back[\s-]?out|roll[\s-]?back)(\s+plan)?|way\s+back)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+match = "regex"
+hint = "it says what happens if the upgrade goes wrong. Which line is empty?"
+
+[[check.items]]
+label = "Change type, given it's planned and reviewed"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(normal(\s+change)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+match = "regex"
+hint = "it isn't pre-approved, and nothing is broken."
+
+[[check.items]]
+label = "Who approves it"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(change\s+advisory\s+board|cab|hugo(\s+brandt)?|hugo[’']?s\s+board|board)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+match = "regex"
+hint = "the person asking for a change doesn't approve it."
+
+[[check.items]]
+label = "Systems affected (a whole number)"
+match = "number"
+expected = "2"
+hint = "count the systems the request names, not the database itself."
+
+[[check.items]]
+label = "The reminder sign's control type"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(directive(\s+control)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+match = "regex"
+hint = "the sign tells staff what to do; it doesn't stop anyone or warn them off."
+
+[[check.items]]
+label = "The document to update if the database moves server"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((network|architecture|system)\s+)?diagrams?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+match = "regex"
+hint = "which document shows where each server is?"
+
+[[check.items]]
+label = "Stretch: the restart needed when only the booking app's settings change"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((application|app)(\s+restart)?|restart(\s+the)?\s+(application|app))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|she|he|this|that|there|her|his)\b.*)?'''
+match = "regex"
+hint = "only one program changed, not a background service."
+optional = true
++++
+# Project: review a change request
+
+## Concept
+
+This is the chapter's project. There's no new idea in it. Sam has sent a change request, and Hugo wants your review before Tuesday's change advisory board.
+
+## Example
+
+One line from a dental practice's review of a different request:
+
+> "The appointment server crashed at 9 am and patients can't book. Restart it now."
+
+| Box | Answer |
+|---|---|
+| Change type | emergency (an outage, fixed now, reviewed afterwards) |
+
+Ask what each line of the request tells you, and what's missing from it.
+
+## Try it
+
+Sam's request:
+
+```
+Change:  upgrade the booking database
+When:    Saturday, 1 am to 3 am
+Tested:  yes, in staging
+Affects: booking, tracking app
+Rollback: none listed
+Note:    a sign goes on the booking
+         screens reminding staff not
+         to start bookings during
+         the work
+```
+
+Fill in the boxes:
+
+1. the part the request is missing;
+2. the type of change, given it's planned and goes to the board for review;
+3. who approves it;
+4. how many systems it affects (a whole number);
+5. the control type of the reminder sign;
+6. the document to update if, later, the database moves to a different server.
+
+**Stretch goal:** if a later change alters only the booking app's own settings, which kind of restart does it need? It's optional, and the project passes without it.
+
+Press **Check** as often as you like; each box ticks off on its own. Press **Reset** to clear your answers.
+
+## Hint
+
+For the systems affected, count what the "Affects" line names. For the sign, ask whether it stops, warns off or tells people what to do.
+
+## Check
+
+Six required boxes and one stretch, each matched on its own, ignoring capitals; each answer may be followed by a short reason:
+
+- the missing part: backout plan (also a backout plan, back-out plan, backout, rollback, rollback plan, a way back; testing and backup fail);
+- change type: normal (also a normal change; standard and emergency fail);
+- who approves: the change advisory board (also CAB, the CAB, the board, Hugo, Hugo Brandt, Hugo's board; Sam and Tom fail);
+- systems affected: 2 (number match: 2, two, 2 systems; 1 and 3 fail);
+- the sign: directive (also a directive control; deterrent and preventive fail);
+- the document: network diagram (also diagram, diagrams, the network diagram, architecture diagram, system diagram; policy fails);
+- stretch: application restart (also application, app restart, restart the application; service restart and reboot fail).
+
+It draws on: Four categories of control; Six types of control; Who approves a change; Impact analysis; Back out or fail forward; Technical implications of a change; and Document the change.
