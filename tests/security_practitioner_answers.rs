@@ -69,13 +69,14 @@ fn trial(m: &Module, dir: &str, item: Option<usize>, pass: &[&str], fail: &[&str
 
 const CH1: &str = "01-controls-and-change";
 const CH2: &str = "02-hashes-salts-and-macs";
+const CH3: &str = "03-keys-and-certificates";
 
 #[test]
 fn part_1_chapter_1_answers() {
     let m = module("security-practitioner-1");
     assert!(m
         .lessons()
-        .all(|l| [CH1, CH2].contains(&l.chapter_dir.as_str())));
+        .all(|l| [CH1, CH2, CH3].contains(&l.chapter_dir.as_str())));
 
     // impact-analysis: N(5; a whole number).
     trial(
@@ -401,7 +402,8 @@ fn part_1_chapter_2_answers() {
 }
 
 /// Chapter 2's choice lessons: the correct letters, with chapter 1's, spread
-/// a, b, c and d twice each over the module so far (course plan section 26).
+/// a, b, c and d twice each over the first two chapters (course plan
+/// section 26).
 #[test]
 fn part_1_chapter_2_choice_keys() {
     let m = module("security-practitioner-1");
@@ -421,7 +423,10 @@ fn part_1_chapter_2_choice_keys() {
         assert_eq!(key, &vec![wkey.to_string()], "{dir}");
     }
     let mut counts = std::collections::BTreeMap::new();
-    for l in m.lessons() {
+    for l in m
+        .lessons()
+        .filter(|l| [CH1, CH2].contains(&l.chapter_dir.as_str()))
+    {
         for k in l.check.choice_key().unwrap_or_default() {
             *counts.entry(k).or_insert(0) += 1;
         }
@@ -430,6 +435,248 @@ fn part_1_chapter_2_choice_keys() {
     assert_eq!(
         spread,
         [("a", 2), ("b", 2), ("c", 2), ("d", 2)].map(|(k, n)| (k.to_string(), n))
+    );
+}
+
+#[test]
+fn part_1_chapter_3_answers() {
+    let m = module("security-practitioner-1");
+
+    // read-a-certificate: U(dock.syd.larkspur-freight.example; also dock.syd).
+    trial(
+        &m,
+        "09-read-a-certificate",
+        None,
+        &[
+            "dock.syd.larkspur-freight.example",
+            "dock.syd",
+            "DOCK.SYD",
+            "Dock.Syd.Larkspur-Freight.Example",
+            "dock.syd.larkspur-freight.example.",
+            "`dock.syd`",
+            "the host dock.syd",
+            "host dock.syd.larkspur-freight.example",
+            "the dock.syd host",
+            "It's dock.syd",
+            "I think it's dock.syd.larkspur-freight.example",
+            "dock.syd, because the wildcard covers one label",
+            "dock.syd (two labels)",
+            "dock.syd isn't covered",
+            "dock.syd since it has two labels",
+            "dock.syd — it has two labels",
+        ],
+        &[
+            "track.larkspur-freight.example",
+            "api.larkspur-freight.example",
+            "larkspur-freight.example",
+            "track",
+            "api",
+            "dock",
+            "syd",
+            "syd.larkspur-freight.example",
+            "*.larkspur-freight.example",
+            "dock.syd.larkspur-freight",
+            "dock.syd and api",
+            "dock.syd, api",
+            "dock.syd.example",
+            "",
+        ],
+    );
+
+    // certificate-check, the project's six boxes and the stretch.
+    let p = "11-certificate-check";
+    trial(
+        &m,
+        p,
+        Some(0),
+        &[
+            "booking",
+            "Booking",
+            "booking.larkspur-freight.example",
+            "the booking server",
+            "the server booking",
+            "It's booking",
+            "booking, because it expired on 2026-10-28",
+            "booking (Not After 2026-10-28)",
+            "booking since its Not After has passed",
+        ],
+        &[
+            "track",
+            "legacy-ftp",
+            "cold.syd",
+            "book",
+            "booking and track",
+            "2026-10-28",
+            "",
+        ],
+    );
+    trial(
+        &m,
+        p,
+        Some(1),
+        &[
+            "legacy-ftp",
+            "legacy-ftp.larkspur-freight.example",
+            "the legacy-ftp server",
+            "It's legacy-ftp",
+            "legacy-ftp, because its issuer is itself",
+            "LEGACY-FTP",
+        ],
+        &[
+            "legacy",
+            "ftp",
+            "Tallowood Root CA",
+            "the root",
+            "track",
+            "booking",
+            "legacy-ftp and the root",
+        ],
+    );
+    trial(
+        &m,
+        p,
+        Some(2),
+        &[
+            "cold.syd",
+            "cold.syd.larkspur-freight.example",
+            "the cold.syd server",
+            "host cold.syd",
+            "cold.syd (two labels in front of the domain)",
+            "It's cold.syd, as the wildcard covers one label",
+        ],
+        &[
+            "cold",
+            "syd",
+            "dock.syd",
+            "track",
+            "larkspur-freight.example",
+            "syd.larkspur-freight.example",
+        ],
+    );
+    trial(
+        &m,
+        p,
+        Some(3),
+        &[
+            "track",
+            "track.larkspur-freight.example",
+            "the track server",
+            "It's track",
+            "track, because RSA 1024 is too short",
+            "track (RSA 1024)",
+        ],
+        &[
+            "cold.syd",
+            "booking",
+            "legacy-ftp",
+            "RSA 1024",
+            "1024",
+            "track and cold.syd",
+        ],
+    );
+    trial(
+        &m,
+        p,
+        Some(4),
+        &[
+            "OCSP",
+            "ocsp",
+            "an OCSP check",
+            "OCSP query",
+            "an OCSP request",
+            "OCSP stapling",
+            "Online Certificate Status Protocol",
+            "the online certificate status protocol",
+            "OCSP (online certificate status protocol)",
+            "It's OCSP",
+            "OCSP, because a CRL could be days old",
+        ],
+        &[
+            "CRL",
+            "a CRL",
+            "certificate revocation list",
+            "the expiry date",
+            "OCSP or CRL",
+            "check the chain",
+            "",
+        ],
+    );
+    trial(
+        &m,
+        p,
+        Some(5),
+        &[
+            "CSR",
+            "a CSR",
+            "the CSR",
+            "certificate signing request",
+            "a certificate signing request",
+            "the CSR file",
+            "track.csr",
+            "a CSR with the public key and names",
+            "a CSR with his new public key",
+            "CSR (certificate signing request)",
+            "It's a CSR",
+            "a CSR, because the private key stays on the server",
+        ],
+        &[
+            "the private key",
+            "the public key",
+            "both keys",
+            "CSR and private key",
+            "the CSR and the private key",
+            "a certificate",
+            "track.key",
+            "",
+        ],
+    );
+    trial(
+        &m,
+        p,
+        Some(6),
+        &["3", "three", "3 certificates", "Three."],
+        &["2", "4", "1"],
+    );
+}
+
+/// Chapter 3's choice lessons: the correct letters, spread over a to d
+/// across the chapter, and the module so far stays within one of even
+/// (course plan section 26; controller's ruling 2 for this chapter).
+#[test]
+fn part_1_chapter_3_choice_keys() {
+    let m = module("security-practitioner-1");
+    let keys: Vec<(String, Vec<String>)> = m
+        .lessons()
+        .filter(|l| l.chapter_dir == CH3)
+        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
+        .collect();
+    let want = [
+        ("01-algorithms-and-key-lengths", "c"),
+        ("03-hybrid-encryption", "a"),
+        ("05-encryption-levels", "d"),
+        ("06-key-storage", "b"),
+        ("07-pki-and-trust", "d"),
+        ("08-csr", "c"),
+        ("10-revocation", "a"),
+    ];
+    assert_eq!(keys.len(), want.len());
+    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
+        assert_eq!(dir, wdir);
+        assert_eq!(key, &vec![wkey.to_string()], "{dir}");
+    }
+    let mut counts = std::collections::BTreeMap::new();
+    for l in m
+        .lessons()
+        .filter(|l| [CH1, CH2, CH3].contains(&l.chapter_dir.as_str()))
+    {
+        for k in l.check.choice_key().unwrap_or_default() {
+            *counts.entry(k).or_insert(0) += 1;
+        }
+    }
+    let spread: Vec<(String, i32)> = counts.into_iter().collect();
+    assert_eq!(
+        spread,
+        [("a", 4), ("b", 3), ("c", 4), ("d", 4)].map(|(k, n)| (k.to_string(), n))
     );
 }
 

@@ -173,7 +173,8 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
     None
 }
 
-/// The editor lessons are the plan's six Python lessons of chapter 2, and
+/// The editor lessons are the plan's six Python lessons of chapter 2 and two
+/// of chapter 3, and
 /// each has variants: another correct answer and at least three mistakes,
 /// every mistake naming its message.
 #[test]
@@ -189,7 +190,9 @@ fn every_sp_python_lesson_has_variants() {
             "salt-and-hash",
             "stretch-the-store",
             "hmac-a-message",
-            "password-store"
+            "password-store",
+            "diffie-hellman",
+            "digital-signatures"
         ]
     );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
@@ -234,7 +237,7 @@ fn sp_python_lessons_in_the_sandbox() {
         .iter()
         .flat_map(|m| python_lessons(m).into_iter().map(move |l| (m, l)))
         .collect();
-    assert_eq!(ls.len(), 6);
+    assert_eq!(ls.len(), 8);
     let results = par(&ls, |&(m, l)| {
         let sol = sandbox_check(m, l, solution(m, l));
         let start = sandbox_check(m, l, starter(l));

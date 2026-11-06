@@ -11,6 +11,10 @@
   the sandbox alike.
 - AST helpers for the "how" goals: which modules a file imports, whether it
   calls a function, and whether it compares two worked-out values with == or !=.
+- For the toy key exchange and signatures: whether a file uses the ** operator,
+  which names an assignment reads, the whole numbers in a printed line, and
+  running main.py with values swapped while keeping both what it printed and
+  its variables.
 """
 
 import ast
@@ -206,3 +210,39 @@ def work_path(name="main.py"):
     if work not in sys.path:
         sys.path.append(work)
     return os.path.join(work, name)
+
+
+def uses_power_operator(path):
+    """True if the file uses ** anywhere (a ** b, or a **= b)."""
+    for n in ast.walk(tree(path)):
+        if isinstance(n, (ast.BinOp, ast.AugAssign)) and isinstance(n.op, ast.Pow):
+            return True
+    return False
+
+
+def assigned_names(path, target):
+    """Every name read in the expressions assigned to `target` at any depth,
+    e.g. {"pow", "hollin_public", "larkspur_secret", "p"}."""
+    names = set()
+    for n in ast.walk(tree(path)):
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == target for t in n.targets):
+            names.update(m.id for m in ast.walk(n.value) if isinstance(m, ast.Name))
+    return names
+
+
+def run_and_load(path, values, label):
+    """Run main.py with top-level values swapped, as checkkit.run_with does, and
+    give back (module, printed): its variables and what it printed."""
+    return checkkit._exec_with(path, values, label)
+
+
+def whole_numbers(line):
+    """The whole numbers in a printed line, in order: "shared key: 2" gives [2]."""
+    out, digits = [], ""
+    for ch in line + " ":
+        if ch in "0123456789":
+            digits += ch
+        elif digits:
+            out.append(int(digits))
+            digits = ""
+    return out
