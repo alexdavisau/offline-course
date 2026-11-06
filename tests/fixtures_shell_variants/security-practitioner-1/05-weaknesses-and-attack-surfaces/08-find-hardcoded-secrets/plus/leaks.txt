@@ -1,0 +1,6 @@
+repo/web/static/track.js
+repo/tests/test_keys.py
+repo/scripts/seed_data.py
+repo/scripts/deploy.sh
+repo/config/settings.py
+repo/app/notify.py

@@ -1,0 +1,1 @@
+lsk_test_[A-Za-z0-9]{24}|password[[:space:]]*=[[:space:]]*"

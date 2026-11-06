@@ -1,0 +1,5 @@
+repo/web/static/track.js:const mapKey = 'lsk_test_TUtBr1wym2lkZ92jN4Gymkyf';
+repo/scripts/seed_data.py:db = connect(host="10.20.9.5", user="seed", password="tundra-copper-44")
+repo/scripts/deploy.sh:  -H "Authorization: Bearer lsk_test_ec0t8vsgke1tiuosc2aqoi45" \
+repo/config/settings.py:password = "pallet-harbour-71"
+repo/app/notify.py:SMS_KEY = "lsk_live_0i563iKxZUFmXmHsS4aYEtwO"

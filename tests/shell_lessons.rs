@@ -1,5 +1,5 @@
-//! The shell module's terminal lessons, and the Regex course's two (grep and
-//! sed), run under every POSIX shell a check may meet: `sh`, `dash`, `bash`
+//! The shell module's terminal lessons, the Regex course's two (grep and
+//! sed) and Security Practitioner part 1's two, run under every POSIX shell a check may meet: `sh`, `dash`, `bash`
 //! and `bash --posix` (macOS's `sh`), whichever are installed (`sh` always).
 //! For each lesson whose check runs a `check.sh`:
 //!
@@ -7,7 +7,8 @@
 //! - the solution passes every goal, stretch goals included;
 //! - each mistake variant in `tests/fixtures_shell_variants/<chapter>/<lesson>/<variant>/`
 //!   (`tests/fixtures_shell_variants/regex/<chapter>/<lesson>/<variant>/` for
-//!   the Regex course, where every such lesson must have some) gives the
+//!   the Regex course, `.../security-practitioner-1/...` for Security
+//!   Practitioner part 1, where every such lesson must have some) gives the
 //!   verdict its `expect.txt` names.
 //!
 //! A variant folder is an overlay laid over the starter (or over the starter and
@@ -77,7 +78,11 @@ fn root() -> PathBuf {
 
 /// The modules whose terminal lessons this runs, each with the folder under
 /// `tests/fixtures_shell_variants` that holds its variants.
-const MODULES: [(&str, &str); 2] = [("shell", ""), ("regex", "regex")];
+const MODULES: [(&str, &str); 3] = [
+    ("shell", ""),
+    ("regex", "regex"),
+    ("security-practitioner-1", "security-practitioner-1"),
+];
 
 fn installed(shells: &[Shell]) -> Vec<&Shell> {
     shells

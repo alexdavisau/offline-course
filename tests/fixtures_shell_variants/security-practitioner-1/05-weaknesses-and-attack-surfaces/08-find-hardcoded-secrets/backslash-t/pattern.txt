@@ -1,0 +1,1 @@
+lsk_(live|test)_[A-Za-z0-9]{24}|password[ \t]*=[ \t]*"

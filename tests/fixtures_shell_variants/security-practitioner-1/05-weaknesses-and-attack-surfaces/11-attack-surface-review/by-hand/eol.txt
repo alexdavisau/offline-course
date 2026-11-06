@@ -1,0 +1,5 @@
+dock-pc-03
+cold-ctl-2
+print-syd
+nas-01
+build-01

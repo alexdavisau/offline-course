@@ -71,13 +71,14 @@ const CH1: &str = "01-controls-and-change";
 const CH2: &str = "02-hashes-salts-and-macs";
 const CH3: &str = "03-keys-and-certificates";
 const CH4: &str = "04-threats-and-where-they-come-from";
+const CH5: &str = "05-weaknesses-and-attack-surfaces";
 
 #[test]
 fn part_1_chapter_1_answers() {
     let m = module("security-practitioner-1");
     assert!(m
         .lessons()
-        .all(|l| [CH1, CH2, CH3, CH4].contains(&l.chapter_dir.as_str())));
+        .all(|l| [CH1, CH2, CH3, CH4, CH5].contains(&l.chapter_dir.as_str())));
 
     // impact-analysis: N(5; a whole number).
     trial(
@@ -757,6 +758,9 @@ fn part_1_chapter_4_answers() {
             "dock-pc-07 RDP open to internet",
             "dock-pc-07 3389",
             "dock-pc-07 remote desktop on 3389",
+            "dock-pc-07, because the VPN has MFA and it doesn't",
+            "dock-pc-07 since the email server is meant to be public",
+            "dock-pc-07 (192.0.2.47), RDP on 3389",
         ],
         &[
             "vpn-gw",
@@ -784,6 +788,23 @@ fn part_1_chapter_4_answers() {
             "www is the riskiest",
             "all of them",
             "",
+            // A second listed host anywhere after the name (controller's
+            // ruling 6 for chapter 5).
+            "dock-pc-07, the vpn-gw",
+            "dock-pc-07, open vpn-gw",
+            "dock-pc-07 rdp and vpn-gw",
+            "dock-pc-07 3389 and vpn-gw",
+            "DOCK-PC-07, the VPN-GW",
+            "dock-pc-07, the www",
+            "dock-pc-07, the mail server",
+            "dock-pc-07 because vpn-gw is patched",
+            "dock-pc-07 is riskier than vpn gw",
+            "dock-pc-07 (not vpn-gw)",
+            "dock-pc-07 remote desktop and www",
+            "dock-pc-07 with rdp; mail too",
+            "dock-pc-07, not 192.0.2.30",
+            "dock-pc-07 is the riskiest, then 192.0.2.25",
+            "dock-pc-07: open RDP, also vpngw",
         ],
     );
 }
@@ -844,6 +865,222 @@ fn part_1_chapter_4_choice_keys() {
     assert_eq!(
         count(&[CH1, CH2, CH3, CH4]),
         [("a", 8), ("b", 8), ("c", 9), ("d", 8)].map(|(k, n)| (k.to_string(), n))
+    );
+}
+
+#[test]
+fn part_1_chapter_5_answers() {
+    let m = module("security-practitioner-1");
+
+    // cvss-scores: W(critical), the score 9.0 on the band's lower edge, the
+    // maker's own label "High".
+    trial(
+        &m,
+        "02-cvss-scores",
+        None,
+        &[
+            "critical",
+            "Critical",
+            "CRITICAL",
+            "critical.",
+            "Critical band",
+            "the critical band",
+            "CVSS critical",
+            "critical severity",
+            "critical rating",
+            "it's critical",
+            "It is critical",
+            "I'd say critical",
+            "The answer is critical",
+            "critical, 9.0 is in 9.0 to 10.0",
+            "critical (9.0)",
+            "critical because 9.0 is 9.0 or more",
+            "critical, the maker's label is wrong",
+            "critical: 9.0 starts the band",
+            "critical - 9.0",
+            "critical since the score is 9.0",
+        ],
+        &[
+            "high",
+            "High",
+            "medium",
+            "low",
+            "none",
+            "9.0",
+            "9",
+            "severe",
+            "crit",
+            "critical or high",
+            "critical, not high",
+            "critical/high",
+            "high or critical",
+            "high, not critical",
+            "not critical",
+            "",
+        ],
+    );
+
+    // prioritise-vulnerabilities: U(VULN-0193), exploited and internet-facing,
+    // against a 9.8 nothing can reach, a 9.1 a firewall rule blocks, and an
+    // exploited local flaw.
+    trial(
+        &m,
+        "03-prioritise-vulnerabilities",
+        None,
+        &[
+            "VULN-0193",
+            "vuln-0193",
+            "VULN 0193",
+            "VULN0193",
+            "VULN-193",
+            "0193",
+            "193",
+            "VULN-0193.",
+            "`VULN-0193`",
+            "the finding VULN-0193",
+            "It's VULN-0193",
+            "I'd say VULN-0193",
+            "The answer is VULN-0193",
+            "VULN-0193 first",
+            "VULN-0193, because attackers already use it",
+            "VULN-0193 (the booking API)",
+            "VULN-0193 since it's internet-facing",
+            "VULN-0193: exploited and reachable from the internet",
+            "VULN-0193 - the booking API takes card payments",
+            "VULN-0193, exploited, internet, 8.1",
+            "VULN-0193 because the 9.8 can't be reached",
+        ],
+        &[
+            "VULN-0204",
+            "VULN-0211",
+            "VULN-0186",
+            "0204",
+            "211",
+            "186",
+            "VULN",
+            "VULN-0913",
+            "VULN-01930",
+            "19",
+            "the booking API",
+            "VULN-0193 and VULN-0211",
+            "VULN-0193, VULN-0211",
+            "VULN-0193 or 0204",
+            "VULN-0193, then VULN-0211",
+            "VULN-0211, then VULN-0193",
+            "VULN-0193 before VULN-0186",
+            "VULN-0193 (not 0204)",
+            "VULN-0193, not vuln 211",
+            "VULN-0193 because 0186 is local",
+            "VULN-0193 & 204",
+            "all of them",
+            "",
+        ],
+    );
+
+    // ports-and-services: N(23), Telnet's clear-text remote login, against
+    // SSH on 22, HTTPS on 443 and a database on localhost.
+    trial(
+        &m,
+        "05-ports-and-services",
+        None,
+        &[
+            "23",
+            "23.",
+            "port 23",
+            "Port 23",
+            "the port 23",
+            "port number 23",
+            "0.0.0.0:23",
+            "23/tcp",
+            "tcp 23",
+            "23 (telnet)",
+            "23 (Telnet)",
+            "23 telnet",
+            "23, telnet",
+            "telnet on port 23",
+            "Telnet port 23",
+            "telnet, 23",
+            "telnet (23)",
+            "it's 23",
+            "The answer is 23",
+            "23, because Telnet sends passwords in clear text",
+            "23 since telnet is clear text",
+            "port 23: telnet",
+        ],
+        &[
+            "telnet",
+            "Telnet",
+            "22",
+            "443",
+            "5432",
+            "port 22",
+            "0.0.0.0:22",
+            "127.0.0.1:5432",
+            "2",
+            "3",
+            "230",
+            "123",
+            "23 and 5432",
+            "23, 22",
+            "23 or 22",
+            "22 and 23",
+            "23 and 22",
+            "ssh",
+            "",
+        ],
+    );
+}
+
+/// Chapter 5's choice lessons: the correct letters, each pinned. The chapter
+/// spreads a 2, b 2, c 1, d 1, and the test pins the module's spread (a 10,
+/// b 10, c 10, d 9) (course plan section 26; controller's ruling 4 for this
+/// chapter).
+#[test]
+fn part_1_chapter_5_choice_keys() {
+    let m = module("security-practitioner-1");
+    let keys: Vec<(String, Vec<String>)> = m
+        .lessons()
+        .filter(|l| l.chapter_dir == CH5)
+        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
+        .collect();
+    let want: [(&str, &[&str]); 6] = [
+        ("01-cve-and-cwe", &["b"]),
+        ("04-old-and-unmanaged", &["d"]),
+        ("06-race-conditions", &["a"]),
+        ("07-code-weaknesses", &["c"]),
+        ("09-identity-and-cloud-surfaces", &["a"]),
+        ("10-device-surfaces", &["b"]),
+    ];
+    assert_eq!(keys.len(), want.len());
+    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
+        assert_eq!(dir, wdir);
+        assert_eq!(
+            key,
+            &wkey.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
+            "{dir}"
+        );
+    }
+    let count = |chapters: &[&str]| {
+        let mut counts = std::collections::BTreeMap::new();
+        for l in m
+            .lessons()
+            .filter(|l| chapters.contains(&l.chapter_dir.as_str()))
+        {
+            for k in l.check.choice_key().unwrap_or_default() {
+                for letter in k.split(',') {
+                    *counts.entry(letter.to_string()).or_insert(0) += 1;
+                }
+            }
+        }
+        counts.into_iter().collect::<Vec<(String, i32)>>()
+    };
+    assert_eq!(
+        count(&[CH5]),
+        [("a", 2), ("b", 2), ("c", 1), ("d", 1)].map(|(k, n)| (k.to_string(), n))
+    );
+    assert_eq!(
+        count(&[CH1, CH2, CH3, CH4, CH5]),
+        [("a", 10), ("b", 10), ("c", 10), ("d", 9)].map(|(k, n)| (k.to_string(), n))
     );
 }
 

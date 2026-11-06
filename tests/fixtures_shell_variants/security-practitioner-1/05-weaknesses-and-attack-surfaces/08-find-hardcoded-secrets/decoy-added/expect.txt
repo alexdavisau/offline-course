@@ -1,0 +1,3 @@
+# echo repo/app/db.py >> leaks.txt
+base solution
+- fail lists app/db.py

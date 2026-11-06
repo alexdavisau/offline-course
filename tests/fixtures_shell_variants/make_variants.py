@@ -12,6 +12,8 @@ It rewrites every variant folder it lists (and only those), or only those whose
 lesson starts with PREFIX (such as 06-). Add rows to VARIANTS for new lessons.
 A lesson written `regex/<chapter>/<lesson>` is the Regex course's (its grep and
 sed lessons); its variants go in `regex/` here.
+`security-practitioner-1/<chapter>/<lesson>` is Security Practitioner part 1's
+(its terminal lessons), with its variants in `security-practitioner-1/` here.
 
 File modes: the commands run with umask 022, on starter files set to 644 (base
 "starter") or 664 (base "starter664", the installer's other usual umask), with
@@ -676,10 +678,164 @@ VARIANTS += [
 ]
 
 
+# Security Practitioner part 1's terminal lessons (chapter 5). The checks rerun
+# the learner's pattern and review.sh on hidden data, so most mistakes are a
+# pattern or a script line, recorded as the file the learner would save.
+SP5 = "security-practitioner-1/05-weaknesses-and-attack-surfaces"
+SECRETS = f"{SP5}/08-find-hardcoded-secrets"
+KEY = "lsk_(live|test)_[A-Za-z0-9]{24}"
+PW = 'password[[:space:]]*=[[:space:]]*"'
+PAT = f"{KEY}|{PW}"
+
+
+def secrets(pattern, grep='grep -rlE "$(cat pattern.txt)" repo > leaks.txt'):
+    """Saves PATTERN in pattern.txt, then runs GREP with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{grep}"
+
+
+VARIANTS += [
+    (SECRETS, "ok", "starter", secrets(PAT), ["- pass"]),
+    (SECRETS, "ok-blank-class", "starter", secrets(f"{KEY}|password[[:blank:]]*=[[:blank:]]*\""), ["- pass"]),
+    (SECRETS, "ok-e-option", "starter", secrets(PAT, 'grep -r -l -E -e "$(cat pattern.txt)" repo > leaks.txt'), ["- pass"]),
+    (SECRETS, "ok-dot-slash", "starter", secrets(PAT, 'grep -rlE "$(cat pattern.txt)" ./repo > leaks.txt'), ["- pass"]),
+    (SECRETS, "ok-in-repo", "starter", secrets(PAT, 'cd repo && grep -rlE "$(cat ../pattern.txt)" . > ../leaks.txt'), ["- pass"]),
+    (SECRETS, "ok-sorted", "starter", secrets(PAT, 'grep -rlE "$(cat pattern.txt)" repo | sort > leaks.txt'), ["- pass"]),
+    (SECRETS, "ok-echo", "starter", f"echo '{PAT}' > pattern.txt; grep -rlE '{PAT}' repo > leaks.txt", ["- pass"]),
+    (SECRETS, "ok-crlf", "starter",
+     secrets(PAT, 'grep -rlE "$(cat pattern.txt)" repo | sed "s/$/$(printf \'\\r\')/" > leaks.txt'), ["- pass"]),
+    (SECRETS, "no-capitals", "starter", secrets(f"lsk_(live|test)_[a-z0-9]{{24}}|{PW}"), ["- fail [a-z0-9] has no capitals"]),
+    (SECRETS, "plus", "starter", secrets(f"lsk_(live|test)_[A-Za-z0-9]+|{PW}"), ["- fail one character short"]),
+    (SECRETS, "at-least-23", "starter", secrets(f"lsk_(live|test)_[A-Za-z0-9]{{23,}}|{PW}"), ["- fail one character short"]),
+    (SECRETS, "star", "starter", secrets(f"lsk_(live|test)_[A-Za-z0-9]*|{PW}"), ["- fail with no key after it"]),
+    (SECRETS, "no-quote", "starter", secrets(f"{KEY}|password[[:space:]]*="), ["- fail os.environ"]),
+    (SECRETS, "dot-star", "starter", secrets(f"{KEY}|password.*=.*\""), ["- fail os.environ"]),
+    (SECRETS, "one-space", "starter", secrets(f'{KEY}|password = "'), ["- fail written with no spaces"]),
+    (SECRETS, "spaces-only", "starter", secrets(f'{KEY}|password *= *"'), ["- fail tabs round the ="]),
+    (SECRETS, "backslash-t", "starter", secrets(f'{KEY}|password[ \\t]*=[ \\t]*"'), ["- fail tabs round the ="]),
+    (SECRETS, "live-only", "starter", secrets(f"lsk_live_[A-Za-z0-9]{{24}}|{PW}"), ["- fail misses lsk_test_ keys"]),
+    (SECRETS, "test-only", "starter", secrets(f"lsk_test_[A-Za-z0-9]{{24}}|{PW}"), ["- fail misses lsk_live_ keys"]),
+    (SECRETS, "keys-only", "starter", secrets(KEY), ["- fail written with no spaces"]),
+    (SECRETS, "backslash-w", "starter", secrets(f"lsk_(live|test)_\\w{{24}}|{PW}"), ["- fail \\d, \\w or \\s"]),
+    (SECRETS, "these-keys", "starter",
+     secrets("lsk_live_0i563iKxZUFmXmHsS4aYEtwO|lsk_test_ec0t8vsgke1tiuosc2aqoi45|lsk_test_TUtBr1wym2lkZ92jN4Gymkyf|" + PW),
+     ["- fail your pattern misses a Larkspur key"]),
+    (SECRETS, "empty-alternative", "starter", secrets(PAT + "|"), ["- fail matches an empty line"]),
+    (SECRETS, "quoted", "starter", secrets(f"'{PAT}'", f"grep -rlE '{PAT}' repo > leaks.txt"), ["- fail quotes round the pattern"]),
+    (SECRETS, "two-lines", "starter", secrets(f"{KEY}\n{PW}", f"grep -rlE '{PAT}' repo > leaks.txt"), ["- fail it has 2 lines"]),
+    (SECRETS, "no-pattern-file", "starter", f"grep -rlE '{PAT}' repo > leaks.txt", ["- fail there's no pattern.txt"]),
+    (SECRETS, "no-l", "starter", secrets(PAT, 'grep -rE "$(cat pattern.txt)" repo > leaks.txt'), ["- fail add -l"]),
+    (SECRETS, "no-r", "starter", secrets(PAT, 'grep -lE "$(cat pattern.txt)" repo > leaks.txt'), ["- fail leaks.txt is empty"]),
+    (SECRETS, "not-saved", "starter", secrets(PAT, 'grep -rlE "$(cat pattern.txt)" repo'), ["- fail there's no leaks.txt"]),
+    (SECRETS, "decoy-added", "solution", "echo repo/app/db.py >> leaks.txt", ["- fail lists app/db.py"]),
+    (SECRETS, "near-miss-added", "solution", "echo repo/tests/test_keys.py >> leaks.txt", ["- fail one character short"]),
+    (SECRETS, "listed-twice", "solution", "cat leaks.txt leaks.txt > both; mv both leaks.txt", ["- fail more than once"]),
+    (SECRETS, "one-missing", "solution", "sed 1d leaks.txt > rest; mv rest leaks.txt", ["- fail is missing some"]),
+    (SECRETS, "not-a-file", "solution", "echo repo/app/secrets.py >> leaks.txt", ["- fail aren't files in repo/"]),
+]
+
+
+REVIEW = f"{SP5}/11-attack-surface-review"
+S_EOL = "awk -F, '$3 < \"2026-11-03\" { print $1 }' inventory.csv > eol.txt"
+S_UNM = "awk -F, '$4 == \"\" || $5 == \"no\" { print $1 }' inventory.csv > unmanaged.txt"
+S_UNA = "grep -v -E ' (ssh|https|dns|smtp)$' ports.txt | cut -d ' ' -f 1,2 | tr ' ' ':' > unapproved.txt"
+S_CNT = "cat eol.txt unmanaged.txt unapproved.txt | cut -d : -f 1 | sort -u | wc -l > count.txt"
+STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", S_EOL, S_UNM, S_UNA, S_CNT]
+
+
+def review(*edits):
+    """STEPS with (old, new) line swaps; new None drops the line."""
+    lines = list(STEPS)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc("review.sh", *lines)
+
+
+def planted(name):
+    """A value from the lesson's check-data/want.sh, such as eol_a."""
+    path = os.path.join(ROOT, "modules", REVIEW, "check-data", "want.sh")
+    for line_start in open(path, encoding="utf-8").read().split("\n" + name + "=")[1:2]:
+        if line_start.startswith("'"):
+            return line_start[1:].split("'", 1)[0]
+        return line_start.split("\n", 1)[0]
+    raise KeyError(name)
+
+
+ALL_PASS = ["eol pass", "unmanaged pass", "unapproved pass", "count pass"]
+VARIANTS += [
+    (REVIEW, "ok", "starter", review(), ALL_PASS),
+    (REVIEW, "ok-header-skipped", "starter",
+     review((S_EOL, "awk -F, 'NR > 1 && $3 < \"2026-11-03\" { print $1 }' inventory.csv > eol.txt")), ALL_PASS),
+    (REVIEW, "ok-awk-services", "starter",
+     review((S_UNA, "awk '$3 != \"ssh\" && $3 != \"https\" && $3 != \"dns\" && $3 != \"smtp\" { print $1 \":\" $2 }' ports.txt > unapproved.txt")),
+     ALL_PASS),
+    (REVIEW, "ok-approved-file", "starter",
+     review((S_UNA, "grep -v -E \" ($(paste -s -d '|' approved.txt))$\" ports.txt | cut -d ' ' -f 1,2 | tr ' ' ':' > unapproved.txt")),
+     ALL_PASS),
+    (REVIEW, "ok-two-awks-sorted", "starter",
+     review((S_UNM, "{ awk -F, '$4 == \"\" { print $1 }' inventory.csv; awk -F, '$5 == \"no\" { print $1 }' inventory.csv; } | sort -u > unmanaged.txt")),
+     ALL_PASS),
+    (REVIEW, "ok-uniq-count", "starter",
+     review((S_CNT, "cat eol.txt unmanaged.txt unapproved.txt | cut -d : -f 1 | sort | uniq | wc -l > count.txt")), ALL_PASS),
+    (REVIEW, "on-the-day", "starter", review((S_EOL, S_EOL.replace("<", "<="))), ["eol fail Before means <, not <="]),
+    (REVIEW, "whole-lines", "starter", review((S_EOL, "awk -F, '$3 < \"2026-11-03\"' inventory.csv > eol.txt")),
+     ["eol fail more than the host names"]),
+    (REVIEW, "date-unquoted", "starter", review((S_EOL, "awk -F, '$3 < 2026-11-03 { print $1 }' inventory.csv > eol.txt")),
+     ["eol fail as text, in double quotes", "count fail get those goals passing first"]),
+    (REVIEW, "no-only", "starter", review((S_UNM, "awk -F, '$5 == \"no\" { print $1 }' inventory.csv > unmanaged.txt")),
+     ["unmanaged fail missing the hosts with no owner"]),
+    (REVIEW, "blank-only", "starter", review((S_UNM, "awk -F, '$4 == \"\" { print $1 }' inventory.csv > unmanaged.txt")),
+     ["unmanaged fail whose managed field is no"]),
+    (REVIEW, "two-awks-appended", "starter",
+     review((S_UNM, "awk -F, '$4 == \"\" { print $1 }' inventory.csv > unmanaged.txt\nawk -F, '$5 == \"no\" { print $1 }' inventory.csv >> unmanaged.txt")),
+     ["unmanaged fail more than once"]),
+    (REVIEW, "unanchored", "starter",
+     review((S_UNA, "grep -v -E 'ssh|https|dns|smtp' ports.txt | cut -d ' ' -f 1,2 | tr ' ' ':' > unapproved.txt")),
+     ["unapproved fail (dns-01)"]),
+    (REVIEW, "whole-words", "starter",
+     review((S_UNA, "grep -v -w -E 'ssh|https|dns|smtp' ports.txt | cut -d ' ' -f 1,2 | tr ' ' ':' > unapproved.txt")),
+     ["unapproved fail (dns-01)"]),
+    (REVIEW, "approved-left-in", "starter", review((S_UNA, "cut -d ' ' -f 1,2 ports.txt | tr ' ' ':' > unapproved.txt")),
+     ["unapproved fail lists approved services"]),
+    (REVIEW, "space-not-colon", "starter",
+     review((S_UNA, "grep -v -E ' (ssh|https|dns|smtp)$' ports.txt | cut -d ' ' -f 1,2 > unapproved.txt")),
+     ["unapproved fail spaces in its lines"]),
+    (REVIEW, "service-left-on", "starter",
+     review((S_UNA, "grep -v -E ' (ssh|https|dns|smtp)$' ports.txt | tr ' ' ':' > unapproved.txt")),
+     ["unapproved fail still has the service"]),
+    (REVIEW, "count-lines", "starter", review((S_CNT, "cat eol.txt unmanaged.txt unapproved.txt | wc -l > count.txt")),
+     ["count fail counts every line"]),
+    (REVIEW, "count-pairs", "starter", review((S_CNT, "cat eol.txt unmanaged.txt unapproved.txt | sort -u | wc -l > count.txt")),
+     ["count fail counts host:port pairs"]),
+    (REVIEW, "no-count", "starter", review((S_CNT, None)),
+     ["eol pass", "unmanaged pass", "unapproved pass", "count fail doesn't write count.txt yet"]),
+    (REVIEW, "typed-in", "starter",
+     review((S_EOL, "cat > eol.txt <<'EOF'\n" + planted("eol_a") + "\nEOF")),
+     ["eol fail work it out from the files", "unmanaged pass"]),
+    (REVIEW, "count-typed-in", "starter",
+     review((S_CNT, "echo " + planted("count_a") + " > count.txt")),
+     ["count fail work it out from the files", "eol pass"]),
+    (REVIEW, "by-hand", "starter", "; ".join([S_EOL, S_UNM, S_UNA, S_CNT]),
+     ["eol fail review.sh has no commands yet", "count fail review.sh has no commands yet"]),
+    (REVIEW, "eol-by-hand", "starter", S_EOL + "\n" + review((S_EOL, None)),
+     ["eol fail made some other way", "unmanaged pass", "count fail get those goals passing first"]),
+    (REVIEW, "crlf", "starter", review() + "\nsed \"s/$/$(printf '\\r')/\" review.sh > crlf; mv crlf review.sh",
+     ["eol fail Windows line endings"]),
+    (REVIEW, "crash", "starter", review((S_EOL, "awk -F, '$3 < \"2026-11-03\" { print $1 ' inventory.csv > eol.txt")),
+     ["eol fail stopped with an error"]),
+]
+
+
+
 def module_of(lesson):
-    """(module folder, lesson path inside it): `regex/...` is the Regex course's."""
-    if lesson.startswith("regex/"):
-        return os.path.join(ROOT, "modules", "regex"), lesson[len("regex/"):]
+    """(module folder, lesson path inside it): `regex/...` is the Regex course's,
+    `security-practitioner-1/...` Security Practitioner part 1's."""
+    for prefix in ("regex/", "security-practitioner-1/"):
+        if lesson.startswith(prefix):
+            return os.path.join(ROOT, "modules", prefix[:-1]), lesson[len(prefix):]
     return MODULE, lesson
 
 

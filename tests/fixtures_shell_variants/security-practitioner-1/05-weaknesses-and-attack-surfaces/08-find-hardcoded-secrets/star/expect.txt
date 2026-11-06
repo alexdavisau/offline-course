@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# lsk_(live|test)_[A-Za-z0-9]*|password[[:space:]]*=[[:space:]]*"
+# PAT
+# grep -rlE "$(cat pattern.txt)" repo > leaks.txt
+- fail with no key after it
