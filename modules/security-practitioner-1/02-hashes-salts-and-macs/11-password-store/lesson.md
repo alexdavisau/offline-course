@@ -89,7 +89,7 @@ new
 Write `login(password, record)` in `main.py`. `record` is one stored record, old or new; `login` gives back:
 
 - `None` if the password is wrong;
-- for the right password on an **old** record, a new record to keep instead: `pbkdf2$10000$salt$hash`, with a fresh salt from `secrets.token_hex(16)` and the hash from `kdf.pbkdf2_sha256` at 10,000 iterations (or more, if you choose; the record says how many), in hex;
+- for the right password on an **old** record, a new record to keep instead: `pbkdf2$10000$salt$hash`, with a fresh salt from `secrets.token_hex(16)` and the hash from `kdf.pbkdf2_sha256` at 10,000 iterations (or more, up to 20,000, if you choose; the record says how many), in hex;
 - for the right password on a **new** record, the same record, unchanged. Read its iterations from the record. If it has fewer iterations than you now use, you may give back an upgraded record instead.
 
 The bottom of `main.py` tries two logins from `store.txt` (each line is `name:record`): Ben's old record, whose test password is `tundra-meadow-72`, and Sam's new one, `ember-orbit-59`. The check uses records of its own.
@@ -105,7 +105,7 @@ Tell the two kinds apart first, as the Example does: an old record has no `$` in
 Four named goals, plus a stretch goal, each checked on its own with records the check makes:
 
 - **old records still let the right password in:** three old records (plain SHA-256 hex); the right password gives back something other than `None`.
-- **matching old records are upgraded:** what comes back is `pbkdf2$<count>$<32 hex>$<64 hex>`, with a count of 10,000 or more (a lower one fails), and verifies against the password (worked out by the check's own PBKDF2, not `kdf.py`); two logins with the same old record give different salts; `random` isn't imported.
+- **matching old records are upgraded:** what comes back is `pbkdf2$<count>$<32 hex>$<64 hex>`, with a count from 10,000 to 20,000 (a lower one fails, and so does a higher one, which the check can't verify in its time; any whole number over 20,000 written in `main.py` fails every goal the same way), and verifies against the password (worked out by the check's own PBKDF2, not `kdf.py`); two logins with the same old record give different salts; `random` isn't imported.
 - **new records are checked properly:** new records at 10,000, 2,000 and 1,000 iterations; the right password gives back the same record, unchanged, or a valid upgrade to more iterations than the record had (at least 10,000); a 10,000-iteration record re-salted at 10,000 fails.
 - **wrong passwords are refused:** once the right password gets in on an old and a new record (refusing everything can't pass), `None` for a wrong password on old and new records, including one that differs only in case and an empty one; `False` fails.
 - **compared safely** (stretch): `main.py` calls `hmac.compare_digest` and compares no two worked-out values with `==` or `!=` (comparing with a constant, such as `parts[0] == "pbkdf2"`, is fine).

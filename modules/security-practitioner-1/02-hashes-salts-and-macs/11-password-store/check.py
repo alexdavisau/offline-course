@@ -6,6 +6,7 @@ from cryptocheck's own PBKDF2, never the learner's kdf.py. Any use of
 hashlib.pbkdf2_hmac or scrypt fails every goal with cryptocheck.KDF_MESSAGE.
 """
 
+import ast
 import os
 import re
 import sys
@@ -28,6 +29,24 @@ NEW = [
 # A stretched record at any count; the count must be at least 10,000 (more is fine).
 STRETCHED = re.compile(r"pbkdf2\$([1-9][0-9]*)\$[0-9a-f]{32}\$[0-9a-f]{64}")
 MIN_ITERATIONS = 10000
+# The most the check can verify in its time. Each goal loads main.py, whose demo
+# lines upgrade Ben's record, and the goals call login and work hashes out
+# again: about a dozen hashes at the learner's count across the goals, which
+# share 20 s in the sandbox (about 0.17 s per 10,000 iterations, warm).
+MAX_ITERATIONS = 20000
+TOO_MANY = (
+    "this check can only verify up to 20000 iterations in its time, so use a count "
+    "from 10000 to 20000 (a real server picks the highest count its own hardware "
+    "can afford)"
+)
+
+
+def big_number(path):
+    """The first whole number in main.py over MAX_ITERATIONS, else None."""
+    for n in ast.walk(cc.tree(path)):
+        if isinstance(n, ast.Constant) and type(n.value) is int and n.value > MAX_ITERATIONS:
+            return n.value
+    return None
 
 
 def old_record(password):
@@ -67,6 +86,9 @@ def run():
     msg = shape()
     if msg:
         return msg
+    big = big_number(path)
+    if big is not None:
+        return f"main.py uses the number {big}: {TOO_MANY}"
     if goal == "safe":
         if not cc.calls(path, "compare_digest"):
             return "compare each hash with hmac.compare_digest, not =="
@@ -94,6 +116,8 @@ def run():
                 return f"login gave back {got!r} for an old record: it should be a new record, pbkdf2$10000$salt$hash (salt 32 hex, hash 64 hex)"
             if count < MIN_ITERATIONS:
                 return f"the new record uses {count} iterations: use at least 10000"
+            if count > MAX_ITERATIONS:
+                return f"the new record uses {count} iterations: {TOO_MANY}"
             if not verifies(got, pw):
                 return "the new record's hash isn't kdf.pbkdf2_sha256(password, salt, iterations) in hex, with the salt's text as it is"
             seen.append(got)
@@ -110,6 +134,8 @@ def run():
                 continue
             # Upgrading a record to more iterations than it has is fine too.
             count = count_of(got)
+            if count is not None and count > MAX_ITERATIONS:
+                return f"login upgraded a new record to {count} iterations: {TOO_MANY}"
             if count is None or count <= iterations or count < MIN_ITERATIONS or not verifies(got, pw):
                 return f"login changed a new record ({iterations} iterations) on a right password: give back the same record, unchanged (or a valid upgrade to more iterations)"
         return None
