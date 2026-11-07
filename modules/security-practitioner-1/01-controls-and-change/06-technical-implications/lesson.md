@@ -7,24 +7,25 @@ type = "choice"
 
 [[check.items]]
 label = "Your answer"
-question = "A change adds a new payroll export server. Larkspur's firewall uses an **allow list**. Which extra step must be in the change?"
-hint = "with an allow list, what happens to anything that isn't on it?"
+question = "Sam's change for Saturday night turns off SMB version 1, an old and insecure way of sharing files, on Larkspur's file server. The depots' label printers save their print logs to that server, and they only speak SMB version 1: their maker closed down in 2020, so no update will come. What must the change plan for?"
+hint = "after the change, what can the printers still do, and can anything make them do more?"
 
 [[check.items.options]]
-text = "nothing: new servers are allowed by default"
-why = "That's how a deny list works. An allow list blocks everything it doesn't name."
+text = "allow list: add the printers to the firewall's allow list"
+why = "The printers already reach the file server. What they can't do is speak the only protocol the server will accept after the change."
 
 [[check.items.options]]
-text = "turn the allow list off during the change"
+text = "restart: restart the printers after the change"
+why = "A restart doesn't teach the printers a newer protocol. They come back speaking SMB version 1, and the server still refuses it."
 
 [[check.items.options]]
-text = "add the new server to the allow list"
+text = "legacy application: the printers are stuck on SMB 1"
 correct = true
-why = "An allow list blocks whatever it doesn't name, so the new server stays blocked until the change adds it."
+why = "Their software can't be updated, so the plan must handle them: isolate them with a path of their own, save their logs another way, or replace them, before the change goes in."
 
 [[check.items.options]]
-text = "add a deny-list rule for the new server"
-why = "A deny-list rule blocks what it names. The firewall here uses an allow list, and the new server needs letting through, not blocking."
+text = "downtime: none, since turning a feature off is instant"
+why = "Turning SMB version 1 off takes seconds, but every printer that needs it stops saving its logs from that moment."
 +++
 # Technical implications of a change
 
@@ -50,4 +51,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Adding the server to the allow list is the only right pick. "Nothing" is the tempting wrong one (that's a deny list, the Example's case). Turning the allow list off fails, and so does adding a deny-list rule (it would block the server, and this firewall uses an allow list).
+One question, four options. The legacy application is the only right pick: the printers' software can't speak anything newer and will never be updated, so the change must plan for them. The allow list is the tempting wrong one (the printers already reach the server; the protocol is the problem). A restart fails (the printers come back speaking the same old protocol), and so does "no downtime" (the printers stop saving logs the moment the change goes in).

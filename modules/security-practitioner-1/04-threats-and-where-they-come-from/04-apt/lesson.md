@@ -7,14 +7,14 @@ type = "choice"
 
 [[check.items]]
 label = "Your answer"
-question = """Sam finds that an intruder has been inside Larkspur's network for eight months, quietly copying Hollin Pharma's delivery schedules. Every step used Windows' own admin tools: PowerShell, remote management and scheduled tasks. Nothing new was installed.
+question = """Sam finds that an intruder has been inside Larkspur's network for eight months, quietly copying Hollin Pharma's delivery schedules. Sam's logs show PowerShell, remote management and scheduled tasks at work, and no new files appeared on disk.
 
 The antivirus, with up-to-date signatures, never raised an alert. Tom calls it an APT. Why did the antivirus stay quiet?"""
 hint = "what does signature-based antivirus look for, and was there any of it here?"
 
 [[check.items.options]]
 text = "the malware was encrypted, so the antivirus couldn't read it"
-why = "There was no malware to encrypt: nothing new was installed. Every step ran a tool that's part of Windows."
+why = "No new files appeared, so there was no malware file to encrypt. Every step ran a tool that's part of Windows."
 
 [[check.items.options]]
 text = "it only used trusted, built-in programs"
@@ -53,4 +53,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Trusted built-in tools is the only right pick: living off the land leaves no bad file for signatures to match. Encrypted malware is the tempting trap (nothing was installed, so there was no malware to hide). APTs attack businesses too, and their supply chains; antivirus doesn't trust an account, it scans files.
+One question, four options. Trusted built-in tools is the only right pick: living off the land leaves no bad file for signatures to match. Encrypted malware is the tempting trap (no new files appeared, so there was no malware file to hide). APTs attack businesses too, and their supply chains; antivirus doesn't trust an account, it scans files.

@@ -36,7 +36,7 @@ Security basics named five threat actors. Security+ has its own names for them:
 | Security basics | Security+ |
 |---|---|
 | opportunist | **unskilled attacker** |
-| cybercriminals | **crime syndicate** |
+| cybercriminals | **crime syndicate** (organised crime) |
 | nation-state | **state-sponsored** |
 | hacktivist | **hacktivist** |
 | insider | **insider** |

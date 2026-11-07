@@ -27,18 +27,12 @@ A listening list shows each port's address:
 - `0.0.0.0:80` listens on every network the machine is on;
 - `127.0.0.1:6379` listens only to the machine itself (**localhost**), unreachable from other machines.
 
-Well-known ports to recognise:
+Security basics' ports (22 SSH, 23 Telnet, 25 SMTP, 53 DNS, 80 and 443 HTTP and HTTPS, 3389 RDP), plus two more:
 
 | Port | Service |
 |---|---|
 | 21 | FTP, file transfer |
-| 22 | SSH, remote login |
-| 23 | Telnet, remote login |
-| 25 | SMTP, email |
-| 53 | DNS |
-| 80 / 443 | HTTP / HTTPS |
 | 445 | SMB, file sharing |
-| 3389 | RDP, remote desktop |
 
 **Telnet**, **FTP** and **HTTP** send everything, passwords included, as **clear text** that anyone on the path can read. SSH, SFTP and HTTPS encrypt the same jobs.
 

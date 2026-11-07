@@ -80,13 +80,14 @@ fn part_1_chapter_1_answers() {
         .lessons()
         .all(|l| [CH1, CH2, CH3, CH4, CH5].contains(&l.chapter_dir.as_str())));
 
-    // impact-analysis: N(5; a whole number).
+    // impact-analysis: N(6; a whole number): five rows name the DNS
+    // server, and the customer portal depends on it through the tracking app.
     trial(
         &m,
         "04-impact-analysis",
         None,
-        &["5", "five", "5 systems", "5.0", "Five systems."],
-        &["6", "7", "4", "5 or 6", ""],
+        &["6", "six", "6 systems", "6.0", "Six systems."],
+        &["5", "7", "8", "4", "5 or 6", ""],
     );
 
     // document-the-change: W(tls_min | tls min | tls_min setting |
@@ -138,6 +139,9 @@ fn part_1_chapter_1_answers() {
             "tls_min from 1.0 to 1.2 and port to 8443",
             "tls_min changed and so did port",
             "tls_min = high",
+            "port = 443",
+            "port, because it moved",
+            "443",
         ],
     );
 
@@ -242,8 +246,6 @@ fn part_1_chapter_1_answers() {
             "the change advisory board",
             "CAB",
             "the CAB",
-            "hugo",
-            "Hugo Brandt",
             "Hugo's board",
             "Hugo’s board",
             "the board",
@@ -251,7 +253,6 @@ fn part_1_chapter_1_answers() {
             "the CAB, since it's a normal change",
             "CAB, chaired by Hugo",
             "the board, chaired by Hugo",
-            "Hugo, the IT service manager",
             "Hugo's CAB",
             "Hugo Brandt's board",
             "the change board",
@@ -267,6 +268,11 @@ fn part_1_chapter_1_answers() {
             "the database vendor",
             "hugo and sam",
             "the board of directors",
+            "hugo",
+            "Hugo",
+            "Hugo Brandt",
+            "Hugo, the IT service manager",
+            "Hugo alone",
         ],
     );
     trial(
@@ -342,30 +348,6 @@ fn part_1_chapter_1_answers() {
     );
 }
 
-/// The choice lessons' correct letters, spread over a to d across the
-/// chapter (course plan section 26).
-#[test]
-fn part_1_chapter_1_choice_keys() {
-    let m = module("security-practitioner-1");
-    let keys: Vec<(String, Vec<String>)> = m
-        .lessons()
-        .filter(|l| l.chapter_dir == CH1)
-        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
-        .collect();
-    let want = [
-        ("01-control-categories", "c"),
-        ("02-control-types", "b"),
-        ("03-change-approval", "d"),
-        ("05-backout-or-fail-forward", "a"),
-        ("06-technical-implications", "c"),
-    ];
-    assert_eq!(keys.len(), want.len());
-    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
-        assert_eq!(dir, wdir);
-        assert_eq!(key, &vec![wkey.to_string()], "{dir}");
-    }
-}
-
 #[test]
 fn part_1_chapter_2_answers() {
     let m = module("security-practitioner-1");
@@ -400,43 +382,6 @@ fn part_1_chapter_2_answers() {
             "100",
             "",
         ],
-    );
-}
-
-/// Chapter 2's choice lessons: the correct letters, with chapter 1's, spread
-/// a, b, c and d twice each over the first two chapters (course plan
-/// section 26).
-#[test]
-fn part_1_chapter_2_choice_keys() {
-    let m = module("security-practitioner-1");
-    let keys: Vec<(String, Vec<String>)> = m
-        .lessons()
-        .filter(|l| l.chapter_dir == CH2)
-        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
-        .collect();
-    let want = [
-        ("03-collisions", "d"),
-        ("05-salts", "b"),
-        ("10-encoding-is-not-encryption", "a"),
-    ];
-    assert_eq!(keys.len(), want.len());
-    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
-        assert_eq!(dir, wdir);
-        assert_eq!(key, &vec![wkey.to_string()], "{dir}");
-    }
-    let mut counts = std::collections::BTreeMap::new();
-    for l in m
-        .lessons()
-        .filter(|l| [CH1, CH2].contains(&l.chapter_dir.as_str()))
-    {
-        for k in l.check.choice_key().unwrap_or_default() {
-            *counts.entry(k).or_insert(0) += 1;
-        }
-    }
-    let spread: Vec<(String, i32)> = counts.into_iter().collect();
-    assert_eq!(
-        spread,
-        [("a", 2), ("b", 2), ("c", 2), ("d", 2)].map(|(k, n)| (k.to_string(), n))
     );
 }
 
@@ -662,47 +607,6 @@ fn part_1_chapter_3_answers() {
     );
 }
 
-/// Chapter 3's choice lessons: the correct letters, spread over a to d
-/// across the chapter, and the module so far stays within one of even
-/// (course plan section 26; controller's ruling 2 for this chapter).
-#[test]
-fn part_1_chapter_3_choice_keys() {
-    let m = module("security-practitioner-1");
-    let keys: Vec<(String, Vec<String>)> = m
-        .lessons()
-        .filter(|l| l.chapter_dir == CH3)
-        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
-        .collect();
-    let want = [
-        ("01-algorithms-and-key-lengths", "c"),
-        ("03-hybrid-encryption", "a"),
-        ("05-encryption-levels", "d"),
-        ("06-key-storage", "b"),
-        ("07-pki-and-trust", "d"),
-        ("08-csr", "c"),
-        ("10-revocation", "a"),
-    ];
-    assert_eq!(keys.len(), want.len());
-    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
-        assert_eq!(dir, wdir);
-        assert_eq!(key, &vec![wkey.to_string()], "{dir}");
-    }
-    let mut counts = std::collections::BTreeMap::new();
-    for l in m
-        .lessons()
-        .filter(|l| [CH1, CH2, CH3].contains(&l.chapter_dir.as_str()))
-    {
-        for k in l.check.choice_key().unwrap_or_default() {
-            *counts.entry(k).or_insert(0) += 1;
-        }
-    }
-    let spread: Vec<(String, i32)> = counts.into_iter().collect();
-    assert_eq!(
-        spread,
-        [("a", 4), ("b", 3), ("c", 4), ("d", 4)].map(|(k, n)| (k.to_string(), n))
-    );
-}
-
 #[test]
 fn part_1_chapter_4_answers() {
     let m = module("security-practitioner-1");
@@ -765,6 +669,9 @@ fn part_1_chapter_4_answers() {
             "dock-pc-07 is riskier than the VPN appliance",
             "dock-pc-07 (RDP open)",
             "dock-pc-07, the one with RDP",
+            "dock-pc-07, the public-facing RDP one",
+            "dock-pc-07 (the public RDP)",
+            "dock-pc-07, the public one",
         ],
         &[
             "vpn-gw",
@@ -814,69 +721,12 @@ fn part_1_chapter_4_answers() {
             "dock-pc-07, the vpn",
             "dock-pc-07 (the VPN appliance)",
             "dock-pc-07, the public website",
+            "dock-pc-07 (the public web server)",
+            "dock-pc-07, the public site",
             "dock-pc-07; the web server",
             "dock-pc-07, the gateway",
             "dock-pc-07, and the VPN",
         ],
-    );
-}
-
-/// Chapter 4's choice lessons and project items: the correct letters, each
-/// item pinned, the stretch's two included. The chapter spreads a 4, b 5,
-/// c 5, d 4, and the test pins the module's spread (a 8, b 8, c 9, d 8)
-/// (course plan section 26; controller's ruling 2 for this chapter).
-#[test]
-fn part_1_chapter_4_choice_keys() {
-    let m = module("security-practitioner-1");
-    let keys: Vec<(String, Vec<String>)> = m
-        .lessons()
-        .filter(|l| l.chapter_dir == CH4)
-        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
-        .collect();
-    let want: [(&str, &[&str]); 9] = [
-        ("01-threat-actors-in-depth", &["d"]),
-        ("02-motivations", &["a"]),
-        ("03-threat-intelligence-sources", &["c"]),
-        ("04-apt", &["b"]),
-        ("05-message-and-image-vectors", &["d"]),
-        ("06-attachment-and-browser-vectors", &["a"]),
-        ("08-supply-chain-and-endpoint-vectors", &["c"]),
-        ("09-people-places-and-signals", &["b"]),
-        (
-            "10-name-the-vector",
-            &["c", "a", "d", "b", "a", "d", "c", "b", "b,c"],
-        ),
-    ];
-    assert_eq!(keys.len(), want.len());
-    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
-        assert_eq!(dir, wdir);
-        assert_eq!(
-            key,
-            &wkey.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
-            "{dir}"
-        );
-    }
-    let count = |chapters: &[&str]| {
-        let mut counts = std::collections::BTreeMap::new();
-        for l in m
-            .lessons()
-            .filter(|l| chapters.contains(&l.chapter_dir.as_str()))
-        {
-            for k in l.check.choice_key().unwrap_or_default() {
-                for letter in k.split(',') {
-                    *counts.entry(letter.to_string()).or_insert(0) += 1;
-                }
-            }
-        }
-        counts.into_iter().collect::<Vec<(String, i32)>>()
-    };
-    assert_eq!(
-        count(&[CH4]),
-        [("a", 4), ("b", 5), ("c", 5), ("d", 4)].map(|(k, n)| (k.to_string(), n))
-    );
-    assert_eq!(
-        count(&[CH1, CH2, CH3, CH4]),
-        [("a", 8), ("b", 8), ("c", 9), ("d", 8)].map(|(k, n)| (k.to_string(), n))
     );
 }
 
@@ -1082,19 +932,41 @@ fn part_1_chapter_5_answers() {
     );
 }
 
-/// Chapter 5's choice lessons: the correct letters, each pinned. The chapter
-/// spreads a 2, b 2, c 1, d 1, and the test pins the module's spread (a 10,
-/// b 10, c 10, d 9) (course plan section 26; controller's ruling 4 for this
-/// chapter).
+/// Every choice item in part 1, in module order: its correct letters, one
+/// row per lesson and one entry per item ("b,c" is a "Choose 2" item). Over
+/// the whole module each letter is correct within one of the others (course
+/// plan section 26), counting both of a "Choose 2" item's letters.
 #[test]
-fn part_1_chapter_5_choice_keys() {
+fn part_1_choice_keys() {
     let m = module("security-practitioner-1");
-    let keys: Vec<(String, Vec<String>)> = m
-        .lessons()
-        .filter(|l| l.chapter_dir == CH5)
-        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
-        .collect();
-    let want: [(&str, &[&str]); 6] = [
+    let want: &[(&str, &[&str])] = &[
+        ("01-control-categories", &["c"]),
+        ("02-control-types", &["b"]),
+        ("03-change-approval", &["d"]),
+        ("05-backout-or-fail-forward", &["a"]),
+        ("06-technical-implications", &["c"]),
+        ("03-collisions", &["d"]),
+        ("05-salts", &["b"]),
+        ("10-encoding-is-not-encryption", &["a"]),
+        ("01-algorithms-and-key-lengths", &["c"]),
+        ("03-hybrid-encryption", &["a"]),
+        ("05-encryption-levels", &["d"]),
+        ("06-key-storage", &["b"]),
+        ("07-pki-and-trust", &["d"]),
+        ("08-csr", &["c"]),
+        ("10-revocation", &["a"]),
+        ("01-threat-actors-in-depth", &["d"]),
+        ("02-motivations", &["a"]),
+        ("03-threat-intelligence-sources", &["c"]),
+        ("04-apt", &["b"]),
+        ("05-message-and-image-vectors", &["d"]),
+        ("06-attachment-and-browser-vectors", &["a"]),
+        ("08-supply-chain-and-endpoint-vectors", &["c"]),
+        ("09-people-places-and-signals", &["b"]),
+        (
+            "10-name-the-vector",
+            &["c", "a", "d", "b", "a", "d", "c", "b", "b,c"],
+        ),
         ("01-cve-and-cwe", &["b"]),
         ("04-old-and-unmanaged", &["d"]),
         ("06-race-conditions", &["a"]),
@@ -1102,37 +974,68 @@ fn part_1_chapter_5_choice_keys() {
         ("09-identity-and-cloud-surfaces", &["a"]),
         ("10-device-surfaces", &["b"]),
     ];
-    assert_eq!(keys.len(), want.len());
-    for ((dir, key), (wdir, wkey)) in keys.iter().zip(want) {
-        assert_eq!(dir, wdir);
-        assert_eq!(
-            key,
-            &wkey.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
-            "{dir}"
-        );
-    }
-    let count = |chapters: &[&str]| {
-        let mut counts = std::collections::BTreeMap::new();
-        for l in m
-            .lessons()
-            .filter(|l| chapters.contains(&l.chapter_dir.as_str()))
-        {
-            for k in l.check.choice_key().unwrap_or_default() {
-                for letter in k.split(',') {
-                    *counts.entry(letter.to_string()).or_insert(0) += 1;
-                }
-            }
+    let keys: Vec<(String, Vec<String>)> = m
+        .lessons()
+        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
+        .collect();
+    let got: Vec<(&str, Vec<&str>)> = keys
+        .iter()
+        .map(|(d, k)| (d.as_str(), k.iter().map(String::as_str).collect()))
+        .collect();
+    let want: Vec<(&str, Vec<&str>)> = want.iter().map(|(d, k)| (*d, k.to_vec())).collect();
+    assert_eq!(got, want);
+
+    let mut counts = std::collections::BTreeMap::new();
+    for (_, k) in &keys {
+        for letter in k.iter().flat_map(|k| k.split(',')) {
+            *counts.entry(letter.to_string()).or_insert(0) += 1;
         }
-        counts.into_iter().collect::<Vec<(String, i32)>>()
-    };
+    }
     assert_eq!(
-        count(&[CH5]),
-        [("a", 2), ("b", 2), ("c", 1), ("d", 1)].map(|(k, n)| (k.to_string(), n))
+        counts.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["a", "b", "c", "d"]
     );
-    assert_eq!(
-        count(&[CH1, CH2, CH3, CH4, CH5]),
-        [("a", 10), ("b", 10), ("c", 10), ("d", 9)].map(|(k, n)| (k.to_string(), n))
+    let (lo, hi) = (
+        counts.values().min().unwrap(),
+        counts.values().max().unwrap(),
     );
+    assert!(hi - lo <= 1, "letters not within one of even: {counts:?}");
+}
+
+/// No choice item's correct option is strictly its longest, by characters,
+/// so length never gives the answer away (controller's ruling for part 1's
+/// final review). For a "Choose 2" item, some wrong option is at least as
+/// long as each correct one.
+#[test]
+fn part_1_correct_option_is_never_the_longest() {
+    use trainer::check::CheckSpec;
+    let m = module("security-practitioner-1");
+    let mut seen = 0;
+    for l in m.lessons() {
+        let CheckSpec::Choice { items } = &l.check else {
+            continue;
+        };
+        for (i, item) in items.iter().enumerate() {
+            let len = |want: bool| {
+                item.options
+                    .iter()
+                    .filter(|o| o.correct == want)
+                    .map(|o| o.text.chars().count())
+                    .max()
+                    .unwrap()
+            };
+            assert!(
+                len(false) >= len(true),
+                "{} item {}: the correct option is the longest ({} against {})",
+                l.lesson_dir,
+                i + 1,
+                len(true),
+                len(false)
+            );
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 38);
 }
 
 /// The adventure plays to every ending, one good (reached by two routes)

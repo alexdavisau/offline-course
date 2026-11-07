@@ -14,16 +14,16 @@ match = "regex"
 hint = "which part of a change plan does the request leave out?"
 
 [[check.items]]
-label = "Change type, given it's planned and reviewed"
+label = "Change type"
 expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(normal(\s+change)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "it isn't pre-approved, and nothing is broken."
 
 [[check.items]]
 label = "Who approves it"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((hugo(\s+brandt)?[’']?s\s+)?(cab|board|change\s+(advisory|approval|control)\s+board|change\s+board)|hugo(\s+brandt)?(\s+and\s+the\s+(cab|board|change\s+advisory\s+board))?)(\s*,?\s*(chaired|led|run)\s+by\s+hugo(\s+brandt)?|\s*,\s*the\s+it\s+service\s+manager|\s+and\s+hugo(\s+brandt)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((hugo(\s+brandt)?[’']?s\s+)?(cab|board|change\s+(advisory|approval|control)\s+board|change\s+board)|hugo(\s+brandt)?\s+and\s+the\s+(cab|board|change\s+advisory\s+board))(\s*,?\s*(chaired|led|run)\s+by\s+hugo(\s+brandt)?|\s+and\s+hugo(\s+brandt)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
-hint = "the person asking for a change doesn't approve it."
+hint = "the person asking for a change doesn't approve it, and nor does one manager alone."
 
 [[check.items]]
 label = "Systems affected (a whole number)"
@@ -76,6 +76,7 @@ Sam's request:
 Change:  upgrade the booking database
 When:    Saturday, 1 am to 3 am
 Tested:  yes, in staging
+History: first upgrade at Larkspur
 Affects: booking, tracking app
 Note:    a sign goes on the booking
          screens reminding staff not
@@ -86,7 +87,7 @@ Note:    a sign goes on the booking
 Fill in the boxes:
 
 1. the part the request is missing;
-2. the type of change, given it's planned and goes to the board for review;
+2. the type of change;
 3. who approves it;
 4. how many systems it affects (a whole number);
 5. the control type of the reminder sign;
@@ -105,8 +106,8 @@ For the systems affected, count what the "Affects" line names. For the sign, ask
 Six required boxes and one stretch, each matched on its own, ignoring capitals; each answer may be followed by a short reason:
 
 - the missing part: backout plan (also a backout plan, a tested backout plan, back-out plan, backout, backout procedure, rollback, rollback plan, rollback steps, a way back, the backout plan is missing; testing and backup fail);
-- change type: normal (also a normal change; standard and emergency fail);
-- who approves: the change advisory board (also CAB, the CAB, the board, the change board, change approval board, change control board, Hugo, Hugo Brandt, Hugo's board or CAB, Hugo Brandt's board, Hugo and the CAB, CAB, chaired by Hugo, Hugo, the IT service manager; Sam, Tom, Hugo and Sam, and the board of directors fail);
+- change type: normal (also a normal change): it's planned for a set time, it has never been done before, so it isn't a routine standard change, and nothing is broken; standard and emergency fail;
+- who approves: the change advisory board (also CAB, the CAB, the board, the change board, change approval board, change control board, Hugo's board or CAB, Hugo Brandt's board, Hugo and the CAB, CAB, chaired by Hugo; Hugo or Hugo Brandt alone fails, as in **Who approves a change**: one manager doesn't approve a normal change on his own; Sam, Tom, Hugo and Sam, and the board of directors fail);
 - systems affected: 2 (number match: 2, two, 2 systems; 1 and 3 fail);
 - the sign: directive (also a directive control, a directive sign, directive type; deterrent and preventive fail);
 - the document: network diagram (also diagram, diagrams, the network diagram, architecture diagram, system diagram; policy fails);

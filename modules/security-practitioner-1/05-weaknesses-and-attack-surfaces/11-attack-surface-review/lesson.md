@@ -3,7 +3,7 @@ key = "attack-surface-review"
 work_area = "editor"
 editable = ["review.sh", "inventory.csv", "ports.txt", "approved.txt"]
 project = true
-builds_on = ["prioritise-vulnerabilities", "old-and-unmanaged", "ports-and-services", "find-hardcoded-secrets"]
+builds_on = ["old-and-unmanaged", "ports-and-services", "find-hardcoded-secrets"]
 
 [check]
 type = "criteria"
@@ -93,4 +93,4 @@ Three goals and a stretch, each checked on its own. Each goal runs a copy of `re
 - **unapproved services found:** `unapproved.txt` holds the 11 `host:port` pairs whose service isn't ssh, https, dns or smtp, including `dns-01:80` (an unanchored `grep -v dns` drops it with the host's name) and both of `nas-01`'s. backup-01's ssh on 2222 is approved: the service decides, not the port. Approved services left in, a space instead of the colon, and the service left on fail with their own messages.
 - **hosts with any finding counted (stretch):** `count.txt` holds 12, the different hosts across the three files. 20 (lines counted) and 18 (`host:port` pairs counted as hosts) fail with their own messages.
 
-It draws on: Prioritising vulnerabilities; Old, unmanaged and unapproved; Ports and services; and Find hardcoded secrets, with the Shell course's awk, cut, sort, wc and scripts.
+It draws on: Old, unmanaged and unapproved; Ports and services; and Find hardcoded secrets, with the Shell course's awk, cut, sort, wc and scripts.

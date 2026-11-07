@@ -37,9 +37,9 @@ why = "A PIN guards Ben's badge, not the door behind him: the man walked in on B
 
 **Physical** vectors: **lock and key** (picked locks, copied keys) and **access passes**. An **access vestibule** is a small room with two doors: the second opens only once the first has closed behind one person, which stops tailgating.
 
-**IoT** devices (cameras, sensors, printers) and **OT** (operational technology, which runs physical processes) are often weak routes onto a network.
+**IoT** devices (cameras, sensors, printers) and **OT** (operational technology, running physical processes) are often weak routes in.
 
-**Signal** vectors: **Bluetooth**, other **RF** (radio) and **NFC**, the short-range radio in badges and phones. In an **NFC relay**, an attacker's reader next to a victim's badge passes its replies, live, to an accomplice at the door, so the door talks to the real badge.
+**Signal** vectors: **Bluetooth**, other **RF** (radio) and **NFC**, the short-range radio in badges. A simple badge tells any reader its number, so one held close can copy it (**cloning**). In an **NFC relay**, a reader beside a victim's badge passes its replies, live, to an accomplice at the door, so the door talks to the real badge.
 
 ## Example
 

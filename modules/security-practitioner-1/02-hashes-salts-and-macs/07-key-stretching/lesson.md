@@ -20,13 +20,11 @@ SHA-256 is built to be fast, and that helps an attacker: a rig of graphics cards
 - **bcrypt** has a cost setting that does the same job.
 - **scrypt** and **Argon2** are also **memory-hard**: each guess needs a lot of memory, so graphics cards and custom chips can't run as many at once.
 
-For a rough figure, count each iteration as one hash.
-
 ## Example
 
 A bakery's website stretches passwords with PBKDF2 at 1,000 iterations. An attacker's laptop manages 2,000,000 SHA-256 hashes a second.
 
-Each guess costs 1,000 hashes, so the laptop tries 2,000,000 ÷ 1,000 = **2,000** guesses a second instead of two million.
+Counting each iteration as one hash, each guess costs 1,000 hashes, so the laptop tries 2,000,000 ÷ 1,000 = **2,000** guesses a second instead of two million.
 
 ## Try it
 

@@ -35,7 +35,7 @@ text = "a malicious update from the laptops' maker"
 **Supply chain** vectors come through someone you trust:
 
 - **managed service providers** (MSPs), who run your IT with standing access to it;
-- **vendors** and **suppliers** of hardware, software and updates;
+- **third-party providers**: **vendors** and **suppliers** of hardware, software and updates;
 - **SaaS** providers, whose cloud services hold your data;
 - **logistics** partners, who handle your goods and devices.
 

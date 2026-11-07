@@ -81,3 +81,36 @@ fn nvimcheck_is_the_tested_reference_in_every_module() {
         }
     }
 }
+
+/// Every module that ships `_lib/checkkit.py` ships the same bytes, so a fix
+/// to one copy reaches them all and `test_checkkit.py`, which runs on the
+/// python module's copy, speaks for every copy. Security practitioner's
+/// `_lib/cryptocheck.py` also calls checkkit's private `_parse` and `_stop`:
+/// a change to either must be made in every copy, and checked against it.
+#[test]
+fn checkkit_is_identical_in_every_copy() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let mut copies: Vec<String> = fs::read_dir(&root)
+        .unwrap()
+        .filter_map(|e| {
+            let dir = e.ok()?.path();
+            let name = dir.file_name()?.to_str()?.to_string();
+            dir.join("_lib/checkkit.py")
+                .exists()
+                .then(|| format!("modules/{name}/_lib/checkkit.py"))
+        })
+        .collect();
+    copies.sort();
+    for module in ["python", "security-practitioner-1", "vim"] {
+        let path = format!("modules/{module}/_lib/checkkit.py");
+        assert!(copies.contains(&path), "{path} missing from {copies:?}");
+    }
+    let first = read(&copies[0]);
+    for other in &copies[1..] {
+        assert!(
+            read(other) == first,
+            "{other} differs from {}: change checkkit in every copy",
+            copies[0]
+        );
+    }
+}

@@ -15,16 +15,16 @@ text = "full-disk encryption on the database server"
 why = "The admins work on the running server, where the disk is already unlocked. Full-disk encryption only helps if the drive itself is taken."
 
 [[check.items.options]]
-text = "volume encryption on the disk holding the database"
+text = "volume encryption on the disk that holds the payroll database"
 
 [[check.items.options]]
 text = "database-level encryption of the payroll database's files"
 why = "The database decrypts its own files for anyone it lets in, and the admins are let in. It protects stolen files, not the data from its admins."
 
 [[check.items.options]]
-text = "record-level encryption of the salary field, with the key held by the payroll app"
+text = "record-level encryption of the pay column"
 correct = true
-why = "The salary field stays encrypted inside the database. Only the payroll app holds its key, so the admins can run the database while every salary looks scrambled to them."
+why = "The pay column stays encrypted inside the database, with its key held by the payroll app, not the database. So the admins can run the database while every salary looks scrambled to them."
 +++
 # Levels of encryption
 

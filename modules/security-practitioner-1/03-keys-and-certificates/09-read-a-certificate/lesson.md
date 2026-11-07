@@ -16,12 +16,12 @@ hint = "a wildcard stands for one label, the part between two dots. Count the la
 
 ## Concept
 
-A certificate printout, such as `openssl x509 -text` gives, has a handful of fields that matter:
+An `openssl x509 -text` printout has a handful of fields that matter:
 
 - **Subject**: who it was issued to. `CN` is the common name.
 - **SANs** (subject alternative names): every name it covers. Browsers match the address against these, not the CN.
 - **Issuer**: the CA that signed it. An issuer the same as the subject means self-signed.
-- **Validity**: `Not Before` and `Not After`. Outside those dates it's invalid. A public CA's certificate now lasts 200 days at most; internal and self-signed ones set their own.
+- **Validity**: `Not Before` and `Not After`. Outside those dates it's invalid. Public CAs' maximum shrinks in steps (CA/Browser Forum ballot SC-081): 398 days, then 200 from 2026-03-15, 100 from 2027-03-15 and 47 from 2029-03-15. Internal and self-signed ones set their own.
 - **Public Key**: the algorithm and size, judged as in **Algorithms and key lengths**.
 - **Signature**: how the CA signed it: SHA-256, not MD5 or SHA-1.
 

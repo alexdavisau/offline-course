@@ -43,7 +43,7 @@ Security+ sorts threat vectors, the routes in, into families. **Message-based** 
 
 - **QR codes**, which hide the address until scanned;
 - **embedded content**, such as an image in a message that loads from the attacker's server;
-- **fake CAPTCHA** pages: "to prove you're human", the page copies a command to your clipboard and tells you to paste it into the Run box or a terminal. You run it yourself, so no attachment is involved, and the defence is on the PC: staff accounts that can't open the Run box or run scripts.
+- **fake CAPTCHA** pages: "to prove you're human", the page copies a command to your clipboard and tells you to paste it into the Run box or a terminal. You run it yourself, so no attachment is involved: the defence is on the PC, where an ordinary account shouldn't be able to run commands at all.
 
 ## Example
 

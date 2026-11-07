@@ -20,8 +20,8 @@ This chapter does its cryptography in Python. Hashes, keys and messages on the n
 
 ```python
 word = "naïve"
-print(len(word))           # 5 characters
-print(len(word.encode()))  # 6 bytes
+print(len(word))          # 5 characters
+print(len(word.encode())) # 6 bytes
 ```
 
 The tools come in **modules**, files of ready-made code. `import hashlib` at the top of a file brings one in; after that, `hashlib.` and a name uses it, the way a method follows a dot.

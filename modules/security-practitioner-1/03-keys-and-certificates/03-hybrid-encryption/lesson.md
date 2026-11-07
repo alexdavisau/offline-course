@@ -39,7 +39,7 @@ Asymmetric encryption needs no shared secret but is slow; symmetric encryption i
 
 Protecting data while it crosses a network like this is **transport encryption**.
 
-Each connection agrees its session key with a fresh, throwaway Diffie–Hellman exchange (**ephemeral** keys), so the session key is never sent, even encrypted. A server private key stolen later can't unlock recordings of earlier sessions: that's **forward secrecy**. Older TLS could instead send the session key encrypted with the server's RSA key, which gives no forward secrecy.
+Each connection agrees its session key with a fresh, throwaway Diffie–Hellman exchange (**ephemeral** keys), so the session key is never sent, even encrypted. A server private key stolen later can't unlock recordings of earlier sessions: that's **forward secrecy**. Older TLS could instead send the secret the session key is made from, encrypted with the server's RSA key, which gives no forward secrecy.
 
 ## Example
 

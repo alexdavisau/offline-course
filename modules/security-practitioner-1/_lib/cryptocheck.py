@@ -69,6 +69,9 @@ def is_hex(text, length):
 
 def tree(path):
     """The learner's file as an ast tree (fail-closed, as checkkit's helpers are)."""
+    # Private checkkit call, kept on purpose: tests/lib_copies.rs
+    # (checkkit_is_identical_in_every_copy) pins every checkkit.py copy, so a
+    # change to it is made, and checked against this file, everywhere at once.
     return checkkit._parse(path)
 
 
@@ -197,9 +200,14 @@ def kdf_guard(path):
 
     checkkit.report = report
     if any(uses_name(path, k) for k in _KDF_NAMES):
+        # Private checkkit call, kept on purpose: tests/lib_copies.rs
+        # (checkkit_is_identical_in_every_copy) pins every checkkit.py copy, so a
+        # change to it is made, and checked against this file, everywhere at once.
         checkkit._stop(KDF_MESSAGE)
     kdf = os.path.join(os.path.dirname(path), "kdf.py")
     if os.path.exists(kdf) and any(uses_name(kdf, k) for k in _KDF_NAMES):
+        # Private checkkit call, pinned by checkkit_is_identical_in_every_copy
+        # (tests/lib_copies.rs), as above.
         checkkit._stop(KDF_FILE_MESSAGE)
 
 

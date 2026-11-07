@@ -32,7 +32,7 @@ match = "regex"
 hint = "judge each key by its own family's minimum, not by the size of the number."
 
 [[check.items]]
-label = "How a browser asks about one certificate's revocation now"
+label = "Which protocol asks about one certificate's revocation, right now"
 expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((by|using|with|via|through)\s+(an\s+|the\s+)?)?(ocsp(\s+(check|query|request|lookup|stapling|responder))?|online\s+certificate\s+status\s+protocol(\s+(check|query|request))?)(\s*,?\s+not\s+(a\s+|the\s+)?(crls?|certificate\s+revocation\s+lists?)\b)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "a downloaded list can be days old. What asks about one certificate, now?"
@@ -166,7 +166,7 @@ Fill in the boxes. For a server, the part in front of `larkspur-freight.example`
 2. the server with the self-signed certificate;
 3. the server its certificate's wildcard doesn't cover;
 4. the server whose key is too short;
-5. Sam worries cold.syd's key may have leaked: how does a browser ask about one certificate's revocation, right now?
+5. Sam worries cold.syd's key may have leaked: which protocol asks about one certificate's revocation, right now?
 6. Sam makes a new RSA 2048 key pair on the track server for its new certificate: what does he send the CA?
 
 **Stretch goal:** how many certificates are in track's chain, from the leaf to the root? Type a whole number. It's optional, and the project passes without it.
@@ -189,6 +189,6 @@ Six required boxes and one stretch, each matched on its own, ignoring capitals; 
 - what goes to the CA: CSR (also a CSR, certificate signing request, signing request, certificate request, the CSR file, the .csr file, track.csr, a CSR with the public key and names; the private key, both keys and the public key alone fail);
 - stretch: 3 (number match: 3, three; 2, without the root, and 4 fail).
 
-Each certificate has exactly one planted fault: cold.syd's is its coverage only (valid dates within the 200-day limit, a public CA, a strong ECC key); track's is its key only (a public CA must not issue RSA 1024, which is why it's worth flagging; the fault is planted); every public CA certificate still valid lasts 200 days or fewer, and legacy-ftp's year is allowed because it's self-signed; legacy-ftp's is its self-signature only; booking's is its expiry only.
+Each certificate has exactly one planted fault: cold.syd's is its coverage only (valid dates within the 200-day limit that applied when it was issued, a public CA, a strong ECC key); track's is its key only (a public CA must not issue RSA 1024, which is why it's worth flagging; the fault is planted); every public CA certificate still valid was issued after 2026-03-15 and lasts 200 days or fewer, as SC-081 then required, and legacy-ftp's year is allowed because it's self-signed; legacy-ftp's is its self-signature only; booking's is its expiry only.
 
 It draws on: Algorithms and key lengths; Chains of trust; Asking for a certificate; Reading a certificate; and Revoked certificates.

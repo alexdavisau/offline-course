@@ -7,13 +7,13 @@ type = "choice"
 
 [[check.items]]
 label = "Your answer"
-question = "At 2.40 am, halfway through a database upgrade in a maintenance window that ends at 4 am, the upgrade fails a check. A tested backup from 1 am exists, and nobody knows the fix. What now?"
+question = "At 2.40 am, halfway through a database upgrade in a maintenance window that ends at 4 am, the upgrade fails a check with an error nobody on the team has seen before. Restoring the 1 am backup, tested last week, takes 50 minutes. What now?"
 hint = "can you get back to a known-good state before the window closes?"
 
 [[check.items.options]]
 text = "back out to the 1 am state inside the window"
 correct = true
-why = "A tested way back exists and there's time to use it, while the fix is unknown: backing out returns to a known-good state before people need the system."
+why = "The restore takes 50 minutes and 80 are left, while nobody knows the fix: backing out returns to a known-good state before people need the system."
 
 [[check.items.options]]
 text = "fail forward: keep trying fixes until it works"
@@ -51,4 +51,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Backing out to the 1 am state is the only right pick: a tested backout fits in the window and the fix is unknown. Failing forward is the tempting wrong one. Starting again from the beginning fails (it repeats the failure with no fix), and so does restoring after the window (people need the system by then).
+One question, four options. Backing out to the 1 am state is the only right pick: the 50-minute restore, started at 2.40, ends at 3.30, inside the window, and nobody knows the fix. Failing forward is the tempting wrong one. Starting again from the beginning fails (it repeats the failure with no fix), and so does restoring after the window (people need the system by then).

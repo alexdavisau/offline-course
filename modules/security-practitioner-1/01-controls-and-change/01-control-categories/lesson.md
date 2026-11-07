@@ -15,7 +15,7 @@ text = "technical"
 why = "No software or setting does the work here; people do."
 
 [[check.items.options]]
-text = "managerial"
+text = "managerial (administrative)"
 
 [[check.items.options]]
 text = "operational"
@@ -30,16 +30,18 @@ why = "The dock doors and their locks are physical controls, but the walk that c
 
 ## Concept
 
-This course builds on **Security basics, parts 1 and 2**; the Shell course's **Reading and redirecting** to **Text power tools**; the Regex course's **Matching characters** to **Regex in real tools**; the Python course's **Values** to **Functions**; and the SQL course's **Asking questions** to **Joins**. Their ideas are used without being taught again.
+This course builds on **Security basics, parts 1 and 2**; the Shell course's **Reading and redirecting** to **Text power tools**; the Regex course's **Matching characters** to **Regex in real tools**; the Python course's **Values** to **Functions**; and the SQL course's **Asking questions** to **Joins**. Their ideas aren't taught again.
 
-Security basics sorted controls into three kinds. Security+ calls these **categories**, and has four:
+Security basics sorted controls into three kinds; Security+ has four **categories**:
 
-- **Technical**: software and settings (encryption, a firewall rule).
+- **Technical** (or **logical**): software and settings (encryption, a firewall rule).
 - **Managerial**: Security basics' "administrative": decisions and rules on paper (a policy, a risk assessment).
 - **Operational**: carried out by people, day to day (guard patrols, running backups, delivering training).
-- **Physical**: things you can touch (a fence, a lock).
+- **Physical** (or **environmental**): things you can touch (a fence, a lock).
 
 Ask what does the work: a computer, a written decision, people doing a routine, or something solid.
+
+Security basics' CIA, AAA, non-repudiation, zero trust and least privilege appear in the objectives under **defence in depth**.
 
 ## Example
 

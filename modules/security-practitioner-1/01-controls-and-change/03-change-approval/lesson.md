@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Your answer"
-question = "Sam wants to move the booking system's database to a bigger server next month. It's planned, it isn't on the pre-approved list, and nothing is on fire. Who approves it?"
+question = "Sam wants to move the booking system's database to a bigger server next month. Nobody at Larkspur has done a move like it before, and booking will be down for an hour on a Sunday night. Nothing is broken. Who approves it?"
 hint = "the expert who asks for a change isn't the one who approves it."
 
 [[check.items.options]]
@@ -24,7 +24,7 @@ why = "One manager doesn't approve a normal change on his own: the board reviews
 [[check.items.options]]
 text = "the change advisory board"
 correct = true
-why = "It's a normal change: planned, not pre-approved, not urgent. Normal changes go to the change advisory board."
+why = "A one-off move, planned weeks ahead with nothing broken, isn't a standard change or an emergency: it's a normal change, and normal changes go to the change advisory board."
 +++
 # Who approves a change
 
@@ -52,4 +52,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. The change advisory board is the only right pick: a planned change that isn't pre-approved is a normal change. Sam, as the expert, is the tempting wrong one (requester approving their own change). Hugo alone fails (one manager, not the board, and the board is what reviews a normal change); nobody fails.
+One question, four options. The change advisory board is the only right pick: a move nobody has done before isn't a routine, pre-approved standard change, and nothing is broken, so it's a normal change. Sam, as the expert, is the tempting wrong one (requester approving their own change). Hugo alone fails (one manager, not the board, and the board is what reviews a normal change); nobody fails.

@@ -7,4 +7,4 @@ A failed test is the warning: find out why the scanner failed before going ahead
 +++
 At 6 pm Sam makes the change, and the real scanners fail exactly as the test one did. He keeps patching forward through the night, trying one setting after another.
 
-At 9 am on Saturday the scanners are still down at every depot. Ben finally puts TLS 1.0 back by hand at noon, after half a day of loads checked on paper.
+At 9 am on Saturday the scanners are still down at every depot. Sam finally puts TLS 1.0 back at noon, after half a day of loads checked on paper.

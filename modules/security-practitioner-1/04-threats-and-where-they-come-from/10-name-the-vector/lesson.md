@@ -2,7 +2,7 @@
 key = "name-the-vector"
 work_area = "answer"
 project = true
-builds_on = ["threat-actors-in-depth", "motivations", "threat-intelligence-sources", "apt", "message-and-image-vectors", "attachment-and-browser-vectors", "network-and-remote-vectors", "supply-chain-and-endpoint-vectors", "people-places-and-signals"]
+builds_on = ["threat-actors-in-depth", "motivations", "apt", "message-and-image-vectors", "attachment-and-browser-vectors", "network-and-remote-vectors", "supply-chain-and-endpoint-vectors", "people-places-and-signals"]
 
 [check]
 type = "choice"
@@ -104,7 +104,7 @@ Which vector is it?"""
 hint = "he isn't a company with standing access to Larkspur's systems. What did he bring in?"
 
 [[check.items.options]]
-text = "a contractor's device on the internal network"
+text = "an outsider's laptop plugged in on site"
 correct = true
 why = "A visiting contractor connected an unmanaged, infected laptop inside the network: a human vector and an untrusted endpoint."
 
@@ -143,7 +143,7 @@ why = "The backdoor was added at the supplier, before signing, so a trusted, pro
 
 [[check.items]]
 label = "Item 7"
-question = """The cold-room controllers' maker installed VNC on the controller PC at the Brisbane depot for remote support, and left it reachable from the internet with no password. One night the cold room is set to 15 °C. The VPN's logs show no sign-in that night; the firewall logged a connection to port 5900 on 192.0.2.61 from 203.0.113.9.
+question = """In the first month of the Hollin contract, before the cold-room controllers had a network segment of their own, their maker installed VNC on the controller PC at the Brisbane depot for remote support, and left it reachable from the internet with no password. One night that month the cold room was set to 15 °C. The VPN's logs showed no sign-in that night; the firewall logged a connection to port 5900 on 192.0.2.61 from 203.0.113.9.
 
 Which vector is it?"""
 hint = "follow the port in the firewall's log."
@@ -256,4 +256,4 @@ Eight required one-answer items and one "Choose 2" stretch, each checked on its 
 
 Each letter a to d is correct for two of the required items. No item repeats a Try it from this chapter.
 
-It draws on: Threat actors in depth; Motivations; Sources of threat intelligence; Advanced persistent threats; Message and image vectors; Attachment and browser vectors; Network and remote access vectors; Supply chain and endpoint vectors; and People, places and signals.
+It draws on: Threat actors in depth; Motivations; Advanced persistent threats; Message and image vectors; Attachment and browser vectors; Network and remote access vectors; Supply chain and endpoint vectors; and People, places and signals.

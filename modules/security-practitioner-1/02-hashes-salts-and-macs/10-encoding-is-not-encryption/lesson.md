@@ -19,7 +19,7 @@ db_password = SGFyYm91ci1DcmFuZS01OA==
 hint = "would anyone need a key to turn that value back into the password?"
 
 [[check.items.options]]
-text = "encoded: anyone can decode Base64, so the chat now holds the password"
+text = "encoded: Base64 that anyone can decode"
 correct = true
 why = "Base64 needs no key: any decoder turns it straight back into the password. Sharing the file shared the password."
 
@@ -44,10 +44,12 @@ Two ways of changing how data looks, and neither keeps a secret:
 
   ```python
   import base64
-  print(base64.b64encode(b"hi"))   # b'aGk='
+  print(base64.b64encode(b"hi"))
   ```
 
-- **Obfuscation** makes something hard to understand, using a trick rather than a key: scrambled code, renamed variables, a value reversed. Anyone who learns the trick can undo it. The exam counts **steganography** as a kind of obfuscation: data hidden inside something else, such as a message in an image's pixels, protected only by nobody knowing to look.
+  prints `b'aGk='`.
+
+- **Obfuscation** makes something hard to understand, using a trick rather than a key: scrambled code, renamed variables, a value reversed. Anyone who learns the trick can undo it. **Steganography** is often counted as obfuscation: data hidden inside something else, such as a message in an image's pixels, protected only by nobody knowing to look.
 
 **Encryption** needs a key to reverse, and **hashing** can't be reversed at all. When you meet a "protected" value, ask what it would take to get the original back.
 

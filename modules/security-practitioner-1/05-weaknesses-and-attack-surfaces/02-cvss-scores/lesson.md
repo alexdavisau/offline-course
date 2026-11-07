@@ -14,7 +14,7 @@ type = "answer"
 # medium, low or none.
 expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?band\s+is\s+|in\s+)?(the\s+|a\s+)?(cvss\s+)?critical(\s+(band|severity|rating|level|range|one|score|flaw|finding|vulnerability)(\s+band)?)?(((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|the|score|cvss|9|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b|$)|\s*\(|\s+(because|since|at|with|by|as)\b)(?:(?:[\p{L}0-9]{1,2}|[\p{L}0-9]{5}|[\p{L}0-9]{7,}|[\p{L}0-9--[l]][\p{L}0-9]{2}|l[\p{L}0-9--[o]][\p{L}0-9]|lo[\p{L}0-9--[w]]|[\p{L}0-9--[hn]][\p{L}0-9]{3}|h[\p{L}0-9--[i]][\p{L}0-9]{2}|hi[\p{L}0-9--[g]][\p{L}0-9]|hig[\p{L}0-9--[h]]|n[\p{L}0-9--[o]][\p{L}0-9]{2}|no[\p{L}0-9--[n]][\p{L}0-9]|non[\p{L}0-9--[e]]|[\p{L}0-9--[m]][\p{L}0-9]{5}|m[\p{L}0-9--[e]][\p{L}0-9]{4}|me[\p{L}0-9--[d]][\p{L}0-9]{3}|med[\p{L}0-9--[i]][\p{L}0-9]{2}|medi[\p{L}0-9--[u]][\p{L}0-9]|mediu[\p{L}0-9--[m]])(?:[^\p{L}0-9]|$)|[^\p{L}0-9])*)?'''
 match = "regex"
-hint = "a maker's own word isn't the CVSS band. Find the score in the table."
+hint = "a maker's own word isn't the CVSS band. Find the score in the table, and name only that band: another band's word, even in a reason (\"the impact is high\"), fails."
 +++
 # CVSS scores
 
@@ -61,7 +61,7 @@ score: 9.0
 AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:H
 ```
 
-The maker's advisory calls it "High". Which CVSS band is it in? Type the band's name, then press **Check**. Press **Reset** to clear your answer.
+The maker's advisory calls it "High". Which CVSS band is it in? Type the band's name, and no other band's word, even in a reason, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 
@@ -69,4 +69,4 @@ The maker's "High" and the H letters in the vector aren't the band. Look up 9.0 
 
 ## Check
 
-The answer must be critical (also accepted, ignoring capitals: the critical band, critical severity, CVSS critical, lead-ins such as It's critical, in the critical band or the band is critical, and critical followed by a reason, such as critical (9.0) or critical, because 9.0 is the start of the band). High fails: it's the maker's own label and the band below, 7.0 to 8.9. Medium, low and none fail, and so does any answer that also names another band, even to rule it out (critical or high, critical, not high). The score sits exactly on the band's lower edge, 9.0, so a learner who reads 9.0 as the top of high fails.
+The answer must be critical (also accepted, ignoring capitals: the critical band, critical severity, CVSS critical, lead-ins such as It's critical, in the critical band or the band is critical, and critical followed by a reason, such as critical (9.0) or critical, because 9.0 is the start of the band). High fails: it's the maker's own label and the band below, 7.0 to 8.9. Medium, low and none fail, and so does any answer that also names another band's word, even to rule it out or in a reason (critical or high, critical, not high, critical, as the impact is high). The score sits exactly on the band's lower edge, 9.0, so a learner who reads 9.0 as the top of high fails.

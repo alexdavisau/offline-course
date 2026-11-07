@@ -13,13 +13,13 @@ Ana is offered four changes. Which one fixes the flaw?"""
 hint = "a shorter gap, or one more look, still leaves a moment between checking and booking."
 
 [[check.items.options]]
-text = "claim the slot in one step before payment, and free it if payment fails"
+text = "reserve the slot atomically before payment, freeing it if payment fails"
 correct = true
-why = "Claiming the slot is one step that only succeeds while it's still free, so a second customer finds it taken and nothing can slip in between."
+why = "An atomic reservation only succeeds while the slot is still free, so a second customer finds it taken and nothing can slip in between."
 
 [[check.items.options]]
 text = "speed up the payment page, so the gap between the check and the booking is a few milliseconds"
-why = "A shorter gap makes a clash rarer, not impossible: two requests can still land inside it. The check and the booking must become one step."
+why = "A shorter gap makes a clash rarer, not impossible: two requests can still land inside it. The check and the booking must become one atomic action."
 
 [[check.items.options]]
 text = "check once more that the slot is still free just before booking it, after the payment"
@@ -40,7 +40,7 @@ check: is seat 4 free?  yes
 use:   sell seat 4
 ```
 
-Two people now hold seat 4. A shorter gap makes it rarer, not impossible. The fix makes the check and the use **one step** that nothing can come between: a lock, or one database action that succeeds only while the seat is free.
+Two people now hold seat 4. A shorter gap makes it rarer, not impossible. The fix makes the check and the use **atomic**, a single action nothing can come between: a lock, or one database action that succeeds only while the seat is free.
 
 The objectives also list a **malicious update**: harmful code sent through a trusted update channel. Signatures stop fake or tampered updates, but a build poisoned at the maker is signed as normal. Against that: makers who secure their builds, staged rollouts, and watching the first machines.
 
@@ -56,4 +56,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Claiming the slot in one step is the only right pick: the claim succeeds only while the slot is free, so the check and the booking can't be split. A faster payment page is the tempting trap (the gap shrinks, the race stays). Checking again before booking fails: it's another check followed by a separate booking. Checking for injection fails: the flaw is timing, not a crafted input.
+One question, four options. Reserving the slot atomically is the only right pick: the reservation succeeds only while the slot is free, so the check and the booking can't be split. A faster payment page is the tempting trap (the gap shrinks, the race stays). Checking again before booking fails: it's another check followed by a separate booking. Checking for injection fails: the flaw is timing, not a crafted input.

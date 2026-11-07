@@ -32,11 +32,13 @@ why = "Revoking changes no signature: the chain checks out exactly as before. On
 
 ## Concept
 
-Sometimes a certificate must be cancelled before it expires: its private key leaked, or its server was retired. The CA **revokes** it, and clients must find out:
+Sometimes a certificate must be cancelled before it expires: its private key leaked, say. The CA **revokes** it, and clients must find out:
 
-- **CRL** (certificate revocation list): a signed list of revoked certificates' serial numbers, published by the CA on a schedule. Clients download it and keep it until the next one, so a fresh revocation can go unseen for days.
+- **CRL** (certificate revocation list): a signed list of revoked certificates' serial numbers, published by the CA on a schedule. Clients keep it until the next one, so a fresh revocation can go unseen for days.
 - **OCSP** (Online Certificate Status Protocol): the client asks the CA's responder about one certificate, now, and gets back "good", "revoked" or "unknown".
-- **OCSP stapling**: the server fetches a recent signed OCSP answer itself and attaches it to the TLS handshake, so clients needn't ask the CA (quicker, and the CA doesn't learn who visits which site).
+- **OCSP stapling**: the server fetches a recent signed OCSP answer itself and attaches it to the TLS handshake, so clients needn't ask the CA (quicker, and more private).
+
+Browsers today mostly rely on revocation lists pushed to them instead, with short certificate lifetimes doing more of the work (Let's Encrypt ended its OCSP service in 2025). The exam still asks about all three.
 
 ## Example
 

@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Your answer"
-question = "The cold-room controllers can't use multi-factor sign-in. So Sam Whitlock, Larkspur's platform engineer, puts them on a separate part of the network that can be reached only through one monitored jump host. Which **type** of control is that?"
+question = "The cold-room controllers' firmware has no multi-factor option. So Sam Whitlock, Larkspur's platform engineer, puts them on a separate part of the network that can be reached only through one monitored jump host. Which **type** of control is that?"
 hint = "multi-factor sign-in was the normal control. What is this, in relation to it?"
 
 [[check.items.options]]
@@ -20,7 +20,7 @@ correct = true
 why = "The normal control can't be used on these controllers, so a different one stands in for it: that's compensating."
 
 [[check.items.options]]
-text = "deterrent"
+text = "deterrent (deterring)"
 
 [[check.items.options]]
 text = "detective"

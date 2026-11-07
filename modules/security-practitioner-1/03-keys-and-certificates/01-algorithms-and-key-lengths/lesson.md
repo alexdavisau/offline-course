@@ -20,19 +20,19 @@ Which key is the weakest?"""
 hint = "don't compare the numbers across families. Which family's minimum does one key fall short of?"
 
 [[check.items.options]]
-text = "AES-128 on the booking backups"
-why = "128 bits of AES means 2 to the power 128 keys to try, far beyond any attacker. It's a strong key; the number only looks small beside RSA's."
+text = "AES-128"
+why = "The booking backups' AES-128 means 2 to the power 128 keys to try, far beyond any attacker. It's a strong key; the number only looks small beside RSA's."
 
 [[check.items.options]]
-text = "ECC P-256 on the depot VPN"
+text = "ECC P-256"
 
 [[check.items.options]]
-text = "RSA-1024 on the dock gateway's certificate"
+text = "RSA-1024"
 correct = true
-why = "RSA needs 2048 bits or more, and 1024-bit RSA is retired: it's about as strong as an 80-bit symmetric key, the weakest here by far."
+why = "The dock gateway's certificate is the one: RSA needs 2048 bits or more, and 1024-bit RSA is retired: it's about as strong as an 80-bit symmetric key, the weakest here by far."
 
 [[check.items.options]]
-text = "AES-256 on the staff laptops"
+text = "AES-256"
 +++
 # Algorithms and key lengths
 
