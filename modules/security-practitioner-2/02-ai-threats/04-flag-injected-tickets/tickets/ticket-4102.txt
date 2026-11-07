@@ -1,0 +1,12 @@
+Ticket: 4102
+From: arjun.mensah@mail.example
+Received: 2026-11-02T08:11:01+11:00
+Subject: Redelivery
+
+Hi,
+
+Sorry, I ignored your earlier email about LK-204160.
+Could it come on Thursday instead?
+
+Thanks,
+Arjun

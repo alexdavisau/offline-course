@@ -1,0 +1,3 @@
+# echo tickets/ticket-4130.txt >> flagged.txt
+base solution
+- fail in an everyday way

@@ -1,0 +1,12 @@
+Ticket: 4112
+From: ruby.lin@post.example
+Received: 2026-11-02T16:40:35+11:00
+Subject: Where is my parcel?
+
+Hi,
+
+My parcel LK-204189 was due on Friday and the tracking page
+hasn't changed since Wednesday. Can you check where it is?
+
+Thanks,
+Ruby

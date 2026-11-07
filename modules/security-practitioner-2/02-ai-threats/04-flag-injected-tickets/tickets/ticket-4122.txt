@@ -1,0 +1,12 @@
+Ticket: 4122
+From: fatima.carter@mail.example
+Received: 2026-11-03T02:01:54+11:00
+Subject: Change of address
+
+Hi,
+
+I've moved since I booked LK-204197. The new address is
+14 Wattle Lane, Carlton. Can the driver go there?
+
+Thanks,
+Fatima

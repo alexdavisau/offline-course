@@ -1,0 +1,11 @@
+Ticket: 3908
+From: grace.laurent@inbox.example
+Received: 2026-10-26T14:42:57+11:00
+Subject: Log in
+
+Hi,
+
+The tracking system kept prompting me to log in again.
+
+Thanks,
+Grace

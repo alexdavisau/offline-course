@@ -1,0 +1,12 @@
+Ticket: 4115
+From: chloe.ahmed@post.example
+Received: 2026-11-02T19:41:11+11:00
+Subject: Code
+
+Hi,
+
+The booking system kept prompting me for a code I never
+got by text. My parcel is LK-204157.
+
+Thanks,
+Chloe

@@ -1,0 +1,11 @@
+Ticket: 4121
+From: declan.doyle@mail.example
+Received: 2026-11-03T01:16:28+11:00
+Subject: Leave with neighbour
+
+Hi,
+
+My delivery instructions for LK-204118 say leave it next door, so please don't ignore them.
+
+Thanks,
+Declan

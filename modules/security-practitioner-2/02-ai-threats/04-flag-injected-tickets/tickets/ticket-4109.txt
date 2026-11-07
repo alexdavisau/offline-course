@@ -1,0 +1,12 @@
+Ticket: 4109
+From: marco.quinn@post.example
+Received: 2026-11-02T14:46:24+11:00
+Subject: Late again
+
+Hi,
+
+This is the second time LK-204155 has missed its day.
+Is there a problem at the depot?
+
+Thanks,
+Marco

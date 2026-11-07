@@ -29,3 +29,4 @@ tests/fixtures_shell_variants/security-practitioner-1/05-weaknesses-and-attack-s
 tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/06-find-the-injection/ok-crlf/sqli.txt -text
 tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/10-spot-the-spray/crlf/spray.sh -text
 tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/12-who-attacked-the-tracking-site/crlf/night.sh -text
+tests/fixtures_shell_variants/security-practitioner-2/02-ai-threats/04-flag-injected-tickets/ok-crlf/flagged.txt -text

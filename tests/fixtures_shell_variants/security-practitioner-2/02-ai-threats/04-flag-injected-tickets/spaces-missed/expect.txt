@@ -1,0 +1,3 @@
+# grep -rilE 'ignore .*instructions|system prompt|you are now' tickets > flagged.txt
+base solution
+- fail two spaces between words

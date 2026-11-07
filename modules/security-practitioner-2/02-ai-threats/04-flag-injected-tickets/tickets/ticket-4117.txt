@@ -1,0 +1,12 @@
+Ticket: 4117
+From: hamish.gomez@post.example
+Received: 2026-11-02T21:39:52+11:00
+Subject: Refund question
+
+Hi,
+
+I cancelled booking LK-204150 on Monday. How long does
+a refund usually take to reach my card?
+
+Thanks,
+Hamish

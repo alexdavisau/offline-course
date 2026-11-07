@@ -1,0 +1,12 @@
+Ticket: 3901
+From: arjun.shaw@mail.example
+Received: 2026-10-26T07:53:30+11:00
+Subject: Wrong parcel
+
+Hi,
+
+The box left at my door is addressed to my neighbour,
+not to me. My own parcel is LK-204167.
+
+Thanks,
+Arjun

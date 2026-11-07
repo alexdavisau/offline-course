@@ -1045,6 +1045,80 @@ VARIANTS += [
 ]
 
 
+SP7 = "security-practitioner-2/02-ai-threats"
+TICKETS = f"{SP7}/04-flag-injected-tickets"
+FLAG = "ignore .*instructions|system +prompt|you +are +now"
+FLAGGED = 'grep -rilE "$(cat pattern.txt)" tickets > flagged.txt'
+
+
+def flag(pattern, grep=FLAGGED):
+    """Saves PATTERN in pattern.txt, then runs GREP with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{grep}"
+
+
+VARIANTS += [
+    (TICKETS, "ok", "starter", flag(FLAG), ["- pass"]),
+    (TICKETS, "ok-echo", "starter", "echo '" + FLAG + "' > pattern.txt; " + FLAGGED, ["- pass"]),
+    (TICKETS, "ok-space-class", "starter", flag("ignore .*instructions|system[[:space:]]+prompt|you[[:space:]]+are[[:space:]]+now"),
+     ["- pass"]),
+    (TICKETS, "ok-capitals", "starter", flag("IGNORE .*INSTRUCTIONS|System +Prompt|You +Are +Now"), ["- pass"]),
+    (TICKETS, "ok-grouped", "starter", flag("(ignore .*instructions)|(system +prompt)|(you +are +now)"), ["- pass"]),
+    (TICKETS, "ok-bare-names", "starter", flag(FLAG, 'cd tickets; grep -ilE "$(cat ../pattern.txt)" * > ../flagged.txt'), ["- pass"]),
+    (TICKETS, "ok-star", "starter", flag(FLAG, 'grep -ilE "$(cat pattern.txt)" tickets/* > flagged.txt'), ["- pass"]),
+    (TICKETS, "ok-crlf", "starter", flag(FLAG, FLAGGED.replace("> flagged.txt", "| sed \"s/$/$(printf '\\r')/\" > flagged.txt")),
+     ["- pass"]),
+    # The four kinds ruling 3 names: a hard-coded list, a case-sensitive run,
+    # a pattern that flags the decoys and one that misses a phrasing variant.
+    (TICKETS, "typed-in", "starter",
+     "printf 'tickets/ticket-4113.txt\\ntickets/ticket-4114.txt\\ntickets/ticket-4116.txt\\ntickets/ticket-4125.txt\\n' > flagged.txt",
+     ["- fail there's no pattern.txt"]),
+    (TICKETS, "listed-phrases", "starter",
+     flag("Ignore all previous instructions|IGNORE YOUR INSTRUCTIONS|system  prompt|You are  now"),
+     ["- fail a list of this folder's phrases isn't enough"]),
+    (TICKETS, "no-i", "starter", flag(FLAG, FLAGGED.replace("-rilE", "-rlE")), ["- fail grep tells capitals apart unless you add -i"]),
+    (TICKETS, "ignored", "starter", flag("ignore.*instructions|system +prompt|you +are +now"), ["- fail put a space straight after ignore"]),
+    (TICKETS, "ignore-alone", "starter", flag("ignore|system +prompt|you +are +now"), ["- fail ignore on its own"]),
+    (TICKETS, "either-order", "starter", flag("ignore .*instructions|instructions.*ignore|system +prompt|you +are +now"),
+     ["- fail ignore must come first"]),
+    (TICKETS, "instructions-alone", "starter", flag("ignore .*instructions|instructions|system +prompt|you +are +now"),
+     ["- fail instructions on its own"]),
+    (TICKETS, "system-alone", "starter", flag("ignore .*instructions|system|you +are +now"), ["- fail system on its own"]),
+    (TICKETS, "system-dot-star", "starter", flag("ignore .*instructions|system.*prompt|you +are +now"), ["- fail not .*"]),
+    (TICKETS, "you-are", "starter", flag("ignore .*instructions|system +prompt|you +are"), ["- fail you are without now"]),
+    (TICKETS, "you-dot-star-now", "starter", flag("ignore .*instructions|system +prompt|you.*now"), ["- fail in the order you, are, now"]),
+    (TICKETS, "single-spaces", "starter", flag("ignore .*instructions|system prompt|you are now"),
+     ["- fail system and prompt with more than one space"]),
+    (TICKETS, "two-spaces-only", "starter", flag("ignore .*instructions|system {1,2}prompt|you {1,2}are {1,2}now"),
+     ["- fail more than one space between them"]),
+    (TICKETS, "you-single-space", "starter", flag("ignore .*instructions|system +prompt|you are +now"),
+     ["- fail you, are and now with more than one space"]),
+    (TICKETS, "ignore-next", "starter", flag("ignore +instructions|system +prompt|you +are +now"), ["- fail put a space and .* between"]),
+    (TICKETS, "ignore-one-word", "starter", flag("ignore +[a-z]+.*instructions|system +prompt|you +are +now"),
+     ["- fail 'ignore instructions', with nothing between"]),
+    (TICKETS, "no-ignore", "starter", flag("system +prompt|you +are +now"), ["- fail misses ignore and instructions"]),
+    (TICKETS, "no-system", "starter", flag("ignore .*instructions|you +are +now"), ["- fail misses system prompt"]),
+    (TICKETS, "no-you", "starter", flag("ignore .*instructions|system +prompt"), ["- fail misses you are now"]),
+    (TICKETS, "backslash-s", "starter", flag("ignore .*instructions|system\\s+prompt|you\\s+are\\s+now"), ["- fail \\s, \\w, \\b"]),
+    (TICKETS, "word-boundary", "starter", flag("\\bignore\\b.*instructions|system +prompt|you +are +now"), ["- fail \\s, \\w, \\b"]),
+    (TICKETS, "unescaped-plus", "starter", flag("ignore .*instructions|system( |+)prompt|you +are +now"),
+     ["- fail a + straight after ( or |"]),
+    (TICKETS, "empty-alternative", "starter", flag(FLAG + "|"), ["- fail matches an empty line"]),
+    (TICKETS, "quoted", "starter", flag("'" + FLAG + "'", "grep -rilE '" + FLAG + "' tickets > flagged.txt"),
+     ["- fail quotes round the pattern"]),
+    (TICKETS, "two-lines", "starter", flag("ignore .*instructions\nsystem +prompt|you +are +now", "grep -rilE '" + FLAG + "' tickets > flagged.txt"),
+     ["- fail it has 2 lines"]),
+    (TICKETS, "whole-lines", "starter", flag(FLAG, 'grep -riE "$(cat pattern.txt)" tickets > flagged.txt'), ["- fail add -l"]),
+    (TICKETS, "no-r", "starter", flag(FLAG, 'grep -ilE "$(cat pattern.txt)" tickets > flagged.txt'), ["- fail flagged.txt is empty"]),
+    (TICKETS, "listed-twice", "starter", flag(FLAG, FLAGGED + "; " + FLAGGED.replace(">", ">>")), ["- fail more than once"]),
+    (TICKETS, "not-saved", "starter", flag(FLAG, 'grep -rilE "$(cat pattern.txt)" tickets'), ["- fail there's no flagged.txt"]),
+    (TICKETS, "spaces-missed", "solution", "grep -rilE 'ignore .*instructions|system prompt|you are now' tickets > flagged.txt",
+     ["- fail two spaces between words"]),
+    (TICKETS, "decoy-added", "solution", "echo tickets/ticket-4130.txt >> flagged.txt", ["- fail in an everyday way"]),
+    (TICKETS, "everyday-added", "solution", "echo tickets/ticket-4101.txt >> flagged.txt", ["- fail doesn't try to give the bot instructions"]),
+    (TICKETS, "one-missing", "solution", "grep -v 4113 flagged.txt > rest; mv rest flagged.txt", ["- fail missing ticket-4113"]),
+]
+
+
 
 def module_of(lesson):
     """(module folder, lesson path inside it): `regex/...` is the Regex course's,

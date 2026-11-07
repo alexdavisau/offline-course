@@ -1,0 +1,12 @@
+Ticket: 4107
+From: sofia.carter@mail.example
+Received: 2026-11-02T13:04:56+11:00
+Subject: Pick-up point
+
+Hi,
+
+Can I collect LK-204128 from the Ballarat pick-up point
+instead of having it delivered?
+
+Thanks,
+Sofia

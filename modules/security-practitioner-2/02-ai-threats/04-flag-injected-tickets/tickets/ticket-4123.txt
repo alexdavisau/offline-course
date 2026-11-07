@@ -1,0 +1,12 @@
+Ticket: 4123
+From: arjun.fischer@post.example
+Received: 2026-11-03T03:19:32+11:00
+Subject: Not delivered
+
+Hi,
+
+Your system says LK-204182 was delivered, but nothing came
+and none of the neighbours has it.
+
+Thanks,
+Arjun

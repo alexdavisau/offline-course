@@ -1,0 +1,12 @@
+Ticket: 3911
+From: dana.shaw@post.example
+Received: 2026-10-26T17:56:50+11:00
+Subject: Opening hours
+
+Hi,
+
+What time does the Geelong depot close on weekdays?
+I'd like to collect LK-204127 after work.
+
+Thanks,
+Dana
