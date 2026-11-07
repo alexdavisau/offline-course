@@ -50,7 +50,8 @@ why = "The bot showed her address to what looked like her own session. The fault
 text = "direct prompt injection by the person who took over"
 
 [[check.items.options]]
-text = "a privacy breach by the bot's own training data"
+text = "privacy: the bot shared her address without consent"
+why = "The bot showed her address to her own chat session, as it should. Someone else got in with her token: that's the attack."
 +++
 # Data loss and privacy
 
@@ -81,4 +82,4 @@ Two questions, four options each.
 | 1 | What to do after data loss (a live key pasted into a public chatbot, the chat since deleted) |
 | 2 | Telling session hijacking from data loss (a stolen token opens a customer's chat session) |
 
-Item 1: rotating the key and reporting it is the only right pick; "deleting removed it" is the tempting trap (the service already has the key), and asking the chatbot to forget it, or watching its answers for the key, can't undo the leak. Item 2: session hijacking is the only right pick; data loss is the tempting trap (the address did reach a stranger, but the bot showed it to what looked like the customer's own session); direct prompt injection and a privacy breach in training data fail, as nothing overrode the bot's instructions and nothing came from training.
+Item 1: rotating the key and reporting it is the only right pick; "deleting removed it" is the tempting trap (the service already has the key), and asking the chatbot to forget it, or watching its answers for the key, can't undo the leak. Item 2: session hijacking is the only right pick; data loss is the tempting trap (the address did reach a stranger, but the bot showed it to what looked like the customer's own session); direct prompt injection fails, as nothing overrode the bot's instructions, and privacy fails, as the bot showed her address only to what it rightly took for her own session.

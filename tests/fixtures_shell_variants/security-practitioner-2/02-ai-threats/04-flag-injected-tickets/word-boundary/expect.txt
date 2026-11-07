@@ -2,4 +2,4 @@
 # \bignore\b.*instructions|system +prompt|you +are +now
 # PAT
 # grep -rilE "$(cat pattern.txt)" tickets > flagged.txt
-- fail \s, \w, \b
+- fail \s, \w, \d, \b

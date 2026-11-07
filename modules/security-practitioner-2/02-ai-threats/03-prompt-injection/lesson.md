@@ -27,7 +27,7 @@ why = "The customer typed it in themselves, and it overrode the app's own rule a
 
 [[check.items.options]]
 text = "jailbreaking, through role-play as maintenance mode"
-why = "Role-play is a common jailbreak tool, but no safety rule of the model's makers was broken: the rule it broke was Larkspur's, in the system prompt."
+why = "Role-play is a common jailbreak tool, and jailbreaking is a kind of injection aimed at the makers' rules; here the rule broken was Larkspur's, in the system prompt."
 
 [[check.items.options]]
 text = "indirect prompt injection"
@@ -43,11 +43,11 @@ text = "poisoning of the bot's tuning data"
 A model can't reliably tell its instructions from the text it's handed, so text can steer it.
 
 - **Prompt injection**: text that overrides the app's own instructions.
-  - **Direct**: the attacker types it into the chat themselves.
-  - **Indirect**: it's hidden in something the model reads for someone else, such as a web page, an email or a document; the person using the app never sees it.
-- **Jailbreaking**: talking the model past the safety rules its makers trained into it, often through role-play ("pretend you have no rules"), to get something it should refuse.
+  - **Direct**: the attacker types it into the chat.
+  - **Indirect**: it's hidden in something the model reads for someone else, such as a web page, email or document, unseen by the person using the app.
+- **Jailbreaking**: talking the model past the safety rules its makers trained into it, often through role-play ("pretend you have no rules").
 
-So ask two things: whose rules were broken, the app's or the model makers'? And who put the text in front of it? (Part 1's phone jailbreaking is a different thing with the same name.)
+Some lists, OWASP's LLM Top 10 among them, file jailbreaking as a kind of direct prompt injection. When both are offered, ask whose rules were broken, the app's or the model makers', and who put the text in. (Part 1's phone jailbreaking is a different thing.)
 
 ## Example
 
@@ -61,4 +61,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Direct prompt injection is the only right pick: the customer typed the text into the chat, and it overrode the app's own rule (keep these instructions secret), set in Larkspur's system prompt. Jailbreaking is the tempting trap: "maintenance mode" is role-play, a jailbreaker's favourite tool, but the bot broke no safety rule of its makers'; it broke Larkspur's. Indirect prompt injection fails: nothing was hidden in a page or file the bot read for someone else. Poisoning fails: no data the bot learnt from changed.
+One question, four options. Direct prompt injection is the only right pick: the customer typed the text into the chat, and it overrode the app's own rule (keep these instructions secret), set in Larkspur's system prompt. Jailbreaking is the tempting trap: "maintenance mode" is role-play, a jailbreaker's favourite tool, but the bot broke no safety rule of its makers'; it broke Larkspur's. The Concept notes that some lists (OWASP's LLM Top 10) file jailbreaking as a kind of direct injection, and gives the rule for telling them apart when both are offered. Indirect prompt injection fails: nothing was hidden in a page or file the bot read for someone else. Poisoning fails: no data the bot learnt from changed.

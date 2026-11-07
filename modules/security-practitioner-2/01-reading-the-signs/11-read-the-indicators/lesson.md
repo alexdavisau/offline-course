@@ -13,11 +13,13 @@ type = "answer"
 # number, ...) or with "the" followed by any word but a process's name
 # (powershell, calcsheet, explorer, services, svchost); or straight after the
 # name with because, since, with, from, in, is, imitating, pretending,
-# posing, running, started or launched. So "svch0st.exe (PID 3410)" and
-# "svch0st.exe, the fake svchost" pass, while a second name after it
-# ("svch0st.exe and powershell.exe", "svch0st, calcsheet.exe",
-# "svch0st.exe, the svchost one") fails, as do svchost.exe (the real one,
-# with an o) and every other process.
+# posing, running, started or launched; or "the svchost" (optionally .exe)
+# followed by one, lookalike, imitation, copy, fake, clone or impostor. So
+# "svch0st.exe (PID 3410)", "svch0st.exe, the fake svchost" and
+# "svch0st.exe, the svchost one" or "the svchost lookalike" pass, while a
+# second name after it ("svch0st.exe and powershell.exe", "svch0st,
+# calcsheet.exe", "svch0st.exe, the svchost.exe") fails, as do svchost.exe
+# (the real one, with an o) and every other process.
 expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|the\s+malware\s+is|the\s+malware[’']s|the\s+malicious\s+(process|one|program|file)\s+is|the\s+process\s+is|malware|answer):?[\s,]+)*((the\s+)?(process|program|file|malware|name|one)\s+|the\s+)?(((c:)?[\\/])?(users[\\/]kenji[\\/]appdata[\\/]local[\\/])?temp[\\/]|%temp%[\\/])?svch0st(\.exe)?(\s+(process|program|file|one))?(((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((because|since|as|it|its|it[’']s|this|that|which|a|an|fake|faked|misspelt|misspelled|spelt|spelled|with|zero|0|looks|pretending|posing|imitating|copying|from|in|running|started|launched|written|dropped|not|pid|pid\s*\d+|\d+)\b|the\s+(?:(?:[a-z0-9]{1,6}|[a-z0-9]{11,}|[a-z0-9--[s]][a-z0-9]{6}|s[a-z0-9--[v]][a-z0-9]{5}|sv[a-z0-9--[c]][a-z0-9]{4}|svc[a-z0-9--[h]][a-z0-9]{3}|svch[a-z0-9--[o]][a-z0-9]{2}|svcho[a-z0-9--[s]][a-z0-9]|svchos[a-z0-9--[t]]|[a-z0-9--[es]][a-z0-9]{7}|e[a-z0-9--[x]][a-z0-9]{6}|ex[a-z0-9--[p]][a-z0-9]{5}|exp[a-z0-9--[l]][a-z0-9]{4}|expl[a-z0-9--[o]][a-z0-9]{3}|explo[a-z0-9--[r]][a-z0-9]{2}|explor[a-z0-9--[e]][a-z0-9]|explore[a-z0-9--[r]]|s[a-z0-9--[e]][a-z0-9]{6}|se[a-z0-9--[r]][a-z0-9]{5}|ser[a-z0-9--[v]][a-z0-9]{4}|serv[a-z0-9--[i]][a-z0-9]{3}|servi[a-z0-9--[c]][a-z0-9]{2}|servic[a-z0-9--[e]][a-z0-9]|service[a-z0-9--[s]]|[a-z0-9--[c]][a-z0-9]{8}|c[a-z0-9--[a]][a-z0-9]{7}|ca[a-z0-9--[l]][a-z0-9]{6}|cal[a-z0-9--[c]][a-z0-9]{5}|calc[a-z0-9--[s]][a-z0-9]{4}|calcs[a-z0-9--[h]][a-z0-9]{3}|calcsh[a-z0-9--[e]][a-z0-9]{2}|calcshe[a-z0-9--[e]][a-z0-9]|calcshee[a-z0-9--[t]]|[a-z0-9--[p]][a-z0-9]{9}|p[a-z0-9--[o]][a-z0-9]{8}|po[a-z0-9--[w]][a-z0-9]{7}|pow[a-z0-9--[e]][a-z0-9]{6}|powe[a-z0-9--[r]][a-z0-9]{5}|power[a-z0-9--[s]][a-z0-9]{4}|powers[a-z0-9--[h]][a-z0-9]{3}|powersh[a-z0-9--[e]][a-z0-9]{2}|powershe[a-z0-9--[l]][a-z0-9]|powershel[a-z0-9--[l]])(?:[^a-z0-9]|$)|svchost(?:\.exe)?\s+(?:one|lookalike|look-alike|imitation|copy|fake|clone|impostor|imposter)\b))[^\n]*)|(\s+(because|since|with|from|in|is|imitating|pretending|posing|running|started|launched)\b[^\n]*))?'''
 match = "regex"
 hint = "look closely at each letter of the names, and at the folder each one runs from."

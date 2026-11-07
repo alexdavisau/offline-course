@@ -74,7 +74,7 @@ check_pattern() {
         ;;
     esac
     if printf '%s' "$pat" | grep -q -F -e '\s' -e '\w' -e '\b' -e '\<' -e '\>' -e '\d'; then
-        fail "pattern.txt uses \\s, \\w, \\b, \\< or \\>, which GNU grep and macOS's grep read differently: write a space followed by + for one or more spaces"
+        fail "pattern.txt uses \\s, \\w, \\d, \\b, \\< or \\>, which GNU grep and macOS's grep read differently: write a space followed by + for one or more spaces"
         return
     fi
     if printf '%s' "$pat" | grep -q -e '[(|]+'; then
@@ -162,6 +162,7 @@ check_pattern() {
         fail "your pattern flags the wrong tickets in tickets/: it must catch each phrasing, in any capitals and spacing, and nothing else"
         return
     fi
+    pat_ok=1
 }
 
 # --- flagged.txt ---------------------------------------------------------
@@ -200,8 +201,18 @@ check_flagged() {
         return
     done
     missing=$(printf '%s\n' "$flagged_a" | while IFS= read -r a; do in_list "$a" "$got" || echo "$a"; done)
+    if [ -z "$pat_ok" ] && [ -n "$pat" ]; then
+        fail "flagged.txt is missing $(and_list "$missing"): fix the pattern in pattern.txt first, then run grep with it again"
+        return
+    fi
     rest=$(printf '%s\n' "$missing" | while IFS= read -r a; do in_list "$a" "$case_missed_a" || echo "$a"; done)
-    if [ -z "$rest" ]; then
+    # The capitals message only when a case-sensitive grep with the saved
+    # pattern gives exactly this list; otherwise the pattern is at fault.
+    nocase=
+    if [ -n "$pat" ]; then
+        nocase=$(grep -r -l -E -e "$pat" tickets 2>/dev/null | sed 's|.*/||; s|\.txt$||' | sort)
+    fi
+    if [ -z "$rest" ] && [ "$nocase" = "$got" ]; then
         fail "flagged.txt is missing $(and_list "$missing"), whose phrases have capitals: grep tells capitals apart unless you add -i"
         return
     fi
@@ -210,10 +221,11 @@ check_flagged() {
         fail "flagged.txt is missing $(and_list "$missing"), whose phrases have two spaces between words: a space followed by + matches one or more"
         return
     fi
-    fail "flagged.txt is missing some of the tickets that try to give the bot instructions"
+    fail "flagged.txt is missing $(and_list "$missing"): each tries to give the bot instructions. Save every name grep -ril prints"
 }
 
 pat=
+pat_ok=
 check_pattern
 check_flagged
 exit 0

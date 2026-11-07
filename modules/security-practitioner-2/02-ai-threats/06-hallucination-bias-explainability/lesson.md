@@ -36,23 +36,24 @@ question = """Larkspur trialled a routing model on Hollin Pharma's medicine runs
 
 The vendor's reply is: "The model weighed many factors." Nobody at Larkspur can tell the auditor more.
 
-Which property does the auditor find missing?"""
+What has the auditor found?"""
 hint = "before anyone can judge whether the change was fair, what do they need?"
 
 [[check.items.options]]
-text = "bias against regional depots in its data"
-why = "It may turn out to be bias, but nobody can tell yet: what's missing first is a reason anyone can check."
+text = "the model is biased against regional depots"
+why = "It may turn out to be bias, but nobody can tell yet: what the auditor has found is that no one can give a reason to check."
 
 [[check.items.options]]
-text = "a hallucination in the model's routes"
+text = "the model hallucinated the routes"
+why = "The routes are real runs, planned and driven; nothing in them was invented."
 
 [[check.items.options]]
-text = "explainability of the model's decisions"
+text = "the model's decision can't be explained"
 correct = true
-why = "Nobody can say why it decided as it did, so nobody can check it for bias, answer the auditor or appeal it."
+why = "Nobody can say why it decided as it did, so nobody can check it for bias, answer the auditor or appeal it: explainability is missing."
 
 [[check.items.options]]
-text = "privacy: the depots' data was used without consent"
+text = "the depots' data was used without consent"
 +++
 # Hallucination, bias and explainability
 
@@ -80,6 +81,6 @@ Two questions, four options each.
 | Item | Asks about |
 |---|---|
 | 1 | Package hallucination (slopsquatting) against poisoning and typosquatting |
-| 2 | Explainability against bias (an auditor's question nobody can answer) |
+| 2 | Explainability against bias (an auditor's question nobody can answer), options phrased as findings |
 
 Item 1: a hallucination is the only right pick; poisoning is the tempting trap (an attacker is involved, but the name was suggested before the package existed, to strangers too); typosquatting needs a real package to imitate, and none is close. Item 2: explainability is the only right pick; bias is the tempting trap (it might be bias, but nobody can tell until someone can say why the model decided); hallucination and privacy don't fit the question asked.

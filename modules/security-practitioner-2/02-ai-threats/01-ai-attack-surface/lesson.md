@@ -15,12 +15,13 @@ question = """Ana lists the parts of Larkspur's new support bot for Rosa:
 | System prompt | written by Ana |
 | Tracking data | scan events from handhelds |
 | Delivery notes | PDFs customers attach |
+| Feedback form | ratings customers give |
 | Refund tool | raises refunds for staff |
 
-The bot reads each delivery note in full when a customer asks about it, and looks up the parcel's scan events. A refund it raises waits for a member of staff to approve it.
+When a customer asks about a delivery note, the bot answers from it, and it looks up the parcel's scan events. Feedback goes to Ana each month; the bot never sees it. A refund the bot raises waits for a member of staff to approve it.
 
 A customer wants the bot to raise a refund it shouldn't. Which part lets them put their own words in front of the model, without breaking into anything?"""
-hint = "the question is who can write into each part, not which part matters most."
+hint = "two things decide it: who can write into the part, and whether the model ever reads it."
 
 [[check.items.options]]
 text = "the system prompt, which decides what the bot does"
@@ -31,19 +32,19 @@ text = "the refund tool, since a refund is what they want"
 why = "The refund is the prize, not the way in: the customer can't write into the tool, only try to make the bot use it."
 
 [[check.items.options]]
-text = "the delivery notes, since customers write them"
+text = "the delivery notes, since the bot reads every word"
 correct = true
-why = "A customer writes the PDF, and the bot reads every word of it: anything hidden in it reaches the model."
+why = "A customer writes the PDF, and the bot reads all of it: anything hidden in it reaches the model."
 
 [[check.items.options]]
-text = "the tracking data, which the bot looks up"
-why = "The bot does read it, but the depots' handhelds write it, not customers."
+text = "the feedback form, since customers fill it in"
+why = "Customers do write it, but only Ana reads it: the model never sees a word of it."
 +++
 # The AI attack surface
 
 ## Concept
 
-**AI usage fundamentals** covers using an assistant safely. This chapter treats AI systems as targets.
+The **AI usage fundamentals** course covers using an assistant safely; here AI systems are the target.
 
 An app built on a **large language model (LLM)** has several parts, and each is part of its attack surface:
 
@@ -69,4 +70,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. The delivery notes are the only right pick: customers write them, and the bot reads each one in full, so words hidden in a note reach the model. The system prompt is the tempting trap (it steers the bot, but only Ana writes it). The refund tool is what the customer is after, not a way to put words in. The tracking data is read by the bot, but written by the depots' handhelds.
+One question, four options. The delivery notes are the only right pick: customers write them, and the bot reads each one in full, so words hidden in a note reach the model. The system prompt is a tempting trap (it steers the bot, but only Ana writes it), and so is the feedback form (customers write it, but the model never reads it). The refund tool is what the customer is after, not a way to put words in.

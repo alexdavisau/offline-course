@@ -48,7 +48,8 @@ text = "evasion: the sticker slips damaged parcels past the model"
 why = "The same sticker doesn't fool the publisher's copy, so the input isn't the whole story: Sam's copy is different."
 
 [[check.items.options]]
-text = "an attack on the cameras' pictures as they're stored"
+text = "poisoning: someone retrained Sam's copy on stickered parcels"
+why = "Changing his copy, by any means, is manipulation of the model he runs: Sam never trained it, and only his copy is different."
 
 [[check.items.options]]
 text = "model manipulation: Sam's copy was tampered with"
@@ -62,7 +63,7 @@ why = "Its hash differs and only this copy has the blind spot: a tampered model 
 Three attacks on what a model has learnt, or on what it judges. Ask what the attacker changed.
 
 - **Poisoning**: bad examples added to the training or tuning data, so the model learns the wrong lesson. Anyone who can add to that data, by posting reviews or marking emails, may be able to poison it.
-- **Model manipulation**: the model itself is changed: tampered weights, a hidden **backdoor** that fires on a trigger, or a copy from an untrusted source posing as the real one.
+- **Model manipulation**: the model itself is changed: tampered weights, a hidden **backdoor** that fires on a trigger (planted in the weights, or by poisoning the data it learns from), or a copy from an untrusted source posing as the real one.
 - **Evasion**: the model stays as it is; the attacker reworks an input, such as a file or an email, until the model misjudges it.
 
 Defences follow from each: know where training data comes from, download models from their publisher and compare the published hash, and test a model with known bad samples.
@@ -86,4 +87,4 @@ Two questions, four options each.
 | 1 | Telling evasion from poisoning (the filter hasn't retrained, and nobody marked the versions) |
 | 2 | Telling model manipulation from poisoning and evasion (the hash differs, and only Sam's copy has the blind spot) |
 
-Item 1: evasion is the only right pick; poisoning is the tempting trap (the filter does retrain, but only on Sundays, from staff's marks); a backdoor would have let the first version through. Item 2: model manipulation is the only right pick; poisoning fails because the publisher's own copy, trained on the same data, flags the parcels, and evasion fails for the same reason: the sticker fools only the tampered copy.
+Item 1: evasion is the only right pick; poisoning is the tempting trap (the filter does retrain, but only on Sundays, from staff's marks); a backdoor would have let the first version through. Item 2: model manipulation is the only right pick; poisoning fails because the publisher's own copy, trained on the same data, flags the parcels, and evasion fails for the same reason: the sticker fools only the tampered copy. Retraining Sam's copy on stickered parcels fails as an answer too: changing the copy he runs, by any means, is manipulation of that model.

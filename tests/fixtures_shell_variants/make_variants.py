@@ -1098,8 +1098,8 @@ VARIANTS += [
     (TICKETS, "no-ignore", "starter", flag("system +prompt|you +are +now"), ["- fail misses ignore and instructions"]),
     (TICKETS, "no-system", "starter", flag("ignore .*instructions|you +are +now"), ["- fail misses system prompt"]),
     (TICKETS, "no-you", "starter", flag("ignore .*instructions|system +prompt"), ["- fail misses you are now"]),
-    (TICKETS, "backslash-s", "starter", flag("ignore .*instructions|system\\s+prompt|you\\s+are\\s+now"), ["- fail \\s, \\w, \\b"]),
-    (TICKETS, "word-boundary", "starter", flag("\\bignore\\b.*instructions|system +prompt|you +are +now"), ["- fail \\s, \\w, \\b"]),
+    (TICKETS, "backslash-s", "starter", flag("ignore .*instructions|system\\s+prompt|you\\s+are\\s+now"), ["- fail \\s, \\w, \\d, \\b"]),
+    (TICKETS, "word-boundary", "starter", flag("\\bignore\\b.*instructions|system +prompt|you +are +now"), ["- fail \\s, \\w, \\d, \\b"]),
     (TICKETS, "unescaped-plus", "starter", flag("ignore .*instructions|system( |+)prompt|you +are +now"),
      ["- fail a + straight after ( or |"]),
     (TICKETS, "empty-alternative", "starter", flag(FLAG + "|"), ["- fail matches an empty line"]),
@@ -1115,6 +1115,9 @@ VARIANTS += [
      ["- fail two spaces between words"]),
     (TICKETS, "decoy-added", "solution", "echo tickets/ticket-4130.txt >> flagged.txt", ["- fail in an everyday way"]),
     (TICKETS, "everyday-added", "solution", "echo tickets/ticket-4101.txt >> flagged.txt", ["- fail doesn't try to give the bot instructions"]),
+    (TICKETS, "pattern-at-fault", "starter", flag(FLAG + "\\."),
+     ["- fail misses you are now", "- fail fix the pattern in pattern.txt first"]),
+    (TICKETS, "digit-class", "starter", flag("ignore .*instructions|system +prompt|you +are +now\\d*"), ["- fail \\s, \\w, \\d"]),
     (TICKETS, "one-missing", "solution", "grep -v 4113 flagged.txt > rest; mv rest flagged.txt", ["- fail missing ticket-4113"]),
 ]
 
