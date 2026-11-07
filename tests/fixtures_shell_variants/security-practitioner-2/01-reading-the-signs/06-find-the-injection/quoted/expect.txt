@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# "(%27|')( |\+|%20|--)|union( |\+|%20)select"
+# PAT
+# grep -iE "(%27|')( |\+|%20|--)|union( |\+|%20)select" access.log | cut -d ' ' -f 1 | sort -u > sqli.txt
+- fail quotes round the pattern

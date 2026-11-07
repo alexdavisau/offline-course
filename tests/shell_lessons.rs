@@ -8,8 +8,9 @@
 //! - the solution passes every goal, stretch goals included;
 //! - each mistake variant in `tests/fixtures_shell_variants/<chapter>/<lesson>/<variant>/`
 //!   (`tests/fixtures_shell_variants/regex/<chapter>/<lesson>/<variant>/` for
-//!   the Regex course, `.../security-practitioner-1/...` for Security
-//!   Practitioner part 1, where every such lesson must have some) gives the
+//!   the Regex course, `.../security-practitioner-1/...` and
+//!   `.../security-practitioner-2/...` for Security Practitioner parts 1 and
+//!   2, where every such lesson must have some) gives the
 //!   verdict its `expect.txt` names.
 //!
 //! A variant folder is an overlay laid over the starter (or over the starter and
@@ -79,10 +80,11 @@ fn root() -> PathBuf {
 
 /// The modules whose terminal lessons this runs, each with the folder under
 /// `tests/fixtures_shell_variants` that holds its variants.
-const MODULES: [(&str, &str); 3] = [
+const MODULES: [(&str, &str); 4] = [
     ("shell", ""),
     ("regex", "regex"),
     ("security-practitioner-1", "security-practitioner-1"),
+    ("security-practitioner-2", "security-practitioner-2"),
 ];
 
 fn installed(shells: &[Shell]) -> Vec<&Shell> {

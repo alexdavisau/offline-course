@@ -1,4 +1,4 @@
-LSK-FW dock-reader build 3.3.7
+LSK-FW dock-reader build 1.8.3
 vendor: Larkspur Freight devices
 format: hex blocks, 32 bytes per line
 000000 5aaa04075607640c923c25db303b27822e037af25ea41e4cef1e035ec0504939

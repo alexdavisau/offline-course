@@ -54,7 +54,7 @@ optional = true
 
 ## Concept
 
-This is the chapter's project. There's no new idea in it. Sam has sent a change request, and Hugo wants your review before Tuesday's change advisory board.
+This is the chapter's project. There's no new idea in it. Sam has sent a change request, and Hugo wants your review before Tuesday's meeting.
 
 ## Example
 

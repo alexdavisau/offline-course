@@ -1,0 +1,2 @@
+# echo "(%27|')( |\+|%20|--)|union( |\+|%20)select" > pattern.txt; grep -iE "$(cat pattern.txt)" access.log | cut -d ' ' -f 1 | sort -u > sqli.txt
+- pass

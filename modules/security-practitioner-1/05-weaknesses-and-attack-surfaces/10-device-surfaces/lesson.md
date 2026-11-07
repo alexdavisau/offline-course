@@ -7,14 +7,14 @@ type = "choice"
 
 [[check.items]]
 label = "Your answer"
-question = """Hollin's auditors forward a report: attackers are using a flaw in the web panel of the controllers that open Larkspur's dock doors. The maker has confirmed it and has no fix yet. The dock door controllers run firmware 3.1, the maker's latest release.
+question = """Hollin's auditors forward a report: attackers are using a flaw in the web panel of the controllers that open Larkspur's dock doors. The maker has confirmed it and has no fix yet. The dock door controllers run firmware 4.2, the maker's latest release.
 
 What should Sam do today?"""
 hint = "installing an update needs a fix to exist. What limits the damage until one does?"
 
 [[check.items.options]]
-text = "reinstall firmware 3.1, the latest release, on every controller tonight"
-why = "3.1 is what the controllers already run, and it has the flaw. A zero-day has no fix to install yet."
+text = "reinstall firmware 4.2, the latest release, on every controller tonight"
+why = "4.2 is what the controllers already run, and it has the flaw. A zero-day has no fix to install yet."
 
 [[check.items.options]]
 text = "put them on their own segment, disable the panel and monitor them"
@@ -57,4 +57,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Putting the dock door controllers on their own segment, disabling the panel and monitoring them is the only right pick: it's a zero-day, so there's no fix yet, and limiting the damage is all Sam can do today. Reinstalling 3.1 is the tempting trap (it's the firmware with the flaw). Waiting for a CVE and a score fails: attackers are using the flaw now. Ordering a newer model fails: nothing says its firmware is free of the flaw, and the controllers stay exposed meanwhile.
+One question, four options. Putting the dock door controllers on their own segment, disabling the panel and monitoring them is the only right pick: it's a zero-day, so there's no fix yet, and limiting the damage is all Sam can do today. Reinstalling 4.2 is the tempting trap (it's the firmware with the flaw). Waiting for a CVE and a score fails: attackers are using the flaw now. Ordering a newer model fails: nothing says its firmware is free of the flaw, and the controllers stay exposed meanwhile.

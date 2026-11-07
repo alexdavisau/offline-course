@@ -45,13 +45,40 @@ Part 1, Weaknesses and attack surfaces:
   (dns-01, with port 80), a host with two unapproved ports, an approved
   service on a non-standard port.
 
+Part 2, Reading the signs (all times AEDT, ISO 8601, so they sort as text):
+
+- find-the-injection: access.log (one night of the tracking site's requests)
+  and check-data/access.log (another night). Planted: injection attempts in
+  plain, encoded and mixed-capital forms (a quote then a space, + or %20 or
+  --; union and select joined by a space, + or %20), one address that only
+  sent plain ones, a traversal-only address, and decoys (O'Brien, a Union
+  Street booking, union and select far apart, select alone, -- with no
+  quote). want.sh holds the planted addresses and the probe lines check.sh
+  tries the pattern on; every listed pattern mistake is asserted to give
+  other addresses on one of the two logs.
+- spot-the-spray: auth.log and check-data/auth.log. Planted: a sprayer (many
+  different accounts, few failures each), a brute-forcer with more failures,
+  the head office's busy shared address, a botnet trying one unknown account
+  once each, and on run b a sprayer whose unknown-account lines make fixed
+  field numbers pick another address.
+- who-attacked-the-tracking-site: access.log and auth.log for one night,
+  check-data's for another. Planted: injection and traversal attackers
+  (traversal plain, encoded and mixed, one request holding two climbs, one
+  request that is both kinds, a manual..v2.pdf decoy), a sprayer and its
+  first success, an address that starts with the sprayer's and succeeds
+  earlier, and a busy scanner with an address-prefix twin seen first.
+  want.sh holds each goal's answer and what each likely mistake gives, for
+  runs a and b.
+
 To add a chapter: write a function like part1_hashes() that calls write(), and
 add it to CHAPTERS.
 """
 
 import hashlib
 import os
+import re
 import sys
+from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 FILES = {}  # path relative to the repository root -> text
@@ -156,9 +183,17 @@ STAFF_NEW = ["sam", "rosa"]
 SHARED = ("joy", "kenji")  # one password, two identical old records
 
 
+# Each device's firmware version, distinct across the module and matching
+# what other lessons say: the cold-room controllers' 2.6.0 is the release
+# old-and-unmanaged says their maker published (they run 2.4), and the dock
+# door controllers in device-surfaces run 4.2, which no file here uses.
+FIRMWARE_BUILDS = {"handheld": "5.1.9", "dock-reader": "1.8.3", "cold-room": "2.6.0", "label-printer": "7.2.4"}
+
+
 def firmware_file(rng, device):
     """About 2 KB of ASCII: a header and hex blocks, like a firmware image's dump."""
-    lines = [f"LSK-FW {device} build 3.{rng.below(9)}.{rng.below(20)}",
+    rng.below(9), rng.below(20)  # the old random build, drawn so the blocks stay the same
+    lines = [f"LSK-FW {device} build {FIRMWARE_BUILDS[device]}",
              "vendor: Larkspur Freight devices",
              "format: hex blocks, 32 bytes per line"]
     for i in range(30):
@@ -648,7 +683,634 @@ def part1_weaknesses_review():
     FACTS.append(f"attack-surface-review: check-data count {b['count']}")
 
 
-CHAPTERS = [part1_hashes, part1_weaknesses_secrets, part1_weaknesses_review]
+# ---------------------------------------------------------------------------
+# Part 2, Reading the signs
+# ---------------------------------------------------------------------------
+
+SP2 = "modules/security-practitioner-2"
+CH6 = SP2 + "/01-reading-the-signs"
+INJECT = CH6 + "/06-find-the-injection"
+SPRAY = CH6 + "/10-spot-the-spray"
+NIGHT = CH6 + "/12-who-attacked-the-tracking-site"
+
+AEDT = timezone(timedelta(hours=11))
+
+# The lessons' rules, in Python's re with re.I: the same meaning as grep -iE
+# for these patterns. An injection attempt is a quote (' or %27) followed
+# straight away by a space (a space, + or %20) or by --, or union and select
+# joined by one space form. A traversal attempt is two dots (. or %2e) then a
+# slash (/ or %2f).
+INJ_RE = r"(%27|')( |\+|%20|--)|union( |\+|%20)select"
+TRAV_RE = r"(\.|%2e)(\.|%2e)(/|%2f)"
+
+# The pattern mistakes find-the-injection's check names, each with its flags
+# (0 is case-sensitive: grep without -i).
+INJ_MISTAKES = {
+    "no -i, upper case": (r"(%27|')( |\+|%20|--)|UNION( |\+|%20)SELECT", 0),
+    "no -i, lower case": (INJ_RE, 0),
+    "plain only": (r"'( |--)|union select", re.I),
+    "encoded only": (r"%27(%20|\+|--)|union(%20|\+)select", re.I),
+    "no +": (r"(%27|')( |%20|--)|union( |%20)select", re.I),
+    "no --": (r"(%27|')( |\+|%20)|union( |\+|%20)select", re.I),
+    "any quote": (r"%27|'|union( |\+|%20)select", re.I),
+    "union alone": (r"(%27|')( |\+|%20|--)|union", re.I),
+    "union .* select": (r"(%27|')( |\+|%20|--)|union.*select", re.I),
+    "union or select": (r"(%27|')( |\+|%20|--)|union|select", re.I),
+    "-- alone": (r"(%27|')( |\+|%20)|--|union( |\+|%20)select", re.I),
+}
+
+# Lines find-the-injection's check tries the learner's pattern on (with
+# grep -iE): every hit must match, every miss must not.
+INJ_PROBES = [
+    ("probe_enc_space", "GET /track?id=LK-7%27%20OR%201%3D1-- HTTP/1.1", True),
+    ("probe_enc_plus", "GET /track?id=LK-7%27+OR+1%3D1 HTTP/1.1", True),
+    ("probe_enc_dash", "GET /track?id=LK-7%27-- HTTP/1.1", True),
+    ("probe_plain_space", "GET /search?name=x' OR 'a'='a HTTP/1.1", True),
+    ("probe_plain_dash", "GET /track?id=LK-7'-- HTTP/1.1", True),
+    ("probe_union_plus", "GET /track?id=7+union+select+pin+from+staff HTTP/1.1", True),
+    ("probe_union_enc", "GET /track?id=7%20UNION%20SELECT%20NULL HTTP/1.1", True),
+    ("probe_union_space", "GET /track?id=7 Union Select 1 HTTP/1.1", True),
+    ("decoy_obrien", "GET /search?name=O%27Brien HTTP/1.1", False),
+    ("decoy_obrien_plain", "GET /search?name=O'Brien HTTP/1.1", False),
+    ("decoy_union_st", "GET /book?street=12%20Union%20St&suburb=Carlton HTTP/1.1", False),
+    ("decoy_union_apart", "GET /book?street=4+Union+Rd&action=select HTTP/1.1", False),
+    ("decoy_select", "GET /help?topic=select+a+slot HTTP/1.1", False),
+    ("decoy_dashes", "GET /track?id=LK--204118 HTTP/1.1", False),
+    ("decoy_bens", "GET /search?name=Ben%27s%20Bakery HTTP/1.1", False),
+]
+
+SURNAMES = ["ahmed", "baker", "chen", "dunn", "evans", "fraser", "gupta", "hale", "ito",
+            "jensen", "khan", "lowe", "mendes", "nair", "okafor", "price", "quinn", "reyes",
+            "singh", "tran", "upton", "vance", "walsh", "young", "zhou", "ross", "park",
+            "silva", "novak", "brooks", "costa", "doyle", "ellis", "flynn", "grant", "hayes"]
+CAST = ["mosei", "tellery", "nkovac", "kmori", "lferraro", "jadeyemi", "btasker",
+        "swhitlock", "alima", "hbrandt", "rdelgado"]
+UNKNOWN = ["admin", "root", "test", "info", "sales", "guest", "support", "backup",
+           "web", "office", "mail", "ops"]
+BROWSERS = ["Mozilla/5.0 (desktop) browser/131.0", "Mozilla/5.0 (phone) browser/130.2",
+            "Mozilla/5.0 (tablet) browser/129.1", "LarkspurDriver/4.2 (handheld)"]
+MONITOR = "192.0.2.10"
+OFFICE = "192.0.2.40"  # the head office's NAT address: everyone in the office
+SITE = "https://track.larkspur-freight.example/"
+
+
+def staff_accounts(rng, n):
+    out = list(CAST)
+    while len(out) < n:
+        name = "abcdefghijklmnoprstw"[rng.below(20)] + rng.pick(SURNAMES)
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def shuffle(rng, items):
+    for i in range(len(items) - 1, 0, -1):
+        j = rng.below(i + 1)
+        items[i], items[j] = items[j], items[i]
+
+
+def related(a, b):
+    """One address is the other's start, so an unanchored grep for it finds both."""
+    return a.startswith(b) or b.startswith(a)
+
+
+def customers(rng, n, planted):
+    out = []
+    while len(out) < n:
+        ip = rng.pick(["203.0.113.", "198.51.100."]) + str(rng.below(250) + 3)
+        if any(related(ip, x) for x in out + planted):
+            continue
+        out.append(ip)
+    return out
+
+
+def timed(events, start, rng, gap):
+    """Gives each event an increasing time, gap = (least, spread) seconds."""
+    t = start
+    out = []
+    for e in events:
+        t = t + timedelta(seconds=gap[0] + rng.below(gap[1]))
+        out.append((t, e))
+    return out
+
+
+def insert_spread(rng, base, extra):
+    """extra's events spread through base, in their own order."""
+    out = list(base)
+    n = len(out)
+    for k, e in enumerate(extra):
+        pos = (k + 1) * n // (len(extra) + 1) + k + rng.below(3)
+        out.insert(min(pos, len(out)), e)
+    return out
+
+
+def insert_burst(base, frac, burst):
+    out = list(base)
+    pos = int(len(out) * frac)
+    return out[:pos] + list(burst) + out[pos:]
+
+
+# --- access logs -------------------------------------------------------------
+
+def normal_request(rng, ip, ua):
+    k = rng.below(20)
+    parcel = f"LK-2041{rng.below(90) + 10}"
+    if k < 7:
+        return ("GET", f"/track?id={parcel}", 200, ua, SITE)
+    if k < 10:
+        return ("GET", f"/track/{parcel}", 200, ua, SITE)
+    if k < 12:
+        return ("GET", rng.pick(["/static/app.css", "/static/track.js", "/favicon.ico"]), 200, ua, SITE)
+    if k < 14:
+        return ("POST", "/login", 302, ua, SITE)
+    if k < 16:
+        return ("GET", f"/search?name={rng.pick(SURNAMES).capitalize()}", 200, ua, SITE)
+    if k < 18:
+        street = rng.pick(["Harbour", "Station", "Wattle", "Quarry", "Mill", "Kent"])
+        kind = rng.pick(["St", "Rd", "Lane"])
+        return ("GET", f"/book?street={rng.below(80) + 1}%20{street}%20{kind}&suburb=Carlton", 200, ua, SITE)
+    return ("GET", "/account", 200, ua, SITE)
+
+
+def access_line(t, ip, e):
+    method, path, status, ua, ref = e
+    size = 200 + (sum(map(ord, path)) * 37 + status) % 9000
+    return f'{ip} - - [{t.isoformat()}] "{method} {path} HTTP/1.1" {status} {size} "{ref}" "{ua}"'
+
+
+def access_log(rng, start, n_normal, crowd, bursts, front=(), monitor_every=6):
+    """bursts: (fraction, ip, [(method, path, status)], ua). front: (ip, e) first."""
+    uas = {ip: rng.pick(BROWSERS) for ip in crowd}
+    base = []
+    for i in range(n_normal):
+        if i % monitor_every == 0:
+            base.append((MONITOR, ("GET", "/healthz", 200, "uptime-check/1.0", "-")))
+        else:
+            ip = rng.pick(crowd)
+            base.append((ip, normal_request(rng, ip, uas[ip])))
+    for frac, ip, reqs, ua in bursts:
+        burst = [(ip, (m, p, s, ua, "-")) for m, p, s in reqs]
+        base = insert_burst(base, frac, burst)
+    base = list(front) + base
+    return [access_line(t, ip, e) for t, (ip, e) in timed(base, start, rng, (12, 50))]
+
+
+def field1(line):
+    return line.split(" ", 1)[0]
+
+
+def matching(lines, pattern, flags=re.I):
+    rx = re.compile(pattern, flags)
+    return [l for l in lines if rx.search(l)]
+
+
+def addrs(lines):
+    return sorted({field1(l) for l in lines})
+
+
+# --- sign-in logs ------------------------------------------------------------
+
+def ok(acct, ip):
+    return f"auth: sign-in ok for {acct} from {ip}"
+
+
+def failed(acct, ip):
+    if acct in UNKNOWN:
+        return f"auth: sign-in failed for unknown user {acct} from {ip}"
+    return f"auth: sign-in failed for {acct} from {ip}"
+
+
+def office_traffic(rng, accounts, n_ok, n_fail):
+    msgs = [ok(rng.pick(accounts), OFFICE) for _ in range(n_ok)]
+    # Typos: a handful of staff, each failing once or twice.
+    for acct in accounts[3:3 + n_fail]:
+        msgs.append(failed(acct, OFFICE))
+    return msgs
+
+
+def home_traffic(rng, accounts, homes):
+    msgs = []
+    for ip in homes:
+        acct = rng.pick(accounts)
+        for _ in range(1 + rng.below(3)):
+            msgs.append(ok(acct, ip))
+        if rng.below(4) == 0:
+            msgs.append(failed(acct, ip))
+    return msgs
+
+
+def botnet(ips, names):
+    return [failed(names[i % len(names)], ip) for i, ip in enumerate(ips)]
+
+
+def spray(ip, accounts, twice):
+    """One failure per account, a second for the first `twice` (a second password)."""
+    return [failed(a, ip) for a in accounts] + [failed(a, ip) for a in accounts[:twice]]
+
+
+def brute(ip, acct, n):
+    msgs = [failed(acct, ip) for _ in range(n)]
+    msgs.insert(10, f"auth: account {acct} locked after 10 failures")
+    return msgs
+
+
+def auth_fields(line):
+    """(address, account, result) of a sign-in line, or None for other lines."""
+    w = line.split()
+    if len(w) < 7 or w[2] != "sign-in":
+        return None
+    return w[-1], w[-3], w[3]
+
+
+def top(counts):
+    """The key with the highest count; the count must be unique."""
+    best = max(counts.values())
+    keys = [k for k, v in counts.items() if v == best]
+    assert len(keys) == 1, counts
+    return keys[0]
+
+
+def spray_answers(lines):
+    """sprayer and bruteforced, and what each likely mistake gives instead."""
+    fails = [f for f in map(auth_fields, lines) if f and f[2] == "failed"]
+    alls = [f for f in map(auth_fields, lines) if f]
+    out = {}
+    pairs = {}
+    for ip, acct, _ in set(fails):
+        pairs[ip] = pairs.get(ip, 0) + 1
+    out["sprayer"] = top(pairs)
+    total = {}
+    for ip, _, _ in fails:
+        total[ip] = total.get(ip, 0) + 1
+    out["sprayer_total"] = top(total)  # all failures counted, not accounts
+    distinct = {}
+    for ip, acct in {(f[0], f[1]) for f in alls}:
+        distinct[ip] = distinct.get(ip, 0) + 1
+    out["sprayer_all"] = top(distinct)  # successes counted too
+    fixed = {}  # fields 6 and 8, as on a known account's line
+    for ip, acct in {(l.split()[7], l.split()[5]) for l in lines
+                     if auth_fields(l) and auth_fields(l)[2] == "failed"}:
+        fixed[ip] = fixed.get(ip, 0) + 1
+    out["sprayer_fixed"] = top(fixed)
+    per_pair = {}
+    for ip, acct, _ in fails:
+        per_pair[(ip, acct)] = per_pair.get((ip, acct), 0) + 1
+    bf_ip, out["bruteforced"] = top(per_pair)
+    out["bruteforcer"] = bf_ip
+    per_acct = {}
+    for _, acct, _ in fails:
+        per_acct[acct] = per_acct.get(acct, 0) + 1
+    out["bruteforced_total"] = top(per_acct)  # every address counted together
+    return out
+
+
+def first_success(lines, ip):
+    """The timestamp of ip's first successful sign-in, and the mistakes'."""
+    oks = [l for l in lines if auth_fields(l) and auth_fields(l)[2] == "ok"]
+    mine = [l for l in oks if auth_fields(l)[0] == ip]
+    loose = [l for l in oks if re.search(re.escape(ip).replace(r"\.", "."), l)]
+    return {
+        "first": mine[0].split()[0],
+        "first_last": mine[-1].split()[0],
+        "first_prefix": loose[0].split()[0],  # grep for the address, unanchored
+        "first_any": oks[0].split()[0],
+    }
+
+
+def trav_answers(lines):
+    hits = matching(lines, TRAV_RE)
+    out = {"traversal": len(hits)}
+    out["traversal_case"] = len(matching(lines, r"(\.|%2e)(\.|%2e)(/|%2f)", 0))
+    out["traversal_plain"] = len(matching(lines, r"\.\./"))
+    out["traversal_whole"] = len(matching(lines, r"\.\./|%2e%2e%2f"))  # no mixed forms
+    out["traversal_o"] = sum(len(re.findall(TRAV_RE, l, re.I)) for l in lines)
+    out["traversal_sum"] = len(matching(lines, r"\.\./")) + len(matching(lines, r"%2e%2e%2f"))
+    out["traversal_dots"] = len(matching(lines, r"\.\.|%2e%2e"))
+    return out
+
+
+def ua_answers(lines):
+    counts = {}
+    for l in lines:
+        counts[field1(l)] = counts.get(field1(l), 0) + 1
+    busy = top(counts)
+    mine = [l for l in lines if field1(l) == busy]
+    loose = [l for l in lines if l.startswith(busy)]
+    return {"busiest": busy, "ua": mine[0].split('"')[5], "ua_prefix": loose[0].split('"')[5]}
+
+
+def write_want(path, header, values):
+    lines = ["# Generated by tools/fixtures/security-practitioner/gen.py: do not edit."] + header
+    for key, value in values:
+        if isinstance(value, list):
+            value = "\n".join(value)
+        value = str(value)
+        lines.append(f"{key}=" + shell_quote(value))
+    write(path, text(lines))
+
+
+# --- find-the-injection ------------------------------------------------------
+
+def night_one_access(rng):
+    """Last night's access log (2 to 3 November): about 600 lines."""
+    a1, a2, a3, a4, t1 = "203.0.113.41", "198.51.100.17", "203.0.113.88", "198.51.100.62", "203.0.113.150"
+    obrien, union_st, union_apart, select, dashes, bens = (
+        "203.0.113.23", "198.51.100.35", "203.0.113.64", "198.51.100.120", "203.0.113.102", "198.51.100.8")
+    planted = [a1, a2, a3, a4, t1, obrien, union_st, union_apart, select, dashes, bens, MONITOR]
+    crowd = customers(rng, 40, planted) + [obrien, union_st, union_apart, select, dashes, bens]
+    bursts = [
+        (0.18, a1, [("GET", "/track?id=LK-1%27%20OR%201%3D1--", 500),
+                    ("GET", "/track?id=LK-1%27%20OR%20%27a%27%3D%27a", 500),
+                    ("GET", "/track?id=LK-1%27--", 500),
+                    ("GET", "/track?id=LK-1%27%20OR%201%3D1--", 500),
+                    ("GET", "/search?name=x%27%20OR%201%3D1--", 500),
+                    ("GET", "/search?name=x%27%20OR%201%3D1--", 500)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.33, a2, [("GET", "/track?id=LK-1+union+select+username,password+from+staff", 500),
+                    ("GET", "/track?id=LK-1+union+select+null,null", 500),
+                    ("GET", "/track?id=LK-1+union+select+null,null,null", 200),
+                    ("GET", "/track?id=LK-1+union+select+table_name+from+tables", 200)], "Mozilla/5.0 (phone) browser/130.2"),
+        (0.52, a3, [("GET", "/search?name=x' OR 'a'='a", 400),
+                    ("GET", "/track?id=LK-1'--", 500),
+                    ("GET", "/search?name=x' OR 1=1--", 400)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.67, a4, [("GET", "/track?id=LK-1%20UNION%20SELECT%20email%20FROM%20customers", 500),
+                    ("GET", "/track?id=LK-1%20UnIoN%20SeLeCt%20NULL", 500),
+                    ("GET", "/track?id=LK-1%20UNION%20SELECT%20NULL,NULL", 500)], "Mozilla/5.0 (tablet) browser/129.1"),
+        (0.44, t1, [("GET", "/docs/../../etc/passwd", 404),
+                    ("GET", "/docs/%2e%2e%2f%2e%2e%2fetc%2fpasswd", 404),
+                    ("GET", "/docs/..%2f..%2fetc%2fpasswd", 404)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.25, obrien, [("GET", "/search?name=O%27Brien", 200), ("GET", "/search?name=O'Brien", 200)], "Mozilla/5.0 (phone) browser/130.2"),
+        (0.6, union_st, [("GET", "/book?street=12%20Union%20St&suburb=Carlton", 200)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.75, union_apart, [("GET", "/book?street=4+Union+Rd&action=select", 200)], "Mozilla/5.0 (tablet) browser/129.1"),
+        (0.4, select, [("GET", "/help?topic=select+a+slot", 200)], "Mozilla/5.0 (phone) browser/130.2"),
+        (0.85, dashes, [("GET", "/track?id=LK--204118", 404)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.12, bens, [("GET", "/search?name=Ben%27s%20Bakery", 200)], "Mozilla/5.0 (phone) browser/130.2"),
+    ]
+    lines = access_log(rng, datetime(2026, 11, 2, 22, 0, 0, tzinfo=AEDT), 572, crowd, bursts)
+    return lines, sorted([a1, a2, a3, a4])
+
+
+def night_one_hidden_access(rng):
+    """Another night (25 to 26 October) for the check: about 150 lines."""
+    h1, h2, h3, h4, t1 = "198.51.100.29", "203.0.113.57", "198.51.100.131", "203.0.113.199", "198.51.100.77"
+    obrien, union_st, union_apart = "203.0.113.31", "198.51.100.54", "203.0.113.170"
+    planted = [h1, h2, h3, h4, t1, obrien, union_st, union_apart, MONITOR]
+    crowd = customers(rng, 18, planted) + [obrien, union_st, union_apart]
+    bursts = [
+        (0.2, h1, [("GET", "/track?id=LK-9%27+OR+1%3D1", 500), ("GET", "/track?id=LK-9%27+OR+1%3D1", 500)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.35, h2, [("GET", "/track?id=LK-9'--", 500), ("GET", "/track?id=LK-8'--", 500)], "Mozilla/5.0 (phone) browser/130.2"),
+        (0.5, h3, [("GET", "/track?id=LK-9+UNION+SELECT+NULL", 500), ("GET", "/track?id=LK-9+UNION+SELECT+NULL,NULL", 500)], "Mozilla/5.0 (tablet) browser/129.1"),
+        (0.65, h4, [("GET", "/track?id=LK-9%27--", 500)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.45, t1, [("GET", "/docs/%2E%2E%2Fetc%2Fpasswd", 404)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.3, obrien, [("GET", "/search?name=o%27brien", 200)], "Mozilla/5.0 (phone) browser/130.2"),
+        (0.7, union_st, [("GET", "/book?street=3%20Union%20Lane&suburb=Carlton", 200)], "Mozilla/5.0 (desktop) browser/131.0"),
+        (0.8, union_apart, [("GET", "/book?street=9+Union+St&sort=select", 200)], "Mozilla/5.0 (tablet) browser/129.1"),
+    ]
+    lines = access_log(rng, datetime(2026, 10, 25, 22, 0, 0, tzinfo=AEDT), 136, crowd, bursts)
+    return lines, sorted([h1, h2, h3, h4])
+
+
+def part2_signs_injection():
+    rng = Lcg(806)
+    a, want_a = night_one_access(rng)
+    b, want_b = night_one_hidden_access(rng)
+    assert addrs(matching(a, INJ_RE)) == want_a, addrs(matching(a, INJ_RE))
+    assert addrs(matching(b, INJ_RE)) == want_b, addrs(matching(b, INJ_RE))
+    # Every pattern mistake gives the wrong addresses on one log or the other.
+    for name, (rx, flags) in INJ_MISTAKES.items():
+        got = (addrs(matching(a, rx, flags)), addrs(matching(b, rx, flags)))
+        assert got != (want_a, want_b), name
+        FACTS.append(f"find-the-injection: mistake {name!r} gives {got[0]} / {got[1]}")
+    for name, line, hit in INJ_PROBES:
+        assert bool(re.search(INJ_RE, line, re.I)) == hit, name
+    assert 550 <= len(a) <= 650, len(a)
+    write(f"{INJECT}/access.log", text(a))
+    write(f"{INJECT}/check-data/access.log", text(b))
+    no_i = sorted(set(want_a) - set(addrs(matching(a, INJ_RE, 0))))
+    no_i_upper = sorted(set(want_a) - set(addrs(matching(a, INJ_MISTAKES["no -i, upper case"][0], 0))))
+    values = [("sqli_a", want_a), ("sqli_b", want_b),
+              ("case_missed_a", sorted(set(no_i) | set(no_i_upper))),
+              ("plain_a", sorted(set(want_a) - set(addrs(matching(a, r"%27(%20|\+|--)|union(%20|\+)select", re.I))))),
+              ("decoys_a", ["203.0.113.23", "198.51.100.35", "203.0.113.64", "198.51.100.120",
+                            "203.0.113.102", "198.51.100.8"]),
+              ("traversal_only_a", ["203.0.113.150"])]
+    values += [(name, line) for name, line, _ in INJ_PROBES]
+    write_want(f"{INJECT}/check-data/want.sh",
+               ["# The planted answers and probe lines for check.sh, sourced from it:",
+                "# _a for the starter's access.log, _b for check-data's."], values)
+    FACTS.append("find-the-injection: sqli " + ", ".join(want_a))
+    FACTS.append("find-the-injection: check-data sqli " + ", ".join(want_b))
+
+
+# --- spot-the-spray ----------------------------------------------------------
+
+def spray_night(rng, start, accounts, sprayer, sprayed, twice, second, bruteforcer, victim,
+                n_brute, bots, bot_names, homes, n_office, sprayer_ok=(), early=()):
+    spread = office_traffic(rng, accounts, n_office, 6) + home_traffic(rng, accounts, homes)
+    spread += botnet(bots, bot_names)
+    # The spray is slow: its failures are spread through the night, a few
+    # minutes apart, so no account locks.
+    spray_msgs = spray(sprayer, sprayed, twice)
+    shuffle(rng, spray_msgs)
+    if second:
+        spray_msgs2 = spray(second[0], second[1], 0)
+    else:
+        spray_msgs2 = []
+    base = list(spread)
+    shuffle(rng, base)
+    base = insert_spread(rng, base, spray_msgs)
+    base = insert_spread(rng, base, spray_msgs2)
+    for frac, acct in sprayer_ok:
+        base.insert(int(len(base) * frac), ok(acct, sprayer))
+    base = insert_burst(base, 0.3, brute(bruteforcer, victim, n_brute))
+    # early: lines from an address the sprayer's is the start of, before the
+    # sprayer's first success but after the night's first sign-ins.
+    base = base[:3] + list(early) + base[3:]
+    return [f"{t.isoformat()} {m}" for t, m in timed(base, start, rng, (8, 60))]
+
+
+def part2_signs_spray():
+    rng = Lcg(807)
+    accounts = staff_accounts(rng, 80)
+    planted = ["203.0.113.77", "198.51.100.23", OFFICE]
+    bots = customers(rng, 50, planted)
+    homes = customers(rng, 30, planted + bots)
+    sprayed = [x for x in accounts if x != "kmori"][4:24] + ["admin", "info", "sales", "test"]
+    a = spray_night(rng, datetime(2026, 11, 2, 22, 0, 0, tzinfo=AEDT), accounts,
+                    "203.0.113.77", sprayed, 9, None, "198.51.100.23", "kmori", 40,
+                    bots, ["admin"], homes, 300)
+    planted_b = ["198.51.100.140", "203.0.113.45", "203.0.113.201", OFFICE]
+    bots_b = customers(rng, 40, planted_b)
+    homes_b = customers(rng, 12, planted_b + bots_b)
+    sprayed_b = accounts[30:40] + ["admin", "info", "sales", "test", "guest", "support",
+                                   "backup", "root"] + ["web", "office", "mail", "ops"]
+    b = spray_night(rng, datetime(2026, 10, 25, 22, 0, 0, tzinfo=AEDT), accounts,
+                    "198.51.100.140", sprayed_b, 0, ("203.0.113.45", accounts[45:59]),
+                    "203.0.113.201", "jadeyemi", 35, bots_b, ["root"], homes_b, 60)
+    ra, rb = spray_answers(a), spray_answers(b)
+    assert (ra["sprayer"], ra["bruteforced"]) == ("203.0.113.77", "kmori"), ra
+    assert (rb["sprayer"], rb["bruteforced"]) == ("198.51.100.140", "jadeyemi"), rb
+    for r in (ra, rb):
+        assert r["sprayer_total"] != r["sprayer"]
+        assert r["sprayer_all"] != r["sprayer"]
+        assert r["bruteforced_total"] != r["bruteforced"]
+    assert rb["sprayer_fixed"] != rb["sprayer"]
+    assert 450 <= len(a) <= 560, len(a)
+    write(f"{SPRAY}/auth.log", text(a))
+    write(f"{SPRAY}/check-data/auth.log", text(b))
+    values = []
+    for suffix, r in (("a", ra), ("b", rb)):
+        for key, value in r.items():
+            values.append((f"{key}_{suffix}", value))
+    write_want(f"{SPRAY}/check-data/want.sh",
+               ["# The planted answers for check.sh, sourced from it: _a for the",
+                "# starter's auth.log, _b for check-data's."], values)
+    for key, value in ra.items():
+        FACTS.append(f"spot-the-spray: {key} {value}")
+    FACTS.append(f"spot-the-spray: check-data {rb['sprayer']} / {rb['bruteforced']}")
+    return accounts
+
+
+# --- who-attacked-the-tracking-site -------------------------------------------
+
+def project_access(rng, start, n_normal, inj, trav, both, scanner, scanner_ua, near,
+                   scan_paths, decoys, n_crowd):
+    """inj: [(ip, [paths])]; trav: [(ip, [paths])]; both: (ip, path) for a request
+    that is injection and traversal at once; scanner: the busiest address (it also
+    tries traversal); near: an address the scanner's is the start of, seen first."""
+    planted = [ip for ip, _ in inj + trav] + [both[0], scanner, near, MONITOR] + [ip for ip, _ in decoys]
+    crowd = customers(rng, n_crowd, planted) + [ip for ip, _ in decoys]
+    ua = "Mozilla/5.0 (desktop) browser/131.0"
+    bursts = []
+    for k, (ip, paths) in enumerate(inj + trav):
+        bursts.append((0.1 + 0.12 * k, ip, [("GET", p, 500) for p in paths], ua))
+    bursts.append((0.8, both[0], [("GET", both[1], 400), ("GET", "/track?id=LK-204133", 200)], ua))
+    for ip, path in decoys:
+        bursts.append((0.05 + (sum(map(ord, ip)) % 90) / 100, ip, [("GET", path, 200)], "Mozilla/5.0 (phone) browser/130.2"))
+    # The scanner: many requests in one long run, mostly to pages that aren't there.
+    bursts.append((0.55, scanner, [("GET", p, 404) for p in scan_paths], scanner_ua))
+    front = [(near, ("GET", "/track?id=LK-204101", 200, "Mozilla/5.0 (phone) browser/130.2", SITE)),
+             (near, ("GET", "/static/app.css", 200, "Mozilla/5.0 (phone) browser/130.2", SITE))]
+    return access_log(rng, start, n_normal, crowd, bursts, front=front, monitor_every=7)
+
+
+def scanner_paths(rng, trav_paths, n):
+    words = ["admin", "backup", "old", "test", "wp-login.php", "phpinfo.php", ".env", "config.bak",
+             "db.sql", "server-status", "cgi-bin/test", "api/v1/debug", "console", "setup",
+             "install", "uploads", "logs", "private", "tmp", "staging"]
+    paths = [f"/{rng.pick(words)}" + (f"/{rng.pick(words)}" if rng.below(3) == 0 else "") for _ in range(n)]
+    paths = [p for p in paths if not re.search(TRAV_RE, p, re.I)]
+    step = len(paths) // (len(trav_paths) + 1)
+    for k, t in enumerate(trav_paths):
+        paths.insert((k + 1) * step + k, t)
+    return paths
+
+
+def project_answers(access, auth):
+    inj = matching(access, INJ_RE)
+    trav = matching(access, TRAV_RE)
+    out = {"attackers": addrs(inj + trav),
+           "attackers_inj_only": addrs(inj),
+           "attackers_trav_only": addrs(trav),
+           "attackers_case": addrs(matching(access, INJ_RE, 0) + matching(access, TRAV_RE, 0))}
+    out.update(trav_answers(access))
+    out.update(spray_answers(auth))
+    out.update(first_success(auth, out["sprayer"]))
+    out.update(ua_answers(access))
+    return out
+
+
+def part2_signs_project(accounts):
+    rng = Lcg(808)
+    # Night A: 31 October to 1 November.
+    trav_a = ["/static/../../etc/passwd", "/static/%2e%2e%2f%2e%2e%2fetc%2fpasswd",
+              "/static/%2E%2E%2F%2E%2E%2Fetc%2Fpasswd", "/static/%2E%2e%2F..%2fetc/passwd",
+              "/static/../%2e%2e%2fetc/passwd", "/static/%2e%2e/%2e%2e/etc/passwd"]
+    access_a = project_access(
+        rng, datetime(2026, 10, 31, 22, 0, 0, tzinfo=AEDT), 470,
+        inj=[("203.0.113.33", ["/track?id=LK-1%27%20OR%201%3D1--", "/track?id=LK-1%27--",
+                               "/track?id=LK-1%27%20OR%201%3D1--"]),
+             ("198.51.100.71", ["/track?id=LK-1+UNION+SELECT+null,null", "/track?id=LK-1+UnIoN+SeLeCt+pin+from+staff"]),
+             ("203.0.113.120", ["/search?name=x' OR 'x'='x", "/search?name=x' OR 'x'='x"])],
+        trav=[("198.51.100.66", ["/docs/..%2f..%2fetc%2fpasswd", "/docs/..%2F..%2Fwindows/win.ini"])],
+        both=("198.51.100.88", "/files?name=..%2f..%2fetc%2fpasswd%27--"),
+        scanner="203.0.113.9", scanner_ua="webprobe/3.1 (+https://webprobe.example/bot)",
+        near="203.0.113.91", scan_paths=scanner_paths(rng, trav_a, 124),
+        decoys=[("203.0.113.27", "/search?name=O%27Brien"), ("198.51.100.36", "/book?street=7%20Union%20St&suburb=Carlton"),
+                ("203.0.113.180", "/docs/manual..v2.pdf"), ("198.51.100.112", "/book?street=2+Union+Rd&action=select")],
+        n_crowd=34)
+    planted = ["198.51.100.4", "198.51.100.44", "203.0.113.212", OFFICE]
+    bots = customers(rng, 52, planted)
+    homes = customers(rng, 26, planted + bots)
+    sprayed = accounts[8:26] + ["admin", "info", "sales", "test", "guest"]
+    auth_a = spray_night(rng, datetime(2026, 10, 31, 22, 0, 0, tzinfo=AEDT), accounts,
+                         "198.51.100.4", sprayed, 6, None, "203.0.113.212", "alima", 44,
+                         bots, ["admin"], homes, 300,
+                         sprayer_ok=((0.62, accounts[12]), (0.78, accounts[20])),
+                         early=[ok("lferraro", "198.51.100.44"), ok("lferraro", "198.51.100.44")])
+    # Night B, for the check: 24 to 25 October, the same kinds of edge.
+    trav_b = ["/img/../../../etc/shadow", "/img/%2E%2E%2F%2E%2E%2Fetc%2Fshadow", "/img/..%2F../etc/shadow",
+              "/img/%2e%2e/%2e%2e/etc/shadow"]
+    access_b = project_access(
+        rng, datetime(2026, 10, 24, 22, 0, 0, tzinfo=AEDT), 190,
+        inj=[("198.51.100.15", ["/track?id=LK-5%27+OR+1%3D1"]),
+             ("203.0.113.144", ["/track?id=LK-5+UNION+SELECT+NULL"]),
+             ("198.51.100.99", ["/track?id=LK-5'--"])],
+        trav=[("203.0.113.74", ["/docs/%2e%2e%2fconfig.bak"])],
+        both=("203.0.113.66", "/files?name=..%2F..%2Fetc%2Fpasswd%27%20OR%201%3D1--"),
+        scanner="198.51.100.20", scanner_ua="probe-kit/2.4",
+        near="198.51.100.201", scan_paths=scanner_paths(rng, trav_b, 70),
+        decoys=[("203.0.113.29", "/search?name=o%27brien"), ("198.51.100.59", "/book?street=1%20Union%20Lane&suburb=Carlton"),
+                ("203.0.113.183", "/docs/report..final.pdf")],
+        n_crowd=16)
+    planted_b = ["203.0.113.6", "203.0.113.61", "198.51.100.140", "198.51.100.210", OFFICE]
+    bots_b = customers(rng, 30, planted_b)
+    homes_b = customers(rng, 10, planted_b + bots_b)
+    sprayed_b = accounts[40:48] + ["admin", "info", "sales", "test", "guest", "support", "backup", "root",
+                                   "web", "office", "mail", "ops"]
+    auth_b = spray_night(rng, datetime(2026, 10, 24, 22, 0, 0, tzinfo=AEDT), accounts,
+                         "203.0.113.6", sprayed_b, 0, ("198.51.100.140", accounts[50:62]),
+                         "198.51.100.210", "rdelgado", 30, bots_b, ["root"], homes_b, 50,
+                         sprayer_ok=((0.5, accounts[41]), (0.7, accounts[44])),
+                         early=[ok("tellery", "203.0.113.61")])
+    ra, rb = project_answers(access_a, auth_a), project_answers(access_b, auth_b)
+    assert ra["sprayer"] == "198.51.100.4" and rb["sprayer"] == "203.0.113.6"
+    assert ra["busiest"] == "203.0.113.9" and rb["busiest"] == "198.51.100.20"
+    for r in (ra, rb):
+        assert len({tuple(r["attackers"]), tuple(r["attackers_inj_only"]),
+                    tuple(r["attackers_trav_only"])}) == 3
+        assert r["attackers_case"] != r["attackers"]
+        others = [r[k] for k in ("traversal_case", "traversal_plain", "traversal_whole",
+                                 "traversal_o", "traversal_sum", "traversal_dots")]
+        assert r["traversal"] not in others, r
+        assert r["sprayer_total"] != r["sprayer"] and r["sprayer_all"] != r["sprayer"]
+        assert len({r["first"], r["first_last"], r["first_prefix"], r["first_any"]}) == 4, r
+        assert r["ua"] != r["ua_prefix"]
+    assert rb["sprayer_fixed"] != rb["sprayer"]
+    for key in ("attackers", "traversal", "sprayer", "first", "ua", "busiest"):
+        assert ra[key] != rb[key], key
+    assert 550 <= len(access_a) <= 650 and 450 <= len(auth_a) <= 560, (len(access_a), len(auth_a))
+    write(f"{NIGHT}/access.log", text(access_a))
+    write(f"{NIGHT}/auth.log", text(auth_a))
+    write(f"{NIGHT}/check-data/access.log", text(access_b))
+    write(f"{NIGHT}/check-data/auth.log", text(auth_b))
+    values = []
+    for suffix, r in (("a", ra), ("b", rb)):
+        for key, value in r.items():
+            values.append((f"{key}_{suffix}", value))
+    write_want(f"{NIGHT}/check-data/want.sh",
+               ["# The planted answers for check.sh, sourced from it: _a for the",
+                "# starter's logs, _b for check-data's. Lists are sorted."], values)
+    for key, value in ra.items():
+        FACTS.append(f"who-attacked-the-tracking-site: {key} {value}")
+
+
+def part2_signs():
+    part2_signs_injection()
+    accounts = part2_signs_spray()
+    part2_signs_project(accounts)
+
+
+CHAPTERS = [part1_hashes, part1_weaknesses_secrets, part1_weaknesses_review, part2_signs]
 
 
 def main(argv):

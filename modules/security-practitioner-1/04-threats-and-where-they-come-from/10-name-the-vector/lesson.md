@@ -104,7 +104,7 @@ Which vector is it?"""
 hint = "he isn't a company with standing access to Larkspur's systems. What did he bring in?"
 
 [[check.items.options]]
-text = "an outsider's laptop plugged in on site"
+text = "a human vector, through someone on site"
 correct = true
 why = "A visiting contractor connected an unmanaged, infected laptop inside the network: a human vector and an untrusted endpoint."
 
@@ -143,7 +143,7 @@ why = "The backdoor was added at the supplier, before signing, so a trusted, pro
 
 [[check.items]]
 label = "Item 7"
-question = """In the first month of the Hollin contract, before the cold-room controllers had a network segment of their own, their maker installed VNC on the controller PC at the Brisbane depot for remote support, and left it reachable from the internet with no password. One night that month the cold room was set to 15 °C. The VPN's logs showed no sign-in that night; the firewall logged a connection to port 5900 on 192.0.2.61 from 203.0.113.9.
+question = """In the first month of the Hollin contract, before the cold-room controllers had a network segment of their own, their maker set up remote support on the controller PC at the Brisbane depot, and asked for a firewall rule to reach it. One night that month the cold room was set to 15 °C. The VPN's logs showed no sign-in that night; the firewall logged a connection from 203.0.113.9 to port 5900 on 192.0.2.61, allowed by the rule the maker asked for.
 
 Which vector is it?"""
 hint = "follow the port in the firewall's log."
@@ -159,7 +159,7 @@ why = "No update was involved. The maker left a remote-access service open, and 
 [[check.items.options]]
 text = "VNC remote access open to the internet"
 correct = true
-why = "Port 5900 is VNC's, reached straight from the internet with no password: a whole desktop for anyone who finds it."
+why = "Port 5900 is VNC's, and the maker's rule let an outside address reach it straight from the internet: a whole desktop for anyone who finds it."
 
 [[check.items.options]]
 text = "a Bluetooth link from the car park"

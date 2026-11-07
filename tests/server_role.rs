@@ -1078,8 +1078,8 @@ async fn sandbox_off_keeps_code_local() {
     // chapter 2's eight, chapter 3's seven and chapter 4's three (re-sub, lookahead and
     // the project; its grep and sed lessons are terminal lessons), and Security practitioner
     // part 1's eight crypto lessons (six in chapter 2, two in chapter 3) and chapter 5's
-    // attack-surface-review project.
-    assert_eq!(seen, 149, "editor lessons");
+    // attack-surface-review project, and part 2's spot-the-spray and its chapter 6 project.
+    assert_eq!(seen, 151, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

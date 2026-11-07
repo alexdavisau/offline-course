@@ -26,3 +26,6 @@ modules/shell/08-text-power-tools/02-tr/users-export.txt -text
 tests/fixtures_shell_variants/08-text-power-tools/02-tr/cr-left/users.txt -text
 tests/fixtures_shell_variants/security-practitioner-1/05-weaknesses-and-attack-surfaces/08-find-hardcoded-secrets/ok-crlf/leaks.txt -text
 tests/fixtures_shell_variants/security-practitioner-1/05-weaknesses-and-attack-surfaces/11-attack-surface-review/crlf/review.sh -text
+tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/06-find-the-injection/ok-crlf/sqli.txt -text
+tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/10-spot-the-spray/crlf/spray.sh -text
+tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/12-who-attacked-the-tracking-site/crlf/night.sh -text

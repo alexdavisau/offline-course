@@ -17,7 +17,7 @@ text = "identical records again: the salt sits beside the hash, so it changes no
 why = "The salt is hashed in with the password, so different salts give different hashes, even for the same password. Being stored openly doesn't undo that."
 
 [[check.items.options]]
-text = "different records: each password must be guessed on its own"
+text = "different records, so each password now has to be guessed on its own"
 correct = true
 why = "A per-person salt makes every hash unique, so precomputed tables don't match and a shared password doesn't show. Guessing still works, one person at a time."
 

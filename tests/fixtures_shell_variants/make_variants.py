@@ -13,7 +13,8 @@ lesson starts with PREFIX (such as 06-). Add rows to VARIANTS for new lessons.
 A lesson written `regex/<chapter>/<lesson>` is the Regex course's (its grep and
 sed lessons); its variants go in `regex/` here.
 `security-practitioner-1/<chapter>/<lesson>` is Security Practitioner part 1's
-(its terminal lessons), with its variants in `security-practitioner-1/` here.
+(its terminal lessons), with its variants in `security-practitioner-1/` here,
+and `security-practitioner-2/...` part 2's, in `security-practitioner-2/`.
 
 File modes: the commands run with umask 022, on starter files set to 644 (base
 "starter") or 664 (base "starter664", the installer's other usual umask), with
@@ -834,11 +835,220 @@ VARIANTS += [
 ]
 
 
+SP6 = "security-practitioner-2/01-reading-the-signs"
+INJECT = f"{SP6}/06-find-the-injection"
+INJ = "(%27|')( |\\+|%20|--)|union( |\\+|%20)select"
+SQLI = 'grep -iE "$(cat pattern.txt)" access.log | cut -d \' \' -f 1 | sort -u > sqli.txt'
+
+
+def inject(pattern, grep=SQLI):
+    """Saves PATTERN in pattern.txt, then runs GREP with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{grep}"
+
+
+VARIANTS += [
+    (INJECT, "ok", "starter", inject(INJ), ["- pass"]),
+    (INJECT, "ok-echo", "starter", 'echo "' + INJ + '" > pattern.txt; ' + SQLI, ["- pass"]),
+    (INJECT, "ok-plus-class", "starter", inject("(%27|')( |[+]|%20|--)|union( |[+]|%20)select"), ["- pass"]),
+    (INJECT, "ok-capitals", "starter", inject("(%27|')( |\\+|%20|--)|UNION( |\\+|%20)SELECT"), ["- pass"]),
+    (INJECT, "ok-e-option", "starter", inject(INJ, 'grep -i -E -e "$(cat pattern.txt)" access.log | cut -d \' \' -f 1 | sort -u > sqli.txt'),
+     ["- pass"]),
+    (INJECT, "ok-awk-unique", "starter",
+     inject(INJ, 'grep -iE "$(cat pattern.txt)" access.log | awk \'!seen[$1]++ { print $1 }\' > sqli.txt'), ["- pass"]),
+    (INJECT, "ok-crlf", "starter", inject(INJ, SQLI.replace("> sqli.txt", "| sed \"s/$/$(printf '\\r')/\" > sqli.txt")),
+     ["- pass"]),
+    (INJECT, "no-i", "starter", inject(INJ, SQLI.replace("-iE", "-E")), ["- fail grep tells capitals apart unless you add -i"]),
+    (INJECT, "plain-only", "starter", inject("'( |--)|union select"), ["- fail misses the encoded forms"]),
+    (INJECT, "encoded-only", "starter", inject("%27(%20|\\+|--)|union(%20|\\+)select"), ["- fail misses the plain forms"]),
+    (INJECT, "unescaped-plus", "starter", inject("(%27|')( |+|%20|--)|union( |+|%20)select"),
+     ["- fail where grep reads it as one or more of nothing"]),
+    (INJECT, "no-plus", "starter", inject("(%27|')( |%20|--)|union( |%20)select"), ["- fail misses a quote followed by +"]),
+    (INJECT, "quote-alone", "starter", inject("%27|'|union( |\\+|%20)select"), ["- fail matches a name with a quote in it"]),
+    (INJECT, "union-alone", "starter", inject("(%27|')( |\\+|%20|--)|union"), ["- fail union on its own"]),
+    (INJECT, "union-dot-star", "starter", inject("(%27|')( |\\+|%20|--)|union.*select"), ["- fail far apart"]),
+    (INJECT, "select-alone", "starter", inject("(%27|')( |\\+|%20|--)|union( |\\+|%20)select|select"),
+     ["- fail select on its own"]),
+    (INJECT, "dashes-alone", "starter", inject("(%27|')( |\\+|%20)|--|union( |\\+|%20)select"),
+     ["- fail -- with no quote before it"]),
+    (INJECT, "no-dashes", "starter", inject("(%27|')( |\\+|%20)|union( |\\+|%20)select"),
+     ["- fail followed straight away by --"]),
+    (INJECT, "no-union", "starter", inject("(%27|')( |\\+|%20|--)"), ["- fail misses union select"]),
+    (INJECT, "union-plus-only", "starter", inject("(%27|')( |\\+|%20|--)|union\\+select"), ["- fail misses union%20select"]),
+    (INJECT, "backslash-s", "starter", inject("(%27|')(\\s|\\+|%20|--)|union(\\s|\\+|%20)select"), ["- fail \\d, \\w or \\s"]),
+    (INJECT, "empty-alternative", "starter", inject(INJ + "|"), ["- fail matches an empty line"]),
+    (INJECT, "quoted", "starter", inject('"' + INJ + '"', 'grep -iE "' + INJ + '" access.log | cut -d \' \' -f 1 | sort -u > sqli.txt'),
+     ["- fail quotes round the pattern"]),
+    (INJECT, "two-lines", "starter", inject("(%27|')( |\\+|%20|--)\nunion( |\\+|%20)select", "grep -iE \"" + INJ + "\" access.log | cut -d ' ' -f 1 | sort -u > sqli.txt"),
+     ["- fail it has 2 lines"]),
+    (INJECT, "no-pattern-file", "starter", "grep -iE \"" + INJ + "\" access.log | cut -d ' ' -f 1 | sort -u > sqli.txt",
+     ["- fail there's no pattern.txt"]),
+    (INJECT, "whole-lines", "starter", inject(INJ, 'grep -iE "$(cat pattern.txt)" access.log > sqli.txt'), ["- fail holds whole lines"]),
+    (INJECT, "listed-twice", "starter", inject(INJ, 'grep -iE "$(cat pattern.txt)" access.log | cut -d \' \' -f 1 | sort > sqli.txt'),
+     ["- fail more than once"]),
+    (INJECT, "not-saved", "starter", inject(INJ, 'grep -iE "$(cat pattern.txt)" access.log | cut -d \' \' -f 1 | sort -u'),
+     ["- fail there's no sqli.txt"]),
+    (INJECT, "traversal-added", "solution", "echo 203.0.113.150 >> sqli.txt", ["- fail tried directory traversal"]),
+    (INJECT, "decoy-added", "solution", "echo 203.0.113.23 >> sqli.txt", ["- fail only look like a tell"]),
+    (INJECT, "plain-missing", "solution", "grep -v '^203.0.113.88$' sqli.txt > rest; mv rest sqli.txt",
+     ["- fail a real ' and a real space"]),
+]
+
+
+SPRAY = f"{SP6}/10-spot-the-spray"
+S_SPR = ("grep ' failed ' auth.log | awk '{ print $NF, $(NF-2) }' | sort -u | cut -d ' ' -f 1 | sort | uniq -c"
+         " | sort -rn | head -n 1 | awk '{ print $2 }' > sprayer.txt")
+S_BRU = ("grep ' failed ' auth.log | awk '{ print $NF, $(NF-2) }' | sort | uniq -c | sort -rn | head -n 1"
+         " | awk '{ print $3 }' > bruteforced.txt")
+SPRAY_STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", S_SPR, S_BRU]
+
+
+def spray(*edits):
+    """SPRAY_STEPS with (old, new) line swaps; new None drops the line."""
+    lines = list(SPRAY_STEPS)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc("spray.sh", *lines)
+
+
+VARIANTS += [
+    (SPRAY, "ok", "starter", spray(), ["- pass"]),
+    (SPRAY, "ok-count-kept", "starter",
+     spray((S_SPR, S_SPR.replace(" | awk '{ print $2 }' > sprayer.txt", " > sprayer.txt")),
+           (S_BRU, S_BRU.replace(" | awk '{ print $3 }' > bruteforced.txt", " | awk '{ print $1, $3 }' > bruteforced.txt"))),
+     ["- pass"]),
+    (SPRAY, "ok-awk-arrays", "starter",
+     spray((S_SPR, "awk '/ failed / && !seen[$NF \" \" $(NF-2)]++ { n[$NF]++ } END { for (a in n) print n[a], a }' auth.log"
+                   " | sort -rn | head -n 1 | cut -d ' ' -f 2 > sprayer.txt")),
+     ["- pass"]),
+    (SPRAY, "failures-counted", "starter",
+     spray((S_SPR, S_SPR.replace("| sort -u | cut -d ' ' -f 1 | sort |", "| cut -d ' ' -f 1 | sort |"))),
+     ["- fail that's brute force"]),
+    (SPRAY, "every-line", "starter",
+     spray((S_SPR, S_SPR.replace("grep ' failed ' auth.log | awk '{ print $NF, $(NF-2) }'", "awk '{ print $NF, $(NF-2) }' auth.log"))),
+     ["- fail count only the failed lines"]),
+    (SPRAY, "fixed-fields", "starter",
+     spray((S_SPR, S_SPR.replace("$NF, $(NF-2)", "$8, $6"))), ["- fail Count from the end"]),
+    (SPRAY, "typed-in", "starter", spray((S_SPR, "echo 203.0.113.77 > sprayer.txt")), ["- fail not typed in"]),
+    (SPRAY, "two-lines", "starter", spray((S_SPR, S_SPR.replace("head -n 1", "head -n 2"))), ["- fail should hold one line"]),
+    (SPRAY, "address-not-account", "starter",
+     spray((S_BRU, S_BRU.replace("print $3", "print $2"))), ["- fail holds the attacker's address"]),
+    (SPRAY, "per-account", "starter",
+     spray((S_BRU, "grep ' failed ' auth.log | awk '{ print $(NF-2) }' | sort | uniq -c | sort -rn | head -n 1"
+                   " | awk '{ print $2 }' > bruteforced.txt")),
+     ["- fail many addresses tried once each"]),
+    (SPRAY, "no-bruteforced", "starter", spray((S_BRU, None)), ["- fail doesn't write bruteforced.txt yet"]),
+    (SPRAY, "by-hand", "starter", S_SPR + "; " + S_BRU, ["- fail spray.sh has no commands yet"]),
+    (SPRAY, "sprayer-by-hand", "starter", S_SPR + "\n" + spray((S_SPR, None)), ["- fail made some other way"]),
+    (SPRAY, "crlf", "starter", spray() + "\nsed \"s/$/$(printf '\\r')/\" spray.sh > crlf; mv crlf spray.sh",
+     ["- fail Windows line endings"]),
+]
+
+
+NIGHT = f"{SP6}/12-who-attacked-the-tracking-site"
+N_INJ = "inj=\"(%27|')( |\\+|%20|--)|union( |\\+|%20)select\""
+N_TRAV = "trav='(\\.|%2e)(\\.|%2e)(/|%2f)'"
+N_ATT = "grep -iE \"$inj|$trav\" access.log | cut -d ' ' -f 1 | sort -u > attackers.txt"
+N_TRC = "grep -iE \"$trav\" access.log | wc -l > traversal.txt"
+N_SPR = S_SPR
+N_IP = "ip=$(cat sprayer.txt)"
+N_FST = "grep ' ok for ' auth.log | awk '{ print $NF, $1 }' | grep \"^$ip \" | head -n 1 | cut -d ' ' -f 2 > first-success.txt"
+N_BUS = "busiest=$(cut -d ' ' -f 1 access.log | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }')"
+N_UA = "grep \"^$busiest \" access.log | head -n 1 | cut -d '\"' -f 6 > ua.txt"
+NIGHT_STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", N_INJ, N_TRAV, N_ATT, N_TRC, N_SPR, N_IP, N_FST, N_BUS, N_UA]
+
+
+def night(*edits):
+    """NIGHT_STEPS with (old, new) line swaps; new None drops the line."""
+    lines = list(NIGHT_STEPS)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc("night.sh", *lines)
+
+
+N_ALL = ["attackers pass", "traversal pass", "sprayer pass", "first pass", "ua pass"]
+VARIANTS += [
+    (NIGHT, "ok", "starter", night(), N_ALL),
+    (NIGHT, "ok-sorted-first", "starter",
+     night((N_FST, N_FST.replace("| head -n 1", "| sort -k 2 | head -n 1"))), N_ALL),
+    (NIGHT, "ok-awk-first", "starter",
+     night((N_FST, "awk -v ip=\"$ip\" '/ ok for / && $NF == ip { print $1; exit }' auth.log > first-success.txt")), N_ALL),
+    (NIGHT, "ok-count-c", "starter", night((N_TRC, "grep -ciE \"$trav\" access.log > traversal.txt")), N_ALL),
+    (NIGHT, "ok-ua-quoted", "starter",
+     night((N_UA, "grep \"^$busiest \" access.log | head -n 1 | awk -F '\" \"' '{ print \"\\\"\" $NF }' > ua.txt")), N_ALL),
+    (NIGHT, "no-i", "starter", night((N_ATT, N_ATT.replace("-iE", "-E"))), ["attackers fail add -i", "traversal pass"]),
+    (NIGHT, "injection-only", "starter", night((N_ATT, N_ATT.replace("\"$inj|$trav\"", "\"$inj\""))),
+     ["attackers fail but not the traversal ones"]),
+    (NIGHT, "traversal-only", "starter", night((N_ATT, N_ATT.replace("\"$inj|$trav\"", "\"$trav\""))),
+     ["attackers fail but not the injection ones"]),
+    (NIGHT, "listed-twice", "starter", night((N_ATT, N_ATT.replace("sort -u", "sort"))), ["attackers fail more than once"]),
+    (NIGHT, "whole-lines", "starter", night((N_ATT, N_ATT.replace("| cut -d ' ' -f 1 | sort -u ", ""))),
+     ["attackers fail holds whole lines"]),
+    (NIGHT, "attackers-typed-in", "starter",
+     night((N_ATT, "printf '%s\\n' 198.51.100.66 198.51.100.71 198.51.100.88 203.0.113.120 203.0.113.33 203.0.113.9 > attackers.txt")),
+     ["attackers fail not typed in", "traversal pass"]),
+    (NIGHT, "traversal-case", "starter", night((N_TRC, N_TRC.replace("-iE", "-E"))), ["traversal fail add -i"]),
+    (NIGHT, "traversal-plain", "starter", night((N_TRC, "grep -F '../' access.log | wc -l > traversal.txt")),
+     ["traversal fail counts only the plain"]),
+    (NIGHT, "traversal-whole-forms", "starter", night((N_TRC, "grep -iE '\\.\\./|%2e%2e%2f' access.log | wc -l > traversal.txt")),
+     ["traversal fail misses mixed forms"]),
+    (NIGHT, "traversal-o", "starter", night((N_TRC, N_TRC.replace("grep -iE", "grep -oiE"))), ["traversal fail as grep -o does"]),
+    (NIGHT, "traversal-sum", "starter",
+     night((N_TRC, "echo $(( $(grep -c -F '../' access.log) + $(grep -c -i '%2e%2e%2f' access.log) )) > traversal.txt")),
+     ["traversal fail counted twice"]),
+    (NIGHT, "traversal-no-slash", "starter", night((N_TRC, "grep -iE '(\\.|%2e)(\\.|%2e)' access.log | wc -l > traversal.txt")),
+     ["traversal fail a slash, / or %2f, must follow"]),
+    (NIGHT, "traversal-typed-in", "starter", night((N_TRC, "echo 9 > traversal.txt")), ["traversal fail not typed in"]),
+    (NIGHT, "sprayer-failures", "starter",
+     night((N_SPR, N_SPR.replace("| sort -u | cut -d ' ' -f 1 | sort |", "| cut -d ' ' -f 1 | sort |"))),
+     ["sprayer fail that's brute force", "first fail get that goal passing first", "attackers pass"]),
+    (NIGHT, "sprayer-every-line", "starter",
+     night((N_SPR, N_SPR.replace("grep ' failed ' auth.log | awk '{ print $NF, $(NF-2) }'", "awk '{ print $NF, $(NF-2) }' auth.log"))),
+     ["sprayer fail count only the failed lines"]),
+    (NIGHT, "sprayer-fixed-fields", "starter", night((N_SPR, N_SPR.replace("$NF, $(NF-2)", "$8, $6"))),
+     ["sprayer fail Count from the end", "first fail so first-success.txt is too",
+      "ua fail night.sh stopped before writing ua.txt"]),
+    (NIGHT, "sprayer-typed-in", "starter", night((N_SPR, "echo 198.51.100.4 > sprayer.txt")), ["sprayer fail not typed in"]),
+    (NIGHT, "first-unanchored", "starter", night((N_FST, N_FST.replace("grep \"^$ip \"", "grep \"$ip\""))),
+     ["first fail anchor the address"]),
+    (NIGHT, "first-unanchored-no-space", "starter", night((N_FST, N_FST.replace("grep \"^$ip \"", "grep \"^$ip\""))),
+     ["first fail anchor the address"]),
+    (NIGHT, "first-last", "starter", night((N_FST, N_FST.replace("head -n 1", "tail -n 1"))), ["first fail last success"]),
+    (NIGHT, "first-anyone", "starter", night((N_FST, N_FST.replace("| grep \"^$ip \" ", ""))), ["first fail by anyone"]),
+    (NIGHT, "first-whole-line", "starter",
+     night((N_FST, "grep \" ok for .* $ip$\" auth.log | head -n 1 > first-success.txt")), ["first fail more than the timestamp"]),
+    (NIGHT, "first-typed-in", "starter", night((N_FST, "echo 2026-11-01T01:24:03+11:00 > first-success.txt")),
+     ["first fail not typed in"]),
+    (NIGHT, "ua-unanchored", "starter", night((N_UA, N_UA.replace("grep \"^$busiest \"", "grep \"$busiest\""))),
+     ["ua fail anchor the address"]),
+    (NIGHT, "ua-whole-line", "starter", night((N_UA, N_UA.replace(" | cut -d '\"' -f 6", ""))), ["ua fail more than the user agent"]),
+    (NIGHT, "ua-typed-in", "starter", night((N_UA, "echo 'webprobe/3.1 (+https://webprobe.example/bot)' > ua.txt")),
+     ["ua fail not typed in"]),
+    (NIGHT, "no-ua", "starter", night((N_BUS, None), (N_UA, None)), N_ALL[:4] + ["ua fail doesn't write ua.txt yet"]),
+    (NIGHT, "by-hand", "starter", "; ".join(NIGHT_STEPS[2:]),
+     ["attackers fail night.sh has no commands yet", "first fail night.sh has no commands yet"]),
+    (NIGHT, "attackers-by-hand", "starter", N_INJ + "; " + N_TRAV + "; " + N_ATT + "\n" + night((N_ATT, None)),
+     ["attackers fail made some other way", "traversal pass"]),
+    (NIGHT, "crlf", "starter", night() + "\nsed \"s/$/$(printf '\\r')/\" night.sh > crlf; mv crlf night.sh",
+     ["attackers fail Windows line endings"]),
+    (NIGHT, "crash", "starter", night((N_ATT, "grep -iE \"$inj|$trav\" access.log | awk '{ print $1 ' > attackers.txt")),
+     ["attackers fail stopped with an error"]),
+]
+
+
 
 def module_of(lesson):
     """(module folder, lesson path inside it): `regex/...` is the Regex course's,
-    `security-practitioner-1/...` Security Practitioner part 1's."""
-    for prefix in ("regex/", "security-practitioner-1/"):
+    `security-practitioner-1/...` and `security-practitioner-2/...` Security
+    Practitioner part 1's and part 2's."""
+    for prefix in ("regex/", "security-practitioner-1/", "security-practitioner-2/"):
         if lesson.startswith(prefix):
             return os.path.join(ROOT, "modules", prefix[:-1]), lesson[len(prefix):]
     return MODULE, lesson

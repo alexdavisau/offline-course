@@ -360,8 +360,10 @@ fn migration_keeps_local_verdicts() {
     // later chapter is let in by name, so any other new entry still fails.
     // Phase 16: shell 0.3.0 (chapters 3 to 5), then 0.4.0 (chapters 6 to 8),
     // then the Regex course, then Security practitioner's first two Python chapters,
-    // then its chapter 5 (two terminal lessons and a shell project).
-    const AFTER_2C: [(&str, &str); 13] = [
+    // then its chapter 5 (two terminal lessons and a shell project), then part
+    // 2's chapter 6 (choice and answer lessons, a terminal lesson, a script
+    // lesson and a script project).
+    const AFTER_2C: [(&str, &str); 14] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -378,6 +380,7 @@ fn migration_keeps_local_verdicts() {
             "security-practitioner-1",
             "05-weaknesses-and-attack-surfaces",
         ),
+        ("security-practitioner-2", "01-reading-the-signs"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

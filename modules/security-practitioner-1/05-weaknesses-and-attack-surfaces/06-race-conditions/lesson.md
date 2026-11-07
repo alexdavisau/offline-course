@@ -13,9 +13,9 @@ Ana is offered four changes. Which one fixes the flaw?"""
 hint = "a shorter gap, or one more look, still leaves a moment between checking and booking."
 
 [[check.items.options]]
-text = "reserve the slot atomically before payment, freeing it if payment fails"
+text = "claim the slot before payment in one step that fails if it's taken"
 correct = true
-why = "An atomic reservation only succeeds while the slot is still free, so a second customer finds it taken and nothing can slip in between."
+why = "The claim is the check: it only succeeds while the slot is still free, so a second customer finds it taken and nothing can slip in between. If the payment fails, the slot is freed."
 
 [[check.items.options]]
 text = "speed up the payment page, so the gap between the check and the booking is a few milliseconds"
@@ -56,4 +56,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. Reserving the slot atomically is the only right pick: the reservation succeeds only while the slot is free, so the check and the booking can't be split. A faster payment page is the tempting trap (the gap shrinks, the race stays). Checking again before booking fails: it's another check followed by a separate booking. Checking for injection fails: the flaw is timing, not a crafted input.
+One question, four options. Claiming the slot in one step that fails if it's taken is the only right pick: the claim succeeds only while the slot is free, so the check and the booking can't be split. A faster payment page is the tempting trap (the gap shrinks, the race stays). Checking again before booking fails: it's another check followed by a separate booking. Checking for injection fails: the flaw is timing, not a crafted input.
