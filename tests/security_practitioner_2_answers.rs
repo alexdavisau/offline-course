@@ -68,6 +68,13 @@ fn part_2_choice_keys() {
         ("04-logical-and-physical-segmentation", &["c", "b"]),
         ("05-technical-considerations", &["b", "d"]),
         ("06-business-considerations", &["a", "c"]),
+        ("01-device-placement", &["d", "b"]),
+        ("02-zero-trust-architecture", &["a", "c"]),
+        ("03-tunnels", &["c", "d"]),
+        ("04-secure-management-and-transfer", &["b", "a", "b"]),
+        ("05-security-service-edge", &["d", "c"]),
+        ("06-service-account-management", &["a", "b"]),
+        ("07-failure-modes", &["c", "d"]),
     ];
     let keys: Vec<(String, Vec<String>)> = m
         .lessons()
@@ -88,14 +95,15 @@ fn part_2_choice_keys() {
     }
     // Reading the signs: two of each. AI threats has nine items, so one
     // letter (a) has three. Architecture choices has ten: a 2, b 3, c 3,
-    // d 2. The part stays within one of even.
+    // d 2. Securing the architecture has fifteen: a 3, b 4, c 4, d 4. The
+    // part stays within one of even.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 7),
-            ("b".to_string(), 7),
-            ("c".to_string(), 7),
-            ("d".to_string(), 6)
+            ("a".to_string(), 10),
+            ("b".to_string(), 11),
+            ("c".to_string(), 11),
+            ("d".to_string(), 10)
         ]
     );
 }
@@ -128,7 +136,7 @@ fn part_2_correct_option_is_never_the_longest() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 27);
+    assert_eq!(seen, 42);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -164,7 +172,7 @@ fn part_2_correct_option_is_rarely_the_shortest() {
             }
         }
     }
-    assert_eq!(per_chapter.len(), 3);
+    assert_eq!(per_chapter.len(), 4);
     for (chapter, (items, shortest)) in per_chapter {
         assert!(
             shortest <= items / 3,
@@ -873,6 +881,297 @@ fn architecture_review_answers() {
             "downtime",
             "availability and safety",
             "safety and availability",
+        ],
+    );
+}
+
+/// shadowed-rules: N(6). Rule 2 covers it; rule 8 overlaps rule 6 but
+/// matches guest and mgmt traffic; rule 9 has a different source from rule
+/// 4; the rules either side and the final deny fail. The Try it asks for the
+/// number alone, so "rule 6" fails.
+#[test]
+fn shadowed_rules_answer() {
+    let m = module();
+    trial(
+        &m,
+        "08-shadowed-rules",
+        &["6", "six", "Six", "6.", " 6 ", "6.0", "just 6"],
+        &[
+            "2", "8", "9", "5", "7", "10", "4", "1", "rule 6", "6 or 8", "2 and 6", "",
+        ],
+    );
+}
+
+/// secure-the-depot-network: box 1 rule 9 (never 4 or 7, which cover it, 3,
+/// which overlaps, or 10, the other direction); box 2 out-of-band, never a
+/// VLAN, SSH or a jump server; box 3 fail-open, never closed, fail-secure or
+/// fail-safe (a lock's word); box 4 ZTNA, never SSE or SASE alone (the box
+/// asks for the part), a VPN, a CASB or a gateway; box 5 SFTP or FTPS,
+/// never FTP, TLS, HTTPS, SSH or SCP; box 6 device health, never the
+/// inventory (which passed), a bare "the device", password, MFA or
+/// location; the stretch one flaw opening both layers, never attacks,
+/// hackers or malware.
+#[test]
+fn secure_the_depot_network_answers() {
+    let m = module();
+    let dir = "09-secure-the-depot-network";
+    box_trial(
+        &m,
+        dir,
+        0,
+        &["9", "nine", "Nine", "9.", "9.0", "just 9"],
+        &[
+            "4", "7", "3", "10", "8", "11", "12", "1", "rule 9", "9 or 4", "4 and 9", "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        1,
+        &[
+            "out-of-band",
+            "Out of band",
+            "out-of-band management",
+            "an out-of-band network",
+            "out of band management network",
+            "on an out-of-band network",
+            "OOB",
+            "OOB management",
+            "a separate management network",
+            "separate management network",
+            "the management network",
+            "management network",
+            "a dedicated management network",
+            "on a separate network",
+            "a separate network for management",
+            "its own management network",
+            "a console server",
+            "out-of-band, because VLAN 50 shares the switches",
+            "out-of-band (a separate network)",
+            "It's out-of-band.",
+            "out-of-band, not VLAN 50",
+            "out-of-band via console servers",
+        ],
+        &[
+            "VLAN",
+            "a VLAN",
+            "management VLAN",
+            "a management VLAN",
+            "a separate management VLAN",
+            "VLAN 50",
+            "a separate VLAN",
+            "in-band",
+            "in band management",
+            "SSH",
+            "jump server",
+            "a jump server",
+            "behind the jump host",
+            "the office network",
+            "on the office VLAN",
+            "the DMZ",
+            "a separate management VLAN on the same switches",
+            "out-of-band or a VLAN",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        2,
+        &[
+            "fail-open",
+            "fail open",
+            "Fail-open.",
+            "fails open",
+            "failing open",
+            "open",
+            "open mode",
+            "fail-open mode",
+            "it should fail open",
+            "it fails open",
+            "the IPS should fail open",
+            "fail-open, so the alarms still get through",
+            "fail open because the alarms must reach the duty phone",
+            "open, not closed",
+            "fail-open (traffic keeps flowing)",
+            "It's fail-open",
+        ],
+        &[
+            "fail-closed",
+            "fail closed",
+            "closed",
+            "fail-secure",
+            "fail secure",
+            "fail-safe",
+            "fail safe",
+            "fails safe",
+            "open or closed",
+            "fail-open or fail-closed",
+            "safe",
+            "secure",
+            "fail-closed, safety first",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        3,
+        &[
+            "ZTNA",
+            "ztna",
+            "zero trust network access",
+            "Zero-trust network access",
+            "ZTNA (zero trust network access)",
+            "zero trust network access (ZTNA)",
+            "ZTNA, part of SSE",
+            "ZTNA, part of the SSE service",
+            "ZTNA from the SSE",
+            "the SSE's ZTNA",
+            "It's ZTNA.",
+            "ZTNA, because it gives one app only",
+            "ZTNA, not a VPN",
+        ],
+        &[
+            "SSE",
+            "security service edge",
+            "SASE",
+            "VPN",
+            "a VPN",
+            "remote access VPN",
+            "remote-access VPN",
+            "CASB",
+            "SWG",
+            "secure web gateway",
+            "zero trust",
+            "a full-tunnel VPN",
+            "ZTNA or VPN",
+            "SSE or ZTNA",
+            "ZTNA and CASB",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        4,
+        &[
+            "SFTP",
+            "sftp",
+            "FTPS",
+            "ftps",
+            "SFTP or FTPS",
+            "FTPS or SFTP",
+            "SFTP/FTPS",
+            "either SFTP or FTPS",
+            "SFTP over SSH",
+            "FTPS over TLS",
+            "SSH file transfer protocol",
+            "FTP over TLS",
+            "FTP with TLS",
+            "SFTP (over SSH)",
+            "It's SFTP.",
+            "SFTP, because the supplier can do SSH",
+            "FTPS, since it can check a certificate",
+        ],
+        &[
+            "FTP",
+            "TLS",
+            "HTTPS",
+            "SCP",
+            "SSH",
+            "FTP over a VPN",
+            "FTP through a VPN",
+            "secure FTP",
+            "email",
+            "SFTP or FTP",
+            "FTP or SFTP",
+            "TFTP",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        5,
+        &[
+            "device health",
+            "Device health",
+            "the device's health",
+            "device posture",
+            "the tablet's health",
+            "her tablet's health",
+            "health of the device",
+            "health",
+            "device health check",
+            "missing updates",
+            "updates",
+            "patches",
+            "patch level",
+            "unpatched",
+            "out of date",
+            "the device's patch level",
+            "device health, because it was missing updates",
+            "It's device health.",
+            "device health (missing updates)",
+            "whether the tablet is up to date",
+        ],
+        &[
+            "device inventory",
+            "inventory",
+            "the inventory",
+            "password",
+            "her password",
+            "MFA",
+            "location",
+            "user authentication",
+            "application access control",
+            "the app",
+            "the device",
+            "device",
+            "the user",
+            "Joy",
+            "MFA and device health",
+            "encryption",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        6,
+        &[
+            "a single flaw",
+            "one flaw",
+            "a single vulnerability",
+            "one vulnerability",
+            "a common flaw",
+            "a shared flaw",
+            "the same flaw",
+            "one bug",
+            "a vendor flaw",
+            "a maker's flaw",
+            "a firmware flaw",
+            "a flaw in one maker's firmware",
+            "a flaw shared by both firewalls",
+            "the same vulnerability in both",
+            "one flaw opening both layers",
+            "a single zero-day",
+            "a single flaw, because one maker would put both layers at risk",
+            "It's one flaw.",
+        ],
+        &[
+            "attacks",
+            "hackers",
+            "malware",
+            "a single point of failure",
+            "one attack",
+            "vendor lock-in",
+            "outages",
+            "viruses",
+            "flaws",
+            "a flaw",
+            "bugs",
         ],
     );
 }
