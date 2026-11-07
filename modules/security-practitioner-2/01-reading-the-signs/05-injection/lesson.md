@@ -34,7 +34,7 @@ In an **injection** attack, input is treated as code. **SQL injection** closes t
 
 In a web log, input arrives **URL-encoded**: `%27` is a quote, `%20` or `+` a space, `%3D` an `=`, `%3B` a `;`, `%2F` a `/`.
 
-The tells: a quote followed straight away by a space or `--`, or `UNION` and `SELECT` side by side, in any capitals and spellings. A quote alone isn't one: `O%27Brien` is a name.
+Common tells: a quote followed straight away by a space or `--`, or `UNION` and `SELECT` side by side, in any capitals and spellings. A quote inside a word isn't one on its own: `D%27Arcy` is a surname.
 
 The fix is in the code: **parameterised queries** pass input as data, never as part of the query.
 

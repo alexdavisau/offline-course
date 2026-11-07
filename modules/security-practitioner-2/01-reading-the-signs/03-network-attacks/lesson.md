@@ -36,7 +36,7 @@ why = "The box keeps each browser on plain HTTP instead of letting the site move
 
 - **sniffing**: capturing the traffic it can see;
 - **spoofing**: faking a source, such as an address or a sender;
-- **protocol downgrade**: forcing an older, weaker protocol, such as old TLS, or plain HTTP instead of HTTPS, so the traffic can be read.
+- **protocol downgrade**: forcing an older, weaker protocol, such as old TLS, or plain HTTP instead of HTTPS (often called **SSL stripping**), so the traffic can be read.
 
 Sniffing alone can't read encrypted traffic: a downgrade removes the encryption first.
 

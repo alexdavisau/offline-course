@@ -86,7 +86,7 @@ Find addresses with a pattern that can't match a longer one, as the Example's do
 
 ## Hint
 
-If `first-success.txt` holds a time before the spraying began, look at which address matched: `198.51.100.4` is also the start of `198.51.100.44`.
+If `first-success.txt` holds a time before the spraying began, look at which address matched: an address such as `203.0.113.5` is also the start of `203.0.113.50`.
 
 ## Check
 

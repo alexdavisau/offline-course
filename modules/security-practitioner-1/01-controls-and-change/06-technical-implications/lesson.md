@@ -19,7 +19,7 @@ text = "restart: restart the terminals after the change"
 why = "A restart doesn't teach the terminals a newer protocol. They come back speaking SMB version 1, and the server still refuses it."
 
 [[check.items.options]]
-text = "legacy application: the terminals can't be updated"
+text = "legacy application: the terminals need their own plan"
 correct = true
 why = "Their software can't be updated, so the plan must handle them: isolate them with a path of their own, save their records another way, or replace them, before the change goes in."
 

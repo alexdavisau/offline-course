@@ -5,17 +5,22 @@ work_area = "answer"
 [check]
 type = "answer"
 # The process's name, svch0st.exe or svch0st, with a zero, in any capitals,
-# with its folder in front if wanted (C:\Users\kenji\AppData\Local\Temp\ or
-# %TEMP%\); lead-ins ("it's", "the process") and a reason allowed, as in the
-# course's other name answers. A reason must start with a word from a short
-# list (because, since, as, it, a, fake, ...), after punctuation, a dash
-# or a bracket, or straight after the name with because, since, with, from,
-# in, is, imitating, pretending or posing. So a second name after it
-# ("svch0st.exe and powershell.exe", "svch0st, calcsheet.exe") fails, as do
-# svchost.exe (the real one, with an o) and every other process.
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?(process|program|file|malware|name|one)\s+|the\s+)?((c:)?\\users\\kenji\\appdata\\local\\temp\\|%temp%\\)?svch0st(\.exe)?(\s+(process|program|file|one))?(((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)(because|since|as|it|its|it[’']s|this|that|which|a|an|fake|faked|misspelt|misspelled|spelt|spelled|with|zero|a\s+zero|0|looks|pretending|posing|imitating|copying|from|in|running|started|launched|written|dropped|not)\b[^\n]*)|(\s+(because|since|with|from|in|is|imitating|pretending|posing|running|started|launched)\b[^\n]*))?'''
+# with its folder in front if wanted, with either slash: Temp\ as the events
+# print it, C:\Users\kenji\AppData\Local\Temp\ (with or without C:) or
+# %TEMP%\. Lead-ins ("it's", "the malware is", "the process is") and a
+# reason allowed. A reason starts after punctuation, a dash or a bracket with
+# a word from a short list (because, since, as, it, a, fake, not, pid, a
+# number, ...) or with "the" followed by any word but a process's name
+# (powershell, calcsheet, explorer, services, svchost); or straight after the
+# name with because, since, with, from, in, is, imitating, pretending,
+# posing, running, started or launched. So "svch0st.exe (PID 3410)" and
+# "svch0st.exe, the fake svchost" pass, while a second name after it
+# ("svch0st.exe and powershell.exe", "svch0st, calcsheet.exe",
+# "svch0st.exe, the svchost one") fails, as do svchost.exe (the real one,
+# with an o) and every other process.
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|the\s+malware\s+is|the\s+malware[’']s|the\s+malicious\s+(process|one|program|file)\s+is|the\s+process\s+is|malware|answer):?[\s,]+)*((the\s+)?(process|program|file|malware|name|one)\s+|the\s+)?(((c:)?[\\/])?(users[\\/]kenji[\\/]appdata[\\/]local[\\/])?temp[\\/]|%temp%[\\/])?svch0st(\.exe)?(\s+(process|program|file|one))?(((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*|\s*\(\s*)((because|since|as|it|its|it[’']s|this|that|which|a|an|fake|faked|misspelt|misspelled|spelt|spelled|with|zero|0|looks|pretending|posing|imitating|copying|from|in|running|started|launched|written|dropped|not|pid|pid\s*\d+|\d+)\b|the\s+(?:[a-z0-9]{1,6}|[a-z0-9]{11,}|[a-z0-9--[s]][a-z0-9]{6}|s[a-z0-9--[v]][a-z0-9]{5}|sv[a-z0-9--[c]][a-z0-9]{4}|svc[a-z0-9--[h]][a-z0-9]{3}|svch[a-z0-9--[o]][a-z0-9]{2}|svcho[a-z0-9--[s]][a-z0-9]|svchos[a-z0-9--[t]]|[a-z0-9--[es]][a-z0-9]{7}|e[a-z0-9--[x]][a-z0-9]{6}|ex[a-z0-9--[p]][a-z0-9]{5}|exp[a-z0-9--[l]][a-z0-9]{4}|expl[a-z0-9--[o]][a-z0-9]{3}|explo[a-z0-9--[r]][a-z0-9]{2}|explor[a-z0-9--[e]][a-z0-9]|explore[a-z0-9--[r]]|s[a-z0-9--[e]][a-z0-9]{6}|se[a-z0-9--[r]][a-z0-9]{5}|ser[a-z0-9--[v]][a-z0-9]{4}|serv[a-z0-9--[i]][a-z0-9]{3}|servi[a-z0-9--[c]][a-z0-9]{2}|servic[a-z0-9--[e]][a-z0-9]|service[a-z0-9--[s]]|[a-z0-9--[c]][a-z0-9]{8}|c[a-z0-9--[a]][a-z0-9]{7}|ca[a-z0-9--[l]][a-z0-9]{6}|cal[a-z0-9--[c]][a-z0-9]{5}|calc[a-z0-9--[s]][a-z0-9]{4}|calcs[a-z0-9--[h]][a-z0-9]{3}|calcsh[a-z0-9--[e]][a-z0-9]{2}|calcshe[a-z0-9--[e]][a-z0-9]|calcshee[a-z0-9--[t]]|[a-z0-9--[p]][a-z0-9]{9}|p[a-z0-9--[o]][a-z0-9]{8}|po[a-z0-9--[w]][a-z0-9]{7}|pow[a-z0-9--[e]][a-z0-9]{6}|powe[a-z0-9--[r]][a-z0-9]{5}|power[a-z0-9--[s]][a-z0-9]{4}|powers[a-z0-9--[h]][a-z0-9]{3}|powersh[a-z0-9--[e]][a-z0-9]{2}|powershe[a-z0-9--[l]][a-z0-9]|powershel[a-z0-9--[l]])(?:[^a-z0-9]|$))[^\n]*)|(\s+(because|since|with|from|in|is|imitating|pretending|posing|running|started|launched)\b[^\n]*))?'''
 match = "regex"
-hint = "look closely at each letter."
+hint = "look closely at each letter of the names, and at the folder each one runs from."
 +++
 # Read the indicators
 
@@ -67,4 +72,4 @@ Two names on the list look alike. Compare them letter by letter, then check whic
 
 ## Check
 
-The answer must be `svch0st.exe`, with a zero, or `svch0st`, in any capitals; its folder in front, a lead-in such as "it's" and a reason after it are allowed. `svchost.exe` fails: it's Windows' own, with an o, running from `System32` under `services.exe`. `powershell.exe` fails (the system's own tool, borrowed), and so do `calcsheet.exe` (the app that opened the file), any other process, and a second name after the first.
+The answer must be `svch0st.exe`, with a zero, or `svch0st`, in any capitals; its folder in front (`Temp\`, as the events print it, or the full path), a lead-in such as "it's" or "the malware is" and a reason after it, such as "(PID 3410)", are allowed. `svchost.exe` fails: it's Windows' own, with an o, running from `System32` under `services.exe`. `powershell.exe` fails (the system's own tool, borrowed), and so do `calcsheet.exe` (the app that opened the file), any other process, and a second name after the first.

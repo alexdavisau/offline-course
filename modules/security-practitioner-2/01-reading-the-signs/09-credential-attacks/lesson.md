@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Your answer"
-question = """Sam prints the sign-in log for the account `nkovac` on Sunday night. Every line came from `198.51.100.40`, an address Nika Kovac has never used:
+question = """Sam prints the sign-in log for the account `nkovac` on Sunday night. Every line came from `198.51.100.40`, an address Nadia Kovac has never used:
 
 ```
 22:41:07 password ok
@@ -31,7 +31,7 @@ why = "Brute force means many password guesses. Here the password worked first t
 [[check.items.options]]
 text = "MFA push fatigue, a way round the second step"
 correct = true
-why = "With the password known, the attacker sent push after push until a tired Nika approved one: push fatigue, a way round MFA."
+why = "With the password known, the attacker sent push after push until a tired Nadia approved one: push fatigue, a way round MFA."
 
 [[check.items.options]]
 text = "password spraying from 198.51.100.40"

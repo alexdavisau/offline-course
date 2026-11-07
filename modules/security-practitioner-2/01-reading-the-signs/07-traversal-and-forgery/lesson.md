@@ -43,7 +43,7 @@ why = "A replay re-sends a captured request. This one was written fresh, with an
 **Forgery** makes someone else send a request:
 
 - **Cross-site request forgery (CSRF)**: a page on another site makes a signed-in person's browser send a request, which arrives with their session.
-- **Server-side request forgery (SSRF)**: the attacker hands the server an address, and the server fetches it itself, reaching pages only it may.
+- **Server-side request forgery (SSRF)**: the attacker hands the server an address, and the server sends that request itself, reaching pages only it may.
 
 A **buffer overflow** sends input far longer than the program expects, spilling into the memory beside it. A **replay** re-sends a captured valid request, such as one that approves a payment.
 

@@ -73,6 +73,10 @@ check_pattern() {
         fail "your pattern has a + straight after ( or |, where grep reads it as one or more of nothing: write a plus sign as \\+"
         return
     fi
+    if printf '%s' "$pat" | grep -q -e '\[[^]]*%'; then
+        fail "a [ ] class matches one character, so [%27'] means %, 2, 7 or ': list %27 and ' with | inside ( ) instead"
+        return
+    fi
     hit "x"
     if [ $? -gt 1 ]; then
         fail "grep can't read the pattern in pattern.txt: try it with grep -iE in the terminal to see grep's message. A plus sign on its own must be written \\+"

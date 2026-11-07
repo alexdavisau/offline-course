@@ -39,7 +39,7 @@ Your prompt and paths will look different.
 
 ## Try it
 
-`access.log` is last night's tracking-site log, about 600 requests. Each line starts with the address that sent it. An injection attempt, as **Injection** described it, is a request holding:
+`access.log` is last night's tracking-site log, about 600 requests. Each line starts with the address that sent it. For this log, count a request as an injection attempt, using **Injection**'s tells, when it holds:
 
 - a quote (`'` or `%27`) followed straight away by a space (a space, `+` or `%20`) or by `--`; or
 - `union` and `select` joined by one space (a space, `+` or `%20`), in any capitals.

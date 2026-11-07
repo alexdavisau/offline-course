@@ -874,6 +874,8 @@ VARIANTS += [
      ["- fail followed straight away by --"]),
     (INJECT, "no-union", "starter", inject("(%27|')( |\\+|%20|--)"), ["- fail misses union select"]),
     (INJECT, "union-plus-only", "starter", inject("(%27|')( |\\+|%20|--)|union\\+select"), ["- fail misses union%20select"]),
+    (INJECT, "bracket-class", "starter", inject("[%27'](%20|\\+| |--)|union(%20|\\+| )select"),
+     ["- fail a [ ] class matches one character"]),
     (INJECT, "backslash-s", "starter", inject("(%27|')(\\s|\\+|%20|--)|union(\\s|\\+|%20)select"), ["- fail \\d, \\w or \\s"]),
     (INJECT, "empty-alternative", "starter", inject(INJ + "|"), ["- fail matches an empty line"]),
     (INJECT, "quoted", "starter", inject('"' + INJ + '"', 'grep -iE "' + INJ + '" access.log | cut -d \' \' -f 1 | sort -u > sqli.txt'),

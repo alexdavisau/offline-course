@@ -101,7 +101,7 @@ label = "Item 5"
 question = """A contractor, hired for one day to fix the dock doors, plugs his own laptop into a spare network socket to download a manual. The laptop is infected, and within the hour it's scanning Larkspur's internal network.
 
 Which vector is it?"""
-hint = "he isn't a company with standing access to Larkspur's systems. What did he bring in?"
+hint = "he's on site for a day and runs none of Larkspur's IT. Through whom did it get in?"
 
 [[check.items.options]]
 text = "a human vector, through someone on site"
