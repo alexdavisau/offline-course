@@ -15,7 +15,7 @@ hint = "does anything of it run between readings?"
 
 [[check.items]]
 label = "The sensors' segmentation"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(physical(\s+(segmentation|separation|segment|network\s+segmentation))?|physically\s+(segmented|separated|separate))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((physical(\s+(segmentation|separation|isolation|segment|network\s+segmentation))?|physically\s+(segmented|separated|separate|isolated))(\s*[,;:]\s*(own|separate|dedicated|its|their)\b[^\n]*)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "what would have to go wrong for an office device to reach a sensor: a setting, or a cable?"
 
@@ -27,13 +27,13 @@ hint = "look for the line that says who may read, and what its value means."
 
 [[check.items]]
 label = "The business consideration the backups break"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((data\s+)?sovereignty(\s+(requirement|rule|clause))?|(data\s+)?residency(\s+(requirement|rule|clause))?|(data\s+)?(sovereignty|residency)\s+(and|or|/)\s+(data\s+)?(sovereignty|residency)|(data\s+)?(sovereignty|residency)/(data\s+)?(sovereignty|residency))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((data[\s-]+)?sovereignty(\s+(requirements?|rules?|clauses?))?|(data[\s-]+)?residency(\s+(requirements?|rules?|clauses?))?|(data[\s-]+)?locali[sz]ation(\s+(requirements?|rules?|clauses?))?|(data\s+)?(sovereignty|residency)\s+(and|or|/)\s+(data\s+)?(sovereignty|residency)|(data\s+)?(sovereignty|residency)/(data\s+)?(sovereignty|residency))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "read clause 14, then ask what changes when data is stored in another country."
 
 [[check.items]]
 label = "Who installs the dashboard's fixes"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(larkspur(\s+freight)?([’']s)?(\s+(it|it\s+team|it\s+staff|it\s+department|platform\s+team|security\s+team|team|staff|itself|engineers?))?|larkspur(\s+freight)?[’']s\s+(own\s+)?(it(\s+(team|staff|department))?|platform\s+(engineer|team)|security\s+team|team|staff|engineers?)|(it[’']s\s+)?(us|we(\s+do)?|ourselves|our\s+(own\s+)?(it\s+team|team|it|platform\s+team|engineers?))|sam(\s+whitlock)?(\s+(at|for|from)\s+larkspur(\s+freight)?)?|sam,?\s+larkspur[’']s\s+platform\s+engineer|(larkspur[’']s\s+)?platform\s+engineer(\s+sam)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(larkspur(\s+freight)?([’']s)?(\s+(it|it\s+team|it\s+staff|it\s+department|platform\s+team|security\s+team|team|staff|itself|engineers?))?|larkspur(\s+freight)?[’']s\s+(own\s+)?(it(\s+(team|staff|department))?|platform\s+(engineer|team)|security\s+team|team|staff|engineers?)|(it[’']s\s+)?(us|we(\s+do)?|ourselves|our\s+(own\s+)?(it\s+team|team|it|platform\s+team|engineers?))|sam(\s+whitlock)?(\s+(at|for|from)\s+larkspur(\s+freight)?)?|sam,?\s+larkspur[’']s\s+platform\s+engineer|(larkspur[’']s\s+)?platform\s+engineer(\s+sam)?|only\s+larkspur(\s+freight)?|larkspur(\s+freight)?\s+(only|alone|themselves|itself\s+alone)|(the\s+)?(internal\s+|in[\s-]house\s+)?it(\s+(team|staff|department))?|in[\s-]house(\s+(it|team|staff|it\s+team))?|our\s+own\s+(staff|people|team|it)|larkspur[’']s\s+(internal\s+it|in[\s-]house\s+it|sysadmins?|admins?|system\s+administrators?)|hugo(\s+brandt)?([’']s\s+(it\s+)?team)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "with no support contract, who is going to put a published fix on Larkspur's server?"
 
@@ -41,7 +41,7 @@ hint = "with no support contract, who is going to put a published fix on Larkspu
 label = "Stretch: the CIA property a hub update risks"
 expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(availability(\s+of\s+(the\s+)?(readings|alarms|monitoring|sensors|hub|hubs|bays|system))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
-hint = "confidentiality, integrity or availability: which one does a stopped hub lose?"
+hint = "read the hub's line again: what else does it do, and what happens to that while it restarts?"
 optional = true
 +++
 # Project: architecture review
@@ -88,8 +88,8 @@ Dashboard an open-source project on
           support contract
 Hubs      each depot's hub also
           sounds the bay alarms; a
-          firmware update stops it,
-          alarms too, for ~20 min
+          firmware update stops the
+          hub for about 20 minutes
 ```
 
 Hollin's contract, clause 14: "Hollin's data is stored only in Australia."
@@ -130,10 +130,10 @@ For the network, ask what would have to go wrong for an office device to reach a
 Five required boxes and one stretch, each matched on its own, ignoring capitals; each answer may have a lead-in (it's, the, a) and a short reason after it (after punctuation, or after a word such as because, since or not):
 
 - the cloud model: serverless (also serverless functions, serverless computing, serverless architecture, FaaS, functions as a service); microservices, containers, multicloud, PaaS and a bare "functions" fail (the code runs per reading and stops; nothing keeps running between readings);
-- the segmentation: physical (also physical segmentation, physical separation, physically segmented or separated); logical, VLAN, an air gap (the firewall port links them) and "physical and logical" fail;
+- the segmentation: physical (also physical segmentation, separation or isolation, physically segmented, separated or isolated, and a short note after a comma such as "physical, own switches"); logical, VLAN, an air gap (the firewall port links them) and "physical and logical" fail;
 - the line: 4, as a number (4, four): `read_by = ["*"]`, the wildcard, lets anyone read; 6 (versioning off, a different weakness), 3 and 5 (the lines above and below) fail;
-- the backups: data sovereignty (also sovereignty, data residency, residency, the data residency requirement): residency is where the data sits, which clause 14 fixes, and sovereignty is whose laws reach it, which the overseas region changes; classification, compliance, cost, ownership, risk and "the contract" fail;
-- who patches: Larkspur (also Larkspur Freight, Larkspur's IT team or staff, us, we, our IT team, Sam, Sam Whitlock, Larkspur's platform engineer); the vendor, the community, the maintainers, the open-source project, the provider, nobody and "Larkspur and the community" fail: with no support contract, the project publishes fixes and only Larkspur installs them;
+- the backups: data sovereignty (also sovereignty, data residency, residency, data localisation, the data residency requirement or requirements, data sovereignty rules): residency is where the data sits, which clause 14 fixes, and sovereignty is whose laws reach it, which the overseas region changes; classification, compliance, cost, ownership, risk, "the contract" and "data location" (a data-handling term, not this consideration) fail;
+- who patches: Larkspur (also only Larkspur, Larkspur alone, Larkspur Freight, Larkspur's IT team, staff, internal IT or sysadmins, the IT team, in-house, us, we, our IT team, our own staff, Sam, Sam Whitlock, Larkspur's platform engineer, Hugo or Hugo's team); the vendor, the vendor's IT team, the community, the community's maintainers, the open-source project, the provider, nobody and "Larkspur and the community" fail: with no support contract, the project publishes fixes and only Larkspur installs them;
 - stretch: availability (also the availability of the alarms or readings); safety, integrity, confidentiality and "availability and safety" fail, as the box asks for one part of the CIA triad.
 
 It draws on: Cloud architecture; Infrastructure as code; On-premises, OT and air gaps; Logical and physical segmentation; Technical considerations; and Business considerations.

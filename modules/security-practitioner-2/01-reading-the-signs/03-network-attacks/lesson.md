@@ -24,7 +24,7 @@ why = "Sniffing reads what passes, but HTTPS would still be unreadable. Somethin
 text = "DNS cache poisoning, sending the name to a fake address"
 
 [[check.items.options]]
-text = "protocol downgrade, holding the browsers to plain HTTP"
+text = "protocol downgrade, keeping every browser on plain HTTP"
 correct = true
 why = "The box keeps each browser on plain HTTP instead of letting the site move it to HTTPS, so everything can be read: a downgrade."
 +++

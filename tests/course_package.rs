@@ -578,6 +578,13 @@ fn package_caps_are_per_course_and_for_the_whole_package() {
     assert_eq!(p.bundles.len(), 2);
     assert!(p.bundles.iter().all(|b| b.files.len() == 1500));
 
+    // On both boundaries: four courses of exactly 2,000 files each, 8,000
+    // in all.
+    let (z, _) = zip_lib(4, 1999, b"x");
+    let p = read(&z);
+    assert_eq!(p.bundles.len(), 4);
+    assert!(p.bundles.iter().all(|b| b.files.len() == 2000));
+
     // Five courses of 1,601 files: each under 2,000, 8,005 in all.
     let (z, _) = zip_lib(5, 1600, b"x");
     let why = refused(&z);
@@ -598,7 +605,10 @@ fn package_caps_are_per_course_and_for_the_whole_package() {
 
     // Five courses declaring four 4.5 MB files each: 18 MB a course, 90 MB
     // in all. Refused on the declared sizes, before anything is read (each
-    // deflated file is also over the expansion ratio, reported first).
+    // deflated file is also over the expansion ratio, reported first). The
+    // 80 MB message comes only from the package-total branch, the 20 ratio
+    // lines and it stay under the 50-diagnostic cap, and no course's own
+    // 20 MB message appears, so this does prove the total cap.
     let (mut z, names) = zip_lib_with(5, 4, b"tiny", deflated());
     for n in names.iter().filter(|n| n.ends_with(".bin")) {
         set_size(&mut z, n, 4_500_000, false);

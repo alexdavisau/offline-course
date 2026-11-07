@@ -23,7 +23,7 @@ text = "containers: the code is packaged with everything it needs"
 why = "A container still has to be kept running somewhere; this code doesn't exist between bookings."
 
 [[check.items.options]]
-text = "serverless: code that runs only when an event arrives"
+text = "serverless: code that runs only when an event triggers it"
 correct = true
 why = "It runs per booking, is billed per run and leaves no server for Larkspur to patch: that's serverless."
 
@@ -34,13 +34,13 @@ text = "multicloud: the job has moved to a provider of its own"
 label = "Item 2"
 question = """The tracking app used to be one program. Ana has split it into 14 small services that call each other over APIs. They still run on the same two servers, behind the same firewall.
 
-Sam finds that the parcel-history service answers any request from inside Larkspur's cloud network, without asking who's calling.
+Sam sends a test call to the parcel-history service from the label service, with no key or token. It returns a customer's full delivery history.
 
 What does the split need most that the single program didn't?"""
 hint = "the firewall sees traffic arriving from outside. What sees the calls between the 14 services?"
 
 [[check.items.options]]
-text = "a stronger firewall in front of the app, since the edge has grown"
+text = "a stronger firewall in front of the app"
 why = "The edge is the same one firewall. What's new is 14 services calling each other inside it."
 
 [[check.items.options]]
@@ -60,10 +60,10 @@ why = "They still run on the same two servers. The number of servers didn't grow
 
 ## Concept
 
-Security basics covered where systems run (public, private, hybrid and community clouds) and who patches what. Here: how they're built, and what each shape adds to secure.
+Security basics covered where systems run (public, private, hybrid and community clouds) and who patches what. Here: how they're built, and what each adds to secure.
 
 - **Serverless**: you upload functions, and the provider runs each one only when an event arrives, billing per run. There's no server for you to patch, but every function has its own permissions, triggers and secrets to get right.
-- **Microservices**: one app split into small services that call each other over APIs. A flaw stays in one service, but every call is an interface to authenticate and encrypt, and every service needs an identity.
+- **Microservices**: one app split into small services that call each other over APIs. A flaw can stay in one service, but every call is an interface to authenticate and encrypt, and every service needs an identity.
 - **Containers** package code with what it needs to run, often to host microservices: a way to run code, not an architecture in themselves.
 - **Multicloud**: more than one provider, for resilience or price. Each has its own accounts, settings and logs, so policies must match across them.
 

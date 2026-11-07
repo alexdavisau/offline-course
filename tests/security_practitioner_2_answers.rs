@@ -131,6 +131,49 @@ fn part_2_correct_option_is_never_the_longest() {
     assert_eq!(seen, 27);
 }
 
+/// The opposite tell: in each chapter the right option is strictly the
+/// shortest in at most a third of its choice items (rounded down), so
+/// picking the shortest option doesn't pay either.
+#[test]
+fn part_2_correct_option_is_rarely_the_shortest() {
+    let m = module();
+    let mut per_chapter: std::collections::BTreeMap<String, (usize, usize)> =
+        std::collections::BTreeMap::new();
+    for l in m.lessons() {
+        let CheckSpec::Choice { items } = &l.check else {
+            continue;
+        };
+        let e = per_chapter.entry(l.chapter_dir.clone()).or_default();
+        for item in items {
+            let len = |o: &&trainer::check::ChoiceOption| o.text.chars().count();
+            let right = item
+                .options
+                .iter()
+                .filter(|o| o.correct)
+                .map(|o| len(&o))
+                .max();
+            let wrong = item
+                .options
+                .iter()
+                .filter(|o| !o.correct)
+                .map(|o| len(&o))
+                .min();
+            e.0 += 1;
+            if right < wrong {
+                e.1 += 1;
+            }
+        }
+    }
+    assert_eq!(per_chapter.len(), 3);
+    for (chapter, (items, shortest)) in per_chapter {
+        assert!(
+            shortest <= items / 3,
+            "{chapter}: the right option is the shortest in {shortest} of {items} items (at most {})",
+            items / 3
+        );
+    }
+}
+
 /// read-the-indicators: U(svch0st.exe; also svch0st, any capitals).
 /// svchost.exe, Windows' own process with an o, fails; so do the borrowed
 /// tools, the parent app and a second name after the first. A reason may
@@ -563,6 +606,10 @@ fn review_the_support_bot_answers() {
             "having a person approve refunds",
             "a manager reviews refunds",
             "limit refunds",
+            "approval, to refunds",
+            "approval, as for refunds",
+            "approval: this one for refunds",
+            "approval, it reviews refunds",
             "",
         ],
     );
@@ -666,6 +713,11 @@ fn architecture_review_answers() {
             "physical (own switches)",
             "physical, not logical",
             "physical segmentation since nothing shares the office switches",
+            "physically isolated",
+            "physical isolation",
+            "physical, own switches",
+            "physical: own switches",
+            "physical, separate switches",
         ],
         &[
             "logical",
@@ -678,6 +730,8 @@ fn architecture_review_answers() {
             "logical and physical",
             "none",
             "micro-segmentation",
+            "physical, logical too",
+            "physical: VLANs",
             "",
         ],
     );
@@ -706,6 +760,11 @@ fn architecture_review_answers() {
             "data residency or sovereignty",
             "It's data sovereignty.",
             "data sovereignty, not classification",
+            "data residency requirements",
+            "data sovereignty rules",
+            "data-residency",
+            "data localisation",
+            "data localization",
         ],
         &[
             "classification",
@@ -754,6 +813,20 @@ fn architecture_review_answers() {
             "Larkspur, not the community",
             "Larkspur (Sam)",
             "Larkspur since nobody else will",
+            "only Larkspur",
+            "Larkspur only",
+            "Larkspur alone",
+            "Larkspur themselves",
+            "the IT team",
+            "internal IT",
+            "in-house",
+            "in house",
+            "our own staff",
+            "Larkspur's internal IT",
+            "Larkspur's sysadmins",
+            "Larkspur's admins",
+            "Hugo",
+            "Hugo's team",
         ],
         &[
             "the vendor",
@@ -773,6 +846,9 @@ fn architecture_review_answers() {
             "Larkspur and the community",
             "the community, then Larkspur",
             "the customer",
+            "the vendor's IT team",
+            "the community's maintainers",
+            "the vendor IT",
             "",
         ],
     );

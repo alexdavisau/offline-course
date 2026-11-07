@@ -23,7 +23,7 @@ text = "air-gapped: nothing but the monitoring server can reach them"
 why = "An allowed connection is still a connection. Air-gapped means none at all."
 
 [[check.items.options]]
-text = "logical: the office switch's settings separate them"
+text = "logical: the office switch's own settings separate them"
 correct = true
 why = "They share the office switch, and VLAN 40 and its rule, which are settings, keep them apart: that's logical segmentation."
 

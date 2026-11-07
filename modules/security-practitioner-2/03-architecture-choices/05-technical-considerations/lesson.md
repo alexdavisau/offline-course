@@ -33,7 +33,7 @@ why = "Nothing broke and nothing needed rebuilding. The fix was simply never ins
 
 [[check.items]]
 label = "Item 2"
-question = """Sam has two designs for the new Ballarat depot's scanning server. Both cost the same and run on the same hardware:
+question = """Sam has two designs for the Ballarat depot's new scanning server. Both cost the same and run on the same hardware:
 
 - **A**: one server, built by hand from Sam's notes. Rebuilding it after a failure takes about two days.
 - **B**: one server, built from an IaC file. After a failure, a fresh one is ready in 20 minutes, then last night's backup is restored.
@@ -42,7 +42,7 @@ Which consideration does B win on?"""
 hint = "when B's one server fails, does scanning stop?"
 
 [[check.items.options]]
-text = "resilience: B keeps scanning when its server fails"
+text = "resilience: B keeps going if its server fails"
 why = "B has one server too, so scanning stops when it fails, until the new one is up."
 
 [[check.items.options]]

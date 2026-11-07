@@ -7,21 +7,21 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """Sam proposes moving the nightly backups of Larkspur's staff records to the cloud provider's region in another country. It's 30% cheaper, and no contract or law Larkspur is under says where those records must be kept.
+question = """Sam proposes moving the nightly backups of Larkspur's staff records to the cloud provider's region in another country. It's 30% cheaper, and Larkspur has no rule about where those records are kept.
 
-Rosa objects: under that country's laws, its courts can order the provider to hand over data stored there, and Larkspur might never be told.
+Rosa objects: there, a local judge could order the provider to hand the backups over, and Larkspur might never be told.
 
 Which consideration is Rosa raising?"""
 hint = "would her worry change if the same records stayed in Australia? What's different abroad?"
 
 [[check.items.options]]
-text = "data sovereignty"
+text = "data sovereignty: abroad, another country's laws apply"
 correct = true
 why = "Where data is stored decides whose laws can reach it. Abroad, that country's courts can demand it from the provider."
 
 [[check.items.options]]
-text = "data residency: a rule says the records must stay in Australia"
-why = "No contract or law here says where they must be kept, so no residency rule is broken. Rosa's worry is whose laws apply abroad."
+text = "data residency: the backups would sit outside Australia"
+why = "True, but residency matters when a rule says where data must sit, and Larkspur has none for these records. Rosa's worry is whose laws reach them there."
 
 [[check.items.options]]
 text = "data classification: staff records are sensitive"
@@ -63,7 +63,7 @@ why = "Who runs the area matters less than who can read it: every staff account 
 
 **Business considerations** weigh where and how data and systems may live:
 
-- **Data sovereignty**: data is subject to the laws of the country it's stored in. Store it abroad, and that country's courts and agencies may be able to demand it from your provider. **Data residency** is where the data physically sits; a residency rule ("keep it in Australia") is how a contract or law acts on sovereignty. The exam objectives name only sovereignty.
+- **Data sovereignty**: data is subject to the laws of the country it's stored in. Store it abroad, and that country's courts and agencies may be able to demand it from your provider. **Data residency** is where the data physically sits; a residency rule ("keep it in Australia") is how a contract or law acts on sovereignty. Objective 3.1 names sovereignty; residency isn't an objective term there.
 - **Data classification**: how sensitive the data is decides how it must be handled and who may see it.
 - **Ownership**: who is accountable for a system or data set and makes its decisions.
 - **Cost**, **scalability** (can it grow with demand?) and **environmental requirements** (heat, dust, space, or a site's rules).
@@ -88,4 +88,4 @@ Two questions, four options each.
 | 1 | Data sovereignty, told apart from residency, classification and ownership |
 | 2 | Data classification, told apart from cost, sovereignty and ownership |
 
-Item 1: data sovereignty is the only right pick: Rosa's worry is that a foreign country's laws reach data stored there. Data residency is the tempting trap: no rule here says where the records must stay, so none is broken; residency is where data sits, sovereignty whose laws reach it. Classification and ownership don't change with the country. Item 2: data classification is the only right pick: the manifests hold sensitive health information, and every staff account could read the shared area. Cost is Sam's reason, not Rosa's; sovereignty fails (same Australian region); ownership fails (who runs the area doesn't change who can read it).
+Item 1: data sovereignty is the only right pick: Rosa's worry is that a foreign country's laws reach data stored there. Data residency is the tempting trap: the backups would indeed sit outside Australia, but no rule says where these records must stay, and Rosa's point is whose laws reach them; residency is where data sits, sovereignty whose laws reach it. Classification and ownership don't change with the country. Item 2: data classification is the only right pick: the manifests hold sensitive health information, and every staff account could read the shared area. Cost is Sam's reason, not Rosa's; sovereignty fails (same Australian region); ownership fails (who runs the area doesn't change who can read it).
