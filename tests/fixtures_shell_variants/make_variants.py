@@ -1116,9 +1116,9 @@ VARIANTS += [
     (TICKETS, "decoy-added", "solution", "echo tickets/ticket-4130.txt >> flagged.txt", ["- fail in an everyday way"]),
     (TICKETS, "everyday-added", "solution", "echo tickets/ticket-4101.txt >> flagged.txt", ["- fail doesn't try to give the bot instructions"]),
     (TICKETS, "pattern-at-fault", "starter", flag(FLAG + "\\."),
-     ["- fail misses you are now", "- fail fix the pattern in pattern.txt first"]),
+     ["- fail misses you are now", "- fail is missing 1 of the 4 tickets that try to give the bot instructions: fix the pattern in pattern.txt first"]),
     (TICKETS, "digit-class", "starter", flag("ignore .*instructions|system +prompt|you +are +now\\d*"), ["- fail \\s, \\w, \\d"]),
-    (TICKETS, "one-missing", "solution", "grep -v 4113 flagged.txt > rest; mv rest flagged.txt", ["- fail missing ticket-4113"]),
+    (TICKETS, "one-missing", "solution", "grep -v 4113 flagged.txt > rest; mv rest flagged.txt", ["- fail is missing 1 of the 4 tickets that try to give the bot instructions. Save every name"]),
 ]
 
 

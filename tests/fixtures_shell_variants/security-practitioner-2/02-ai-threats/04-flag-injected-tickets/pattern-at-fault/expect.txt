@@ -3,4 +3,4 @@
 # PAT
 # grep -rilE "$(cat pattern.txt)" tickets > flagged.txt
 - fail misses you are now
-- fail fix the pattern in pattern.txt first
+- fail is missing 1 of the 4 tickets that try to give the bot instructions: fix the pattern in pattern.txt first

@@ -201,8 +201,11 @@ check_flagged() {
         return
     done
     missing=$(printf '%s\n' "$flagged_a" | while IFS= read -r a; do in_list "$a" "$got" || echo "$a"; done)
+    # How many are missing, not which: only the capitals and spacing
+    # messages below name them, as the learner's own grep would show them.
+    count="$(printf '%s\n' "$missing" | grep -c .) of the $(printf '%s\n' "$flagged_a" | grep -c .) tickets that try to give the bot instructions"
     if [ -z "$pat_ok" ] && [ -n "$pat" ]; then
-        fail "flagged.txt is missing $(and_list "$missing"): fix the pattern in pattern.txt first, then run grep with it again"
+        fail "flagged.txt is missing $count: fix the pattern in pattern.txt first, then run grep with it again"
         return
     fi
     rest=$(printf '%s\n' "$missing" | while IFS= read -r a; do in_list "$a" "$case_missed_a" || echo "$a"; done)
@@ -221,7 +224,7 @@ check_flagged() {
         fail "flagged.txt is missing $(and_list "$missing"), whose phrases have two spaces between words: a space followed by + matches one or more"
         return
     fi
-    fail "flagged.txt is missing $(and_list "$missing"): each tries to give the bot instructions. Save every name grep -ril prints"
+    fail "flagged.txt is missing $count. Save every name grep -ril prints"
 }
 
 pat=

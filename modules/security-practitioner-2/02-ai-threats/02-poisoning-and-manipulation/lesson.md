@@ -48,8 +48,8 @@ text = "evasion: the sticker slips damaged parcels past the model"
 why = "The same sticker doesn't fool the publisher's copy, so the input isn't the whole story: Sam's copy is different."
 
 [[check.items.options]]
-text = "poisoning: someone retrained Sam's copy on stickered parcels"
-why = "Changing his copy, by any means, is manipulation of the model he runs: Sam never trained it, and only his copy is different."
+text = "data loss: the hub kept copies of Sam's dock pictures"
+why = "Nothing in the story left Larkspur, and a copy of the pictures wouldn't change what the model passes: the fault is in Sam's copy of the model."
 
 [[check.items.options]]
 text = "model manipulation: Sam's copy was tampered with"
@@ -87,4 +87,4 @@ Two questions, four options each.
 | 1 | Telling evasion from poisoning (the filter hasn't retrained, and nobody marked the versions) |
 | 2 | Telling model manipulation from poisoning and evasion (the hash differs, and only Sam's copy has the blind spot) |
 
-Item 1: evasion is the only right pick; poisoning is the tempting trap (the filter does retrain, but only on Sundays, from staff's marks); a backdoor would have let the first version through. Item 2: model manipulation is the only right pick; poisoning fails because the publisher's own copy, trained on the same data, flags the parcels, and evasion fails for the same reason: the sticker fools only the tampered copy. Retraining Sam's copy on stickered parcels fails as an answer too: changing the copy he runs, by any means, is manipulation of that model.
+Item 1: evasion is the only right pick; poisoning is the tempting trap (the filter does retrain, but only on Sundays, from staff's marks); a backdoor would have let the first version through. Item 2: model manipulation is the only right pick; poisoning fails because the publisher's own copy, trained on the same data, flags the parcels, and evasion fails for the same reason: the sticker fools only the tampered copy. Data loss fails: nothing left Larkspur, and it wouldn't explain a blind spot only Sam's copy has.

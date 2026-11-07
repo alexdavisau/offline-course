@@ -63,6 +63,11 @@ fn part_2_choice_keys() {
         ("05-data-loss-and-privacy", &["d", "a"]),
         ("06-hallucination-bias-explainability", &["b", "c"]),
         ("07-agents-and-code-execution", &["a"]),
+        ("01-cloud-architecture", &["c", "b"]),
+        ("03-on-prem-ot-air-gap", &["d", "a"]),
+        ("04-logical-and-physical-segmentation", &["c", "b"]),
+        ("05-technical-considerations", &["b", "d"]),
+        ("06-business-considerations", &["a", "c"]),
     ];
     let keys: Vec<(String, Vec<String>)> = m
         .lessons()
@@ -82,14 +87,15 @@ fn part_2_choice_keys() {
         }
     }
     // Reading the signs: two of each. AI threats has nine items, so one
-    // letter (a) has three; the part stays within one of even.
+    // letter (a) has three. Architecture choices has ten: a 2, b 3, c 3,
+    // d 2. The part stays within one of even.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 5),
-            ("b".to_string(), 4),
-            ("c".to_string(), 4),
-            ("d".to_string(), 4)
+            ("a".to_string(), 7),
+            ("b".to_string(), 7),
+            ("c".to_string(), 7),
+            ("d".to_string(), 6)
         ]
     );
 }
@@ -122,7 +128,7 @@ fn part_2_correct_option_is_never_the_longest() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 17);
+    assert_eq!(seen, 27);
 }
 
 /// read-the-indicators: U(svch0st.exe; also svch0st, any capitals).
@@ -506,6 +512,18 @@ fn review_the_support_bot_answers() {
             "least privilege on the email tool",
             "human review of outbound email",
             "staff check outbound emails before they're sent",
+            "a human reviews each ticket before it is sent",
+            "approve every reply",
+            "having a person approve outbound emails",
+            "manager sign-off",
+            "a manager's sign-off",
+            "only send to the customer",
+            "limit what the bot can email",
+            "email approval",
+            "staff checking the email before it goes out",
+            "human approval of every ticket forwarded",
+            "approval, because the bot obeys tickets",
+            "least privilege, so it can't email outsiders",
         ],
         &[
             "be careful",
@@ -536,7 +554,249 @@ fn review_the_support_bot_answers() {
             "least privilege for refunds",
             "manual review of refunds",
             "human in the loop for refunds",
+            "approval, for refunds",
+            "approval: refunds only",
+            "approval (for refunds)",
+            "least privilege: the refund tool",
+            "approval - refunds",
+            "approval, but only for refunds",
+            "having a person approve refunds",
+            "a manager reviews refunds",
+            "limit refunds",
             "",
+        ],
+    );
+}
+
+/// infrastructure-as-code: N(7; a line number). `anonymous = "read"` is the
+/// line that lets anyone download the manifests. Encryption off (3), the
+/// readers line (6), unlogged reads (10) and the lines either side fail. The
+/// Try it asks for the number alone, so "line 7" and the setting's name fail.
+#[test]
+fn infrastructure_as_code_answer() {
+    let m = module();
+    trial(
+        &m,
+        "02-infrastructure-as-code",
+        &[
+            "7",
+            "seven",
+            "Seven",
+            "7.",
+            " 7 ",
+            "7.0",
+            "about 7",
+            "7 anonymous",
+        ],
+        &[
+            "3",
+            "6",
+            "8",
+            "10",
+            "12",
+            "1",
+            "line 7",
+            "anonymous",
+            "anonymous = \"read\"",
+            "7 or 3",
+            "",
+        ],
+    );
+}
+
+/// architecture-review: box 1 serverless, never microservices, containers
+/// or PaaS; box 2 physical, never logical or VLAN; box 3 line 4; box 4 data
+/// sovereignty or residency, never classification or compliance; box 5
+/// Larkspur or someone at it, never the vendor, the community or nobody;
+/// the stretch availability only (the label asks for a CIA property).
+#[test]
+fn architecture_review_answers() {
+    let m = module();
+    let dir = "07-architecture-review";
+    box_trial(
+        &m,
+        dir,
+        0,
+        &[
+            "serverless",
+            "Serverless",
+            "serverless functions",
+            "serverless computing",
+            "serverless architecture",
+            "a serverless model",
+            "It's serverless.",
+            "FaaS",
+            "functions as a service",
+            "function as a service",
+            "function-as-a-service",
+            "serverless (FaaS)",
+            "serverless, because it runs per reading",
+            "serverless, not microservices",
+            "serverless since nothing runs between readings",
+        ],
+        &[
+            "microservices",
+            "containers",
+            "a container",
+            "multicloud",
+            "PaaS",
+            "IaaS",
+            "SaaS",
+            "functions",
+            "cloud functions",
+            "on-premises",
+            "serverless microservices",
+            "serverless and containers",
+            "microservices or serverless",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        1,
+        &[
+            "physical",
+            "Physical segmentation",
+            "physical separation",
+            "physically segmented",
+            "physically separated",
+            "It's physical.",
+            "physical, because they have their own switches",
+            "physical (own switches)",
+            "physical, not logical",
+            "physical segmentation since nothing shares the office switches",
+        ],
+        &[
+            "logical",
+            "logical segmentation",
+            "VLAN",
+            "a VLAN",
+            "air gap",
+            "air-gapped",
+            "physical and logical",
+            "logical and physical",
+            "none",
+            "micro-segmentation",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        2,
+        &["4", "four", "Four", "4.", "4.0", "just 4"],
+        &["3", "5", "6", "7", "10", "line 4", "read_by", "4 or 6", ""],
+    );
+    box_trial(
+        &m,
+        dir,
+        3,
+        &[
+            "data sovereignty",
+            "sovereignty",
+            "Data Sovereignty",
+            "data residency",
+            "residency",
+            "the data residency requirement",
+            "data sovereignty (clause 14)",
+            "data sovereignty, because the backups leave Australia",
+            "data sovereignty and residency",
+            "sovereignty/residency",
+            "data residency or sovereignty",
+            "It's data sovereignty.",
+            "data sovereignty, not classification",
+        ],
+        &[
+            "classification",
+            "data classification",
+            "compliance",
+            "regulatory compliance",
+            "cost",
+            "ownership",
+            "risk",
+            "the contract",
+            "clause 14",
+            "legal",
+            "privacy",
+            "location",
+            "data location",
+            "availability",
+            "data classification and sovereignty",
+            "sovereignty and classification",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        4,
+        &[
+            "Larkspur",
+            "larkspur freight",
+            "Larkspur's IT team",
+            "Larkspur IT",
+            "Larkspur's IT department",
+            "Larkspur IT staff",
+            "Larkspur itself",
+            "Larkspur's platform engineer",
+            "us",
+            "we",
+            "we do",
+            "ourselves",
+            "our IT team",
+            "Sam",
+            "Sam Whitlock",
+            "Sam at Larkspur",
+            "Sam, Larkspur's platform engineer",
+            "It's Larkspur.",
+            "Larkspur, because there's no support contract",
+            "Larkspur, not the community",
+            "Larkspur (Sam)",
+            "Larkspur since nobody else will",
+        ],
+        &[
+            "the vendor",
+            "a vendor",
+            "the community",
+            "the open-source community",
+            "nobody",
+            "no one",
+            "the maintainers",
+            "the developers",
+            "the project",
+            "the open-source project",
+            "the cloud provider",
+            "the provider",
+            "Hollin",
+            "Ana",
+            "Larkspur and the community",
+            "the community, then Larkspur",
+            "the customer",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        5,
+        &[
+            "availability",
+            "Availability",
+            "the availability of the alarms",
+            "availability of the readings",
+            "availability, since the bays go unwatched",
+            "availability (the alarms stop)",
+            "It's availability.",
+        ],
+        &[
+            "safety",
+            "integrity",
+            "confidentiality",
+            "uptime",
+            "downtime",
+            "availability and safety",
+            "safety and availability",
         ],
     );
 }
