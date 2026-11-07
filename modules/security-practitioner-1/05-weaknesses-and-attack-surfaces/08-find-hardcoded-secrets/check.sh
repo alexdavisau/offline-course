@@ -109,11 +109,19 @@ check_pattern() {
         return
     fi
     if ! grep_status "$probe_tight"; then
-        fail "your pattern misses password=\"...\" written with no spaces: make the spaces round the = optional, with [[:space:]]*"
+        if grep_status 'password="x"'; then
+            fail "your pattern only finds password at the start of a line: a password can sit anywhere in it, as in connect(..., password=\"...\"), so drop the ^"
+        else
+            fail "your pattern misses password=\"...\" written with no spaces: make the spaces round the = optional, with [[:space:]]*"
+        fi
         return
     fi
     if ! grep_status "$probe_tab"; then
         fail "your pattern misses a password with tabs round the =: [[:space:]] matches a tab as well as a space"
+        return
+    fi
+    if ! grep_status "$probe_double"; then
+        fail "your pattern misses a password with two spaces round the =: ? allows only one, so use * to allow any number"
         return
     fi
     if [ "$(scan "$LESSON_DIR/check-data")" != "$leaks_check" ]; then
@@ -167,6 +175,13 @@ check_leaks() {
     done
     if [ -n "$(printf '%s\n' "$sorted" | (cd "$LESSON_DIR/repo" 2>/dev/null && while IFS= read -r p; do [ -f "$p" ] || echo "$p"; done))" ]; then
         fail "leaks.txt has lines that aren't files in repo/: save only grep's list of paths, from a search of the folder repo"
+        return
+    fi
+    extra=$(printf '%s\n' "$sorted" | while IFS= read -r p; do
+        printf '%s\n' "$leaks_repo" | grep -qxF -e "$p" || echo "$p"
+    done | head -n 1)
+    if [ -n "$extra" ]; then
+        fail "leaks.txt lists $extra, which holds no Larkspur key or written-in password: save only the files your pattern finds"
         return
     fi
     fail "leaks.txt is missing some of the files in repo/ that hold a Larkspur key or a written-in password"

@@ -32,7 +32,7 @@ text = "check the slot number for injection before running the booking query"
 
 ## Concept
 
-A **race condition** happens when the result depends on the timing of two things running at once. The classic kind is **time-of-check to time-of-use** (**TOCTOU**): a program checks something (the **time of check**), acts on it later (the **time of use**), and in between the thing changes.
+In a **race condition**, the result depends on the timing of two things running at once. One kind is **time-of-check to time-of-use** (**TOCTOU**): a program checks something (the **time of check**), acts on it later (the **time of use**), and meanwhile it changes.
 
 ```
 check: is seat 4 free?  yes
@@ -40,9 +40,9 @@ check: is seat 4 free?  yes
 use:   sell seat 4
 ```
 
-Two people now hold seat 4. A shorter gap makes it rarer, not impossible. The fix makes the check and the use **one step** that nothing can come between: a lock, or a single database action that succeeds only if the seat is still free.
+Two people now hold seat 4. A shorter gap makes it rarer, not impossible. The fix makes the check and the use **one step** that nothing can come between: a lock, or one database action that succeeds only while the seat is free.
 
-The exam objectives file a second application weakness beside it: a **malicious update**, harmful code shipped through a trusted update channel, such as after a maker's build system is broken into. Check updates' signatures and roll them out in stages.
+The objectives also list a **malicious update**: harmful code sent through a trusted update channel. Signatures stop fake or tampered updates, but a build poisoned at the maker is signed as normal. Against that: makers who secure their builds, staged rollouts, and watching the first machines.
 
 ## Example
 

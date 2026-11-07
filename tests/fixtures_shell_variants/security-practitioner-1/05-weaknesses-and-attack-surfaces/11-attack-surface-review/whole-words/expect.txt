@@ -7,3 +7,4 @@
 # cat eol.txt unmanaged.txt unapproved.txt | cut -d : -f 1 | sort -u | wc -l > count.txt
 # SCRIPT
 unapproved fail (dns-01)
+count fail get those goals passing first

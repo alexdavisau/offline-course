@@ -1,6 +1,7 @@
 //! The shell module's terminal lessons, the Regex course's two (grep and
-//! sed) and Security Practitioner part 1's two, run under every POSIX shell a check may meet: `sh`, `dash`, `bash`
-//! and `bash --posix` (macOS's `sh`), whichever are installed (`sh` always).
+//! sed) and Security Practitioner part 1's two, run under every POSIX shell
+//! a check may meet: `sh`, `dash`, `bash` and `bash --posix` (macOS's `sh`),
+//! whichever are installed (`sh` always).
 //! For each lesson whose check runs a `check.sh`:
 //!
 //! - the starter fails (at least one required goal);

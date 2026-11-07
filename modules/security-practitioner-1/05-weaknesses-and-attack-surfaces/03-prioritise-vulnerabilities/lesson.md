@@ -5,13 +5,14 @@ work_area = "answer"
 [check]
 type = "answer"
 # The finding's id: VULN-0193, with or without VULN and its hyphen, 193
-# without the leading zero; lead-ins ("it's", "the finding") and a reason
+# without the leading zero; lead-ins ("it's", "the finding", "fix", "Sam
+# should fix") and a reason
 # allowed, as in every name answer in this course ("VULN-0193, because
 # attackers already use it", "VULN-0193 (the booking API)", "VULN-0193 first
 # since it's internet-facing"). Another finding fails, and so does any
 # answer that also names another finding's id anywhere after it: a word in
 # the text after the id may not be 0204, 204, 0211, 211, 0186 or 186.
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?(finding|id|vulnerability|vuln|one)\s+)?(vuln[\s-]?0?193|0?193)([’']s)?(\s+(finding|one|first|vulnerability))?(((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|the|booking|api|exploited|internet|attackers|fix|first|cvss|8|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b|$)|\s*\(|\s+(because|since|with|on|is|first|fixed|goes|comes|as\s+(it|its|the|they|their|this|that|there))\b)(?:(?:[\p{L}0-9]{1,2}|[\p{L}0-9]{5,}|[\p{L}0-9--[12]][\p{L}0-9]{2}|1[\p{L}0-9--[8]][\p{L}0-9]|18[\p{L}0-9--[6]]|2[\p{L}0-9--[01]][\p{L}0-9]|20[\p{L}0-9--[4]]|21[\p{L}0-9--[1]]|[\p{L}0-9--[0]][\p{L}0-9]{3}|0[\p{L}0-9--[12]][\p{L}0-9]{2}|01[\p{L}0-9--[8]][\p{L}0-9]|018[\p{L}0-9--[6]]|02[\p{L}0-9--[01]][\p{L}0-9]|020[\p{L}0-9--[4]]|021[\p{L}0-9--[1]])(?:[^\p{L}0-9]|$)|[^\p{L}0-9])*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((sam\s+should\s+)?fix\s+)?((the\s+)?(finding|id|vulnerability|vuln|one)\s+)?(vuln[\s-]?0?193|0?193)([’']s)?(\s+(finding|one|first|vulnerability))?(((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|the|booking|api|exploited|internet|attackers|fix|first|cvss|8|not|unlike|then|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b|$)|\s*\(|\s+(because|since|with|on|is|first|fixed|goes|comes|as)\b)(?:(?:[\p{L}0-9]{1,2}|[\p{L}0-9]{5,}|[\p{L}0-9--[12]][\p{L}0-9]{2}|1[\p{L}0-9--[8]][\p{L}0-9]|18[\p{L}0-9--[6]]|2[\p{L}0-9--[01]][\p{L}0-9]|20[\p{L}0-9--[4]]|21[\p{L}0-9--[1]]|[\p{L}0-9--[0]][\p{L}0-9]{3}|0[\p{L}0-9--[12]][\p{L}0-9]{2}|01[\p{L}0-9--[8]][\p{L}0-9]|018[\p{L}0-9--[6]]|02[\p{L}0-9--[01]][\p{L}0-9]|020[\p{L}0-9--[4]]|021[\p{L}0-9--[1]])(?:[^\p{L}0-9]|$)|[^\p{L}0-9])*)?'''
 match = "regex"
 hint = "the highest score isn't the whole story. Which finding are attackers already using, on a system the internet can reach?"
 +++
@@ -67,4 +68,4 @@ The 9.8 is on a box nothing can reach, and the 9.1 is already blocked. Of the tw
 
 ## Check
 
-The answer must be VULN-0193 (also accepted, ignoring capitals: vuln 0193, 0193, 193, lead-ins such as It's VULN-0193 or the finding VULN-0193, and the id followed by a reason, such as VULN-0193, because attackers already use it on the booking API, or VULN-0193 (internet-facing)). VULN-0204 fails: the highest score, but on an isolated test box with no real data. VULN-0211 fails: internet-facing and critical, but a compensating control already blocks it and nobody is known to exploit it. VULN-0186 fails: exploited, but only by someone already signed in to one PC. Any answer that also names another finding's id fails, even in its reason.
+The answer must be VULN-0193 (also accepted, ignoring capitals: vuln 0193, 0193, 193, lead-ins such as It's VULN-0193, the finding VULN-0193 or Sam should fix VULN-0193 first, and the id followed by a reason, such as VULN-0193, because attackers already use it on the booking API, or VULN-0193 (internet-facing)). VULN-0204 fails: the highest score, but on an isolated test box with no real data. VULN-0211 fails: internet-facing and critical, but a compensating control already blocks it and nobody is known to exploit it. VULN-0186 fails: exploited, but only by someone already signed in to one PC. Any answer that also names another finding's id fails, even in its reason.

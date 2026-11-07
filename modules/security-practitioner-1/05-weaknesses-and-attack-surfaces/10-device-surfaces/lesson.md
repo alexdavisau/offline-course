@@ -7,24 +7,26 @@ type = "choice"
 
 [[check.items]]
 label = "Your answer"
-question = "Four reports reach Tom this week. Which one describes a zero-day?"
-hint = "a fix that exists but isn't installed is a different problem. Who knew about each flaw, and when?"
+question = """Hollin's auditors forward a report: attackers are using a flaw in the web panel of Larkspur's cold-room controllers. The maker has confirmed it and has no fix yet. The controllers already run firmware 2.6, the latest.
+
+What should Sam do today?"""
+hint = "installing an update needs a fix to exist. What limits the damage until one does?"
 
 [[check.items.options]]
-text = "The handhelds' operating system has a published flaw, and the fix released last week isn't installed yet."
-why = "The maker knows and a fix exists: that's an unpatched system, not a zero-day."
+text = "reinstall firmware 2.6, the latest release, on every controller tonight"
+why = "2.6 is what the controllers already run, and it has the flaw. A zero-day has no fix to install yet."
 
 [[check.items.options]]
-text = "Attackers are using a cold-room controller flaw that its maker first heard of from Larkspur's report."
+text = "isolate them, turn off the web panel and watch them"
 correct = true
-why = "Attackers used the flaw before its maker knew of it, so no fix could exist: that's a zero-day."
+why = "With no fix, limit the damage: their own network segment and a disabled panel take away the way in, and monitoring shows any attempt."
 
 [[check.items.options]]
-text = "A dock supervisor sideloaded a scanning app from a website onto his work phone, and it sends data abroad."
-why = "Sideloading installs an app from outside the official store. It's a mobile risk, but the app's behaviour isn't a flaw unknown to a maker."
+text = "wait for its CVE and CVSS score, then plan the fix by its band"
+why = "A score helps rank flaws, but attackers are using this one now, and there's still no fix to plan. Waiting leaves the controllers open."
 
 [[check.items.options]]
-text = "A flaw in the booking server's virtualisation software, patched by its maker last year, lets a virtual machine reach its host."
+text = "order the maker's newer controller model to replace them all"
 +++
 # Device surfaces
 
@@ -54,4 +56,4 @@ Read the question, pick an answer, then press **Check**. Press **Reset** to clea
 
 ## Check
 
-One question, four options. The cold-room controller flaw is the only right pick: attackers used it before its maker knew, so no fix existed. The handhelds' published flaw is the tempting trap (a fix exists, so it's unpatched, not zero-day). The sideloaded app is a mobile-device risk, not an unknown flaw. The virtualisation flaw is a VM escape the maker patched last year: known, and fixed.
+One question, four options. Isolating the controllers, turning off the web panel and watching them is the only right pick: it's a zero-day, so there's no fix yet, and limiting the damage is all Sam can do today. Reinstalling 2.6 is the tempting trap (it's the firmware with the flaw). Waiting for a CVE and a score fails: attackers are using the flaw now. Ordering a newer model fails: it takes weeks, and nothing says its firmware is free of the flaw.

@@ -139,7 +139,7 @@ eol)
             fail "with another month's exports, eol.txt is wrong: list the hosts whose support_ends (field 3) is before \"2026-11-03\""
         fi
     elif [ "$got" = "$eol_le_a" ]; then
-        fail "eol.txt lists a host whose support ends on 2026-11-03 itself: its support hasn't ended yet. Before means <, not <="
+        fail "eol.txt lists a host whose support ends on 2026-11-03 itself: its support hasn't ended yet. Before means <, not <=, and compare with the review date \"2026-11-03\" itself, not today's date"
     elif [ -z "$got" ]; then
         empty "eol.txt is empty: compare support_ends (field 3) with \"2026-11-03\" as text, in double quotes, with -F, for the commas"
     elif printf '%s\n' "$got" | grep -qx 'host'; then
@@ -222,6 +222,10 @@ count)
         else
             fail "with another month's exports, count.txt is wrong: count the different hosts in the three files review.sh wrote"
         fi
+    elif [ "$(lines "$A/eol.txt" 2>/dev/null)" != "$eol_a" ] ||
+        [ "$(lines "$A/unmanaged.txt" 2>/dev/null)" != "$unmanaged_a" ] ||
+        [ "$(lines "$A/unapproved.txt" 2>/dev/null)" != "$unapproved_a" ]; then
+        fail "count.txt counts the hosts in eol.txt, unmanaged.txt and unapproved.txt, and one of those is wrong: get those goals passing first"
     elif [ "$got" = "$count_lines_a" ]; then
         fail "count.txt counts every line of the three files, but a host in two files, or with two unapproved ports, counts once: cut each line down to the host, then sort -u"
     elif [ "$got" = "$count_pairs_a" ]; then
