@@ -211,6 +211,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   8. Project: the totals are of `cost_cents`, and `shipments.csv` produces the plan's example output exactly (60 shipments, `cold-chain 1234500`, `general 845210`, `hazardous 120400`, `Heaviest: S-0042 (812 kg)`, `Over $500: 9`). Both files hold two shipments of exactly 50000 cents, so `>=` and a header row that isn't skipped (awk compares `cost_cents` with 50000 as text, and the word is greater) give different wrong counts, each with its own message; and both hold weights under 100 kg, so a text sort names the wrong heaviest shipment. A header printed as a category (`category`) gets the message to skip it with `NR > 1`. The Example counts the different cakes in a bakery's CSV, not the biggest order, which would be the Heaviest step with other names. The Try it says to print nothing else: every line that doesn't start `Shipments:`, `Heaviest:`, `Over` or `AVG` counts as a category line. The stretch goal's `AVG` lines may come in any order, and the Try it says in one sentence that awk's `printf "%.2f"` prints two decimal places, since no lesson teaches `printf`. `$500` in double quotes gets its own message both ways: with `set -u` bash stops at `$5`, and without it the line reads `Over 00:`.
   9. Terminal lessons still can't tell a typed-in file from a command's output (they see only the working copy); their fixtures make the likely wrong commands fail instead.
 
+### Changed
+
+- A course package (a library zip or a GitHub source) may now hold up to 8,000 course files and 80 MB of course files in all, not 2,000 files and 20 MB: each course in it keeps the 2,000-file, 20 MB limit, so it can still sync, and a course over it is refused by name. The zip itself is still at most 25 MB, now with up to 32,000 entries.
+
 ## [0.15.0] - 2026-11-04
 
 Phase 16, first part: Shell 0.3.0 (chapters 3 to 5) and file modes in solutions.

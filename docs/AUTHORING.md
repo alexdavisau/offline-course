@@ -2166,12 +2166,13 @@ Each folder must pass `trainer validate` first, or nothing is written and the pr
 
 | What | At most |
 | --- | --- |
-| The zip | 25 MB, with 8,000 entries (files and folders, skipped ones included) and names of 1,024 bytes |
-| The package's course files, all courses together | 2,000 files and 20 MB in all: a library zip or a GitHub repository holding several courses counts as one package. Each file at most 5 MB, with a path of 255 bytes |
+| The zip | 25 MB, with 32,000 entries (files and folders, skipped ones included) and names of 1,024 bytes |
+| Each course's files | 2,000 files and 20 MB, the most a course can sync. Each file at most 5 MB, with a path of 255 bytes |
+| The package's course files, all courses together | 8,000 files and 80 MB of course files (inside the 25 MB zip): a library zip or a GitHub repository holding several courses counts as one package |
 | A deflated file | 100 times its compressed size (files up to 64 KiB are exempt) |
 | A check's module inputs | 4 MiB and 256 files (section 10, *On the server*): the module's `_lib/` and `_data/`, the chapter folder's plain files and the lesson folder. A check over it fails on a server, so vetting with the sandbox refuses the course |
 
-The file and size caps are for the whole package, not each course: a package over them is refused as a whole, before any course is vetted. Split a bigger library into separate uploads, or separate GitHub sources each naming its own folder.
+A package with a course over its own cap, or over the package's caps in all, is refused as a whole, before any course is vetted, and the message names the course or the package. Split a bigger library into separate uploads, or separate GitHub sources each naming its own folder.
 
 **Versions.**
 
