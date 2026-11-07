@@ -62,13 +62,13 @@ Any inline device fails sometimes: a crash, a power cut, a full disk. Its **fail
 - **fail-open**: traffic keeps flowing, uninspected. Nothing stops, but nothing is checked.
 - **fail-closed** (also called fail-secure): traffic stops until it's fixed. Nothing gets through unchecked, and nothing gets through at all.
 
-Choose for each place by asking what each costs. At the internet edge, an outage is a nuisance, and an attacker who can crash the device mustn't get an open door: fail-closed. Where stopped traffic puts people or goods in danger, such as a link carrying safety alarms, fail-open, and rely on the controls around it.
+Choose by asking what each costs. In front of a server attackers are targeting, an outage is a nuisance, and an attacker who can crash the device mustn't get an open door: fail-closed. Where stopped traffic puts people or goods in danger, such as a link carrying safety alarms, fail-open, and rely on the controls around it.
 
 Locks use their own words. **Fail-safe** unlocks when the power fails, so people can get out; **fail-secure** stays locked, protecting what's inside. **Life safety comes first**: a door people must be able to leave by is fail-safe.
 
 ## Example
 
-A library's IPS in front of its catalogue search is set to fail-open. The catalogue holds nothing private, and a day without it would stop every loan. When the IPS crashed one Saturday, borrowers kept searching, and the firewall still let in only the web port.
+A library's IPS in front of its catalogue search is set to fail-open. The catalogue holds nothing private and draws no attacks, and a day without it would stop every loan. When the IPS crashed one Saturday, borrowers kept searching, and the firewall still let in only the web port.
 
 For that device, **fail-open** was the right trade.
 

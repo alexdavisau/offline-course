@@ -38,14 +38,14 @@ question = """Larkspur's edge firewall and the firewall between the office and t
 Last year a flaw in that maker's firmware let attackers straight through its firewalls for nine days, until a fix came out.
 
 What would Sam's change cost Larkspur?"""
-hint = "think back to those nine days. With Sam's change, what would the inner firewall have done?"
+hint = "with Sam's change, how many different products stand between the internet and the servers?"
 
 [[check.items.options]]
 text = "attack surface: two units of one make would expose more ports"
 why = "The same two firewalls, with the same ports open. Nothing new can be reached."
 
 [[check.items.options]]
-text = "diversity: one firmware flaw would open both layers at once"
+text = "diversity: what beat the edge would beat the inner one too"
 correct = true
 why = "With two makers, a flaw in one still leaves the other standing. With one maker, the flaw that gets past the edge gets past the inner firewall too."
 

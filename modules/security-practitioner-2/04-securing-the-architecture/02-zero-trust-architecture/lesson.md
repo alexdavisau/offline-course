@@ -15,7 +15,7 @@ Which part of the architecture failed?"""
 hint = "the decision was right, and it was sent. Where should it have taken effect?"
 
 [[check.items.options]]
-text = "the policy enforcement point, the data plane's gateway"
+text = "the policy enforcement point, in the data plane"
 correct = true
 why = "The gateway in front of the app is the enforcement point. It was told \"deny\" and let the session through anyway."
 

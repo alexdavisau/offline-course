@@ -37,7 +37,7 @@ Hollin's auditor wants the login and the manifests encrypted from the supplier's
 hint = "SFTP and FTPS sound alike. Which one rides on SSH, and which on TLS?"
 
 [[check.items.options]]
-text = "FTPS, checking the certificate on Larkspur's server"
+text = "FTPS, with TLS from the supplier's system to Larkspur"
 correct = true
 why = "FTPS is FTP with TLS added, which this system can do, and it encrypts the login and the files the whole way."
 
