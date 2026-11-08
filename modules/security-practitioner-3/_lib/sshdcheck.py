@@ -5,7 +5,7 @@ sshd(8) reads it, as sshd_config(5) describes. Standard library only.
   unquoted # ends the line, so a comment after a value is ignored.
 - Arguments may be in double or single quotes, as sshd's own splitter allows.
 - The single-valued keywords take one value: sshd refuses to start on a line
-  with more, so check() fails that line.
+  with more, so check() fails that line, global or inside a Match block.
 - A line is a keyword and its arguments, split by spaces or tabs, or by one =
   with optional spaces round it.
 - Keywords are read in any capitals. The yes/no values are compared in any
@@ -207,11 +207,15 @@ def check(settings, key, good, want, weak=None):
     value."""
     s = first_global(settings, key)
     k = name(key)
-    if s is not None and len(s.args) > 1:
-        return [
-            f"{k} on line {s.line} has more than one value: sshd refuses to start on that line, "
-            f"as {k} takes one value. Keep only {want}"
-        ]
+    # sshd refuses to start on any line with a second value, global or inside
+    # a Match block, whether or not that line is the one it would use.
+    for t in settings:
+        if t.key == key and len(t.args) > 1:
+            where = f" (inside the Match block that starts on line {t.block})" if t.block is not None else ""
+            return [
+                f"{k} on line {t.line}{where} has more than one value: sshd refuses to start on that line, "
+                f"as {k} takes one value. Keep only {want}"
+            ]
     if s is None:
         moved = [m for m in in_matches(settings, key) if good(m.value)]
         if moved:

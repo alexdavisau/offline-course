@@ -182,3 +182,9 @@ name = "a second value after no"
 verdict = "fail"
 message = "root can't sign in: PermitRootLogin on line 31 has more than one value: sshd refuses to start"
 replace = [["PermitRootLogin no\n", "PermitRootLogin no yes\n"]]
+
+[[variant]]
+name = "a second value inside a Match block"
+verdict = "fail"
+message = ") has more than one value: sshd refuses to start"
+replace = [["Banner /etc/issue.net\n", "Banner /etc/issue.net\nMatch Address 10.20.0.0/16\n\tPermitRootLogin no yes\n"]]

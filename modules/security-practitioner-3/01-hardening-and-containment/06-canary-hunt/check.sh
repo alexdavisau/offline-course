@@ -89,7 +89,7 @@ check_pattern() {
         fail "your pattern matches the QA team's test key, which starts the same way as the canary key: use the whole canary key"
         return
     fi
-    if hit "$decoy_near_key"; then
+    if hit "$decoy_near_key" || hit "$decoy_last_char"; then
         fail "your pattern matches a key that differs from the canary key only in its last characters: use the whole key, all 33 characters"
         return
     fi

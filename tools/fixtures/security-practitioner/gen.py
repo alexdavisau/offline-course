@@ -2257,6 +2257,10 @@ def part3_hardening_canary():
     # A key that differs from the canary only in its last two characters, for
     # a probe line: a pattern holding only part of the key finds it.
     near_key = canary_key[:-2] + ("Qz" if canary_key[-2:] != "Qz" else "Zq")
+    # And one that differs only in its last character, so a pattern holding
+    # all but the key's last character (or fewer) finds it: the whole key
+    # must match.
+    last_key = canary_key[:-1] + ("Q" if canary_key[-1] != "Q" else "Z")
     for ip in qa_a[1:] + qa_b[1:]:
         assert ip not in used, ip
     for ip, _, _ in hits_a + hits_b:
@@ -2277,6 +2281,7 @@ def part3_hardening_canary():
     assert canary_answers(auth_a + api_a, f"{CANARY_ACCOUNT}|lsk_test_") != ra
     assert canary_answers(auth_a + api_a, f"{CANARY_ACCOUNT}|{canary_key[:15]}") != ra
     assert near_key not in "".join(auth_a + api_a + auth_b + api_b)
+    assert last_key not in "".join(auth_a + api_a + auth_b + api_b)
     for lines in (auth_a, api_a, auth_b, api_b):
         assert all(len(l.split()) >= 7 for l in lines)
     assert 200 <= len(auth_a) <= 320 and 250 <= len(api_a) <= 340, (len(auth_a), len(api_a))
@@ -2304,6 +2309,8 @@ def part3_hardening_canary():
                                       qa_key, "10.20.7.33")),
                 ("decoy_near_key", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/manifests/today",
                                             200, near_key, "10.20.7.34")),
+                ("decoy_last_char", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/manifests/today",
+                                             200, last_key, "10.20.7.35")),
                 ("decoy_old_account", f"2026-11-03T01:02:03+11:00 auth: sign-in ok for svc-scan-old from 10.20.4.22"),
                 ("decoy_live", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/manifests/today", 200,
                                         live_keys[0], "192.0.2.71"))])

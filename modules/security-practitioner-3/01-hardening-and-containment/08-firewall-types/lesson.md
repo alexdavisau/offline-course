@@ -26,8 +26,8 @@ text = "the UTM appliance at head office, with its intrusion prevention on"
 why = "Booking runs in the cloud, so its traffic never passes through the head-office appliance."
 
 [[check.items.options]]
-text = "a stateful rule that drops packets on 443 outside a session"
-why = "Injected requests arrive inside normal sessions; a layer 4 rule sees only addresses, ports and session state."
+text = "a rate limit of 100 requests a minute per address"
+why = "An injection attempt needs only a few requests at an ordinary pace, so it stays well under any limit real customers can live with."
 
 [[check.items]]
 label = "Item 2"
@@ -112,7 +112,7 @@ Three questions, four options each.
 | 2 | Filtering websites on laptops that leave the office |
 | 3 | Bulk copying made of valid requests |
 
-Item 1: a WAF at the load balancer is the only right pick: it reads the decrypted request at layer 7. The head-office UTM is the tempting trap (booking's cloud traffic never passes it); a layer 4 rule for port 443 lets the attack in on that port; a stateful rule sees only layer 4.
+Item 1: a WAF at the load balancer is the only right pick: it reads the decrypted request at layer 7. The head-office UTM is the tempting trap (booking's cloud traffic never passes it); a layer 4 rule for port 443 lets the attack in on that port; a rate limit misses an attack that needs only a few requests.
 
 Item 2: a content filter agent on each laptop is the only right pick: it works on any network. The head-office proxy is the tempting trap (with no VPN, only reachable in the office); a DNS block list on depot routers works only at depots; a browser list is fixed and easy to change.
 

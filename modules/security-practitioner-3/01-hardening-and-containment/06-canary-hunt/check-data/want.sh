@@ -20,5 +20,6 @@ decoy_reports='2026-11-03T01:02:03+11:00 auth: sign-in ok for svc-reports from 1
 decoy_reports_failed='2026-11-03T01:02:03+11:00 auth: sign-in failed for svc-reports from 10.20.4.21'
 decoy_qa='2026-11-03T01:02:03+11:00 api: GET /v1/manifests/today 200 key=lsk_test_EUHwhk8OZyJI39ckpJTcAdAP from 10.20.7.33'
 decoy_near_key='2026-11-03T01:02:03+11:00 api: GET /v1/manifests/today 200 key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGQz from 10.20.7.34'
+decoy_last_char='2026-11-03T01:02:03+11:00 api: GET /v1/manifests/today 200 key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVQ from 10.20.7.35'
 decoy_old_account='2026-11-03T01:02:03+11:00 auth: sign-in ok for svc-scan-old from 10.20.4.22'
 decoy_live='2026-11-03T01:02:03+11:00 api: GET /v1/manifests/today 200 key=lsk_live_axhUucQSQh1ci7caIKl8Vkkr from 192.0.2.71'

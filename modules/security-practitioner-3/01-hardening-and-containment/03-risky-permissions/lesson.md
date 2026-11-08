@@ -28,14 +28,14 @@ Anchored with `^`, the count starts at place one, so a `w` in an owner's name ca
 
 ## Example
 
-A library's server, its regular files owned by `guest`, the third field:
+A library's server, its regular files owned by `guest`, the third field (this listing leaves out the date columns, to fit):
 
 ```
 $ cat lib.txt
 total 12
--rw-r--r-- 1 guest staff 120 Nov  3 09:12 notes.txt
--rw-r--r-- 1 ada   staff  88 Nov  3 09:12 hours.txt
-drwxr-xr-x 2 guest staff  64 Nov  3 09:12 scans
+-rw-r--r-- 1 guest staff 120 notes.txt
+-rw-r--r-- 1 ada   staff  88 hours.txt
+drwxr-xr-x 2 guest staff  64 scans
 $ grep -E '^-' lib.txt > f.txt
 $ awk '$3 == "guest" {print $NF}' f.txt
 notes.txt

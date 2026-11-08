@@ -1291,6 +1291,7 @@ VARIANTS += [
     (CANARY, "key-start-only", "starter", canary("svc-reports-old|lsk_test_EUHwhk"), ["- fail the QA team's test key"]),
     (CANARY, "any-key", "starter", canary("svc-reports-old|key=lsk_"), ["- fail the QA team's test key"]),
     (CANARY, "key-most", "starter", canary("svc-reports-old|lsk_test_EUHwhk9"), ["- fail use the whole key"]),
+    (CANARY, "key-minus-one", "starter", canary("svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGV"), ["- fail use the whole key"]),
     (CANARY, "fragments", "starter", canary("-old|9mT7x"), ["- fail use the whole key"]),
     (CANARY, "account-suffix", "starter", canary("-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH"), ["- fail use the whole account name"]),
     (CANARY, "account-only", "starter", canary("svc-reports-old"), ["- fail misses uses of the canary key"]),
