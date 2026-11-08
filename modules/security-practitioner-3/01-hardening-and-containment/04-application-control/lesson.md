@@ -7,17 +7,17 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """The dock PCs should run two programs and nothing else: the scanner app and the web browser. Both makers sign their programs, and the scanner app updates itself every month.
+question = """The dock PCs should run two programs and nothing else: the scanner app and the web browser. Both makers sign their programs, the scanner app updates itself every month, and staff can save files in both programs' folders.
 
 Sam drafts four rule sets. Which one fits?"""
 hint = "what happens to each rule set on the day the scanner app updates itself?"
 
 [[check.items.options]]
-text = "a block list of every malware family found at Larkspur this year"
+text = "a block list of every malware family found on Larkspur's PCs this year"
 why = "A block list stops only what someone has already seen; anything new runs."
 
 [[check.items.options]]
-text = "an allow list of the two programs' folders, which staff can also save files in"
+text = "an allow list of the two programs' folders"
 why = "A path rule runs anything placed in that folder, so a download saved there would run."
 
 [[check.items.options]]

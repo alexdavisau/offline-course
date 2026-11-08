@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# ^-.{8}x
+# PAT
+# grep -E "$(cat pattern.txt)" listing.txt | awk '{print $NF}' > world-writable.txt
+- fail others can only run the file

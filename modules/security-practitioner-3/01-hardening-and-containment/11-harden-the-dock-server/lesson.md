@@ -90,24 +90,24 @@ Line 1 is the global value. Lines 2 and 3 apply only to connections from `192.0.
 | `ClientAliveInterval` | 1 to 300 |
 | `ClientAliveCountMax` | 1 to 3 |
 | `AllowGroups` | `ops`, and no other group |
-| `Banner` (stretch) | the legal notice's file, `/etc/issue.net` |
+| `Banner` (stretch) | `/etc/issue.net`, the legal notice |
 
 Notes from the standard:
 
 - `ChallengeResponseAuthentication` is the old name of `KbdInteractiveAuthentication`; sshd reads them as one setting.
 - `ClientAliveInterval` checks a quiet connection every so many seconds, and `ClientAliveCountMax` is how many unanswered checks end it. A count of 0 turns dropping off.
-- Group names are matched exactly, capitals included.
-- `Banner` takes the full path of the file to show, or `none`.
+- Group names are matched exactly, capitals included. `AllowGroups` lines add up: every line's groups get in.
+- `Banner` takes the full path of the file to show.
 
 Nothing that needs passwords may stay on this server. Leave the rest of the file as it is. Goals tick off one at a time. Save with Ctrl+S (Cmd+S on a Mac), then press **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-For each setting, find the first line that sets it, in any capitals and under either name, then look for a `Match` block at the end of the file.
+For each setting, find the first line that sets it, in any capitals and under either name (for `AllowGroups`, every line), then look for a `Match` block at the end of the file.
 
 ## Check
 
-Five named goals, plus a stretch goal, each a `python` check reading `sshd_config` as sshd does (`_lib/sshdcheck.py`: first value wins, keywords in any capitals, `Keyword=value` allowed, comments ignored, only settings above the first `Match` line global, and no `Match` block allowed to weaken a goal's setting). Every goal also fails if `Subsystem` or `UsePAM` is gone, and on a line that looks like a misspelt keyword of that goal.
+Five named goals, plus a stretch goal, each a `python` check reading `sshd_config` as sshd does (`_lib/sshdcheck.py`: for most keywords the first value wins, but `AllowGroups`, `AllowUsers`, `DenyGroups` and `DenyUsers` lines add up; keywords in any capitals, single or double quotes, a second value failing, `Keyword=value` allowed, comments ignored, only settings above the first `Match` line global, and no `Match` block allowed to weaken a goal's setting). Every goal also fails if `Subsystem` or `UsePAM` is gone, and on a line that looks like a misspelt keyword of that goal.
 
 The starter's traps, and what each gives:
 
@@ -115,8 +115,8 @@ The starter's traps, and what each gives:
 - **passwords are off:** `PasswordAuthentication no` on line 55 is already right, but the `Match Address 10.20.0.0/16` block at line 123 sets it to `yes` for the depot network: it fails until that line or block goes. `ChallengeResponseAuthentication yes` on line 60 fails under its old name; `ChallengeResponseAuthentication no` or `KbdInteractiveAuthentication no` there passes.
 - **few tries allowed:** `MaxAuthTries 6` on line 33; 0 fails as locking everyone out.
 - **dead connections are dropped:** `ClientAliveInterval 600` on line 96 (too long) and `ClientAliveCountMax 0` on line 97 (turns dropping off, since OpenSSH 8.2) both fail; 0 for the interval fails too.
-- **only the ops group signs in:** `AllowGroups ops dock-staff` on line 10 fails naming dock-staff; `OPS` fails as capitals; any other extra group fails.
-- **a legal banner is shown** (stretch): `Banner none` on line 106 fails, and so does a value that isn't a full path (starting `/`); `/etc/issue.net`, or any other full path, passes.
+- **only the ops group signs in:** `AllowGroups ops dock-staff` on line 10 fails naming dock-staff. Every global `AllowGroups` line counts, since they add up, so adding `AllowGroups ops` above or below line 10 still fails until dock-staff goes; two lines that both say only `ops` pass. `OPS` fails as capitals; any other extra group fails.
+- **a legal banner is shown** (stretch): `Banner none` on line 106 fails; only `/etc/issue.net`, the standard's legal notice, passes. `/etc/issue` fails as the local console's sign-in text, and any other path names the standard's file.
 
 Settings moved into a `Match` block, or added below a wrong first value, fail with their own messages, as in Harden SSH.
 

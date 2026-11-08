@@ -83,7 +83,7 @@ check_pattern() {
         return
     fi
     if hit "$decoy_link"; then
-        fail "your pattern matches a symbolic link: a link always shows lrwxrwxrwx and its own mode is never used, so leave links out by starting with ^-"
+        fail "your pattern matches a symbolic link: on Linux a link always shows lrwxrwxrwx and its own mode is never used, so leave links out by starting with ^-"
         return
     fi
     if hit "$decoy_folder" || hit "$decoy_sticky"; then
@@ -94,12 +94,16 @@ check_pattern() {
         fail "your pattern matches a line whose only w after the permissions is in the owner, www-data: anchor it with ^ so it reads the mode string from place one"
         return
     fi
-    if hit "$decoy_group" || hit "$decoy_group_x"; then
+    if hit "$decoy_others_x"; then
+        fail "your pattern matches -rw-r--r-x, where others can only run the file: others' w is in place nine, one before their x"
+        return
+    fi
+    if hit "$decoy_group"; then
         fail "your pattern matches a file only its group can write (-rw-rw-r--): others' w is in place nine, so -, then seven characters, then w"
         return
     fi
-    if hit "$decoy_others_x"; then
-        fail "your pattern matches -rw-r--r-x, where others can only run the file: others' w is in place nine, one before their x"
+    if hit "$decoy_group_x"; then
+        fail "your pattern matches -rwxrwxr-x, which nobody but its owner and group can write: others' w is in place nine, not their x in place ten"
         return
     fi
     if ! hit "$probe_rw" && ! hit "$probe_rwx" && ! hit "$probe_others"; then
@@ -161,7 +165,7 @@ check_names() {
         if in_list "$name" "$folders_a"; then
             fail "world-writable.txt lists $name, which is a folder: only regular files (- in place one) count here"
         elif in_list "$name" "$links_a" || in_list "$name" "$targets_a"; then
-            fail "world-writable.txt lists $name, from a symbolic link: a link always shows lrwxrwxrwx, and its own mode is never used, so leave links out"
+            fail "world-writable.txt lists $name, from a symbolic link: on Linux a link always shows lrwxrwxrwx, and its own mode is never used, so leave links out"
         elif in_list "$name" "$group_a"; then
             fail "world-writable.txt lists $name, which only its owner and group can write: others' w is in place nine"
         elif grep -q -e " $name\$" "$LESSON_DIR/listing.txt" 2>/dev/null; then

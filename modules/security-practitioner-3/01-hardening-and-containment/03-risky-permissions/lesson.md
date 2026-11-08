@@ -22,26 +22,26 @@ If a scheduled job runs a script that anyone can write, it runs whatever an atta
 Only regular files (`-` in place one) count here:
 
 - a folder (`d`) has its own review: some, like `/tmp` (sticky, `t`), are meant to be shared;
-- a symbolic link (`l`) always shows `lrwxrwxrwx`, and its own mode is never used, so leave links out.
+- on Linux, a symbolic link (`l`) always shows `lrwxrwxrwx`, and its own mode is never used, so leave links out.
 
-So: `^-`, any seven characters, then `w`. The anchor `^` stops a `w` later in the line, such as in an owner's name, counting. Names here have no spaces, so `awk '{print $NF}'` prints each. On a live server, `find -perm` does this.
+Anchored with `^`, the count starts at place one, so a `w` in an owner's name can't count. Names here have no spaces, so `awk '{print $NF}'` prints each. On a live server, `find -perm` does this.
 
 ## Example
 
-A library's server, its files that the **group** can write, in place six:
+A library's server, its regular files owned by `guest`, the third field:
 
 ```
 $ cat lib.txt
 total 12
--rw-rw-r-- 1 ada staff 120 Nov  3 09:12 rules.txt
--rw-r--r-- 1 ada staff  88 Nov  3 09:12 hours.txt
-drwxrwxr-x 2 ada staff  64 Nov  3 09:12 scans
-$ grep -E '^-.{4}w' lib.txt > g.txt
-$ awk '{print $NF}' g.txt
-rules.txt
+-rw-r--r-- 1 guest staff 120 Nov  3 09:12 notes.txt
+-rw-r--r-- 1 ada   staff  88 Nov  3 09:12 hours.txt
+drwxr-xr-x 2 guest staff  64 Nov  3 09:12 scans
+$ grep -E '^-' lib.txt > f.txt
+$ awk '$3 == "guest" {print $NF}' f.txt
+notes.txt
 ```
 
-The folder `scans` has a group `w` too, but `^-` leaves it out. Your prompt and paths will look different.
+The folder `scans` belongs to `guest` too, but `^-` leaves it out. Your prompt and paths will look different.
 
 ## Try it
 

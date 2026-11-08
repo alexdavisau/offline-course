@@ -12,7 +12,7 @@ question = """Sam runs a benchmark scan on the server that drives the depots' la
 The printer maker's support tool signs in as root every night to collect fault reports, and the maker won't change it. Turning root sign-in off would stop the reports, and with them the maker's support.
 
 What should Sam do?"""
-hint = "the check stays failed whichever way the scan is set. What makes the risk known, approved and smaller?"
+hint = "the check stays failed whichever way the scan is set. What keeps the risk visible, and smaller?"
 
 [[check.items.options]]
 text = "mark the check \"not applicable\" in the scanner, so the score is clean"

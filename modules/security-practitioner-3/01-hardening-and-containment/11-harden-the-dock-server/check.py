@@ -11,8 +11,9 @@ file kept: Subsystem and UsePAM still set.
   passwords  PasswordAuthentication no and KbdInteractiveAuthentication no
   tries      MaxAuthTries from 1 to 3
   dead       ClientAliveInterval from 1 to 300 and ClientAliveCountMax 1 to 3
-  groups     AllowGroups ops, and nothing else
-  banner     Banner set to a full path, such as /etc/issue.net (stretch)
+  groups     AllowGroups ops, and nothing else on any AllowGroups line (the
+             lines add up, so every one counts)
+  banner     Banner /etc/issue.net, the standard's legal notice (stretch)
 """
 
 import os
@@ -87,15 +88,13 @@ def count_weak(value):
     return "that allows too many unanswered checks. Use 1 to 3"
 
 
-def groups_good(args):
-    return args == ["ops"]
-
-
 def groups(settings):
-    """AllowGroups takes a list, so it's checked on all its arguments."""
+    """AllowGroups is a list keyword: every global line adds its groups, so
+    all of them are checked together (and likewise within each Match
+    block). Only ops, and nothing else, may be on any of them."""
     k = "AllowGroups"
-    s = sc.first_global(settings, "allowgroups")
-    if s is None:
+    lines = sc.list_values(settings, "allowgroups")
+    if not lines:
         inside = sc.in_matches(settings, "allowgroups")
         if inside:
             m = inside[0]
@@ -104,45 +103,47 @@ def groups(settings):
                 "so it applies only to the connections that block matches. Move it above the first Match line"
             ]
         return [f"{k} isn't set, so every account may sign in: set it to ops"]
-    if not groups_good(s.args):
-        later = [t for t in sc.later_globals(settings, "allowgroups", s) if groups_good(t.args)]
-        if later:
-            return [
-                f"{k} on line {s.line} is the value sshd uses: it takes the first value it reads "
-                f"for a keyword, so line {later[0].line} changes nothing. Change line {s.line}, or delete it"
-            ]
-        lower = [a.lower() for a in s.args]
+    adds_up = len(lines) > 1
+    note = " (AllowGroups lines add up: every line's groups are let in, not just the first's)" if adds_up else ""
+    named = [a for s in lines for a in s.args]
+    for s in lines:
         if "dock-staff" in s.args:
-            return [
-                f"{k} on line {s.line} still lets dock-staff sign in: the standard is the ops group only, "
-                "so remove dock-staff"
-            ]
-        if "ops" in lower and "ops" not in s.args:
+            return [f"{k} on line {s.line} still lets dock-staff sign in{note}: the standard is the ops group only, so remove dock-staff"]
+    for s in lines:
+        if any(a.lower() == "ops" and a != "ops" for a in s.args):
             return [
                 f"{k} on line {s.line} names the group in capitals: group names are matched exactly, "
                 "and Larkspur's group is ops, in small letters"
             ]
-        if "ops" in s.args:
-            return [f"{k} on line {s.line} lets in more than the ops group: list ops only"]
-        return [f"{k} on line {s.line} doesn't name the ops group: set it to ops"]
-    for m in sc.in_matches(settings, "allowgroups"):
-        if not groups_good(m.args):
-            return [
-                f"the Match block that starts on line {m.block} sets {k} on line {m.line}, "
-                "which overrides the global setting for every connection that block matches: "
-                "remove it, or the whole block if nothing else in it is needed"
-            ]
+    for s in lines:
+        if any(a != "ops" for a in s.args):
+            return [f"{k} on line {s.line} lets in more than the ops group{note}: list ops only"]
+    if "ops" not in named:
+        return [f"{k} doesn't name the ops group: set it to ops"]
+    blocks = sorted({s.block for s in settings if s.key == "allowgroups" and s.block is not None})
+    for b in blocks:
+        for m in sc.list_values(settings, "allowgroups", b):
+            if not m.args or any(a != "ops" for a in m.args):
+                return [
+                    f"the Match block that starts on line {b} sets {k} on line {m.line}, "
+                    "which overrides the global setting for every connection that block matches: "
+                    "remove it, or the whole block if nothing else in it is needed"
+                ]
     return []
 
 
 def banner_good(value):
-    return value.startswith("/") and len(value) > 1
+    return value == "/etc/issue.net"
 
 
 def banner_weak(value):
     if value.lower() == "none":
-        return "none shows no banner. Set it to the legal notice's file, /etc/issue.net"
-    return "Banner takes the full path of the file to show, starting with /. Set it to /etc/issue.net"
+        return "none shows no banner. The standard's legal notice is /etc/issue.net"
+    if value == "/etc/issue":
+        return "that's the local console's sign-in text, not the legal notice. The standard's legal notice is /etc/issue.net"
+    if not value.startswith("/"):
+        return "Banner takes the full path of the file to show, starting with /. The standard's legal notice is /etc/issue.net"
+    return "that isn't the standard's file. The standard's legal notice is /etc/issue.net"
 
 
 fails = []
@@ -165,7 +166,7 @@ elif goal == "groups":
     fails += groups(settings)
 elif goal == "banner":
     fails += sc.misspelt(settings, ("banner",))
-    fails += sc.check(settings, "banner", banner_good, "the legal notice's file, /etc/issue.net", banner_weak)
+    fails += sc.check(settings, "banner", banner_good, "/etc/issue.net", banner_weak)
 else:
     fails.append(f"unknown goal {goal!r}")
 fails += sc.kept(settings, ("subsystem", "usepam"))

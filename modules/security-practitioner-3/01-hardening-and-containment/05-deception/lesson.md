@@ -55,9 +55,9 @@ why = "That's a canary account: any sign-in attempt on it, right password or not
 
 [[check.items]]
 label = "Item 3"
-question = """Sam puts a decoy file, `payroll-2026.xlsx`, on the main file share. At 02:00 the next morning, 40 alerts fire.
+question = """Sam puts a decoy file, `payroll-2026.xlsx`, on the main file share. At 02:00 the next morning, its alert fires.
 
-Every one comes from the backup server's service account, at the moment the nightly backup job starts. That job reads every file on the share each night, and it ran as usual."""
+The read came from the backup server's service account, at the moment the nightly backup job started. That job reads every file on the share each night, and it ran as usual. What should Sam do?"""
 hint = "who else reads every file on the share each night?"
 
 [[check.items.options]]
@@ -67,7 +67,7 @@ why = "Bait only works if nothing legitimate touches it. Exclude it from the job
 
 [[check.items.options]]
 text = "isolate the backup server: it read the decoy, so it must be compromised"
-why = "The reads match the scheduled job exactly: same account, same moment, every file. That's the job doing its work, not an attacker."
+why = "The read matches the scheduled job exactly: same account, same moment. That's the job doing its work, not an attacker."
 
 [[check.items.options]]
 text = "move the decoy onto a fake server, where the backup job can't see it"
@@ -92,9 +92,9 @@ Two rules: keep bait out of every legitimate job, or the alerts drown in noise, 
 
 ## Example
 
-A community radio station adds a fake contact, "Jo Bellamy", to its donor list, with an email inbox only the station's manager reads. Nobody at the station ever writes to Jo.
+A community radio station puts a file named `donor-passwords.xlsx` on its shared drive. It holds nothing real, and nobody at the station has any reason to open it.
 
-Months later Jo's inbox gets a "special offer". The donor list has leaked: a **honeytoken** has fired, and the offer's sender points to where the list went.
+One Saturday night an alert fires: a volunteer's account has opened it. The volunteer is asleep at home, and the account turns out to be hijacked. The **honeyfile** caught someone browsing the drive. It can only fire where it sits, though: a copy taken off the drive would never raise an alert.
 
 ## Try it
 
@@ -114,4 +114,4 @@ Item 1: a made-up delivery with a monitored phone and email (a honeytoken) is th
 
 Item 2: an admin-sounding account nobody uses (a canary account) is the only right pick. A fake API key (honeytoken) only fires if the code leaks; a decoy file (honeyfile) needs someone browsing the share; an internet-facing fake server (honeypot) watches outsiders.
 
-Item 3: keeping the bait out of the backup job is the only right pick: the reads match the scheduled job exactly, and bait must be something no legitimate process touches. Isolating the backup server is the tempting trap; moving the decoy to a fake server stops it watching the share; decoy files do work on backed-up shares.
+Item 3: keeping the bait out of the backup job is the only right pick: the read matches the scheduled job exactly, and bait must be something no legitimate process touches. Isolating the backup server is the tempting trap; moving the decoy to a fake server stops it watching the share; decoy files do work on backed-up shares.

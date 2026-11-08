@@ -77,9 +77,9 @@ message = "lets in more than the ops group"
 replace = [["AllowGroups ops\n", "AllowGroups ops admins\n"]]
 
 [[variant]]
-name = "AllowGroups added at the end, after the wrong one"
+name = "AllowGroups ops added at the end, the wider line left"
 verdict = "fail"
-message = "so line 107 changes nothing"
+message = "still lets dock-staff sign in (AllowGroups lines add up"
 replace = [
   ["AllowGroups ops\n", "AllowGroups ops dock-staff\n"],
   ["Banner /etc/issue.net\n", "Banner /etc/issue.net\nAllowGroups ops\n"],
@@ -120,8 +120,16 @@ Banner /etc/issue.net
 [[variant]]
 name = "another full path for the banner"
 verdict = "pass"
-stretch = "pass"
+stretch = "fail"
+message = "a legal banner is shown: Banner on line 106: that isn't the standard's file"
 replace = [["Banner /etc/issue.net", "Banner /etc/ssh/legal-notice.txt"]]
+
+[[variant]]
+name = "the console's /etc/issue for the banner"
+verdict = "pass"
+stretch = "fail"
+message = "the local console's sign-in text"
+replace = [["Banner /etc/issue.net", "Banner /etc/issue"]]
 
 [[variant]]
 name = "a banner file name with no path"
@@ -129,3 +137,48 @@ verdict = "pass"
 stretch = "fail"
 message = "Banner takes the full path of the file to show"
 replace = [["Banner /etc/issue.net", "Banner issue.net"]]
+
+[[variant]]
+name = "AllowGroups ops added above line 10, line 10 left"
+verdict = "fail"
+message = "only the ops group signs in: AllowGroups on line 11 still lets dock-staff sign in (AllowGroups lines add up"
+replace = [["AllowGroups ops\n", "AllowGroups ops\nAllowGroups ops dock-staff\n"]]
+
+[[variant]]
+name = "two AllowGroups lines, both ops only"
+verdict = "pass"
+stretch = "pass"
+replace = [["AllowGroups ops\n", "AllowGroups ops\nAllowGroups ops\n"]]
+
+[[variant]]
+name = "the wider line commented out, ops added at the end"
+verdict = "pass"
+stretch = "pass"
+replace = [
+  ["AllowGroups ops\n", "#AllowGroups ops dock-staff\n"],
+  ["Banner /etc/issue.net\n", "Banner /etc/issue.net\nAllowGroups ops\n"],
+]
+
+[[variant]]
+name = "a second AllowGroups line with another group"
+verdict = "fail"
+message = "AllowGroups on line 107 lets in more than the ops group (AllowGroups lines add up"
+replace = [["Banner /etc/issue.net\n", "Banner /etc/issue.net\nAllowGroups admins\n"]]
+
+[[variant]]
+name = "a Match block that lets another group in"
+verdict = "fail"
+message = "only the ops group signs in: the Match block that starts on line"
+replace = [["Banner /etc/issue.net\n", "Banner /etc/issue.net\nMatch Address 10.20.0.0/16\n\tAllowGroups ops dock-staff\n"]]
+
+[[variant]]
+name = "values in single quotes"
+verdict = "pass"
+stretch = "pass"
+replace = [["PermitRootLogin no\n", "PermitRootLogin 'no'\n"], ["MaxAuthTries 3\n", "MaxAuthTries '3'\n"]]
+
+[[variant]]
+name = "a second value after no"
+verdict = "fail"
+message = "root can't sign in: PermitRootLogin on line 31 has more than one value: sshd refuses to start"
+replace = [["PermitRootLogin no\n", "PermitRootLogin no yes\n"]]

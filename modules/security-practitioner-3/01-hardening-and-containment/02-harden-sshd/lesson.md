@@ -20,7 +20,7 @@ Port 2222
 
 - A line starting `#` is a comment and sets nothing: sshd uses its built-in default for that keyword.
 - Keywords work in any capitals; values such as names and paths don't.
-- **For each keyword, sshd uses the first value it reads.** A second line further down changes nothing.
+- **For most keywords, sshd uses the first value it reads**, and a second line further down changes nothing. List keywords (`AllowGroups`, `AllowUsers`, `DenyGroups`, `DenyUsers`) add each line's values up instead.
 - A `Match` line starts a block that runs to the next `Match` or the end. Its settings apply only to the connections it matches, and override the ones above for them. A baseline setting goes above any `Match`.
 
 On a real server, `sudo sshd -T` prints every value sshd will use, which is the way to prove a change took.
@@ -54,7 +54,7 @@ Search the whole file for each keyword, in any capitals, and find the first line
 
 ## Check
 
-A `python` check reads `sshd_config` as sshd does (`_lib/sshdcheck.py`): comments and blank lines skipped, keywords in any capitals, `Keyword=value` allowed, a word starting with `#` ending the line, the first value for each keyword used, and only settings above the first `Match` line counting as global (a `Match` block that sets one of the three to anything weaker fails too).
+A `python` check reads `sshd_config` as sshd does (`_lib/sshdcheck.py`): comments and blank lines skipped, keywords in any capitals, `Keyword=value` allowed, double or single quotes allowed, a word starting with `#` ending the line, the first value for each of these keywords used, a line with a second value failing (sshd won't start), and only settings above the first `Match` line counting as global (a `Match` block that sets one of the three to anything weaker fails too).
 
 The starter's traps, and what each gives:
 

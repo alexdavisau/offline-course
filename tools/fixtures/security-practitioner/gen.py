@@ -2252,8 +2252,13 @@ def part3_hardening_canary():
     hits_b = [("203.0.113.214", 2, 3), ("198.51.100.188", 4, 0), ("203.0.113.94", 0, 2)]
     partners_a = ["192.0.2.71", "203.0.113.134", "198.51.100.152", "203.0.113.30"]
     partners_b = ["192.0.2.71", "203.0.113.134", "198.51.100.152", "203.0.113.30"]
-    qa_a = ["10.20.7.33", "203.0.113.178"]
-    qa_b = ["10.20.7.33", "198.51.100.44"]
+    qa_a = ["10.20.7.33", "203.0.113.249"]
+    qa_b = ["10.20.7.33", "198.51.100.143"]
+    # A key that differs from the canary only in its last two characters, for
+    # a probe line: a pattern holding only part of the key finds it.
+    near_key = canary_key[:-2] + ("Qz" if canary_key[-2:] != "Qz" else "Zq")
+    for ip in qa_a[1:] + qa_b[1:]:
+        assert ip not in used, ip
     for ip, _, _ in hits_a + hits_b:
         assert ip not in used, ip
         assert not any(related(ip, x) for x in partners_a + qa_a + qa_b + [OFFICE] if x != ip), ip
@@ -2271,6 +2276,7 @@ def part3_hardening_canary():
     assert canary_answers(auth_a + api_a, f"{LIVE_REPORTS}|{canary_key}") != ra
     assert canary_answers(auth_a + api_a, f"{CANARY_ACCOUNT}|lsk_test_") != ra
     assert canary_answers(auth_a + api_a, f"{CANARY_ACCOUNT}|{canary_key[:15]}") != ra
+    assert near_key not in "".join(auth_a + api_a + auth_b + api_b)
     for lines in (auth_a, api_a, auth_b, api_b):
         assert all(len(l.split()) >= 7 for l in lines)
     assert 200 <= len(auth_a) <= 320 and 250 <= len(api_a) <= 340, (len(auth_a), len(api_a))
@@ -2296,6 +2302,9 @@ def part3_hardening_canary():
                  f"2026-11-03T01:02:03+11:00 auth: sign-in failed for {LIVE_REPORTS} from 10.20.4.21"),
                 ("decoy_qa", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/manifests/today", 200,
                                       qa_key, "10.20.7.33")),
+                ("decoy_near_key", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/manifests/today",
+                                            200, near_key, "10.20.7.34")),
+                ("decoy_old_account", f"2026-11-03T01:02:03+11:00 auth: sign-in ok for svc-scan-old from 10.20.4.22"),
                 ("decoy_live", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/manifests/today", 200,
                                         live_keys[0], "192.0.2.71"))])
     write(f"{SOL12}/{CANARY}/pattern.txt", good + "\n")

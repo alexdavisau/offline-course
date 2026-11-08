@@ -101,7 +101,12 @@ fn checkkit_is_identical_in_every_copy() {
         })
         .collect();
     copies.sort();
-    for module in ["python", "security-practitioner-1", "vim"] {
+    for module in [
+        "python",
+        "security-practitioner-1",
+        "security-practitioner-3",
+        "vim",
+    ] {
         let path = format!("modules/{module}/_lib/checkkit.py");
         assert!(copies.contains(&path), "{path} missing from {copies:?}");
     }

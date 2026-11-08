@@ -10,7 +10,7 @@ label = "Your answer"
 question = """Larkspur's cold-room controllers run firmware 2.4, released in 2023. Last month their maker published firmware 2.6, which fixes a flaw it has made public, and it now sells a newer controller model too.
 
 Sam is the controllers' owner in the inventory and manages them from his console, but he hasn't installed 2.6 yet. Which label fits the controllers, and so which fix?"""
-hint = "the maker shipped a fix only last month. What does that say about whether it still supports these controllers?"
+hint = "a new version came out only last month. What does that say about the maker and these controllers?"
 
 [[check.items.options]]
 text = "unsupported: replace them, as the firmware dates from 2023"
@@ -24,7 +24,7 @@ why = "A newer model on sale doesn't make these unsafe while their maker still f
 text = "unmanaged: give them an owner, as nobody updated them"
 
 [[check.items.options]]
-text = "unpatched: update them, as their maker still ships fixes"
+text = "unpatched: update them, as support for them hasn't ended"
 correct = true
 why = "A fix exists and isn't installed yet: that's unpatched. The maker still supports the controllers, so the fix is to install 2.6."
 +++

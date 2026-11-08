@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# -old|9mT7x
+# PAT
+# cat auth.log api.log | grep -E "$(cat pattern.txt)" | awk '{print $NF}' | sort -u > canary-hits.txt
+- fail use the whole key

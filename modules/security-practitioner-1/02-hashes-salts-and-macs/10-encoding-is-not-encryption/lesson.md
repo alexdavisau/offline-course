@@ -16,7 +16,7 @@ db_password = SGFyYm91ci1DcmFuZS01OA==
 ```
 
 "It's fine to share," says Sam, "the password's encrypted." What is the password, as stored?"""
-hint = "would anyone need a key to turn that value back into the password?"
+hint = "would anyone need a key to read that value?"
 
 [[check.items.options]]
 text = "encoded: Base64, which any decoder turns straight back"

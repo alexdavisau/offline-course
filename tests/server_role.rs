@@ -1243,7 +1243,9 @@ async fn bundled_placement() {
             // its check reports up to three failing samples instead. And
             // Security practitioner's sshd_config lessons: a config file has
             // nothing to run either, and its check names each wrong line.
-            let config_only = l.editable.iter().all(|e| e == "sshd_config");
+            let config_only = m.id == "security-practitioner-3"
+                && matches!(l.key.as_str(), "harden-sshd" | "harden-the-dock-server")
+                && l.editable == ["sshd_config"];
             if here && l.work_area == WorkArea::Editor && m.id != "regex" && !config_only {
                 assert!(l.run.is_some(), "{id}: every bundled code lesson has a Run");
             }

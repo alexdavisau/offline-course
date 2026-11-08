@@ -6,7 +6,8 @@
 # The pattern is tried with grep -E on probe lines (the canary account and
 # key from addresses that appear in no log, and the decoys: the real
 # svc-reports account, the QA team's test key that starts the same way, a
-# live key), then on two other logs the learner never sees
+# key that differs only in its last two characters, another account ending
+# -old, a live key), then on two other logs the learner never sees
 # (check-data/auth.log and check-data/api.log) and on the starter's. So a
 # pattern that lists this night's addresses, or a typed-in canary-hits.txt
 # with no working pattern, fails. The planted answers and probes come from
@@ -86,6 +87,14 @@ check_pattern() {
     fi
     if hit "$decoy_qa"; then
         fail "your pattern matches the QA team's test key, which starts the same way as the canary key: use the whole canary key"
+        return
+    fi
+    if hit "$decoy_near_key"; then
+        fail "your pattern matches a key that differs from the canary key only in its last characters: use the whole key, all 33 characters"
+        return
+    fi
+    if hit "$decoy_old_account"; then
+        fail "your pattern matches svc-scan-old, another account whose name ends the same way: use the whole account name, svc-reports-old"
         return
     fi
     if hit "$decoy_live"; then

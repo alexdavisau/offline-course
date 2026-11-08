@@ -2,4 +2,4 @@
 # ^-.{8}[wx]
 # PAT
 # grep -E "$(cat pattern.txt)" listing.txt | awk '{print $NF}' > world-writable.txt
-- fail others' w is in place nine
+- fail others can only run the file

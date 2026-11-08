@@ -9,7 +9,7 @@ type = "choice"
 label = "Item 1"
 question = """Contractors at the depots sometimes plug their own laptops into the network ports, and staff laptops come back from holidays weeks behind on updates.
 
-Tom wants only Larkspur's laptops on the staff network, and only once they're patched with antivirus running. Any other device should land on a separate network that reaches only the update servers."""
+Tom wants only Larkspur's laptops on the staff network, and only once they're patched with antivirus running. Any other device should land on a separate network that reaches only the update servers. Which meets Tom's aim?"""
 hint = "which option checks both whose laptop it is and what state it's in, and acts on the answer?"
 
 [[check.items.options]]
@@ -31,9 +31,9 @@ why = "NAC checks who the device is (802.1X) and its health (patches, antivirus)
 
 [[check.items]]
 label = "Item 2"
-question = """Overnight, three alerts fired in three separate consoles: the mail gateway delivered a phishing email to Mia at 23:10, Mia's account signed in from overseas at 23:40, and her laptop started an unknown process at 00:05.
+question = """Overnight, three alerts fired in three separate consoles: the mail gateway delivered a phishing email to Joy at 23:10, Joy's account signed in from overseas at 23:40, and her laptop started an unknown process at 00:05.
 
-Each went to a different person's queue. Nobody linked them until 09:00, when Mia mentioned the email."""
+Each went to a different person's queue. Nobody linked them until 09:00, when Joy mentioned the email. What would have linked them?"""
 hint = "the three signals came from three different places. What sees all of them at once?"
 
 [[check.items.options]]
@@ -67,7 +67,7 @@ Protecting the devices themselves:
 Deciding which devices join the network is **network access control** (NAC). It can check:
 
 - **who**: **802.1X** makes a device prove its identity, often with a certificate, before its port or Wi-Fi opens;
-- **health** (posture): patches, antivirus, disk encryption, through an installed agent or a temporary one.
+- **health** (**posture**, or compliance): patches, antivirus, disk encryption, through an installed agent or a temporary one.
 
 A device that fails lands on a **quarantine** network. A **captive portal** is a sign-in page before access, common for guests.
 

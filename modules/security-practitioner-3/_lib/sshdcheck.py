@@ -3,12 +3,17 @@ sshd(8) reads it, as sshd_config(5) describes. Standard library only.
 
 - Blank lines and lines starting with # set nothing. A word starting with an
   unquoted # ends the line, so a comment after a value is ignored.
+- Arguments may be in double or single quotes, as sshd's own splitter allows.
+- The single-valued keywords take one value: sshd refuses to start on a line
+  with more, so check() fails that line.
 - A line is a keyword and its arguments, split by spaces or tabs, or by one =
-  with optional spaces round it. Arguments may be in double quotes.
+  with optional spaces round it.
 - Keywords are read in any capitals. The yes/no values are compared in any
   capitals too (sshd itself does); group names and paths are not.
-- For each keyword, the first value sshd obtains is the one it uses: a later
-  line with the same keyword changes nothing.
+- For most keywords, the first value sshd obtains is the one it uses: a
+  later line with the same keyword changes nothing. The list keywords
+  (AllowGroups, AllowUsers, DenyGroups, DenyUsers) are the exception: each
+  line adds its values to the list (see list_values).
 - ChallengeResponseAuthentication is the old name of
   KbdInteractiveAuthentication, and sshd reads both as one keyword, so the
   first line with either name sets it.
@@ -56,8 +61,8 @@ class Setting:
 
 
 def _words(rest):
-    """The arguments of a line: split on blanks, double quotes kept together,
-    stopping at a word that starts with an unquoted #."""
+    """The arguments of a line: split on blanks, double or single quotes kept
+    together, stopping at a word that starts with an unquoted #."""
     words = []
     i, n = 0, len(rest)
     while i < n:
@@ -65,8 +70,8 @@ def _words(rest):
             i += 1
         if i >= n or rest[i] == "#":
             break
-        if rest[i] == '"':
-            j = rest.find('"', i + 1)
+        if rest[i] in "\"'":
+            j = rest.find(rest[i], i + 1)
             if j < 0:
                 j = n
             words.append(rest[i + 1:j])
@@ -202,6 +207,11 @@ def check(settings, key, good, want, weak=None):
     value."""
     s = first_global(settings, key)
     k = name(key)
+    if s is not None and len(s.args) > 1:
+        return [
+            f"{k} on line {s.line} has more than one value: sshd refuses to start on that line, "
+            f"as {k} takes one value. Keep only {want}"
+        ]
     if s is None:
         moved = [m for m in in_matches(settings, key) if good(m.value)]
         if moved:
@@ -244,6 +254,13 @@ def check(settings, key, good, want, weak=None):
                 "remove it, or the whole block if nothing else in it is needed"
             ]
     return []
+
+
+def list_values(settings, key, block=None):
+    """For a list keyword (AllowGroups and the like), every line in the
+    global part (block None) or in one Match block, in order: the lines add
+    up, so all of them count."""
+    return [s for s in settings if s.key == key and s.block == block]
 
 
 def yes_no(value):

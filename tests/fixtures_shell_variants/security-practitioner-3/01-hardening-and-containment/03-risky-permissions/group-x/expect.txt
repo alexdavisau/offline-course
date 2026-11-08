@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# ^-rwxrwxr
+# PAT
+# grep -E "$(cat pattern.txt)" listing.txt | awk '{print $NF}' > world-writable.txt
+- fail nobody but its owner and group can write

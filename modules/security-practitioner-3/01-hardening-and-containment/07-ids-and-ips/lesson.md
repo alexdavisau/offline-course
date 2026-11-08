@@ -34,7 +34,7 @@ label = "Item 2"
 question = """Each depot's cold-room controllers send the same few readings to one monitoring server every minute, over an old industrial protocol. No IDS vendor has signatures for it, and the controllers run the maker's firmware, which takes no extra software.
 
 Tom wants to know if a controller starts doing anything unusual. Which fits?"""
-hint = "with no signatures and no room for an agent, what can still tell normal from unusual here?"
+hint = "with no signatures and no room for an agent, what can still tell a controller's routine from something new?"
 
 [[check.items.options]]
 text = "a signature-based network IDS, running the vendor's standard rules"
@@ -62,7 +62,7 @@ An **intrusion detection system** (IDS) watches and alerts; an **intrusion preve
 - **where it looks**: a **network** IDS (NIDS) reads traffic on the wire; a **host-based** IDS (HIDS) or IPS (HIPS) runs on one machine and reads its traffic, logs and files. A **wireless** IPS (WIPS) watches the radio, for rogue access points and attacks on Wi-Fi.
 - **how it decides**: **signature-based** matches known attack patterns: precise, but blind to anything without a signature. **Anomaly-based** (behaviour or heuristic) learns what's normal and alerts on anything outside it: it can catch the new, but raises more false positives where traffic varies.
 
-Encryption hides a request's content from anything on the wire. Only a system where the traffic is decrypted can read it.
+Encryption hides a request's content from anything on the wire. Only a system where the traffic is decrypted can read it: the server itself, or a device that decrypts and re-encrypts it.
 
 ## Example
 

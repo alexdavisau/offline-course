@@ -10,7 +10,7 @@ label = "Item 1"
 question = """Booking's servers run SELinux. This morning Sam found an audit log line saying SELinux denied the web server reading a file outside its folders, at 02:14.
 
 The web server's own log shows that same read, at 02:14, succeeding. What explains both?"""
-hint = "SELinux has three modes. In which one is a line saying denied written while the action goes ahead?"
+hint = "could a mode that blocks have let the read succeed?"
 
 [[check.items.options]]
 text = "SELinux is permissive: it logs what breaks its policy, but allows it"
@@ -33,7 +33,7 @@ why = "A disabled SELinux writes nothing at all, and the line is from 02:14 this
 label = "Item 2"
 question = """The 60 office PCs are Windows, joined to Larkspur's domain. Rosa wants USB storage drives blocked on all of them, including PCs added later, with no way for staff to turn it back on.
 
-Keyboards and mice plug into USB too, and must keep working."""
+Keyboards and mice plug into USB too, and must keep working. Which meets Rosa's aim?"""
 hint = "which option is set once, centrally, and reapplied to every domain PC, new ones included?"
 
 [[check.items.options]]

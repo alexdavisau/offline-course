@@ -81,3 +81,14 @@ main = '''PermitRootLogin no
 PasswordAuthentication no
 MaxAuthTries 3
 '''
+
+[[variant]]
+name = "values in single quotes"
+verdict = "pass"
+replace = [["PermitRootLogin no\nMaxAuthTries 3", "PermitRootLogin 'no'\nMaxAuthTries '2'"]]
+
+[[variant]]
+name = "a second value on the line"
+verdict = "fail"
+message = "PasswordAuthentication on line 124 has more than one value"
+replace = [["\nPasswordAuthentication no", "\nPasswordAuthentication no yes"]]
