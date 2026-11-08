@@ -1079,8 +1079,9 @@ async fn sandbox_off_keeps_code_local() {
     // the project; its grep and sed lessons are terminal lessons), and Security practitioner
     // part 1's eight crypto lessons (six in chapter 2, two in chapter 3) and chapter 5's
     // attack-surface-review project, and part 2's spot-the-spray and its chapter 6 project,
-    // and part 3's two sshd_config lessons (harden-sshd and its chapter 12 project).
-    assert_eq!(seen, 153, "editor lessons");
+    // and part 3's two sshd_config lessons (harden-sshd and its chapter 12 project)
+    // and its chapter 13's two Python function lessons (validate-with-regex, luhn-check).
+    assert_eq!(seen, 155, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

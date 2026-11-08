@@ -1,0 +1,117 @@
+# validate-with-regex: valid_ref(text) is True only for a whole parcel
+# reference, LK, a hyphen and six digits 0 to 9. The likely mistakes
+# (controller ruling 3): re.match with no end anchor, $ letting a final line
+# break through, ignoring case, \d accepting other scripts' digits, returning
+# the match, and typing in the shown values.
+
+[[variant]]
+name = "\\d with re.ASCII"
+verdict = "pass"
+replace = [['re.fullmatch(r"LK-[0-9]{6}", text) is not None', 're.fullmatch(r"LK-\d{6}", text, re.ASCII) is not None']]
+
+[[variant]]
+name = "bool() round fullmatch"
+verdict = "pass"
+replace = [['re.fullmatch(r"LK-[0-9]{6}", text) is not None', 'bool(re.fullmatch("LK-[0-9][0-9][0-9][0-9][0-9][0-9]", text))']]
+
+[[variant]]
+name = "an if with return True and False"
+verdict = "pass"
+replace = [['    return re.fullmatch(r"LK-[0-9]{6}", text) is not None', '''    if re.fullmatch(r"LK-[0-9]{6}", text):
+        return True
+    return False''']]
+
+[[variant]]
+name = "re.fullmatch with ^ and $ as well"
+verdict = "pass"
+replace = [['r"LK-[0-9]{6}"', 'r"^LK-[0-9]{6}$"']]
+
+[[variant]]
+name = "the starter"
+verdict = "fail"
+message = "valid_ref('LK-583017') returned False, but that's a valid reference"
+replace = [['re.fullmatch(r"LK-[0-9]{6}", text) is not None', 'False']]
+
+[[variant]]
+name = "re.match with no end anchor"
+verdict = "fail"
+message = "the reference has extra text after it"
+replace = [['re.fullmatch(', 're.match(']]
+
+[[variant]]
+name = "re.search with ^ and $"
+verdict = "fail"
+message = "a line break at the end got through"
+replace = [['re.fullmatch(r"LK-[0-9]{6}"', 're.search(r"^LK-[0-9]{6}$"']]
+
+[[variant]]
+name = "re.match with $"
+verdict = "fail"
+message = "$ also matches just before a final line break"
+replace = [['re.fullmatch(r"LK-[0-9]{6}"', 're.match(r"LK-[0-9]{6}$"']]
+
+[[variant]]
+name = "re.search with no anchors"
+verdict = "fail"
+message = "the reference has extra text after it"
+replace = [['re.fullmatch(', 're.search(']]
+
+[[variant]]
+name = "re.IGNORECASE"
+verdict = "fail"
+message = "references use a capital LK"
+replace = [['re.fullmatch(r"LK-[0-9]{6}", text)', 're.fullmatch(r"LK-[0-9]{6}", text, re.IGNORECASE)']]
+
+[[variant]]
+name = "(?i) in the pattern"
+verdict = "fail"
+message = "references use a capital LK"
+replace = [['r"LK-[0-9]{6}"', 'r"(?i)LK-[0-9]{6}"']]
+
+[[variant]]
+name = "\\d without re.ASCII"
+verdict = "fail"
+message = "Arabic-Indic digits, which \\d accepts"
+replace = [['[0-9]{6}', '\d{6}']]
+
+[[variant]]
+name = "startswith, length and isdigit"
+verdict = "fail"
+message = "Arabic-Indic digits"
+replace = [['re.fullmatch(r"LK-[0-9]{6}", text) is not None', 'text.startswith("LK-") and len(text) == 9 and text[3:].isdigit()']]
+
+[[variant]]
+name = "returns the match"
+verdict = "fail"
+message = "returned Match, not True or False"
+replace = [[' is not None', '']]
+
+[[variant]]
+name = "the shown values typed in"
+verdict = "fail"
+message = "valid_ref('LK-583017') returned False"
+replace = [['re.fullmatch(r"LK-[0-9]{6}", text) is not None', 'text == "LK-204190"']]
+
+[[variant]]
+name = "a block list of quotes and spaces"
+verdict = "fail"
+message = "seven digits got through"
+replace = [['re.fullmatch(r"LK-[0-9]{6}", text) is not None', '''text.startswith("LK-") and "'" not in text and " " not in text and "\n" not in text''']]
+
+[[variant]]
+name = "five or six digits"
+verdict = "fail"
+message = "five digits got through"
+replace = [['[0-9]{6}', '[0-9]{5,6}']]
+
+[[variant]]
+name = "no return"
+verdict = "fail"
+message = "returned None"
+replace = [['    return re.fullmatch(r"LK-[0-9]{6}", text) is not None', '    re.fullmatch(r"LK-[0-9]{6}", text)']]
+
+[[variant]]
+name = "two parameters"
+verdict = "fail"
+message = "valid_ref should take one parameter"
+replace = [['def valid_ref(text):', 'def valid_ref(text, strict):']]

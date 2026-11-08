@@ -176,7 +176,8 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
 }
 
 /// The editor lessons are the plan's six Python lessons of part 1's chapter 2
-/// and two of its chapter 3, and part 3's two sshd_config lessons, and
+/// and two of its chapter 3, part 3's two sshd_config lessons and its two
+/// function lessons (validate-with-regex and luhn-check), and
 /// each has variants: another correct answer and at least three mistakes,
 /// every mistake naming its message.
 #[test]
@@ -196,7 +197,9 @@ fn every_sp_python_lesson_has_variants() {
             "diffie-hellman",
             "digital-signatures",
             "harden-sshd",
-            "harden-the-dock-server"
+            "harden-the-dock-server",
+            "validate-with-regex",
+            "luhn-check"
         ]
     );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
@@ -243,7 +246,7 @@ fn sp_python_lessons_in_the_sandbox() {
         .iter()
         .flat_map(|m| python_lessons(m).into_iter().map(move |l| (m, l)))
         .collect();
-    assert_eq!(ls.len(), 10);
+    assert_eq!(ls.len(), 12);
     let results = par(&ls, |&(m, l)| {
         let sol = sandbox_check(m, l, solution(m, l));
         let start = sandbox_check(m, l, starter(l));
