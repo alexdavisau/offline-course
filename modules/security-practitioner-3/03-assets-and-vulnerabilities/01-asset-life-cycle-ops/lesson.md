@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """Kenji's finance team wanted four tablets before the Hollin audit. A team member paid for them on a company card at an online shop and set them up at home. IT first heard of them when one asked for the office Wi-Fi password: none had Larkspur's device management on it, and nobody had checked who the seller was.
+question = """Kenji's finance team wanted four tablets before the Hollin audit. A team member paid for them on a company card at an online shop and set them up at home. IT first heard of them when one asked for the office Wi-Fi password: none had Larkspur's device management on it, and nobody knew who the seller was.
 
 Where did Larkspur's asset life cycle break down first?"""
 hint = "IT did notice the tablets in the end. Go back to the moment they came into Larkspur's hands: what should have happened then?"

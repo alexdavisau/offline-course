@@ -63,20 +63,20 @@ fn part_3_choice_keys() {
         ("01-asset-life-cycle-ops", &["c", "a", "d"]),
         ("03-finding-vulnerabilities", &["b", "d", "a"]),
         ("04-false-positives", &["c", "b"]),
-        ("06-remediate-and-verify", &["d", "a"]),
+        ("06-remediate-and-verify", &["d", "a", "c"]),
         ("08-reporting-and-disclosure", &["b", "c"]),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
     // Hardening and containment has sixteen items: four of each.
     // Protecting apps and email has ten: a 3, b 3, c 2, d 2. Assets and
-    // vulnerabilities has twelve: three of each. The part is within one of
+    // vulnerabilities has thirteen: a 3, b 3, c 4, d 3. The part is within one of
     // even, which sp_choice checks too.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
             ("a".to_string(), 10),
             ("b".to_string(), 10),
-            ("c".to_string(), 9),
+            ("c".to_string(), 10),
             ("d".to_string(), 9)
         ]
     );
@@ -84,7 +84,7 @@ fn part_3_choice_keys() {
 
 #[test]
 fn part_3_correct_option_is_never_the_longest() {
-    sp_choice::assert_never_longest(&module(), 38);
+    sp_choice::assert_never_longest(&module(), 39);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -200,6 +200,14 @@ fn read_dns_records_answer() {
             "deliver the reminders",
             "no action is taken",
             "No action is taken.",
+            "deliver it and then send a report",
+            "deliver it, then send a report",
+            "nothing, and it's still delivered",
+            "nothing, it's only p=none",
+            "nothing, it just gets reported",
+            "deliver it, and the receiver reports it",
+            "nothing, but the policy may change",
+            "no action, and they are still delivered",
         ],
         &[
             "quarantine",
@@ -227,6 +235,13 @@ fn read_dns_records_answer() {
             "nothing, then quarantine",
             "nothing, but send it to spam",
             "nothing then quarantine",
+            "no action is taken and it is quarantined",
+            "nothing and it is quarantined",
+            "nothing, it is quarantined",
+            "nothing, and dmarc quarantines it",
+            "nothing, then the receiver quarantines it",
+            "nothing, and the receiver quarantines it",
+            "nothing, and the message is quarantined",
             "",
         ],
     );
@@ -288,6 +303,8 @@ fn read_the_headers_answer() {
             "junk it",
             "reject or quarantine",
             "rejected or quarantined",
+            "the message is rejected, then delivered",
+            "rejected, then delivered",
             "not rejected",
             "it isn't rejected",
             "nothing",
@@ -327,6 +344,7 @@ fn lock_down_the_tracking_app_answers() {
             "map_embed and lang",
             "map_embed, lang",
             "map_embed then lang",
+            "map_embed, then lang",
             "map",
             "none",
             "all of them",
@@ -358,6 +376,7 @@ fn lock_down_the_tracking_app_answers() {
             "lang and csrf_t",
             "lang, csrf_t",
             "lang then csrf_t",
+            "lang, then csrf_t",
             "language",
             "none",
             "",
@@ -391,6 +410,8 @@ fn lock_down_the_tracking_app_answers() {
             "quarantine then reject",
             "reject then quarantine",
             "reject and then quarantine",
+            "reject, then quarantine",
+            "reject; then quarantine",
             "reject or quarantine",
             "quarantine or reject",
             "monitor",
@@ -422,6 +443,9 @@ fn lock_down_the_tracking_app_answers() {
             "hard fail since the relay was removed",
             "spf=fail",
             "fail, then DMARC decides",
+            "fail and then DMARC decides",
+            "fail, and then DMARC decides",
+            "fail then the receiver decides",
             "it fails, and DMARC may reject it",
         ],
         &[
@@ -441,6 +465,8 @@ fn lock_down_the_tracking_app_answers() {
             "fail and reject",
             "fail then pass",
             "fail and then softfail",
+            "fail, then pass",
+            "fail, then softfail",
             "none",
             "",
         ],
@@ -465,6 +491,7 @@ fn lock_down_the_tracking_app_answers() {
             "dkim since the footer broke it",
             "DKIM would have",
             "dkim would have passed",
+            "dkim and then dmarc would pass",
             "dkim=pass",
         ],
         &[
@@ -481,6 +508,7 @@ fn lock_down_the_tracking_app_answers() {
             "dkim and dmarc",
             "dkim then spf",
             "dkim, and then spf",
+            "dkim, then spf",
             "none",
             "neither",
             "bimi",
@@ -545,6 +573,7 @@ fn lock_down_the_tracking_app_answers() {
             "pct=100, p=none",
             "pct should be 25",
             "pct=100 then p=none",
+            "pct=100, then p=none",
             "nothing",
             "a mark certificate",
             "a logo",

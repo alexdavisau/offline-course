@@ -5,10 +5,15 @@
 //! what `/usr/bin/sqlite3` 3.54.0 printed for every bundled SQL Run on its
 //! starter and solution, run as the lessons ran it before the migration:
 //! `sqlite3 -init /dev/null -header -column -nullvalue NULL -cmd ".read
-//! '<seed>'" [-cmd ".echo on"] < <file>`. `_probes/<name>.sql` are edge
-//! cases (alignment, reals, blobs, control characters, wide characters,
-//! several lines in a value, how the CLI cuts its input into chunks), with
-//! the CLI's output in `<name>.txt` and, with `.echo on`, `<name>.echo.txt`.
+//! '<seed>'" [-cmd ".echo on"] < <file>`. The six files of Security
+//! practitioner part 3's chapter 14 (`security-practitioner-3/`
+//! `asset-inventory`, `triage-findings` and `remediation-queue`) came
+//! later, the same way, from `/home/linuxbrew/.linuxbrew/bin/sqlite3`
+//! 3.54.1, the CLI on the machine that built them. `_probes/<name>.sql`
+//! are edge cases (alignment, reals, blobs, control characters, wide
+//! characters, several lines in a value, how the CLI cuts its input into
+//! chunks), with the CLI's output in `<name>.txt` and, with `.echo on`,
+//! `<name>.echo.txt`.
 //! Only successful output is compared: Run's error line is its own
 //! (`sql_run_errors_are_the_trainers_own`).
 

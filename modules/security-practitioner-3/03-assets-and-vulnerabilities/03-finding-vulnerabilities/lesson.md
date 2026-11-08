@@ -55,10 +55,10 @@ why = "IP address management records every address handed out or seen on the net
 
 [[check.items]]
 label = "Item 3"
-question = """Booking's servers pass every credentialed scan. Last week Sam found that a storage bucket in the same cloud account, holding the nightly booking exports, could be read by anyone with its link. It had been like that since March.
+question = """Booking's servers pass every credentialed scan. Last week Sam found that the storage bucket booking writes its nightly exports to could be read by anyone with its link. It had been like that since March.
 
 Which method would have flagged the bucket within a day of the change?"""
-hint = "the servers are fine; the bucket is a setting of the cloud account itself. Which method watches those settings?"
+hint = "the servers are fine, and a bucket isn't a server. What made it readable, and which method watches that kind of thing?"
 
 [[check.items.options]]
 text = "CSPM, checking the cloud account's own settings against a baseline"
@@ -70,7 +70,7 @@ text = "a source code review of the booking app before each new release"
 why = "The app's code didn't open the bucket; a setting in the cloud account did, and code review never looks there."
 
 [[check.items.options]]
-text = "an agent on each of the three servers, reporting from wherever they run"
+text = "an agent on each of the three cloud servers, reporting what it finds there"
 why = "The agents report on the servers, which were fine; the bucket isn't a server."
 
 [[check.items.options]]

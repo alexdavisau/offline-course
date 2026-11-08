@@ -428,8 +428,7 @@ fn with_file(work: &[(String, Vec<u8>)], file: &str, f: impl Fn(&str) -> String)
 /// What the native app's Run showed for this lesson, from the verdict
 /// snapshot `tests/fixtures/verdicts_2c.json` (Task 3), or `None` for a
 /// lesson written after the migration, which has no snapshot (its Run is
-/// still compared with the native one, and with the `sqlite3` CLI in
-/// `tests/sql_run_format.rs`).
+/// compared with its golden file instead, `golden_run`).
 fn snapshot_run(id: &str, input: &str) -> Option<ProcessOutput> {
     let text = fs::read_to_string("tests/fixtures/verdicts_2c.json").unwrap();
     let all: Value = serde_json::from_str(&text).unwrap();
@@ -438,12 +437,23 @@ fn snapshot_run(id: &str, input: &str) -> Option<ProcessOutput> {
 }
 
 /// The SQL Run lessons written after the migration, so absent from the
-/// snapshot: Security practitioner part 3's chapter 14.
+/// snapshot: Security practitioner part 3's chapter 14. Their successful
+/// Run is compared with the `sqlite3` CLI's output in their golden file
+/// instead, the same output the snapshot holds for the others.
 const AFTER_SNAPSHOT: [&str; 3] = [
     "security-practitioner-3/asset-inventory",
     "security-practitioner-3/triage-findings",
     "security-practitioner-3/remediation-queue",
 ];
+
+/// The `sqlite3` CLI's output for a lesson in `AFTER_SNAPSHOT`, from
+/// `tests/fixtures/_sqlrun_golden/<module>/<key>.<starter|solution>.txt`
+/// (`tests/sql_run_format.rs`).
+fn golden_run(id: &str, input: &str) -> String {
+    let path = format!("tests/fixtures/_sqlrun_golden/{id}.{input}.txt");
+    let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    String::from_utf8_lossy(&bytes).into_owned()
+}
 
 #[test]
 fn sql_run_in_sandbox() {
@@ -493,7 +503,15 @@ fn sql_run_in_sandbox() {
                         "{id}: the {input}'s Run differs from the snapshot\n  was     {was:?}\n  sandbox {o:?}"
                     )),
                     Some(_) => {}
-                    None if AFTER_SNAPSHOT.contains(&id.as_str()) => {}
+                    None if AFTER_SNAPSHOT.contains(&id.as_str()) => {
+                        let want = golden_run(&id, input);
+                        if o.exit_code == Some(0) && o.stdout != want {
+                            p.push(format!(
+                                "{id}: the {input}'s Run differs from its golden file\n  want    {want:?}\n  sandbox {:?}",
+                                o.stdout
+                            ));
+                        }
+                    }
                     None => p.push(format!("{id}: no {input} Run in the snapshot")),
                 }
             }

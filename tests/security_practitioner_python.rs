@@ -87,7 +87,7 @@ fn sp_modules() -> Vec<Module> {
 
 /// Every lesson whose check runs Python or a `sql_rows` query: the editor
 /// lessons.
-fn python_lessons(m: &Module) -> Vec<&Lesson> {
+fn editor_lessons(m: &Module) -> Vec<&Lesson> {
     m.lessons()
         .filter(|l| has_python(&l.check) || has_sql_rows(&l.check))
         .collect()
@@ -191,7 +191,7 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
 #[test]
 fn every_sp_python_lesson_has_variants() {
     let ms = sp_modules();
-    let ls: Vec<&Lesson> = ms.iter().flat_map(python_lessons).collect();
+    let ls: Vec<&Lesson> = ms.iter().flat_map(editor_lessons).collect();
     let keys: Vec<&str> = ls.iter().map(|l| l.key.as_str()).collect();
     assert_eq!(
         keys,
@@ -255,7 +255,7 @@ fn sp_python_lessons_in_the_sandbox() {
     let ms = sp_modules();
     let ls: Vec<(&Module, &Lesson)> = ms
         .iter()
-        .flat_map(|m| python_lessons(m).into_iter().map(move |l| (m, l)))
+        .flat_map(|m| editor_lessons(m).into_iter().map(move |l| (m, l)))
         .collect();
     assert_eq!(ls.len(), 15);
     let results = par(&ls, |&(m, l)| {
@@ -317,7 +317,7 @@ fn sp_python_variants_in_the_sandbox() {
     let ms = sp_modules();
     let mut inputs: Vec<(&Module, &Lesson, Variant)> = Vec::new();
     for m in &ms {
-        for l in python_lessons(m) {
+        for l in editor_lessons(m) {
             for v in variants(&l.key) {
                 inputs.push((m, l, v));
             }
