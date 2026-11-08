@@ -81,6 +81,10 @@ fn part_2_choice_keys() {
         ("05-data-roles", &["a", "d"]),
         ("06-data-handling", &["b", "c"]),
         ("07-data-life-cycle-and-compliance", &["d", "a"]),
+        ("01-recovery-sites", &["b", "d", "a"]),
+        ("02-redundancy", &["c", "a", "d"]),
+        ("03-power", &["a", "c", "b"]),
+        ("06-resilience-testing", &["d", "b", "c"]),
     ];
     let keys: Vec<(String, Vec<String>)> = m
         .lessons()
@@ -102,14 +106,15 @@ fn part_2_choice_keys() {
     // Reading the signs: two of each. AI threats has nine items, so one
     // letter (a) has three. Architecture choices has ten: a 2, b 3, c 3,
     // d 2. Securing the architecture has fifteen: a 3, b 4, c 4, d 4.
-    // Protecting data has fourteen: a 4, b 3, c 3, d 4. The part is even.
+    // Protecting data has fourteen: a 4, b 3, c 3, d 4. Resilience and
+    // recovery has twelve: three of each. The part is even.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 14),
-            ("b".to_string(), 14),
-            ("c".to_string(), 14),
-            ("d".to_string(), 14)
+            ("a".to_string(), 17),
+            ("b".to_string(), 17),
+            ("c".to_string(), 17),
+            ("d".to_string(), 17)
         ]
     );
 }
@@ -142,7 +147,7 @@ fn part_2_correct_option_is_never_the_longest() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 56);
+    assert_eq!(seen, 68);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -178,7 +183,7 @@ fn part_2_correct_option_is_rarely_the_shortest() {
             }
         }
     }
-    assert_eq!(per_chapter.len(), 5);
+    assert_eq!(per_chapter.len(), 6);
     for (chapter, (items, shortest)) in per_chapter {
         assert!(
             shortest <= items / 3,
@@ -1563,6 +1568,316 @@ fn protect_the_pharma_data_answers() {
             "data archiving",
             "storage",
             "",
+        ],
+    );
+}
+
+/// backup-types: N(2). Sunday's full and Wednesday night's differential.
+/// The near misses fail: one set too few or too many, the incremental count
+/// (4), and Thursday night's backup, which never ran (5).
+#[test]
+fn backup_types_answer() {
+    let m = module();
+    trial(
+        &m,
+        "04-backup-types",
+        &[
+            "2",
+            "two",
+            "Two",
+            "2 sets",
+            "2.",
+            " 2 ",
+            "2.0",
+            "just 2",
+            "2 backup sets",
+        ],
+        &[
+            "1",
+            "3",
+            "4",
+            "5",
+            "0",
+            "6",
+            "2 or 3",
+            "full and differential",
+            "",
+        ],
+    );
+}
+
+/// incremental-restore: N(4). Sunday's full and the Monday, Tuesday and
+/// Wednesday night incrementals. The differential count (2), one too few
+/// or too many, and the full alone fail.
+#[test]
+fn incremental_restore_answer() {
+    let m = module();
+    trial(
+        &m,
+        "05-incremental-restore",
+        &[
+            "4",
+            "four",
+            "Four",
+            "4 sets",
+            "4.",
+            "4.0",
+            "about 4",
+            "4 backup sets",
+        ],
+        &["2", "3", "5", "1", "6", "0", "3 or 4", "4 and 5", ""],
+    );
+}
+
+/// mtbf-and-mttr: N(500 hours). Fleet hours (40 x 50 = 2,000) over 4
+/// failures. One scanner's hours (12.5), the division swapped (0.002), the
+/// undivided hours, scanners over failures (10) and hours times failures
+/// fail.
+#[test]
+fn mtbf_and_mttr_answer() {
+    let m = module();
+    trial(
+        &m,
+        "07-mtbf-and-mttr",
+        &[
+            "500",
+            "500 hours",
+            "500h",
+            "500 hrs",
+            "five hundred",
+            "500.0",
+            "about 500",
+            "500.",
+        ],
+        &[
+            "12.5", "0.002", "2000", "2,000", "10", "8000", "50", "200", "125", "5000", "",
+        ],
+    );
+}
+
+/// availability-maths: N(99.0), a percentage to one decimal place. 500 ÷
+/// 505 = 0.990099…; 99 is the same number and passes. The unrounded value,
+/// two decimal places, the fraction, the downtime and the upside-down
+/// division fail.
+#[test]
+fn availability_maths_answer() {
+    let m = module();
+    trial(
+        &m,
+        "08-availability-maths",
+        &[
+            "99.0",
+            "99.0%",
+            "99",
+            "99%",
+            "99.00",
+            "99.0 %",
+            "99.0 percent",
+            "about 99.0",
+        ],
+        &[
+            "99.01", "99.0099", "99.009", "0.99", "0.990", "1.0", "1", "101.0", "99.1", "99.5",
+            "98.0", "0.0099", "",
+        ],
+    );
+}
+
+/// recovery-plan: box 1 hot (never warm, cold, hot standby or "hot or
+/// warm"); box 2 5 sets (never 4, 6 or the differential count 2); box 3
+/// 400 hours (never one server's 133.3 or the swapped division); box 4 12
+/// hours (never the total or the middle repair); box 5 ransomware or what it
+/// would do to the backups (never malware, hackers or attackers alone, a
+/// bare "encryption", hardware failure, fire or theft); box 6 a generator,
+/// alone or with a UPS bridging its start (never a UPS alone, batteries, a
+/// redundant power supply or "a generator or a UPS"); the stretch 97.1
+/// (never 97.0, the shortcut 1 - MTTR / MTBF, the unrounded value or the
+/// fraction). Each box's number differs from every lesson's answer.
+#[test]
+fn recovery_plan_answers() {
+    let m = module();
+    let dir = "09-recovery-plan";
+    box_trial(
+        &m,
+        dir,
+        0,
+        &[
+            "hot",
+            "Hot",
+            "hot site",
+            "a hot site",
+            "It's a hot site.",
+            "hot, because the RTO is 30 minutes",
+            "a hot site in Melbourne",
+            "hot site (running in minutes)",
+            "hot, not warm",
+            "hot recovery site",
+            "hot DR site",
+            "the hot site",
+        ],
+        &[
+            "warm",
+            "cold",
+            "warm site",
+            "a warm site",
+            "cold site",
+            "hot standby",
+            "a hot standby",
+            "hot standby site",
+            "hot or warm",
+            "hot and warm",
+            "warm, not hot",
+            "multicloud",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        1,
+        &["5", "five", "5 sets", "5 backup sets", "5.0", "5."],
+        &["4", "6", "2", "1", "3", "4 or 5", ""],
+    );
+    box_trial(
+        &m,
+        dir,
+        2,
+        &["400", "400 hours", "400h", "four hundred", "about 400"],
+        &[
+            "133.3", "133", "2400", "2,400", "0.0025", "4800", "800", "300", "500", "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        3,
+        &["12", "12 hours", "twelve", "12h", "12.0"],
+        &["36", "13", "14", "9", "3", "4", "12.5", ""],
+    );
+    box_trial(
+        &m,
+        dir,
+        4,
+        &[
+            "ransomware",
+            "Ransomware",
+            "It's ransomware.",
+            "ransomware, because it can't change them",
+            "ransomware attacks",
+            "ransomware encrypting them",
+            "ransomware deleting or encrypting them",
+            "deletion",
+            "accidental deletion",
+            "being deleted",
+            "tampering",
+            "tampering by an insider",
+            "being tampered with",
+            "being changed",
+            "being changed or deleted",
+            "changes",
+            "unauthorised changes",
+            "changes to them",
+            "modification",
+            "alteration",
+            "being encrypted",
+            "encryption by ransomware",
+            "deletion and tampering",
+            "deletion or encryption",
+            "deletion, tampering and ransomware",
+            "deletion/encryption",
+            "attackers deleting them",
+            "an attacker deleting the backups",
+            "malware deleting them",
+            "a rogue admin deleting them",
+            "deletion by a rogue admin",
+            "someone deleting them",
+        ],
+        &[
+            "malware",
+            "hackers",
+            "attackers",
+            "insiders",
+            "viruses",
+            "encryption",
+            "hardware failure",
+            "fire",
+            "flood",
+            "theft",
+            "disk failure",
+            "corruption",
+            "data loss",
+            "outages",
+            "a power cut",
+            "malware and fire",
+            "deletion and fire",
+            "ransomware or fire",
+            "fire, deletion",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        5,
+        &[
+            "generator",
+            "a generator",
+            "Generator",
+            "It's a generator.",
+            "a backup generator",
+            "a standby generator",
+            "diesel generator",
+            "power generator",
+            "generators",
+            "a generator set",
+            "genset",
+            "a generator (diesel)",
+            "generator, because a UPS only lasts minutes",
+            "a UPS and a generator",
+            "UPS and generator",
+            "generator and UPS",
+            "a generator with a UPS",
+            "a generator, with a UPS for the gap",
+            "a generator plus a UPS to cover the start",
+            "a generator backed by a UPS",
+            "UPS then generator",
+            "a UPS bridging to a generator",
+            "UPS + generator",
+        ],
+        &[
+            "UPS",
+            "a UPS",
+            "uninterruptible power supply",
+            "a bigger UPS",
+            "a UPS for eight hours",
+            "a UPS, because it is instant",
+            "a UPS, not a generator",
+            "battery",
+            "batteries",
+            "redundant power supply",
+            "a redundant power supply",
+            "RPS",
+            "surge protector",
+            "solar",
+            "solar panels and batteries",
+            "a generator or a UPS",
+            "UPS or generator",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        6,
+        &[
+            "97.1",
+            "97.1%",
+            "97.1 %",
+            "97.10",
+            "about 97.1",
+            "97.1 percent",
+        ],
+        &[
+            "97.0", "97", "97.09", "97.087", "0.971", "0.97", "99.0", "97.2", "3.0", "103.0",
         ],
     );
 }
