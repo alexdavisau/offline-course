@@ -60,25 +60,31 @@ fn part_3_choice_keys() {
         ("04-code-assurance", &["b", "d", "a"]),
         ("05-email-authentication", &["d", "b"]),
         ("08-dlp-patterns", &["c", "a", "b"]),
+        ("01-asset-life-cycle-ops", &["c", "a", "d"]),
+        ("03-finding-vulnerabilities", &["b", "d", "a"]),
+        ("04-false-positives", &["c", "b"]),
+        ("06-remediate-and-verify", &["d", "a"]),
+        ("08-reporting-and-disclosure", &["b", "c"]),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
     // Hardening and containment has sixteen items: four of each.
-    // Protecting apps and email has ten: a 3, b 3, c 2, d 2. The part is
-    // within one of even, which sp_choice checks too.
+    // Protecting apps and email has ten: a 3, b 3, c 2, d 2. Assets and
+    // vulnerabilities has twelve: three of each. The part is within one of
+    // even, which sp_choice checks too.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 7),
-            ("b".to_string(), 7),
-            ("c".to_string(), 6),
-            ("d".to_string(), 6)
+            ("a".to_string(), 10),
+            ("b".to_string(), 10),
+            ("c".to_string(), 9),
+            ("d".to_string(), 9)
         ]
     );
 }
 
 #[test]
 fn part_3_correct_option_is_never_the_longest() {
-    sp_choice::assert_never_longest(&module(), 26);
+    sp_choice::assert_never_longest(&module(), 38);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -86,7 +92,7 @@ fn part_3_correct_option_is_never_the_longest() {
 /// picking the shortest option doesn't pay either.
 #[test]
 fn part_3_correct_option_is_rarely_the_shortest() {
-    sp_choice::assert_rarely_shortest(&module(), 2);
+    sp_choice::assert_rarely_shortest(&module(), 3);
 }
 
 /// secure-cookies: U(prefs), the only cookie without HttpOnly. cart (no
@@ -192,6 +198,8 @@ fn read_dns_records_answer() {
             "nothing - p=none is monitoring only",
             "accept it",
             "deliver the reminders",
+            "no action is taken",
+            "No action is taken.",
         ],
         &[
             "quarantine",
@@ -215,6 +223,10 @@ fn read_dns_records_answer() {
             "nothing or quarantine",
             "nothing and quarantine",
             "deliver it but quarantine it",
+            "nothing, then reject",
+            "nothing, then quarantine",
+            "nothing, but send it to spam",
+            "nothing then quarantine",
             "",
         ],
     );
@@ -260,6 +272,8 @@ fn read_the_headers_answer() {
             "the server rejects it",
             "it fails DMARC so it's rejected",
             "it fails dmarc, so rejected",
+            "the message is rejected",
+            "The email is rejected.",
         ],
         &[
             "deliver",
@@ -312,6 +326,7 @@ fn lock_down_the_tracking_app_answers() {
             "track_session",
             "map_embed and lang",
             "map_embed, lang",
+            "map_embed then lang",
             "map",
             "none",
             "all of them",
@@ -342,6 +357,7 @@ fn lock_down_the_tracking_app_answers() {
             "__Host-track_session",
             "lang and csrf_t",
             "lang, csrf_t",
+            "lang then csrf_t",
             "language",
             "none",
             "",
@@ -373,6 +389,8 @@ fn lock_down_the_tracking_app_answers() {
             "p=quarantine",
             "pct=100",
             "quarantine then reject",
+            "reject then quarantine",
+            "reject and then quarantine",
             "reject or quarantine",
             "quarantine or reject",
             "monitor",
@@ -421,6 +439,8 @@ fn lock_down_the_tracking_app_answers() {
             "soft fail or fail",
             "fail and softfail",
             "fail and reject",
+            "fail then pass",
+            "fail and then softfail",
             "none",
             "",
         ],
@@ -459,6 +479,8 @@ fn lock_down_the_tracking_app_answers() {
             "dkim or spf",
             "dkim, and spf",
             "dkim and dmarc",
+            "dkim then spf",
+            "dkim, and then spf",
             "none",
             "neither",
             "bimi",
@@ -502,6 +524,9 @@ fn lock_down_the_tracking_app_answers() {
             "remove pct",
             "drop pct=25",
             "quarantine all failing mail",
+            "pct=100, p=quarantine",
+            "set p=quarantine; pct=100",
+            "pct should be 100",
         ],
         &[
             "dmarc",
@@ -517,6 +542,9 @@ fn lock_down_the_tracking_app_answers() {
             "pct=25",
             "pct=50",
             "pct=100 and p=none",
+            "pct=100, p=none",
+            "pct should be 25",
+            "pct=100 then p=none",
             "nothing",
             "a mark certificate",
             "a logo",
@@ -560,6 +588,8 @@ fn lock_down_the_tracking_app_answers() {
             "validate it against LK- and six digits",
             "validation with fullmatch",
             "bind variables",
+            "validate on the server",
+            "Validate on the server.",
         ],
         &[
             "escaping",
@@ -586,5 +616,27 @@ fn lock_down_the_tracking_app_answers() {
             "validation, but only in the browser",
             "",
         ],
+    );
+}
+
+/// fix-deadlines: N(3). D-201 is due today (on time), D-202 one day
+/// overdue, D-204 and D-205 overdue; 4 counts the due-today finding, 2
+/// misses the one-day near miss.
+#[test]
+fn fix_deadlines_answer() {
+    trial(
+        &module(),
+        "07-fix-deadlines",
+        &[
+            "3",
+            "3.",
+            "three",
+            "Three",
+            "3 findings",
+            "3 overdue",
+            "3 are overdue",
+            "about 3",
+        ],
+        &["2", "4", "1", "5", "6", "0", "3 or 4", "two", "four", ""],
     );
 }

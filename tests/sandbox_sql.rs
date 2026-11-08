@@ -99,7 +99,7 @@ fn sql_rows_lessons_in_sandbox() {
     require_sqlite("sql_rows_lessons_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, |l| has_sql_rows(&l.check));
-    assert_eq!(lessons.len(), 42, "the sql_rows lessons");
+    assert_eq!(lessons.len(), 45, "the sql_rows lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);
@@ -439,7 +439,7 @@ fn sql_run_in_sandbox() {
     require_sqlite("sql_run_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, has_sql_run);
-    assert_eq!(lessons.len(), 68, "the SQL Run lessons");
+    assert_eq!(lessons.len(), 71, "the SQL Run lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);

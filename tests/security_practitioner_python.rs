@@ -1,5 +1,6 @@
-//! Security Practitioner's Python editor lessons, graded where they really
-//! run: the server's sandbox (course plan sections 2 and 31, item 4). The
+//! Security Practitioner's Python editor lessons, and its SQL ones (part 3's
+//! `sql_rows` lessons, from chapter 14), graded where they really run: the
+//! server's sandbox (course plan sections 2 and 31, item 4). The
 //! CLI's `trainer check` runs a `python` check with the host's Python, which
 //! has `hashlib.pbkdf2_hmac` and `ssl`, so it alone proves nothing about the
 //! sandbox.
@@ -24,7 +25,8 @@
 //! message = "has no hashlib.pbkdf2_hmac"  # a fail: some message holds this
 //! stretch = "fail"                  # optional, projects: the stretch goal's verdict
 //! main = '''…'''                    # the lesson's first editable file in full
-//!                                   # (main.py, or sshd_config), or:
+//!                                   # (main.py, sshd_config, or a lesson's
+//!                                   # .sql file), or:
 //! replace = [["old", "new"]]        # edits to the solution's copy of it, each found once
 //! kdf = '''…'''                     # optional: kdf.py in full
 //! sandbox_only = true               # optional: not graded natively (the host's
@@ -49,7 +51,9 @@ mod support;
 
 #[path = "support/lessons.rs"]
 mod lessons;
-use lessons::{has_python, modules, par, sandbox_check, solution, starter, with_file, Files};
+use lessons::{
+    has_python, has_sql_rows, modules, par, sandbox_check, solution, starter, with_file, Files,
+};
 
 const DIR: &str = "tests/fixtures_sp_variants";
 
@@ -81,9 +85,12 @@ fn sp_modules() -> Vec<Module> {
         .collect()
 }
 
-/// Every lesson whose check runs Python: the editor lessons.
+/// Every lesson whose check runs Python or a `sql_rows` query: the editor
+/// lessons.
 fn python_lessons(m: &Module) -> Vec<&Lesson> {
-    m.lessons().filter(|l| has_python(&l.check)).collect()
+    m.lessons()
+        .filter(|l| has_python(&l.check) || has_sql_rows(&l.check))
+        .collect()
 }
 
 fn variants(key: &str) -> Vec<Variant> {
@@ -177,8 +184,9 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
 
 /// The editor lessons are the plan's six Python lessons of part 1's chapter 2
 /// and two of its chapter 3, part 3's two sshd_config lessons and its two
-/// function lessons (validate-with-regex and luhn-check), and
-/// each has variants: another correct answer and at least three mistakes,
+/// function lessons (validate-with-regex and luhn-check), and its three SQL
+/// lessons (asset-inventory, triage-findings and the remediation-queue
+/// project), and each has variants: another correct answer and at least three mistakes,
 /// every mistake naming its message.
 #[test]
 fn every_sp_python_lesson_has_variants() {
@@ -199,13 +207,16 @@ fn every_sp_python_lesson_has_variants() {
             "harden-sshd",
             "harden-the-dock-server",
             "validate-with-regex",
-            "luhn-check"
+            "luhn-check",
+            "asset-inventory",
+            "triage-findings",
+            "remediation-queue"
         ]
     );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
-    assert!(ls
-        .iter()
-        .all(|l| l.editable[0] == "main.py" || l.editable == ["sshd_config"]));
+    assert!(ls.iter().all(|l| l.editable[0] == "main.py"
+        || l.editable == ["sshd_config"]
+        || l.editable[0].ends_with(".sql")));
     let files: BTreeSet<String> = fs::read_dir(DIR)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -246,7 +257,7 @@ fn sp_python_lessons_in_the_sandbox() {
         .iter()
         .flat_map(|m| python_lessons(m).into_iter().map(move |l| (m, l)))
         .collect();
-    assert_eq!(ls.len(), 12);
+    assert_eq!(ls.len(), 15);
     let results = par(&ls, |&(m, l)| {
         let sol = sandbox_check(m, l, solution(m, l));
         let start = sandbox_check(m, l, starter(l));

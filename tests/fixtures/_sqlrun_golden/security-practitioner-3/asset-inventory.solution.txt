@@ -1,0 +1,5 @@
+  tag           model
+-------  -------------------
+LT-0104  15-inch workstation
+LT-0105  14-inch standard
+LT-0108  13-inch light

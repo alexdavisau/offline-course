@@ -62,12 +62,12 @@ fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
         .collect()
 }
 
-/// The bundled course's shape, from `modules/*`: 142
+/// The bundled course's shape, from `modules/*`: 145
 /// lessons the oracle covers, 100 with a `python` check (Regex chapter 1's
 /// seven pattern lessons, chapter 2's eight, chapter 3's seven and chapter
 /// 4's three, Security practitioner part 1's eight crypto lessons and part
-/// 3's two sshd_config lessons and two function lessons among them) and 42
-/// with `sql_rows` (no lesson has both).
+/// 3's two sshd_config lessons and two function lessons among them) and 45
+/// with `sql_rows` (part 3's three among them; no lesson has both).
 #[test]
 fn parity_covers_every_python_and_sql_lesson() {
     let ms = modules();
@@ -90,7 +90,7 @@ fn parity_covers_every_python_and_sql_lesson() {
     assert_eq!(skipped, ["vim/tidy-the-config", "vim/tidy-the-file"]);
     let python = ls.iter().filter(|(_, l)| has_python(&l.check)).count();
     let sql = ls.iter().filter(|(_, l)| has_sql_rows(&l.check)).count();
-    assert_eq!((ls.len(), python, sql), (142, 100, 42));
+    assert_eq!((ls.len(), python, sql), (145, 100, 45));
     // Every one can be done on a server with the sandbox on, so every one
     // must give the local verdict there.
     let refused: Vec<String> = ls
@@ -324,7 +324,7 @@ fn sql_syntax_mutant_reaches_sqlite_error() {
         .into_iter()
         .filter(|(_, l)| has_sql_rows(&l.check))
         .collect();
-    assert_eq!(ls.len(), 42);
+    assert_eq!(ls.len(), 45);
     let problems: Vec<String> = par(&ls, |&(m, l)| {
         let sol = solution(m, l);
         let (file, text) = target(l, &sol).expect("a SQL file");
@@ -426,8 +426,8 @@ fn sandbox_parity() {
     // The inputs, derived from `modules/*` and pinned, so the oracle can't
     // quietly shrink to starters and solutions. Every lesson has a starter
     // and a solution, every `python` lesson a missing-file input (100).
-    // Default: one variant per lesson (142). PARITY_FULL=1: every variant
-    // (746) and every distinct case mistake (156), 1286 inputs in all.
+    // Default: one variant per lesson (145). PARITY_FULL=1: every variant
+    // (774) and every distinct case mistake (156), 1320 inputs in all.
     let lessons = ls.len();
     assert_eq!(count(&|n| n == "starter"), lessons);
     assert_eq!(count(&|n| n == "solution"), lessons);
@@ -435,10 +435,10 @@ fn sandbox_parity() {
     if full {
         assert_eq!(
             (mutant_count, case_count),
-            (746, 156),
+            (774, 156),
             "variants, case mistakes"
         );
-        assert_eq!(inputs.len(), 1286);
+        assert_eq!(inputs.len(), 1320);
     } else {
         assert_eq!(
             (mutant_count, case_count),

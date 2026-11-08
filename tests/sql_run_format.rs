@@ -112,8 +112,9 @@ fn sql_run_matches_sqlite3_cli() {
         }
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
-    // 68 SQL Runs (sql 56, case 12), each on its starter and solution.
-    assert_eq!(compared, 136);
+    // 71 SQL Runs (sql 56, case 12, Security practitioner part 3 3), each on
+    // its starter and solution.
+    assert_eq!(compared, 142);
     let files = fs::read_dir(GOLDEN)
         .unwrap()
         .map(|e| e.unwrap().path())

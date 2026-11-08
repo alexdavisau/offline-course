@@ -1,0 +1,91 @@
+# asset-inventory: laptops whose holder has left and that weren't handed
+# back by the last day (LT-0104, LT-0105, LT-0108), by tag.
+
+[[variant]]
+name = "IFNULL with a far-future date, no aliases"
+verdict = "pass"
+main = '''
+SELECT assets.tag, assets.model
+FROM assets JOIN staff ON assets.assigned_to = staff.id
+WHERE assets.kind = 'laptop'
+  AND IFNULL(assets.returned_on, '9999-12-31') > staff.left_on
+ORDER BY assets.tag;
+'''
+
+[[variant]]
+name = "IN subquery for leavers, OR in brackets"
+verdict = "pass"
+main = '''
+SELECT a.tag, a.model
+FROM assets a JOIN staff s ON s.id = a.assigned_to
+WHERE a.kind = 'laptop'
+  AND a.assigned_to IN (SELECT id FROM staff WHERE left_on IS NOT NULL)
+  AND (a.returned_on > s.left_on OR a.returned_on IS NULL)
+ORDER BY 1;
+'''
+
+[[variant]]
+name = "NOT IN over current staff (NULL assigned_to drops out, harmless here)"
+verdict = "pass"
+main = '''
+SELECT a.tag, a.model
+FROM assets a JOIN staff s ON s.id = a.assigned_to
+WHERE a.kind = 'laptop'
+  AND a.assigned_to NOT IN (SELECT id FROM staff WHERE left_on IS NULL)
+  AND (a.returned_on IS NULL OR a.returned_on > s.left_on)
+ORDER BY a.tag;
+'''
+
+[[variant]]
+name = ">= on the return date (counts a laptop back on the last day)"
+verdict = "fail"
+message = "query returned 4 rows, expected 3"
+replace = [["OR a.returned_on > s.left_on", "OR a.returned_on >= s.left_on"]]
+
+[[variant]]
+name = "no IS NULL test (drops the laptop still out)"
+verdict = "fail"
+message = "query returned 2 rows, expected 3"
+replace = [["AND (a.returned_on IS NULL\n    OR a.returned_on > s.left_on)", "AND a.returned_on > s.left_on"]]
+
+[[variant]]
+name = "NOT (returned_on <= left_on) (NULL drops out)"
+verdict = "fail"
+message = "query returned 2 rows, expected 3"
+replace = [["AND (a.returned_on IS NULL\n    OR a.returned_on > s.left_on)", "AND NOT (a.returned_on <= s.left_on)"]]
+
+[[variant]]
+name = "no leaver test (current staff's laptops, left_on NULL)"
+verdict = "fail"
+message = "query returned 7 rows, expected 3"
+replace = [["  AND s.left_on IS NOT NULL\n", ""]]
+
+[[variant]]
+name = "left_on <> NULL (never true)"
+verdict = "fail"
+message = "query returned 0 rows, expected 3"
+replace = [["s.left_on IS NOT NULL", "s.left_on <> NULL"]]
+
+[[variant]]
+name = "no brackets round the OR (adds the late scanner)"
+verdict = "fail"
+message = "query returned 4 rows, expected 3"
+replace = [["AND (a.returned_on IS NULL\n    OR a.returned_on > s.left_on)", "AND a.returned_on IS NULL\n    OR a.returned_on > s.left_on"]]
+
+[[variant]]
+name = "no kind test (adds the phone and the scanner)"
+verdict = "fail"
+message = "query returned 5 rows, expected 3"
+replace = [["WHERE a.kind = 'laptop'\n  AND s.left_on", "WHERE s.left_on"]]
+
+[[variant]]
+name = "no ORDER BY"
+verdict = "fail"
+message = "which isn't the row that belongs there"
+replace = [["\nORDER BY a.tag;", ";"]]
+
+[[variant]]
+name = "ORDER BY tag DESC"
+verdict = "fail"
+message = "which isn't the row that belongs there"
+replace = [["ORDER BY a.tag;", "ORDER BY a.tag DESC;"]]

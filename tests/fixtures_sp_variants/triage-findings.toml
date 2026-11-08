@@ -1,0 +1,86 @@
+# triage-findings: open high or critical findings on internet-facing
+# assets, highest CVSS first, then the one found earlier.
+
+[[variant]]
+name = "severity IN, IN subquery, ORDER BY position"
+verdict = "pass"
+main = '''
+SELECT id, asset_tag, cvss
+FROM findings
+WHERE status = 'open'
+  AND severity IN ('high', 'critical')
+  AND asset_tag IN (SELECT tag FROM assets WHERE internet_facing = 1)
+ORDER BY 3 DESC, found_on ASC;
+'''
+
+[[variant]]
+name = "cvss >= 7.0 and internet_facing <> 0"
+verdict = "pass"
+replace = [["f.cvss >= 7", "f.cvss >= 7.0"], ["a.internet_facing = 1", "a.internet_facing <> 0"]]
+
+[[variant]]
+name = "cvss > 7 (drops 7.0)"
+verdict = "fail"
+message = "query returned 4 rows, expected 5"
+replace = [["f.cvss >= 7", "f.cvss > 7"]]
+
+[[variant]]
+name = "closed findings included"
+verdict = "fail"
+message = "query returned 9 rows, expected 5"
+replace = [["WHERE f.status = 'open'\n  AND f.cvss", "WHERE f.cvss"]]
+
+[[variant]]
+name = "no internet-facing test"
+verdict = "fail"
+message = "query returned 10 rows, expected 5"
+replace = [["\n  AND a.internet_facing = 1", ""]]
+
+[[variant]]
+name = "NOT IN the not-facing list (NULL internet_facing slips in)"
+verdict = "fail"
+message = "query returned 6 rows, expected 5"
+main = '''
+SELECT id, asset_tag, cvss
+FROM findings
+WHERE status = 'open'
+  AND cvss >= 7
+  AND asset_tag NOT IN (SELECT tag FROM assets WHERE internet_facing = 0)
+ORDER BY cvss DESC, found_on;
+'''
+
+[[variant]]
+name = "severity OR without brackets"
+verdict = "fail"
+message = "query returned 8 rows, expected 5"
+replace = [["AND f.cvss >= 7", "AND f.severity = 'critical' OR f.severity = 'high'"]]
+
+[[variant]]
+name = "no tie-break"
+verdict = "fail"
+message = "which isn't the row that belongs there"
+replace = [["ORDER BY f.cvss DESC, f.found_on;", "ORDER BY f.cvss DESC;"]]
+
+[[variant]]
+name = "id as the tie-break"
+verdict = "fail"
+message = "which isn't the row that belongs there"
+replace = [["ORDER BY f.cvss DESC, f.found_on;", "ORDER BY f.cvss DESC, f.id;"]]
+
+[[variant]]
+name = "found_on DESC as the tie-break"
+verdict = "fail"
+message = "which isn't the row that belongs there"
+replace = [["f.found_on;", "f.found_on DESC;"]]
+
+[[variant]]
+name = "lowest CVSS first"
+verdict = "fail"
+message = "which isn't the row that belongs there"
+replace = [["f.cvss DESC", "f.cvss"]]
+
+[[variant]]
+name = "no ORDER BY"
+verdict = "fail"
+message = "which isn't the row that belongs there"
+replace = [["\nORDER BY f.cvss DESC, f.found_on;", ";"]]

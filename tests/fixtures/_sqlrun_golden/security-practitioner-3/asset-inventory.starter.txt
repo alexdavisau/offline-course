@@ -1,0 +1,24 @@
+   tag             model            kind     assigned_to  returned_on  internet_facing  owner_id
+----------  -------------------  ----------  -----------  -----------  ---------------  --------
+LT-0110     15-inch workstation  laptop               11  NULL                       0         2
+LT-0109     13-inch light        laptop                3  NULL                       0         2
+LT-0108     13-inch light        laptop               12  2026-09-21                 0         2
+LT-0107     14-inch standard     laptop      NULL         NULL                       0         2
+LT-0106     13-inch light        laptop               15  2025-12-11                 0         2
+LT-0105     14-inch standard     laptop               14  NULL                       0         2
+LT-0104     15-inch workstation  laptop               16  2025-10-27                 0         2
+LT-0103     13-inch light        laptop               13  2026-10-30                 0         2
+LT-0102     14-inch standard     laptop                9  NULL                       0         2
+LT-0101     14-inch standard     laptop                8  NULL                       0         2
+PH-0301     standard phone       phone                14  NULL                       0         2
+HS-0207     rugged handheld      scanner              12  2026-09-25                 0         7
+WEB-TRK-01  rack server          server      NULL         NULL                       1         9
+BKG-01      cloud server         server      NULL         NULL                       1         8
+BKG-02      cloud server         server      NULL         NULL                       1         8
+BKG-03      cloud server         server      NULL         NULL                       1         8
+FS-01       rack server          server      NULL         NULL                       0         2
+JUMP-01     small server         server      NULL         NULL                       0         8
+COLD-BNE-1  controller unit      controller  NULL         NULL                       0         3
+FIRE-GEE-1  panel unit           fire panel  NULL         NULL                       0         3
+PRN-GEE-2   label printer        printer     NULL         NULL                       0  NULL
+TEST-08     small server         server      NULL         NULL         NULL                    8
