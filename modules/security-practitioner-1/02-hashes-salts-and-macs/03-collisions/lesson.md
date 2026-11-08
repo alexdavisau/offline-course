@@ -22,7 +22,7 @@ text = "any of them: two different files can never share a hash"
 why = "Every hash has collisions, because there are far more possible files than hashes. What matters is whether anyone can find one, and for MD5 and SHA-1 people can."
 
 [[check.items.options]]
-text = "SHA-256"
+text = "SHA-256: nobody has yet found a collision for it"
 correct = true
 why = "Nobody has found a SHA-256 collision, so a signature over it can't be moved to a different file with the same hash."
 +++

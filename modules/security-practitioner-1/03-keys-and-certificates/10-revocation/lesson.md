@@ -13,7 +13,7 @@ Which check would catch the revoked certificate straight away?"""
 hint = "which of these asks about the certificate as it is now, rather than as it was?"
 
 [[check.items.options]]
-text = "an OCSP query sent now"
+text = "an OCSP query to the CA's responder, sent now"
 correct = true
 why = "OCSP asks the CA's responder about this one certificate at this moment, and the answer is \"revoked\"."
 

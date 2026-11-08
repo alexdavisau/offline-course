@@ -26,7 +26,7 @@ text = "both files, so the CA can check that they match"
 why = "The CSR is signed with the private key, which already proves she holds it. The key itself never has to leave the server."
 
 [[check.items.options]]
-text = "`booking.csr` only"
+text = "`booking.csr` only, since it holds nothing secret"
 correct = true
 why = "The CSR holds the public key and the names, signed with the private key. That's everything the CA needs to sign her certificate."
 

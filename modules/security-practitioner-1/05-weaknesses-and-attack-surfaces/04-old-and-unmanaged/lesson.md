@@ -24,7 +24,7 @@ why = "A newer model on sale doesn't make these unsafe while their maker still f
 text = "unmanaged: give them an owner, as nobody updated them"
 
 [[check.items.options]]
-text = "unpatched: update them, as fixes still come out"
+text = "unpatched: update them, as their maker still ships fixes"
 correct = true
 why = "A fix exists and isn't installed yet: that's unpatched. The maker still supports the controllers, so the fix is to install 2.6."
 +++

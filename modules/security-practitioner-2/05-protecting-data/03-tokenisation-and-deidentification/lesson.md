@@ -42,7 +42,7 @@ why = "Larkspur's vault could turn every token back into a patient, which Hollin
 [[check.items.options]]
 text = "de-identification: names and addresses gone, and times blurred"
 correct = true
-why = "Names and addresses go, and dates and lateness are coarsened, so no row is unique enough for someone with the full records to match it to one delivery, and no key or vault is kept."
+why = "Names and addresses go, and dates and lateness are coarsened, so few rows single out one delivery for someone with the full records, and no key or vault is kept."
 
 [[check.items.options]]
 text = "encryption: the researcher gets the key along with the data"
@@ -106,4 +106,4 @@ Three questions, four options each.
 | 2 | Sharing records so nobody can tie them to a person |
 | 3 | Naming a shuffled column, and why it still needs care |
 
-Item 1: tokenisation is the only right pick: the app keeps random tokens, and only the payment provider's vault can turn them back for refunds. Hashing is the tempting trap (card numbers are patterned, so their hashes can be matched, as at the other firm); a key in the app's settings goes with the database in a breach; the last four digits can't make a refund. Item 2: de-identification is the only right pick: Hollin ruled out any way back, so names and addresses go and dates and lateness are blurred to the month and a 15-minute band, coarse enough that no row matches one delivery. An exact lateness ("41 minutes") would let someone with Larkspur's full records match a row back. Tokenisation keeps one in Larkspur's vault, encryption hands the researcher the key, and hashed names can be matched by hashing a list of patients. Item 3: data transpose is the only right pick: every number is real, only on the wrong row. De-identification is the tempting trap (nothing was removed); nothing was hidden (masking) or swapped for a token.
+Item 1: tokenisation is the only right pick: the app keeps random tokens, and only the payment provider's vault can turn them back for refunds. Hashing is the tempting trap (card numbers are patterned, so their hashes can be matched, as at the other firm); a key in the app's settings goes with the database in a breach; the last four digits can't make a refund. Item 2: de-identification is the only right pick: Hollin ruled out any way back, so names and addresses go and dates and lateness are blurred to the month and a 15-minute band, coarse enough that rows are hard to match back to one delivery. An exact lateness ("41 minutes") would let someone with Larkspur's full records match a row back. Tokenisation keeps one in Larkspur's vault, encryption hands the researcher the key, and hashed names can be matched by hashing a list of patients. Item 3: data transpose is the only right pick: every number is real, only on the wrong row. De-identification is the tempting trap (nothing was removed); nothing was hidden (masking) or swapped for a token.

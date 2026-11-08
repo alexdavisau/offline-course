@@ -19,7 +19,7 @@ db_password = SGFyYm91ci1DcmFuZS01OA==
 hint = "would anyone need a key to turn that value back into the password?"
 
 [[check.items.options]]
-text = "encoded: Base64 that anyone can decode"
+text = "encoded: Base64, which any decoder turns straight back"
 correct = true
 why = "Base64 needs no key: any decoder turns it straight back into the password. Sharing the file shared the password."
 

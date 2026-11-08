@@ -949,12 +949,16 @@ fn part_1_correct_option_is_never_the_longest() {
     sp_choice::assert_never_longest(&module("security-practitioner-1"), 38);
 }
 
-// Part 1 has no "rarely the shortest" guard (`sp_choice::
-// assert_rarely_shortest`): that rule was set in part 2's chapter 8 review,
-// after part 1 was built and reviewed, and part 1 doesn't meet it (the right
-// option is strictly the shortest in 3 of 3 items in chapter 2, 3 of 7 in
-// chapter 3 and 3 of 6 in chapter 5). Rewording part 1's options is its own
-// change, not part of part 2's final fix round.
+/// The opposite tell: in each chapter the right option is strictly the
+/// shortest in at most a third of its choice items (rounded down). Part 1
+/// was built before this rule; part 3's first task reworded five right
+/// options (collisions, encoding, CSR, revocation, old and unmanaged) so
+/// every chapter meets it: chapter 2 has 1 of 3, chapter 3 1 of 7, chapter
+/// 4 5 of 17 and chapter 5 2 of 6.
+#[test]
+fn part_1_correct_option_is_rarely_the_shortest() {
+    sp_choice::assert_rarely_shortest(&module("security-practitioner-1"), 5);
+}
 
 /// The adventure plays to every ending, one good (reached by two routes)
 /// and three fatal (AUTHORING section 15; plan section
