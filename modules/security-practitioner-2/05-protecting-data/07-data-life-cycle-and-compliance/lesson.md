@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """Rosa already treats every Hollin delivery record as health information and personal information. Hollin pays Larkspur by monthly invoice, so no record holds card or bank details. Today's new record is a delivery to a patient born on 14 June 2011, with her mother named as the contact.
+question = """Rosa already treats every Hollin delivery record as health information and personal information. Hollin pays Larkspur by monthly invoice, so no delivery record holds card or bank details. Today's new record is a delivery to a patient born on 14 June 2014, with her mother named as the contact.
 
 Which category does this record add to what Rosa already applies?"""
 hint = "work out the patient's age on 3 November 2026."
@@ -26,11 +26,11 @@ text = "intellectual property: the medicine is Hollin's own"
 [[check.items.options]]
 text = "child or minor data: she hasn't yet turned 18"
 correct = true
-why = "She's 15, so her record is a minor's, which brings stricter rules, such as a parent's consent, on top of health and personal."
+why = "She's 12, so her record is a minor's, which brings stricter rules, such as a parent's consent, on top of health and personal."
 
 [[check.items]]
 label = "Item 2"
-question = """Rosa traces how a list of 200 patients' addresses reached a stranger. The booking system made the list and keeps it in its database, both as designed. On Friday Lucia's team exported it and emailed it to the courier firm that covers Darwin, mistyping the firm's address. The retention schedule keeps such lists for 30 days.
+question = """Rosa traces how a list of 200 patients' addresses reached a stranger. The booking system made the list and keeps it in its database, both as designed. On Friday, two days after the list was made, Lucia's team exported it and emailed it to the courier firm that covers Darwin, mistyping the firm's address. The retention schedule keeps such lists for 30 days.
 
 At which stage of the life cycle did the control fail?"""
 hint = "the list was made and stored as designed, and it was within its 30 days."
@@ -79,4 +79,4 @@ Two questions, four options each.
 | 1 | The compliance category a minor's record adds |
 | 2 | The life-cycle stage where a leak happened |
 
-Item 1: child or minor data is the only right pick: born on 14 June 2011, the patient is 15 on 3 November 2026. Legal data is the tempting trap (a parent as contact isn't a legal matter); the record holds no financial data, and a medicine named in a delivery record isn't intellectual property. Item 2: distribution is the only right pick: the list leaked when it was emailed outside Larkspur. Disposal is the tempting trap (the list was within its 30 days); creation and retention went as designed.
+Item 1: child or minor data is the only right pick: born on 14 June 2014, the patient is 12 on 3 November 2026. Legal data is the tempting trap (a parent as contact isn't a legal matter); the record holds no financial data, and a medicine named in a delivery record isn't intellectual property. Item 2: distribution is the only right pick: the list leaked when it was emailed outside Larkspur. Disposal is the tempting trap (the list was within its 30 days); creation and retention went as designed.

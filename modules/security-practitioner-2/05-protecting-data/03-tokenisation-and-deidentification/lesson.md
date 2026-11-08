@@ -30,7 +30,7 @@ text = "the last four digits, with the rest replaced by stars"
 
 [[check.items]]
 label = "Item 2"
-question = """A university researcher is studying why medicine deliveries run late, and Hollin agrees to share a year of Larkspur's delivery records with her. She needs suburbs, times and delays. Hollin's condition: nobody who handles the shared copy, Larkspur included, may be able to tie a row to a patient again.
+question = """A university researcher is studying why medicine deliveries run late, and Hollin agrees to share a year of Larkspur's delivery records with her. She needs suburbs, the month and how late each delivery ran. Hollin's condition: nobody who handles the shared copy, Larkspur included, may be able to tie a row to a patient again.
 
 Which method fits Hollin's condition?"""
 hint = "which options leave someone able to undo it?"
@@ -40,9 +40,9 @@ text = "tokenisation: each patient becomes a token in Larkspur's vault"
 why = "Larkspur's vault could turn every token back into a patient, which Hollin ruled out."
 
 [[check.items.options]]
-text = "de-identification: names and addresses go, with no key kept"
+text = "de-identification: names and addresses gone, and times blurred"
 correct = true
-why = "With the identifying details removed and no copy kept to match against, nobody has a way back."
+why = "Names and addresses are removed, and exact times are blurred to the month, so not even Larkspur's own records can single a row out, and no key is kept."
 
 [[check.items.options]]
 text = "encryption: the researcher gets the key along with the data"
@@ -77,14 +77,14 @@ why = "Transposing rearranges real values; it doesn't replace them. Every number
 
 ## Concept
 
-**Masking** (Security basics) shows part of a value, with no way back. **Hashing** is one way too, but the same input always gives the same hash, so short or patterned values can be guessed by hashing every possibility. **Encryption** is undone by anyone holding the key. Beyond those:
+**Masking** (Security basics) shows part of a value, with no way back. **Hashing** is one way too, but the same input always gives the same hash, so patterned values can be guessed by hashing every possibility. **Encryption** is undone by anyone holding the key. Beyond those:
 
-- **Tokenisation** swaps a value for a random **token**. A separate, guarded **vault** maps tokens back; a token alone reveals nothing, so systems holding only tokens hold nothing worth stealing.
+- **Tokenisation** swaps a value for a random **token**. A separate, guarded **vault** maps tokens back; systems holding only tokens hold nothing worth stealing.
 - **De-identification** removes or blurs what ties records to a person (names, addresses, exact dates), keeping no way to put it back.
 - **Data transpose** rearranges values, within a value or between rows, so rows look real but are wrong. Each value is still real.
 - **Filtering** leaves out the fields or rows a recipient doesn't need.
 
-**Obfuscation**, from **Encoding isn't encryption**, is the umbrella word for hiding data's meaning.
+**Obfuscation**, from **Encoding isn't encryption**, hides meaning with a trick rather than a key; it's also used loosely for all of these methods.
 
 ## Example
 
@@ -106,4 +106,4 @@ Three questions, four options each.
 | 2 | Sharing records so nobody can tie them to a person |
 | 3 | Naming a shuffled column, and why it still needs care |
 
-Item 1: tokenisation is the only right pick: the app keeps random tokens, and only the payment provider's vault can turn them back for refunds. Hashing is the tempting trap (card numbers are patterned, so their hashes can be matched, as at the other firm); a key in the app's settings goes with the database in a breach; the last four digits can't make a refund. Item 2: de-identification is the only right pick: Hollin ruled out any way back. Tokenisation keeps one in Larkspur's vault, encryption hands the researcher the key, and hashed names can be matched by hashing a list of patients. Item 3: data transpose is the only right pick: every number is real, only on the wrong row. De-identification is the tempting trap (nothing was removed); nothing was hidden (masking) or swapped for a token.
+Item 1: tokenisation is the only right pick: the app keeps random tokens, and only the payment provider's vault can turn them back for refunds. Hashing is the tempting trap (card numbers are patterned, so their hashes can be matched, as at the other firm); a key in the app's settings goes with the database in a breach; the last four digits can't make a refund. Item 2: de-identification is the only right pick: Hollin ruled out any way back, so names and addresses go and times are blurred to the month, which Larkspur's own records can't match. Tokenisation keeps one in Larkspur's vault, encryption hands the researcher the key, and hashed names can be matched by hashing a list of patients. Item 3: data transpose is the only right pick: every number is real, only on the wrong row. De-identification is the tempting trap (nothing was removed); nothing was hidden (masking) or swapped for a token.

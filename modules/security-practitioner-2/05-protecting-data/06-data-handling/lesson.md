@@ -55,7 +55,7 @@ text = "geofencing: the overseas region can't open the records"
 
 **Data handling** covers where data may go and what goes with it. **Classify and label data** taught **marking and labelling**: the label travels with the data, so whoever holds a copy knows its rules. Beyond that:
 
-- **Data location**: knowing where every copy actually is (databases, backups, test servers, phones), so a rule about where data must sit can be checked. **Business considerations** called such a rule residency; data location is how you show you keep it.
+- **Data location**: where data physically sits, which decides the rules that reach it, and knowing where every copy is (databases, backups, test servers, phones). **Business considerations** called a rule about it residency; data location is how you show you keep it.
 - **Data placement**: deciding where data should go by its classification: which system, region or network segment holds it, and which never may.
 - **Geofencing**: allowing or refusing access by where the device is, from its location or its network, so data can't be opened outside an area.
 - **Endpoints**: laptops and phones carry copies away from the servers, so labels, encryption and geofencing have to reach them too.

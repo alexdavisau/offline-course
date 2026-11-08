@@ -41,6 +41,7 @@ why = "Secret and top secret are government levels only. Confidential is in both
 
 [[check.items.options]]
 text = "CONFIDENTIAL and RESTRICTED"
+why = "Confidential is used by both families, and restricted is a commercial label."
 
 [[check.items.options]]
 text = "CONFIDENTIAL and SENSITIVE"
@@ -55,7 +56,7 @@ why = "Confidential is in both families, and critical is a commercial label."
 
 **Classify and label data** sorted data by the harm its exposure would cause. Labels come in two families:
 
-- **Government** schemes rank harm to a nation: **top secret**, then **secret**, then **confidential**, the lowest classified level. Handling them needs a clearance and the government's own rules.
+- **Government** schemes rank harm to a nation: **top secret**, then **secret**, then **confidential**, the lowest classified level in the objectives' list (Australia's own scheme dropped it in 2018). Handling them needs a clearance.
 - **Commercial** schemes rank harm to a business. Common labels: **restricted** (the most harmful to expose), **confidential**, **sensitive** (often personal or private details), **public** (no harm if seen) and **critical**, which rates how badly the business needs the data available, not how secret it is.
 
 A word in both families doesn't carry the same rules: a government's confidential is a classified level; a company's confidential is a label the company defines.

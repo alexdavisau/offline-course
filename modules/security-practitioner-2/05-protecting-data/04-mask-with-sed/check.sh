@@ -6,9 +6,11 @@
 #
 # The command is run with sed -E on probe rows, one at a time (a mobile with
 # and without spaces, a landline with and without, an empty phone, Darwin's
-# postcode 0800 beside an empty phone, a quoted name holding a comma, and the
-# phone in the second column), then on another customer list the learner
-# never sees (check-data/customers.csv, columns in another order) and on the
+# postcode 0800 beside an empty phone, a quoted name holding a comma, the
+# phone in the second column, and an eight-digit old account number starting
+# with 0 before the phone), then on another customer list the learner never
+# sees (check-data/customers.csv, columns in another order, with the account
+# number) and on the
 # starter's. So a command that only fits this file, such as one that counts
 # commas to find the phone or lists this file's numbers, fails. Each wrong
 # probe says which field went wrong and how. customers-masked.csv is then
@@ -73,6 +75,7 @@ field() {
     suburb) echo "the suburb" ;;
     postcode) echo "the postcode" ;;
     order) echo "the order number" ;;
+    account) echo "the old account number" ;;
     *) echo "a field" ;;
     esac
 }
@@ -91,10 +94,10 @@ explain() {
     g=$(printf '%s' "$d" | cut -f 3)
     o=$(printf '%s' "$d" | cut -f 4)
     if [ "$name" != phone ]; then
-        if [ "$name" = postcode ] && [ "$o" = "$w" ]; then
+        if [ "$o" = "$w" ]; then
             case "$o" in
             0*)
-                echo "your command changes the postcode $o to $g: it starts with 0, but a phone has ten digits. Count them in your pattern, and only the phone changes"
+                echo "your command changes $(field "$name") $o to $g: it starts with 0, but a phone has ten digits. Count them in your pattern, and only the phone changes"
                 return
                 ;;
             esac
@@ -169,19 +172,20 @@ check_mask() {
     if [ "$(run "$LESSON_DIR/customers.csv")" = "$(cat "$LESSON_DIR/check-data/want-a.csv")" ]; then
         starter_ok=yes
     fi
-    for p in plain spaced land land_plain empty darwin quoted second; do
+    for p in plain spaced land land_plain empty darwin quoted second account; do
         eval "line=\$probe_$p want=\$want_$p"
         got=$(apply "$line")
         if [ "$got" = "$want" ]; then
             continue
         fi
         case "$p" in
-        plain) miss="misses a mobile number written without spaces, such as 0491570123" ;;
-        spaced) miss="misses a number written with spaces, such as 0491 570 145: allow a space between the groups of digits" ;;
+        plain) miss="misses a mobile number written without spaces, such as 0491573087" ;;
+        spaced) miss="misses a number written with spaces, such as 0491 574 632: allow a space between the groups of digits" ;;
         land) miss="misses a landline written with spaces, two digits, then four and four, such as 03 5550 0187" ;;
         land_plain) miss="misses a landline written without spaces, such as 0255500234" ;;
         quoted) miss="misses the phone on a row whose name holds a comma, inside quotes, so the phone isn't the fourth field there: find it by its shape, not by counting commas" ;;
-        *) miss="misses a phone in the second column, where the check's other customer list keeps it: find the phone by its shape, not by its column" ;;
+        account) miss="misses the phone after an old account number, which starts with 0 too: a phone has ten digits" ;;
+        *) miss="misses a phone in the second column: find the phone by its shape, not by its column" ;;
         esac
         why=$(explain "$p" "$got" "$miss")
         if [ "$starter_ok" = yes ]; then

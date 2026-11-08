@@ -1149,7 +1149,7 @@ def listed_numbers():
 VARIANTS += [
     (MASKING, "ok", "starter", mask(MASK), ["- pass"]),
     (MASKING, "ok-printf", "starter", "printf '%s\\n' '" + MASK + "' > mask.txt; " + MASKED, ["- pass"]),
-    # sh's echo (dash) turns \1 into a control character, as zsh's can.
+    # sh's echo (dash) turns \1 into a control character.
     (MASKING, "echo-escape", "starter", "echo '" + MASK + "' > mask.txt; " + MASKED, ["- fail holds a control character"]),
     (MASKING, "ok-global", "starter", mask(MASK + "g"), ["- pass"]),
     (MASKING, "ok-groups", "starter", mask(r"s/,0([0-9] ?){6,8}([0-9]{3}),/,*******\2,/"), ["- pass"]),
@@ -1173,6 +1173,10 @@ VARIANTS += [
      ["- fail changes the name (Ivy Lane becomes IvyLane)"]),
     (MASKING, "postcode-0800", "starter", mask(r"s/,0[0-9 ]*([0-9]{3}),/,*******\1,/g"),
      ["- fail changes the postcode 0800"]),
+    # No length: passes every row of customers.csv, but stars the hidden
+    # list's eight-digit old account numbers.
+    (MASKING, "unbounded", "starter", mask(r"s/,0[0-9 ]+([0-9]{3}),/,*******\1,/"),
+     ["- fail works on customers.csv, but not on rows it hasn't seen: your command changes the old account number 04018822"]),
     (MASKING, "any-field", "starter", mask(r"s/,[0-9 ]*([0-9]{3}),/,*******\1,/g"),
      ["- fail changes the postcode (3053 becomes *******053)"]),
     (MASKING, "counted-commas", "starter", mask(r"s/^([^,]*,[^,]*,[^,]*,)[0-9 ]*([0-9]{3}),/\1*******\2,/"),

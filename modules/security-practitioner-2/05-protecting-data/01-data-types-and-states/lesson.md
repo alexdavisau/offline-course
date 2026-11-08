@@ -14,6 +14,7 @@ hint = "ask where the addresses are now, not where they came from."
 
 [[check.items.options]]
 text = "in use: they came from the app's memory, so memory rules apply"
+why = "That's where they came from. The swap file is on the disk, so the copy is at rest."
 
 [[check.items.options]]
 text = "at rest: they're on a disk now, so encryption at rest applies"
