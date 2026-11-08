@@ -24,7 +24,7 @@ ARABIC = "٤١١١ " + " ".join(["١" * 4] * 3)
 
 MUST_FAIL = [
     ("4111111111111112", "it's 16 digits, but one digit differs from a valid number, so it fails the Luhn check: "
-     "work the check out rather than only counting digits"),
+     "count the digits, then double every second digit from the right and add"),
     ("4111111111111117", "it passes only if the doubling starts at the last digit: start from the right, but "
      "double the second-last digit, the fourth-last and so on"),
     ("4512888888881881", "it passes only if 9 isn't subtracted: when a doubled digit is over 9, subtract 9"),

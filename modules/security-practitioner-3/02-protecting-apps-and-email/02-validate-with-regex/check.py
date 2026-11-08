@@ -24,13 +24,13 @@ MUST_PASS = ["LK-583017", "LK-000000", "LK-999999", "LK-120045", "LK-204190"]
 MUST_FAIL = [
     ("LK-583017' OR 1=1--", "the reference has extra text after it, so check the whole text with re.fullmatch"),
     ("LK-5830171", "seven digits got through: the pattern must cover the whole text, so use re.fullmatch"),
-    ("LK-583017\n", "a line break at the end got through: $ also matches just before a final line break, "
-     "but re.fullmatch doesn't"),
+    ("LK-583017\n", "a line break at the end got through: $ lets one through, and so does stripping "
+     "the text first; re.fullmatch on the text as given doesn't"),
     ("lk-583017", "references use a capital LK, so don't ignore case"),
     ("Lk-583017", "references use a capital LK, so don't ignore case"),
-    ("LK-٥٨٣٠١٧", "those six are Arabic-Indic digits, which \\d accepts in Python: "
+    ("LK-٥٨٣٠١٧", "those six are Arabic-Indic digits, which \\d and .isdigit() accept in Python: "
      "write [0-9] for the digits 0 to 9"),
-    ("LK-５８３０１７", "those six are full-width digits, which \\d accepts in Python: "
+    ("LK-５８３０１７", "those six are full-width digits, which \\d and .isdigit() accept in Python: "
      "write [0-9] for the digits 0 to 9"),
     ("xLK-583017", "there's text before the reference: the pattern must cover the whole text"),
     (" LK-583017", "a space before the reference got through: only the reference itself is valid"),

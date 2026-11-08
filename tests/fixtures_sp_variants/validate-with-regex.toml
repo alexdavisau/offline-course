@@ -47,8 +47,14 @@ replace = [['re.fullmatch(r"LK-[0-9]{6}"', 're.search(r"^LK-[0-9]{6}$"']]
 [[variant]]
 name = "re.match with $"
 verdict = "fail"
-message = "$ also matches just before a final line break"
+message = "$ lets one through"
 replace = [['re.fullmatch(r"LK-[0-9]{6}"', 're.match(r"LK-[0-9]{6}$"']]
+
+[[variant]]
+name = "the text stripped first"
+verdict = "fail"
+message = "so does stripping the text first"
+replace = [['re.fullmatch(r"LK-[0-9]{6}", text)', 're.fullmatch(r"LK-[0-9]{6}", text.strip())']]
 
 [[variant]]
 name = "re.search with no anchors"
@@ -71,7 +77,7 @@ replace = [['r"LK-[0-9]{6}"', 'r"(?i)LK-[0-9]{6}"']]
 [[variant]]
 name = "\\d without re.ASCII"
 verdict = "fail"
-message = "Arabic-Indic digits, which \\d accepts"
+message = "Arabic-Indic digits, which \\d and .isdigit() accept"
 replace = [['[0-9]{6}', '\d{6}']]
 
 [[variant]]

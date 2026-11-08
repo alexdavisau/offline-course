@@ -49,9 +49,15 @@ def looks_like_card(text):
 [[variant]]
 name = "length alone"
 verdict = "fail"
-message = "work the check out rather than only counting digits"
+message = "double every second digit from the right and add"
 replace = [['''    rev = digits[::-1]''', '''    return True
     rev = digits[::-1]''']]
+
+[[variant]]
+name = "no doubling at all"
+verdict = "fail"
+message = "double every second digit from the right and add"
+replace = [['if i % 2 == 1:', 'if False:']]
 
 [[variant]]
 name = "doubling from the wrong end"

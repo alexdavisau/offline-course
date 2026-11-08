@@ -55,15 +55,20 @@ why = "The private signing key isn't on the update server, so whoever breaks in 
 
 [[check.items]]
 label = "Item 3"
-question = """Ana wants every pull request checked before review for risky code her own team writes: SQL built by joining in what a customer typed, or a customer's text passed to a shell.
+question = """Ana wants every pull request checked before review. This week's request for the tracking app adds:
 
-Which check fits?"""
-hint = "which check reads the team's own source lines, before anything runs?"
+```python
+cur.execute("SELECT * FROM parcels"
+  " WHERE ref = '" + ref + "'")
+```
+
+Which check would flag it while the request is still open?"""
+hint = "is the problem in a library, a key, or the team's own lines?"
 
 [[check.items.options]]
 text = "static code analysis of the files changed in the request"
 correct = true
-why = "It reads the changed source without running it and flags the patterns Ana named, such as text joined into SQL, while the change is still under review."
+why = "It reads the changed source without running it and flags `ref` joined into the SQL text, while the change is still under review."
 
 [[check.items.options]]
 text = "dependency scanning of the libraries the tracking app imports"
@@ -71,7 +76,7 @@ why = "It finds known flaws in other people's libraries, not mistakes in the tea
 
 [[check.items.options]]
 text = "secrets scanning of every commit included in the request"
-why = "It finds keys and passwords, not unsafe ways of building queries."
+why = "It finds keys and passwords, and this line has neither."
 
 [[check.items.options]]
 text = "a weekly scan of the live tracking site with a web scanner"

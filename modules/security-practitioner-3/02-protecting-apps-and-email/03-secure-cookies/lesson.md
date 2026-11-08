@@ -5,7 +5,7 @@ work_area = "answer"
 [check]
 type = "answer"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((cookie\s+)?prefs(=units-km)?(\s+cookie)?|the\s+prefs(=units-km)?\s+one|prefs\s+one)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|no|neither|once|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((only\s+|just\s+)?((cookie\s+)?prefs(=units-km)?(\s+cookie)?|the\s+prefs(=units-km)?\s+one|prefs\s+one))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|then|only|just|(and|but)\s+(it|its|it[’']s|they|this|that|then|still|so|also|only|just|i|we|send(s|ing)?|report(s|ed|ing)?|monitor(s|ed|ing)?|log(s|ged)?|let|keep|may|will|would|should|could|is|was|not|no|dmarc\s+(may|will|would|could|can|then|decides|rejects|quarantines)|the\s+(receiver|server|policy|reports?|failure|message|record|list))|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|no|neither|once|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through|then|so|only|just)\b.*|\s+(and|but)\s+(it|its|it[’']s|they|this|that|then|still|so|also|only|just|i|we|send(s|ing)?|report(s|ed|ing)?|monitor(s|ed|ing)?|log(s|ged)?|let|keep|may|will|would|should|could|is|was|not|no|dmarc\s+(may|will|would|could|can|then|decides|rejects|quarantines)|the\s+(receiver|server|policy|reports?|failure|message|record|list))\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "a script running in the page reads cookies the way the page's own code does. Which header lets that happen?"
 +++
 # Secure cookies
@@ -19,7 +19,7 @@ A server sets a cookie with a `Set-Cookie` header. Its attributes decide where t
 | `Secure` | sent only over HTTPS |
 | `HttpOnly` | page scripts can't read it |
 | `SameSite=Strict` | never sent with a request that starts on another site |
-| `SameSite=Lax` | sent when someone follows a link here from another site, not with its forms or hidden requests |
+| `SameSite=Lax` | sent when someone follows a link here from another site, not with its form posts or hidden requests |
 | `SameSite=None` | always sent; browsers refuse it without `Secure` |
 | `Max-Age`, `Expires` | kept until then; with neither, it's a **session cookie**, gone when the browser closes |
 
@@ -60,4 +60,4 @@ Look for what each header leaves out, and ask which missing attribute matters to
 
 ## Check
 
-The answer must be prefs (also accepted, ignoring capitals: the prefs cookie, prefs=units-km, It's prefs, and a short reason after it). sid and cart have `HttpOnly`, so a page script can't read them. cart is the tempting trap: it has no `Secure`, which lets it travel over plain HTTP, but that doesn't let a script read it. Two names, none, and all of them fail.
+The answer must be prefs (also accepted, ignoring capitals: the prefs cookie, prefs=units-km, only prefs, prefs only, It's prefs, and a short reason after it). sid and cart have `HttpOnly`, so a page script can't read them. cart is the tempting trap: it has no `Secure`, which lets it travel over plain HTTP, but that doesn't let a script read it. Two names, none, and all of them fail.

@@ -53,33 +53,33 @@ why = "Its digits add up to 20 if you double nothing, but Luhn doubles every sec
 
 [[check.items]]
 label = "Item 3"
-question = """The drivers' laptops hold Hollin Pharma delivery records. Rosa must stop those records being copied to USB sticks, including at a customer's site, where the laptop isn't on Larkspur's network.
+question = """The drivers' laptops hold Hollin Pharma delivery records. Rosa must stop a driver uploading those records to a personal cloud drive, including from a hotel's Wi-Fi, where the laptop isn't on Larkspur's network.
 
 Which kind of DLP does that?"""
-hint = "where is the laptop when the copy happens, and what can see it there?"
+hint = "where is the laptop when the upload happens, and what can see it there?"
 
 [[check.items.options]]
 text = "network DLP at head office's content filter, watching outgoing traffic"
-why = "A copy to a USB stick never crosses the network, and away from the office the laptop isn't behind that filter."
+why = "On a hotel's Wi-Fi the laptop isn't behind head office's filter, so the upload never passes it."
 
 [[check.items.options]]
-text = "endpoint DLP, an agent on each laptop that checks every copy"
+text = "endpoint DLP, an agent on each laptop that checks every upload"
 correct = true
-why = "The agent runs on the laptop itself, so it sees each copy to a USB stick on any network, or none."
+why = "The agent runs on the laptop itself, so it sees each upload, whatever network the laptop is on."
 
 [[check.items.options]]
 text = "cloud DLP on the shared file storage where the records are kept"
-why = "It controls sharing from the storage service, not a file copied from the laptop's own disk."
+why = "It controls sharing from Larkspur's own storage service, not a file sent from the laptop to someone's personal drive."
 
 [[check.items.options]]
 text = "a DLP rule on outgoing email that blocks Hollin delivery records"
-why = "A USB copy isn't an email, so this rule never sees it."
+why = "An upload to a cloud drive isn't an email, so this rule never sees it."
 +++
 # Data loss prevention
 
 ## Concept
 
-**Data loss prevention (DLP)** finds sensitive data and stops it leaving: by **pattern** (a card number), by keyword, or by a fingerprint of known documents. It runs on **endpoints** (copies to USB, uploads), on the **network** (outgoing email and web traffic, often at a content filter) and in **cloud** services (files shared from storage).
+**Data loss prevention (DLP)** finds sensitive data and stops it leaving: by **pattern** (a card number), by keyword, or by a fingerprint of known documents. It runs on **endpoints** (what a device does with files), on the **network** (outgoing email and web traffic, often at a content filter) and in **cloud** services (files shared from storage).
 
 A pattern alone raises false alarms: lots of things are 16 digits long. Card numbers end in a check digit, set so the number passes the **Luhn check**, which catches every single-digit typo and most swaps of two neighbouring digits:
 
@@ -103,10 +103,10 @@ Three questions, four options each.
 |---|---|
 | 1 | Cutting a card-number rule's false alarms |
 | 2 | Working out the Luhn check by hand |
-| 3 | Where DLP must run to see a USB copy |
+| 3 | Where DLP must run to see an upload from a hotel |
 
 Item 1: adding the Luhn check is the only right pick. Requiring exactly 16 digits is the tempting trap (the barcodes are exactly 16 digits); a list of stolen numbers misses every other card; encrypting changes the action, not the alarm.
 
 Item 2: 58347 is the only right pick (total 30). Each other option passes under one typical mistake: 58312 if you double from the wrong end (the tempting trap), 58348 if you don't subtract 9, 58340 if you double nothing.
 
-Item 3: endpoint DLP is the only right pick: it runs on the laptop. Network DLP at the content filter is the tempting trap (a USB copy never crosses the network); cloud DLP watches the storage service; an email rule never sees a USB copy.
+Item 3: endpoint DLP is the only right pick: it runs on the laptop. Network DLP at the content filter is the tempting trap (from a hotel, the upload never passes it); cloud DLP watches Larkspur's own storage; an email rule never sees an upload.
