@@ -4,56 +4,11 @@
 //! wrong answers. Each case is graded by the lesson's real check, read from
 //! `modules/security-practitioner-*`.
 
-use std::path::Path;
-use trainer::check::{run_check, CheckContext, CheckSpec};
-use trainer::module::{load_module, Lesson, Module};
+#[path = "support/sp_choice.rs"]
+mod sp_choice;
 
-fn module(id: &str) -> Module {
-    load_module(Path::new("modules").join(id).as_path())
-        .unwrap_or_else(|e| panic!("{id} loads: {e:?}"))
-}
-
-fn lesson<'a>(m: &'a Module, dir: &str) -> &'a Lesson {
-    m.lessons()
-        .find(|l| l.lesson_dir == dir)
-        .unwrap_or_else(|| panic!("{dir} missing"))
-}
-
-/// Grades `input` in `lesson` (an `answer` check), or in box `item` of an
-/// `answers` check with every other box empty.
-fn passes(m: &Module, dir: &str, item: Option<usize>, input: &str) -> bool {
-    let l = lesson(m, dir);
-    let tmp = tempfile::tempdir().unwrap();
-    match (item, &l.check) {
-        (None, _) => {
-            let ctx = CheckContext {
-                module_dir: &m.root,
-                lesson_dir: &l.dir,
-                work_dir: tmp.path(),
-                answer: Some(input),
-                answers: None,
-                nvim_lesson: false,
-                exec: trainer::check::exec::default_exec(),
-            };
-            run_check(&l.check, &ctx).passed
-        }
-        (Some(i), CheckSpec::Answers { items }) => {
-            let mut boxes = vec![String::new(); items.len()];
-            boxes[i] = input.to_string();
-            let ctx = CheckContext {
-                module_dir: &m.root,
-                lesson_dir: &l.dir,
-                work_dir: tmp.path(),
-                answer: None,
-                answers: Some(&boxes),
-                nvim_lesson: false,
-                exec: trainer::check::exec::default_exec(),
-            };
-            run_check(&l.check, &ctx).criteria.unwrap()[i].passed
-        }
-        (Some(_), _) => panic!("{dir} isn't an answers lesson"),
-    }
-}
+use sp_choice::{lesson, module, passes};
+use trainer::module::Module;
 
 fn trial(m: &Module, dir: &str, item: Option<usize>, pass: &[&str], fail: &[&str]) {
     for a in pass {
@@ -940,9 +895,10 @@ fn part_1_chapter_5_answers() {
 }
 
 /// Every choice item in part 1, in module order: its correct letters, one
-/// row per lesson and one entry per item ("b,c" is a "Choose 2" item). Over
-/// the whole module each letter is correct within one of the others (course
-/// plan section 26), counting both of a "Choose 2" item's letters.
+/// row per lesson and one entry per item ("b,c" is a "Choose 2" item). In
+/// each chapter and over the whole module each letter is correct within one
+/// of the others (course plan section 26), counting both of a "Choose 2"
+/// item's letters.
 #[test]
 fn part_1_choice_keys() {
     let m = module("security-practitioner-1");
@@ -981,32 +937,7 @@ fn part_1_choice_keys() {
         ("09-identity-and-cloud-surfaces", &["a"]),
         ("10-device-surfaces", &["b"]),
     ];
-    let keys: Vec<(String, Vec<String>)> = m
-        .lessons()
-        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
-        .collect();
-    let got: Vec<(&str, Vec<&str>)> = keys
-        .iter()
-        .map(|(d, k)| (d.as_str(), k.iter().map(String::as_str).collect()))
-        .collect();
-    let want: Vec<(&str, Vec<&str>)> = want.iter().map(|(d, k)| (*d, k.to_vec())).collect();
-    assert_eq!(got, want);
-
-    let mut counts = std::collections::BTreeMap::new();
-    for (_, k) in &keys {
-        for letter in k.iter().flat_map(|k| k.split(',')) {
-            *counts.entry(letter.to_string()).or_insert(0) += 1;
-        }
-    }
-    assert_eq!(
-        counts.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["a", "b", "c", "d"]
-    );
-    let (lo, hi) = (
-        counts.values().min().unwrap(),
-        counts.values().max().unwrap(),
-    );
-    assert!(hi - lo <= 1, "letters not within one of even: {counts:?}");
+    sp_choice::assert_choice_keys(&m, want);
 }
 
 /// No choice item's correct option is strictly its longest, by characters,
@@ -1015,35 +946,15 @@ fn part_1_choice_keys() {
 /// long as each correct one.
 #[test]
 fn part_1_correct_option_is_never_the_longest() {
-    use trainer::check::CheckSpec;
-    let m = module("security-practitioner-1");
-    let mut seen = 0;
-    for l in m.lessons() {
-        let CheckSpec::Choice { items } = &l.check else {
-            continue;
-        };
-        for (i, item) in items.iter().enumerate() {
-            let len = |want: bool| {
-                item.options
-                    .iter()
-                    .filter(|o| o.correct == want)
-                    .map(|o| o.text.chars().count())
-                    .max()
-                    .unwrap()
-            };
-            assert!(
-                len(false) >= len(true),
-                "{} item {}: the correct option is the longest ({} against {})",
-                l.lesson_dir,
-                i + 1,
-                len(true),
-                len(false)
-            );
-            seen += 1;
-        }
-    }
-    assert_eq!(seen, 38);
+    sp_choice::assert_never_longest(&module("security-practitioner-1"), 38);
 }
+
+// Part 1 has no "rarely the shortest" guard (`sp_choice::
+// assert_rarely_shortest`): that rule was set in part 2's chapter 8 review,
+// after part 1 was built and reviewed, and part 1 doesn't meet it (the right
+// option is strictly the shortest in 3 of 3 items in chapter 2, 3 of 7 in
+// chapter 3 and 3 of 6 in chapter 5). Rewording part 1's options is its own
+// change, not part of part 2's final fix round.
 
 /// The adventure plays to every ending, one good (reached by two routes)
 /// and three fatal (AUTHORING section 15; plan section

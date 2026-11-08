@@ -17,8 +17,9 @@ question = """Ana lists the parts of Larkspur's new support bot for Rosa:
 | Delivery notes | PDFs customers attach |
 | Feedback form | ratings customers give |
 | Refund tool | raises refunds for staff |
+| Email tool | sends and forwards mail |
 
-When a customer asks about a delivery note, the bot answers from it, and it looks up the parcel's scan events. Feedback goes to Ana each month; the bot never sees it. A refund the bot raises waits for a member of staff to approve it.
+When a customer asks about a delivery note, the bot answers from it, and it looks up the parcel's scan events. Feedback goes to Ana each month; the bot never sees it. A refund the bot raises waits for a member of staff to approve it, and the email tool sends only what the bot writes.
 
 A customer wants the bot to raise a refund it shouldn't. Which part lets them put their own words in front of the model, without breaking into anything?"""
 hint = "two things decide it: who can write into the part, and whether the model ever reads it."

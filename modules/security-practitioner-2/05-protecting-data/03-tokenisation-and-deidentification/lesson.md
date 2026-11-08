@@ -30,7 +30,7 @@ text = "the last four digits, with the rest replaced by stars"
 
 [[check.items]]
 label = "Item 2"
-question = """A university researcher is studying why medicine deliveries run late, and Hollin agrees to share a year of Larkspur's delivery records with her. She needs suburbs, the month and how late each delivery ran. Hollin's condition: nobody who handles the shared copy, Larkspur included, may be able to tie a row to a patient again.
+question = """A university researcher is studying why medicine deliveries run late, and Hollin agrees to share a year of Larkspur's delivery records with her. She needs suburbs, the month and how late each delivery ran, in 15-minute bands. Hollin's condition: nobody who handles the shared copy, Larkspur included, may be able to tie a row to a patient again.
 
 Which method fits Hollin's condition?"""
 hint = "which options leave someone able to undo it?"
@@ -42,7 +42,7 @@ why = "Larkspur's vault could turn every token back into a patient, which Hollin
 [[check.items.options]]
 text = "de-identification: names and addresses gone, and times blurred"
 correct = true
-why = "Names and addresses are removed, and exact times are blurred to the month, so not even Larkspur's own records can single a row out, and no key is kept."
+why = "Names and addresses go, and dates and lateness are coarsened, so no row is unique enough for someone with the full records to match it to one delivery, and no key or vault is kept."
 
 [[check.items.options]]
 text = "encryption: the researcher gets the key along with the data"
@@ -56,7 +56,7 @@ label = "Item 3"
 question = """Ana's testers get a copy of the customer table in which the phone column has been shuffled between rows. Every number in it belongs to some real customer, but rarely to the one on its row. Rosa says the copy needs the same care as the live table.
 
 Which method was used, and why is Rosa right?"""
-hint = "was anything replaced, removed or hidden, or only moved?"
+hint = "could a tester still ring someone from that column?"
 
 [[check.items.options]]
 text = "masking: the numbers are partly hidden, but not enough of them"
@@ -106,4 +106,4 @@ Three questions, four options each.
 | 2 | Sharing records so nobody can tie them to a person |
 | 3 | Naming a shuffled column, and why it still needs care |
 
-Item 1: tokenisation is the only right pick: the app keeps random tokens, and only the payment provider's vault can turn them back for refunds. Hashing is the tempting trap (card numbers are patterned, so their hashes can be matched, as at the other firm); a key in the app's settings goes with the database in a breach; the last four digits can't make a refund. Item 2: de-identification is the only right pick: Hollin ruled out any way back, so names and addresses go and times are blurred to the month, which Larkspur's own records can't match. Tokenisation keeps one in Larkspur's vault, encryption hands the researcher the key, and hashed names can be matched by hashing a list of patients. Item 3: data transpose is the only right pick: every number is real, only on the wrong row. De-identification is the tempting trap (nothing was removed); nothing was hidden (masking) or swapped for a token.
+Item 1: tokenisation is the only right pick: the app keeps random tokens, and only the payment provider's vault can turn them back for refunds. Hashing is the tempting trap (card numbers are patterned, so their hashes can be matched, as at the other firm); a key in the app's settings goes with the database in a breach; the last four digits can't make a refund. Item 2: de-identification is the only right pick: Hollin ruled out any way back, so names and addresses go and dates and lateness are blurred to the month and a 15-minute band, coarse enough that no row matches one delivery. An exact lateness ("41 minutes") would let someone with Larkspur's full records match a row back. Tokenisation keeps one in Larkspur's vault, encryption hands the researcher the key, and hashed names can be matched by hashing a list of patients. Item 3: data transpose is the only right pick: every number is real, only on the wrong row. De-identification is the tempting trap (nothing was removed); nothing was hidden (masking) or swapped for a token.

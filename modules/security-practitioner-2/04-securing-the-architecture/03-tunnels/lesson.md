@@ -12,7 +12,7 @@ question = """The drivers' laptops connect to Larkspur with the remote-access VP
 On Tuesday a driver's laptop downloaded a file from a site that Larkspur's web filter has blocked for months. The filter, which sits at head office, has no record of the download at all, blocked or allowed.
 
 Why did the filter never see it?"""
-hint = "the filter is at head office. Which of the laptop's traffic actually goes there?"
+hint = "what does the filter need from a request before it can log it, blocked or allowed?"
 
 [[check.items.options]]
 text = "the VPN encrypted it, so the filter couldn't read the request"
@@ -35,7 +35,7 @@ why = "Leaving addresses readable would make the request easier to filter, not h
 label = "Item 2"
 question = """The Ballarat depot needs a permanent link to head office, so its PCs reach the file server in Sydney as if they were in the same building. The PCs mustn't need to do anything themselves.
 
-Hollin's auditor adds that on the way between the depots, nobody should be able to read even which inside addresses are talking to each other.
+Hollin's auditor adds that on the way between the sites, nobody should be able to read even which inside addresses are talking to each other.
 
 Which should Sam set up?"""
 hint = "two things to satisfy: who builds the link, and what is hidden. Check each option against both."
@@ -49,11 +49,11 @@ text = "a split tunnel on the depot router, for file server traffic only"
 why = "Split or full is about which traffic goes through a tunnel. It doesn't say what kind of tunnel, or what it hides."
 
 [[check.items.options]]
-text = "IPsec in transport mode, between the two depots' routers"
+text = "IPsec in transport mode, between the two sites' routers"
 why = "Transport mode encrypts only the payload and keeps the original addresses readable, and it's meant for two hosts talking directly."
 
 [[check.items.options]]
-text = "an IPsec tunnel in tunnel mode, between the two depots' routers"
+text = "an IPsec tunnel in tunnel mode, between the two sites' routers"
 correct = true
 why = "A site-to-site tunnel between the routers needs nothing from the PCs, and tunnel mode encrypts each whole packet, inside addresses included."
 +++

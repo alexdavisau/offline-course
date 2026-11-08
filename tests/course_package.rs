@@ -347,7 +347,10 @@ fn package_rejects_size_and_ratio_bombs() {
     let z = zip_entries(&entries, stored());
     assert!(z.len() < package::MAX_PACKAGE_BYTES);
     let why = refused(&z);
-    assert!(why.contains("more than 20 MB"), "{why}");
+    assert!(
+        why.contains("greet/'s course files come to more than 20 MB"),
+        "{why}"
+    );
 
     // 2,001 files in one course: the course is over the sync bundle's cap.
     let names: Vec<String> = (0..MAX_FILES)

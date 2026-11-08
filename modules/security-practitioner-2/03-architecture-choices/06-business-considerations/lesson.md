@@ -12,7 +12,7 @@ question = """Sam proposes moving the nightly backups of Larkspur's staff record
 Rosa objects: there, a local judge could order the provider to hand the backups over, and Larkspur might never be told.
 
 Which consideration is Rosa raising?"""
-hint = "would her worry change if the same records stayed in Australia? What's different abroad?"
+hint = "would her worry change if the same records stayed in Australia? Think about whose courts could act."
 
 [[check.items.options]]
 text = "data sovereignty: abroad, another country's laws apply"

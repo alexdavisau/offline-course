@@ -34,7 +34,7 @@ label = "Item 2"
 question = """The cold room at the Sydney depot has one door, with a badge lock. Staff work inside it for up to an hour at a time, sometimes alone. Hollin asks that if the power fails, the door stays locked, to protect the medicines inside.
 
 Which setting should the door's lock have?"""
-hint = "what matters more than the medicines when the power fails with someone inside?"
+hint = "who might be on the other side of that door when the power goes?"
 
 [[check.items.options]]
 text = "fail-secure, as Hollin asks: it protects the medicines"

@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """The Brisbane depot loses mains power a few times each storm season, for up to four hours. The cold rooms can go a minute or two without their compressors, but not hours. The generator Sam is pricing takes about 40 seconds to start and take the load.
+question = """The Brisbane depot loses mains power a few times each storm season, for up to eight hours. The cold rooms can go a minute or two without their compressors, but not hours. The generator Sam is pricing takes about 40 seconds to start and take the load.
 
 When the cold-room controllers lose power, they take five minutes to restart, and until then their compressor and door alarms don't reach the duty phone.
 
@@ -24,8 +24,8 @@ text = "a generator alone: the rooms easily hold their cold for 40 seconds"
 why = "The rooms would stay cold, but after every cut the controllers would restart and the alarms would be silent for five minutes."
 
 [[check.items.options]]
-text = "a UPS for the compressors and controllers, sized for four hours"
-why = "Batteries to run compressors for four hours would be huge and costly: a UPS is for minutes."
+text = "a UPS for the compressors and controllers, sized for eight hours"
+why = "Batteries to run compressors for eight hours would be huge and costly: a UPS is for minutes."
 
 [[check.items.options]]
 text = "redundant power supplies in the controllers, each on its own circuit"
@@ -112,4 +112,4 @@ Three questions, four options each.
 | 2 | Redundant power supplies fed from one source |
 | 3 | A spike rather than an outage |
 
-Item 1: a generator plus a UPS for the controllers and their network link is the only right pick: the generator runs the compressors for hours, and the UPS covers its 40-second start so the alarms never go silent. A generator alone is the tempting trap (the rooms hold their cold, but the controllers restart and the alarms are silent for five minutes); a UPS for four hours of compressors is far too big; redundant supplies both lose power in a blackout. Item 2: the rack's UPS or its circuit is the only right pick: both supplies in every server meet there. One supply failing leaves the other; the generator outlasts the batteries; the UPS covers a dip. Item 3: surge protectors are the only right pick: the problem was a spike, and the power never went off. A UPS sized for blackouts would work but pays for the wrong problem; a generator and redundant supplies don't stop spikes.
+Item 1: a generator plus a UPS for the controllers and their network link is the only right pick: the generator runs the compressors for hours, and the UPS covers its 40-second start so the alarms never go silent. A generator alone is the tempting trap (the rooms hold their cold, but the controllers restart and the alarms are silent for five minutes); a UPS for eight hours of compressors is far too big; redundant supplies both lose power in a blackout. Item 2: the rack's UPS or its circuit is the only right pick: both supplies in every server meet there. One supply failing leaves the other; the generator outlasts the batteries; the UPS covers a dip. Item 3: surge protectors are the only right pick: the problem was a spike, and the power never went off. A UPS sized for blackouts would work but pays for the wrong problem; a generator and redundant supplies don't stop spikes.

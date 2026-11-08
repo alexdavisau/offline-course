@@ -56,7 +56,7 @@ why = "The list was within its 30 days, so keeping it broke no rule. It leaked w
 
 Data has a **life cycle**: **creation** (collected or made), **management** (stored, used and secured), **distribution** (shared beyond the team that holds it), **retention** (kept as long as the rules require) and **disposal** (destroyed when that time is up). Each control belongs to a stage: a leak while sharing is a distribution failure.
 
-**Compliance** sorts data by the rules that apply to it: **health data**, **personal information**, **financial** data (cards, bank accounts), **child or minor data** (stricter rules, often a parent's consent), **intellectual property** (designs, methods, code) and **legal data** (contracts, court matters). One record can fall into several categories, and each adds its own duties. Industry **standards**, such as the card industry's, set rules too.
+**Compliance** sorts data by the rules that apply to it: **health data**, **personal information**, **financial** data (cards, bank accounts), **child or minor data** (stricter rules, often a parent's consent), **intellectual property** (designs, methods, code) and **legal data** (contracts, court matters). One record can fall into several categories, and each adds its own duties. Industry **standards** bind by contract, not law: anyone storing card numbers must meet the card industry's data security standard, whatever the local law says.
 
 In Australia, the Privacy Act treats health information as personal information with extra protection; Europe's GDPR makes it a special category.
 

@@ -59,7 +59,7 @@ why = "Sam's job needs admin rights. The point is to use them only when he means
 
 Security basics: a service account needs an owner, only the access its job needs, and review. Two harder problems remain:
 
-- **Passwords that never change.** A service account's password is typed into each job's settings, so changing it breaks the jobs, so it never changes, and everyone who ever saw it still knows it. A **group managed service account** (gMSA, the name in Windows domains for a managed service account) has a password nobody knows: the directory sets a long random one and rotates it, and only the servers in its group can fetch it.
+- **Passwords that never change.** A service account's password is typed into each job's settings, so changing it breaks the jobs, so it never changes, and everyone who ever saw it still knows it. A **group managed service account** (gMSA: the Windows domain kind that several servers can share) has a password nobody knows: the directory sets a long random one and rotates it, and only the servers in its group can fetch it.
 - **Least privilege access accounts.** An admin keeps two accounts: an everyday one for email and browsing, and an admin one used only for admin work. A bad click on the everyday account then runs with ordinary rights.
 
 **Privilege creep** (Security basics) hits service accounts too: rights added for a one-off job tend to stay.

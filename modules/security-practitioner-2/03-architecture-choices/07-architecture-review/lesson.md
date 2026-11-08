@@ -15,7 +15,7 @@ hint = "does anything of it run between readings?"
 
 [[check.items]]
 label = "The sensors' segmentation"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((physical(\s+(segmentation|separation|isolation|segment|network\s+segmentation))?|physically\s+(segmented|separated|separate|isolated))(\s*[,;:]\s*(own|separate|dedicated|its|their)\b[^\n]*)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((physical(\s+(segmentation|separation|isolation|segment|network\s+segmentation))?|physically\s+(segmented|separated|separate|isolated))(\s*[,;:]\s*(own|separate|dedicated|its|their|one)\b[^\n]*)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
 hint = "what would have to go wrong for an office device to reach a sensor: a setting, or a cable?"
 
@@ -35,7 +35,7 @@ hint = "read clause 14, then ask what changes when data is stored in another cou
 label = "Who installs the dashboard's fixes"
 expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(larkspur(\s+freight)?([’']s)?(\s+(it|it\s+team|it\s+staff|it\s+department|platform\s+team|security\s+team|team|staff|itself|engineers?))?|larkspur(\s+freight)?[’']s\s+(own\s+)?(it(\s+(team|staff|department))?|platform\s+(engineer|team)|security\s+team|team|staff|engineers?)|(it[’']s\s+)?(us|we(\s+do)?|ourselves|our\s+(own\s+)?(it\s+team|team|it|platform\s+team|engineers?))|sam(\s+whitlock)?(\s+(at|for|from)\s+larkspur(\s+freight)?)?|sam,?\s+larkspur[’']s\s+platform\s+engineer|(larkspur[’']s\s+)?platform\s+engineer(\s+sam)?|only\s+larkspur(\s+freight)?|larkspur(\s+freight)?\s+(only|alone|themselves|itself\s+alone)|(the\s+)?(internal\s+|in[\s-]house\s+)?it(\s+(team|staff|department))?|in[\s-]house(\s+(it|team|staff|it\s+team))?|our\s+own\s+(staff|people|team|it)|larkspur[’']s\s+(internal\s+it|in[\s-]house\s+it|sysadmins?|admins?|system\s+administrators?)|hugo(\s+brandt)?([’']s\s+(it\s+)?team)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
-hint = "with no support contract, who is going to put a published fix on Larkspur's server?"
+hint = "the provider's support covers its own console, not what customers add to it. Who added the plug-in?"
 
 [[check.items]]
 label = "Stretch: the CIA property a hub update risks"
@@ -70,22 +70,23 @@ Sam's draft, as of 3 November:
 COLD-CHAIN MONITORING (draft 2)
 Sensors   wired, one per medicine
           bay, at all five depots
-Network   four new switches in each
-          comms cupboard, used only
-          by the sensors; one
-          firewall port links them
-          to the depot uplink
+Network   one switch per comms
+          cupboard, for sensors
+          only; its uplink goes
+          through firewall port 7
 Readings  each starts a few lines
           of code at the provider,
           which store it and stop;
           billed per run
 Storage   built from readings.iac
-Backups   nightly, to the provider's
-          region in another country
-          (30% cheaper)
-Dashboard an open-source project on
-          a Larkspur server; no
-          support contract
+Backups   nightly, to a backup firm's
+          data centre in Auckland
+          (half an Australian
+          site's price)
+Dashboard a community-built plug-in
+          added to the provider's
+          console; the provider's
+          support excludes plug-ins
 Hubs      each depot's hub also
           sounds the bay alarms; a
           firmware update stops the
@@ -130,10 +131,10 @@ For the network, ask what would have to go wrong for an office device to reach a
 Five required boxes and one stretch, each matched on its own, ignoring capitals; each answer may have a lead-in (it's, the, a) and a short reason after it (after punctuation, or after a word such as because, since or not):
 
 - the cloud model: serverless (also serverless functions, serverless computing, serverless architecture, FaaS, functions as a service); microservices, containers, multicloud, PaaS and a bare "functions" fail (the code runs per reading and stops; nothing keeps running between readings);
-- the segmentation: physical (also physical segmentation, separation or isolation, physically segmented, separated or isolated, and a short note after a comma such as "physical, own switches"); logical, VLAN, an air gap (the firewall port links them) and "physical and logical" fail;
+- the segmentation: physical (also physical segmentation, separation or isolation, physically segmented, separated or isolated, and a short note after a comma such as "physical, own switches"); logical, VLAN, an air gap (firewall port 7 links them) and "physical and logical" fail;
 - the line: 4, as a number (4, four): `read_by = ["*"]`, the wildcard, lets anyone read; 6 (versioning off, a different weakness), 3 and 5 (the lines above and below) fail;
-- the backups: data sovereignty (also sovereignty, data residency, residency, data localisation, the data residency requirement or requirements, data sovereignty rules): residency is where the data sits, which clause 14 fixes, and sovereignty is whose laws reach it, which the overseas region changes; classification, compliance, cost, ownership, risk, "the contract" and "data location" (a data-handling term, not this consideration) fail;
-- who patches: Larkspur (also only Larkspur, Larkspur alone, Larkspur Freight, Larkspur's IT team, staff, internal IT or sysadmins, the IT team, in-house, us, we, our IT team, our own staff, Sam, Sam Whitlock, Larkspur's platform engineer, Hugo or Hugo's team); the vendor, the vendor's IT team, the community, the community's maintainers, the open-source project, the provider, nobody and "Larkspur and the community" fail: with no support contract, the project publishes fixes and only Larkspur installs them;
+- the backups: data sovereignty (also sovereignty, data residency, residency, data localisation, the data residency requirement or requirements, data sovereignty rules): residency is where the data sits, which clause 14 fixes, and sovereignty is whose laws reach it, which the Auckland data centre changes; classification, compliance, cost, ownership, risk, "the contract" and "data location" (a data-handling term, not this consideration) fail;
+- who patches: Larkspur (also only Larkspur, Larkspur alone, Larkspur Freight, Larkspur's IT team, staff, internal IT or sysadmins, the IT team, in-house, us, we, our IT team, our own staff, Sam, Sam Whitlock, Larkspur's platform engineer, Hugo or Hugo's team); the vendor, the vendor's IT team, the community, the community's maintainers, the plug-in's authors, the open-source project, the provider, the provider's support, nobody and "Larkspur and the community" fail: the provider's support stops at its own console, the plug-in's community publishes fixes, and only Larkspur, which added the plug-in, installs them;
 - stretch: availability (also the availability of the alarms or readings); safety, integrity, confidentiality and "availability and safety" fail, as the box asks for one part of the CIA triad.
 
 It draws on: Cloud architecture; Infrastructure as code; On-premises, OT and air gaps; Logical and physical segmentation; Technical considerations; and Business considerations.

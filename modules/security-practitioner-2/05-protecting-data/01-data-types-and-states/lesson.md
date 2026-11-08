@@ -56,7 +56,7 @@ label = "Item 3"
 question = """Before the audit, Rosa must find every place Hollin's patients are named. Two sources hold names: the booking database, where each booking has a recipient column, and the shared delivery mailbox, where drivers and Hollin's pharmacists swap emails, photos of signed delivery slips and scanned notes.
 
 Which source will be harder to search and label, and why?"""
-hint = "where would a patient's name be in each source? Could a query point at it?"
+hint = "where would a patient's name sit in each source: in one column, or anywhere at all?"
 
 [[check.items.options]]
 text = "the mailbox: its data has no fixed fields a query can point at"

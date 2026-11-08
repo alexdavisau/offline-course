@@ -32,10 +32,10 @@ match = "regex"
 hint = "one app, from phones on the road, never the network: which part of SSE does that?"
 
 [[check.items]]
-label = "A protocol to replace the supplier's FTP"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((either\s+)?(sftp(\s+over\s+ssh)?|((explicit|implicit)\s+)?ftps(\s+over\s+tls)?|ssh\s+file\s+transfer(\s+protocol)?|secure\s+file\s+transfer\s+protocol|ftp\s+secure|ftp[\s-]+(over|with)[\s-]+(tls|ssl)|(sftp|ftps)\s*(or|and|/)\s*(sftp|ftps)))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+label = "The protocol to replace the supplier's FTP"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((sftp(\s+over\s+ssh)?|ssh\s+file\s+transfer(\s+protocol)?|secure\s+file\s+transfer\s+protocol)(\s+\(sftp\))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|unlike|via|in|from|of|by|against|with|through|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|via|in|from|of|by|not|unlike|against|with|through)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 match = "regex"
-hint = "the supplier can do SSH or TLS. Which file transfer protocol rides on either?"
+hint = "both secure file transfer protocols encrypt. What does each need the supplier's system to check, and which can it do?"
 
 [[check.items]]
 label = "The signal that refused Joy's tablet"
@@ -95,9 +95,12 @@ Drivers   need the booking app from
           their phones, nothing else;
           today the VPN puts each
           phone on the network
-Supplier  sends manifests by FTP;
-          its system can also do
-          SSH or TLS
+Supplier  the pallet-hire firm sends
+          weekly pallet counts by
+          FTP; its system can do
+          SSH and TLS, but has no
+          way to check a TLS
+          certificate
 Access    Joy's tablet was refused
           on Monday: right password,
           MFA approved, on the
@@ -131,7 +134,7 @@ Fill in the boxes:
 2. where the switches' management ports should go instead;
 3. the failure mode the cold-room IPS should have, given what its link carries;
 4. the part of SSE that should give the drivers the booking app (the part, not the whole service);
-5. a protocol to replace the supplier's FTP (one is enough);
+5. the protocol to replace the supplier's FTP;
 6. the signal that refused Joy's tablet.
 
 **Stretch goal:** having the edge and inner firewalls from two different makers guards against one kind of weakness. Which? It's optional, and the project passes without it.
@@ -150,7 +153,7 @@ Six required boxes and one stretch, each matched on its own, ignoring capitals; 
 - the switch management: out-of-band (also out of band, OOB, OOBM, out-of-band management or network, a separate, dedicated or physically separate management network or LAN, a separate network, separate or own switches, a management network on separate switches, with its own switches, of its own or that is physically separate, an air-gapped management network, a console server, the switches' console ports or a serial console, and a short note after a comma such as "a separate management network, own switches"); a VLAN, a management VLAN, a separate VLAN, separate VLANs on the same switches, in-band, SSH and a jump server fail: each still shares the users' switches and cables, as VLAN 50 does now. A bare "the management network" fails too, because VLAN 50 already is the switches' management network: say what makes the new one separate;
 - the failure mode: fail-open (also fail open, fails open, open, open mode, it should fail open, it should be fail-open, set it to fail open): the controllers keep the rooms cold by themselves, but their compressor and door alarms reach Larkspur's alarm server, and so the duty phone, only through the IPS's link. Hollin's bay sensors report temperatures only, and their hubs sound alarms only in the bays at the depot, so they warn once a room is already warming; a stopped link means the early warnings are lost and the medicines are at risk. While the link is uninspected, the jump host and the firewall rules still guard the segment. Fail-closed, closed and fail-secure fail. So does fail-safe: it's the word for a lock that opens so people can get out, and this box is about a network device, which fails open or closed. At the internet edge fail-closed is still right, as **Failure modes** shows;
 - the drivers' access: ZTNA (also zero trust network access, the ZTNA part, component, service or gateway, ZTNA as part of SSE, the SSE's ZTNA, ZTNA instead of the VPN); SSE and SASE fail (the box asks for the part, not the service), and so do a VPN, a remote-access VPN, a CASB, a secure web gateway and zero trust on its own;
-- the protocol: SFTP or FTPS (also both, SFTP over SSH, Secure File Transfer Protocol, SSH file transfer protocol, FTPS over TLS, explicit or implicit FTPS, FTP Secure, FTP over TLS): the supplier can do SSH or TLS, so either works. FTP, FTP through a VPN, TLS, HTTPS, SSH and "secure FTP" (which names neither) fail. SCP fails too: it copies files over SSH, but it's dated and SFTP replaces it, and the lesson asks for SFTP or FTPS;
+- the protocol: SFTP (also SFTP over SSH, Secure File Transfer Protocol, SSH file transfer protocol): it runs over SSH, which the pallet-hire firm's system can do. FTPS fails, and so do FTP over TLS and "SFTP or FTPS": FTPS is checked with certificates, and a system that can't check one could be handing the login, encrypted, to anyone on the path posing as Larkspur's server. FTP, FTP through a VPN, TLS, HTTPS, SSH and "secure FTP" (which names neither) fail. SCP fails too: it copies files over SSH, but it's dated and SFTP replaces it, and the lesson asks for SFTP or FTPS;
 - the signal: device health (also the device's or tablet's health, device posture, device management: health, health, missing, software or security updates, no updates, the patch level, patching, the update status, unpatched, not patched, not up to date, out of date, outdated): her sign-in passed and the tablet is on the inventory, so its health, three months of updates missing, is what failed. Device inventory, a bare "the device" or "device management" (the inventory is a device signal too, and it passed), password, MFA, location, user authentication and application access control fail;
 - stretch: a single flaw (also one flaw, a single or shared vulnerability, a single firmware vulnerability, a common or shared flaw, the same flaw, one bug, a maker's, vendor, vendor-specific or firmware flaw, a flaw in one maker's firmware, a flaw that opens both, a single zero-day, a zero-day in one maker's firmware, common-mode failure): with two makers, one firmware flaw can't open both layers. Attacks, hackers, malware, a single point of failure, vendor lock-in and a bare "a flaw" fail.
 

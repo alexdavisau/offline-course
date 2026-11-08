@@ -89,7 +89,7 @@ why = "Its members share one set of data, so a slot taken through one is taken f
 - **Platform diversity**: more than one vendor, hardware type or virtualisation platform, so one flaw or faulty update can't stop everything.
 - **Multicloud**: more than one cloud provider, so one provider's outage doesn't stop you.
 
-**Storage** needs the same thought: mirrored disks (RAID) survive a failed disk, nothing more.
+**Storage** needs the same thought: RAID, such as mirrored disks, survives a failed disk, nothing more.
 
 ## Example
 

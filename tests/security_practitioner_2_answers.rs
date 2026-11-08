@@ -5,35 +5,19 @@
 //! reason, and rejecting the likely wrong answers. Each case is graded by the
 //! lesson's real check, read from `modules/security-practitioner-2`.
 
-use std::path::Path;
-use trainer::check::{run_check, CheckContext, CheckSpec};
-use trainer::module::{load_module, Lesson, Module};
+#[path = "support/sp_choice.rs"]
+mod sp_choice;
+
+use sp_choice::lesson;
+use trainer::check::CheckSpec;
+use trainer::module::Module;
 
 fn module() -> Module {
-    load_module(Path::new("modules/security-practitioner-2"))
-        .unwrap_or_else(|e| panic!("security-practitioner-2 loads: {e:?}"))
+    sp_choice::module("security-practitioner-2")
 }
 
-fn lesson<'a>(m: &'a Module, dir: &str) -> &'a Lesson {
-    m.lessons()
-        .find(|l| l.lesson_dir == dir)
-        .unwrap_or_else(|| panic!("{dir} missing"))
-}
-
-/// Grades `input` in `dir`, an `answer` lesson.
 fn passes(m: &Module, dir: &str, input: &str) -> bool {
-    let l = lesson(m, dir);
-    let tmp = tempfile::tempdir().unwrap();
-    let ctx = CheckContext {
-        module_dir: &m.root,
-        lesson_dir: &l.dir,
-        work_dir: tmp.path(),
-        answer: Some(input),
-        answers: None,
-        nvim_lesson: false,
-        exec: trainer::check::exec::default_exec(),
-    };
-    run_check(&l.check, &ctx).passed
+    sp_choice::passes(m, dir, None, input)
 }
 
 fn trial(m: &Module, dir: &str, pass: &[&str], fail: &[&str]) {
@@ -86,28 +70,13 @@ fn part_2_choice_keys() {
         ("03-power", &["a", "c", "b"]),
         ("06-resilience-testing", &["d", "b", "c"]),
     ];
-    let keys: Vec<(String, Vec<String>)> = m
-        .lessons()
-        .filter_map(|l| l.check.choice_key().map(|k| (l.lesson_dir.clone(), k)))
-        .collect();
-    let got: Vec<(&str, Vec<&str>)> = keys
-        .iter()
-        .map(|(d, k)| (d.as_str(), k.iter().map(String::as_str).collect()))
-        .collect();
-    let want: Vec<(&str, Vec<&str>)> = want.iter().map(|(d, k)| (*d, k.to_vec())).collect();
-    assert_eq!(got, want);
-
-    let mut counts = std::collections::BTreeMap::new();
-    for (_, k) in &keys {
-        for letter in k.iter().flat_map(|k| k.split(',')) {
-            *counts.entry(letter.to_string()).or_insert(0) += 1;
-        }
-    }
+    let counts = sp_choice::assert_choice_keys(&m, want);
     // Reading the signs: two of each. AI threats has nine items, so one
     // letter (a) has three. Architecture choices has ten: a 2, b 3, c 3,
     // d 2. Securing the architecture has fifteen: a 3, b 4, c 4, d 4.
     // Protecting data has fourteen: a 4, b 3, c 3, d 4. Resilience and
     // recovery has twelve: three of each. The part is even.
+    // Each chapter is within one of even, which sp_choice checks too.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
@@ -121,33 +90,7 @@ fn part_2_choice_keys() {
 
 #[test]
 fn part_2_correct_option_is_never_the_longest() {
-    let m = module();
-    let mut seen = 0;
-    for l in m.lessons() {
-        let CheckSpec::Choice { items } = &l.check else {
-            continue;
-        };
-        for (i, item) in items.iter().enumerate() {
-            let len = |want: bool| {
-                item.options
-                    .iter()
-                    .filter(|o| o.correct == want)
-                    .map(|o| o.text.chars().count())
-                    .max()
-                    .unwrap()
-            };
-            assert!(
-                len(false) >= len(true),
-                "{} item {}: the correct option is the longest ({} against {})",
-                l.lesson_dir,
-                i + 1,
-                len(true),
-                len(false)
-            );
-            seen += 1;
-        }
-    }
-    assert_eq!(seen, 68);
+    sp_choice::assert_never_longest(&module(), 68);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -155,42 +98,7 @@ fn part_2_correct_option_is_never_the_longest() {
 /// picking the shortest option doesn't pay either.
 #[test]
 fn part_2_correct_option_is_rarely_the_shortest() {
-    let m = module();
-    let mut per_chapter: std::collections::BTreeMap<String, (usize, usize)> =
-        std::collections::BTreeMap::new();
-    for l in m.lessons() {
-        let CheckSpec::Choice { items } = &l.check else {
-            continue;
-        };
-        let e = per_chapter.entry(l.chapter_dir.clone()).or_default();
-        for item in items {
-            let len = |o: &&trainer::check::ChoiceOption| o.text.chars().count();
-            let right = item
-                .options
-                .iter()
-                .filter(|o| o.correct)
-                .map(|o| len(&o))
-                .max();
-            let wrong = item
-                .options
-                .iter()
-                .filter(|o| !o.correct)
-                .map(|o| len(&o))
-                .min();
-            e.0 += 1;
-            if right < wrong {
-                e.1 += 1;
-            }
-        }
-    }
-    assert_eq!(per_chapter.len(), 6);
-    for (chapter, (items, shortest)) in per_chapter {
-        assert!(
-            shortest <= items / 3,
-            "{chapter}: the right option is the shortest in {shortest} of {items} items (at most {})",
-            items / 3
-        );
-    }
+    sp_choice::assert_rarely_shortest(&module(), 6);
 }
 
 /// read-the-indicators: U(svch0st.exe; also svch0st, any capitals).
@@ -287,23 +195,7 @@ fn read_the_indicators_answer() {
 /// Grades `input` in box `item` of `dir`'s `answers` check, every other box
 /// empty.
 fn passes_box(m: &Module, dir: &str, item: usize, input: &str) -> bool {
-    let l = lesson(m, dir);
-    let CheckSpec::Answers { items } = &l.check else {
-        panic!("{dir} isn't an answers lesson");
-    };
-    let mut boxes = vec![String::new(); items.len()];
-    boxes[item] = input.to_string();
-    let tmp = tempfile::tempdir().unwrap();
-    let ctx = CheckContext {
-        module_dir: &m.root,
-        lesson_dir: &l.dir,
-        work_dir: tmp.path(),
-        answer: None,
-        answers: Some(&boxes),
-        nvim_lesson: false,
-        exec: trainer::check::exec::default_exec(),
-    };
-    run_check(&l.check, &ctx).criteria.unwrap()[item].passed
+    sp_choice::passes(m, dir, Some(item), input)
 }
 
 fn box_trial(m: &Module, dir: &str, item: usize, pass: &[&str], fail: &[&str]) {
@@ -673,7 +565,8 @@ fn infrastructure_as_code_answer() {
 /// architecture-review: box 1 serverless, never microservices, containers
 /// or PaaS; box 2 physical, never logical or VLAN; box 3 line 4; box 4 data
 /// sovereignty or residency, never classification or compliance; box 5
-/// Larkspur or someone at it, never the vendor, the community or nobody;
+/// Larkspur or someone at it, never the provider, the community or nobody
+/// (the provider's support excludes the plug-in Larkspur added);
 /// the stretch availability only (the label asks for a CIA property).
 #[test]
 fn architecture_review_answers() {
@@ -737,6 +630,8 @@ fn architecture_review_answers() {
             "physical, own switches",
             "physical: own switches",
             "physical, separate switches",
+            "physical, one switch per cupboard",
+            "physical, because the uplink goes through port 7",
         ],
         &[
             "logical",
@@ -774,6 +669,7 @@ fn architecture_review_answers() {
             "the data residency requirement",
             "data sovereignty (clause 14)",
             "data sovereignty, because the backups leave Australia",
+            "sovereignty, since Auckland is in New Zealand",
             "data sovereignty and residency",
             "sovereignty/residency",
             "data residency or sovereignty",
@@ -829,6 +725,8 @@ fn architecture_review_answers() {
             "Sam, Larkspur's platform engineer",
             "It's Larkspur.",
             "Larkspur, because there's no support contract",
+            "Larkspur, which added the plug-in",
+            "Larkspur, since the provider's support excludes plug-ins",
             "Larkspur, not the community",
             "Larkspur (Sam)",
             "Larkspur since nobody else will",
@@ -868,6 +766,10 @@ fn architecture_review_answers() {
             "the vendor's IT team",
             "the community's maintainers",
             "the vendor IT",
+            "the plug-in's authors",
+            "the provider's support",
+            "the provider and Larkspur",
+            "the backup firm",
             "",
         ],
     );
@@ -919,8 +821,9 @@ fn shadowed_rules_answer() {
 /// server, though a management network said to be separate passes, and the
 /// hint asks for that; box 3 fail-open, never closed, fail-secure or
 /// fail-safe (a lock's word); box 4 ZTNA, never SSE or SASE alone (the box
-/// asks for the part), a VPN, a CASB or a gateway; box 5 SFTP or FTPS,
-/// never FTP, TLS, HTTPS, SSH or SCP; box 6 device health, never the
+/// asks for the part), a VPN, a CASB or a gateway; box 5 SFTP only (the
+/// pallet-hire firm can't check a certificate, so FTPS fails), never FTP,
+/// TLS, HTTPS, SSH or SCP; box 6 device health, never the
 /// inventory (which passed), a bare "the device", password, MFA or
 /// location; the stretch one flaw opening both layers, never attacks,
 /// hackers or malware.
@@ -1127,28 +1030,33 @@ fn secure_the_depot_network_answers() {
         &[
             "SFTP",
             "sftp",
+            "SFTP over SSH",
+            "SSH file transfer protocol",
+            "SFTP (over SSH)",
+            "It's SFTP.",
+            "SFTP, because the supplier can do SSH",
+            "SFTP, not FTPS",
+            "SFTP, since it can't check a certificate",
+            "Secure File Transfer Protocol",
+            "Secure File Transfer Protocol (SFTP)",
+            "the SSH File Transfer Protocol",
+        ],
+        &[
             "FTPS",
             "ftps",
             "SFTP or FTPS",
             "FTPS or SFTP",
             "SFTP/FTPS",
             "either SFTP or FTPS",
-            "SFTP over SSH",
             "FTPS over TLS",
-            "SSH file transfer protocol",
             "FTP over TLS",
             "FTP with TLS",
-            "SFTP (over SSH)",
-            "It's SFTP.",
-            "SFTP, because the supplier can do SSH",
-            "FTPS, since it can check a certificate",
             "FTP Secure",
             "explicit FTPS",
-            "FTP-over-TLS",
-            "Secure File Transfer Protocol",
             "implicit FTPS",
-        ],
-        &[
+            "FTP-over-TLS",
+            "FTPS, since it can do TLS",
+            "SFTP and FTPS",
             "FTP",
             "TLS",
             "HTTPS",
@@ -1280,7 +1188,8 @@ fn secure_the_depot_network_answers() {
 /// protect-the-pharma-data: box 1 in use (a bare "use" too), never at rest,
 /// in transit or "in memory" (where, not the state's name); box 2
 /// tokenisation, never masking, hashing, encryption or pseudonymisation; box
-/// 3 subprocessor, never processor; box 4 controller, never owner or
+/// 3 subprocessor (the text-message service's hosting firm), never
+/// processor; box 4 controller, never owner or
 /// processor; box 5 the masked number, seven stars and 549 with or without a
 /// space, never eight or six stars, other digits or the number itself; box 6
 /// health, never personal, PII or legal; the stretch disposal, never
@@ -1380,15 +1289,17 @@ fn protect_the_pharma_data_answers() {
             "the subprocessor",
             "Subprocessor.",
             "It's a subprocessor",
-            "subprocessor for the payroll provider",
-            "a subprocessor of the provider",
-            "the payroll provider's subprocessor",
-            "subprocessor, because the provider chose it",
-            "subprocessor (Larkspur has no contract with it)",
-            "a sub-processor under the payroll provider",
-            "a sub-processor, hired by the provider",
-            "subprocessor, brought in by the payroll provider",
-            "a subprocessor, chosen by the provider",
+            "subprocessor for the text-message service",
+            "a subprocessor of the service",
+            "the text-message service's subprocessor",
+            "the service's subprocessor",
+            "subprocessor, because the service picked it",
+            "subprocessor (Larkspur never chose it)",
+            "a sub-processor under the text message service",
+            "a sub-processor, hired by the service",
+            "subprocessor, brought in by the texting service",
+            "a subprocessor, chosen by the SMS service",
+            "a subprocessor, picked by the service",
         ],
         &[
             "processor",
@@ -1405,6 +1316,8 @@ fn protect_the_pharma_data_answers() {
             "hosting provider",
             "third party",
             "a processor of Larkspur's data",
+            "subprocessor for the payroll provider",
+            "subprocessor for the hosting firm",
             "subcontractor",
             "subprocessing",
             "",
@@ -1422,8 +1335,9 @@ fn protect_the_pharma_data_answers() {
             "a controller",
             "Controller.",
             "It's the data controller",
-            "controller for the pay data",
-            "controller of the staff pay data",
+            "controller for the reminder data",
+            "controller of the drivers' phone numbers",
+            "controller of the shift reminders",
             "controller, because it decides why",
             "data controller (it decides what is kept and why)",
             "controller, not processor",
@@ -1722,6 +1636,11 @@ fn recovery_plan_answers() {
             "hot site for a 30 minute RTO",
             "hot site given the 30 minute RTO",
             "hot site at Melbourne",
+            "hot site at the Melbourne region",
+            "hot site for booking",
+            "hot site for 30 minutes of downtime",
+            "hot site to hit the 30 minute RTO",
+            "hot site given a 30 minute RTO",
             "hot site, 30 minute RTO",
             "hot site: running in minutes",
             "hot - RTO is 30 minutes",
@@ -1736,6 +1655,11 @@ fn recovery_plan_answers() {
             "a hot standby",
             "hot standby server",
             "warm site to meet the RTO",
+            "hot site to cold",
+            "hot site for warm",
+            "hot site given cold",
+            "hot site at warm",
+            "hot for warm",
             "hot or warm",
             "hot and warm",
             "warm, not hot",
@@ -1819,8 +1743,16 @@ fn recovery_plan_answers() {
             "deletion or encryption by ransomware",
             "deletions",
             "being changed or deleted for 30 days",
+            "deleted or encrypted",
+            "encrypted or deleted",
+            "being encrypted by attackers",
+            "encrypted by an attacker",
         ],
         &[
+            "encrypted",
+            "Encrypted.",
+            "It's encrypted",
+            "encrypted, for 30 days",
             "malware",
             "hackers",
             "attackers",
