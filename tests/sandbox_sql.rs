@@ -426,13 +426,24 @@ fn with_file(work: &[(String, Vec<u8>)], file: &str, f: impl Fn(&str) -> String)
 }
 
 /// What the native app's Run showed for this lesson, from the verdict
-/// snapshot `tests/fixtures/verdicts_2c.json` (Task 3).
-fn snapshot_run(id: &str, input: &str) -> ProcessOutput {
+/// snapshot `tests/fixtures/verdicts_2c.json` (Task 3), or `None` for a
+/// lesson written after the migration, which has no snapshot (its Run is
+/// still compared with the native one, and with the `sqlite3` CLI in
+/// `tests/sql_run_format.rs`).
+fn snapshot_run(id: &str, input: &str) -> Option<ProcessOutput> {
     let text = fs::read_to_string("tests/fixtures/verdicts_2c.json").unwrap();
     let all: Value = serde_json::from_str(&text).unwrap();
-    serde_json::from_value(all[id][input]["run"].clone())
-        .unwrap_or_else(|e| panic!("{id} {input}: {e}"))
+    let run = all.get(id)?.get(input)?.get("run")?.clone();
+    Some(serde_json::from_value(run).unwrap_or_else(|e| panic!("{id} {input}: {e}")))
 }
+
+/// The SQL Run lessons written after the migration, so absent from the
+/// snapshot: Security practitioner part 3's chapter 14.
+const AFTER_SNAPSHOT: [&str; 3] = [
+    "security-practitioner-3/asset-inventory",
+    "security-practitioner-3/triage-findings",
+    "security-practitioner-3/remediation-queue",
+];
 
 #[test]
 fn sql_run_in_sandbox() {
@@ -477,11 +488,13 @@ fn sql_run_in_sandbox() {
             }
             // The snapshot holds the CLI's output, the same on success.
             if matches!(input, "starter" | "solution") {
-                let was = snapshot_run(&id, input);
-                if was.exit_code == Some(0) && was != o {
-                    p.push(format!(
+                match snapshot_run(&id, input) {
+                    Some(was) if was.exit_code == Some(0) && was != o => p.push(format!(
                         "{id}: the {input}'s Run differs from the snapshot\n  was     {was:?}\n  sandbox {o:?}"
-                    ));
+                    )),
+                    Some(_) => {}
+                    None if AFTER_SNAPSHOT.contains(&id.as_str()) => {}
+                    None => p.push(format!("{id}: no {input} Run in the snapshot")),
                 }
             }
             #[cfg(feature = "local")]
