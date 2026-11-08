@@ -1,0 +1,3 @@
+upload-notes.txt
+rates.conf
+nightly-export.sh

@@ -1,0 +1,83 @@
+# harden-sshd: PermitRootLogin no, PasswordAuthentication no and MaxAuthTries 1
+# to 3, read as sshd reads the file (first value wins, keywords in any
+# capitals, only settings above the first Match line global), with Subsystem
+# and UsePAM kept. Edits are to the solution's sshd_config.
+
+[[variant]]
+name = "values in capitals, Keyword=value, a comment after a value"
+verdict = "pass"
+replace = [
+  ["PermitRootLogin no\nMaxAuthTries 3", "PERMITROOTLOGIN=No # was yes\nmaxauthtries 2"],
+  ["PasswordAuthentication no", "PasswordAuthentication NO"],
+]
+
+[[variant]]
+name = "a Match block below that only tightens"
+verdict = "pass"
+replace = [["# Added by Sam, 2026-10-30: no root sign-in\nPermitRootLogin no\n", "# Added by Sam, 2026-10-30: no root sign-in\nPermitRootLogin no\nMatch Address 192.0.2.0/24\n\tMaxAuthTries 1\n"]]
+
+[[variant]]
+name = "the first PermitRootLogin left, the last one fixed"
+verdict = "fail"
+message = "line 127 changes nothing"
+replace = [["PermitRootLogin no\nMaxAuthTries 3", "PermitRootLogin yes\nMaxAuthTries 3"]]
+
+[[variant]]
+name = "the stock MaxAuthTries uncommented, small-letter line left"
+verdict = "fail"
+message = "MaxAuthTries 6 on line 12 is the value sshd uses"
+replace = [
+  ["MaxAuthTries 3\n", "maxauthtries 6\n"],
+  ["#MaxAuthTries 6", "MaxAuthTries 3"],
+]
+
+[[variant]]
+name = "the live PasswordAuthentication only commented out"
+verdict = "fail"
+message = "PasswordAuthentication isn't set"
+replace = [["\nPasswordAuthentication no", "\n#PasswordAuthentication no"]]
+
+[[variant]]
+name = "root allowed in with a key, Sam's line removed"
+verdict = "fail"
+message = "still lets root sign in with a key"
+replace = [
+  ["PermitRootLogin no\nMaxAuthTries 3", "PermitRootLogin prohibit-password\nMaxAuthTries 3"],
+  ["# Added by Sam, 2026-10-30: no root sign-in\nPermitRootLogin no\n", ""],
+]
+
+[[variant]]
+name = "MaxAuthTries 0"
+verdict = "fail"
+message = "0 would refuse every sign-in"
+replace = [["MaxAuthTries 3\n", "MaxAuthTries 0\n"]]
+
+[[variant]]
+name = "a Match block that lets passwords back in"
+verdict = "fail"
+message = "overrides the global setting"
+replace = [["# Added by Sam, 2026-10-30: no root sign-in\nPermitRootLogin no\n", "# Added by Sam, 2026-10-30: no root sign-in\nPermitRootLogin no\nMatch Address 10.20.0.0/16\n\tPasswordAuthentication yes\n"]]
+
+[[variant]]
+name = "the baseline set only inside a Match block"
+verdict = "fail"
+message = "Move it above the first Match line"
+replace = [
+  ["MaxAuthTries 3\n", ""],
+  ["# Added by Sam, 2026-10-30: no root sign-in\nPermitRootLogin no\n", "# Added by Sam, 2026-10-30: no root sign-in\nPermitRootLogin no\nMatch User *\n\tMaxAuthTries 3\n"],
+]
+
+[[variant]]
+name = "a misspelt keyword"
+verdict = "fail"
+message = "looks like a misspelt MaxAuthTries"
+replace = [["MaxAuthTries 3\n", "MaxAuthTrys 3\n"]]
+
+[[variant]]
+name = "the file cut down to three lines"
+verdict = "fail"
+message = "Subsystem is gone"
+main = '''PermitRootLogin no
+PasswordAuthentication no
+MaxAuthTries 3
+'''

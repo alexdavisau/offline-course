@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# nightly-export.sh|rates.conf|upload-notes.txt
+# PAT
+# grep -E "$(cat pattern.txt)" listing.txt | awk '{print $NF}' > world-writable.txt
+- fail works on listing.txt, but not on listings it hasn't seen

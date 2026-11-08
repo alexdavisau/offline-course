@@ -1,0 +1,7 @@
+releases/2026-11-01
+/var/log/booking
+nightly-export.sh
+rates.conf
+tmp
+upload-notes.txt
+uploads

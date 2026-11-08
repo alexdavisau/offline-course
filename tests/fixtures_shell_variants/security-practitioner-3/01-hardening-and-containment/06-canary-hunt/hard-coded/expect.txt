@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# 198.51.100.217|198.51.100.98|203.0.113.166
+# PAT
+# cat auth.log api.log | grep -E "$(cat pattern.txt)" | awk '{print $NF}' | sort -u > canary-hits.txt
+- fail works on these logs, but not on logs it hasn't seen

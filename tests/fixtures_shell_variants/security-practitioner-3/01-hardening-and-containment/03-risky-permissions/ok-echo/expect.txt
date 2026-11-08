@@ -1,0 +1,2 @@
+# echo '^-.{7}w' > pattern.txt; grep -E "$(cat pattern.txt)" listing.txt | awk '{print $NF}' > world-writable.txt
+- pass

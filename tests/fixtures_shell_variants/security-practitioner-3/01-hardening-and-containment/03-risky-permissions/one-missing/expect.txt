@@ -1,0 +1,3 @@
+# grep -v '^rates.conf$' world-writable.txt > rest; mv rest world-writable.txt
+base solution
+- fail missing some of the files

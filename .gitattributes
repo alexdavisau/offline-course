@@ -31,3 +31,4 @@ tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/10-sp
 tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/12-who-attacked-the-tracking-site/crlf/night.sh -text
 tests/fixtures_shell_variants/security-practitioner-2/02-ai-threats/04-flag-injected-tickets/ok-crlf/flagged.txt -text
 tests/fixtures_shell_variants/security-practitioner-2/05-protecting-data/04-mask-with-sed/ok-crlf/customers-masked.csv -text
+tests/fixtures_shell_variants/security-practitioner-3/01-hardening-and-containment/03-risky-permissions/ok-crlf/world-writable.txt -text

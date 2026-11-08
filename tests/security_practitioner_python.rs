@@ -23,8 +23,9 @@
 //! verdict = "fail"                  # or "pass": every required goal passes
 //! message = "has no hashlib.pbkdf2_hmac"  # a fail: some message holds this
 //! stretch = "fail"                  # optional, projects: the stretch goal's verdict
-//! main = '''…'''                    # main.py in full, or:
-//! replace = [["old", "new"]]        # edits to the solution's main.py, each found once
+//! main = '''…'''                    # the lesson's first editable file in full
+//!                                   # (main.py, or sshd_config), or:
+//! replace = [["old", "new"]]        # edits to the solution's copy of it, each found once
 //! kdf = '''…'''                     # optional: kdf.py in full
 //! sandbox_only = true               # optional: not graded natively (the host's
 //!                                   # Python has pbkdf2_hmac, so a call the code
@@ -92,20 +93,21 @@ fn variants(key: &str) -> Vec<Variant> {
     f.variant
 }
 
-/// The learner's files for a variant: the solution with main.py (and kdf.py)
-/// replaced or edited.
+/// The learner's files for a variant: the solution with its first editable
+/// file (main.py, or sshd_config), and kdf.py, replaced or edited.
 fn variant_files(m: &Module, l: &Lesson, v: &Variant) -> Files {
     let sol = solution(m, l);
+    let target = l.editable[0].as_str();
     let main = match (&v.main, &v.replace) {
         (Some(text), None) => text.clone(),
         (None, Some(edits)) => {
-            let (_, bytes) = sol.iter().find(|(n, _)| n == "main.py").unwrap();
+            let (_, bytes) = sol.iter().find(|(n, _)| n == target).unwrap();
             let mut text = String::from_utf8(bytes.clone()).unwrap();
             for (old, new) in edits {
                 assert_eq!(
                     text.matches(old.as_str()).count(),
                     1,
-                    "{} {:?}: {old:?} should be in the solution's main.py once",
+                    "{} {:?}: {old:?} should be in the solution's {target} once",
                     l.key,
                     v.name
                 );
@@ -115,7 +117,7 @@ fn variant_files(m: &Module, l: &Lesson, v: &Variant) -> Files {
         }
         _ => panic!("{} {:?}: give main or replace, not both", l.key, v.name),
     };
-    let mut files = with_file(&sol, "main.py", &main);
+    let mut files = with_file(&sol, target, &main);
     if let Some(kdf) = &v.kdf {
         assert!(
             l.editable.iter().any(|e| e == "kdf.py"),
@@ -173,8 +175,8 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
     None
 }
 
-/// The editor lessons are the plan's six Python lessons of chapter 2 and two
-/// of chapter 3, and
+/// The editor lessons are the plan's six Python lessons of part 1's chapter 2
+/// and two of its chapter 3, and part 3's two sshd_config lessons, and
 /// each has variants: another correct answer and at least three mistakes,
 /// every mistake naming its message.
 #[test]
@@ -192,11 +194,15 @@ fn every_sp_python_lesson_has_variants() {
             "hmac-a-message",
             "password-store",
             "diffie-hellman",
-            "digital-signatures"
+            "digital-signatures",
+            "harden-sshd",
+            "harden-the-dock-server"
         ]
     );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
-    assert!(ls.iter().all(|l| l.editable[0] == "main.py"));
+    assert!(ls
+        .iter()
+        .all(|l| l.editable[0] == "main.py" || l.editable == ["sshd_config"]));
     let files: BTreeSet<String> = fs::read_dir(DIR)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -237,7 +243,7 @@ fn sp_python_lessons_in_the_sandbox() {
         .iter()
         .flat_map(|m| python_lessons(m).into_iter().map(move |l| (m, l)))
         .collect();
-    assert_eq!(ls.len(), 8);
+    assert_eq!(ls.len(), 10);
     let results = par(&ls, |&(m, l)| {
         let sol = sandbox_check(m, l, solution(m, l));
         let start = sandbox_check(m, l, starter(l));

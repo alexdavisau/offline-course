@@ -1,0 +1,6 @@
+# cat > pattern.txt <<'PAT'
+# svc-reports-old
+# lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH
+# PAT
+# cat auth.log api.log | grep -E 'svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH' | awk '{print $NF}' | sort -u > canary-hits.txt
+- fail it has 2 lines

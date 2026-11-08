@@ -1,0 +1,15 @@
+total 196
+-rw-r--r--  1 track    track     455 Oct 20 10:15 NOTES.txt
+-rw-r--r--+ 1 track    ops       640 Oct 12 08:31 acl.list
+lrwxrwxrwx  1 track    track      18 Oct 29 09:12 app -> builds/2026-10-29
+-rw-r--r--  1 track    track    2306 Oct 29 09:12 app.ini
+drwxr-xr-x  5 track    track    4096 Oct 29 09:12 builds
+drwxrwxrwx  2 track    track    4096 Nov  3 04:51 cache
+-rw-rw-r--  1 track    ops      1180 Oct 25 13:40 cron.conf
+lrwxrwxrwx  1 track    track      15 Oct  1 07:44 log -> /var/log/track
+-rw-r--r--  1 www-data www-data 3920 Oct 18 16:22 offline.html
+-rwxr-xrwx  1 track    track     904 Oct 31 23:02 purge.sh
+-rwxrwxr-x  1 track    ops       733 Oct 25 13:40 rotate.sh
+drwxrwxrwt  2 root     root     4096 Nov  3 06:30 scratch
+-rw-rw-rw-  1 track    track     271 Nov  2 18:05 suburbs.map
+-rw-r--r--  1 www-data www-data  812 Oct 18 16:22 web.css

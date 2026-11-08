@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH
+# PAT
+# grep -E "$(cat pattern.txt)" auth.log | awk '{print $NF}' | sort -u > canary-hits.txt
+- fail only api.log shows

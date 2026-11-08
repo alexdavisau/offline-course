@@ -1,0 +1,3 @@
+# echo 10.20.4.21 >> canary-hits.txt
+base solution
+- fail the real svc-reports account signs in

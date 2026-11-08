@@ -1,0 +1,3 @@
+# echo deploy.sh >> world-writable.txt
+base solution
+- fail which only its owner and group can write

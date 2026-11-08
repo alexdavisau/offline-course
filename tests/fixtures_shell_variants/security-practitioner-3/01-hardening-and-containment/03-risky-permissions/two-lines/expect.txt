@@ -1,0 +1,6 @@
+# cat > pattern.txt <<'PAT'
+# ^-.{7}w
+# ^-.{7}w
+# PAT
+# grep -E '^-.{7}w' listing.txt | awk '{print $NF}' > world-writable.txt
+- fail it has 2 lines

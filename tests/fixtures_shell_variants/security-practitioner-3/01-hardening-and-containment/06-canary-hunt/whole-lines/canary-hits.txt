@@ -1,0 +1,11 @@
+2026-11-02T22:41:45+11:00 auth: sign-in failed for svc-reports-old from 198.51.100.217
+2026-11-02T23:18:32+11:00 auth: sign-in failed for svc-reports-old from 198.51.100.217
+2026-11-02T23:55:02+11:00 auth: sign-in failed for svc-reports-old from 198.51.100.217
+2026-11-03T00:30:46+11:00 auth: sign-in failed for svc-reports-old from 203.0.113.166
+2026-11-03T01:09:07+11:00 auth: sign-in failed for svc-reports-old from 203.0.113.166
+2026-11-02T22:35:53+11:00 api: GET /v1/manifests/today 401 key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH from 198.51.100.217
+2026-11-02T23:11:37+11:00 api: GET /v1/manifests/today 401 key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH from 198.51.100.217
+2026-11-02T23:43:44+11:00 api: GET /v1/parcels/LK-204188 401 key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH from 198.51.100.98
+2026-11-03T00:16:22+11:00 api: GET /v1/customers 401 key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH from 198.51.100.98
+2026-11-03T00:48:43+11:00 api: GET /v1/parcels/LK-204188 401 key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH from 198.51.100.98
+2026-11-03T01:17:54+11:00 api: GET /v1/parcels/LK-204188 401 key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH from 198.51.100.98

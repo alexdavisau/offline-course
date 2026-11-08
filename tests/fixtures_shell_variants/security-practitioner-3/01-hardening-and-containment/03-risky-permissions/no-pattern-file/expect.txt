@@ -1,0 +1,2 @@
+# grep -E '^-.{7}w' listing.txt | awk '{print $NF}' > world-writable.txt
+- fail there's no pattern.txt

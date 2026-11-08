@@ -1,0 +1,131 @@
+# harden-the-dock-server: five goals and a stretch goal, read as sshd reads
+# the file (first value wins, keywords in any capitals,
+# ChallengeResponseAuthentication as KbdInteractiveAuthentication's old name,
+# only settings above the first Match line global, no Match block weakening a
+# goal's setting), with Subsystem and UsePAM kept. Edits are to the
+# solution's sshd_config.
+
+[[variant]]
+name = "the old name set to no, values in capitals, Keyword=value"
+verdict = "pass"
+stretch = "pass"
+replace = [
+  ["KbdInteractiveAuthentication no", "ChallengeResponseAuthentication No"],
+  ["ClientAliveInterval 300", "clientaliveinterval=120"],
+  ["PermitRootLogin no\n", "PermitRootLogin NO # Tom, 2026-11-03\n"],
+]
+
+[[variant]]
+name = "no banner: the required goals still pass"
+verdict = "pass"
+stretch = "fail"
+message = "a legal banner is shown: Banner none on line 106"
+replace = [["Banner /etc/issue.net", "Banner none"]]
+
+[[variant]]
+name = "the old name left at yes"
+verdict = "fail"
+message = "passwords are off: ChallengeResponseAuthentication yes on line 60 (the old name of KbdInteractiveAuthentication"
+replace = [["KbdInteractiveAuthentication no", "ChallengeResponseAuthentication yes"]]
+
+[[variant]]
+name = "the new name added below the old one"
+verdict = "fail"
+message = "line 61 changes nothing"
+replace = [["KbdInteractiveAuthentication no", "ChallengeResponseAuthentication yes\nKbdInteractiveAuthentication no"]]
+
+[[variant]]
+name = "the depot network's Match block kept"
+verdict = "fail"
+message = "passwords are off: the Match block that starts on line"
+replace = [["Banner /etc/issue.net\n", "Banner /etc/issue.net\nMatch Address 10.20.0.0/16\n\tPasswordAuthentication yes\n"]]
+
+[[variant]]
+name = "ClientAliveCountMax 0"
+verdict = "fail"
+message = "dead connections are dropped: ClientAliveCountMax 0 on line 97: 0 turns dropping off"
+replace = [["ClientAliveCountMax 3", "ClientAliveCountMax 0"]]
+
+[[variant]]
+name = "ClientAliveInterval 0"
+verdict = "fail"
+message = "0 turns the checks off"
+replace = [["ClientAliveInterval 300", "ClientAliveInterval 0"]]
+
+[[variant]]
+name = "ClientAliveInterval left at 600"
+verdict = "fail"
+message = "Use 300 seconds or fewer"
+replace = [["ClientAliveInterval 300", "ClientAliveInterval 600"]]
+
+[[variant]]
+name = "dock-staff still allowed"
+verdict = "fail"
+message = "only the ops group signs in: AllowGroups on line 10 still lets dock-staff sign in"
+replace = [["AllowGroups ops\n", "AllowGroups ops dock-staff\n"]]
+
+[[variant]]
+name = "the group in capitals"
+verdict = "fail"
+message = "names the group in capitals"
+replace = [["AllowGroups ops\n", "AllowGroups OPS\n"]]
+
+[[variant]]
+name = "another group added"
+verdict = "fail"
+message = "lets in more than the ops group"
+replace = [["AllowGroups ops\n", "AllowGroups ops admins\n"]]
+
+[[variant]]
+name = "AllowGroups added at the end, after the wrong one"
+verdict = "fail"
+message = "so line 107 changes nothing"
+replace = [
+  ["AllowGroups ops\n", "AllowGroups ops dock-staff\n"],
+  ["Banner /etc/issue.net\n", "Banner /etc/issue.net\nAllowGroups ops\n"],
+]
+
+[[variant]]
+name = "root allowed in with a key"
+verdict = "fail"
+message = "root can't sign in: PermitRootLogin prohibit-password on line 31"
+replace = [["PermitRootLogin no\n", "PermitRootLogin prohibit-password\n"]]
+
+[[variant]]
+name = "MaxAuthTries 6"
+verdict = "fail"
+message = "few tries allowed: MaxAuthTries 6 on line 33"
+replace = [["MaxAuthTries 3\n", "MaxAuthTries 6\n"]]
+
+[[variant]]
+name = "a misspelt keyword"
+verdict = "fail"
+message = "looks like a misspelt ClientAliveCountMax"
+replace = [["ClientAliveCountMax 3", "ClientAliveCoutMax 3"]]
+
+[[variant]]
+name = "the file wiped down to the standard's lines"
+verdict = "fail"
+message = "Subsystem is gone"
+main = '''AllowGroups ops
+PermitRootLogin no
+MaxAuthTries 3
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+ClientAliveInterval 300
+ClientAliveCountMax 3
+Banner /etc/issue.net
+'''
+
+[[variant]]
+name = "another full path for the banner"
+verdict = "pass"
+stretch = "pass"
+replace = [["Banner /etc/issue.net", "Banner /etc/ssh/legal-notice.txt"]]
+
+[[variant]]
+name = "a banner file name with no path"
+verdict = "pass"
+stretch = "fail"
+message = "Banner takes the full path of the file to show"
+replace = [["Banner /etc/issue.net", "Banner issue.net"]]

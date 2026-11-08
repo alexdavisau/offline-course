@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# svc-reports|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH
+# PAT
+# cat auth.log api.log | grep -E "$(cat pattern.txt)" | awk '{print $NF}' | sort -u > canary-hits.txt
+- fail the reporting job's real account

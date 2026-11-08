@@ -14,7 +14,8 @@ A lesson written `regex/<chapter>/<lesson>` is the Regex course's (its grep and
 sed lessons); its variants go in `regex/` here.
 `security-practitioner-1/<chapter>/<lesson>` is Security Practitioner part 1's
 (its terminal lessons), with its variants in `security-practitioner-1/` here,
-and `security-practitioner-2/...` part 2's, in `security-practitioner-2/`.
+`security-practitioner-2/...` part 2's, in `security-practitioner-2/`, and
+`security-practitioner-3/...` part 3's, in `security-practitioner-3/`.
 
 File modes: the commands run with umask 022, on starter files set to 644 (base
 "starter") or 664 (base "starter664", the installer's other usual umask), with
@@ -1211,11 +1212,120 @@ VARIANTS += [
 ]
 
 
+SP12 = "security-practitioner-3/01-hardening-and-containment"
+PERMS = f"{SP12}/03-risky-permissions"
+WW = "grep -E \"$(cat pattern.txt)\" listing.txt | awk '{print $NF}' > world-writable.txt"
+
+
+def perms(pattern, names=WW):
+    """Saves PATTERN in pattern.txt, then runs NAMES with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{names}"
+
+
+VARIANTS += [
+    (PERMS, "ok", "starter", perms("^-.{7}w"), ["- pass"]),
+    (PERMS, "ok-echo", "starter", "echo '^-.{7}w' > pattern.txt; " + WW, ["- pass"]),
+    (PERMS, "ok-dots", "starter", perms("^-.......w"), ["- pass"]),
+    (PERMS, "ok-classes", "starter", perms("^-[-r][-w][-xsS][-r][-w][-xsS][-r]w"), ["- pass"]),
+    (PERMS, "ok-sorted", "starter", perms("^-.{7}w", WW.replace(" > ", " | sort -r > ")), ["- pass"]),
+    (PERMS, "ok-crlf", "starter", perms("^-.{7}w", WW.replace(" > ", " | sed \"s/$/$(printf '\\r')/\" > ")), ["- pass"]),
+    (PERMS, "folders-too", "starter", perms("^[-d].{7}w"), ["- fail matches a folder"]),
+    (PERMS, "links-too", "starter", perms("^[-l].{7}w"), ["- fail matches a symbolic link"]),
+    (PERMS, "no-anchor", "starter", perms("-.{7}w"), ["- fail anchor it with ^"]),
+    (PERMS, "no-type", "starter", perms("^.{8}w"), ["- fail matches a symbolic link"]),
+    (PERMS, "group-place", "starter", perms("^-.{4}w"), ["- fail only its group can write"]),
+    (PERMS, "one-short", "starter", perms("^-.{6}w"), ["- fail finds no file that others can write"]),
+    (PERMS, "one-too-far", "starter", perms("^-.{8}w"), ["- fail finds no file that others can write"]),
+    (PERMS, "place-ten", "starter", perms("^-.{8}[wx]"), ["- fail others' w is in place nine"]),
+    (PERMS, "ok-w-or-dash-class", "starter", perms("^-.{7}[w]"), ["- pass"]),
+    (PERMS, "all-three", "starter", perms("^-rw.rw.rw"), ["- fail only others can write"]),
+    (PERMS, "acl-missed", "starter", perms("^-.{7}w.[ ]"), ["- fail a mode with a + after it"]),
+    (PERMS, "hard-coded", "starter", perms("nightly-export.sh|rates.conf|upload-notes.txt"),
+     ["- fail works on listing.txt, but not on listings it hasn't seen"]),
+    (PERMS, "backslash-w", "starter", perms("^-\\w{7}w"), ["- fail \\d, \\w or \\s"]),
+    (PERMS, "empty-alternative", "starter", perms("^-.{7}w|"), ["- fail matches an empty line"]),
+    (PERMS, "quoted", "starter", perms("'^-.{7}w'", "grep -E '^-.{7}w' listing.txt | awk '{print $NF}' > world-writable.txt"),
+     ["- fail quotes round the pattern"]),
+    (PERMS, "unreadable", "starter", perms("^-(.{7}w"), ["- fail grep can't read the pattern"]),
+    (PERMS, "two-lines", "starter", perms("^-.{7}w\n^-.{7}w", "grep -E '^-.{7}w' listing.txt | awk '{print $NF}' > world-writable.txt"),
+     ["- fail it has 2 lines"]),
+    (PERMS, "no-pattern-file", "starter", "grep -E '^-.{7}w' listing.txt | awk '{print $NF}' > world-writable.txt",
+     ["- fail there's no pattern.txt"]),
+    (PERMS, "whole-lines", "starter", perms("^-.{7}w", "grep -E \"$(cat pattern.txt)\" listing.txt > world-writable.txt"),
+     ["- fail holds whole lines"]),
+    (PERMS, "not-saved", "starter", perms("^-.{7}w", "grep -E \"$(cat pattern.txt)\" listing.txt | awk '{print $NF}'"),
+     ["- fail there's no world-writable.txt"]),
+    (PERMS, "listed-twice", "solution", "cat world-writable.txt world-writable.txt > both; mv both world-writable.txt",
+     ["- fail more than once"]),
+    (PERMS, "folder-added", "solution", "echo uploads >> world-writable.txt", ["- fail which is a folder"]),
+    (PERMS, "link-added", "solution", "echo current >> world-writable.txt", ["- fail from a symbolic link"]),
+    (PERMS, "group-added", "solution", "echo deploy.sh >> world-writable.txt", ["- fail which only its owner and group can write"]),
+    (PERMS, "one-missing", "solution", "grep -v '^rates.conf$' world-writable.txt > rest; mv rest world-writable.txt",
+     ["- fail missing some of the files"]),
+]
+
+
+CANARY = f"{SP12}/06-canary-hunt"
+BAIT = "svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH"
+HITS = "cat auth.log api.log | grep -E \"$(cat pattern.txt)\" | awk '{print $NF}' | sort -u > canary-hits.txt"
+
+
+def canary(pattern, hits=HITS):
+    """Saves PATTERN in pattern.txt, then runs HITS with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{hits}"
+
+
+VARIANTS += [
+    (CANARY, "ok", "starter", canary(BAIT), ["- pass"]),
+    (CANARY, "ok-echo", "starter", "echo '" + BAIT + "' > pattern.txt; " + HITS, ["- pass"]),
+    (CANARY, "ok-grep-h", "starter",
+     canary(BAIT, "grep -hE \"$(cat pattern.txt)\" auth.log api.log | awk '{print $NF}' | sort -u > canary-hits.txt"), ["- pass"]),
+    (CANARY, "ok-anchored", "starter", canary("for svc-reports-old |key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH "), ["- pass"]),
+    (CANARY, "ok-awk-unique", "starter",
+     canary(BAIT, "cat auth.log api.log | grep -E \"$(cat pattern.txt)\" | awk '!seen[$NF]++ { print $NF }' > canary-hits.txt"),
+     ["- pass"]),
+    (CANARY, "real-account", "starter", canary("svc-reports|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH"), ["- fail the reporting job's real account"]),
+    (CANARY, "key-cut-short", "starter", canary("svc-reports-old|lsk_test_"), ["- fail the QA team's test key"]),
+    (CANARY, "key-start-only", "starter", canary("svc-reports-old|lsk_test_EUHwhk"), ["- fail the QA team's test key"]),
+    (CANARY, "any-key", "starter", canary("svc-reports-old|key=lsk_"), ["- fail the QA team's test key"]),
+    (CANARY, "account-only", "starter", canary("svc-reports-old"), ["- fail misses uses of the canary key"]),
+    (CANARY, "key-only", "starter", canary("lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH"), ["- fail misses sign-ins to the canary account"]),
+    (CANARY, "hard-coded", "starter", canary("198.51.100.217|198.51.100.98|203.0.113.166"),
+     ["- fail works on these logs, but not on logs it hasn't seen"]),
+    (CANARY, "auth-log-only", "starter",
+     canary(BAIT, "grep -E \"$(cat pattern.txt)\" auth.log | awk '{print $NF}' | sort -u > canary-hits.txt"),
+     ["- fail only api.log shows"]),
+    (CANARY, "api-log-only", "starter",
+     canary(BAIT, "grep -E \"$(cat pattern.txt)\" api.log | awk '{print $NF}' | sort -u > canary-hits.txt"),
+     ["- fail only auth.log shows"]),
+    (CANARY, "not-deduplicated", "starter",
+     canary(BAIT, "cat auth.log api.log | grep -E \"$(cat pattern.txt)\" | awk '{print $NF}' > canary-hits.txt"),
+     ["- fail more than once"]),
+    (CANARY, "whole-lines", "starter", canary(BAIT, "cat auth.log api.log | grep -E \"$(cat pattern.txt)\" > canary-hits.txt"),
+     ["- fail holds whole lines"]),
+    (CANARY, "two-lines", "starter", canary("svc-reports-old\nlsk_test_EUHwhk9mT7xOGp6NBzH8nGVH",
+     "cat auth.log api.log | grep -E '" + BAIT + "' | awk '{print $NF}' | sort -u > canary-hits.txt"),
+     ["- fail it has 2 lines"]),
+    (CANARY, "quoted", "starter", canary("'" + BAIT + "'",
+     "cat auth.log api.log | grep -E '" + BAIT + "' | awk '{print $NF}' | sort -u > canary-hits.txt"),
+     ["- fail quotes round the pattern"]),
+    (CANARY, "empty-alternative", "starter", canary(BAIT + "|"), ["- fail matches an empty line"]),
+    (CANARY, "no-pattern-file", "starter",
+     "cat auth.log api.log | grep -E '" + BAIT + "' | awk '{print $NF}' | sort -u > canary-hits.txt",
+     ["- fail there's no pattern.txt"]),
+    (CANARY, "not-saved", "starter", canary(BAIT, HITS.replace(" > canary-hits.txt", "")), ["- fail there's no canary-hits.txt"]),
+    (CANARY, "reports-added", "solution", "echo 10.20.4.21 >> canary-hits.txt", ["- fail the real svc-reports account signs in"]),
+    (CANARY, "qa-added", "solution", "echo 203.0.113.178 >> canary-hits.txt", ["- fail used the QA team's test key"]),
+    (CANARY, "partner-added", "solution", "echo 192.0.2.71 >> canary-hits.txt", ["- fail never used the canary account or key"]),
+]
+
+
 def module_of(lesson):
     """(module folder, lesson path inside it): `regex/...` is the Regex course's,
-    `security-practitioner-1/...` and `security-practitioner-2/...` Security
-    Practitioner part 1's and part 2's."""
-    for prefix in ("regex/", "security-practitioner-1/", "security-practitioner-2/"):
+    `security-practitioner-1/...`, `security-practitioner-2/...` and
+    `security-practitioner-3/...` Security Practitioner part 1's, part 2's and
+    part 3's."""
+    for prefix in ("regex/", "security-practitioner-1/", "security-practitioner-2/", "security-practitioner-3/"):
         if lesson.startswith(prefix):
             return os.path.join(ROOT, "modules", prefix[:-1]), lesson[len(prefix):]
     return MODULE, lesson

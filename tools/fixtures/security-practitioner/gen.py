@@ -101,6 +101,35 @@ Part 2, Protecting data:
   different answer on one of the two lists. The solution's mask.txt and
   customers-masked.csv are written beside the lesson's solution.
 
+Part 3, Hardening and containment:
+
+- harden-sshd and harden-the-dock-server: sshd_config for each (the stock
+  Debian or Ubuntu file with each server's own lines), and each solution's.
+  Planted in harden-sshd (the tracking site's web server): a live
+  PermitRootLogin yes and a lower-case maxauthtries above the stock commented
+  lines, a commented #PasswordAuthentication yes with the live yes at the end,
+  and a later PermitRootLogin no that changes nothing (sshd takes the first
+  value). In harden-the-dock-server (the Geelong dock server): root allowed
+  with a key (prohibit-password), keyboard-interactive on under its old name
+  ChallengeResponseAuthentication, a Match block at the end turning passwords
+  back on for 10.20.0.0/16, ClientAliveCountMax 0, a second group in
+  AllowGroups and Banner none. Both are asserted through the checks' own
+  reader, modules/security-practitioner-3/_lib/sshdcheck.py.
+- risky-permissions: listing.txt (a saved ls -l of /srv/booking) and
+  check-data/listing.txt (/srv/tracking, never seen). Planted: files others
+  can write (-rwxrwxrwx, -rw-rw-rw-, -rw-r---w-, and -rwxr-xrwx in
+  check-data), o+w and sticky folders, symbolic links, group-writable files,
+  an ACL's +, and www-data owners (a pattern without ^ finds their w).
+  want.sh holds the answers and probe lines; every listed pattern mistake is
+  asserted to give other names on one of the two listings.
+- canary-hunt: auth.log and api.log for one night, check-data's for another.
+  Planted: three addresses that tried the canary account svc-reports-old or
+  used the honeytoken key, one in both logs, one in each log alone, some more
+  than once; the live svc-reports account's sign-ins; QA's own lsk_test_ key,
+  whose first six characters after the prefix are the honeytoken's, used from
+  inside and from one outside address. No answer reuses an address from part
+  2's fixtures.
+
 To add a chapter: write a function like part1_hashes() that calls write(), and
 add it to CHAPTERS.
 """
@@ -1744,7 +1773,545 @@ def part2_data():
     part2_data_mask()
 
 
-CHAPTERS = [part1_hashes, part1_weaknesses_secrets, part1_weaknesses_review, part2_signs, part2_ai, part2_data]
+# ---------------------------------------------------------------------------
+# Part 3, Hardening and containment
+# ---------------------------------------------------------------------------
+
+P3 = "modules/security-practitioner-3"
+CH12 = P3 + "/01-hardening-and-containment"
+SOL12 = P3 + "/solutions/01-hardening-and-containment"
+HARDEN = "02-harden-sshd"
+PERMS = "03-risky-permissions"
+CANARY = "06-canary-hunt"
+DOCK = "11-harden-the-dock-server"
+
+# The stock sshd_config both servers started from, as a Debian or Ubuntu
+# server ships it (no Include line, so the file is the whole config). Each
+# server's own lines are put in at the {marks}.
+SSHD_STOCK = """\
+# This is the sshd server system-wide configuration file.  See
+# sshd_config(5) for more information.
+
+# The strategy used for options in the default sshd_config shipped with
+# OpenSSH is to specify options with their default value where
+# possible, but leave them commented.  Uncommented options override the
+# default value.
+{top}
+#Port 22
+#AddressFamily any
+#ListenAddress 0.0.0.0
+#ListenAddress ::
+
+#HostKey /etc/ssh/ssh_host_rsa_key
+#HostKey /etc/ssh/ssh_host_ecdsa_key
+#HostKey /etc/ssh/ssh_host_ed25519_key
+
+# Ciphers and keying
+#RekeyLimit default none
+
+# Logging
+#SyslogFacility AUTH
+#LogLevel INFO
+
+# Authentication:
+
+#LoginGraceTime 2m
+{root}
+#StrictModes yes
+{tries}
+#MaxSessions 10
+
+#PubkeyAuthentication yes
+
+# Expect .ssh/authorized_keys2 to be disregarded by default in future.
+#AuthorizedKeysFile	.ssh/authorized_keys .ssh/authorized_keys2
+
+#AuthorizedPrincipalsFile none
+
+#AuthorizedKeysCommand none
+#AuthorizedKeysCommandUser nobody
+
+# For this to work you will also need host keys in /etc/ssh/ssh_known_hosts
+#HostbasedAuthentication no
+# Change to yes if you don't trust ~/.ssh/known_hosts for
+# HostbasedAuthentication
+#IgnoreUserKnownHosts no
+# Don't read the user's ~/.rhosts and ~/.shosts files
+#IgnoreRhosts yes
+
+# To disable tunneled clear text passwords, change to no here!
+{password}
+#PermitEmptyPasswords no
+
+# Change to yes to enable challenge-response passwords (beware issues with
+# some PAM modules and threads)
+{kbd}
+
+# Kerberos options
+#KerberosAuthentication no
+#KerberosOrLocalPasswd yes
+#KerberosTicketCleanup yes
+#KerberosGetAFSToken no
+
+# GSSAPI options
+#GSSAPIAuthentication no
+#GSSAPICleanupCredentials yes
+#GSSAPIStrictAcceptorCheck yes
+
+# Set this to 'yes' to enable PAM authentication, account processing,
+# and session processing. If this is enabled, PAM authentication will
+# be allowed through the KbdInteractiveAuthentication and
+# PasswordAuthentication.  Depending on your PAM configuration,
+# PAM authentication via KbdInteractiveAuthentication may bypass
+# the setting of "PermitRootLogin prohibit-password".
+# If you just want the PAM account and session checks to run without
+# PAM authentication, then enable this but set PasswordAuthentication
+# and KbdInteractiveAuthentication to 'no'.
+UsePAM yes
+
+#AllowAgentForwarding yes
+#AllowTcpForwarding yes
+#GatewayPorts no
+X11Forwarding yes
+#X11DisplayOffset 10
+#X11UseLocalhost yes
+#PermitTTY yes
+PrintMotd no
+#PrintLastLog yes
+#TCPKeepAlive yes
+#PermitUserEnvironment no
+#Compression delayed
+{alive}
+#UseDNS no
+#PidFile /run/sshd.pid
+#MaxStartups 10:30:100
+#PermitTunnel no
+#ChrootDirectory none
+#VersionAddendum none
+
+# no default banner path
+{banner}
+
+# Allow client to pass locale environment variables
+AcceptEnv LANG LC_*
+
+# override default of no subsystems
+Subsystem	sftp	/usr/lib/openssh/sftp-server
+
+# Example of overriding settings on a per-user basis
+#Match User anoncvs
+#	X11Forwarding no
+#	AllowTcpForwarding no
+#	PermitTTY no
+#	ForceCommand cvs server
+{end}"""
+
+# harden-sshd: the tracking site's web server. Its traps: a live
+# PermitRootLogin yes and a lower-case maxauthtries above the stock commented
+# lines, so a value written lower down (or uncommented in its stock place)
+# loses to them; a commented #PasswordAuthentication yes that sets nothing,
+# with the live yes at the end; a later "PermitRootLogin no" that changes
+# nothing.
+TRACK_SSHD = dict(
+    top="""
+# Larkspur: set when the tracking site moved to this server, 2024
+Port 22
+PermitRootLogin yes
+maxauthtries 6
+""",
+    root="#PermitRootLogin prohibit-password",
+    tries="#MaxAuthTries 6",
+    password="#PasswordAuthentication yes",
+    kbd="KbdInteractiveAuthentication no",
+    alive="#ClientAliveInterval 0\n#ClientAliveCountMax 3",
+    banner="#Banner none",
+    end="""
+# From the server's install image
+PasswordAuthentication yes
+
+# Added by Sam, 2026-10-30: no root sign-in
+PermitRootLogin no
+""",
+)
+TRACK_SOLVED = dict(TRACK_SSHD)
+TRACK_SOLVED["top"] = TRACK_SSHD["top"].replace("PermitRootLogin yes", "PermitRootLogin no").replace(
+    "maxauthtries 6", "MaxAuthTries 3")
+TRACK_SOLVED["end"] = TRACK_SSHD["end"].replace("PasswordAuthentication yes", "PasswordAuthentication no")
+
+# harden-the-dock-server: the Geelong depot's dock server, on an older
+# release. Its traps differ from harden-sshd's: root allowed with a key
+# (prohibit-password); keyboard-interactive on under its old name,
+# ChallengeResponseAuthentication, so a KbdInteractiveAuthentication no added
+# lower down loses to it; a Match block at the end that turns passwords back
+# on for inside addresses, after which anything appended applies only to
+# those connections; ClientAliveCountMax 0, which since OpenSSH 8.2 turns the
+# dropping off; a second group in AllowGroups; and Banner none.
+DOCK_SSHD = dict(
+    top="""
+# Larkspur: who may sign in to the Geelong dock server
+AllowGroups ops dock-staff
+""",
+    root="PermitRootLogin prohibit-password",
+    tries="MaxAuthTries 6",
+    password="PasswordAuthentication no",
+    kbd="ChallengeResponseAuthentication yes",
+    alive="ClientAliveInterval 600\nClientAliveCountMax 0",
+    banner="Banner none",
+    end="""
+# The label printers' upload tool signs in from inside the
+# network with a password (Sam, 2025-06-12)
+Match Address 10.20.0.0/16
+	PasswordAuthentication yes
+""",
+)
+DOCK_SOLVED = dict(
+    DOCK_SSHD,
+    top=DOCK_SSHD["top"].replace("AllowGroups ops dock-staff", "AllowGroups ops"),
+    root="PermitRootLogin no",
+    tries="MaxAuthTries 3",
+    kbd="KbdInteractiveAuthentication no",
+    alive="ClientAliveInterval 300\nClientAliveCountMax 3",
+    banner="Banner /etc/issue.net",
+    end="",
+)
+
+
+def sshd_text(parts):
+    return SSHD_STOCK.format(**parts)
+
+
+def sshd_lib():
+    sys.path.insert(0, os.path.join(ROOT, P3, "_lib"))
+    import sshdcheck  # noqa: E402
+    return sshdcheck
+
+
+def part3_hardening_sshd():
+    lib = sshd_lib()
+    track, track_ok = sshd_text(TRACK_SSHD), sshd_text(TRACK_SOLVED)
+    dock, dock_ok = sshd_text(DOCK_SSHD), sshd_text(DOCK_SOLVED)
+    # Every planted trap is really there, and each solution clears it, read
+    # the way the checks read it (sshdcheck, as sshd does).
+    s, _ = lib.parse(track)
+    assert lib.first_global(s, "permitrootlogin").value == "yes"
+    assert lib.first_global(s, "maxauthtries").value == "6"
+    assert lib.first_global(s, "passwordauthentication").value == "yes"
+    assert len(lib.later_globals(s, "permitrootlogin", lib.first_global(s, "permitrootlogin"))) == 1
+    s, m = lib.parse(track_ok)
+    assert not m
+    assert [lib.first_global(s, k).value for k in ("permitrootlogin", "passwordauthentication", "maxauthtries")] == ["no", "no", "3"]
+    s, m = lib.parse(dock)
+    assert len(m) == 1
+    assert lib.first_global(s, "permitrootlogin").value == "prohibit-password"
+    kbd = lib.first_global(s, "kbdinteractiveauthentication")
+    assert kbd.value == "yes" and kbd.old_name
+    assert lib.in_matches(s, "passwordauthentication")[0].value == "yes"
+    assert lib.first_global(s, "clientalivecountmax").value == "0"
+    assert lib.first_global(s, "allowgroups").args == ["ops", "dock-staff"]
+    assert lib.first_global(s, "banner").value == "none"
+    s, m = lib.parse(dock_ok)
+    assert not m
+    assert lib.first_global(s, "allowgroups").args == ["ops"]
+    assert lib.first_global(s, "banner").value == "/etc/issue.net"
+    for t in (track, track_ok, dock, dock_ok):
+        assert 100 <= t.count("\n") <= 135, t.count("\n")
+    write(f"{CH12}/{HARDEN}/sshd_config", track)
+    write(f"{SOL12}/{HARDEN}/sshd_config", track_ok)
+    write(f"{CH12}/{DOCK}/sshd_config", dock)
+    write(f"{SOL12}/{DOCK}/sshd_config", dock_ok)
+    for label, text_ in (("harden-sshd", track), ("harden-the-dock-server", dock)):
+        for st in lib.parse(text_)[0]:
+            if st.key in ("permitrootlogin", "passwordauthentication", "kbdinteractiveauthentication",
+                          "maxauthtries", "clientaliveinterval", "clientalivecountmax", "allowgroups",
+                          "banner"):
+                FACTS.append(f"{label}: line {st.line} {st.written} {' '.join(st.args)}"
+                             + (f" (Match from line {st.block})" if st.block else ""))
+
+
+# --- risky-permissions -------------------------------------------------------
+
+# A saved `ls -l` of /srv/booking on one of booking's three cloud servers
+# (GNU ls's long form). Each entry: (mode, links, owner, group, size, date,
+# name). Planted: three files others can write (-rwxrwxrwx, -rw-rw-rw- and
+# -rw-r---w-, where only others can); an o+w folder and a sticky o+w folder;
+# two symbolic links (always lrwxrwxrwx); files only their group can write;
+# a file with an ACL (a + after the mode); and files owned by www-data, so a
+# pattern without ^ finds a w in the owner column.
+LISTING_A = [
+    ("-rw-r--r--", 1, "booking", "booking", 612, "Oct 14 09:20", "README.txt"),
+    ("-rw-r--r--", 1, "booking", "booking", 8, "Nov  1 08:02", "VERSION"),
+    ("-rw-r--r--", 1, "booking", "booking", 1840, "Sep 30 16:41", "app.py"),
+    ("-rw-rw-r--", 1, "booking", "ops", 2215, "Nov  1 08:02", "booking.conf"),
+    ("lrwxrwxrwx", 1, "booking", "booking", 19, "Nov  1 08:02", "current -> releases/2026-11-01"),
+    ("-rw-r--r--", 1, "booking", "booking", 744, "Oct  2 11:05", "crontab.txt"),
+    ("-rw-r--r--", 1, "booking", "booking", 3310, "Oct 21 14:12", "depots.csv"),
+    ("-rwxrwxr-x", 1, "booking", "ops", 1290, "Oct 28 17:33", "deploy.sh"),
+    ("-rw-r--r--", 1, "www-data", "www-data", 5430, "Oct  9 10:47", "favicon.ico"),
+    ("-rw-r--r--", 1, "booking", "booking", 512, "Sep 30 16:41", "gunicorn.conf.py"),
+    ("-rwxr-xr-x", 1, "booking", "booking", 388, "Oct  2 11:05", "healthcheck.sh"),
+    ("-rw-r--r--", 1, "booking", "booking", 1964, "Jul 15 09:30", "holidays.csv"),
+    ("-rw-r--r--", 1, "www-data", "www-data", 2874, "Oct 30 12:18", "index.html"),
+    ("drwxr-x---", 2, "booking", "ops", 4096, "Aug 19 10:02", "keys"),
+    ("lrwxrwxrwx", 1, "booking", "booking", 16, "Sep 30 16:40", "logs -> /var/log/booking"),
+    ("-rwxrwxrwx", 1, "booking", "booking", 1517, "Oct 27 22:10", "nightly-export.sh"),
+    ("-rw-rw-rw-", 1, "booking", "booking", 932, "Oct 31 15:26", "rates.conf"),
+    ("drwxr-xr-x", 7, "booking", "booking", 4096, "Nov  1 08:02", "releases"),
+    ("-rw-r--r--", 1, "booking", "booking", 341, "Sep 30 16:41", "requirements.txt"),
+    ("-rw-r--r--", 1, "www-data", "www-data", 66, "Oct  9 10:47", "robots.txt"),
+    ("-rw-r--r--+", 1, "booking", "ops", 1022, "Oct 12 13:58", "audit.cfg"),
+    ("-rw-rw----", 1, "booking", "ops", 45056, "Nov  3 06:00", "slots.db"),
+    ("drwxr-xr-x", 4, "www-data", "www-data", 4096, "Oct 30 12:18", "static"),
+    ("drwxrwxrwt", 3, "root", "root", 4096, "Nov  3 06:40", "tmp"),
+    ("-rw-r---w-", 1, "booking", "booking", 2381, "Nov  2 19:44", "upload-notes.txt"),
+    ("drwxrwxrwx", 2, "booking", "booking", 4096, "Nov  3 05:12", "uploads"),
+    ("-rw-r--r--", 1, "booking", "booking", 1203, "Oct 21 14:12", "vehicles.csv"),
+    ("-rw-rw-r--", 1, "booking", "ops", 677, "Oct 28 17:33", "workers.conf"),
+    ("-rw-r--r--", 1, "www-data", "www-data", 1488, "Oct 30 12:18", "wrap.css"),
+]
+
+# Another server's listing, /srv/tracking on the tracking site's web server,
+# which the learner never sees: other names, the same kinds of edge, and two
+# files others can write (one of them -rwxr-xrwx).
+LISTING_B = [
+    ("-rw-r--r--", 1, "track", "track", 455, "Oct 20 10:15", "NOTES.txt"),
+    ("-rw-r--r--", 1, "track", "track", 2306, "Oct 29 09:12", "app.ini"),
+    ("lrwxrwxrwx", 1, "track", "track", 18, "Oct 29 09:12", "app -> builds/2026-10-29"),
+    ("drwxr-xr-x", 5, "track", "track", 4096, "Oct 29 09:12", "builds"),
+    ("drwxrwxrwx", 2, "track", "track", 4096, "Nov  3 04:51", "cache"),
+    ("-rw-rw-r--", 1, "track", "ops", 1180, "Oct 25 13:40", "cron.conf"),
+    ("-rwxr-xrwx", 1, "track", "track", 904, "Oct 31 23:02", "purge.sh"),
+    ("-rw-r--r--", 1, "www-data", "www-data", 3920, "Oct 18 16:22", "offline.html"),
+    ("-rw-r--r--+", 1, "track", "ops", 640, "Oct 12 08:31", "acl.list"),
+    ("drwxrwxrwt", 2, "root", "root", 4096, "Nov  3 06:30", "scratch"),
+    ("-rw-rw-rw-", 1, "track", "track", 271, "Nov  2 18:05", "suburbs.map"),
+    ("-rw-r--r--", 1, "www-data", "www-data", 812, "Oct 18 16:22", "web.css"),
+    ("lrwxrwxrwx", 1, "track", "track", 15, "Oct  1 07:44", "log -> /var/log/track"),
+    ("-rwxrwxr-x", 1, "track", "ops", 733, "Oct 25 13:40", "rotate.sh"),
+]
+
+
+def ls_lines(entries, total):
+    """`ls -l` lines, its columns padded as GNU ls pads them."""
+    w_links = max(len(str(e[1])) for e in entries)
+    w_owner = max(len(e[2]) for e in entries)
+    w_group = max(len(e[3]) for e in entries)
+    w_size = max(len(str(e[4])) for e in entries)
+    w_mode = max(len(e[0]) for e in entries)
+    out = [f"total {total}"]
+    # Sorted by name as ls sorts with LC_ALL=C: capitals first.
+    for mode, links, owner, group, size, date, name in sorted(entries, key=lambda e: e[6]):
+        out.append(f"{mode:<{w_mode}} {links:>{w_links}} {owner:<{w_owner}} {group:<{w_group}} "
+                   f"{size:>{w_size}} {date} {name}")
+    return out
+
+
+# The rule the lesson teaches, in Python's re: a file (-), any seven
+# characters, then w in place nine (others can write).
+PERM_RE = r"^-.{7}w"
+PERM_MISTAKES = {
+    "no type": r"^.{8}w",  # folders and links too
+    "no anchor": r"-.{7}w",  # a w after the permissions (www-data)
+    "group": r"^-.{4}w",  # place six: group write
+    "one short": r"^-.{6}w",  # place eight, others' read: nothing
+    "one too far": r"^-.{8}w",  # place ten
+    "all three": r"^-rw.rw.rw",  # only files everyone can read and write
+}
+
+
+def last_field(line):
+    return line.split()[-1]
+
+
+def perm_answers(lines, pattern=PERM_RE):
+    rx = re.compile(pattern)
+    return sorted({last_field(l) for l in lines if rx.search(l)})
+
+
+def part3_hardening_perms():
+    a = ls_lines(LISTING_A, 312)
+    b = ls_lines(LISTING_B, 196)
+    ra, rb = perm_answers(a), perm_answers(b)
+    assert ra == ["nightly-export.sh", "rates.conf", "upload-notes.txt"], ra
+    assert rb == ["purge.sh", "suburbs.map"], rb
+    assert 28 <= len(a) <= 32
+    for label, pat in PERM_MISTAKES.items():
+        assert perm_answers(a, pat) != ra or perm_answers(b, pat) != rb, label
+    write(f"{CH12}/{PERMS}/listing.txt", text(a))
+    write(f"{CH12}/{PERMS}/check-data/listing.txt", text(b))
+    folders_a = sorted(e[6] for e in LISTING_A if e[0].startswith("d") and e[0][8] == "w")
+    links_a = sorted(e[6].split(" -> ")[0] for e in LISTING_A if e[0].startswith("l"))
+    targets_a = sorted(e[6].split(" -> ")[1] for e in LISTING_A if e[0].startswith("l"))
+    group_a = sorted(e[6] for e in LISTING_A if e[0].startswith("-") and e[0][5] == "w" and e[0][8] != "w")
+    probe = "{} 1 booking booking  812 Nov  2 23:14 {}"
+    write_want(f"{CH12}/{PERMS}/check-data/want.sh",
+               ["# The planted answers and probe lines for check.sh, sourced from it:",
+                "# _a for the starter's listing.txt, _b for check-data's."],
+               [("files_a", ra), ("files_b", rb), ("folders_a", folders_a), ("links_a", links_a),
+                ("targets_a", targets_a), ("group_a", group_a),
+                ("probe_rw", probe.format("-rw-rw-rw-", "a.conf")),
+                ("probe_rwx", probe.format("-rwxrwxrwx", "b.sh")),
+                ("probe_others", probe.format("-rw-r---w-", "c.txt")),
+                ("probe_acl", probe.format("-rw-rw-rw-+", "d.cfg")),
+                ("decoy_folder", probe.format("drwxrwxrwx", "inbox")),
+                ("decoy_sticky", probe.format("drwxrwxrwt", "spool")),
+                ("decoy_link", probe.format("lrwxrwxrwx", "latest -> builds/7")),
+                ("decoy_group", probe.format("-rw-rw-r--", "e.conf")),
+                ("decoy_group_x", probe.format("-rwxrwxr-x", "f.sh")),
+                ("decoy_others_x", probe.format("-rw-r--r-x", "g.sh")),
+                ("decoy_owner", "-rw-r--r-- 1 www-data www-data  812 Nov  2 23:14 h.html"),
+                ("decoy_total", "total 312")])
+    write(f"{SOL12}/{PERMS}/pattern.txt", PERM_RE + "\n")
+    write(f"{SOL12}/{PERMS}/world-writable.txt", text(ra))
+    FACTS.append("risky-permissions: " + ", ".join(ra) + "; check-data " + ", ".join(rb))
+
+
+# --- canary-hunt -------------------------------------------------------------
+
+CANARY_ACCOUNT = "svc-reports-old"
+LIVE_REPORTS = "svc-reports"
+
+
+def part2_addresses():
+    """Every address in part 2's generated files, so canary-hunt's answers
+    reuse none of them."""
+    found = set()
+    for path, body in FILES.items():
+        if path.startswith("modules/security-practitioner-2/"):
+            found.update(re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", body))
+    return found
+
+
+def api_line(t, method, path, status, key, ip):
+    return f"{t.isoformat()} api: {method} {path} {status} key={key} from {ip}"
+
+
+def canary_night(rng, start, canary_key, qa_key, live_keys, partners, hits, qa_ips):
+    """(auth lines, api lines). hits: (ip, account tries, key uses)."""
+    staff = staff_accounts(rng, 40)
+    auth = []
+    for _ in range(150):
+        auth.append(ok(rng.pick(staff), OFFICE))
+    for acct in staff[5:11]:
+        auth.append(failed(acct, OFFICE))
+    homes = customers(rng, 18, [h[0] for h in hits] + partners + qa_ips)
+    for ip in homes:
+        acct = rng.pick(staff)
+        for _ in range(1 + rng.below(3)):
+            auth.append(ok(acct, ip))
+    # The live reports account signs in from the reports server all night,
+    # and once from the head office.
+    for _ in range(14):
+        auth.append(ok(LIVE_REPORTS, "10.20.4.21"))
+    auth.append(failed(LIVE_REPORTS, "10.20.4.21"))
+    auth.append(ok(LIVE_REPORTS, OFFICE))
+    shuffle(rng, auth)
+    tries = []
+    for ip, n, _ in hits:
+        tries += [failed(CANARY_ACCOUNT, ip) for _ in range(n)]
+    auth = insert_spread(rng, auth, tries)
+    api = []
+    paths = ["/v1/parcels/LK-2041{:02d}", "/v1/manifests/today", "/v1/slots?depot=geelong",
+             "/v1/slots?depot=brisbane", "/v1/parcels/LK-2042{:02d}"]
+    for _ in range(250):
+        i = rng.below(len(live_keys))
+        p = rng.pick(paths)
+        if "{" in p:
+            p = p.format(rng.below(90) + 10)
+        api.append(("GET", p, 200, live_keys[i], partners[i]))
+    for ip in qa_ips:
+        for _ in range(12):
+            api.append(("GET", rng.pick(["/v1/slots?depot=geelong", "/v1/manifests/today"]), 200, qa_key, ip))
+    shuffle(rng, api)
+    uses = []
+    for ip, _, n in hits:
+        uses += [("GET", rng.pick(["/v1/manifests/today", "/v1/parcels/LK-204188", "/v1/customers"]),
+                  401, canary_key, ip) for _ in range(n)]
+    api = insert_spread(rng, api, uses)
+    return ([f"{t.isoformat()} {m}" for t, m in timed(auth, start, rng, (20, 90))],
+            [api_line(t, *e) for t, e in timed(api, start, rng, (15, 70))])
+
+
+def canary_answers(lines, pattern):
+    rx = re.compile(pattern)
+    return sorted({last_field(l) for l in lines if rx.search(l)})
+
+
+def part3_hardening_canary():
+    rng = Lcg(1201)
+    canary_key = "lsk_test_" + key_body(rng, 24, True)
+    while True:
+        # QA's real test key: another lsk_test_ key whose first six
+        # characters after the prefix are the canary's, so a pattern with
+        # the key cut short finds QA's runs too.
+        qa_key = "lsk_test_" + canary_key[9:15] + key_body(rng, 18, True)
+        if qa_key != canary_key:
+            break
+    live_keys = ["lsk_live_" + key_body(rng, 24, True) for _ in range(4)]
+    used = part2_addresses()
+    hits_a = [("198.51.100.217", 3, 2), ("203.0.113.166", 2, 0), ("198.51.100.98", 0, 4)]
+    hits_b = [("203.0.113.214", 2, 3), ("198.51.100.188", 4, 0), ("203.0.113.94", 0, 2)]
+    partners_a = ["192.0.2.71", "203.0.113.134", "198.51.100.152", "203.0.113.30"]
+    partners_b = ["192.0.2.71", "203.0.113.134", "198.51.100.152", "203.0.113.30"]
+    qa_a = ["10.20.7.33", "203.0.113.178"]
+    qa_b = ["10.20.7.33", "198.51.100.44"]
+    for ip, _, _ in hits_a + hits_b:
+        assert ip not in used, ip
+        assert not any(related(ip, x) for x in partners_a + qa_a + qa_b + [OFFICE] if x != ip), ip
+    auth_a, api_a = canary_night(rng, datetime(2026, 11, 2, 22, 0, 0, tzinfo=AEDT), canary_key, qa_key,
+                                 live_keys, partners_a, hits_a, qa_a)
+    auth_b, api_b = canary_night(rng, datetime(2026, 10, 26, 22, 0, 0, tzinfo=AEDT), canary_key, qa_key,
+                                 live_keys, partners_b, hits_b, qa_b)
+    good = f"{CANARY_ACCOUNT}|{canary_key}"
+    ra = canary_answers(auth_a + api_a, good)
+    rb = canary_answers(auth_b + api_b, good)
+    assert ra == sorted(h[0] for h in hits_a), ra
+    assert rb == sorted(h[0] for h in hits_b), rb
+    # Each likely mistake gives other addresses.
+    assert canary_answers(auth_a, good) != ra and canary_answers(api_a, good) != ra
+    assert canary_answers(auth_a + api_a, f"{LIVE_REPORTS}|{canary_key}") != ra
+    assert canary_answers(auth_a + api_a, f"{CANARY_ACCOUNT}|lsk_test_") != ra
+    assert canary_answers(auth_a + api_a, f"{CANARY_ACCOUNT}|{canary_key[:15]}") != ra
+    for lines in (auth_a, api_a, auth_b, api_b):
+        assert all(len(l.split()) >= 7 for l in lines)
+    assert 200 <= len(auth_a) <= 320 and 250 <= len(api_a) <= 340, (len(auth_a), len(api_a))
+    write(f"{CH12}/{CANARY}/auth.log", text(auth_a))
+    write(f"{CH12}/{CANARY}/api.log", text(api_a))
+    write(f"{CH12}/{CANARY}/check-data/auth.log", text(auth_b))
+    write(f"{CH12}/{CANARY}/check-data/api.log", text(api_b))
+    in_auth = canary_answers(auth_a, good)
+    in_api = canary_answers(api_a, good)
+    reports = sorted({last_field(l) for l in auth_a if f" {LIVE_REPORTS} " in l})
+    qa = sorted({last_field(l) for l in api_a if qa_key in l})
+    write_want(f"{CH12}/{CANARY}/check-data/want.sh",
+               ["# The planted answers and probe lines for check.sh, sourced from it:",
+                "# _a for the starter's logs, _b for check-data's."],
+               [("hits_a", ra), ("hits_b", rb), ("auth_only_a", sorted(set(in_auth) - set(in_api))),
+                ("api_only_a", sorted(set(in_api) - set(in_auth))), ("reports_a", reports),
+                ("qa_a", qa), ("canary_key", canary_key),
+                ("probe_account", f"2026-11-03T01:02:03+11:00 auth: sign-in failed for {CANARY_ACCOUNT} from 192.0.2.250"),
+                ("probe_key", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/customers", 401,
+                                       canary_key, "192.0.2.251")),
+                ("decoy_reports", f"2026-11-03T01:02:03+11:00 auth: sign-in ok for {LIVE_REPORTS} from 10.20.4.21"),
+                ("decoy_reports_failed",
+                 f"2026-11-03T01:02:03+11:00 auth: sign-in failed for {LIVE_REPORTS} from 10.20.4.21"),
+                ("decoy_qa", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/manifests/today", 200,
+                                      qa_key, "10.20.7.33")),
+                ("decoy_live", api_line(datetime(2026, 11, 3, 1, 2, 3, tzinfo=AEDT), "GET", "/v1/manifests/today", 200,
+                                        live_keys[0], "192.0.2.71"))])
+    write(f"{SOL12}/{CANARY}/pattern.txt", good + "\n")
+    write(f"{SOL12}/{CANARY}/canary-hits.txt", text(ra))
+    FACTS.append(f"canary-hunt: key {canary_key}; QA key {qa_key}")
+    FACTS.append("canary-hunt: hits " + ", ".join(ra) + "; check-data " + ", ".join(rb))
+
+
+def part3_hardening():
+    part3_hardening_sshd()
+    part3_hardening_perms()
+    part3_hardening_canary()
+
+
+CHAPTERS = [part1_hashes, part1_weaknesses_secrets, part1_weaknesses_review, part2_signs, part2_ai, part2_data,
+            part3_hardening]
 
 
 def main(argv):
