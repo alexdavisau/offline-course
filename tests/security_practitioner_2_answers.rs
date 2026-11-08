@@ -1606,9 +1606,11 @@ fn backup_types_answer() {
     );
 }
 
-/// incremental-restore: N(4). Sunday's full and the Monday, Tuesday and
-/// Wednesday night incrementals. The differential count (2), one too few
-/// or too many, and the full alone fail.
+/// incremental-restore: N(4). Failure on Saturday morning with Thursday
+/// night's incremental unreadable: Sunday's full and the Monday, Tuesday and
+/// Wednesday incrementals, where the chain stops. Skipping the bad set and
+/// applying Friday's (5), every night as if Thursday's could be read (6),
+/// Saturday night's (7), one too few and the differential count fail.
 #[test]
 fn incremental_restore_answer() {
     let m = module();
@@ -1625,7 +1627,7 @@ fn incremental_restore_answer() {
             "about 4",
             "4 backup sets",
         ],
-        &["2", "3", "5", "1", "6", "0", "3 or 4", "4 and 5", ""],
+        &["5", "6", "7", "3", "2", "1", "0", "3 or 4", "4 and 5", ""],
     );
 }
 
@@ -1655,10 +1657,11 @@ fn mtbf_and_mttr_answer() {
     );
 }
 
-/// availability-maths: N(99.0), a percentage to one decimal place. 500 ÷
-/// 505 = 0.990099…; 99 is the same number and passes. The unrounded value,
-/// two decimal places, the fraction, the downtime and the upside-down
-/// division fail.
+/// availability-maths: N(96.2), a percentage to one decimal place. 500 ÷
+/// 520 = 0.961538…. The shortcut 1 - MTTR / MTBF, or 0.96 rounded early
+/// (96.0, 96), truncation (96.1), too many places (96.15, 96.1538, 96.154:
+/// `number` takes the value exactly, so they fail), the fraction, the
+/// downtime, the upside-down division and other chapter answers fail.
 #[test]
 fn availability_maths_answer() {
     let m = module();
@@ -1666,23 +1669,22 @@ fn availability_maths_answer() {
         &m,
         "08-availability-maths",
         &[
-            "99.0",
-            "99.0%",
-            "99",
-            "99%",
-            "99.00",
-            "99.0 %",
-            "99.0 percent",
-            "about 99.0",
+            "96.2",
+            "96.2%",
+            "96.2 %",
+            "96.20",
+            "about 96.2",
+            "96.2 percent",
         ],
         &[
-            "99.01", "99.0099", "99.009", "0.99", "0.990", "1.0", "1", "101.0", "99.1", "99.5",
-            "98.0", "0.0099", "",
+            "96.0", "96", "96.1", "96.15", "96.1538", "96.154", "0.962", "0.96", "3.8", "104.0",
+            "99.0", "97.1", "",
         ],
     );
 }
 
-/// recovery-plan: box 1 hot (never warm, cold, hot standby or "hot or
+/// recovery-plan: box 1 hot (a hot standby site too; never warm, cold, a
+/// bare hot standby or "hot or
 /// warm"); box 2 5 sets (never 4, 6 or the differential count 2); box 3
 /// 400 hours (never one server's 133.3 or the swapped division); box 4 12
 /// hours (never the total or the middle repair); box 5 ransomware or what it
@@ -1713,6 +1715,16 @@ fn recovery_plan_answers() {
             "hot recovery site",
             "hot DR site",
             "the hot site",
+            "hot standby site",
+            "a hot standby site",
+            "hot-site",
+            "hot site to meet the RTO",
+            "hot site for a 30 minute RTO",
+            "hot site given the 30 minute RTO",
+            "hot site at Melbourne",
+            "hot site, 30 minute RTO",
+            "hot site: running in minutes",
+            "hot - RTO is 30 minutes",
         ],
         &[
             "warm",
@@ -1722,7 +1734,8 @@ fn recovery_plan_answers() {
             "cold site",
             "hot standby",
             "a hot standby",
-            "hot standby site",
+            "hot standby server",
+            "warm site to meet the RTO",
             "hot or warm",
             "hot and warm",
             "warm, not hot",
@@ -1790,6 +1803,22 @@ fn recovery_plan_answers() {
             "a rogue admin deleting them",
             "deletion by a rogue admin",
             "someone deleting them",
+            "deletion, even by admins",
+            "deletion even by admins",
+            "being deleted, even by an administrator",
+            "changes or deletion, even by admins",
+            "ransomware or an attacker with stolen admin rights",
+            "ransomware or an attacker",
+            "ransomware or hackers",
+            "ransomware and insiders",
+            "ransomware or rogue admins",
+            "deleted or changed",
+            "changed or deleted",
+            "encrypted by ransomware",
+            "encryption or deletion by ransomware",
+            "deletion or encryption by ransomware",
+            "deletions",
+            "being changed or deleted for 30 days",
         ],
         &[
             "malware",
@@ -1811,6 +1840,10 @@ fn recovery_plan_answers() {
             "deletion and fire",
             "ransomware or fire",
             "fire, deletion",
+            "an attacker with stolen admin rights",
+            "attackers or fire",
+            "an attacker",
+            "even by admins",
             "",
         ],
     );
@@ -1842,6 +1875,12 @@ fn recovery_plan_answers() {
             "UPS then generator",
             "a UPS bridging to a generator",
             "UPS + generator",
+            "a UPS for the gap and a generator",
+            "a UPS bridging the gap until the generator starts",
+            "UPS and a generator for 8 hours",
+            "a generator: UPS batteries only last minutes",
+            "generator - 8 hours is too long for a UPS",
+            "a generator for eight hours",
         ],
         &[
             "UPS",
@@ -1861,6 +1900,8 @@ fn recovery_plan_answers() {
             "solar panels and batteries",
             "a generator or a UPS",
             "UPS or generator",
+            "a UPS for the gap",
+            "a UPS, 8 hours",
             "",
         ],
     );

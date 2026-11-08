@@ -31,7 +31,7 @@ why = "It does stop sending it requests, and that's the problem: the other two g
 
 [[check.items]]
 label = "Item 2"
-question = """Last month a faulty update from one virtualisation platform's maker crashed every server on that platform at Larkspur's cloud provider for six hours. Booking was down the whole time, though its three servers sat in separate data centres of the provider's Sydney region.
+question = """Last month a faulty update from the maker of the virtualisation platform that Larkspur's cloud provider uses in every region crashed every server on it for six hours. Booking was down the whole time, though its three servers sat in separate data centres of the provider's Sydney region.
 
 Which change would have kept booking running?"""
 hint = "what did every server that crashed have in common?"

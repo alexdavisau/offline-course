@@ -17,7 +17,7 @@ Two **recovery metrics** describe how often something breaks and how quickly it'
 - **MTBF** (mean time between failures) = total operating hours ÷ number of failures. For a group of devices, add up every device's hours first: 10 devices running 30 hours each is 300 operating hours, however the failures fall among them.
 - **MTTR** (mean time to repair) = total repair time ÷ number of repairs. Three repairs taking 1, 2 and 6 hours give 9 ÷ 3 = 3 hours.
 
-A higher MTBF means fewer failures; a lower MTTR means quicker fixes. Both feed recovery planning beside RTO and RPO: the MTTR should sit well inside the RTO, and a low MTBF shows where spares or redundancy would pay.
+A higher MTBF means fewer failures; a lower MTTR means quicker fixes. Both feed recovery planning beside RTO and RPO: where nothing takes over, the MTTR must sit inside the RTO; where a standby takes over, it's how long you run without a spare. A low MTBF shows where spares or redundancy would pay.
 
 ## Example
 

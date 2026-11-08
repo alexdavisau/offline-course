@@ -13,8 +13,8 @@ Which set-up meets both targets at the lowest cost?"""
 hint = "the 12 hours picks the kind of site. What decides how many scans are lost?"
 
 [[check.items.options]]
-text = "a hot site, as only a hot site can lose under an hour of scans"
-why = "A hot site would meet both targets, at the highest price. The hour is the RPO, and it's met by how often the data is copied, not by the kind of site."
+text = "a hot site, kept in step with the live app at all times"
+why = "It would meet both targets, at the highest price. The hour is an RPO, met by copying the data hourly, which a warm site can take too."
 
 [[check.items.options]]
 text = "a warm site, with the backups copied to it every hour"
@@ -81,15 +81,15 @@ why = "A backup is data, not a place to run it: something must still give the se
 
 ## Concept
 
-After a disaster, **disaster recovery** (Security basics) brings a system back somewhere else: a **recovery site**, a building or another cloud region. Three kinds, by readiness:
+**Business continuity** keeps the business working through a disaster; **disaster recovery** (both Security basics) brings systems back at a **recovery site**: a building or another cloud region. Three kinds, by readiness:
 
 - **Hot**: a running copy with current data. Back in minutes, at nearly the cost of the original.
-- **Warm**: hardware and network ready; the data is restored from the latest copy. Back in hours to a day.
+- **Warm**: hardware and network ready; the data is restored from the latest copy. Back in a few hours.
 - **Cold**: space, power and network only; equipment is brought in and set up. Days to weeks, and the cheapest.
 
 The **RTO** picks the kind: the cheapest site that's running in time. The **RPO** is met by how often the data is copied there.
 
-**Geographic dispersion**: the site is far enough away that one flood, bushfire or blackout can't reach both. **Environmental** risks, such as a flood plain or unreliable power, count against a site, and the laws where it sits still reach the data.
+**Geographic dispersion**: the site is far enough away that one flood, bushfire or blackout can't reach both. **Environmental** risks (a flood plain, unreliable power) count against a site, and local laws still reach the data.
 
 ## Example
 
@@ -111,4 +111,4 @@ Three questions, four options each.
 | 2 | Geographic dispersion, inside the rules where the data may be |
 | 3 | The cheapest site that meets a long RTO |
 
-Item 1: a warm site with hourly copies is the only right pick: warm is running in hours, inside the 12, and hourly copies keep the loss under an hour. A hot site is the tempting trap (it meets both, but the hour is an RPO, met by copying more often, not by a dearer site); a cold site misses the 12 hours; nightly copies miss the RPO. Item 2: the Melbourne region is the only right pick: far enough that one disaster can't reach both, and in Australia. The overseas region breaks Hollin's rule; a Sydney data centre 5 km away and another hall of the same building can be hit by the same storm, flood or fire. Item 3: a cold site is the only right pick: three weeks leaves time to equip it, so the cheapest kind is enough. Warm and hot meet the time at a price the archive doesn't need; backups alone leave nowhere to restore them.
+Item 1: a warm site with hourly copies is the only right pick: warm is running in hours, inside the 12, and hourly copies keep the loss under an hour. A hot site is the tempting trap (it meets both, at the highest price: the hour is an RPO, met by copying more often, not by a dearer site); a cold site misses the 12 hours; nightly copies miss the RPO. Item 2: the Melbourne region is the only right pick: far enough that one disaster can't reach both, and in Australia. The overseas region breaks Hollin's rule; a Sydney data centre 5 km away and another hall of the same building can be hit by the same storm, flood or fire. Item 3: a cold site is the only right pick: three weeks leaves time to equip it, so the cheapest kind is enough. Warm and hot meet the time at a price the archive doesn't need; backups alone leave nowhere to restore them.

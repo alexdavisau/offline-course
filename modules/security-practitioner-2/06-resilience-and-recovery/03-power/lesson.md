@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """The Brisbane depot loses mains power a few times each storm season, for up to four hours. The cold rooms' compressors must keep running. The generator Sam is pricing takes about 40 seconds to start and take the load.
+question = """The Brisbane depot loses mains power a few times each storm season, for up to four hours. The cold rooms can go a minute or two without their compressors, but not hours. The generator Sam is pricing takes about 40 seconds to start and take the load.
 
 When the cold-room controllers lose power, they take five minutes to restart, and until then their compressor and door alarms don't reach the duty phone.
 

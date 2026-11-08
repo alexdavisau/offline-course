@@ -7,14 +7,14 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """Ana has rebuilt the recovery booking system at the second cloud provider. Before anyone relies on it, Tom wants proof that it works out invoices exactly as the live system does, for a full week of customers' bookings, while customers stay on the live system.
+question = """Ana has rebuilt the recovery booking system at the second cloud provider. Hollin's contract forbids moving live bookings to any system that hasn't been proven. Tom wants to know whether, over a full week, it works out every invoice to the cent as the live system does.
 
 Which test gives that proof?"""
-hint = "which test has both systems do the same work, with customers never moved?"
+hint = "which test proves the results without moving a single live booking?"
 
 [[check.items.options]]
 text = "a failover test: switch booking to the recovery system for a day"
-why = "It moves customers onto a system nobody has checked yet, which is what Tom wants to avoid, and it covers one day, not a week."
+why = "It moves live bookings onto a system nobody has proven yet, which Hollin's contract forbids, and it covers one day, not a week."
 
 [[check.items.options]]
 text = "a simulation: staff act out a disaster on a copy of last month's data"
@@ -55,11 +55,11 @@ why = "A stopwatch on a conversation times the conversation, not the switch."
 
 [[check.items]]
 label = "Item 3"
-question = """If the Sydney depot were lost, the plan moves its work to Melbourne:
+question = """If the Geelong depot were lost, the plan moves its work to Melbourne, an hour's drive away:
 
-- Melbourne's dispatch servers run at 40% and could take Sydney's load as well.
-- The plan needs four Melbourne staff trained on Sydney's routes, and six are.
-- Melbourne's dock has six loading bays, all busy from 5 to 9 am. Sydney's trucks would need four more at those hours.
+- Melbourne's dispatch servers run at 40% and could take Geelong's load as well.
+- The plan needs four Melbourne staff trained on Geelong's routes, and six are.
+- Melbourne's dock has six loading bays, all busy from 5 to 9 am. Geelong's trucks would need four more at those hours.
 
 Where does the plan fall short?"""
 hint = "check each of the three parts of capacity planning against the facts."
@@ -70,12 +70,12 @@ why = "The plan needs four trained staff, and six are trained."
 
 [[check.items.options]]
 text = "technology: the servers couldn't take the load"
-why = "At 40%, the servers have room for Sydney's load."
+why = "At 40%, the servers have room for Geelong's load."
 
 [[check.items.options]]
 text = "infrastructure: no free dock bays at the busiest hours"
 correct = true
-why = "Sydney's trucks need four more bays from 5 to 9 am, and Melbourne's six are all in use then. Bays are infrastructure."
+why = "Geelong's trucks need four more bays from 5 to 9 am, and Melbourne's six are all in use then. Bays are infrastructure."
 
 [[check.items.options]]
 text = "nowhere: Melbourne's servers and staff both have room to spare"
@@ -113,4 +113,4 @@ Three questions, four options each.
 | 2 | Evidence that a switch meets the RTO |
 | 3 | The three parts of capacity planning |
 
-Item 1: parallel processing is the only right pick: both systems do the same week's work and the invoices are compared, with customers on the live system throughout. A failover test is the tempting trap (it puts customers on the unchecked system); a simulation and a tabletop exercise never compare the systems' results. Item 2: a timed failover test is the only right pick: only a real switch shows the 30 minutes and the return. Parallel processing never switches; a simulation works on a copy; a stopwatch on a tabletop times a conversation. Item 3: infrastructure is the only right pick: Sydney's trucks need four more bays at the hours all six of Melbourne's are busy. People and technology both have room, which makes "nowhere" the tempting trap.
+Item 1: parallel processing is the only right pick: both systems do the same week's work and the invoices are compared, with customers on the live system throughout. A failover test is the tempting trap (it puts live bookings on an unproven system, which the contract forbids); a simulation and a tabletop exercise never compare the systems' results. Item 2: a timed failover test is the only right pick: only a real switch shows the 30 minutes and the return. Parallel processing never switches; a simulation works on a copy; a stopwatch on a tabletop times a conversation. Item 3: infrastructure is the only right pick: Geelong's trucks need four more bays at the hours all six of Melbourne's are busy. People and technology both have room, which makes "nowhere" the tempting trap.

@@ -6,7 +6,7 @@ work_area = "answer"
 type = "answer"
 expected = "4"
 match = "number"
-hint = "an incremental holds only one night's changes: count the full and every link of the chain up to the failure."
+hint = "an incremental can only go on top of the one before it. Count the sets up to the break, not past it."
 +++
 # Incremental restore
 
@@ -31,14 +31,14 @@ The restore loads Wednesday's full, then Thursday's, Friday's, Saturday's, Sunda
 
 ## Try it
 
-The tracking app's database has a full backup every Sunday night and an incremental every other night. It fails at 9.40 am on a Thursday.
+The tracking app's database has a full backup every Sunday night and an incremental every other night. It fails at 9.40 am on a Saturday, and Sam finds that Thursday night's incremental can't be read.
 
-How many backup sets must Sam restore to get back the latest data? Type a whole number, then press **Check**. Press **Reset** to clear your answer.
+How many backup sets can he restore, in order, before the chain stops? Type a whole number, then press **Check**. Press **Reset** to clear your answer.
 
 ## Hint
 
-Write the nights from the full to the failure, and count each backup the chain needs.
+Write the nights from the full to the failure, then mark the set that can't be read. An incremental can only go on top of the one before it.
 
 ## Check
 
-The answer must be 4, as a number (4, four, 4 sets): Sunday's full, then the Monday, Tuesday and Wednesday night incrementals, in that order. 2 fails (that's the count for differentials, as in **Backup types**: an incremental holds only its own night's changes); 3 fails (Wednesday night's incremental, or the full, left out); 5 fails (Thursday night's backup never ran); 1 fails (the full alone misses three nights).
+The answer must be 4, as a number (4, four, 4 sets): Sunday's full, then the Monday, Tuesday and Wednesday night incrementals, in that order, so the data stops at Wednesday night. 5 fails (Thursday skipped and Friday's incremental applied: Friday's holds only the changes since Thursday's, so without Thursday's it can't be applied); 6 fails (every night to Friday, as if Thursday's could be read); 3 fails (Wednesday night's incremental, or the full, left out); 2 fails (that's a differential restore, as in **Backup types**); 7 fails (Saturday night's backup never ran).
