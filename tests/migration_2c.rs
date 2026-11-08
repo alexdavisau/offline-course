@@ -362,8 +362,9 @@ fn migration_keeps_local_verdicts() {
     // then the Regex course, then Security practitioner's first two Python chapters,
     // then its chapter 5 (two terminal lessons and a shell project), then part
     // 2's chapter 6 (choice and answer lessons, a terminal lesson, a script
-    // lesson and a script project), then its chapter 7 (a terminal lesson).
-    const AFTER_2C: [(&str, &str); 15] = [
+    // lesson and a script project), then its chapter 7 (a terminal lesson),
+    // then its chapter 10 (a terminal lesson).
+    const AFTER_2C: [(&str, &str); 16] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -382,6 +383,7 @@ fn migration_keeps_local_verdicts() {
         ),
         ("security-practitioner-2", "01-reading-the-signs"),
         ("security-practitioner-2", "02-ai-threats"),
+        ("security-practitioner-2", "05-protecting-data"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

@@ -1123,6 +1123,90 @@ VARIANTS += [
 
 
 
+SP10 = "security-practitioner-2/05-protecting-data"
+MASKING = f"{SP10}/04-mask-with-sed"
+MASK = r"s/,0[0-9 ]{6,8}([0-9]{3}),/,*******\1,/"
+MASKED = 'sed -E "$(cat mask.txt)" customers.csv > customers-masked.csv'
+
+
+def mask(command, run=MASKED):
+    """Saves COMMAND in mask.txt, then runs RUN with it."""
+    return f"cat > mask.txt <<'CMD'\n{command}\nCMD\n{run}"
+
+
+def listed_numbers():
+    """A sed command listing every phone in the starter's customers.csv: a
+    hard-coded answer that fits this file only."""
+    path = os.path.join(ROOT, "modules", MASKING, "customers.csv")
+    parts = []
+    for line in open(path, encoding="utf-8").read().splitlines()[1:]:
+        for f in line.split(","):
+            if f.startswith("0") and len(f.replace(" ", "")) == 10:
+                parts.append(f"s/,{f},/,*******{f.replace(' ', '')[-3:]},/")
+    return "; ".join(parts)
+
+
+VARIANTS += [
+    (MASKING, "ok", "starter", mask(MASK), ["- pass"]),
+    (MASKING, "ok-printf", "starter", "printf '%s\\n' '" + MASK + "' > mask.txt; " + MASKED, ["- pass"]),
+    # sh's echo (dash) turns \1 into a control character, as zsh's can.
+    (MASKING, "echo-escape", "starter", "echo '" + MASK + "' > mask.txt; " + MASKED, ["- fail holds a control character"]),
+    (MASKING, "ok-global", "starter", mask(MASK + "g"), ["- pass"]),
+    (MASKING, "ok-groups", "starter", mask(r"s/,0([0-9] ?){6,8}([0-9]{3}),/,*******\2,/"), ["- pass"]),
+    (MASKING, "ok-posix-class", "starter", mask(r"s/,0[[:digit:] ]{6,8}([[:digit:]]{3}),/,*******\1,/"), ["- pass"]),
+    (MASKING, "ok-hash-separator", "starter", mask(r"s#,0[0-9 ]{6,8}([0-9]{3}),#,*******\1,#"), ["- pass"]),
+    (MASKING, "ok-spaces-first", "starter",
+     mask(r"s/,(0[0-9]{3}) ([0-9]{3}) ([0-9]{3}),/,\1\2\3,/; s/,(0[0-9]) ([0-9]{4}) ([0-9]{4}),/,\1\2\3,/; "
+          r"s/,0[0-9]{6}([0-9]{3}),/,*******\1,/"), ["- pass"]),
+    (MASKING, "ok-crlf", "starter", mask(MASK, MASKED.replace(" > ", " | sed \"s/$/$(printf '\\r')/\" > ")), ["- pass"]),
+    # Ruling 3's mistakes: every digit run masked, spaced numbers missed, the
+    # empty phone broken, other columns changed, and a hard-coded answer.
+    (MASKING, "every-digit-run", "starter", mask(r"s/[0-9]+([0-9]{3})/*******\1/g"),
+     ["- fail changes the customer id", "- fail is what your command gives"]),
+    (MASKING, "no-spaces", "starter", mask(r"s/,0[0-9]{6}([0-9]{3}),/,*******\1,/"),
+     ["- fail misses a number written with spaces"]),
+    (MASKING, "landline-missed", "starter", mask(r"s/,0491 ?[0-9]{3} ?([0-9]{3}),/,*******\1,/"),
+     ["- fail misses a landline written with spaces"]),
+    (MASKING, "empty-starred", "starter", mask(r"s/^([^,]*,[^,]*,[^,]*,)[0-9 ]{0,9}([0-9]{3})?,/\1*******\2,/"),
+     ["- fail turns an empty phone into *******"]),
+    (MASKING, "spaces-everywhere", "starter", mask(r"s/ //g; s/,0[0-9]{6}([0-9]{3}),/,*******\1,/"),
+     ["- fail changes the name (Ivy Lane becomes IvyLane)"]),
+    (MASKING, "postcode-0800", "starter", mask(r"s/,0[0-9 ]*([0-9]{3}),/,*******\1,/g"),
+     ["- fail changes the postcode 0800"]),
+    (MASKING, "any-field", "starter", mask(r"s/,[0-9 ]*([0-9]{3}),/,*******\1,/g"),
+     ["- fail changes the postcode (3053 becomes *******053)"]),
+    (MASKING, "counted-commas", "starter", mask(r"s/^([^,]*,[^,]*,[^,]*,)[0-9 ]*([0-9]{3}),/\1*******\2,/"),
+     ["- fail misses the phone on a row whose name holds a comma"]),
+    (MASKING, "after-email", "starter", mask(r"s/(\.example,)0[0-9 ]{6,8}([0-9]{3}),/\1*******\2,/"),
+     ["- fail misses a phone in the second column"]),
+    (MASKING, "hard-coded", "starter", mask(listed_numbers()),
+     ["- fail works on customers.csv, but not on rows it hasn't seen"]),
+    (MASKING, "typed-in", "starter", mask(MASK) + "\nrm mask.txt", ["- fail there's no mask.txt"]),
+    (MASKING, "eight-stars", "starter", mask(r"s/,0[0-9 ]{6,8}([0-9]{3}),/,********\1,/"), ["- fail show seven stars"]),
+    (MASKING, "spaces-kept", "starter", mask(r"s/,0[0-9]{3}( ?)[0-9]{3}( ?)([0-9]{3}),/,****\1***\2\3,/"),
+     ["- fail drop the spaces"]),
+    (MASKING, "comma-lost", "starter", mask(r"s/,0[0-9 ]{6,8}([0-9]{3}),/,*******\1/"), ["- fail adds or removes a comma"]),
+    (MASKING, "whole-line", "starter", mask("sed -E '" + MASK + "'", "sed -E '" + MASK + "' customers.csv > customers-masked.csv"),
+     ["- fail holds the whole sed line"]),
+    (MASKING, "quoted", "starter", mask("'" + MASK + "'", "sed -E '" + MASK + "' customers.csv > customers-masked.csv"),
+     ["- fail quotes round the command"]),
+    (MASKING, "backslash-d", "starter", mask(r"s/,0[0-9 ]{6,8}(\d{3}),/,*******\1,/"), ["- fail \\d, \\w, \\s or \\b"]),
+    (MASKING, "unreadable", "starter", mask(MASK[:-1]), ["- fail sed can't read the command"]),
+    (MASKING, "two-lines", "starter", mask(MASK + "\n" + MASK, "sed -E '" + MASK + "' customers.csv > customers-masked.csv"),
+     ["- fail it has 2 lines"]),
+    (MASKING, "not-saved", "starter", mask(MASK, MASKED.replace(" > customers-masked.csv", "")), ["- fail there's no customers-masked.csv"]),
+    (MASKING, "copied", "starter", mask(MASK, "cp customers.csv customers-masked.csv"), ["- fail the same as customers.csv"]),
+    (MASKING, "in-place", "starter", mask(MASK, 'sed -i.bak -E "$(cat mask.txt)" customers.csv'), ["- fail customers.csv has changed"]),
+    (MASKING, "no-header", "starter", mask(MASK, MASKED + "; tail -n +2 customers-masked.csv > rest; mv rest customers-masked.csv"),
+     ["- fail start with the header line"]),
+    (MASKING, "row-lost", "starter", mask(MASK, MASKED + "; grep -v C3007 customers-masked.csv > rest; mv rest customers-masked.csv"),
+     ["- fail has 40 lines"]),
+    (MASKING, "other-command-saved", "starter",
+     mask(MASK, "sed -E 's/,0[0-9]{6}([0-9]{3}),/,*******\\1,/' customers.csv > customers-masked.csv"),
+     ["- fail isn't what your command gives"]),
+]
+
+
 def module_of(lesson):
     """(module folder, lesson path inside it): `regex/...` is the Regex course's,
     `security-practitioner-1/...` and `security-practitioner-2/...` Security

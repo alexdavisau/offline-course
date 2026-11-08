@@ -1,0 +1,5 @@
+# cat > mask.txt <<'CMD'
+# sed -E 's/,0[0-9 ]{6,8}([0-9]{3}),/,*******\1,/'
+# CMD
+# sed -E 's/,0[0-9 ]{6,8}([0-9]{3}),/,*******\1,/' customers.csv > customers-masked.csv
+- fail holds the whole sed line

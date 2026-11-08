@@ -75,6 +75,12 @@ fn part_2_choice_keys() {
         ("05-security-service-edge", &["d", "c"]),
         ("06-service-account-management", &["a", "b"]),
         ("07-failure-modes", &["c", "d"]),
+        ("01-data-types-and-states", &["b", "d", "a"]),
+        ("02-classification-schemes", &["c", "a"]),
+        ("03-tokenisation-and-deidentification", &["c", "b", "d"]),
+        ("05-data-roles", &["a", "d"]),
+        ("06-data-handling", &["b", "c"]),
+        ("07-data-life-cycle-and-compliance", &["d", "a"]),
     ];
     let keys: Vec<(String, Vec<String>)> = m
         .lessons()
@@ -95,15 +101,15 @@ fn part_2_choice_keys() {
     }
     // Reading the signs: two of each. AI threats has nine items, so one
     // letter (a) has three. Architecture choices has ten: a 2, b 3, c 3,
-    // d 2. Securing the architecture has fifteen: a 3, b 4, c 4, d 4. The
-    // part stays within one of even.
+    // d 2. Securing the architecture has fifteen: a 3, b 4, c 4, d 4.
+    // Protecting data has fourteen: a 4, b 3, c 3, d 4. The part is even.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 10),
-            ("b".to_string(), 11),
-            ("c".to_string(), 11),
-            ("d".to_string(), 10)
+            ("a".to_string(), 14),
+            ("b".to_string(), 14),
+            ("c".to_string(), 14),
+            ("d".to_string(), 14)
         ]
     );
 }
@@ -136,7 +142,7 @@ fn part_2_correct_option_is_never_the_longest() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 42);
+    assert_eq!(seen, 56);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -172,7 +178,7 @@ fn part_2_correct_option_is_rarely_the_shortest() {
             }
         }
     }
-    assert_eq!(per_chapter.len(), 4);
+    assert_eq!(per_chapter.len(), 5);
     for (chapter, (items, shortest)) in per_chapter {
         assert!(
             shortest <= items / 3,
@@ -905,7 +911,8 @@ fn shadowed_rules_answer() {
 /// secure-the-depot-network: box 1 rule 9 (never 4 or 7, which cover it, 3,
 /// which overlaps, or 10, the other direction); box 2 out-of-band, never a
 /// VLAN, a bare "the management network" (VLAN 50 is one), SSH or a jump
-/// server; box 3 fail-open, never closed, fail-secure or
+/// server, though a management network said to be separate passes, and the
+/// hint asks for that; box 3 fail-open, never closed, fail-secure or
 /// fail-safe (a lock's word); box 4 ZTNA, never SSE or SASE alone (the box
 /// asks for the part), a VPN, a CASB or a gateway; box 5 SFTP or FTPS,
 /// never FTP, TLS, HTTPS, SSH or SCP; box 6 device health, never the
@@ -916,6 +923,14 @@ fn shadowed_rules_answer() {
 fn secure_the_depot_network_answers() {
     let m = module();
     let dir = "09-secure-the-depot-network";
+    let CheckSpec::Answers { items } = &lesson(&m, dir).check else {
+        panic!("{dir} isn't an answers lesson");
+    };
+    let hint = items[1].hint.as_deref().unwrap_or("");
+    assert!(
+        hint.contains("Say what makes it separate"),
+        "box 2's hint asks what makes the network separate: {hint:?}"
+    );
     box_trial(
         &m,
         dir,
@@ -964,6 +979,13 @@ fn secure_the_depot_network_answers() {
             "console ports",
             "dedicated management switches",
             "physically separate network",
+            "a management network with its own switches",
+            "a management network that is physically separate",
+            "a management network of its own",
+            "the management network with their own cabling",
+            "a management LAN on its own hardware",
+            "a management network that is separate",
+            "a management network of its own, not VLAN 50",
         ],
         &[
             "VLAN",
@@ -990,6 +1012,10 @@ fn secure_the_depot_network_answers() {
             "the management network (VLAN 50)",
             "the management network with VLAN 50",
             "management network, VLAN 50",
+            "a management network",
+            "a management network, VLAN 50",
+            "management network of VLAN 50",
+            "a management network with VLAN 50",
             "separate VLANs on the same switches",
             "",
         ],
@@ -1240,6 +1266,277 @@ fn secure_the_depot_network_answers() {
             "bugs",
             "vendor",
             "common attacks",
+        ],
+    );
+}
+
+/// protect-the-pharma-data: box 1 in use (a bare "use" too), never at rest,
+/// in transit or "in memory" (where, not the state's name); box 2
+/// tokenisation, never masking, hashing, encryption or pseudonymisation; box
+/// 3 subprocessor, never processor; box 4 controller, never owner or
+/// processor; box 5 the masked number, seven stars and 019 with or without a
+/// space, never eight or six stars, other digits or the number itself; box 6
+/// health, never personal, PII or legal; the stretch disposal, never
+/// retention or archiving.
+#[test]
+fn protect_the_pharma_data_answers() {
+    let m = module();
+    let dir = "08-protect-the-pharma-data";
+    box_trial(
+        &m,
+        dir,
+        0,
+        &[
+            "in use",
+            "In use",
+            "data in use",
+            "in-use",
+            "use",
+            "It's in use.",
+            "in use, because the report decrypts them into memory",
+            "in use (in memory)",
+            "in use, not at rest",
+            "the in-use state",
+            "in use data",
+        ],
+        &[
+            "at rest",
+            "in transit",
+            "in memory",
+            "being processed",
+            "processing",
+            "memory",
+            "in use or at rest",
+            "at rest, in use",
+            "in use and at rest",
+            "data at rest",
+            "used",
+            "in RAM",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        1,
+        &[
+            "tokenisation",
+            "Tokenization",
+            "tokenising",
+            "tokens",
+            "token",
+            "tokenised",
+            "data tokenisation",
+            "tokenisation with a vault",
+            "tokenisation, because the payment provider's vault swaps them back",
+            "It's tokenisation.",
+            "tokenisation (a vault maps them back)",
+            "token vault",
+            "tokenization via the payment provider",
+        ],
+        &[
+            "masking",
+            "hashing",
+            "encryption",
+            "pseudonymisation",
+            "pseudonymization",
+            "obfuscation",
+            "de-identification",
+            "data transpose",
+            "tokenisation or encryption",
+            "a vault",
+            "masking with tokens",
+            "encryption with a vault",
+            "hashing, like tokens",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        2,
+        &[
+            "subprocessor",
+            "a subprocessor",
+            "sub-processor",
+            "sub processor",
+            "a sub-processor",
+            "data subprocessor",
+            "the subprocessor",
+            "Subprocessor.",
+            "It's a subprocessor",
+            "subprocessor for the payroll provider",
+            "a subprocessor of the provider",
+            "the payroll provider's subprocessor",
+            "subprocessor, because the provider chose it",
+            "subprocessor (Larkspur has no contract with it)",
+            "a sub-processor under the payroll provider",
+        ],
+        &[
+            "processor",
+            "a processor",
+            "data processor",
+            "the processor",
+            "custodian",
+            "data custodian",
+            "controller",
+            "owner",
+            "processor and subprocessor",
+            "subprocessor or processor",
+            "host",
+            "hosting provider",
+            "third party",
+            "a processor of Larkspur's data",
+            "subcontractor",
+            "subprocessing",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        3,
+        &[
+            "controller",
+            "the controller",
+            "data controller",
+            "the data controller",
+            "a controller",
+            "Controller.",
+            "It's the data controller",
+            "controller for the pay data",
+            "controller of the staff pay data",
+            "controller, because it decides why",
+            "data controller (it decides what is kept and why)",
+            "controller, not processor",
+        ],
+        &[
+            "owner",
+            "data owner",
+            "the data owner",
+            "processor",
+            "data processor",
+            "joint controller",
+            "controller and owner",
+            "owner and controller",
+            "controller or owner",
+            "custodian",
+            "steward",
+            "subprocessor",
+            "co-controller",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        4,
+        &[
+            "*******019",
+            "******* 019",
+            "*******  019",
+            "`*******019`",
+            "'*******019'",
+            "\"*******019\"",
+            "It's *******019",
+            "*******019, since the spaces are dropped",
+            "*******019.",
+            "*******019 (spaces dropped)",
+        ],
+        &[
+            "********019",
+            "******019",
+            "*******018",
+            "*******091",
+            "0491 570 019",
+            "0491570019",
+            "**** *** 019",
+            "****570019",
+            "*******0019",
+            "019",
+            "*******",
+            "****** *019",
+            "0491 *** 019",
+            "*******19",
+            "XXXXXXX019",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        5,
+        &[
+            "health",
+            "Health data",
+            "health information",
+            "medical",
+            "medical data",
+            "medical information",
+            "medical records",
+            "health records",
+            "PHI",
+            "protected health information",
+            "patient health information",
+            "health-related",
+            "health data, because it shows the medicine",
+            "It's health data.",
+            "health data (the medicine)",
+            "the health category",
+        ],
+        &[
+            "personal",
+            "personal information",
+            "PII",
+            "legal",
+            "legal data",
+            "financial",
+            "health and personal",
+            "personal and health",
+            "personal health",
+            "sensitive",
+            "special category",
+            "intellectual property",
+            "health or personal",
+            "prescription",
+            "",
+        ],
+    );
+    box_trial(
+        &m,
+        dir,
+        6,
+        &[
+            "disposal",
+            "Disposal",
+            "destruction",
+            "deletion",
+            "disposing",
+            "secure disposal",
+            "the disposal stage",
+            "disposal phase",
+            "sanitisation",
+            "erasure",
+            "destroyed",
+            "deleted",
+            "disposed of",
+            "disposal, as the 90 days ran out in October",
+            "It's disposal.",
+        ],
+        &[
+            "retention",
+            "archiving",
+            "archive",
+            "archived",
+            "retention and disposal",
+            "disposal or retention",
+            "kept",
+            "distribution",
+            "management",
+            "creation",
+            "retention, then disposal",
+            "storage",
+            "",
         ],
     );
 }

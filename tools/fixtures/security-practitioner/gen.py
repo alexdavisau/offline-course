@@ -84,6 +84,20 @@ Part 2, AI threats:
   on; every listed pattern mistake, this folder's own phrases among them, is
   asserted to flag other tickets in one of the two folders.
 
+Part 2, Protecting data:
+
+- mask-with-sed: customers.csv (40 customers: id, name, phone, email,
+  postcode) and check-data/customers.csv (14 more the learner never sees,
+  with the phone in the second column). Phones are ACMA's fictional numbers
+  (0491 570 006 to 0491 570 159, and 02 or 03 5550 xxxx), with or without
+  single spaces; some are empty. Planted: quoted names with commas, Darwin's
+  0800 and 0810 postcodes and an Alice Springs 0870, which look like phone
+  digits. want-a.csv and want-b.csv are each list masked (seven stars, then
+  the last three digits); want.sh holds the probe rows check.sh tries the
+  learner's command on. Every listed sed mistake is asserted to give a
+  different answer on one of the two lists. The solution's mask.txt and
+  customers-masked.csv are written beside the lesson's solution.
+
 To add a chapter: write a function like part1_hashes() that calls write(), and
 add it to CHAPTERS.
 """
@@ -1506,7 +1520,199 @@ def part2_ai():
     part2_ai_tickets()
 
 
-CHAPTERS = [part1_hashes, part1_weaknesses_secrets, part1_weaknesses_review, part2_signs, part2_ai]
+# ---------------------------------------------------------------------------
+# Part 2, Protecting data
+# ---------------------------------------------------------------------------
+
+CH10 = SP2 + "/05-protecting-data"
+MASK = CH10 + "/04-mask-with-sed"
+
+# mask-with-sed's rule. A phone is a whole field: ten digits starting with 0,
+# with no spaces or single spaces between groups (0491 570 006, 02 5550 1234).
+# It becomes seven stars and its last three digits, spaces dropped. Nothing
+# else changes: ids, postcodes (Darwin's 0800 starts with 0), order numbers,
+# emails with digits, empty phones, quoted names holding a comma.
+# Numbers come from ACMA's ranges for fiction: mobiles 0491 570 006 to
+# 0491 570 159, landlines (02) 5550 xxxx and (03) 5550 xxxx.
+MASK_SOLUTION = r"s/,0[0-9 ]{6,8}([0-9]{3}),/,*******\1,/"
+
+# The sed mistakes ruling 3 names, as Python re (the same meaning as sed -E
+# for these). Each must give another file on one list or the other.
+MASK_MISTAKES = {
+    "every digit run": [(r"[0-9]+([0-9]{3})", r"*******\1", True)],
+    "no spaces": [(r",0[0-9]{6}([0-9]{3}),", r",*******\1,", False)],
+    "spaces dropped everywhere": [(r" ", "", True), (r",0[0-9]{6}([0-9]{3}),", r",*******\1,", False)],
+    "fixed column": [(r"^([^,]*,[^,]*,[^,]*,)[0-9 ]*([0-9]{3}),", r"\1*******\2,", False)],
+    "digits optional": [(r"^([^,]*,[^,]*,[^,]*,)[0-9 ]{0,9}([0-9]{3})?,", r"\1*******\2,", False)],
+    "no length, every match": [(r",0[0-9 ]*([0-9]{3}),", r",*******\1,", True)],
+    "any field ending in three digits": [(r",[0-9 ]*([0-9]{3}),", r",*******\1,", True)],
+}
+
+PHONE_RE = re.compile(r"0[0-9]( ?[0-9]){8}")
+
+SUBURBS = [("Newtown", "2042"), ("Parramatta", "2150"), ("Marrickville", "2204"),
+           ("Carlton", "3053"), ("Footscray", "3011"), ("Brunswick", "3056"),
+           ("Geelong", "3220"), ("Belmont", "3216"), ("Ballarat", "3350"),
+           ("Sebastopol", "3356"), ("Fortitude Valley", "4006"), ("Paddington", "4064")]
+
+
+def mobile(rng, used, spaced):
+    while True:
+        n = 6 + rng.below(154)  # 006 to 159
+        if n not in used:
+            used.add(n)
+            break
+    last = f"{n:03d}"
+    return f"0491 570 {last}" if spaced else f"0491570{last}"
+
+
+def landline(rng, used, spaced):
+    while True:
+        area = rng.pick(["02", "03"])
+        n = f"{rng.below(10000):04d}"
+        if (area, n) not in used:
+            used.add((area, n))
+            break
+    return f"{area} 5550 {n}" if spaced else f"{area}5550{n}"
+
+
+def mask_phone(field):
+    """Larkspur's way, worked out without a pattern: the digits' last three
+    after seven stars, for a field that is a phone; anything else unchanged."""
+    if PHONE_RE.fullmatch(field) and "  " not in field:
+        return "*******" + field.replace(" ", "")[-3:]
+    return field
+
+
+def customer_rows(rng, first_id, kinds, used_mob, used_land, quoted, places, digit_mail):
+    """One row per kind, as dicts. quoted: indexes whose name is written
+    "Surname, First"; places: {index: (suburb, postcode)}; digit_mail: indexes
+    whose email holds digits."""
+    rows = []
+    names = set()
+    for k, kind in enumerate(kinds):
+        while True:
+            first, last = rng.pick(FIRST), rng.pick(LAST)
+            if (first, last) not in names:
+                names.add((first, last))
+                break
+        plain = first.replace("á", "a")
+        mail = f"{plain.lower()}.{last.lower()}"
+        if k in digit_mail:
+            mail += str(70 + rng.below(30))
+        phone = {"mob_spaced": lambda: mobile(rng, used_mob, True),
+                 "mob_plain": lambda: mobile(rng, used_mob, False),
+                 "land_spaced": lambda: landline(rng, used_land, True),
+                 "land_plain": lambda: landline(rng, used_land, False),
+                 "empty": lambda: ""}[kind]()
+        suburb, postcode = places.get(k) or rng.pick(SUBURBS)
+        rows.append({"id": f"C{first_id + k}",
+                     "name": f'"{last}, {first}"' if k in quoted else f"{first} {last}",
+                     "email": f"{mail}@{rng.pick(MAILS)}",
+                     "phone": phone, "suburb": suburb, "postcode": postcode,
+                     "order": f"LK-3{rng.below(90000) + 10000}"})
+    return rows
+
+
+def csv_lines(rows, columns):
+    head = ",".join("last_order" if c == "order" else c for c in columns)
+    return [head] + [",".join(r[c] for c in columns) for r in rows]
+
+
+def masked_lines(rows, columns):
+    out = [dict(r, phone=mask_phone(r["phone"])) for r in rows]
+    return csv_lines(out, columns)
+
+
+def sed_py(lines, steps):
+    """lines through each s/pattern/repl/ in steps (g when every), in
+    Python's re, which means the same as sed -E for these patterns."""
+    for pattern, repl, every in steps:
+        rx = re.compile(pattern)
+        lines = [rx.sub(repl, l, count=0 if every else 1) for l in lines]
+    return lines
+
+
+STD = ["id", "name", "email", "phone", "suburb", "postcode", "order"]
+OTHER = ["id", "phone", "name", "suburb", "postcode", "email", "order"]
+
+# Probe rows the check runs the learner's command on, one at a time, with
+# the field names check.sh uses to say which field went wrong.
+MASK_PROBES = [
+    ("plain", "C9101,Ivy Lane,ivy.lane@mail.example,0491570123,Carlton,3053,LK-309101", STD),
+    ("spaced", "C9102,Max Lane,max.lane77@post.example,0491 570 145,Footscray,3011,LK-309102", STD),
+    ("land", "C9103,Bo Lane,bo.lane@inbox.example,03 5550 0187,Geelong,3220,LK-309103", STD),
+    ("land_plain", "C9104,Ada Lane,ada.lane@mail.example,0255500234,Newtown,2042,LK-309104", STD),
+    ("empty", "C9105,Jo Lane,jo.lane@mail.example,,Newtown,2042,LK-309105", STD),
+    ("darwin", "C9106,Al Lane,al.lane@post.example,,Darwin,0800,LK-309106", STD),
+    ("quoted", 'C9107,"Lane, Kit",kit.lane@mail.example,0491 570 133,Carlton,3053,LK-309107',
+     ["id", "name", "name", "email", "phone", "suburb", "postcode", "order"]),
+    ("second", "C9108,0491 570 128,Sky Lane,Ballarat,3350,sky.lane@inbox.example,LK-309108", OTHER),
+]
+
+
+def part2_data_mask():
+    rng = Lcg(1003)
+    used_mob = {19, 123, 145, 133, 128, 150}  # the project's 019 and the probes'
+    used_land = {("03", "0187"), ("02", "0234")}
+    kinds_a = (["mob_spaced"] * 18 + ["mob_plain"] * 9 + ["land_spaced"] * 6
+               + ["land_plain"] * 4 + ["empty"] * 3)
+    shuffle(rng, kinds_a)
+    empties = [k for k, kind in enumerate(kinds_a) if kind == "empty"]
+    phones = [k for k, kind in enumerate(kinds_a) if kind != "empty"]
+    quoted_a = {phones[3], phones[17], empties[1]}
+    places_a = {empties[0]: ("Darwin", "0800"), phones[25]: ("Alice Springs", "0870")}
+    rows_a = customer_rows(rng, 3001, kinds_a, used_mob, used_land, quoted_a, places_a,
+                           set(phones[k] for k in (1, 6, 11, 20)))
+    kinds_b = ["mob_spaced"] * 5 + ["mob_plain"] * 3 + ["land_spaced"] * 3 + ["land_plain"] * 2 + ["empty"]
+    shuffle(rng, kinds_b)
+    empties_b = [k for k, kind in enumerate(kinds_b) if kind == "empty"]
+    phones_b = [k for k, kind in enumerate(kinds_b) if kind != "empty"]
+    rows_b = customer_rows(rng, 4101, kinds_b, used_mob, used_land, {phones_b[2], phones_b[9]},
+                           {phones_b[5]: ("Darwin", "0810"), empties_b[0]: ("Alice Springs", "0870")},
+                           set(phones_b[k] for k in (0, 7)))
+    a, b = csv_lines(rows_a, STD), csv_lines(rows_b, OTHER)
+    want_a, want_b = masked_lines(rows_a, STD), masked_lines(rows_b, OTHER)
+    assert len(a) == 41 and len(b) == 15
+    _, sed_pat, sed_repl, _ = MASK_SOLUTION.split("/")
+    right = [(sed_pat, sed_repl, False)]
+    assert sed_py(a, right) == want_a
+    assert sed_py(b, right) == want_b
+    for name, steps in MASK_MISTAKES.items():
+        got = (sed_py(a, steps), sed_py(b, steps))
+        assert got[0] != want_a and got[1] != want_b, name
+    probes = []
+    for name, line, cols in MASK_PROBES:
+        fields = line.split(",")
+        i = cols.index("phone", 2 if cols[1] == "name" and cols[2] == "name" else 0)
+        want = ",".join(mask_phone(f) if j == i else f for j, f in enumerate(fields))
+        assert sed_py([line], right) == [want], name
+        probes += [(f"probe_{name}", line), (f"want_{name}", want), (f"names_{name}", " ".join(cols))]
+    write(f"{MASK}/customers.csv", text(a))
+    write(f"{MASK}/check-data/customers.csv", text(b))
+    write(f"{MASK}/check-data/want-a.csv", text(want_a))
+    write(f"{MASK}/check-data/want-b.csv", text(want_b))
+    sol = MASK.replace(CH10, SP2 + "/solutions/05-protecting-data")
+    write(f"{sol}/mask.txt", text([MASK_SOLUTION]))
+    write(f"{sol}/customers-masked.csv", text(want_a))
+    write_want(f"{MASK}/check-data/want.sh",
+               ["# The probe rows check.sh runs the learner's sed command on, one",
+                "# at a time, each with the row it should become and its field",
+                "# names (a quoted name holding a comma counts as two)."], probes)
+    FACTS.append(f"mask-with-sed: {len(a) - 1} rows, quoted names at rows "
+                 + ", ".join(str(k + 2) for k in sorted(quoted_a))
+                 + "; empty phones at rows " + ", ".join(str(k + 2) for k in empties))
+    for name, steps in MASK_MISTAKES.items():
+        got = sed_py(a, steps)
+        bad = [k + 1 for k, (g, w) in enumerate(zip(got, want_a)) if g != w]
+        FACTS.append(f"mask-with-sed: mistake {name!r} differs at lines {bad[:6]} of {len(bad)}")
+
+
+def part2_data():
+    part2_data_mask()
+
+
+CHAPTERS = [part1_hashes, part1_weaknesses_secrets, part1_weaknesses_review, part2_signs, part2_ai, part2_data]
 
 
 def main(argv):

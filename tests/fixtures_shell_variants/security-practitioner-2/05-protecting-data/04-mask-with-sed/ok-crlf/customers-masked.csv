@@ -1,0 +1,41 @@
+id,name,email,phone,suburb,postcode,last_order
+C3001,Mateo Fischer,mateo.fischer@mail.example,*******050,Brunswick,3056,LK-347481
+C3002,Finn Tanaka,finn.tanaka75@inbox.example,*******038,Parramatta,2150,LK-364803
+C3003,Jack Ali,jack.ali@post.example,*******419,Newtown,2042,LK-370736
+C3004,"Patel, Callum",callum.patel@post.example,*******248,Carlton,3053,LK-319477
+C3005,Liam Obi,liam.obi@post.example,*******109,Ballarat,3350,LK-337152
+C3006,Grace Tanaka,grace.tanaka@inbox.example,*******088,Newtown,2042,LK-348052
+C3007,Arjun Quinn,arjun.quinn89@post.example,*******090,Ballarat,3350,LK-324586
+C3008,Yuki Byrne,yuki.byrne@mail.example,*******092,Carlton,3053,LK-357864
+C3009,Sofia Doyle,sofia.doyle@inbox.example,*******119,Geelong,3220,LK-395872
+C3010,Hamish Obi,hamish.obi@post.example,*******780,Marrickville,2204,LK-329192
+C3011,Marco Reid,marco.reid@inbox.example,*******072,Geelong,3220,LK-394086
+C3012,Wei Silva,wei.silva@post.example,,Darwin,0800,LK-329090
+C3013,"Raman, Fatima",fatima.raman@post.example,,Belmont,3216,LK-348752
+C3014,Hannah Doyle,hannah.doyle92@inbox.example,*******066,Ballarat,3350,LK-333302
+C3015,Isla Silva,isla.silva@mail.example,*******089,Paddington,4064,LK-395743
+C3016,Noah Fraser,noah.fraser@mail.example,*******039,Footscray,3011,LK-384244
+C3017,Tomás Gomez,tomas.gomez@mail.example,*******961,Paddington,4064,LK-313437
+C3018,Callum Price,callum.price@mail.example,*******058,Footscray,3011,LK-316038
+C3019,Leila Gomez,leila.gomez@mail.example,*******127,Newtown,2042,LK-312169
+C3020,"Ahmed, Oliver",oliver.ahmed@post.example,*******054,Geelong,3220,LK-357572
+C3021,Grace Silva,grace.silva@post.example,*******152,Paddington,4064,LK-373725
+C3022,Noah Carter,noah.carter@mail.example,*******741,Ballarat,3350,LK-381618
+C3023,Tomás Silva,tomas.silva76@mail.example,*******136,Brunswick,3056,LK-348092
+C3024,Finn Obi,finn.obi@post.example,*******125,Ballarat,3350,LK-358566
+C3025,Priya Silva,priya.silva@inbox.example,*******094,Ballarat,3350,LK-375771
+C3026,Liam Reid,liam.reid@mail.example,*******021,Belmont,3216,LK-387910
+C3027,Amara Karimi,amara.karimi@inbox.example,*******469,Carlton,3053,LK-325397
+C3028,Mateo Reid,mateo.reid@post.example,*******051,Alice Springs,0870,LK-397385
+C3029,Priya Carter,priya.carter@post.example,*******389,Paddington,4064,LK-346442
+C3030,Aisha Tanaka,aisha.tanaka@mail.example,*******083,Parramatta,2150,LK-384359
+C3031,Grace Ali,grace.ali@inbox.example,,Marrickville,2204,LK-359688
+C3032,Grace Price,grace.price@inbox.example,*******029,Parramatta,2150,LK-332647
+C3033,Hamish Bellini,hamish.bellini@mail.example,*******074,Carlton,3053,LK-378144
+C3034,Noah Kowalski,noah.kowalski@inbox.example,*******102,Newtown,2042,LK-382092
+C3035,Callum Walsh,callum.walsh@mail.example,*******034,Marrickville,2204,LK-321489
+C3036,Isla Shaw,isla.shaw@inbox.example,*******028,Marrickville,2204,LK-317860
+C3037,Jack Quinn,jack.quinn@mail.example,*******155,Geelong,3220,LK-372651
+C3038,Chloe Nguyen,chloe.nguyen@mail.example,*******352,Fortitude Valley,4006,LK-319176
+C3039,Wei Okoro,wei.okoro@inbox.example,*******247,Ballarat,3350,LK-389366
+C3040,Aisha Laurent,aisha.laurent@mail.example,*******017,Fortitude Valley,4006,LK-377798
