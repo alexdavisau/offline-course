@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """A rival payroll provider quotes 30% less a year than Larkspur's. But Larkspur's seven years of pay history sit in the current provider's own format, which it exports only as PDFs, and the rostering tool feeds hours in through that provider's own interface, which nothing else accepts.
+question = """A rival payroll provider quotes 30% less a year than Larkspur's. But Larkspur's pay history sits in the current provider's own format, which it exports only as PDFs, and the rostering tool feeds hours in through that provider's own interface, which nothing else accepts.
 
 Margaret asks why Larkspur can't simply switch. What's the real reason?"""
 hint = "the saving is large. What would make it hard to collect, whatever the rival charged?"

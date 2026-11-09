@@ -21,7 +21,7 @@ text = "due care, as each manager fixes what they find"
 why = "Removing the names is due care, but the signed statement is something else: a formal claim that the list is right."
 
 [[check.items.options]]
-text = "an attestation that the access left is right"
+text = "an attestation by the manager"
 correct = true
 why = "A formal, signed statement that something is true, made after checking it: an attestation."
 
@@ -73,7 +73,7 @@ text = "reputational: inspectors found the breaches"
 why = "The findings might hurt Larkspur's name, but the decision itself would stop Brisbane operating."
 
 [[check.items.options]]
-text = "loss of licence to store the medicines"
+text = "loss of licence, its permission gone"
 correct = true
 why = "The authority that allowed Brisbane to store the medicines withdraws that permission: a loss of licence."
 +++

@@ -10,13 +10,13 @@ type = "answers"
 [[check.items]]
 label = "The document Rosa sent the three firms"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(rfqs?|requests?\s+for\s+(a\s+)?(quotes?|quotations?)(\s*\(rfqs?\))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa|kelvin|rosa[’']?s|only|prices?|just)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(rfqs?|requests?\s+for\s+(a\s+)?(quotes?|quotations?)(\s*\(rfqs?\))?|quot(e|ation)\s+requests?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa|kelvin|rosa[’']?s|only|prices?|just)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "the specification was finished. What was left for the firms to tell her?"
 
 [[check.items]]
 label = "What clause 4 calls for, for each depot"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((separate|own|depot)\s+)?(sows?|statements?\s+of\s+work(\s*\(sow\))?|work\s+orders?)(\s+(for|per)\s+((each|every|the)\s+)?depot)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((separate|own|depot)\s+)?(sows?|statements?\s+of\s+work(\s*\(sow\))?|work\s+orders?)(\s+(for|per)\s+((each|every|the)\s+)?depot)?(\s+under\s+(the\s+)?(msa|master(\s+services)?\s+(terms|agreement)|these\s+terms))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "clause 4 sits under the master terms. What covers one piece of work under them?"
 
 [[check.items]]
@@ -34,25 +34,25 @@ hint = "check each outage against clause 7's notice rule before you add them up.
 [[check.items]]
 label = "The kind of clause Kelvin Bay wants struck"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((clause\s+9[\s,:—–-]+)?(the\s+|a\s+)?(right[\s-]+to[\s-]+audit(\s+clause)?|audit\s+(rights?|clause)|right[\s-]+to[\s-]+inspect(ion)?(\s+clause)?|right\s+of\s+(audit|inspection)(\s+clause)?|inspection\s+(rights?|clause)))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((clause\s+9[\s,:—–-]+)?(the\s+|a\s+)?(right[\s-]+to[\s-]+audit(\s+clause)?|audit\s+(rights?(\s+clause)?|clause)|right[\s-]+to[\s-]+inspect(ion)?(\s+clause)?|right\s+of\s+(audit|inspection)(\s+clause)?|inspection\s+(rights?|clause)))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "clause 9 lets Larkspur do something to Kelvin Bay. What is that right called?"
 
 [[check.items]]
 label = "Kelvin Bay's privacy role under clause 11"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((larkspur[’']?s\s+)?(data\s+)?processor(\s+(for|under|of)\s+(clause\s+11|the\s+calls|the\s+on[\s-]call\s+(list|calls)|larkspur([’']?s\s+data)?))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa|only|for|on|acting|just)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((larkspur[’']?s\s+)?(data\s+)?processor(\s+only)?(\s+acting\s+on\s+(larkspur[’']?s\s+)?instructions)?(\s+(for|under|of)\s+(clause\s+11|the\s+calls|the\s+on[\s-]call\s+(list|calls)|larkspur([’']?s\s+data)?))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa|only|for|on|acting|just)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "who decides how the on-call list and recordings are used, as clause 11 is drafted?"
 
 [[check.items]]
 label = "Kelvin Bay's role for training its software"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((a\s+|the\s+)?(data\s+)?controller(\s+in\s+its\s+own\s+right)?(\s+(for|of)\s+(that|this|the|its)\s+(use|training|purpose|recordings|software)(\s+\w+)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa|for|it|deciding|using|not)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((a\s+|the\s+|an\s+)?(independent\s+)?(data\s+)?controller(\s+in\s+its\s+own\s+right)?(\s+(for|of)\s+((that|this|the|its)\s+)?(own\s+)?(use|training|purpose|recordings|software)(\s+\w+)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa|for|it|deciding|using|not)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "Larkspur never asked for that use. Who chose it?"
 
 [[check.items]]
 label = "What Larkspur must put on 21 October's records"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((legal|litigation)\s+holds?(\s+(on|over|for)\s+(them|it|the|those|all|brisbane|october|21)\b.*)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa|including|incl|kelvin|telling|told|tell)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((put|place|apply|issue)\s+(a\s+|the\s+)?)?((legal|litigation)\s+holds?(\s+notices?)?(\s+(on|over|for)\s+(them|it|the|those|all|brisbane|october|21)\b.*)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|not|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa|including|incl|kelvin|telling|told|tell)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "Hollin may sue. What stops routine deletion of what a case may need?"
 
 [[check.items]]
@@ -98,7 +98,7 @@ The papers, as of Tuesday 3 November.
 
 **Kelvin Bay's reply:**
 
-> Strike clause 9: we don't take customer audits. Instead, we'll send our yearly independent auditor's report and our certificate.
+> Strike clause 9: we don't take customer audits. Instead, we'll send our yearly independent auditor's report and our certificate from an accredited certification body.
 >
 > On clause 11: we'd also like to use the call recordings from all our customers to train our own call-handling software.
 >
@@ -144,14 +144,14 @@ Don't take the pilot report's last line on trust: count its outages against clau
 
 | Box | Accepted, ignoring capitals |
 |---|---|
-| Document sent | RFQ, request for quote, request for quotation, an RFQ |
-| Clause 4 | SOW, statement of work, a separate SOW for each depot, work order |
+| Document sent | RFQ, request for quote, request for quotation, an RFQ, a quote request |
+| Clause 4 | SOW, statement of work, a separate SOW for each depot, a SOW under the MSA, work order |
 | Allowed downtime | 216, 216 minutes |
 | Pilot credit | 10, 10% |
-| Struck clause | right to audit, right-to-audit clause, audit clause, audit rights, right to inspect |
-| Clause 11 role | processor, data processor, the processor, Larkspur's processor |
-| Training role | controller, data controller, a controller for that use |
-| 21 October | legal hold, a legal hold, litigation hold, a legal hold on them |
+| Struck clause | right to audit, right-to-audit clause, audit clause, audit rights (clause), right to inspect |
+| Clause 11 role | processor, data processor, the processor, Larkspur's processor, processor only |
+| Training role | controller, data controller, a controller for training, an independent controller |
+| 21 October | legal hold, a legal hold, litigation hold, put a legal hold on them, a legal hold notice |
 | Stretch | attestation, compliance attestation, audit report, independent auditor's report, certification, certificate |
 
 Each word box also takes a short lead-in such as "It's" and a reason after it.
@@ -172,6 +172,6 @@ Training role: Larkspur never asked for the training; Kelvin Bay chose that purp
 
 21 October: a likely lawsuit calls for a **legal hold**, which beats Kelvin Bay's 90-day deletion for the records it covers. Larkspur must tell Kelvin Bay, which deletes only as Larkspur instructs. Retention, retention policy, processing restriction, backup, archive, e-discovery and "hold" alone fail.
 
-Stretch: an independent auditor's report or certificate is a **compliance attestation**. Both "audit report" and "certification" pass: under the exam's wording each is an independent party attesting to the vendor's controls, and here Kelvin Bay offers one of each. Right to audit, questionnaire, acknowledgement, NDA and "report" alone fail.
+Stretch: an independent auditor's report or certificate is a **compliance attestation**. Both "audit report" and "certification" pass: under the exam's wording each is an independent party attesting to the vendor's controls, and here Kelvin Bay offers one of each, the certificate from an accredited certification body. Right to audit, questionnaire, acknowledgement, NDA and "report" alone fail.
 
 It draws on: **Choosing a supplier**, **Agreement types**, **SLA maths**, **Watching your vendors**, **Privacy rights** and **Legal holds and retention**.

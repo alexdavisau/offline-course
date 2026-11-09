@@ -50,8 +50,8 @@ text = "keep every delivery record for ten years, to be safe"
 why = "Keeping other customers' records three extra years keeps data the schedule says should go."
 
 [[check.items.options]]
-text = "delete at seven, as a shorter time is less risky"
-why = "Shorter is less to leak, but it breaks the contract. A retention requirement is a minimum."
+text = "put Hollin's records under a legal hold"
+why = "A legal hold is for records a legal case may need, and lasts until it's lifted. No case is in sight; a contract's ten years is a retention minimum."
 
 [[check.items]]
 label = "Item 3"
@@ -81,19 +81,19 @@ why = "The live log no longer holds those days. The backups are the only copies 
 
 ## Concept
 
-**The order of volatility** brought in the **legal hold**: normal deletion suspended for records a case may need. Two more duties:
+**The order of volatility** brought in the **legal hold**: deletion suspended for records a case may need. Two more duties:
 
-- **Legal orders**: a court order, subpoena or warrant requiring records to be kept or handed over. It binds whoever it names, party to the case or not.
-- **Data retention requirements**: a law or contract setting the minimum time a record must be kept.
+- **Legal orders**: a court order, subpoena or warrant requiring records to be kept or handed over. It binds whoever it names, party or not.
+- **Data retention requirements**: a law or contract setting the minimum time a record is kept.
 
 They meet the other rules like this:
 
-- A hold or an order beats the disposal schedule and any erasure request for the records it covers, backups included, until it's lifted.
+- A hold or an order beats the retention schedule (**Keep it only as long as needed**) and any erasure request for the records it covers, backups included, until lifted.
 - A retention minimum beats an erasure request: keep what it needs, erase the rest, say why.
 - Where two minimums apply to a record, the longer wins.
 - When nothing requires a record, it goes on schedule.
 
-Keep only what's covered: keeping everything "just in case" keeps data that should have gone.
+Keep only what's covered: keeping everything "just in case" keeps data due to go.
 
 ## Example
 
@@ -117,6 +117,6 @@ Three questions, four options each.
 
 Item 1: keep the invoices, erase the rest and explain is the only right pick. Keeping it all is the tempting trap, but the tax rule covers only the invoices. Erasing it all breaks the tax law, and refusing outright keeps data with no reason to.
 
-Item 2: Hollin's records ten years and the rest seven is the only right pick. Ten years for everything is the tempting trap: safe for Hollin, but it keeps other customers' records past their time. Seven years for all breaks the contract.
+Item 2: Hollin's records ten years and the rest seven is the only right pick. Ten years for everything is the tempting trap: safe for Hollin, but it keeps other customers' records past their time. Seven years for all breaks the contract, and a legal hold is for a case, not a contract's minimum.
 
 Item 3: keep the backups holding those days is the only right pick. Stopping every backup's deletion is the tempting trap, but the order covers one week's records. Larkspur is bound though it isn't a party, and the live log no longer has those days.

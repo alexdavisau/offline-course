@@ -7,51 +7,51 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """A customer says Larkspur's record that she refused a delivery is wrong. Lucia's team thinks it's right, and checking the driver's notes will take a fortnight. Until that's settled, the customer asks Larkspur not to use the record for anything, the monthly late-fee run included.
+question = """A customer says Larkspur's record that she refused a delivery on 6 October is wrong: she was home all day. The driver's note says nobody answered, and Lucia's team needs a fortnight to go through the van's tracking. The monthly late-fee run is on Friday, and the customer doesn't want the record held against her before anyone knows which version is true.
 
 What should Lucia's team do with the record?"""
-hint = "nobody knows yet whether the record is wrong. What lets it survive the check without being used?"
+hint = "nobody knows yet which version is true. What keeps the record safe without it counting against her?"
 
 [[check.items.options]]
-text = "correct it at once, as she disputes it"
-why = "Correction fixes data shown to be wrong. Nobody knows yet whether it is."
+text = "correct it at once, since she says it's wrong"
+why = "Correction fixes data shown to be wrong. Nobody knows yet whether it is, and the driver's note says otherwise."
 
 [[check.items.options]]
-text = "restrict it: keep it, but use it for nothing until settled"
+text = "restrict its processing until it's resolved"
 correct = true
-why = "While accuracy is disputed, the data is kept but not used: processing restriction. Then it's corrected, or used again."
+why = "While accuracy is disputed, the data is kept but not used, late fees included: processing restriction. Then it's corrected, or used again."
 
 [[check.items.options]]
-text = "erase it, since she objects to any use of it"
-why = "She wants it settled, not gone. Erasing it would also destroy what the check needs."
+text = "erase it, so it can't be held against her"
+why = "Erasing it would also destroy what the check needs, and the record may yet prove right."
 
 [[check.items.options]]
-text = "opt her out of the late-fee run, and keep using it elsewhere"
-why = "She asked for no use at all while it's checked, not just one use stopped."
+text = "opt her out of the late-fee run until it's done"
+why = "Late fees aren't a choice she was offered, so there's nothing to opt out of. And the record would still count everywhere else."
 
 [[check.items]]
 label = "Item 2"
-question = """A customer who books every week reads that the booking site picks the offers it shows him from his delivery history. He's happy to keep getting the monthly offers email he signed up for, and to keep his account. He doesn't want his history used to choose what he's shown.
+question = """Booking's sign-up form has one tick box, for a monthly offers email. Last year, without asking anyone, Larkspur also began choosing which offers each customer sees on the site from their delivery history. A customer who ticked the box writes: "Stop using my deliveries to decide what you show me."
 
 Which right is he using?"""
-hint = "he wants the email and the account. What's left that he objects to?"
+hint = "was the use he's complaining about ever offered to him as a choice?"
 
 [[check.items.options]]
-text = "opting out of the monthly offers email"
-why = "He wants to keep the email. His objection is to one other use of his data."
+text = "opting out of personalised offers on the site"
+why = "Opting out withdraws a choice that was offered. Nobody was asked about the personalising, so he's objecting to it."
 
 [[check.items.options]]
-text = "the right to be forgotten, for his history"
-why = "He wants his deliveries kept and his account to work. Only one use bothers him."
+text = "the right to be forgotten, for his past deliveries"
+why = "Erasure would stop the personalising, but he asked only for one use to end, not for his records to go."
 
 [[check.items.options]]
-text = "processing prevention, for that one purpose"
+text = "processing prevention, against that profiling"
 correct = true
-why = "He objects to one kind of processing, profiling for offers, while the rest carries on: processing prevention."
+why = "He objects to a use Larkspur began on its own grounds, never offered as a choice: processing prevention. That use stops; the rest carries on."
 
 [[check.items.options]]
 text = "processing restriction, across his whole account"
-why = "Restriction freezes all use while something is settled. He wants everything else to go on as before."
+why = "Restriction freezes all use while something about the data is checked. Nothing here is disputed."
 
 [[check.items]]
 label = "Item 3"
@@ -75,23 +75,23 @@ why = "A subprocessor works for a processor, on its instructions. The provider i
 
 [[check.items.options]]
 text = "the owner of the pay data, as it now sells it"
-why = "Selling a product built from the data doesn't make the data the provider's. It remains Larkspur's staff's, under Larkspur's control."
+why = "Selling a product built from the data doesn't make the data the provider's. It stays Larkspur's to decide about, as controller."
 +++
 # Privacy rights
 
 ## Concept
 
-**Data roles** named the controller and the processor. The people it's about have rights, which the controller must honour:
+**Data roles** named the controller and processor. People have rights over data about them, which the controller honours:
 
 - **Right to be forgotten** (erasure): delete what's held about them.
-- **Data correction**: fix what's wrong or out of date.
-- **Processing restriction**: keep the data, but use it for nothing while a dispute is settled.
-- **Processing prevention**: stop one use, such as profiling, while the rest goes on.
-- **Opt-in or opt-out**: opt-in asks before a use starts; opt-out lets someone stop one, such as marketing email.
+- **Data correction**: fix what's wrong.
+- **Processing restriction**: keep it, but use it for nothing while something about it is checked.
+- **Processing prevention**: objecting to a use the organisation began on its own grounds, such as profiling. That use stops.
+- **Opt-in or opt-out**: a choice the person was offered, such as a marketing tick box. Opt-out withdraws it.
 
-Roles follow what an organisation does, not what its contract calls it. A processor that starts using data for its own purpose is a controller for that use. **Ownership** doesn't move with storage: the data stays the controller's to decide about.
+Roles follow what an organisation does, not what its contract says: a processor using data for its own purpose is a controller for that use. **Ownership** doesn't move with storage: the data stays the controller's.
 
-Europe's GDPR names most of these rights. Australia's Privacy Act gives a right to correction.
+Europe's GDPR gives most of these rights under its own names (erasure, rectification, restriction, objection). Australia's Privacy Act gives a right to correction.
 
 ## Example
 
@@ -113,8 +113,8 @@ Three questions, four options each.
 | 2 | Objecting to one use of a customer's data |
 | 3 | The payroll provider's role for a new use |
 
-Item 1: restriction is the only right pick. Correction is the tempting trap, but nobody yet knows whether the record is wrong. Erasure would destroy what the check needs, and opting out of one use isn't what she asked.
+Item 1: restriction is the only right pick. Correction is the tempting trap, but nobody yet knows whether the record is wrong. Erasure would destroy what the check needs, and late fees aren't a choice she was offered, so there's nothing to opt out of.
 
-Item 2: processing prevention is the only right pick. Opting out is the tempting trap, but he wants to keep the email; it's the profiling he objects to. He wants his history kept (no erasure) and everything else to go on (no restriction).
+Item 2: processing prevention is the only right pick. Opting out is the tempting trap, but the personalising was never offered as a choice: Larkspur began it on its own grounds, so he objects to it. Erasure goes further than he asked, and nothing is disputed, so restriction doesn't fit.
 
 Item 3: a controller, for that use, is the only right pick. Still a processor is the tempting trap: the contract says so, but roles follow what an organisation does. A subprocessor works on a processor's instructions, and selling a benchmark doesn't make the provider the data's owner.

@@ -347,7 +347,7 @@ A common shape: one check script that takes the goal as its first argument, with
 
 **Stretch goals.** Add `optional = true` to an item (next to its `name`, above `[check.items.check]`) to make it a stretch goal. The learner sees it marked *stretch*, with ✓ once it's met and ○ until then (never ✗). It never blocks a pass, and it's counted apart, from before the first Check: "4 of 4 · stretch 1 of 1". Its message still shows under it, but not in the top-level failures. At least one goal must be required (`validate` reports `every criteria goal is optional`). Use a stretch goal for an extra a keen learner can add, never for part of the task.
 
-### 5.7 `answers`: several answer boxes, for projects on any screen
+### 5.7 `answers`: several answer boxes, on any screen
 
 ```toml
 work_area = "answer"
@@ -373,7 +373,7 @@ expected = "gratuity"
 optional = true
 ```
 
-One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (section 5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (section 11, phones). For a question answered with a letter, use `choice` (section 5.8), not a letter regex in a box.
+One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (section 5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (section 11, phones). It isn't only for projects: a non-project `answer` lesson may use it too when one task has several answers to check (Security practitioner's `sla-maths` does), and it earns the usual answer-lesson XP. For a question answered with a letter, use `choice` (section 5.8), not a letter regex in a box.
 
 | Field | Required | Meaning |
 | --- | --- | --- |

@@ -699,7 +699,9 @@ fn business_case_treatment() {
 /// shortcut's reason), both, neither and either-or fail. A tail that names
 /// the insurance after a separator must say something true of it ("loses
 /// money", "is worth -500", "is cheaper"), so "racks, insurance is better"
-/// and "racks; insurance is the better value" fail.
+/// and "racks; insurance is the better value" fail; an amount after "is",
+/// "worth" or "gives" must be negative, so the excess-forgotten 14,500
+/// fails there too.
 #[test]
 fn business_case_better_value() {
     box_trial(
@@ -729,6 +731,8 @@ fn business_case_better_value() {
             "the racks win",
             "definitely the racks",
             "racks, insurance would lose money",
+            "racks, insurance is worth -$500",
+            "racks, insurance gives -500",
         ],
         &[
             "insurance",
@@ -756,6 +760,11 @@ fn business_case_better_value() {
             "racks, insurance would be better",
             "racks, insurance has more value",
             "definitely the insurance",
+            "racks, insurance is worth 14,500",
+            "racks, insurance is 14,500",
+            "racks, insurance gives 14500",
+            "racks, insurance only saves 14,500",
+            "racks, insurance saves only 14,500",
         ],
     );
 }
@@ -905,8 +914,10 @@ fn sla_maths_availability() {
     );
 }
 
-/// Box 3: 99.907% meets 99.9%, so no credit. Kenji's 10% (the announced
-/// maintenance counted), the 25% tier and any other amount fail.
+/// Box 3: 99.907% meets 99.9%, so no credit, in the label's form ("0% of
+/// the fee") or in words ("nothing owed", "not owed"). Kenji's 10% (the
+/// announced maintenance counted), the 25% tier, any other amount and an
+/// either-or fail.
 #[test]
 fn sla_maths_credit() {
     box_trial(
@@ -928,6 +939,14 @@ fn sla_maths_credit() {
             "It's 0",
             "0 (the target was met)",
             "No.",
+            "0% of the fee",
+            "0% of September's fee",
+            "nothing is owed",
+            "nothing owed",
+            "none owed",
+            "not owed",
+            "none at all",
+            "no credit at all",
         ],
         &[
             "10",
@@ -940,6 +959,10 @@ fn sla_maths_credit() {
             "1",
             "10, as it was below",
             "not sure",
+            "0 or 10",
+            "credit owed: none, actually 10%",
+            "nothing, 10%",
+            "not",
         ],
     );
 }
@@ -965,6 +988,7 @@ fn onboard_the_vendor_document() {
             "RFQ - only prices were asked",
             "an RFQ, not an RFP",
             "I'd say RFQ.",
+            "a quote request",
         ],
         &[
             "RFP",
@@ -1004,6 +1028,9 @@ fn onboard_the_vendor_clause_4() {
             "statement of work (SOW)",
             "It's a SOW, because it's one piece of work",
             "a SOW, not an MSA",
+            "SOW under the MSA",
+            "a SOW under the master terms",
+            "statement of work under these terms",
         ],
         &[
             "MSA",
@@ -1015,6 +1042,8 @@ fn onboard_the_vendor_clause_4() {
             "NDA",
             "SOW and MSA",
             "MOU",
+            "MSA under the SOW",
+            "under the MSA",
         ],
     );
 }
@@ -1074,6 +1103,8 @@ fn onboard_the_vendor_struck_clause() {
             "right to audit (clause 9)",
             "It's the right to audit, because Larkspur inspects them",
             "inspection clause",
+            "the audit rights clause",
+            "an audit rights clause",
         ],
         &[
             "attestation",
@@ -1111,6 +1142,8 @@ fn onboard_the_vendor_processor() {
             "It's the processor, because it only follows Larkspur's instructions",
             "processor, not a controller",
             "the processor (clause 11)",
+            "processor only",
+            "processor acting on instructions",
         ],
         &[
             "controller",
@@ -1150,6 +1183,10 @@ fn onboard_the_vendor_controller() {
             "It's a controller, because it decides the purpose",
             "controller (for training)",
             "controller, not a processor",
+            "controller for training",
+            "a controller for training",
+            "controller for its own purpose",
+            "an independent controller",
         ],
         &[
             "processor",
@@ -1163,6 +1200,8 @@ fn onboard_the_vendor_controller() {
             "still a processor",
             "co-controller",
             "processor, controller",
+            "independent processor",
+            "controller for Larkspur",
         ],
     );
 }
@@ -1188,6 +1227,10 @@ fn onboard_the_vendor_legal_hold() {
             "It's a legal hold, because Hollin may sue",
             "legal hold - tell Kelvin Bay",
             "legal hold (stop the 90-day deletion)",
+            "put a legal hold on them",
+            "place a legal hold on the records",
+            "apply a litigation hold",
+            "a legal hold notice",
         ],
         &[
             "retention",
@@ -1203,6 +1246,10 @@ fn onboard_the_vendor_legal_hold() {
             "retention, legal hold",
             "legal hold or retention",
             "deletion",
+            "preservation hold",
+            "put them on hold",
+            "a hold notice",
+            "put a retention policy on them",
         ],
     );
 }

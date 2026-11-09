@@ -7,13 +7,13 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """Hollin wants proof that the payroll provider's controls have been checked this year. The provider's contract has no clause letting Larkspur inspect it, and it turns down visits. It does publish a report each year from an outside audit firm on how its controls held up over twelve months.
+question = """Hollin wants proof that the payroll provider's controls have been checked this year. The provider's contract has no clause letting Larkspur inspect it, and it turns down visits. It sends every customer its filled-in security questionnaire, and each year an outside audit firm reports on how its controls held up over twelve months.
 
-What can Rosa give Hollin?"""
+What should Rosa give Hollin?"""
 hint = "Larkspur can't go in itself. Whose word would Hollin trust: the provider's, Larkspur's, or someone independent?"
 
 [[check.items.options]]
-text = "the provider's answers to Larkspur's questionnaire"
+text = "the provider's own completed questionnaire"
 why = "A questionnaire is the provider describing itself. Useful, but nobody independent has checked the answers."
 
 [[check.items.options]]
@@ -21,12 +21,12 @@ text = "Larkspur's own record of payroll's uptime"
 why = "Service-level monitoring shows whether payroll stayed up, not whether its controls work."
 
 [[check.items.options]]
-text = "the audit firm's yearly report on its controls"
+text = "the independent auditor's latest findings"
 correct = true
 why = "An outside auditor's report on the provider's controls is a compliance attestation: independent proof, when Larkspur can't audit it itself."
 
 [[check.items.options]]
-text = "notes from Sam's visit, under due care"
+text = "notes from a visit Sam insists on making"
 why = "The provider turns down visits, and the contract gives Larkspur no right to insist."
 
 [[check.items]]

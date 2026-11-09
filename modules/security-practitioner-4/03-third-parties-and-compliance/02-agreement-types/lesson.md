@@ -70,7 +70,7 @@ text = "a new MSA, because it covers a different service"
 why = "The MSA already covers work with the firm. Each job under it needs its own SOW, not new master terms."
 
 [[check.items.options]]
-text = "an NDA, as the list of 260 staff is confidential"
+text = "an NDA, as the list of staff is confidential"
 why = "The staff list is confidential, but the existing terms already cover that. These pages define the job."
 
 [[check.items.options]]
