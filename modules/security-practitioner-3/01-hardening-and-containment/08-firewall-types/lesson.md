@@ -61,7 +61,7 @@ Each request is well formed, and the client moves to a new cloud address every f
 hint = "what's wrong is how many requests, not what's in each one."
 
 [[check.items.options]]
-text = "block the client's current address in the cloud network's firewall"
+text = "block the client's current address at head office's edge firewall"
 why = "It moves to a new address every few hours, so the block works only until then."
 
 [[check.items.options]]

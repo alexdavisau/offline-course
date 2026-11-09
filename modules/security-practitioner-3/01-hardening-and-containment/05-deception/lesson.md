@@ -33,7 +33,7 @@ why = "It catches someone trying to sign in, not someone using records they've a
 label = "Item 2"
 question = """Tom wants early warning of an attacker who is already inside the network and has started trying accounts, as attackers do once they've listed a directory's names.
 
-No one at Larkspur should ever sign in except as themselves. Which bait fits?"""
+Which bait fits?"""
 hint = "what would an attacker who is trying accounts reach for, and what would no one else ever touch?"
 
 [[check.items.options]]

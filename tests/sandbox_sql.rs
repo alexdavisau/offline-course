@@ -437,9 +437,9 @@ fn snapshot_run(id: &str, input: &str) -> Option<ProcessOutput> {
 }
 
 /// The SQL Run lessons written after the migration, so absent from the
-/// snapshot: Security practitioner part 3's chapters 14 and 17. Their successful
-/// Run is compared with the `sqlite3` CLI's output in their golden file
-/// instead, the same output the snapshot holds for the others.
+/// snapshot: Security practitioner part 3's chapters 14 and 17. Their Run
+/// must succeed, and is compared with the `sqlite3` CLI's output in their
+/// golden file instead, the same output the snapshot holds for the others.
 const AFTER_SNAPSHOT: [&str; 5] = [
     "security-practitioner-3/asset-inventory",
     "security-practitioner-3/triage-findings",
@@ -507,7 +507,16 @@ fn sql_run_in_sandbox() {
                     Some(_) => {}
                     None if AFTER_SNAPSHOT.contains(&id.as_str()) => {
                         let want = golden_run(&id, input);
-                        if o.exit_code == Some(0) && o.stdout != want {
+                        // Every golden file is a success, so a failing Run
+                        // (the starter's; the solution's is caught above)
+                        // is a problem, not a skip.
+                        if o.exit_code != Some(0) {
+                            if input == "starter" {
+                                p.push(format!(
+                                    "{id}: the starter's Run failed, but its golden file is a success: {o:?}"
+                                ));
+                            }
+                        } else if o.stdout != want {
                             p.push(format!(
                                 "{id}: the {input}'s Run differs from its golden file\n  want    {want:?}\n  sandbox {:?}",
                                 o.stdout

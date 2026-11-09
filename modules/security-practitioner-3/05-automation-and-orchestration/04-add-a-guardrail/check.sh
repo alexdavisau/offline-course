@@ -7,7 +7,8 @@
 # of check-data's lists as leavers.txt (other accounts than the lesson's):
 #   3 accounts and 5 accounts (the edge), with last night's disabled.txt
 #   there: allowed, disabled.txt holds exactly the list, exit 0;
-#   0 accounts (an empty file): allowed, disabled.txt holds no account;
+#   0 accounts (an empty file): allowed, disabled.txt holds no account
+#   (an error here gets its own message, since Run shows 8 accounts);
 #   6 accounts with no disabled.txt: refused, exit 2, still no disabled.txt;
 #   6 accounts with last night's disabled.txt: refused, exit 2, the file
 #   byte for byte as it was;
@@ -52,6 +53,8 @@ allowed() {
     if [ "$RUN_CODE" != 0 ]; then
         if not_number; then
             fail "with $n accounts, the test in disable.sh wasn't given a plain number: on a Mac wc pads its count with spaces and adds the file name unless it reads from <. Count with wc -l < leavers.txt | tr -d ' '"
+        elif [ "$n" = 0 ]; then
+            fail "with an empty leavers.txt, disable.sh stopped with an error (exit code $RUN_CODE): empty leavers.txt and press Run to see it. A command that finds nothing, such as grep, exits 1, which stops a set -e script"
         else
             fail "with $n accounts, disable.sh stopped with an error (exit code $RUN_CODE): press Run to see it"
         fi

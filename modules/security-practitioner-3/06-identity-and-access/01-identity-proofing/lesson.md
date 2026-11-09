@@ -58,15 +58,15 @@ label = "Item 3"
 question = """Four accounts are requested this week. Larkspur's most thorough identity proofing, a document check in person against a trusted record, takes a day to arrange, so Rosa keeps it for the request where a false identity would do the most harm.
 
 Which request is that?"""
-hint = "the most thorough check goes where the account could do the most damage, not where the person is closest to Larkspur."
+hint = "which account could do the most if the person isn't who they say?"
 
 [[check.items.options]]
 text = "a customer who wants a login to track their own parcels"
 why = "A false identity here could see one person's deliveries at most."
 
 [[check.items.options]]
-text = "a new warehouse picker who'll sign in to a scanner at one depot"
-why = "HR has already checked a new employee's documents, and a picker's scanner access is narrow."
+text = "a new HR officer who'll read every staff record from day one"
+why = "Every staff record is serious personal data, but this is read access. Admin on the booking servers can read, change or delete everything they hold, customers' records included, and hide what it did."
 
 [[check.items.options]]
 text = "a visiting driver who needs the guest Wi-Fi code for an afternoon"
@@ -115,4 +115,4 @@ Item 1: identity proofing failed, because the request was never confirmed with t
 
 Item 2: call back on the number HR holds. More personal facts is the tempting trap, since a stranger can look them up; emailing afterwards is too late, and texting the caller's own number hands them the code.
 
-Item 3: the contractor with admin on the booking servers. The new picker is the tempting trap: closest to Larkspur, but HR has checked them and their access is narrow.
+Item 3: the contractor with admin on the booking servers. The new HR officer is the tempting trap: every staff record is serious, but read access does less than admin, which can change, delete and hide as well as read. A customer's login and the guest Wi-Fi code reach very little.

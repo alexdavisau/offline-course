@@ -82,7 +82,9 @@ run_cleanup() {
 # runs bash SCRIPT ARGS in it with stdin empty and the padding wc first on
 # PATH. Leaves RUN_DIR (the copy), RUN_OUT and RUN_ERR (files holding stdout
 # and stderr) and RUN_CODE (the exit code). Everything goes when the check
-# exits. Copies left by a check its timeout killed are swept after a day.
+# exits. Copies left by a check its timeout killed are swept after a day;
+# the sweep matches only this helper's own name, trainer-sp3-check.XXXXXX,
+# so it never touches a folder the check didn't make.
 #
 # SWAP is fixed text that never has a path spliced into it: it names the
 # check-data folder as "$D" (the check's own variable, which the eval sees)
@@ -91,9 +93,9 @@ run_cleanup() {
 # mistake.
 run_copy() {
     if [ -z "$_RUN_TOP" ]; then
-        find "${TMPDIR:-/tmp}/" -maxdepth 1 -type d -name 'scriptrun.*' -mtime +0 \
+        find "${TMPDIR:-/tmp}/" -maxdepth 1 -type d -name 'trainer-sp3-check.??????' -mtime +0 \
             -exec rm -rf {} + 2>/dev/null
-        _RUN_TOP=$(mktemp -d "${TMPDIR:-/tmp}/scriptrun.XXXXXX" 2>/dev/null) || _run_broke
+        _RUN_TOP=$(mktemp -d "${TMPDIR:-/tmp}/trainer-sp3-check.XXXXXX" 2>/dev/null) || _run_broke
         trap run_cleanup EXIT
         mkdir "$_RUN_TOP/bin" || _run_broke
         # The real wc's path, quoted for the shim's single quotes.

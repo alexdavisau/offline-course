@@ -34,15 +34,15 @@ label = "Item 2"
 question = """An engineer from the scanner maker will update Larkspur's handhelds remotely over the next fortnight, then leave. She needs the scanner management console and nothing else.
 
 What should Sam set up?"""
-hint = "she's a person, she's not on Larkspur's staff, and the job has an end date."
+hint = "if a handheld breaks during the update, whose actions will the console's log show?"
 
 [[check.items.options]]
 text = "a service account for the scanner console, its password given to the maker"
 why = "Service accounts are for programs. Shared with a company, its password outlives the job, and nobody can tell which engineer used it."
 
 [[check.items.options]]
-text = "a global admin account for her, so nothing gets in the way of the update"
-why = "Global admin reaches every system, far beyond one console."
+text = "the maker's shared support login, limited to that console, for two weeks"
+why = "It's limited and dated, but shared: the console's log can't tell which of the maker's engineers did what, and anyone there who knows the password can use it."
 
 [[check.items.options]]
 text = "a third-party account in her name, limited to that console, for two weeks"
@@ -115,6 +115,6 @@ Three questions, four options each.
 
 Item 1: the emergency access account. Sam's global admin account is the tempting trap: it has the rights but signs in through single sign-on. Local admin reaches one server, and a vendor's account is for the vendor.
 
-Item 2: a third-party account in her name, limited and expiring. A service account is the tempting trap: it's for programs, and sharing its password with a company outlives the job. Global admin and emergency access reach far too much.
+Item 2: a third-party account in her name, limited and expiring. The maker's shared support login is the tempting trap: limited and dated, but shared, so the log can't say who did what. A service account is for programs, and emergency access reaches far too much.
 
 Item 3: local admin on the three PCs. Global admin for the day is the tempting trap: time-limited, but it reaches every machine. A shared login hides who did what, and a company-wide service account is far too wide.

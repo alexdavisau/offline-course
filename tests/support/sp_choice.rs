@@ -1,6 +1,6 @@
 //! What the Security practitioner answer tests share: loading a part,
 //! grading a typed answer or one box of a project with the lesson's real
-//! check, and the three choice guards (course plan section 26; the
+//! check (one answer, or lists that must pass and fail), and the three choice guards (course plan section 26; the
 //! controller's length rulings): keys pinned and spread within one of even
 //! in each chapter and over the part, the right option never strictly the
 //! longest, and strictly the shortest in at most a third of each chapter's
@@ -53,6 +53,36 @@ pub fn passes(m: &Module, dir: &str, item: Option<usize>, input: &str) -> bool {
     match item {
         None => out.passed,
         Some(i) => out.criteria.unwrap()[i].passed,
+    }
+}
+
+/// Asserts that every answer in `pass` passes `dir`'s `answer` check and
+/// every one in `fail` fails it.
+pub fn trial(m: &Module, dir: &str, pass: &[&str], fail: &[&str]) {
+    for a in pass {
+        assert!(passes(m, dir, None, a), "{dir}: {a:?} should pass");
+    }
+    for a in fail {
+        assert!(!passes(m, dir, None, a), "{dir}: {a:?} should fail");
+    }
+}
+
+/// The same for box `item` (from 0) of `dir`'s `answers` check, every other
+/// box empty; messages number the boxes from 1.
+pub fn box_trial(m: &Module, dir: &str, item: usize, pass: &[&str], fail: &[&str]) {
+    for a in pass {
+        assert!(
+            passes(m, dir, Some(item), a),
+            "{dir} box {}: {a:?} should pass",
+            item + 1
+        );
+    }
+    for a in fail {
+        assert!(
+            !passes(m, dir, Some(item), a),
+            "{dir} box {}: {a:?} should fail",
+            item + 1
+        );
     }
 }
 

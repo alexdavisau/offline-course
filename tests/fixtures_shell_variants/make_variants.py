@@ -279,6 +279,18 @@ def sc(name, *lines):
     return f"cat > '{name}' <<'SCRIPT'\n" + "".join(l + "\n" for l in lines) + "SCRIPT"
 
 
+def edit(lines, name, *edits):
+    """LINES with (old, new) line swaps (new None drops the line), saved as NAME."""
+    lines = list(lines)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc(name, *lines)
+
+
 BACKUP = [
     SB,
     "set -euo pipefail",
@@ -295,15 +307,7 @@ BACKUP = [
 
 
 def backup(*edits):
-    """BACKUP with (old, new) line swaps; new None drops the line."""
-    lines = list(BACKUP)
-    for old, new in edits:
-        i = lines.index(old)
-        if new is None:
-            del lines[i]
-        else:
-            lines[i] = new
-    return sc("backup.sh", *lines)
+    return edit(BACKUP, "backup.sh", *edits)
 
 
 ALL_BACKUP = ["made pass", "holds pass", "space pass", "refused pass", "log pass", "strict pass"]
@@ -477,15 +481,7 @@ REPORT = [
 
 
 def report(*edits):
-    """REPORT with (old, new) line swaps; new None drops the line."""
-    lines = list(REPORT)
-    for old, new in edits:
-        i = lines.index(old)
-        if new is None:
-            del lines[i]
-        else:
-            lines[i] = new
-    return sc("report.sh", *lines)
+    return edit(REPORT, "report.sh", *edits)
 
 
 R_CATS = REPORT[5]
@@ -748,15 +744,7 @@ STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", S_EOL, S_UNM, S_UNA, S_CNT]
 
 
 def review(*edits):
-    """STEPS with (old, new) line swaps; new None drops the line."""
-    lines = list(STEPS)
-    for old, new in edits:
-        i = lines.index(old)
-        if new is None:
-            del lines[i]
-        else:
-            lines[i] = new
-    return sc("review.sh", *lines)
+    return edit(STEPS, "review.sh", *edits)
 
 
 def planted(name):
@@ -906,15 +894,7 @@ SPRAY_STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", S_SPR, S_BRU]
 
 
 def spray(*edits):
-    """SPRAY_STEPS with (old, new) line swaps; new None drops the line."""
-    lines = list(SPRAY_STEPS)
-    for old, new in edits:
-        i = lines.index(old)
-        if new is None:
-            del lines[i]
-        else:
-            lines[i] = new
-    return sc("spray.sh", *lines)
+    return edit(SPRAY_STEPS, "spray.sh", *edits)
 
 
 VARIANTS += [
@@ -965,15 +945,7 @@ NIGHT_STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", N_INJ, N_TRAV, N_ATT,
 
 
 def night(*edits):
-    """NIGHT_STEPS with (old, new) line swaps; new None drops the line."""
-    lines = list(NIGHT_STEPS)
-    for old, new in edits:
-        i = lines.index(old)
-        if new is None:
-            del lines[i]
-        else:
-            lines[i] = new
-    return sc("night.sh", *lines)
+    return edit(NIGHT_STEPS, "night.sh", *edits)
 
 
 N_ALL = ["attackers pass", "traversal pass", "sprayer pass", "first pass", "ua pass"]
@@ -1470,18 +1442,6 @@ D_DIFF = """drift=$(diff <(sort "$1") <(sort "$2") | grep '^>' | sed 's/^> //' |
 DRIFT_LINES = [SB, "set -euo pipefail", D_DIFF, 'if [ -n "$drift" ]; then', '    echo "$drift"', "    exit 1", "fi", "exit 0"]
 
 
-def edit(lines, name, *edits):
-    """LINES with (old, new) line swaps (new None drops the line), saved as NAME."""
-    lines = list(lines)
-    for old, new in edits:
-        i = lines.index(old)
-        if new is None:
-            del lines[i]
-        else:
-            lines[i] = new
-    return sc(name, *lines)
-
-
 def drift(*edits):
     return edit(DRIFT_LINES, "drift.sh", *edits)
 
@@ -1560,6 +1520,9 @@ VARIANTS += [
     (GUARD, "padded", "starter", guard((G_N, "n=$(wc -l < leavers.txt)")), ["- fail has spaces before the 6"]),
     (GUARD, "file-name-count", "starter", guard((G_N, "n=$(wc -l leavers.txt | cut -d ' ' -f 1)")),
      ["- fail wasn't given a plain number"]),
+    # grep -c exits 1 on the hidden empty list, which set -e stops on.
+    (GUARD, "grep-c-empty", "starter", guard((G_N, "n=$(grep -c . leavers.txt)")),
+     ["- fail with an empty leavers.txt, disable.sh stopped with an error"]),
     (GUARD, "exit-1", "starter", guard((G_EXIT, "    exit 1")), ["- fail exit with code 2"]),
     (GUARD, "stdout", "starter", guard((G_MSG, G_MSG.replace(" >&2", ""))), ["- fail went to standard output"]),
     (GUARD, "typed-count", "starter", guard((G_MSG, G_MSG.replace("$n", "6"))), ["- fail read exactly refusing: 9 accounts"]),

@@ -9,8 +9,8 @@ type = "choice"
 label = "Item 1"
 question = """Last month a developer's `lsk_live_` key reached the shared repository and sat there for a week before the nightly scan of the repository found it.
 
-Ana wants the next one stopped before it leaves the developer's laptop. Which control does that?"""
-hint = "where is each check run, and has the key already left the laptop by then?"
+Ana wants the next one stopped before it's ever in a commit anyone else can fetch. Which control does that?"""
+hint = "when does each check run, and could anyone else fetch the key by then?"
 
 [[check.items.options]]
 text = "the same scan of the shared repository, run every hour instead of nightly"
@@ -114,7 +114,7 @@ Three questions, four options each.
 
 | Item | Asks about |
 |---|---|
-| 1 | Stopping a key before it leaves a developer's laptop |
+| 1 | Stopping a key before anyone else can fetch it |
 | 2 | Letting devices refuse an update swapped on the server |
 | 3 | Checking the team's own code in each pull request |
 

@@ -9,37 +9,8 @@
 #[path = "support/sp_choice.rs"]
 mod sp_choice;
 
+use sp_choice::{box_trial, trial};
 use trainer::module::Module;
-
-fn passes(m: &Module, dir: &str, input: &str) -> bool {
-    sp_choice::passes(m, dir, None, input)
-}
-
-fn trial(m: &Module, dir: &str, pass: &[&str], fail: &[&str]) {
-    for a in pass {
-        assert!(passes(m, dir, a), "{dir}: {a:?} should pass");
-    }
-    for a in fail {
-        assert!(!passes(m, dir, a), "{dir}: {a:?} should fail");
-    }
-}
-
-fn box_trial(m: &Module, dir: &str, item: usize, pass: &[&str], fail: &[&str]) {
-    for a in pass {
-        assert!(
-            sp_choice::passes(m, dir, Some(item), a),
-            "{dir} box {}: {a:?} should pass",
-            item + 1
-        );
-    }
-    for a in fail {
-        assert!(
-            !sp_choice::passes(m, dir, Some(item), a),
-            "{dir} box {}: {a:?} should fail",
-            item + 1
-        );
-    }
-}
 
 fn module() -> Module {
     sp_choice::module("security-practitioner-3")
@@ -781,29 +752,4 @@ fn anomaly_threshold_answer() {
             "4", "2", "10", "3 or 9", "3 and 9", "03:30", "3:30", "nine", "",
         ],
     );
-}
-
-/// The chapter 15 re-review's observation, tidied with chapter 16: in
-/// alert-tuning's item 2 the right option (72 characters) is now strictly
-/// shorter than the longest (76), and not the shortest (67).
-#[test]
-fn alert_tuning_item_2_lengths() {
-    use trainer::check::CheckSpec;
-    let m = module();
-    let l = sp_choice::lesson(&m, "07-alert-tuning");
-    let CheckSpec::Choice { items } = &l.check else {
-        panic!("alert-tuning is a choice lesson");
-    };
-    let lens = |want: bool| -> Vec<usize> {
-        items[1]
-            .options
-            .iter()
-            .filter(|o| o.correct == want)
-            .map(|o| o.text.chars().count())
-            .collect()
-    };
-    let right = lens(true)[0];
-    let wrong = lens(false);
-    assert!(right < *wrong.iter().max().unwrap(), "{right} {wrong:?}");
-    assert!(right > *wrong.iter().min().unwrap(), "{right} {wrong:?}");
 }

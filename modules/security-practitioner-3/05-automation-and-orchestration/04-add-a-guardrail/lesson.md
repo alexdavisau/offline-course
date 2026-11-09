@@ -43,7 +43,7 @@ fi
 
 ## Try it
 
-`disable.sh` copies `leavers.txt` (one account per line) to `disabled.txt`, which the directory sync reads at 02:00 to switch those accounts off. Tonight's `leavers.txt` holds 8 accounts, four times a normal night's, all of people still at work: the HR export has gone wrong again, and Tom has paused the job.
+`disable.sh` copies `leavers.txt` (one account per line) to `disabled.txt`, which the directory sync reads at 02:00 to switch those accounts off. This morning's `leavers.txt`, waiting for tonight's sync, holds 8 accounts, four times a normal night's, all of people still at work: the HR export has gone wrong again, and Tom has paused the job.
 
 Edit `disable.sh` so that when `leavers.txt` holds **more than 5** accounts, it:
 

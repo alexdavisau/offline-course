@@ -31,9 +31,9 @@ why = "Only programs signed by those two makers run, and the signed monthly upda
 
 [[check.items]]
 label = "Item 2"
-question = """Lucia in accounts opens invoices from new suppliers every week, as PDF and spreadsheet attachments. Last month one carried malware that worked through the spreadsheet program's macros.
+question = """Kenji in finance opens invoices from new suppliers every week, as PDF and spreadsheet attachments. Last month one carried malware that worked through the spreadsheet program's macros.
 
-Her PC already has an application allow list, and the spreadsheet program is on it. What protects her best?"""
+His PC already has an application allow list, and the spreadsheet program is on it. What protects him best?"""
 hint = "the attack ran inside a program the allow list already trusts."
 
 [[check.items.options]]
@@ -43,10 +43,10 @@ why = "The malware ran as macros inside the spreadsheet program, which the list 
 [[check.items.options]]
 text = "open each attachment in a sandbox, a throwaway virtual machine"
 correct = true
-why = "Whatever the file does happens in an isolated copy that is wiped afterwards, so it can't reach her PC or the network."
+why = "Whatever the file does happens in an isolated copy that is wiped afterwards, so it can't reach his PC or the network."
 
 [[check.items.options]]
-text = "an antivirus scan of each attachment before she opens it"
+text = "an antivirus scan of each attachment before he opens it"
 why = "Antivirus catches known malware; last month's was new enough to get through."
 
 [[check.items.options]]

@@ -109,7 +109,7 @@ Three questions, four options each.
 | 2 | A password found in stolen data |
 | 3 | 11 changes in two minutes |
 
-Item 1: at least 15 characters, checked against breached lists, changed on compromise. Each wrong draft is partly right: length with a 60-day change, a breached-list check with 8 characters and composition rules, and the classic history, minimum age and 90-day expiry.
+Item 1: at least 15 characters, checked against breached lists, changed on compromise. A password manager (Security basics' **Strong passwords**) is what makes 15 or more unique characters for every account practical. Each wrong draft is partly right: length with a 60-day change, a breached-list check with 8 characters and composition rules, and the classic history, minimum age and 90-day expiry.
 
 Item 2: force a new password for Nadia now and check her sign-ins. Waiting because the password is long is the tempting trap: length doesn't help once it's stolen. A company-wide change and a symbol rule miss the point.
 

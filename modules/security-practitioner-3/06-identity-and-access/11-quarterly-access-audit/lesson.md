@@ -3,7 +3,7 @@ key = "quarterly-access-audit"
 work_area = "editor"
 editable = ["audit.sql"]
 project = true
-builds_on = ["account-types", "more-access-models", "access-review-query"]
+builds_on = ["account-types", "more-access-models", "access-review-query", "fix-deadlines"]
 
 [check]
 type = "criteria"
@@ -100,7 +100,7 @@ In `audit.sql`, write one query with one row for each **active** account that ne
 
 1. `leaver`: the owner has left (their `left_on` is before today's date in `today`);
 2. `no owner`: no owner is recorded, or the owner id matches nobody in `staff`;
-3. `admin not reviewed`: the account is privileged and has no review within 90 days. A review counts when it's on or after the day 90 days before today, so one exactly 90 days ago still counts;
+3. `admin not reviewed`: the account is privileged and has no review within 90 days. A review counts when it's on or after the day 90 days before today, so one exactly 90 days ago still counts (`julianday()`, as in **Fix deadlines**);
 4. `standing admin`: the account is privileged and its `jit` is 0, so its admin rights are always on.
 
 An account is **privileged** when its `privileged` is 1: that column is the only thing that decides it. Leave out accounts none of the four fits. One account can fit several reasons; it still gets one row, with the first.
@@ -122,4 +122,4 @@ Two named goals; both run the query in `audit.sql` on Larkspur's data, and the c
 
 Typical mistakes and what they give: an inner join to `staff` drops the three `no owner` rows; `left_on <= today` adds tnakamura, whose last day is today; testing `left_on IS NOT NULL` adds rkaur too; leaving out `active` adds disabled accounts (mtang, lfarrell and others); counting a review exactly 90 days ago as too old adds admbtasker; no `IS NULL` test drops admhbrandt; `MIN` instead of `MAX` adds admswhitlock and turns admnkovac into `admin not reviewed`; no `GROUP BY` (or no `DISTINCT` on the window join) lists some accounts twice; and a `CASE` in another order gives some accounts the wrong reason (admmtang `standing admin`, vendor-scan `admin not reviewed`, admalima `standing admin`). For the stretch, sorting by `reason` as text or by `name` alone fails, and so does sorting the window join by priority with no tie-break. With `GROUP BY`, SQLite may already give name order within each reason, but don't rely on it: add `name`.
 
-It draws on: Account types, More access models and Query for orphaned accounts.
+It draws on: Account types, More access models, Query for orphaned accounts and Fix deadlines.

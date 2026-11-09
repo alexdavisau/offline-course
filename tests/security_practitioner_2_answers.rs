@@ -8,25 +8,12 @@
 #[path = "support/sp_choice.rs"]
 mod sp_choice;
 
-use sp_choice::lesson;
+use sp_choice::{box_trial, lesson, trial};
 use trainer::check::CheckSpec;
 use trainer::module::Module;
 
 fn module() -> Module {
     sp_choice::module("security-practitioner-2")
-}
-
-fn passes(m: &Module, dir: &str, input: &str) -> bool {
-    sp_choice::passes(m, dir, None, input)
-}
-
-fn trial(m: &Module, dir: &str, pass: &[&str], fail: &[&str]) {
-    for a in pass {
-        assert!(passes(m, dir, a), "{dir}: {a:?} should pass");
-    }
-    for a in fail {
-        assert!(!passes(m, dir, a), "{dir}: {a:?} should fail");
-    }
 }
 
 #[test]
@@ -196,21 +183,6 @@ fn read_the_indicators_answer() {
 /// empty.
 fn passes_box(m: &Module, dir: &str, item: usize, input: &str) -> bool {
     sp_choice::passes(m, dir, Some(item), input)
-}
-
-fn box_trial(m: &Module, dir: &str, item: usize, pass: &[&str], fail: &[&str]) {
-    for a in pass {
-        assert!(
-            passes_box(m, dir, item, a),
-            "{dir} box {item}: {a:?} should pass"
-        );
-    }
-    for a in fail {
-        assert!(
-            !passes_box(m, dir, item, a),
-            "{dir} box {item}: {a:?} should fail"
-        );
-    }
 }
 
 /// review-the-support-bot: each box takes its name from the fixed list (and

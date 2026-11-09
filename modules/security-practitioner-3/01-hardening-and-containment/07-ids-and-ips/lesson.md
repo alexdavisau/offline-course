@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """Booking's network IDS reads a copy of all traffic to the three cloud servers. Last month booking moved to HTTPS end to end, and since then the IDS has raised no alerts on web attacks, though a test SQL injection from Tom's laptop reached the servers.
+question = """Booking's network IDS reads a copy of all traffic to the three cloud servers. Last month booking moved to HTTPS end to end: the load balancer decrypts each request and encrypts it again to the server, and the IDS reads the traffic between them. Since then the IDS has raised no alerts on web attacks, though a test SQL injection from Tom's laptop reached the servers.
 
 Its logs show the traffic still arrives. What would bring detection back?"""
 hint = "what can any device on the wire read once the traffic is encrypted?"
