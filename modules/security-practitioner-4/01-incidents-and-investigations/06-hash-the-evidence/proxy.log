@@ -1,0 +1,26 @@
+# egress proxy, bkg-02 only, 2026-10-27 to 2026-10-28
+22:05:47 GET https://api.payments-gw.example/v2/9eb6b7 200 7986
+22:09:25 GET https://tiles.mapserve.example/v2/73621e 200 4567
+22:12:47 GET https://tiles.mapserve.example/v2/186429 200 4681
+22:15:52 GET https://api.payments-gw.example/v2/a70b08 200 2349
+22:19:03 GET https://updates.osvendor.example/v2/549816 200 8716
+22:22:05 GET https://updates.osvendor.example/v2/2c16ca 200 6748
+22:25:05 GET https://api.payments-gw.example/v2/4b8c0e 200 4785
+22:28:06 GET https://tiles.mapserve.example/v2/684c6e 200 3926
+22:31:18 GET https://api.payments-gw.example/v2/45ded3 200 7399
+22:34:25 GET https://api.payments-gw.example/v2/0289e7 200 2921
+22:37:45 GET https://tiles.mapserve.example/v2/d2228c 200 5348
+22:41:16 GET https://updates.osvendor.example/v2/e8fec8 200 5536
+22:44:41 GET https://api.payments-gw.example/v2/b4ad53 200 3655
+22:47:57 GET https://tiles.mapserve.example/v2/3af0aa 200 722
+22:51:13 GET https://api.payments-gw.example/v2/f27ad6 200 5942
+22:54:41 GET https://api.payments-gw.example/v2/6c4679 200 4370
+22:57:49 GET https://api.payments-gw.example/v2/d648d8 200 5688
+23:41:52 GET https://cdn-sync.badhost.example/b/7f3a 200 412
+23:18:01 GET https://tiles.mapserve.example/v2/16bd45 200 8964
+23:21:16 GET https://updates.osvendor.example/v2/eeb940 200 7363
+23:24:43 GET https://api.payments-gw.example/v2/367795 200 6221
+23:28:03 GET https://tiles.mapserve.example/v2/eef378 200 8623
+23:31:34 GET https://updates.osvendor.example/v2/dce61f 200 858
+23:34:39 GET https://updates.osvendor.example/v2/ea32ff 200 3144
+23:38:11 GET https://updates.osvendor.example/v2/7cc580 200 4007

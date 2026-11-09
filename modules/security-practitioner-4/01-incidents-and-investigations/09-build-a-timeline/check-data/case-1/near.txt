@@ -1,0 +1,6 @@
+2026-10-21T12:25:00+11:00 10.20.1.88 artan GET https://booking.larkspur-freight.example/ 200 2900
+2026-10-21T14:42:12+11:00 10.20.1.93 rtan2 GET https://intranet.larkspur-freight.example/news 200 3300
+2026-10-21T14:47:22+11:00 door=dock badge=5981 user=rtan2 result=granted
+2026-10-21T16:06:44+11:00 door=level-2 badge=6694 user=artan result=granted
+2026-10-21T17:51:29+11:00 fs-01 sshd[3301]: Accepted password for artan from 10.20.1.88 port 49152
+2026-10-21T19:45:34+11:00 bkg-01 sshd[5150]: Accepted password for rtan2 from 10.20.1.93 port 50011

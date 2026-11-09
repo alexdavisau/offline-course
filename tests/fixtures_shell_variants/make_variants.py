@@ -14,8 +14,9 @@ A lesson written `regex/<chapter>/<lesson>` is the Regex course's (its grep and
 sed lessons); its variants go in `regex/` here.
 `security-practitioner-1/<chapter>/<lesson>` is Security Practitioner part 1's
 (its terminal lessons), with its variants in `security-practitioner-1/` here,
-`security-practitioner-2/...` part 2's, in `security-practitioner-2/`, and
-`security-practitioner-3/...` part 3's, in `security-practitioner-3/`.
+`security-practitioner-2/...` part 2's, in `security-practitioner-2/`,
+`security-practitioner-3/...` part 3's, in `security-practitioner-3/`, and
+`security-practitioner-4/...` part 4's, in `security-practitioner-4/`.
 
 File modes: the commands run with umask 022, on starter files set to 644 (base
 "starter") or 664 (base "starter664", the installer's other usual umask), with
@@ -1616,12 +1617,61 @@ VARIANTS += [
 ]
 
 
+# Security Practitioner part 4's chapter 18 script lesson (Incidents and
+# investigations). Each variant saves timeline.sh, as the editor would; the
+# check runs it with bash on six days' logs, for other users too.
+SP18 = "security-practitioner-4/01-incidents-and-investigations"
+TIMELINE = f"{SP18}/09-build-a-timeline"
+T_B = """    tr -d '\\r' <badge.log | awk -v u="user=$user" '$4 == u'"""
+T_A = """    tr -d '\\r' <auth.log | awk -v u="$user" '$7 == u'"""
+T_P = """    tr -d '\\r' <proxy.log | awk -v u="$user" '$3 == u'"""
+TIMELINE_LINES = [SB, "set -eu", "user=$1", "{", T_B, T_A, T_P, "} | sort"]
+T_GB = """    tr -d '\\r' <badge.log | grep " user=$user " || true"""
+T_GA = """    tr -d '\\r' <auth.log | grep " for $user from " || true"""
+T_GP = """    tr -d '\\r' <proxy.log | grep -E "^[^ ]+ [^ ]+ $user " || true"""
+T_ALL = """    grep -h "$user" badge.log auth.log proxy.log | tr -d '\\r'"""
+
+
+def timeline(*edits):
+    return edit(TIMELINE_LINES, "timeline.sh", *edits)
+
+
+VARIANTS += [
+    (TIMELINE, "ok", "starter", timeline(), ["- pass"]),
+    (TIMELINE, "ok-grep-fields", "starter", timeline((T_B, T_GB), (T_A, T_GA), (T_P, T_GP)), ["- pass"]),
+    (TIMELINE, "ok-one-awk", "starter",
+     timeline(("{", None), (T_B, None), (T_A, None),
+              (T_P, """cat badge.log auth.log proxy.log | tr -d '\\r' |"""),
+              ("} | sort", """    awk -v u="$user" '$4 == "user=" u || $7 == u || $3 == u' | sort""")),
+     ["- pass"]),
+    (TIMELINE, "no-sort", "starter", timeline(("} | sort", "}")), ["- fail not in time order"]),
+    (TIMELINE, "sort-r", "starter", timeline(("} | sort", "} | sort -r")), ["- fail newest first"]),
+    (TIMELINE, "one-log", "starter", timeline((T_A, None), (T_P, None)), ["- fail left out auth.log's lines"]),
+    (TIMELINE, "two-logs", "starter", timeline((T_P, None)), ["- fail left out proxy.log's lines"]),
+    (TIMELINE, "grep-plain", "starter", timeline((T_B, T_ALL), (T_A, None), (T_P, None)),
+     ["- fail printed other users' lines"]),
+    (TIMELINE, "grep-w", "starter", timeline((T_B, T_ALL.replace("grep -h", "grep -hw")), (T_A, None), (T_P, None)),
+     ["- fail grep -w still matches those"]),
+    (TIMELINE, "crlf-left", "starter", timeline((T_A, """    awk -v u="$user" '$7 == u' auth.log""")),
+     ["- fail still end with a carriage return"]),
+    (TIMELINE, "typed-user", "starter", timeline(("user=$1", "user=bpatel")), ["- fail rather than typing bpatel in"]),
+    (TIMELINE, "grep-stops", "starter",
+     timeline((T_B, T_GB.replace(" || true", "")), (T_A, T_GA), (T_P, T_GP)),
+     ["- fail grep exits 1 when it finds nothing"]),
+    (TIMELINE, "cut-short", "starter", timeline(("} | sort", "} | sort | cut -d ' ' -f 1-3")),
+     ["- fail changed or cut short"]),
+    (TIMELINE, "empty", "starter", "true", ["- fail timeline.sh has no commands yet"]),
+    (TIMELINE, "crlf", "starter", timeline() + "\nsed \"s/$/$(printf '\\r')/\" timeline.sh > crlf; mv crlf timeline.sh",
+     ["- fail Windows line endings"]),
+]
+
 def module_of(lesson):
     """(module folder, lesson path inside it): `regex/...` is the Regex course's,
     `security-practitioner-1/...`, `security-practitioner-2/...` and
-    `security-practitioner-3/...` Security Practitioner part 1's, part 2's and
-    part 3's."""
-    for prefix in ("regex/", "security-practitioner-1/", "security-practitioner-2/", "security-practitioner-3/"):
+    `security-practitioner-3/...` and `security-practitioner-4/...` Security
+    Practitioner part 1's, part 2's, part 3's and part 4's."""
+    for prefix in ("regex/", "security-practitioner-1/", "security-practitioner-2/", "security-practitioner-3/",
+                   "security-practitioner-4/"):
         if lesson.startswith(prefix):
             return os.path.join(ROOT, "modules", prefix[:-1]), lesson[len(prefix):]
     return MODULE, lesson

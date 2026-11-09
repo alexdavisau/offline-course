@@ -9,9 +9,10 @@
 //! - each mistake variant in `tests/fixtures_shell_variants/<chapter>/<lesson>/<variant>/`
 //!   (`tests/fixtures_shell_variants/regex/<chapter>/<lesson>/<variant>/` for
 //!   the Regex course, `.../security-practitioner-1/...` and
-//!   `.../security-practitioner-2/...` and `.../security-practitioner-3/...`
-//!   for Security Practitioner parts 1 to 3, where every such lesson must have some) gives the
-//!   verdict its `expect.txt` names.
+//!   `.../security-practitioner-2/...`, `.../security-practitioner-3/...` and
+//!   `.../security-practitioner-4/...` for Security Practitioner parts 1 to
+//!   4, where every such lesson must have some) gives the verdict its
+//!   `expect.txt` names.
 //!
 //! A variant folder is an overlay laid over the starter (or over the starter and
 //! the solution, with `base solution` in `expect.txt`), with an optional
@@ -85,12 +86,13 @@ fn root() -> PathBuf {
 
 /// The modules whose terminal lessons this runs, each with the folder under
 /// `tests/fixtures_shell_variants` that holds its variants.
-const MODULES: [(&str, &str); 5] = [
+const MODULES: [(&str, &str); 6] = [
     ("shell", ""),
     ("regex", "regex"),
     ("security-practitioner-1", "security-practitioner-1"),
     ("security-practitioner-2", "security-practitioner-2"),
     ("security-practitioner-3", "security-practitioner-3"),
+    ("security-practitioner-4", "security-practitioner-4"),
 ];
 
 fn installed(shells: &[Shell]) -> Vec<&Shell> {
@@ -710,6 +712,84 @@ fn sp3_script_checks_never_write_through_symlinks() {
             if got != "outside the work folder\n" {
                 problems.push(format!("{rel}: the check wrote through the symlink {name}"));
             }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// Security Practitioner part 4's script lesson (Incidents and
+/// investigations): Build a timeline.
+const SP4_TIMELINE: &str = "01-incidents-and-investigations/09-build-a-timeline";
+
+/// Part 4's timeline check, as part 3's script checks above: the solution
+/// passes with the course installed, and the work folder kept, under folders
+/// whose names hold an apostrophe and a space.
+#[test]
+fn sp4_timeline_check_passes_from_paths_with_apostrophes() {
+    let src = root().join("modules/security-practitioner-4");
+    let top = tempfile::tempdir().unwrap();
+    let module = top.path().join("Alex's course/security practitioner 4");
+    let chapter = "01-incidents-and-investigations";
+    for rel in [
+        "_lib".to_string(),
+        chapter.to_string(),
+        format!("solutions/{chapter}"),
+    ] {
+        let dst = module.join(&rel);
+        fs::create_dir_all(&dst).unwrap();
+        copy_tree(&src.join(&rel), &dst);
+    }
+    let mut all = Vec::new();
+    module_lessons(&module, "security-practitioner-4", &mut all);
+    let lesson = all
+        .iter()
+        .find(|l| l.rel == SP4_TIMELINE)
+        .unwrap_or_else(|| panic!("no lesson {SP4_TIMELINE}"));
+    let w = working_copy(lesson, &[&Overlay::solution(lesson)], 0o644);
+    let work = top.path().join("Sean O'Brien/build a timeline");
+    fs::create_dir_all(&work).unwrap();
+    copy_tree(w.path(), &work);
+    let problems = solution_passes_everywhere(lesson, &work, "solution");
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// A work folder holding symlinks at the three log names the timeline check
+/// swaps each day's logs into: the solution still passes, and the files the
+/// links point to, outside the copy, are never written.
+#[test]
+fn sp4_timeline_check_never_writes_through_symlinks() {
+    let names = ["badge.log", "auth.log", "proxy.log"];
+    let all = lessons();
+    let lesson = all
+        .iter()
+        .find(|l| l.rel == SP4_TIMELINE && l.fixtures == "security-practitioner-4")
+        .unwrap_or_else(|| panic!("no lesson {SP4_TIMELINE}"));
+    let w = working_copy(lesson, &[&Overlay::solution(lesson)], 0o644);
+    let outside = tempfile::tempdir().unwrap();
+    for name in names {
+        let target = outside.path().join(name);
+        fs::write(&target, "outside the work folder\n").unwrap();
+        let link = w.path().join(name);
+        if link.exists() {
+            fs::remove_file(&link).unwrap();
+        }
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+    }
+    let mut problems = solution_passes_everywhere(lesson, w.path(), "with symlinks");
+    for name in names {
+        let got = fs::read_to_string(outside.path().join(name)).unwrap();
+        if got != "outside the work folder\n" {
+            problems.push(format!("the check wrote through the symlink {name}"));
         }
     }
     assert!(

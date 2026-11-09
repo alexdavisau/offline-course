@@ -369,8 +369,9 @@ fn migration_keeps_local_verdicts() {
     // editor lessons and a SQL project), then its chapter 15 (two terminal
     // lessons and a terminal project), then its chapter 16 (two script
     // lessons and a script project), then its chapter 17 (three Python
-    // editor lessons, a SQL editor lesson and a SQL project).
-    const AFTER_2C: [(&str, &str); 22] = [
+    // editor lessons, a SQL editor lesson and a SQL project), then part 4's
+    // chapter 18 (a Python editor lesson and a script lesson).
+    const AFTER_2C: [(&str, &str); 23] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -396,6 +397,7 @@ fn migration_keeps_local_verdicts() {
         ("security-practitioner-3", "04-monitoring"),
         ("security-practitioner-3", "05-automation-and-orchestration"),
         ("security-practitioner-3", "06-identity-and-access"),
+        ("security-practitioner-4", "01-incidents-and-investigations"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

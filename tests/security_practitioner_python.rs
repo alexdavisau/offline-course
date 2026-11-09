@@ -188,8 +188,9 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
 /// lessons (asset-inventory, triage-findings and the remediation-queue
 /// project), and its identity chapter's three Python lessons (decode-a-token,
 /// totp and breached-password-check) and two SQL lessons (access-review-query
-/// and the quarterly-access-audit project), and each has variants: another correct answer and at least three mistakes,
-/// every mistake naming its message.
+/// and the quarterly-access-audit project), and part 4's hash-the-evidence,
+/// and each has variants: another correct answer and at least three
+/// mistakes, every mistake naming its message.
 #[test]
 fn every_sp_python_lesson_has_variants() {
     let ms = sp_modules();
@@ -217,7 +218,8 @@ fn every_sp_python_lesson_has_variants() {
             "totp",
             "breached-password-check",
             "access-review-query",
-            "quarterly-access-audit"
+            "quarterly-access-audit",
+            "hash-the-evidence"
         ]
     );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
@@ -264,7 +266,7 @@ fn sp_python_lessons_in_the_sandbox() {
         .iter()
         .flat_map(|m| editor_lessons(m).into_iter().map(move |l| (m, l)))
         .collect();
-    assert_eq!(ls.len(), 20);
+    assert_eq!(ls.len(), 21);
     let results = par(&ls, |&(m, l)| {
         let sol = sandbox_check(m, l, solution(m, l));
         let start = sandbox_check(m, l, starter(l));

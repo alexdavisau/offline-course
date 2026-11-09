@@ -1,0 +1,6 @@
+2026-10-22T12:10:08+11:00 10.20.1.93 bpatel2 GET https://intranet.larkspur-freight.example/news 200 3300
+2026-10-22T14:38:39+11:00 door=level-2 badge=4584 user=abpatel result=granted
+2026-10-22T16:58:16+11:00 door=dock badge=5681 user=bpatel2 result=granted
+2026-10-22T20:22:12+11:00 10.20.1.88 abpatel GET https://booking.larkspur-freight.example/ 200 2900
+2026-10-22T20:53:37+11:00 fs-01 sshd[3301]: Accepted password for abpatel from 10.20.1.88 port 49152
+2026-10-22T21:53:09+11:00 bkg-01 sshd[5150]: Accepted password for bpatel2 from 10.20.1.93 port 50011

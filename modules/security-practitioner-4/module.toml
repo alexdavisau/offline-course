@@ -1,0 +1,7 @@
+id = "security-practitioner-4"
+version = "0.1.0"
+title = "Security practitioner, part 4"
+kind = "tech"
+summary = "Incidents and investigations, governance and risk, third parties and compliance, audits, testing and awareness, and getting ready for the exam, part 4 of 4. Prepares you, with parts 1, 2 and 3, for the CompTIA Security+ (SY0-801) exam. Builds on Security practitioner, parts 1, 2 and 3; Security basics, parts 1 and 2; Shell (Reading and redirecting to Text power tools); Regex (Matching characters to Regex in real tools); Python (Values to Functions); SQL (Asking questions to Joins)."
+requires = ["local"]
+glyph = "sp"

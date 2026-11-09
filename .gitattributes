@@ -38,3 +38,5 @@ tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/06-top-talke
 tests/fixtures_shell_variants/security-practitioner-3/05-automation-and-orchestration/02-desired-state-script/crlf/drift.sh -text
 tests/fixtures_shell_variants/security-practitioner-3/05-automation-and-orchestration/04-add-a-guardrail/crlf/disable.sh -text
 tests/fixtures_shell_variants/security-practitioner-3/05-automation-and-orchestration/08-automate-the-leaver/crlf/leaver.sh -text
+modules/security-practitioner-4/01-incidents-and-investigations/09-build-a-timeline/check-data/case-2/auth.log -text
+tests/fixtures_shell_variants/security-practitioner-4/01-incidents-and-investigations/09-build-a-timeline/crlf/timeline.sh -text

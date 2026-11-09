@@ -105,6 +105,7 @@ fn checkkit_is_identical_in_every_copy() {
         "python",
         "security-practitioner-1",
         "security-practitioner-3",
+        "security-practitioner-4",
         "vim",
     ] {
         let path = format!("modules/{module}/_lib/checkkit.py");

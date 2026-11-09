@@ -1,0 +1,165 @@
+# hash-the-evidence: main.py prints each evidence file whose SHA-256 no longer
+# matches custody.txt, in custody.txt's order, or all match; a missing file
+# counts as changed. Likely mistakes (controller ruling 4): text mode and
+# .encode(), MD5 or SHA-1, sizes, modification times, every name, every
+# match, case-sensitive hex, stopping at the first difference; and the
+# starter, typed-in answers, sorting, no blank-line skip, split() without
+# maxsplit, no missing-file check, and all match printed after the names.
+
+[[variant]]
+name = "a dict of recorded hashes, read with a with block"
+verdict = "pass"
+main = '''import hashlib
+import os
+
+recorded = {}
+order = []
+with open("custody.txt") as f:
+    for line in f:
+        if line.strip() == "":
+            continue
+        digest, size, name = line.strip().split(None, 2)
+        recorded[name] = digest.lower()
+        order.append(name)
+
+bad = []
+for name in order:
+    if not os.path.exists(name):
+        bad.append(name)
+    else:
+        with open(name, "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != recorded[name]:
+                bad.append(name)
+print("\n".join(bad) if bad else "All match")
+'''
+
+[[variant]]
+name = "upper-cased on both sides, hashed in chunks"
+verdict = "pass"
+replace = [['''    data = open(name, "rb").read()
+    if hashlib.sha256(data).hexdigest() != recorded:''', '''    h = hashlib.sha256()
+    with open(name, "rb") as f:
+        for chunk in iter(lambda: f.read(64), b""):
+            h.update(chunk)
+    if h.hexdigest().upper() != recorded.upper():''']]
+
+[[variant]]
+name = "the starter"
+verdict = "fail"
+message = "printed nothing"
+main = '''import hashlib
+import os
+
+# custody.txt has one line per evidence file: its SHA-256 at
+# collection, its size in bytes, and its name.
+# Print the name of each file that has changed since, in
+# custody.txt's order, or all match if none has.
+'''
+
+[[variant]]
+name = "the answer typed in"
+verdict = "fail"
+message = "don't type it in"
+main = '''print("proxy.log")
+'''
+
+[[variant]]
+name = "read in text mode, then encoded"
+verdict = "fail"
+message = "Open each file with \"rb\""
+replace = [['data = open(name, "rb").read()', 'data = open(name).read().encode()']]
+
+[[variant]]
+name = "MD5 instead of SHA-256"
+verdict = "fail"
+message = "uses MD5"
+replace = [["hashlib.sha256(data)", "hashlib.md5(data)"]]
+
+[[variant]]
+name = "SHA-1 instead of SHA-256"
+verdict = "fail"
+message = "uses SHA-1"
+replace = [["hashlib.sha256(data)", "hashlib.sha1(data)"]]
+
+[[variant]]
+name = "sizes compared instead of hashes"
+verdict = "fail"
+message = "sizes prove nothing"
+replace = [['''    data = open(name, "rb").read()
+    if hashlib.sha256(data).hexdigest() != recorded:''', '''    if os.path.getsize(name) != int(parts[1]):''']]
+
+[[variant]]
+name = "modification times compared with custody.txt's"
+verdict = "fail"
+message = "not modification times"
+replace = [['''    data = open(name, "rb").read()
+    if hashlib.sha256(data).hexdigest() != recorded:''', '''    if os.path.getmtime(name) > os.path.getmtime("custody.txt"):''']]
+
+[[variant]]
+name = "every name printed"
+verdict = "fail"
+message = "printed every file's name"
+replace = [['''    if hashlib.sha256(data).hexdigest() != recorded:
+        changed.append(name)''', '''    changed.append(name)''']]
+
+[[variant]]
+name = "every match printed"
+verdict = "fail"
+message = "printed the files that match"
+replace = [["if hashlib.sha256(data).hexdigest() != recorded:", "if hashlib.sha256(data).hexdigest() == recorded:"]]
+
+[[variant]]
+name = "compared case-sensitively"
+verdict = "fail"
+message = "in capitals"
+replace = [["recorded = parts[0].lower()", "recorded = parts[0]"]]
+
+[[variant]]
+name = "stops at the first difference"
+verdict = "fail"
+message = "don't stop at the first difference"
+replace = [['''    if hashlib.sha256(data).hexdigest() != recorded:
+        changed.append(name)''', '''    if hashlib.sha256(data).hexdigest() != recorded:
+        changed.append(name)
+        break''']]
+
+[[variant]]
+name = "printed in sorted order"
+verdict = "fail"
+message = "wrong order"
+replace = [["    for name in changed:", "    for name in sorted(changed):"]]
+
+[[variant]]
+name = "blank lines not skipped"
+verdict = "fail"
+message = "Skip blank lines"
+replace = [['''    if not line.strip():
+        continue
+''', ""]]
+
+[[variant]]
+name = "split() without maxsplit"
+verdict = "fail"
+message = "cut at the space"
+replace = [["parts = line.split(maxsplit=2)", "parts = line.split()"]]
+
+[[variant]]
+name = "a missing file not checked for"
+verdict = "fail"
+message = "isn't in the folder"
+replace = [['''    if not os.path.isfile(name):
+        changed.append(name)
+        continue
+''', ""]]
+
+[[variant]]
+name = "all match printed after the names too"
+verdict = "fail"
+message = "as well as names"
+replace = [['''if changed:
+    for name in changed:
+        print(name)
+else:
+    print("all match")''', '''for name in changed:
+    print(name)
+print("all match")''']]

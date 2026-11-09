@@ -1,10 +1,10 @@
 //! What the Security practitioner answer tests share: loading a part,
 //! grading a typed answer or one box of a project with the lesson's real
-//! check (one answer, or lists that must pass and fail), and the three choice guards (course plan section 26; the
-//! controller's length rulings): keys pinned and spread within one of even
-//! in each chapter and over the part, the right option never strictly the
-//! longest, and strictly the shortest in at most a third of each chapter's
-//! items.
+//! check (one answer, or lists that must pass and fail), and the three
+//! choice guards (course plan section 26; the controller's length rulings):
+//! keys pinned and spread within one of even in each chapter and over the
+//! part, the right option never strictly the longest, and strictly the
+//! shortest in at most a third of each chapter's items.
 //!
 //! The including test names it `sp_choice`
 //! (`#[path = "support/sp_choice.rs"] mod sp_choice;`).

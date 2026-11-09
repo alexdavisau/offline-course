@@ -130,6 +130,24 @@ Part 3, Hardening and containment:
   inside and from one outside address. No answer reuses an address from part
   2's fixtures.
 
+Part 4, Incidents and investigations:
+
+- hash-the-evidence: three evidence files from the booking server bkg-02
+  (its cloud firewall rules, its egress proxy log and a process list, whose
+  name has a space) and custody.txt, the SHA-256, size and name of each as
+  collected. proxy.log is then edited (the beacon's 23:14:52 becomes
+  23:41:52) so its size stays the same and only its hash gives it away. The
+  check builds its hidden folders itself.
+- build-a-timeline: badge.log, auth.log and proxy.log for 2026-10-28, each
+  with the user in a different field (4th as user=NAME, 7th, 3rd), every
+  line in +11:00 with no two in the same second, and no log in time order.
+  Planted: bpatel2 and abpatel in all three logs, and bpatel inside a
+  badge note and a proxy URL. check-data/case-0 is the lesson's own logs;
+  cases 1 to 5 are other days: another user (rtan), a CRLF auth.log, a
+  blank last line, a user with no badge lines (jdean) and logs in reverse
+  order. Each case has want.txt and the decoy and mention lines; the
+  generator asserts what plain grep, grep -w and no sort would print.
+
 To add a chapter: write a function like part1_hashes() that calls write(), and
 add it to CHAPTERS.
 """
@@ -2478,7 +2496,8 @@ def unused_address(ip, mine):
     """ip appears in no module file but this chapter's own (mine, and its
     solutions)."""
     for top in ("modules/security-practitioner-1", "modules/security-practitioner-2",
-                "modules/security-practitioner-3", "modules/security-basics-1", "modules/security-basics-2"):
+                "modules/security-practitioner-3", "modules/security-practitioner-4",
+                "modules/security-basics-1", "modules/security-basics-2"):
         for dirpath, _, files in os.walk(os.path.join(ROOT, top)):
             for name in files:
                 rel = os.path.relpath(os.path.join(dirpath, name), ROOT)
@@ -2756,8 +2775,288 @@ def part3_monitoring():
 
 
 
+# ---------------------------------------------------------------------------
+# Part 4, Incidents and investigations
+# ---------------------------------------------------------------------------
+
+P4 = "modules/security-practitioner-4"
+CH18 = P4 + "/01-incidents-and-investigations"
+EVIDENCE = CH18 + "/06-hash-the-evidence"
+TIMELINE = CH18 + "/09-build-a-timeline"
+
+# The evidence Sam collected from bkg-02 on Wednesday 28 October, in
+# custody.txt's order. The second is the one changed since: one time in it
+# was edited, 23:14 to 23:41, so its size is the same.
+EVIDENCE_FILES = ["firewall-rules.txt", "proxy.log", "bkg-02 processes.txt"]
+EVIDENCE_CHANGED = "proxy.log"
+
+
+def evidence_bodies(rng):
+    rules = ["# bkg-02 cloud firewall, exported 2026-10-28T10:41:07+11:00",
+             "# priority action proto port source"]
+    for i, (action, port, src) in enumerate([
+            ("allow", "443", "lb-01"), ("allow", "22", "jump-01"), ("allow", "5432", "bkg-01"),
+            ("allow", "5432", "bkg-03"), ("allow", "9100", "mon-01"), ("deny", "any", "any")]):
+        rules.append(f"{100 + 10 * i} {action} tcp {port} {src}")
+    rules.append("# outbound: any to any (default)")
+    proxy = ["# egress proxy, bkg-02 only, 2026-10-27 to 2026-10-28"]
+    t = datetime(2026, 10, 27, 22, 2, 11, tzinfo=AEDT)
+    hosts = ["api.payments-gw.example", "tiles.mapserve.example", "updates.osvendor.example"]
+
+    def visit(t):
+        host = rng.pick(hosts)
+        return f"{t.strftime('%H:%M:%S')} GET https://{host}/v2/{rng.hex(6)} 200 {300 + rng.below(9000)}"
+
+    for _ in range(17):
+        t += timedelta(seconds=180 + rng.below(40))
+        proxy.append(visit(t))
+    beacon = t.replace(hour=23, minute=14, second=52)
+    assert t < beacon
+    # The beacon to the command-and-control address, at 23:14:52.
+    proxy.append("23:14:52 GET https://cdn-sync.badhost.example/b/7f3a 200 412")
+    t = beacon
+    for _ in range(7):
+        t += timedelta(seconds=180 + rng.below(40))
+        proxy.append(visit(t))
+    procs = ["  PID USER      COMMAND"]
+    for pid, user, cmd in [(1, "root", "/sbin/init"), (412, "root", "/usr/sbin/sshd -D"),
+                           (733, "booking", "/opt/booking/bin/bookingd --port 8443"),
+                           (734, "booking", "/opt/booking/bin/bookingd --worker"),
+                           (902, "postgres", "postgres: bkg replica"), (1288, "booking", "/tmp/.cache/kworkerd -q"),
+                           (1301, "root", "/usr/bin/node_exporter")]:
+        procs.append(f"{pid:5d} {user:<9} {cmd}")
+    return [text(rules), text(proxy), text(procs)]
+
+
+def part4_evidence():
+    rng = Lcg(1801)
+    bodies = evidence_bodies(rng)
+    custody = []
+    for name, body in zip(EVIDENCE_FILES, bodies):
+        data = body.encode()
+        custody.append(f"{hashlib.sha256(data).hexdigest()}  {len(data)}  {name}")
+        if name == EVIDENCE_CHANGED:
+            assert "23:14:52 GET https://cdn-sync" in body
+            body = body.replace("23:14:52 GET https://cdn-sync", "23:41:52 GET https://cdn-sync", 1)
+            assert len(body.encode()) == len(data)
+            FACTS.append(f"hash-the-evidence: {name} changed since collection, same size {len(data)}")
+        write(f"{EVIDENCE}/{name}", body)
+    write(f"{EVIDENCE}/custody.txt", text(custody))
+
+
+# build-a-timeline: badge.log, auth.log and proxy.log for Wednesday
+# 28 October, every line starting with an ISO 8601 time in +11:00, no two
+# lines in the same second across the three. The user sits in a different
+# field in each: badge.log's user=NAME (field 4), auth.log's "for NAME"
+# (field 7) and proxy.log's field 3. Planted decoys: NAME2 and aNAME (other
+# people), NAME in a badge note and in a proxy URL on other users' lines.
+TL_HOMES = [206, 209, 212, 222, 223]
+TL_CROWD = CAST + ["cbrooks", "khale", "gchen", "swalsh", "imendes"]
+TL_DOORS = ["front", "front", "dock", "server-room", "level-2"]
+TL_HOSTS = ["fs-01", "jump-01", "bkg-01", "web-trk-01"]
+TL_SITES = ["https://booking.larkspur-freight.example/", "https://intranet.larkspur-freight.example/news",
+            "https://mail.larkspur-freight.example/", "https://maps.mapserve.example/tiles",
+            "https://payroll.larkspur-freight.example/"]
+
+
+def tl_badge(t, user, door="front", result="granted", note=None, badge=None):
+    line = f"{t.isoformat()} door={door} badge={badge} user={user} result={result}"
+    return line + (f" note={note}" if note else "")
+
+
+def tl_auth(t, user, ip, ok=True, host="fs-01", pid=812, port=51022):
+    how = "Accepted password" if ok else "Failed password"
+    return f"{t.isoformat()} {host} sshd[{pid}]: {how} for {user} from {ip} port {port}"
+
+
+def tl_proxy(t, user, ip, url, method="GET", status=200, size=1200):
+    return f"{t.isoformat()} {ip} {user} {method} {url} {status} {size}"
+
+
+class Clock:
+    """Hands out times in one day, never the same second twice."""
+
+    def __init__(self, rng, day, taken=()):
+        self.rng, self.day, self.used = rng, day, set(taken)
+
+    def at(self, hh, mm, ss):
+        t = self.day.replace(hour=hh, minute=mm, second=ss)
+        assert t not in self.used, t
+        self.used.add(t)
+        return t
+
+    def any(self, start_h=6, end_h=23):
+        while True:
+            secs = start_h * 3600 + self.rng.below((end_h - start_h) * 3600)
+            t = self.day + timedelta(seconds=secs)
+            if t not in self.used:
+                self.used.add(t)
+                return t
+
+
+def tl_background(rng, clock, crowd, n_badge, n_auth, n_proxy, badges):
+    logs = {"badge": [], "auth": [], "proxy": []}
+    for _ in range(n_badge):
+        u, t = rng.pick(crowd), clock.any()
+        logs["badge"].append((t, tl_badge(t, u, rng.pick(TL_DOORS), badge=badges[u])))
+    for _ in range(n_auth):
+        u, t = rng.pick(crowd), clock.any()
+        logs["auth"].append((t, tl_auth(t, u, staff_ip(rng, 1), ok=rng.below(8) != 0, host=rng.pick(TL_HOSTS),
+                                        pid=300 + rng.below(9000), port=40000 + rng.below(20000))))
+    for _ in range(n_proxy):
+        u, t = rng.pick(crowd), clock.any()
+        logs["proxy"].append((t, tl_proxy(t, u, staff_ip(rng, 1), rng.pick(TL_SITES), size=200 + rng.below(40000))))
+    return logs
+
+
+def tl_events(user, ip, home_ip, badges, crowd, with_badge=True):
+    """The user's own events, then the decoys: (log, time, maker, kind)."""
+    two, pre = user + "2", "a" + user
+    other = [u for u in crowd if u != user]
+    ev = []
+    if with_badge:
+        ev += [("badge", (8, 51, 7), lambda t: tl_badge(t, user, "front", badge=badges[user]), "user"),
+               ("badge", (12, 58, 40), lambda t: tl_badge(t, user, "server-room", "denied", badge=badges[user]), "user"),
+               ("badge", (17, 3, 22), lambda t: tl_badge(t, user, "front", badge=badges[user]), "user")]
+    ev += [("auth", (8, 56, 30), lambda t: tl_auth(t, user, ip, host="fs-01", pid=2210, port=51022), "user"),
+           ("auth", (13, 2, 15), lambda t: tl_auth(t, user, ip, host="jump-01", pid=4471, port=51388), "user"),
+           ("auth", (23, 41, 9), lambda t: tl_auth(t, user, home_ip, ok=False, host="jump-01", pid=6120, port=60110), "user"),
+           ("auth", (23, 41, 33), lambda t: tl_auth(t, user, home_ip, host="jump-01", pid=6121, port=60112), "user"),
+           ("proxy", (9, 12, 44), lambda t: tl_proxy(t, user, ip, TL_SITES[4], size=18220), "user"),
+           ("proxy", (13, 10, 21), lambda t: tl_proxy(t, user, ip, "https://files.share-drop.example/upload",
+                                                      "POST", size=48211907), "user"),
+           ("proxy", (16, 47, 5), lambda t: tl_proxy(t, user, ip, TL_SITES[2], size=5120), "user"),
+           # Decoys: other people whose names hold the user's.
+           ("badge", None, lambda t: tl_badge(t, two, "dock", badge=badges[two]), "near"),
+           ("badge", None, lambda t: tl_badge(t, pre, "level-2", badge=badges[pre]), "near"),
+           ("auth", None, lambda t: tl_auth(t, pre, "10.20.1.88", host="fs-01", pid=3301, port=49152), "near"),
+           ("auth", None, lambda t: tl_auth(t, two, "10.20.1.93", host="bkg-01", pid=5150, port=50011), "near"),
+           ("proxy", None, lambda t: tl_proxy(t, two, "10.20.1.93", TL_SITES[1], size=3300), "near"),
+           ("proxy", None, lambda t: tl_proxy(t, pre, "10.20.1.88", TL_SITES[0], size=2900), "near"),
+           # The user's name on other people's lines: a badge note and a URL.
+           ("badge", None, lambda t: tl_badge(t, other[0], "server-room", badge=badges[other[0]],
+                                              note="escorting-" + user), "mention"),
+           ("proxy", None, lambda t: tl_proxy(t, other[1], "10.20.1.41",
+                                              "https://intranet.larkspur-freight.example/staff/" + user,
+                                              size=4100), "mention")]
+    return ev
+
+
+def tl_build(rng, day, user, crowd, n, with_badge=True, home_ip="198.51.100.205", ip="10.20.1.57"):
+    badges = {}
+    for u in crowd + [user, user + "2", "a" + user]:
+        badges.setdefault(u, str(4000 + rng.below(5000)))
+    clock = Clock(rng, day)
+    logs = {"badge": [], "auth": [], "proxy": []}
+    kinds = {"user": [], "near": [], "mention": []}
+    # Planted first, at fixed times; then the crowd around them.
+    for log, hms, maker, kind in tl_events(user, ip, home_ip, badges, crowd, with_badge):
+        t = clock.at(*hms) if hms else clock.any(7, 22)
+        line = maker(t)
+        logs[log].append((t, line))
+        kinds[kind].append(line)
+    bg = tl_background(rng, clock, crowd, *n, badges=badges)
+    for log in logs:
+        logs[log] += bg[log]
+        logs[log].sort()
+    for log in logs:
+        for _, line in logs[log]:
+            assert line.split()[0].endswith("+11:00"), line
+    return {log: [line for _, line in lines] for log, lines in logs.items()}, kinds
+
+
+def tl_user_lines(logs, user):
+    """The answer: every line whose user field is user, whole, in time order."""
+    out = []
+    for line in logs["badge"]:
+        if line.split()[3] == "user=" + user:
+            out.append(line)
+    for line in logs["auth"]:
+        if line.split()[6] == user:
+            out.append(line)
+    for line in logs["proxy"]:
+        if line.split()[2] == user:
+            out.append(line)
+    return sorted(out)
+
+
+def tl_check(logs, kinds, user):
+    want = tl_user_lines(logs, user)
+    assert want == sorted(kinds["user"]), (want, kinds["user"])
+    every = [l for log in logs.values() for l in log]
+    stamps = [l.split()[0] for l in every]
+    assert len(stamps) == len(set(stamps)), "two events in one second"
+    secs = [s[:19] for s in stamps]
+    assert len(secs) == len(set(secs))
+    # A naive grep finds the decoys too; grep -w still finds the mentions.
+    naive = sorted(l for l in every if user in l)
+    assert set(naive) == set(want) | set(kinds["near"]) | set(kinds["mention"])
+    word = sorted(l for l in every if re.search(r"(?<![A-Za-z0-9_])" + user + r"(?![A-Za-z0-9_])", l))
+    assert set(word) == set(want) | set(kinds["mention"])
+    # Concatenated in log order, the lines aren't in time order.
+    assert [l for log in ("badge", "auth", "proxy") for l in logs[log] if l in want] != want
+    return want
+
+
+def crlf(body):
+    return body.replace("\n", "\r\n")
+
+
+def part4_timeline():
+    rng = Lcg(1809)
+    for host in ["205"] + [str(h) for h in TL_HOMES]:
+        assert unused_address("198.51.100." + host, CH18), host
+    day = datetime(2026, 10, 28, 0, 0, 0, tzinfo=AEDT)
+    logs, kinds = tl_build(rng, day, "bpatel", TL_CROWD, (190, 190, 186))
+    want = tl_check(logs, kinds, "bpatel")
+    for log in logs:
+        write(f"{TIMELINE}/{log}.log", text(logs[log]))
+        write(f"{TIMELINE}/check-data/case-0/{log}.log", text(logs[log]))
+    write(f"{TIMELINE}/check-data/case-0/want.txt", text(want))
+    write(f"{TIMELINE}/check-data/case-0/user.txt", "bpatel\n")
+    write(f"{TIMELINE}/check-data/case-0/near.txt", text(sorted(kinds["near"])))
+    write(f"{TIMELINE}/check-data/case-0/mention.txt", text(sorted(kinds["mention"])))
+    FACTS.append(f"build-a-timeline: {len(want)} lines for bpatel; "
+                 f"{sum(len(v) for v in logs.values())} lines in all")
+    # Hidden cases, smaller: (user, with a badge line, how each log is written).
+    # Each home address, like the lesson's 198.51.100.205, is in no other
+    # module's files.
+    cases = [
+        ("rtan", True, {}),                                   # 1: another user
+        ("bpatel", True, {"auth": "crlf"}),                   # 2: one log with CRLF
+        ("bpatel", True, {"proxy": "blank-end"}),             # 3: a blank last line
+        ("jdean", False, {}),                                 # 4: no badge lines for the user
+        ("bpatel", True, {"badge": "reversed", "auth": "reversed", "proxy": "reversed"}),  # 5
+    ]
+    for n, (user, with_badge, forms) in enumerate(cases, 1):
+        day = datetime(2026, 10, 20 + n, 0, 0, 0, tzinfo=AEDT)
+        logs, kinds = tl_build(rng, day, user, TL_CROWD, (24, 24, 24), with_badge=with_badge,
+                               home_ip=f"198.51.100.{TL_HOMES[n - 1]}", ip=f"10.20.1.{60 + n}")
+        want = tl_check(logs, kinds, user)
+        if not with_badge:
+            assert not any(l.split()[3] == "user=" + user for l in logs["badge"])
+        base = f"{TIMELINE}/check-data/case-{n}"
+        for log, lines in logs.items():
+            form = forms.get(log)
+            body = text(lines[::-1] if form == "reversed" else lines)
+            if form == "crlf":
+                body = crlf(body)
+            elif form == "blank-end":
+                body += "\n"
+            write(f"{base}/{log}.log", body)
+        write(f"{base}/want.txt", text(want))
+        write(f"{base}/user.txt", user + "\n")
+        write(f"{base}/near.txt", text(sorted(kinds["near"])))
+        write(f"{base}/mention.txt", text(sorted(kinds["mention"])))
+
+
+def part4_incidents():
+    part4_evidence()
+    part4_timeline()
+
+
 CHAPTERS = [part1_hashes, part1_weaknesses_secrets, part1_weaknesses_review, part2_signs, part2_ai, part2_data,
-            part3_hardening, part3_monitoring]
+            part3_hardening, part3_monitoring, part4_incidents]
 
 
 def main(argv):
