@@ -25,7 +25,7 @@ script_ready disable.sh || exit 0
 # swap N LAST: leavers.txt becomes check-data's list of N; disabled.txt is
 # removed, or (LAST = yes) holds last night's list.
 swap() {
-    s="put \"\$D/leavers-$1.txt\" leavers.txt; rm -f disabled.txt"
+    s="put \"\$D/leavers-$1.txt\" leavers.txt; rm -rf disabled.txt"
     if [ "$2" = yes ]; then s="$s; put \"\$D/last-night.txt\" disabled.txt"; fi
     printf '%s' "$s"
 }

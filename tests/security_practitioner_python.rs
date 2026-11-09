@@ -186,7 +186,9 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
 /// and two of its chapter 3, part 3's two sshd_config lessons and its two
 /// function lessons (validate-with-regex and luhn-check), and its three SQL
 /// lessons (asset-inventory, triage-findings and the remediation-queue
-/// project), and each has variants: another correct answer and at least three mistakes,
+/// project), and its identity chapter's three Python lessons (decode-a-token,
+/// totp and breached-password-check) and two SQL lessons (access-review-query
+/// and the quarterly-access-audit project), and each has variants: another correct answer and at least three mistakes,
 /// every mistake naming its message.
 #[test]
 fn every_sp_python_lesson_has_variants() {
@@ -210,7 +212,12 @@ fn every_sp_python_lesson_has_variants() {
             "luhn-check",
             "asset-inventory",
             "triage-findings",
-            "remediation-queue"
+            "remediation-queue",
+            "decode-a-token",
+            "totp",
+            "breached-password-check",
+            "access-review-query",
+            "quarterly-access-audit"
         ]
     );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
@@ -257,7 +264,7 @@ fn sp_python_lessons_in_the_sandbox() {
         .iter()
         .flat_map(|m| editor_lessons(m).into_iter().map(move |l| (m, l)))
         .collect();
-    assert_eq!(ls.len(), 15);
+    assert_eq!(ls.len(), 20);
     let results = par(&ls, |&(m, l)| {
         let sol = sandbox_check(m, l, solution(m, l));
         let start = sandbox_check(m, l, starter(l));

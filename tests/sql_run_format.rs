@@ -9,7 +9,9 @@
 //! practitioner part 3's chapter 14 (`security-practitioner-3/`
 //! `asset-inventory`, `triage-findings` and `remediation-queue`) came
 //! later, the same way, from `/home/linuxbrew/.linuxbrew/bin/sqlite3`
-//! 3.54.1, the CLI on the machine that built them. `_probes/<name>.sql`
+//! 3.54.1, the CLI on the machine that built them, as were the four of
+//! chapter 17 (`access-review-query` and `quarterly-access-audit`).
+//! `_probes/<name>.sql`
 //! are edge cases (alignment, reals, blobs, control characters, wide
 //! characters, several lines in a value, how the CLI cuts its input into
 //! chunks), with the CLI's output in `<name>.txt` and, with `.echo on`,
@@ -117,9 +119,9 @@ fn sql_run_matches_sqlite3_cli() {
         }
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
-    // 71 SQL Runs (sql 56, case 12, Security practitioner part 3 3), each on
+    // 73 SQL Runs (sql 56, case 12, Security practitioner part 3 5), each on
     // its starter and solution.
-    assert_eq!(compared, 142);
+    assert_eq!(compared, 146);
     let files = fs::read_dir(GOLDEN)
         .unwrap()
         .map(|e| e.unwrap().path())

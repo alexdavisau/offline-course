@@ -1083,8 +1083,11 @@ async fn sandbox_off_keeps_code_local() {
     // and its chapter 13's two Python function lessons (validate-with-regex, luhn-check)
     // and its chapter 14's three SQL lessons (asset-inventory, triage-findings and the
     // remediation-queue project), and its chapter 16's three script lessons
-    // (desired-state-script, add-a-guardrail and the automate-the-leaver project).
-    assert_eq!(seen, 161, "editor lessons");
+    // (desired-state-script, add-a-guardrail and the automate-the-leaver project),
+    // and its chapter 17's three Python lessons (decode-a-token, totp and
+    // breached-password-check) and two SQL lessons (access-review-query and
+    // the quarterly-access-audit project).
+    assert_eq!(seen, 166, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

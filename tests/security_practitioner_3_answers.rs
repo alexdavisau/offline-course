@@ -73,27 +73,33 @@ fn part_3_choice_keys() {
         ("03-guardrails-and-risks", &["c", "a", "d"]),
         ("05-ci-cd-security", &["d", "b", "c"]),
         ("06-ai-in-operations", &["a", "c", "b"]),
+        ("01-identity-proofing", &["c", "a", "d"]),
+        ("02-federation-and-sso", &["b", "d", "c"]),
+        ("04-account-types", &["a", "c", "b"]),
+        ("05-mfa-methods", &["d", "b", "c"]),
+        ("07-more-access-models", &["c", "d", "a"]),
+        ("08-password-policy", &["d", "a", "b"]),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
     // Hardening and containment has sixteen items: four of each.
     // Protecting apps and email has ten: a 3, b 3, c 2, d 2. Assets and
     // vulnerabilities has thirteen: a 3, b 3, c 4, d 3. Monitoring has twelve:
     // three of each. Automation and orchestration has twelve: three of each.
-    // The part is within one of even, which sp_choice checks too.
+    // Identity and access has eighteen: a 4, b 4, c 5, d 5. The part is within one of even, which sp_choice checks too.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 16),
-            ("b".to_string(), 16),
-            ("c".to_string(), 16),
-            ("d".to_string(), 15)
+            ("a".to_string(), 20),
+            ("b".to_string(), 20),
+            ("c".to_string(), 21),
+            ("d".to_string(), 20)
         ]
     );
 }
 
 #[test]
 fn part_3_correct_option_is_never_the_longest() {
-    sp_choice::assert_never_longest(&module(), 63);
+    sp_choice::assert_never_longest(&module(), 81);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -101,7 +107,7 @@ fn part_3_correct_option_is_never_the_longest() {
 /// picking the shortest option doesn't pay either.
 #[test]
 fn part_3_correct_option_is_rarely_the_shortest() {
-    sp_choice::assert_rarely_shortest(&module(), 5);
+    sp_choice::assert_rarely_shortest(&module(), 6);
 }
 
 /// secure-cookies: U(prefs), the only cookie without HttpOnly. cart (no

@@ -1,0 +1,120 @@
+# access-review-query: active accounts whose owner has left (left_on before
+# today) or isn't known (no owner, or an id nobody in staff has), with the
+# owner's name, sorted by account. Likely mistakes (controller ruling 5):
+# INNER JOIN, NOT IN against a NULL-bearing owner_id, <= on the leaving date,
+# a leaving date still to come, active forgotten, every service account
+# listed; plus owner_id IS NULL, date('now'), the AND/OR brackets and order.
+
+[[variant]]
+name = "subquery for today, IFNULL on the leaving date"
+verdict = "pass"
+main = '''
+SELECT a.name, s.name AS owner
+FROM accounts a
+LEFT JOIN staff s ON s.id = a.owner_id
+WHERE a.active = 1
+  AND (s.id IS NULL
+    OR IFNULL(s.left_on, '9999-12-31') < (SELECT day FROM today))
+ORDER BY a.name ASC;
+'''
+
+[[variant]]
+name = "julianday, conditions the other way round"
+verdict = "pass"
+main = '''
+SELECT a.name, s.name AS owner
+FROM today AS t, accounts AS a
+LEFT JOIN staff AS s ON a.owner_id = s.id
+WHERE (julianday(s.left_on) < julianday(t.day) OR s.id IS NULL)
+  AND a.active = 1
+ORDER BY 1;
+'''
+
+[[variant]]
+name = "the starter"
+verdict = "fail"
+message = "your query returns 5 columns"
+main = '''
+SELECT * FROM accounts;
+'''
+
+[[variant]]
+name = "inner join (drops the unknown owners)"
+verdict = "fail"
+message = "query returned 5 rows, expected 8"
+replace = [["LEFT JOIN staff AS s", "JOIN staff AS s"]]
+
+[[variant]]
+name = "NOT IN against owner_id, which holds NULLs"
+verdict = "fail"
+message = "query returned 6 rows, expected 8"
+main = '''
+SELECT a.name, s.name AS owner
+FROM accounts AS a
+LEFT JOIN staff AS s
+  ON a.owner_id = s.id
+WHERE a.active = 1
+  AND a.owner_id NOT IN (SELECT id FROM staff
+    WHERE left_on IS NULL OR left_on >= (SELECT day FROM today))
+ORDER BY a.name;
+'''
+
+[[variant]]
+name = "owner_id IS NULL instead of s.id IS NULL (drops the id nobody has)"
+verdict = "fail"
+message = "query returned 7 rows, expected 8"
+replace = [["s.id IS NULL", "a.owner_id IS NULL"]]
+
+[[variant]]
+name = "<= on the leaving date (adds the last day, today)"
+verdict = "fail"
+message = "query returned 9 rows, expected 8"
+replace = [["s.left_on < t.day", "s.left_on <= t.day"]]
+
+[[variant]]
+name = "any leaving date, even one still to come"
+verdict = "fail"
+message = "query returned 10 rows, expected 8"
+replace = [["s.left_on < t.day", "s.left_on IS NOT NULL"]]
+
+[[variant]]
+name = "date('now') instead of today (9 rows from 4 November 2026, 10 after the 13th)"
+verdict = "fail"
+message = "rows, expected 8"
+replace = [["s.left_on < t.day", "s.left_on < date('now')"]]
+
+[[variant]]
+name = "active forgotten"
+verdict = "fail"
+message = "query returned 13 rows, expected 8"
+replace = [["WHERE a.active = 1\n  AND (s.id IS NULL OR s.left_on < t.day)", "WHERE (s.id IS NULL OR s.left_on < t.day)"]]
+
+[[variant]]
+name = "no brackets round the OR"
+verdict = "fail"
+message = "query returned 12 rows, expected 8"
+replace = [["AND (s.id IS NULL OR s.left_on < t.day)", "AND s.id IS NULL OR s.left_on < t.day"]]
+
+[[variant]]
+name = "every service account listed"
+verdict = "fail"
+message = "query returned 10 rows, expected 8"
+replace = [["AND (s.id IS NULL OR s.left_on < t.day)", "AND (s.id IS NULL OR s.left_on < t.day OR a.name LIKE 'svc-%')"]]
+
+[[variant]]
+name = "no ORDER BY"
+verdict = "fail"
+message = "row 1 is (vendor-scan"
+replace = [["\nORDER BY a.name;", ";"]]
+
+[[variant]]
+name = "owner not aliased"
+verdict = "fail"
+message = "your columns are named (name, name)"
+replace = [["SELECT a.name, s.name AS owner", "SELECT a.name, s.name"]]
+
+[[variant]]
+name = "columns the other way round"
+verdict = "fail"
+message = "your columns are named (owner, name)"
+replace = [["SELECT a.name, s.name AS owner", "SELECT s.name AS owner, a.name"]]

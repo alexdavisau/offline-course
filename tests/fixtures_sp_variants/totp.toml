@@ -1,0 +1,115 @@
+# totp: fill the time step and the HMAC-SHA1 lines of totp(key, t). The check
+# calls totp at RFC 6238 Appendix B's SHA-1 times and with another key, then
+# runs main.py for t = 59's code (94287082). Likely mistakes (controller
+# ruling 3): round(t / 30), t instead of the step, the step packed as anything
+# but 8 bytes big-endian, SHA-256, 6 digits; plus a typed-in step or code,
+# key and counter swapped, hexdigest, the global secret, and a number returned.
+
+[[variant]]
+name = "int(t / 30) and digest via a separate object"
+verdict = "pass"
+replace = [
+  ["step = t // 30", "step = int(t / 30)"],
+  ["mac = hmac.new(key, counter, hashlib.sha1).digest()", "h = hmac.new(key, counter, hashlib.sha1)\n    mac = h.digest()"],
+]
+
+[[variant]]
+name = "math.floor and the digestmod keyword"
+verdict = "pass"
+replace = [
+  ["step = t // 30", "step = __import__('math').floor(t / 30)"],
+  ["hmac.new(key, counter, hashlib.sha1)", "hmac.new(key, msg=counter, digestmod=hashlib.sha1)"],
+]
+
+[[variant]]
+name = "the starter"
+verdict = "fail"
+message = "totp returned 00000000: fill in the step line and the HMAC line"
+replace = [
+  ["step = t // 30", "step = 0"],
+  ["hmac.new(key, counter, hashlib.sha1).digest()", "bytes(20)"],
+]
+
+[[variant]]
+name = "round(t / 30)"
+verdict = "fail"
+message = "at t = 59, the step was rounded to the nearest whole number"
+replace = [["step = t // 30", "step = round(t / 30)"]]
+
+[[variant]]
+name = "t instead of the step"
+verdict = "fail"
+message = "at t = 59, t itself was used as the counter"
+replace = [["step = t // 30", "step = t"]]
+
+[[variant]]
+name = "the step typed in for t = 59"
+verdict = "fail"
+message = "at t = 1111111109, it's step 1's code"
+replace = [["step = t // 30", "step = 1"]]
+
+[[variant]]
+name = "the step packed in 4 bytes"
+verdict = "fail"
+message = "the step was packed in 4 bytes"
+replace = [['counter = struct.pack(">Q", step)', 'counter = struct.pack(">I", step)']]
+
+[[variant]]
+name = "the step packed little-endian"
+verdict = "fail"
+message = "the step was packed little-endian"
+replace = [['counter = struct.pack(">Q", step)', 'counter = struct.pack("<Q", step)']]
+
+[[variant]]
+name = "the step as text"
+verdict = "fail"
+message = "the step was turned into text"
+replace = [['counter = struct.pack(">Q", step)', 'counter = str(step).encode()']]
+
+[[variant]]
+name = "SHA-256"
+verdict = "fail"
+message = "the HMAC was made with SHA-256"
+replace = [["hashlib.sha1", "hashlib.sha256"]]
+
+[[variant]]
+name = "key and counter swapped"
+verdict = "fail"
+message = "key and counter are swapped in hmac.new"
+replace = [["hmac.new(key, counter, hashlib.sha1)", "hmac.new(counter, key, hashlib.sha1)"]]
+
+[[variant]]
+name = "6 digits"
+verdict = "fail"
+message = "totp returned 6 characters: the code has 8 digits"
+replace = [["return str(code % 10 ** 8).zfill(8)", "return str(code % 10 ** 6).zfill(6)"]]
+
+[[variant]]
+name = "a number returned, losing the leading 0"
+verdict = "fail"
+message = "totp returned a number, not text"
+replace = [["return str(code % 10 ** 8).zfill(8)", "return code % 10 ** 8"]]
+
+[[variant]]
+name = "hexdigest instead of digest"
+verdict = "fail"
+message = "end the HMAC line with .digest(), not .hexdigest()"
+replace = [[".digest()", ".hexdigest()"]]
+
+[[variant]]
+name = "the global secret instead of key"
+verdict = "fail"
+message = "with another key, at t = 1793750400, it's the code for the RFC's secret"
+replace = [["hmac.new(key, counter", "hmac.new(secret, counter"]]
+
+[[variant]]
+name = "t = 59's code typed in"
+verdict = "fail"
+message = "at t = 1111111109, it's step 1's code, t = 59's, whatever t is"
+replace = [["    return str(code % 10 ** 8).zfill(8)", "    return \"94287082\""]]
+
+[[variant]]
+name = "the print line removed"
+verdict = "fail"
+message = "main.py should print totp(secret, 59)"
+replace = [["\n\nprint(totp(secret, 59))", ""]]

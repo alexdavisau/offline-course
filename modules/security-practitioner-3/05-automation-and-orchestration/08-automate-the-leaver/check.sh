@@ -48,7 +48,7 @@ script_ready leaver.sh || exit 0
 # night's disabled.txt in the copy first.
 run() {
     k=$1
-    s="rm -f hr.csv accounts.csv disabled.txt; put \"\$D/export-$k.csv\" export.csv; put \"\$D/directory-$k.csv\" directory.csv"
+    s="rm -rf hr.csv accounts.csv disabled.txt; put \"\$D/export-$k.csv\" export.csv; put \"\$D/directory-$k.csv\" directory.csv"
     if [ "$2" = yes ]; then s="$s; put \"\$D/last-night.txt\" disabled.txt"; fi
     shift 2
     run_copy "$s" leaver.sh export.csv directory.csv "$@"

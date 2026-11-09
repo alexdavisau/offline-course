@@ -1,0 +1,264 @@
+# quarterly-access-audit: one row per active account needing action, with the
+# first reason in priority order (leaver, no owner, admin not reviewed,
+# standing admin). Goals: "the right accounts and reasons" and the stretch
+# "in priority order, then by account". Likely mistakes (controller ruling 5):
+# INNER JOIN, <= on the leaving date and on the review window, active
+# forgotten, the wrong CASE priority, a missing tie-break; plus no IS NULL for
+# never-reviewed admins, MIN for MAX, and fan-out from several reviews.
+
+[[variant]]
+name = "a join to the reviews in the window only, with DISTINCT and date()"
+verdict = "pass"
+stretch = "pass"
+main = '''
+SELECT DISTINCT a.name,
+  CASE
+    WHEN s.left_on < t.day THEN 'leaver'
+    WHEN s.id IS NULL THEN 'no owner'
+    WHEN a.privileged = 1 AND r.account IS NULL THEN 'admin not reviewed'
+    WHEN a.privileged = 1 AND a.jit = 0 THEN 'standing admin'
+  END AS reason
+FROM accounts AS a
+CROSS JOIN today AS t
+LEFT JOIN staff AS s ON s.id = a.owner_id
+LEFT JOIN reviews AS r
+  ON r.account = a.name AND r.reviewed_on >= date(t.day, '-90 days')
+WHERE a.active = 1 AND reason IS NOT NULL
+ORDER BY CASE reason WHEN 'leaver' THEN 1 WHEN 'no owner' THEN 2
+  WHEN 'admin not reviewed' THEN 3 ELSE 4 END, a.name;
+'''
+
+[[variant]]
+name = "the window as a text date, priority by instr"
+verdict = "pass"
+stretch = "pass"
+replace = [
+  ['''        OR julianday(t.day)
+          - julianday(MAX(r.reviewed_on)) > 90)''', '''        OR MAX(r.reviewed_on) < date(t.day, '-90 days'))'''],
+  ['''  CASE reason
+    WHEN 'leaver' THEN 1
+    WHEN 'no owner' THEN 2
+    WHEN 'admin not reviewed' THEN 3
+    ELSE 4
+  END,''', '''  instr('leaver no owner admin not reviewed standing admin', reason),'''],
+]
+
+[[variant]]
+name = "the starter"
+verdict = "fail"
+stretch = "fail"
+message = "the right accounts and reasons: write a query first"
+main = '''
+-- The quarterly access audit: one query, written below.
+'''
+
+[[variant]]
+name = "no ORDER BY (the required goal still passes)"
+verdict = "pass"
+stretch = "fail"
+message = "in priority order, then by account: row 1 is (admalima"
+replace = [['''
+ORDER BY
+  CASE reason
+    WHEN 'leaver' THEN 1
+    WHEN 'no owner' THEN 2
+    WHEN 'admin not reviewed' THEN 3
+    ELSE 4
+  END,
+  a.name;''', ";"]]
+
+[[variant]]
+name = "sorted by reason as text"
+verdict = "pass"
+stretch = "fail"
+message = "in priority order, then by account: row 1 is (admalima"
+replace = [['''  CASE reason
+    WHEN 'leaver' THEN 1
+    WHEN 'no owner' THEN 2
+    WHEN 'admin not reviewed' THEN 3
+    ELSE 4
+  END,''', "  reason,"]]
+
+[[variant]]
+name = "priority with no tie-break, on the window join (no GROUP BY to sort by name)"
+verdict = "pass"
+stretch = "fail"
+message = "in priority order, then by account: row 1 is (svc-scan-old"
+main = '''
+SELECT DISTINCT a.name,
+  CASE
+    WHEN s.left_on < t.day THEN 'leaver'
+    WHEN s.id IS NULL THEN 'no owner'
+    WHEN a.privileged = 1 AND r.account IS NULL THEN 'admin not reviewed'
+    WHEN a.privileged = 1 AND a.jit = 0 THEN 'standing admin'
+  END AS reason
+FROM accounts AS a
+CROSS JOIN today AS t
+LEFT JOIN staff AS s ON s.id = a.owner_id
+LEFT JOIN reviews AS r
+  ON r.account = a.name AND r.reviewed_on >= date(t.day, '-90 days')
+WHERE a.active = 1 AND reason IS NOT NULL
+ORDER BY CASE reason WHEN 'leaver' THEN 1 WHEN 'no owner' THEN 2
+  WHEN 'admin not reviewed' THEN 3 ELSE 4 END;
+'''
+
+[[variant]]
+name = "inner join to staff (drops the no-owner accounts)"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 10 rows, expected 13"
+replace = [["LEFT JOIN staff AS s", "JOIN staff AS s"]]
+
+[[variant]]
+name = "<= on the leaving date (adds the last day, today)"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 14 rows, expected 13"
+replace = [["WHEN s.left_on < t.day", "WHEN s.left_on <= t.day"]]
+
+[[variant]]
+name = "any leaving date, even one still to come"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 15 rows, expected 13"
+replace = [["WHEN s.left_on < t.day", "WHEN s.left_on IS NOT NULL"]]
+
+[[variant]]
+name = "a review exactly 90 days ago counted as too old"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 14 rows, expected 13"
+replace = [["- julianday(MAX(r.reviewed_on)) > 90)", "- julianday(MAX(r.reviewed_on)) >= 90)"]]
+
+[[variant]]
+name = "a review exactly 90 days ago counted as too old, with date()"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 14 rows, expected 13"
+replace = [['''        OR julianday(t.day)
+          - julianday(MAX(r.reviewed_on)) > 90)''', '''        OR MAX(r.reviewed_on) <= date(t.day, '-90 days'))''']]
+
+[[variant]]
+name = "active forgotten"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 18 rows, expected 13"
+replace = [["WHERE a.active = 1\n", ""]]
+
+[[variant]]
+name = "no IS NULL test (drops the admin never reviewed)"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 12 rows, expected 13"
+replace = [['''      AND (MAX(r.reviewed_on) IS NULL
+        OR julianday(t.day)
+          - julianday(MAX(r.reviewed_on)) > 90)''', '''      AND julianday(t.day)
+          - julianday(MAX(r.reviewed_on)) > 90''']]
+
+[[variant]]
+name = "MIN instead of MAX"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 14 rows, expected 13"
+replace = [["julianday(MAX(r.reviewed_on))", "julianday(MIN(r.reviewed_on))"]]
+
+[[variant]]
+name = "each review checked on its own row, no GROUP BY (fan-out)"
+verdict = "fail"
+message = "the right accounts and reasons: query returned"
+main = '''
+SELECT a.name,
+  CASE
+    WHEN s.left_on < t.day THEN 'leaver'
+    WHEN s.id IS NULL THEN 'no owner'
+    WHEN a.privileged = 1 AND (r.reviewed_on IS NULL
+      OR julianday(t.day) - julianday(r.reviewed_on) > 90) THEN 'admin not reviewed'
+    WHEN a.privileged = 1 AND a.jit = 0 THEN 'standing admin'
+  END AS reason
+FROM accounts AS a
+CROSS JOIN today AS t
+LEFT JOIN staff AS s ON a.owner_id = s.id
+LEFT JOIN reviews AS r ON r.account = a.name
+WHERE a.active = 1 AND reason IS NOT NULL
+ORDER BY a.name;
+'''
+
+[[variant]]
+name = "the window join with no DISTINCT (admnkovac twice)"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 14 rows, expected 13"
+main = '''
+SELECT a.name,
+  CASE
+    WHEN s.left_on < t.day THEN 'leaver'
+    WHEN s.id IS NULL THEN 'no owner'
+    WHEN a.privileged = 1 AND r.account IS NULL THEN 'admin not reviewed'
+    WHEN a.privileged = 1 AND a.jit = 0 THEN 'standing admin'
+  END AS reason
+FROM accounts AS a
+CROSS JOIN today AS t
+LEFT JOIN staff AS s ON s.id = a.owner_id
+LEFT JOIN reviews AS r
+  ON r.account = a.name AND r.reviewed_on >= date(t.day, '-90 days')
+WHERE a.active = 1 AND reason IS NOT NULL;
+'''
+
+[[variant]]
+name = "standing admin checked first"
+verdict = "fail"
+message = "the right accounts and reasons: unexpected row (admmtang, standing admin)"
+replace = [['''    WHEN s.left_on < t.day THEN 'leaver'
+    WHEN s.id IS NULL THEN 'no owner'
+''', '''    WHEN a.privileged = 1 AND a.jit = 0
+      THEN 'standing admin'
+    WHEN s.left_on < t.day THEN 'leaver'
+    WHEN s.id IS NULL THEN 'no owner'
+''']]
+
+[[variant]]
+name = "admin not reviewed above no owner"
+verdict = "fail"
+message = "the right accounts and reasons: unexpected row (vendor-scan, admin not reviewed)"
+replace = [['''    WHEN s.id IS NULL THEN 'no owner'
+    WHEN a.privileged = 1
+      AND (MAX(r.reviewed_on) IS NULL
+        OR julianday(t.day)
+          - julianday(MAX(r.reviewed_on)) > 90)
+      THEN 'admin not reviewed'
+''', '''    WHEN a.privileged = 1
+      AND (MAX(r.reviewed_on) IS NULL
+        OR julianday(t.day)
+          - julianday(MAX(r.reviewed_on)) > 90)
+      THEN 'admin not reviewed'
+    WHEN s.id IS NULL THEN 'no owner'
+''']]
+
+[[variant]]
+name = "standing admin above admin not reviewed"
+verdict = "fail"
+message = "the right accounts and reasons: unexpected row (admalima, standing admin)"
+replace = [['''    WHEN a.privileged = 1
+      AND (MAX(r.reviewed_on) IS NULL
+        OR julianday(t.day)
+          - julianday(MAX(r.reviewed_on)) > 90)
+      THEN 'admin not reviewed'
+    WHEN a.privileged = 1 AND a.jit = 0
+      THEN 'standing admin'
+''', '''    WHEN a.privileged = 1 AND a.jit = 0
+      THEN 'standing admin'
+    WHEN a.privileged = 1
+      AND (MAX(r.reviewed_on) IS NULL
+        OR julianday(t.day)
+          - julianday(MAX(r.reviewed_on)) > 90)
+      THEN 'admin not reviewed'
+''']]
+
+[[variant]]
+name = "owner_id IS NULL instead of s.id IS NULL (drops the id nobody has)"
+verdict = "fail"
+message = "the right accounts and reasons: query returned 12 rows, expected 13"
+replace = [["WHEN s.id IS NULL THEN 'no owner'", "WHEN a.owner_id IS NULL THEN 'no owner'"]]
+
+[[variant]]
+name = "a reason worded differently"
+verdict = "fail"
+message = "the right accounts and reasons: unexpected row (admalima, not reviewed)"
+replace = [["THEN 'admin not reviewed'", "THEN 'not reviewed'"]]
+
+[[variant]]
+name = "date('now') instead of today"
+verdict = "fail"
+message = "the right accounts and reasons:"
+replace = [["WHEN s.left_on < t.day", "WHEN s.left_on < date('now')"]]

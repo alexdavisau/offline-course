@@ -99,7 +99,7 @@ fn sql_rows_lessons_in_sandbox() {
     require_sqlite("sql_rows_lessons_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, |l| has_sql_rows(&l.check));
-    assert_eq!(lessons.len(), 45, "the sql_rows lessons");
+    assert_eq!(lessons.len(), 47, "the sql_rows lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);
@@ -437,13 +437,15 @@ fn snapshot_run(id: &str, input: &str) -> Option<ProcessOutput> {
 }
 
 /// The SQL Run lessons written after the migration, so absent from the
-/// snapshot: Security practitioner part 3's chapter 14. Their successful
+/// snapshot: Security practitioner part 3's chapters 14 and 17. Their successful
 /// Run is compared with the `sqlite3` CLI's output in their golden file
 /// instead, the same output the snapshot holds for the others.
-const AFTER_SNAPSHOT: [&str; 3] = [
+const AFTER_SNAPSHOT: [&str; 5] = [
     "security-practitioner-3/asset-inventory",
     "security-practitioner-3/triage-findings",
     "security-practitioner-3/remediation-queue",
+    "security-practitioner-3/access-review-query",
+    "security-practitioner-3/quarterly-access-audit",
 ];
 
 /// The `sqlite3` CLI's output for a lesson in `AFTER_SNAPSHOT`, from
@@ -460,7 +462,7 @@ fn sql_run_in_sandbox() {
     require_sqlite("sql_run_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, has_sql_run);
-    assert_eq!(lessons.len(), 71, "the SQL Run lessons");
+    assert_eq!(lessons.len(), 73, "the SQL Run lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);

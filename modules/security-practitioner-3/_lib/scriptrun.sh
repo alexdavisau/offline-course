@@ -59,9 +59,11 @@ script_ready() {
 
 # put SRC NAME: copies SRC into the current folder as NAME, removing NAME
 # first, so a symlink the learner left there is replaced rather than written
-# through to a file outside the copy. For use in run_copy's swap text.
+# through to a file outside the copy, and a folder the learner made there is
+# replaced rather than copied into (or failing the set-up). For use in
+# run_copy's swap text; its other removals use rm -rf for the same reason.
 put() {
-    rm -f "$2" && cp "$1" "$2"
+    rm -rf "$2" && cp "$1" "$2"
 }
 
 _RUN_TOP=

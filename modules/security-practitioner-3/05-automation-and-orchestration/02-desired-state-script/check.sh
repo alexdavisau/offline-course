@@ -43,7 +43,7 @@ judge() {
         run_copy 'put "$D/approved-0.txt" baseline.txt; put "$D/server-0.txt" current.txt' \
             drift.sh baseline.txt current.txt
     else
-        run_copy "rm -f baseline.txt current.txt; put \"\$D/approved-$n.txt\" approved.txt; put \"\$D/server-$n.txt\" tonight.txt" \
+        run_copy "rm -rf baseline.txt current.txt; put \"\$D/approved-$n.txt\" approved.txt; put \"\$D/server-$n.txt\" tonight.txt" \
             drift.sh approved.txt tonight.txt
     fi
     w=$(describe "$n")

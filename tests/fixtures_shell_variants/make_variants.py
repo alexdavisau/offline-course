@@ -1552,6 +1552,8 @@ VARIANTS += [
     (GUARD, "ok", "starter", guard(), ["- pass"]),
     (GUARD, "ok-arithmetic", "starter", guard((G_N, "n=$(( $(wc -l < leavers.txt) ))")), ["- pass"]),
     (GUARD, "ok-awk-count", "starter", guard((G_N, "n=$(awk 'END { print NR }' leavers.txt)")), ["- pass"]),
+    # A folder at a name the check swaps a file into: the swap replaces it.
+    (GUARD, "ok-dir-at-swap", "solution", "rm -f disabled.txt; mkdir disabled.txt && echo old > disabled.txt/note", ["- pass"]),
     (GUARD, "starter", "starter", "true", ["- fail disable.sh didn't refuse"]),
     (GUARD, "ge", "starter", guard((G_IF, G_IF.replace("-gt", "-ge"))), ["- fail Use -gt 5, not -ge 5"]),
     (GUARD, "redirect", "starter", guard((G_IF, 'if [ "$n" > 5 ]; then')), ["- fail left a file called 5 behind"]),

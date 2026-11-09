@@ -1,0 +1,10 @@
+    name         owner
+------------  ------------
+admmtang      Michael Tang
+imarsh        Ivy Marsh
+jdean         Jo Dean
+lquill        Luca Quill
+pmoreau       NULL
+svc-chatbot   NULL
+svc-scan-old  Owen Price
+vendor-scan   NULL
