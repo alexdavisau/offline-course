@@ -84,8 +84,10 @@ check_urgent() {
     fi
     extra=$(comm -23 "$TMP/got.sorted" "$TMP/want.sorted")
     if [ -n "$extra" ]; then
-        if printf '%s\n' "$extra" | grep -qxF -e "$2"; then
+        if [ "$extra" = "$2" ]; then
             fail "urgent.log holds a line whose message has a number in angle brackets, but only the PRI at the very start of a line gives its severity, and that line's isn't 0 to 3"
+        elif ! awk -F'[<>]' '$2 % 8 <= 2 { f = 1 } END { exit !f }' "$TMP/got"; then
+            fail "urgent.log holds lines with severity 4 to 7 and none of 0 to 2: a lower number is more urgent (0 is Emergency, 7 is Debug), so keep 0 to 3 with <= 3"
         else
             fail "urgent.log holds lines with severity 4 to 7 (Warning to Debug): keep only the lines whose severity is 0 to 3"
         fi

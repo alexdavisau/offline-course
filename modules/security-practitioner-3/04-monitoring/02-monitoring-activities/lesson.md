@@ -26,7 +26,7 @@ text = "the benchmark itself, printed and ticked off for each server on the firs
 why = "The benchmark is the right yardstick, but on paper it's still Sam's two days a server: nothing automates it."
 
 [[check.items.options]]
-text = "alert tuning: a SIEM rule that fires whenever a booking server's settings change"
+text = "alerting: a SIEM rule that fires whenever a booking server's settings change"
 why = "An alert on change says something moved, not whether each setting meets the benchmark, and gives no score."
 
 [[check.items]]
@@ -55,13 +55,13 @@ why = "With every log collected in one place, one search covers all five firewal
 
 [[check.items]]
 label = "Item 3"
-question = """Larkspur's SIEM keeps 90 days of logs searchable, then deletes them. Rosa's contract with Hollin Pharma says the sign-in logs of every system holding Hollin's data must be kept for two years, and nobody may change them.
+question = """Larkspur's SIEM keeps 90 days of logs searchable, then deletes them. Rosa's contract with Hollin Pharma lets its auditors ask for any sign-in line from the last two years, from any system holding Hollin's data, exactly as it was written.
 
 What should Larkspur add?"""
 hint = "the logs are already collected and searchable for 90 days. What happens to them after that, and who could change them?"
 
 [[check.items.options]]
-text = "archiving: logs over 90 days old moved to write-once storage and kept two years"
+text = "archiving: each log moved to write-once storage when the SIEM's 90 days end"
 correct = true
 why = "Archiving keeps older logs, outside the SIEM, for as long as retention needs, on storage that stops anyone changing them."
 

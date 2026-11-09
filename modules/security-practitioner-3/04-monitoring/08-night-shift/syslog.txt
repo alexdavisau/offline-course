@@ -1,240 +1,240 @@
-<6>2026-11-01T22:02:02+11:00 sync-bne kernel: eth1 link up
-<190>2026-11-01T22:03:51+11:00 fw-bne fw: allowed 10.20.40.50 to 443
-<6>2026-11-01T22:05:46+11:00 sync-bne kernel: eth1 link up
-<189>2026-11-01T22:07:32+11:00 fw-bne fw: config saved
-<86>2026-11-01T22:09:06+11:00 sync-bne sshd: Accepted publickey for btasker from 10.20.40.76
-<134>2026-11-01T22:09:47+11:00 mon-01 coldwatch: cold-bne-1 at 4.3C
-<190>2026-11-01T22:10:44+11:00 fw-bne fw: allowed 10.20.40.42 to 443
-<190>2026-11-01T22:11:43+11:00 fw-bne fw: allowed 10.20.40.43 to 443
-<190>2026-11-01T22:12:59+11:00 fw-bne fw: allowed 10.20.40.13 to 443
-<190>2026-11-01T22:14:58+11:00 fw-bne fw: allowed 10.20.40.52 to 443
-<86>2026-11-01T22:16:25+11:00 sync-bne sshd: Accepted publickey for hbrandt from 10.20.40.25
-<31>2026-11-01T22:18:45+11:00 sync-bne syncd: batch b2e927 stored
-<0>2026-11-01T22:19:55+11:00 sync-bne kernel: out of memory, halting
-<190>2026-11-01T22:21:01+11:00 fw-bne fw: allowed 10.20.40.68 to 443
-<190>2026-11-01T22:22:04+11:00 fw-bne fw: allowed 10.20.40.90 to 443
-<14>2026-11-01T22:24:16+11:00 prn-bne-2 lpd: printed 13 labels
-<190>2026-11-01T22:25:52+11:00 fw-bne fw: allowed 10.20.40.57 to 443
-<134>2026-11-01T22:27:09+11:00 mon-01 coldwatch: cold-bne-1 at 6.7C
-<189>2026-11-01T22:29:07+11:00 fw-bne fw: config saved
-<85>2026-11-01T22:31:14+11:00 sync-bne sshd: session closed for swhitlock
-<85>2026-11-01T22:33:36+11:00 sync-bne sshd: session closed for jadeyemi
-<190>2026-11-01T22:34:44+11:00 fw-bne fw: allowed 10.20.40.80 to 443
-<78>2026-11-01T22:36:21+11:00 sync-bne cron: job purge-batches done
-<134>2026-11-01T22:38:12+11:00 mon-01 coldwatch: cold-bne-1 at 2.1C
-<78>2026-11-01T22:40:24+11:00 sync-bne cron: job purge-batches done
-<30>2026-11-01T22:41:36+11:00 sync-bne syncd: 12 scanners synced
-<129>2026-11-01T22:43:59+11:00 mon-01 coldwatch: cold-bne-1 temp >8C for 10 min
-<85>2026-11-01T22:44:58+11:00 sync-bne sshd: session closed for rdelgado
-<191>2026-11-01T22:47:26+11:00 fw-bne fw: rule 26 matched
-<6>2026-11-01T22:48:32+11:00 sync-bne kernel: eth1 link up
-<86>2026-11-01T22:50:08+11:00 sync-bne sshd: Accepted publickey for rdelgado from 10.20.40.55
-<189>2026-11-01T22:50:54+11:00 fw-bne fw: config saved
-<31>2026-11-01T22:52:19+11:00 sync-bne syncd: batch 4f4be0 stored
-<134>2026-11-01T22:53:33+11:00 mon-01 coldwatch: cold-bne-1 at 2.4C
-<30>2026-11-01T22:54:23+11:00 sync-bne syncd: 22 scanners synced
-<13>2026-11-01T22:56:11+11:00 prn-bne-2 lpd: ribbon at 30%
-<78>2026-11-01T22:57:29+11:00 sync-bne cron: job purge-batches done
-<86>2026-11-01T22:59:45+11:00 sync-bne sshd: Accepted publickey for kmori from 10.20.40.33
-<134>2026-11-01T23:01:52+11:00 mon-01 coldwatch: cold-bne-1 at 6.8C
-<78>2026-11-01T23:03:47+11:00 sync-bne cron: job purge-batches done
-<129>2026-11-01T23:06:02+11:00 mon-01 coldwatch: cold-bne-1 temp >8C for 20 min
-<31>2026-11-01T23:08:03+11:00 sync-bne syncd: batch 4bb59e stored
-<134>2026-11-01T23:09:27+11:00 mon-01 coldwatch: cold-bne-1 at 4.7C
-<14>2026-11-01T23:11:55+11:00 prn-bne-2 lpd: printed 15 labels
-<191>2026-11-01T23:14:17+11:00 fw-bne fw: rule 15 matched
-<6>2026-11-01T23:15:02+11:00 sync-bne kernel: eth1 link up
-<189>2026-11-01T23:16:04+11:00 fw-bne fw: config saved
-<13>2026-11-01T23:17:44+11:00 prn-bne-2 lpd: ribbon at 30%
-<134>2026-11-01T23:19:02+11:00 mon-01 coldwatch: cold-bne-1 at 6.5C
-<191>2026-11-01T23:20:26+11:00 fw-bne fw: rule 8 matched
-<189>2026-11-01T23:22:01+11:00 fw-bne fw: config saved
-<189>2026-11-01T23:23:44+11:00 fw-bne fw: config saved
-<14>2026-11-01T23:24:29+11:00 prn-bne-2 lpd: printed 26 labels
-<187>2026-11-01T23:26:11+11:00 fw-bne fw: VPN tunnel to head office down
-<30>2026-11-01T23:27:23+11:00 sync-bne syncd: 13 scanners synced
-<134>2026-11-01T23:29:00+11:00 mon-01 coldwatch: cold-bne-1 at 3.6C
-<30>2026-11-01T23:30:22+11:00 sync-bne syncd: 22 scanners synced
-<13>2026-11-01T23:32:31+11:00 prn-bne-2 lpd: ribbon at 30%
-<191>2026-11-01T23:34:30+11:00 fw-bne fw: rule 6 matched
-<189>2026-11-01T23:35:55+11:00 fw-bne fw: config saved
-<191>2026-11-01T23:37:25+11:00 fw-bne fw: rule 26 matched
-<30>2026-11-01T23:38:44+11:00 sync-bne syncd: 21 scanners synced
-<134>2026-11-01T23:39:30+11:00 mon-01 coldwatch: cold-bne-1 at 6.6C
-<78>2026-11-01T23:40:44+11:00 sync-bne cron: job purge-batches done
-<134>2026-11-01T23:41:51+11:00 mon-01 coldwatch: cold-bne-1 at 5.8C
-<85>2026-11-01T23:43:18+11:00 sync-bne sshd: session closed for nkovac
-<187>2026-11-01T23:45:24+11:00 fw-bne fw: VPN tunnel to head office down
-<134>2026-11-01T23:47:04+11:00 mon-01 coldwatch: cold-bne-1 at 3.2C
-<134>2026-11-01T23:48:51+11:00 mon-01 coldwatch: cold-bne-1 at 6.2C
-<190>2026-11-01T23:50:02+11:00 fw-bne fw: allowed 10.20.40.71 to 443
-<134>2026-11-01T23:50:58+11:00 mon-01 coldwatch: cold-bne-1 at 4.7C
-<31>2026-11-01T23:53:03+11:00 sync-bne syncd: batch 39bacb stored
-<191>2026-11-01T23:55:08+11:00 fw-bne fw: rule 22 matched
-<190>2026-11-01T23:56:22+11:00 fw-bne fw: allowed 10.20.40.38 to 443
-<85>2026-11-01T23:57:09+11:00 sync-bne sshd: session closed for nkovac
-<134>2026-11-01T23:59:29+11:00 mon-01 coldwatch: cold-bne-1 at 5.1C
-<85>2026-11-02T00:00:13+11:00 sync-bne sshd: session closed for kmori
-<134>2026-11-02T00:02:35+11:00 mon-01 coldwatch: cold-bne-1 at 6.8C
-<190>2026-11-02T00:03:50+11:00 fw-bne fw: allowed 10.20.40.21 to 443
-<27>2026-11-02T00:04:52+11:00 sync-bne syncd: store write failed
-<190>2026-11-02T00:05:42+11:00 fw-bne fw: allowed 10.20.40.70 to 443
-<191>2026-11-02T00:08:11+11:00 fw-bne fw: rule 5 matched
-<6>2026-11-02T00:09:43+11:00 sync-bne kernel: eth1 link up
-<85>2026-11-02T00:11:19+11:00 sync-bne sshd: session closed for nkovac
-<78>2026-11-02T00:13:06+11:00 sync-bne cron: job purge-batches done
-<31>2026-11-02T00:15:01+11:00 sync-bne syncd: batch 5272d5 stored
-<14>2026-11-02T00:17:19+11:00 prn-bne-2 lpd: printed 29 labels
-<31>2026-11-02T00:18:24+11:00 sync-bne syncd: batch 6d198e stored
-<30>2026-11-02T00:19:18+11:00 sync-bne syncd: 7 scanners synced
-<190>2026-11-02T00:20:16+11:00 fw-bne fw: allowed 10.20.40.63 to 443
-<134>2026-11-02T00:22:28+11:00 mon-01 coldwatch: cold-bne-1 at 6.9C
-<78>2026-11-02T00:24:24+11:00 sync-bne cron: job purge-batches done
-<27>2026-11-02T00:25:39+11:00 sync-bne syncd: store write failed
-<30>2026-11-02T00:28:05+11:00 sync-bne syncd: 27 scanners synced
-<6>2026-11-02T00:29:24+11:00 sync-bne kernel: eth1 link up
-<86>2026-11-02T00:31:06+11:00 sync-bne sshd: Accepted publickey for tellery from 10.20.40.53
-<30>2026-11-02T00:32:45+11:00 sync-bne syncd: 9 scanners synced
-<30>2026-11-02T00:33:37+11:00 sync-bne syncd: 17 scanners synced
-<31>2026-11-02T00:34:52+11:00 sync-bne syncd: batch 5a0ecc stored
-<85>2026-11-02T00:37:19+11:00 sync-bne sshd: session closed for mosei
-<30>2026-11-02T00:38:58+11:00 sync-bne syncd: 15 scanners synced
-<14>2026-11-02T00:40:50+11:00 prn-bne-2 lpd: printed 9 labels
-<31>2026-11-02T00:43:02+11:00 sync-bne syncd: batch 1d6ac8 stored
-<86>2026-11-02T00:43:49+11:00 sync-bne sshd: Accepted publickey for mosei from 10.20.40.13
-<30>2026-11-02T00:46:05+11:00 sync-bne syncd: 35 scanners synced
-<14>2026-11-02T00:47:42+11:00 prn-bne-2 lpd: printed 17 labels
-<9>2026-11-02T00:48:35+11:00 prn-bne-2 lpd: cutter jammed, stopped
-<30>2026-11-02T00:50:38+11:00 sync-bne syncd: 20 scanners synced
-<31>2026-11-02T00:52:43+11:00 sync-bne syncd: batch 17f324 stored
-<134>2026-11-02T00:53:29+11:00 mon-01 coldwatch: cold-bne-1 at 6.3C
-<30>2026-11-02T00:55:56+11:00 sync-bne syncd: 6 scanners synced
-<190>2026-11-02T00:57:12+11:00 fw-bne fw: allowed 10.20.40.67 to 443
-<30>2026-11-02T00:58:33+11:00 sync-bne syncd: 4 scanners synced
-<14>2026-11-02T01:00:18+11:00 prn-bne-2 lpd: printed 5 labels
-<191>2026-11-02T01:01:00+11:00 fw-bne fw: rule 3 matched
-<14>2026-11-02T01:03:28+11:00 prn-bne-2 lpd: printed 5 labels
-<6>2026-11-02T01:05:57+11:00 sync-bne kernel: eth1 link up
-<190>2026-11-02T01:07:05+11:00 fw-bne fw: allowed 10.20.40.13 to 443
-<86>2026-11-02T01:08:54+11:00 sync-bne sshd: Accepted publickey for nkovac from 10.20.40.77
-<31>2026-11-02T01:11:02+11:00 sync-bne syncd: batch c85ef8 stored
-<191>2026-11-02T01:11:57+11:00 fw-bne fw: rule 26 matched
-<83>2026-11-02T01:14:06+11:00 sync-bne sshd: maximum auth attempts for root from 10.20.40.77
-<13>2026-11-02T01:15:36+11:00 prn-bne-2 lpd: ribbon at 30%
-<6>2026-11-02T01:16:52+11:00 sync-bne kernel: eth1 link up
-<6>2026-11-02T01:18:47+11:00 sync-bne kernel: eth1 link up
-<134>2026-11-02T01:20:36+11:00 mon-01 coldwatch: cold-bne-1 at 3.3C
-<134>2026-11-02T01:22:27+11:00 mon-01 coldwatch: cold-bne-1 at 6.8C
-<31>2026-11-02T01:24:49+11:00 sync-bne syncd: batch eacf36 stored
-<85>2026-11-02T01:27:07+11:00 sync-bne sshd: session closed for btasker
-<6>2026-11-02T01:28:28+11:00 sync-bne kernel: eth1 link up
-<31>2026-11-02T01:29:10+11:00 sync-bne syncd: batch 60da08 stored
-<30>2026-11-02T01:30:55+11:00 sync-bne syncd: 14 scanners synced
-<13>2026-11-02T01:32:37+11:00 prn-bne-2 lpd: ribbon at 30%
-<31>2026-11-02T01:34:58+11:00 sync-bne syncd: batch cf1a8c stored
-<34>2026-11-02T01:37:17+11:00 sync-bne su: FAILED su for root by syncd
-<13>2026-11-02T01:38:35+11:00 prn-bne-2 lpd: ribbon at 30%
-<31>2026-11-02T01:39:47+11:00 sync-bne syncd: batch 05f5af stored
-<6>2026-11-02T01:42:15+11:00 sync-bne kernel: eth1 link up
-<78>2026-11-02T01:43:27+11:00 sync-bne cron: job purge-batches done
-<6>2026-11-02T01:44:58+11:00 sync-bne kernel: eth1 link up
-<31>2026-11-02T01:47:05+11:00 sync-bne syncd: batch b922fd stored
-<86>2026-11-02T01:48:48+11:00 sync-bne sshd: Accepted publickey for swhitlock from 10.20.40.62
-<85>2026-11-02T01:50:38+11:00 sync-bne sshd: session closed for kmori
-<190>2026-11-02T01:51:46+11:00 fw-bne fw: allowed 10.20.40.21 to 443
-<6>2026-11-02T01:53:47+11:00 sync-bne kernel: eth1 link up
-<13>2026-11-02T01:55:11+11:00 prn-bne-2 lpd: ribbon at 30%
-<190>2026-11-02T01:55:56+11:00 fw-bne fw: allowed 10.20.40.84 to 443
-<13>2026-11-02T01:56:46+11:00 prn-bne-2 lpd: ribbon at 30%
-<2>2026-11-02T01:59:08+11:00 sync-bne kernel: disk sdb I/O error
-<31>2026-11-02T02:01:21+11:00 sync-bne syncd: batch c2237b stored
-<134>2026-11-02T02:03:06+11:00 mon-01 coldwatch: cold-bne-1 at 6.7C
-<13>2026-11-02T02:05:02+11:00 prn-bne-2 lpd: ribbon at 30%
-<13>2026-11-02T02:06:51+11:00 prn-bne-2 lpd: ribbon at 30%
-<14>2026-11-02T02:08:51+11:00 prn-bne-2 lpd: printed 7 labels
-<30>2026-11-02T02:10:54+11:00 sync-bne syncd: 16 scanners synced
-<30>2026-11-02T02:11:34+11:00 sync-bne syncd: 5 scanners synced
-<189>2026-11-02T02:13:55+11:00 fw-bne fw: config saved
-<30>2026-11-02T02:14:55+11:00 sync-bne syncd: 37 scanners synced
-<134>2026-11-02T02:17:19+11:00 mon-01 coldwatch: cold-bne-1 at 4.4C
-<189>2026-11-02T02:18:17+11:00 fw-bne fw: config saved
-<26>2026-11-02T02:19:27+11:00 sync-bne syncd: store 98% full
-<30>2026-11-02T02:20:07+11:00 sync-bne syncd: 3 scanners synced
-<31>2026-11-02T02:21:47+11:00 sync-bne syncd: batch 9b009c stored
-<78>2026-11-02T02:22:38+11:00 sync-bne cron: job purge-batches done
-<190>2026-11-02T02:24:48+11:00 fw-bne fw: allowed 10.20.40.33 to 443
-<134>2026-11-02T02:26:38+11:00 mon-01 coldwatch: cold-bne-1 at 6.9C
-<14>2026-11-02T02:28:08+11:00 prn-bne-2 lpd: printed 22 labels
-<190>2026-11-02T02:29:16+11:00 fw-bne fw: allowed 10.20.40.37 to 443
-<134>2026-11-02T02:30:22+11:00 mon-01 coldwatch: cold-bne-1 at 2.4C
-<31>2026-11-02T02:32:19+11:00 sync-bne syncd: batch 3237d9 stored
-<191>2026-11-02T02:34:15+11:00 fw-bne fw: rule 22 matched
-<14>2026-11-02T02:35:02+11:00 prn-bne-2 lpd: printed 14 labels
-<134>2026-11-02T02:36:44+11:00 mon-01 coldwatch: cold-bne-1 at 2.2C
-<28>2026-11-02T02:38:52+11:00 sync-bne syncd: store 85% full
-<14>2026-11-02T02:40:56+11:00 prn-bne-2 lpd: printed 19 labels
-<189>2026-11-02T02:43:08+11:00 fw-bne fw: config saved
-<189>2026-11-02T02:45:27+11:00 fw-bne fw: config saved
-<134>2026-11-02T02:47:38+11:00 mon-01 coldwatch: cold-bne-1 at 4.8C
-<134>2026-11-02T02:48:42+11:00 mon-01 coldwatch: cold-bne-1 at 2.0C
-<30>2026-11-02T02:50:00+11:00 sync-bne syncd: 35 scanners synced
-<30>2026-11-02T02:52:12+11:00 sync-bne syncd: 5 scanners synced
-<134>2026-11-02T02:53:50+11:00 mon-01 coldwatch: cold-bne-1 at 2.1C
-<78>2026-11-02T02:55:34+11:00 sync-bne cron: job purge-batches done
-<85>2026-11-02T02:56:26+11:00 sync-bne sshd: session closed for nkovac
-<30>2026-11-02T02:57:58+11:00 sync-bne syncd: 23 scanners synced
-<78>2026-11-02T03:00:00+11:00 sync-bne cron: job purge-batches done
-<188>2026-11-02T03:02:02+11:00 fw-bne fw: VPN tunnel latency high
-<189>2026-11-02T03:03:14+11:00 fw-bne fw: config saved
-<85>2026-11-02T03:04:08+11:00 sync-bne sshd: session closed for kmori
-<30>2026-11-02T03:05:25+11:00 sync-bne syncd: 15 scanners synced
-<134>2026-11-02T03:07:54+11:00 mon-01 coldwatch: cold-bne-1 at 4.6C
-<85>2026-11-02T03:10:08+11:00 sync-bne sshd: session closed for rdelgado
-<190>2026-11-02T03:12:01+11:00 fw-bne fw: allowed 10.20.40.81 to 443
-<31>2026-11-02T03:13:06+11:00 sync-bne syncd: batch d71bee stored
-<14>2026-11-02T03:14:27+11:00 prn-bne-2 lpd: printed 30 labels
-<13>2026-11-02T03:16:14+11:00 prn-bne-2 lpd: ribbon at 30%
-<78>2026-11-02T03:17:00+11:00 sync-bne cron: job purge-batches done
-<30>2026-11-02T03:19:18+11:00 sync-bne syncd: 23 scanners synced
-<13>2026-11-02T03:21:32+11:00 prn-bne-2 lpd: ribbon at 30%
-<188>2026-11-02T03:23:52+11:00 fw-bne fw: VPN tunnel latency high
-<30>2026-11-02T03:25:39+11:00 sync-bne syncd: 9 scanners synced
-<30>2026-11-02T03:27:31+11:00 sync-bne syncd: 38 scanners synced
-<86>2026-11-02T03:28:30+11:00 sync-bne sshd: Accepted publickey for rdelgado from 10.20.40.13
-<134>2026-11-02T03:30:35+11:00 mon-01 coldwatch: cold-bne-1 at 3.7C
-<13>2026-11-02T03:32:23+11:00 prn-bne-2 lpd: ribbon at 30%
-<190>2026-11-02T03:33:40+11:00 fw-bne fw: allowed 10.20.40.60 to 443
-<134>2026-11-02T03:34:23+11:00 mon-01 coldwatch: cold-bne-1 at 4.0C
-<189>2026-11-02T03:36:07+11:00 fw-bne fw: config saved
-<189>2026-11-02T03:36:53+11:00 fw-bne fw: config saved
-<190>2026-11-02T03:38:39+11:00 fw-bne fw: allowed 10.20.40.72 to 443
-<30>2026-11-02T03:40:35+11:00 sync-bne syncd: 9 scanners synced
-<189>2026-11-02T03:41:25+11:00 fw-bne fw: config saved
-<31>2026-11-02T03:42:11+11:00 sync-bne syncd: batch 9993e6 stored
-<6>2026-11-02T03:43:08+11:00 sync-bne kernel: eth1 link up
-<4>2026-11-02T03:45:11+11:00 sync-bne kernel: CPU temperature above threshold
-<190>2026-11-02T03:46:53+11:00 fw-bne fw: allowed 10.20.40.68 to 443
-<189>2026-11-02T03:48:49+11:00 fw-bne fw: config saved
-<13>2026-11-02T03:50:22+11:00 prn-bne-2 lpd: ribbon at 30%
-<85>2026-11-02T03:51:02+11:00 sync-bne sshd: session closed for lferraro
-<85>2026-11-02T03:53:30+11:00 sync-bne sshd: session closed for tellery
-<134>2026-11-02T03:54:28+11:00 mon-01 coldwatch: cold-bne-1 at 6.2C
-<31>2026-11-02T03:55:48+11:00 sync-bne syncd: batch 3e044f stored
-<134>2026-11-02T03:57:43+11:00 mon-01 coldwatch: cold-bne-1 at 4.3C
-<86>2026-11-02T04:00:07+11:00 sync-bne sshd: Accepted publickey for tellery from 10.20.40.27
-<14>2026-11-02T04:02:04+11:00 prn-bne-2 lpd: printed 4 labels
-<191>2026-11-02T04:04:24+11:00 fw-bne fw: rule 15 matched
-<135>2026-11-02T04:06:08+11:00 mon-01 coldwatch: reading <7> of 12 late
-<85>2026-11-02T04:06:55+11:00 sync-bne sshd: session closed for btasker
-<134>2026-11-02T04:09:06+11:00 mon-01 coldwatch: cold-bne-1 at 6.3C
-<134>2026-11-02T04:10:59+11:00 mon-01 coldwatch: cold-bne-1 at 6.4C
-<6>2026-11-02T04:12:12+11:00 sync-bne kernel: eth1 link up
-<134>2026-11-02T04:13:40+11:00 mon-01 coldwatch: cold-bne-1 at 3.7C
-<85>2026-11-02T04:14:55+11:00 sync-bne sshd: session closed for mosei
-<6>2026-11-02T04:15:58+11:00 sync-bne kernel: eth1 link up
-<134>2026-11-02T04:16:52+11:00 mon-01 coldwatch: cold-bne-1 at 2.2C
-<30>2026-11-02T04:17:33+11:00 sync-bne syncd: 22 scanners synced
-<191>2026-11-02T04:18:49+11:00 fw-bne fw: rule 27 matched
-<31>2026-11-02T04:20:55+11:00 sync-bne syncd: batch 4dc034 stored
-<189>2026-11-02T04:22:17+11:00 fw-bne fw: config saved
-<30>2026-11-02T04:23:55+11:00 sync-bne syncd: 22 scanners synced
+<6>2026-11-02T22:01:06+11:00 sync-bne kernel: eth1 link up
+<190>2026-11-02T22:02:00+11:00 fw-bne fw: allowed 10.20.40.50 to 443
+<6>2026-11-02T22:03:33+11:00 sync-bne kernel: eth1 link up
+<189>2026-11-02T22:05:23+11:00 fw-bne fw: config saved
+<86>2026-11-02T22:07:47+11:00 sync-bne sshd: Accepted publickey for btasker from 10.20.40.76
+<134>2026-11-02T22:09:50+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 42 ms
+<30>2026-11-02T22:10:47+11:00 sync-bne syncd: 42 scanners synced
+<30>2026-11-02T22:12:58+11:00 sync-bne syncd: 10 scanners synced
+<31>2026-11-02T22:14:07+11:00 sync-bne syncd: batch d2f90c stored
+<134>2026-11-02T22:15:20+11:00 coldmon-bne coldwatch: cold-bne-1 compressor on
+<85>2026-11-02T22:16:35+11:00 sync-bne sshd: session closed for tellery
+<30>2026-11-02T22:17:39+11:00 sync-bne syncd: 28 scanners synced
+<191>2026-11-02T22:19:33+11:00 fw-bne fw: rule 26 matched
+<190>2026-11-02T22:20:44+11:00 fw-bne fw: allowed 10.20.40.68 to 443
+<0>2026-11-02T22:23:03+11:00 sync-bne kernel: out of memory, halting
+<190>2026-11-02T22:24:39+11:00 fw-bne fw: allowed 10.20.40.90 to 443
+<14>2026-11-02T22:25:56+11:00 prn-bne-2 lpd: printed 13 labels
+<190>2026-11-02T22:28:01+11:00 fw-bne fw: allowed 10.20.40.57 to 443
+<134>2026-11-02T22:28:52+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 84 ms
+<6>2026-11-02T22:30:01+11:00 sync-bne kernel: eth1 link up
+<189>2026-11-02T22:31:33+11:00 fw-bne fw: config saved
+<85>2026-11-02T22:33:48+11:00 sync-bne sshd: session closed for swhitlock
+<85>2026-11-02T22:35:00+11:00 sync-bne sshd: session closed for jadeyemi
+<190>2026-11-02T22:35:55+11:00 fw-bne fw: allowed 10.20.40.80 to 443
+<78>2026-11-02T22:38:04+11:00 sync-bne cron: job purge-batches done
+<129>2026-11-02T22:38:48+11:00 coldmon-bne coldwatch: cold-bne-1 door open, alarm
+<134>2026-11-02T22:39:34+11:00 coldmon-bne coldwatch: cold-bne-1 compressor off
+<30>2026-11-02T22:40:52+11:00 sync-bne syncd: 17 scanners synced
+<30>2026-11-02T22:42:00+11:00 sync-bne syncd: 12 scanners synced
+<85>2026-11-02T22:44:23+11:00 sync-bne sshd: session closed for rdelgado
+<191>2026-11-02T22:45:49+11:00 fw-bne fw: rule 26 matched
+<6>2026-11-02T22:46:47+11:00 sync-bne kernel: eth1 link up
+<86>2026-11-02T22:48:30+11:00 sync-bne sshd: Accepted publickey for rdelgado from 10.20.40.55
+<189>2026-11-02T22:49:40+11:00 fw-bne fw: config saved
+<31>2026-11-02T22:51:59+11:00 sync-bne syncd: batch 4f4be0 stored
+<134>2026-11-02T22:54:04+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 205 ms
+<30>2026-11-02T22:55:43+11:00 sync-bne syncd: 31 scanners synced
+<30>2026-11-02T22:58:04+11:00 sync-bne syncd: 30 scanners synced
+<78>2026-11-02T22:59:01+11:00 sync-bne cron: job purge-batches done
+<129>2026-11-02T23:01:09+11:00 coldmon-bne coldwatch: cold-bne-1 temp >8C for 20 min
+<86>2026-11-02T23:02:27+11:00 sync-bne sshd: Accepted publickey for kmori from 10.20.40.33
+<134>2026-11-02T23:03:42+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 314 ms
+<14>2026-11-02T23:05:34+11:00 prn-bne-2 lpd: printed 27 labels
+<31>2026-11-02T23:06:53+11:00 sync-bne syncd: batch 4bb59e stored
+<134>2026-11-02T23:09:03+11:00 coldmon-bne coldwatch: cold-bne-1 defrost done
+<190>2026-11-02T23:10:50+11:00 fw-bne fw: allowed 10.20.40.61 to 443
+<14>2026-11-02T23:12:13+11:00 prn-bne-2 lpd: printed 17 labels
+<31>2026-11-02T23:13:54+11:00 sync-bne syncd: batch b1dce9 stored
+<191>2026-11-02T23:15:54+11:00 fw-bne fw: rule 8 matched
+<189>2026-11-02T23:17:51+11:00 fw-bne fw: config saved
+<189>2026-11-02T23:20:04+11:00 fw-bne fw: config saved
+<14>2026-11-02T23:22:25+11:00 prn-bne-2 lpd: printed 26 labels
+<187>2026-11-02T23:23:10+11:00 fw-bne fw: config commit failed
+<30>2026-11-02T23:24:14+11:00 sync-bne syncd: 13 scanners synced
+<134>2026-11-02T23:26:16+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 251 ms
+<14>2026-11-02T23:28:05+11:00 prn-bne-2 lpd: printed 27 labels
+<134>2026-11-02T23:30:00+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 255 ms
+<191>2026-11-02T23:31:46+11:00 fw-bne fw: rule 6 matched
+<189>2026-11-02T23:33:20+11:00 fw-bne fw: config saved
+<191>2026-11-02T23:34:01+11:00 fw-bne fw: rule 26 matched
+<30>2026-11-02T23:34:58+11:00 sync-bne syncd: 21 scanners synced
+<134>2026-11-02T23:35:57+11:00 coldmon-bne coldwatch: cold-bne-1 compressor off
+<86>2026-11-02T23:37:13+11:00 sync-bne sshd: Accepted publickey for tellery from 10.20.40.76
+<191>2026-11-02T23:39:12+11:00 fw-bne fw: rule 9 matched
+<85>2026-11-02T23:40:39+11:00 sync-bne sshd: session closed for nkovac
+<134>2026-11-02T23:42:59+11:00 coldmon-bne coldwatch: cold-bne-1 compressor off
+<30>2026-11-02T23:44:09+11:00 sync-bne syncd: 25 scanners synced
+<187>2026-11-02T23:45:15+11:00 fw-bne fw: config commit failed
+<30>2026-11-02T23:46:18+11:00 sync-bne syncd: 35 scanners synced
+<190>2026-11-02T23:48:30+11:00 fw-bne fw: allowed 10.20.40.71 to 443
+<134>2026-11-02T23:50:06+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 222 ms
+<13>2026-11-02T23:51:23+11:00 prn-bne-2 lpd: ribbon at 30%
+<31>2026-11-02T23:53:21+11:00 sync-bne syncd: batch 39bacb stored
+<191>2026-11-02T23:55:28+11:00 fw-bne fw: rule 22 matched
+<190>2026-11-02T23:57:50+11:00 fw-bne fw: allowed 10.20.40.38 to 443
+<85>2026-11-02T23:58:58+11:00 sync-bne sshd: session closed for nkovac
+<134>2026-11-03T00:00:35+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 78 ms
+<13>2026-11-03T00:02:26+11:00 prn-bne-2 lpd: ribbon at 30%
+<85>2026-11-03T00:04:38+11:00 sync-bne sshd: session closed for kmori
+<134>2026-11-03T00:05:50+11:00 coldmon-bne coldwatch: cold-bne-1 compressor on
+<27>2026-11-03T00:08:13+11:00 sync-bne syncd: store write failed
+<191>2026-11-03T00:09:12+11:00 fw-bne fw: rule 14 matched
+<86>2026-11-03T00:11:40+11:00 sync-bne sshd: Accepted publickey for alima from 10.20.40.70
+<191>2026-11-03T00:12:46+11:00 fw-bne fw: rule 5 matched
+<6>2026-11-03T00:14:22+11:00 sync-bne kernel: eth1 link up
+<85>2026-11-03T00:15:08+11:00 sync-bne sshd: session closed for nkovac
+<78>2026-11-03T00:16:33+11:00 sync-bne cron: job purge-batches done
+<31>2026-11-03T00:17:47+11:00 sync-bne syncd: batch 5272d5 stored
+<14>2026-11-03T00:18:37+11:00 prn-bne-2 lpd: printed 29 labels
+<31>2026-11-03T00:20:25+11:00 sync-bne syncd: batch 6d198e stored
+<30>2026-11-03T00:21:43+11:00 sync-bne syncd: 7 scanners synced
+<190>2026-11-03T00:23:59+11:00 fw-bne fw: allowed 10.20.40.63 to 443
+<27>2026-11-03T00:26:06+11:00 sync-bne syncd: store write failed
+<134>2026-11-03T00:28:01+11:00 coldmon-bne coldwatch: cold-bne-1 defrost done
+<30>2026-11-03T00:30:16+11:00 sync-bne syncd: 13 scanners synced
+<30>2026-11-03T00:32:17+11:00 sync-bne syncd: 27 scanners synced
+<6>2026-11-03T00:33:41+11:00 sync-bne kernel: eth1 link up
+<86>2026-11-03T00:36:09+11:00 sync-bne sshd: Accepted publickey for tellery from 10.20.40.53
+<30>2026-11-03T00:38:31+11:00 sync-bne syncd: 9 scanners synced
+<30>2026-11-03T00:39:16+11:00 sync-bne syncd: 17 scanners synced
+<31>2026-11-03T00:40:18+11:00 sync-bne syncd: batch 5a0ecc stored
+<85>2026-11-03T00:41:58+11:00 sync-bne sshd: session closed for mosei
+<30>2026-11-03T00:43:16+11:00 sync-bne syncd: 15 scanners synced
+<14>2026-11-03T00:44:40+11:00 prn-bne-2 lpd: printed 9 labels
+<31>2026-11-03T00:46:15+11:00 sync-bne syncd: batch 1d6ac8 stored
+<86>2026-11-03T00:47:58+11:00 sync-bne sshd: Accepted publickey for mosei from 10.20.40.13
+<9>2026-11-03T00:48:43+11:00 prn-bne-2 lpd: cutter jammed, stopped
+<30>2026-11-03T00:50:25+11:00 sync-bne syncd: 35 scanners synced
+<14>2026-11-03T00:51:37+11:00 prn-bne-2 lpd: printed 17 labels
+<30>2026-11-03T00:53:14+11:00 sync-bne syncd: 20 scanners synced
+<31>2026-11-03T00:54:36+11:00 sync-bne syncd: batch 17f324 stored
+<134>2026-11-03T00:56:45+11:00 coldmon-bne coldwatch: cold-bne-1 compressor off
+<134>2026-11-03T00:58:44+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 186 ms
+<6>2026-11-03T01:00:09+11:00 sync-bne kernel: eth1 link up
+<190>2026-11-03T01:01:39+11:00 fw-bne fw: allowed 10.20.40.67 to 443
+<30>2026-11-03T01:02:58+11:00 sync-bne syncd: 4 scanners synced
+<14>2026-11-03T01:03:44+11:00 prn-bne-2 lpd: printed 5 labels
+<191>2026-11-03T01:04:58+11:00 fw-bne fw: rule 3 matched
+<14>2026-11-03T01:06:05+11:00 prn-bne-2 lpd: printed 5 labels
+<6>2026-11-03T01:07:32+11:00 sync-bne kernel: eth1 link up
+<83>2026-11-03T01:09:38+11:00 sync-bne sshd: maximum auth attempts for root from 10.20.40.77
+<190>2026-11-03T01:11:18+11:00 fw-bne fw: allowed 10.20.40.13 to 443
+<86>2026-11-03T01:13:05+11:00 sync-bne sshd: Accepted publickey for nkovac from 10.20.40.77
+<31>2026-11-03T01:14:16+11:00 sync-bne syncd: batch c85ef8 stored
+<191>2026-11-03T01:15:12+11:00 fw-bne fw: rule 26 matched
+<13>2026-11-03T01:17:17+11:00 prn-bne-2 lpd: ribbon at 30%
+<6>2026-11-03T01:19:22+11:00 sync-bne kernel: eth1 link up
+<6>2026-11-03T01:20:36+11:00 sync-bne kernel: eth1 link up
+<134>2026-11-03T01:21:23+11:00 coldmon-bne coldwatch: cold-bne-1 defrost done
+<6>2026-11-03T01:23:43+11:00 sync-bne kernel: eth1 link up
+<134>2026-11-03T01:24:27+11:00 coldmon-bne coldwatch: cold-bne-1 defrost done
+<191>2026-11-03T01:26:49+11:00 fw-bne fw: rule 5 matched
+<78>2026-11-03T01:28:04+11:00 sync-bne cron: job purge-batches done
+<191>2026-11-03T01:29:06+11:00 fw-bne fw: rule 19 matched
+<34>2026-11-03T01:29:56+11:00 sync-bne su: FAILED su for root by syncd
+<13>2026-11-03T01:32:25+11:00 prn-bne-2 lpd: ribbon at 30%
+<85>2026-11-03T01:33:57+11:00 sync-bne sshd: session closed for rdelgado
+<85>2026-11-03T01:35:33+11:00 sync-bne sshd: session closed for btasker
+<6>2026-11-03T01:37:20+11:00 sync-bne kernel: eth1 link up
+<31>2026-11-03T01:39:15+11:00 sync-bne syncd: batch 60da08 stored
+<30>2026-11-03T01:41:33+11:00 sync-bne syncd: 14 scanners synced
+<13>2026-11-03T01:42:38+11:00 prn-bne-2 lpd: ribbon at 30%
+<31>2026-11-03T01:43:32+11:00 sync-bne syncd: batch cf1a8c stored
+<13>2026-11-03T01:44:30+11:00 prn-bne-2 lpd: ribbon at 30%
+<31>2026-11-03T01:46:42+11:00 sync-bne syncd: batch 05f5af stored
+<6>2026-11-03T01:48:38+11:00 sync-bne kernel: eth1 link up
+<78>2026-11-03T01:49:53+11:00 sync-bne cron: job purge-batches done
+<2>2026-11-03T01:52:19+11:00 sync-bne kernel: disk sdb I/O error
+<6>2026-11-03T01:53:38+11:00 sync-bne kernel: eth1 link up
+<31>2026-11-03T01:55:20+11:00 sync-bne syncd: batch b922fd stored
+<86>2026-11-03T01:56:59+11:00 sync-bne sshd: Accepted publickey for swhitlock from 10.20.40.62
+<85>2026-11-03T01:57:51+11:00 sync-bne sshd: session closed for kmori
+<190>2026-11-03T01:59:06+11:00 fw-bne fw: allowed 10.20.40.21 to 443
+<6>2026-11-03T02:01:33+11:00 sync-bne kernel: eth1 link up
+<13>2026-11-03T02:03:12+11:00 prn-bne-2 lpd: ribbon at 30%
+<190>2026-11-03T02:05:04+11:00 fw-bne fw: allowed 10.20.40.84 to 443
+<13>2026-11-03T02:07:16+11:00 prn-bne-2 lpd: ribbon at 30%
+<31>2026-11-03T02:08:03+11:00 sync-bne syncd: batch c2237b stored
+<134>2026-11-03T02:10:19+11:00 coldmon-bne coldwatch: cold-bne-1 compressor off
+<190>2026-11-03T02:11:56+11:00 fw-bne fw: allowed 10.20.40.82 to 443
+<26>2026-11-03T02:12:49+11:00 sync-bne syncd: store 98% full
+<13>2026-11-03T02:14:52+11:00 prn-bne-2 lpd: ribbon at 30%
+<14>2026-11-03T02:16:57+11:00 prn-bne-2 lpd: printed 7 labels
+<30>2026-11-03T02:17:43+11:00 sync-bne syncd: 16 scanners synced
+<30>2026-11-03T02:20:10+11:00 sync-bne syncd: 5 scanners synced
+<189>2026-11-03T02:21:26+11:00 fw-bne fw: config saved
+<30>2026-11-03T02:22:47+11:00 sync-bne syncd: 37 scanners synced
+<134>2026-11-03T02:24:32+11:00 coldmon-bne coldwatch: cold-bne-1 defrost done
+<86>2026-11-03T02:25:14+11:00 sync-bne sshd: Accepted publickey for swhitlock from 10.20.40.78
+<86>2026-11-03T02:27:42+11:00 sync-bne sshd: Accepted publickey for hbrandt from 10.20.40.20
+<13>2026-11-03T02:30:11+11:00 prn-bne-2 lpd: ribbon at 30%
+<78>2026-11-03T02:31:19+11:00 sync-bne cron: job purge-batches done
+<86>2026-11-03T02:33:08+11:00 sync-bne sshd: Accepted publickey for nkovac from 10.20.40.39
+<28>2026-11-03T02:35:16+11:00 sync-bne syncd: store 85% full
+<78>2026-11-03T02:36:11+11:00 sync-bne cron: job purge-batches done
+<190>2026-11-03T02:38:20+11:00 fw-bne fw: allowed 10.20.40.33 to 443
+<134>2026-11-03T02:39:50+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 59 ms
+<6>2026-11-03T02:41:06+11:00 sync-bne kernel: eth1 link up
+<14>2026-11-03T02:43:01+11:00 prn-bne-2 lpd: printed 22 labels
+<190>2026-11-03T02:44:50+11:00 fw-bne fw: allowed 10.20.40.37 to 443
+<134>2026-11-03T02:46:41+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 65 ms
+<30>2026-11-03T02:49:03+11:00 sync-bne syncd: 3 scanners synced
+<6>2026-11-03T02:51:21+11:00 sync-bne kernel: eth1 link up
+<86>2026-11-03T02:52:42+11:00 sync-bne sshd: Accepted publickey for kmori from 10.20.40.18
+<134>2026-11-03T02:53:24+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 65 ms
+<191>2026-11-03T02:55:09+11:00 fw-bne fw: rule 22 matched
+<14>2026-11-03T02:56:51+11:00 prn-bne-2 lpd: printed 14 labels
+<188>2026-11-03T02:59:12+11:00 fw-bne fw: uplink latency high
+<134>2026-11-03T03:01:31+11:00 coldmon-bne coldwatch: cold-bne-1 compressor off
+<86>2026-11-03T03:02:49+11:00 sync-bne sshd: Accepted publickey for jadeyemi from 10.20.40.19
+<189>2026-11-03T03:04:01+11:00 fw-bne fw: config saved
+<189>2026-11-03T03:06:29+11:00 fw-bne fw: config saved
+<134>2026-11-03T03:07:41+11:00 coldmon-bne coldwatch: cold-bne-1 compressor on
+<78>2026-11-03T03:09:12+11:00 sync-bne cron: job purge-batches done
+<134>2026-11-03T03:11:19+11:00 coldmon-bne coldwatch: cold-bne-1 compressor off
+<191>2026-11-03T03:13:02+11:00 fw-bne fw: rule 26 matched
+<14>2026-11-03T03:14:52+11:00 prn-bne-2 lpd: printed 28 labels
+<134>2026-11-03T03:16:00+11:00 coldmon-bne coldwatch: cold-bne-1 defrost done
+<190>2026-11-03T03:18:01+11:00 fw-bne fw: allowed 10.20.40.42 to 443
+<78>2026-11-03T03:19:25+11:00 sync-bne cron: job purge-batches done
+<85>2026-11-03T03:20:10+11:00 sync-bne sshd: session closed for nkovac
+<188>2026-11-03T03:21:00+11:00 fw-bne fw: uplink latency high
+<30>2026-11-03T03:23:22+11:00 sync-bne syncd: 23 scanners synced
+<78>2026-11-03T03:25:35+11:00 sync-bne cron: job purge-batches done
+<189>2026-11-03T03:27:20+11:00 fw-bne fw: config saved
+<85>2026-11-03T03:29:16+11:00 sync-bne sshd: session closed for kmori
+<30>2026-11-03T03:31:05+11:00 sync-bne syncd: 15 scanners synced
+<134>2026-11-03T03:33:05+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 227 ms
+<30>2026-11-03T03:35:08+11:00 sync-bne syncd: 10 scanners synced
+<191>2026-11-03T03:35:48+11:00 fw-bne fw: rule 10 matched
+<191>2026-11-03T03:38:09+11:00 fw-bne fw: rule 27 matched
+<190>2026-11-03T03:39:09+11:00 fw-bne fw: allowed 10.20.40.18 to 443
+<85>2026-11-03T03:41:33+11:00 sync-bne sshd: session closed for btasker
+<191>2026-11-03T03:42:31+11:00 fw-bne fw: rule 1 matched
+<14>2026-11-03T03:43:41+11:00 prn-bne-2 lpd: printed 30 labels
+<4>2026-11-03T03:44:21+11:00 sync-bne kernel: CPU temperature above threshold
+<13>2026-11-03T03:46:01+11:00 prn-bne-2 lpd: ribbon at 30%
+<78>2026-11-03T03:46:52+11:00 sync-bne cron: job purge-batches done
+<30>2026-11-03T03:49:02+11:00 sync-bne syncd: 23 scanners synced
+<13>2026-11-03T03:50:52+11:00 prn-bne-2 lpd: ribbon at 30%
+<30>2026-11-03T03:52:22+11:00 sync-bne syncd: 9 scanners synced
+<30>2026-11-03T03:53:30+11:00 sync-bne syncd: 38 scanners synced
+<86>2026-11-03T03:54:36+11:00 sync-bne sshd: Accepted publickey for rdelgado from 10.20.40.13
+<134>2026-11-03T03:56:33+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 86 ms
+<134>2026-11-03T03:58:29+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 281 ms
+<190>2026-11-03T03:59:16+11:00 fw-bne fw: allowed 10.20.40.60 to 443
+<135>2026-11-03T04:00:58+11:00 coldmon-bne coldwatch: poll <7> of 12 late
+<134>2026-11-03T04:03:06+11:00 coldmon-bne coldwatch: cold-bne-1 polled in 237 ms
+<78>2026-11-03T04:05:10+11:00 sync-bne cron: job purge-batches done
+<189>2026-11-03T04:07:22+11:00 fw-bne fw: config saved
+<189>2026-11-03T04:09:41+11:00 fw-bne fw: config saved
+<190>2026-11-03T04:11:52+11:00 fw-bne fw: allowed 10.20.40.72 to 443
+<30>2026-11-03T04:12:56+11:00 sync-bne syncd: 9 scanners synced
+<189>2026-11-03T04:14:14+11:00 fw-bne fw: config saved
+<31>2026-11-03T04:16:26+11:00 sync-bne syncd: batch 9993e6 stored
+<6>2026-11-03T04:18:04+11:00 sync-bne kernel: eth1 link up
+<190>2026-11-03T04:19:48+11:00 fw-bne fw: allowed 10.20.40.68 to 443
+<189>2026-11-03T04:20:40+11:00 fw-bne fw: config saved
+<13>2026-11-03T04:22:12+11:00 prn-bne-2 lpd: ribbon at 30%
+<85>2026-11-03T04:24:14+11:00 sync-bne sshd: session closed for lferraro

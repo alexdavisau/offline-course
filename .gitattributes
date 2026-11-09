@@ -34,3 +34,4 @@ tests/fixtures_shell_variants/security-practitioner-2/05-protecting-data/04-mask
 tests/fixtures_shell_variants/security-practitioner-3/01-hardening-and-containment/03-risky-permissions/ok-crlf/world-writable.txt -text
 tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/04-filter-syslog/ok-crlf/urgent.log -text
 tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/06-top-talkers/ok-crlf/talkers.txt -text
+tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/06-top-talkers/ok-crlf/exfil.txt -text

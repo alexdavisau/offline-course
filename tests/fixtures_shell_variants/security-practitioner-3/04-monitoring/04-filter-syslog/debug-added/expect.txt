@@ -1,0 +1,3 @@
+# grep '^<191>' syslog.txt | head -n 1 >> urgent.log
+base solution
+- fail severity 4 to 7

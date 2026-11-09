@@ -21,19 +21,19 @@ What was last week's precision?"""
 hint = "precision is about the whole queue: every true alert over every alert, whichever rule raised it."
 
 [[check.items.options]]
-text = "16.5%, the average of the four rules' own precisions"
-why = "Averaging the rules gives the small usb-on-server rule as much weight as vpn-new-country, which fired seven times as often."
+text = "16.5%"
+why = "That's the average of the four rules' own precisions. Averaging the rules gives the small usb-on-server rule as much weight as vpn-new-country, which fired seven times as often."
 
 [[check.items.options]]
-text = "90%, since 360 of the 400 alerts were false"
-why = "That's the share of false alerts, the noise, not the share that were true."
+text = "90%"
+why = "360 of the 400 alerts were false: that's the share of false alerts, the noise, not the share that were true."
 
 [[check.items.options]]
-text = "11.1%, the 40 true alerts against the 360 false ones"
-why = "Precision divides by all the alerts, true and false, not by the false ones."
+text = "11.1%"
+why = "That's the 40 true alerts against the 360 false ones. Precision divides by all the alerts, true and false, not by the false ones."
 
 [[check.items.options]]
-text = "10%, the 40 true alerts out of all 400 raised"
+text = "10%"
 correct = true
 why = "6 + 18 + 6 + 10 = 40 true alerts, and 220 + 90 + 60 + 30 = 400 in all: 40 ÷ 400 × 100 is 10%."
 

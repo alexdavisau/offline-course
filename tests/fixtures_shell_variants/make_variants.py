@@ -1341,6 +1341,7 @@ VARIANTS += [
     (FILTER, "by-pri", "starter", URG.replace("$2 % 8 <= 3", "$2 <= 3"), ["- fail the PRI holds the facility too"]),
     (FILTER, "divided", "starter", URG.replace("$2 % 8", "$2 / 8"), ["- fail not $2 / 8"]),
     (FILTER, "below-3", "starter", URG.replace("<= 3", "< 3"), ["- fail 0 to 3 includes 3"]),
+    (FILTER, "reversed", "starter", URG.replace("<= 3", ">= 3"), ["- fail a lower number is more urgent"]),
     (FILTER, "sorted", "starter", URG.replace(" > ", " | sort > "), ["- fail without sort"]),
     (FILTER, "angles-dropped", "starter", URG.replace("'$2", "'NF == 3 && $2"),
      ["- fail whose message holds a < or a >"]),
@@ -1351,6 +1352,8 @@ VARIANTS += [
     (FILTER, "decoy-added", "solution", "grep -F '<3> of 5' syslog.txt >> urgent.log",
      ["- fail a number in angle brackets"]),
     (FILTER, "warning-added", "solution", "grep -F 'share depots over 80%' syslog.txt >> urgent.log",
+     ["- fail severity 4 to 7"]),
+    (FILTER, "debug-added", "solution", "grep '^<191>' syslog.txt | head -n 1 >> urgent.log",
      ["- fail severity 4 to 7"]),
     (FILTER, "one-missing", "solution", "grep -v 'array md0 offline' urgent.log > rest; mv rest urgent.log",
      ["- fail missing some urgent lines"]),
@@ -1369,7 +1372,11 @@ VARIANTS += [
      TT_SUM.replace("print t[d], d", "print d, t[d]") + " | grep -v '^10\\.20\\.' | sort -k 2 -rn > talkers.txt; "
      "head -n 1 talkers.txt | cut -d ' ' -f 1 > exfil.txt", ["- pass"]),
     (TOP, "ok-unescaped", "starter", TT.replace("' 10\\.20\\.'", "' 10.20.'"), ["- pass"]),
-    (TOP, "ok-crlf", "starter", TT.replace(" > talkers.txt", CRLF + " > talkers.txt").replace(" > exfil.txt", CRLF + " > exfil.txt"),
+    # One CR per line in each file: the CR talkers.txt carries is stripped
+    # before exfil.txt's own is added.
+    (TOP, "ok-crlf", "starter",
+     TT_SUM + TT_RANK.replace(" > talkers.txt", CRLF + " > talkers.txt") + "; "
+     + TT_TOP.replace("head -n 1 talkers.txt |", "head -n 1 talkers.txt | tr -d '\\r' |").replace(" > exfil.txt", CRLF + " > exfil.txt"),
      ["- pass"]),
     (TOP, "flows-counted", "starter", TT.replace("t[$3] += $5", "t[$3]++"),
      ["- fail counts each destination's flows", "- fail the most flows"]),
@@ -1410,6 +1417,9 @@ VARIANTS += [
      ["urgent fail the PRI holds the facility too", "exfil pass"]),
     (SHIFT, "urgent-divided", "starter", SHIFT_ALL.replace("$2 % 8", "$2 / 8"), ["urgent fail not $2 / 8"]),
     (SHIFT, "urgent-below-3", "starter", SHIFT_ALL.replace("<= 3", "< 3"), ["urgent fail 0 to 3 includes 3"]),
+    (SHIFT, "urgent-reversed", "starter", SHIFT_ALL.replace("<= 3", ">= 3"), ["urgent fail a lower number is more urgent"]),
+    (SHIFT, "urgent-debug-added", "solution", "grep '^<191>' syslog.txt | head -n 1 >> urgent.log",
+     ["urgent fail severity 4 to 7"]),
     (SHIFT, "urgent-angles-dropped", "starter", SHIFT_ALL.replace("'$2 % 8", "'NF == 3 && $2 % 8"),
      ["urgent fail whose message holds a < or a >"]),
     (SHIFT, "urgent-sorted", "starter", SHIFT_ALL.replace("syslog.txt > urgent.log", "syslog.txt | sort > urgent.log"),

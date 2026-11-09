@@ -157,8 +157,11 @@ fn secure_cookies_answer() {
 /// The chapter 14 re-review's N3 forms pass (filler words before the verb,
 /// "the receiver sends a report", "then report it"), and N2's "so" clause
 /// must say delivered or reported. Not closed, as accepted residuals: a
-/// rival after a continuation word, "nothing, that is quarantined" and
-/// "nothing, it is delivered to spam".
+/// rival after a continuation word ("deliver it and the receiver sends a
+/// report and quarantines it", "deliver it and then report it and reject
+/// it"), "nothing, that is quarantined" and "nothing, it is delivered to
+/// spam". Fix round 1 lets "the receiver" follow "so" and filler words follow
+/// "it's" and "they're".
 #[test]
 fn read_dns_records_answer() {
     trial(
@@ -228,6 +231,10 @@ fn read_dns_records_answer() {
             "nothing, so it's delivered",
             "nothing, so it is only reported",
             "nothing so they all get delivered",
+            "nothing, so the receiver reports it",
+            "nothing, it's simply delivered",
+            "nothing, they're all delivered",
+            "nothing, it's simply reported, because p=none",
         ],
         &[
             "quarantine",
@@ -248,6 +255,9 @@ fn read_dns_records_answer() {
             "nothing is checked",
             "no",
             "deliver it or quarantine it",
+            "nothing, so the receiver quarantines it",
+            "nothing, it's simply rejected",
+            "nothing, they're all quarantined",
             "nothing or quarantine",
             "nothing and quarantine",
             "deliver it but quarantine it",

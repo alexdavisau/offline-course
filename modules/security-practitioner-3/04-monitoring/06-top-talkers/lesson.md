@@ -12,7 +12,7 @@ timeout_secs = 10
 
 ## Concept
 
-A flow export has one flow per line. The Shell course's awk sums total it by any field: in the Example's `src,dst,bytes` file, `t[$2] += $3` adds each flow's bytes, field 3, to its destination's box, field 2.
+A flow export has one flow per line. The Shell course's awk sums work on any field: in the Example's `src,dst,bytes` file, `t[$2] += $3` adds each flow's bytes, field 3, to its destination's box, field 2.
 
 Two choices decide whether the answer means anything:
 
@@ -59,6 +59,6 @@ If your top address is a busy service rather than one big receiver, you counted 
 
 `talkers.txt` must match `check-data/talkers.txt` (11 outside destinations, totals exact, largest first; "total address" or "address total" per line). Each listed mistake fails with its own message, compared as a set: flows counted (`check-data/flows.txt`, where `203.0.113.39`, a parcel-rate service with 150 small flows, comes top), inside addresses kept (`inside.txt`, where backup-01, `10.20.3.10`, receives the most: 2.0 GB of nightly backup), bytes summed by sender (`source.txt`, where the update server `203.0.113.153` comes top), a `dst` line from the header, the right lines out of order, a repeated address, wrong totals and missing addresses.
 
-`exfil.txt` must be `198.51.100.23` (about 1.8 GB in 14 flows from one PC, `10.20.2.57`). `203.0.113.39` (flows), `10.20.3.10` (inside) and `203.0.113.153` (sender) each get their own message, as do a total left beside the address and more than one line. No planted address starts `10.200.`, so an unescaped `10.20.` gives the same answer here; the Concept teaches the escape anyway.
+`exfil.txt` must be `198.51.100.23` (about 1.8 GB in 14 flows from one PC, `10.20.2.57`). It's the known-bad address from earlier incidents: in part 1 Kenji's malicious extension sent payroll cookies to it. `203.0.113.39` (flows), `10.20.3.10` (inside) and `203.0.113.153` (sender) each get their own message, as do a total left beside the address and more than one line. No planted address starts `10.200.`, so an unescaped `10.20.` gives the same answer here; the Concept teaches the escape anyway.
 
 It draws on: the Shell course's awk sums, `grep -v`, sort and head.

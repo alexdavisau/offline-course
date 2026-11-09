@@ -1,13 +1,13 @@
-<0>2026-11-01T22:19:55+11:00 sync-bne kernel: out of memory, halting
-<129>2026-11-01T22:43:59+11:00 mon-01 coldwatch: cold-bne-1 temp >8C for 10 min
-<129>2026-11-01T23:06:02+11:00 mon-01 coldwatch: cold-bne-1 temp >8C for 20 min
-<187>2026-11-01T23:26:11+11:00 fw-bne fw: VPN tunnel to head office down
-<187>2026-11-01T23:45:24+11:00 fw-bne fw: VPN tunnel to head office down
-<27>2026-11-02T00:04:52+11:00 sync-bne syncd: store write failed
-<27>2026-11-02T00:25:39+11:00 sync-bne syncd: store write failed
-<9>2026-11-02T00:48:35+11:00 prn-bne-2 lpd: cutter jammed, stopped
-<83>2026-11-02T01:14:06+11:00 sync-bne sshd: maximum auth attempts for root from 10.20.40.77
-<34>2026-11-02T01:37:17+11:00 sync-bne su: FAILED su for root by syncd
-<2>2026-11-02T01:59:08+11:00 sync-bne kernel: disk sdb I/O error
-<26>2026-11-02T02:19:27+11:00 sync-bne syncd: store 98% full
-<135>2026-11-02T04:06:08+11:00 mon-01 coldwatch: reading <7> of 12 late
+<0>2026-11-02T22:23:03+11:00 sync-bne kernel: out of memory, halting
+<129>2026-11-02T22:38:48+11:00 coldmon-bne coldwatch: cold-bne-1 door open, alarm
+<129>2026-11-02T23:01:09+11:00 coldmon-bne coldwatch: cold-bne-1 temp >8C for 20 min
+<187>2026-11-02T23:23:10+11:00 fw-bne fw: config commit failed
+<187>2026-11-02T23:45:15+11:00 fw-bne fw: config commit failed
+<27>2026-11-03T00:08:13+11:00 sync-bne syncd: store write failed
+<27>2026-11-03T00:26:06+11:00 sync-bne syncd: store write failed
+<9>2026-11-03T00:48:43+11:00 prn-bne-2 lpd: cutter jammed, stopped
+<83>2026-11-03T01:09:38+11:00 sync-bne sshd: maximum auth attempts for root from 10.20.40.77
+<34>2026-11-03T01:29:56+11:00 sync-bne su: FAILED su for root by syncd
+<2>2026-11-03T01:52:19+11:00 sync-bne kernel: disk sdb I/O error
+<26>2026-11-03T02:12:49+11:00 sync-bne syncd: store 98% full
+<135>2026-11-03T04:00:58+11:00 coldmon-bne coldwatch: poll <7> of 12 late

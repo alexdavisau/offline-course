@@ -2444,18 +2444,20 @@ SHIFT_SYSLOG_BACKGROUND = [
     (189, "fw-bne", "fw", lambda r: "config saved"),
     (14, "prn-bne-2", "lpd", lambda r: f"printed {1 + r.below(30)} labels"),
     (13, "prn-bne-2", "lpd", lambda r: "ribbon at 30%"),
-    (134, "mon-01", "coldwatch", lambda r: f"cold-bne-1 at {2 + r.below(5)}.{r.below(10)}C"),
-    (134, "mon-01", "coldwatch", lambda r: f"cold-bne-1 at {2 + r.below(5)}.{r.below(10)}C"),
+    (134, "coldmon-bne", "coldwatch", lambda r: r.pick(["cold-bne-1 defrost done", "cold-bne-1 compressor on",
+                                                        "cold-bne-1 compressor off"])),
+    (134, "coldmon-bne", "coldwatch", lambda r: f"cold-bne-1 polled in {20 + r.below(300)} ms"),
     (78, "sync-bne", "cron", lambda r: "job purge-batches done"),
     (6, "sync-bne", "kernel", lambda r: "eth1 link up"),
 ]
 
 SHIFT_SYSLOG_PLANTED = [
     (0, "sync-bne", "kernel", "out of memory, halting"),  # kern.emerg: PRI 0
-    (129, "mon-01", "coldwatch", "cold-bne-1 temp >8C for 10 min"),  # local0.alert, a > in it
-    (129, "mon-01", "coldwatch", "cold-bne-1 temp >8C for 20 min"),
-    (187, "fw-bne", "fw", "VPN tunnel to head office down"),  # local7.err: severity 3
-    (187, "fw-bne", "fw", "VPN tunnel to head office down"),
+    # No temperature readings at all, so no reading can contradict the alarm.
+    (129, "coldmon-bne", "coldwatch", "cold-bne-1 door open, alarm"),  # local0.alert
+    (129, "coldmon-bne", "coldwatch", "cold-bne-1 temp >8C for 20 min"),  # a > in it
+    (187, "fw-bne", "fw", "config commit failed"),  # local7.err: severity 3
+    (187, "fw-bne", "fw", "config commit failed"),
     (27, "sync-bne", "syncd", "store write failed"),  # daemon.err
     (27, "sync-bne", "syncd", "store write failed"),
     (9, "prn-bne-2", "lpd", "cutter jammed, stopped"),  # user.alert: severity 1
@@ -2465,10 +2467,10 @@ SHIFT_SYSLOG_PLANTED = [
     (26, "sync-bne", "syncd", "store 98% full"),
     # Not urgent: the edges.
     (28, "sync-bne", "syncd", "store 85% full"),  # daemon.warning: severity 4
-    (188, "fw-bne", "fw", "VPN tunnel latency high"),  # local7.warning
-    (188, "fw-bne", "fw", "VPN tunnel latency high"),
+    (188, "fw-bne", "fw", "uplink latency high"),  # local7.warning
+    (188, "fw-bne", "fw", "uplink latency high"),
     (4, "sync-bne", "kernel", "CPU temperature above threshold"),
-    (135, "mon-01", "coldwatch", "reading <7> of 12 late"),  # <7> in the message, severity 7
+    (135, "coldmon-bne", "coldwatch", "poll <7> of 12 late"),  # <7> in the message, severity 7
 ]
 
 
@@ -2574,17 +2576,31 @@ def shift_flows_plan(exfil_src, exfil_dst, frequent, mail, mirror):
     return plan
 
 
-def alerts_rows(rng, start, counts, trues):
+def alerts_rows(rng, start, counts, trues, gaps):
     """(time, rule, host, verdict) rows: counts {rule: fired}, trues {rule: true ones}."""
     hosts = {"vpn-new-country": ["vpn-gw"], "admin-after-hours": ["jump-01", "fs-01", "bkg-01"],
-             "large-upload": ["fw-1", "fw-bne"], "dns-long-query": ["dns-01"],
-             "usb-on-server": ["fs-01", "sync-bne", "backup-01"], "many-failed-logins": ["jump-01", "vpn-gw"]}
+             "large-upload": ["fw-1"], "dns-long-query": ["dns-01"],
+             "usb-on-server": ["fs-01", "bkg-02", "backup-01"], "many-failed-logins": ["jump-01", "web-trk-01"]}
     rows = []
     for rule, n in counts.items():
         for i in range(n):
             rows.append((rule, rng.pick(hosts[rule]), "true" if i < trues[rule] else "false"))
     shuffle(rng, rows)
-    return [f"{t.isoformat()},{r},{h},{v}" for t, (r, h, v) in timed(rows, start, rng, (600, 2400))]
+    return [f"{t.isoformat()},{r},{h},{v}" for t, (r, h, v) in timed(rows, start, rng, gaps)]
+
+
+def longest_runs(items):
+    """{item: its longest run of consecutive repeats}."""
+    out, prev, n = {}, None, 0
+    for x in items:
+        n = n + 1 if x == prev else 1
+        prev = x
+        out[x] = max(out.get(x, 0), n)
+    return out
+
+
+def hosts_of(alerts):
+    return {a.split(",")[2] for a in alerts}
 
 
 def part3_monitoring_syslog():
@@ -2656,7 +2672,7 @@ def part3_monitoring_talkers():
 
 def part3_monitoring_shift(lesson_syslog):
     rng = Lcg(1503)
-    lines = syslog_night(rng, datetime(2026, 11, 1, 22, 0, 0, tzinfo=AEDT), 240, SHIFT_SYSLOG_BACKGROUND,
+    lines = syslog_night(rng, datetime(2026, 11, 2, 22, 0, 0, tzinfo=AEDT), 240, SHIFT_SYSLOG_BACKGROUND,
                          SHIFT_SYSLOG_PLANTED)
     keep = urgent(lines)
     wrong = syslog_mistakes(lines)
@@ -2678,7 +2694,7 @@ def part3_monitoring_shift(lesson_syslog):
     write(f"{SOL15}/{NIGHT_SHIFT}/urgent.log", text(keep))
 
     exfil, frequent, mail, mirror = "203.0.113.210", "198.51.100.163", "203.0.113.171", "198.51.100.75"
-    flows = flows_night(rng, datetime(2026, 11, 1, 22, 0, 0, tzinfo=AEDT), 600,
+    flows = flows_night(rng, datetime(2026, 11, 2, 22, 0, 0, tzinfo=AEDT), 600,
                         shift_flows_plan("10.20.40.33", exfil, frequent, mail, mirror))
     ans = talker_answers(flows)
     assert ans["right"][0][0] == exfil and exfil != "198.51.100.23"
@@ -2691,17 +2707,28 @@ def part3_monitoring_shift(lesson_syslog):
     write(f"{CH15}/{NIGHT_SHIFT}/flows.csv", text([FLOW_HEADER] + flows))
     write(f"{SOL15}/{NIGHT_SHIFT}/exfil.txt", exfil + "\n")
 
-    counts = {"vpn-new-country": 52, "admin-after-hours": 41, "large-upload": 35, "dns-long-query": 30,
-              "usb-on-server": 24, "many-failed-logins": 18}
-    trues = {"vpn-new-country": 2, "admin-after-hours": 5, "large-upload": 9, "dns-long-query": 3,
-             "usb-on-server": 4, "many-failed-logins": 7}
-    alerts = alerts_rows(rng, datetime(2026, 10, 27, 0, 0, 0, tzinfo=AEDT), counts, trues)
+    # The same night, from the rest of Larkspur (Brisbane's logs never reached
+    # the SIEM). The noisiest rule isn't lesson 7's (vpn-new-country).
+    counts = {"many-failed-logins": 52, "vpn-new-country": 41, "large-upload": 35, "admin-after-hours": 30,
+              "dns-long-query": 24, "usb-on-server": 18}
+    trues = {"many-failed-logins": 2, "vpn-new-country": 5, "large-upload": 9, "admin-after-hours": 3,
+             "dns-long-query": 4, "usb-on-server": 7}
+    noisy = max(counts, key=counts.get)
+    # uniq -c without sort counts runs: the one longest run must be another
+    # rule's than the noisiest or the most true, so that mistake gets its own message.
+    while True:
+        alerts = alerts_rows(rng, datetime(2026, 11, 2, 22, 0, 0, tzinfo=AEDT), counts, trues, (60, 150))
+        runs = longest_runs([a.split(",")[1] for a in alerts])
+        top = [r for r, n in runs.items() if n == max(runs.values())]
+        if len(top) == 1 and top[0] not in (noisy, max(trues, key=trues.get)):
+            break
     total, true_n = len(alerts), sum(1 for a in alerts if a.endswith(",true"))
     assert total == 200 and true_n == 30
     assert len(set(counts.values())) == len(counts)
     noisy = max(counts, key=counts.get)
     most_true = max(trues, key=trues.get)
-    assert most_true != noisy
+    assert most_true != noisy and noisy != "vpn-new-country"
+    assert not any(h.endswith("-bne") for h in hosts_of(alerts))
     hosts = {}
     for a in alerts:
         h = a.split(",")[2]

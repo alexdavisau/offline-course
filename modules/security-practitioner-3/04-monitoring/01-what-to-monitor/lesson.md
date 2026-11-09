@@ -7,10 +7,10 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """Each depot's cold-room controllers run the maker's firmware, which takes no extra software. They sit on a segment of their own behind the jump host, which staff and mon-01, the monitoring server, reach from the office network. mon-01 already collects their temperature readings every minute.
+question = """Each depot's cold-room controllers run the maker's firmware, and the maker forbids installing anything else on them. They sit on a segment of their own behind the jump host. mon-01 is Larkspur's monitoring server.
 
 Tom wants to know within minutes when a controller stops answering or one of its settings changes. Which monitoring fits?"""
-hint = "the firmware rules one way out, and the segment is guarded, not cut off. What can still ask the controllers for their state?"
+hint = "the maker rules one way out. Then ask what a jump host does to a segment: guard it, or cut it off?"
 
 [[check.items.options]]
 text = "an agent on each controller, sending its status and settings to mon-01"
@@ -19,11 +19,11 @@ why = "An agent is software installed on the device, and the controllers' firmwa
 [[check.items.options]]
 text = "agentless: mon-01 polls each controller's status and settings, through the jump host"
 correct = true
-why = "Agentless monitoring installs nothing: mon-01 already reaches the controllers through the jump host, so it can ask each one for its state every few minutes."
+why = "Agentless monitoring installs nothing, and a jump host guards a segment without cutting it off: allowed through it, mon-01 can ask each controller for its state every few minutes."
 
 [[check.items.options]]
 text = "none over the network: the segment is closed off, so Ben checks each controller on his rounds"
-why = "The segment is guarded by the jump host, not air-gapped: mon-01 reaches it every minute already."
+why = "A jump host guards a segment; it doesn't air-gap it. Anything allowed through the jump host can still reach the controllers."
 
 [[check.items.options]]
 text = "the jump host's sign-in log only, since every change to a controller passes through it"
@@ -31,9 +31,9 @@ why = "The sign-in log shows who connected, not a controller that has stopped an
 
 [[check.items]]
 label = "Item 2"
-question = """The Geelong depot's fire panel is wired only to its alarms and sprinklers. It has no network port and no radio, only a service port that Ben plugs his laptop into once a month.
+question = """The Geelong depot's fire panel is air-gapped.
 
-Hollin Pharma's auditors ask how the panel's fault log is watched. What is the honest answer?"""
+How should the panel's fault log be monitored?"""
 hint = "work out what can reach the panel at all, then which of the four ways could ever get its log out."
 
 [[check.items.options]]
@@ -114,7 +114,7 @@ Three questions, four options each.
 | 2 | Geelong's air-gapped fire panel |
 | 3 | Managers' laptops away from the office |
 
-Item 1: agentless polling through the jump host is the only right pick. The firmware takes no agent, and the segment is guarded, not air-gapped, so "none over the network" is the tempting trap; the jump host's sign-in log misses a controller that stops answering.
+Item 1: agentless polling through the jump host is the only right pick. The maker forbids an agent, and the segment behind a jump host is guarded, not air-gapped, so "none over the network" is the tempting trap; the jump host's sign-in log misses a controller that stops answering.
 
 Item 2: checking on site, on a schedule, is the only right pick: nothing reaches the panel. An agent is the tempting trap (agents work offline, but still need a network to report through); polling and the jump host need a network path too.
 
