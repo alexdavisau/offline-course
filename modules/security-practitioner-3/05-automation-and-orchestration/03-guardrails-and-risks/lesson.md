@@ -50,8 +50,8 @@ text = "a change limit: the job stops if it would restart more than five servers
 why = "Four servers is under a limit of five, so the job would still have restarted backup-01."
 
 [[check.items.options]]
-text = "a dry run: the job prints the servers it would restart, then waits a week"
-why = "Someone might have spotted backup-01 in the list, but the patches would wait a week, and nothing stops the next typo once it runs for real."
+text = "a dry run: the job lists the servers it would restart before the real run"
+why = "A list helps only if someone reads it, every run. The real run still restarts whatever the pattern matched, so the next typo gets through on a night nobody looks. A fixed list keeps the job off backup-01 whoever is watching."
 
 [[check.items]]
 label = "Item 3"
@@ -112,6 +112,6 @@ Three questions, four options each.
 
 Item 1: a change limit is the only right pick: it lets one or two through and stops 140, with nobody awake. A dry run is the tempting trap: it would have stopped that night, but it stops every night's real leavers too. An approval step needs someone awake, and a staff-only scope lets the 140 staff accounts through.
 
-Item 2: a narrowed scope is the only right pick: a fixed list keeps the job off backup-01. An approval step is the tempting trap, but the board had approved the change; a limit of five lets four through.
+Item 2: a narrowed scope is the only right pick: a fixed list keeps the job off backup-01. An approval step is the tempting trap, but the board had approved the change; a limit of five lets four through, and a dry run helps only on the nights someone reads its list.
 
 Item 3: a single point of failure is the only right pick: one machine stopped every job. Technical debt is the tempting trap, but no job was at fault; complexity and cost don't describe the night.

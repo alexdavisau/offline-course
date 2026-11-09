@@ -740,13 +740,12 @@ fn syslog_answer() {
     );
 }
 
-/// anomaly-threshold: N(3). The 24 hours total 480, so three times the
-/// average is 60; hour 03 (63) is the only hour above it. Hour 09, at
-/// exactly 60, isn't above (9 fails); the count (63), the threshold (60),
-/// the average (20) and the fourth row counted from 1 (4) fail too. "03:00"
-/// isn't accepted: the Try it asks for the hour as a whole number. Number
-/// match also turns away "hour 3" and "it's 3" (no leading words), as in
-/// every N lesson; they're left unpinned.
+/// anomaly-threshold: hour 3, by regex. The 24 hours total 480, so three
+/// times the average is 60; hour 03 (63) is the only hour above it. Hour 09,
+/// at exactly 60, isn't above (9 fails); the count (63), the threshold (60),
+/// the average (20) and the fourth row counted from 1 (4) fail too. The
+/// table's column is headed Hour, so "hour 3" and the clock forms pass; the
+/// afternoon ("3 pm", "15:00") and hour 13 don't (fix round 1, M1).
 #[test]
 fn anomaly_threshold_answer() {
     trial(
@@ -758,15 +757,22 @@ fn anomaly_threshold_answer() {
             "3.",
             "three",
             "Three",
-            "3 am",
+            "hour 3",
+            "Hour 03",
+            "03:00",
+            "3:00",
             "3am",
+            "3 am",
+            "3 a.m.",
+            "3 AM",
             "03 am",
+            "it's 3",
             "about 3",
             "exactly 3",
         ],
         &[
-            "9", "09", "63", "60", "20", "4", "2", "10", "3 or 9", "3 and 9", "03:00", "3:00",
-            "nine", "",
+            "3 pm", "15:00", "hour 13", "13", "15", "9", "09", "09:00", "hour 9", "63", "60", "20",
+            "4", "2", "10", "3 or 9", "3 and 9", "03:30", "3:30", "nine", "",
         ],
     );
 }

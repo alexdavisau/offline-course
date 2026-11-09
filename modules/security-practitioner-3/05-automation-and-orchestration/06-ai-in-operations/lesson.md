@@ -55,27 +55,27 @@ why = "Nobody asked it a question: it warned Sam from the data."
 
 [[check.items]]
 label = "Item 3"
-question = """Tom is trying an agentic assistant on reported phishing emails. For each report it can look the sender up in threat feeds, add what it finds to the ticket, reply to the person who reported it, and delete the matching emails from every mailbox.
+question = """Tom is trying an agentic assistant on reported phishing emails. For each report it can move the matching emails into a quarantine folder they can be released from, block the sender's domain at the mail gateway for a set time, delete the reported copy from the reporter's mailbox, and delete the matching emails from every mailbox.
 
 Which step should still wait for a person to approve it?"""
 hint = "which step would do real harm if the assistant got the match wrong, and couldn't be taken back?"
 
 [[check.items.options]]
-text = "looking the sender's domain and links up in Larkspur's threat feeds"
-why = "A lookup reads; it changes nothing, so a wrong one costs nothing."
+text = "moving the matching emails to a quarantine folder it can release later"
+why = "It reaches every mailbox, but nothing is lost: a wrong match is released from quarantine in a click. Wide but reversible, so it can go ahead and buy the analyst time."
 
 [[check.items.options]]
 text = "deleting the matching emails from all 260 staff mailboxes in one go"
 correct = true
-why = "It acts on every mailbox at once and can't be taken back: a wrong match deletes real mail, such as a Hollin order, from everyone. That's the step for a person to confirm."
+why = "It acts on every mailbox at once and can't be taken back: a wrong match deletes real mail, such as a Hollin order, from everyone. Quarantine does the same job reversibly, so this is the step for a person to confirm."
 
 [[check.items.options]]
-text = "adding what it found, with the sender and the links, to the ticket"
-why = "A note on a ticket is easy to correct, and an analyst reads it anyway."
+text = "blocking the sender's domain at the mail gateway for the next 24 hours"
+why = "A wrong block holds up one domain's mail for a day, then lifts by itself: narrow, and it undoes itself."
 
 [[check.items.options]]
-text = "replying to the reporter that their report is being looked into today"
-why = "A wrong acknowledgement is harmless; it encourages people to keep reporting."
+text = "deleting the one reported copy from the reporter's own mailbox"
+why = "It can't be undone, but it's one email in one mailbox, which the reporter has already flagged as unwanted: narrow enough to go ahead."
 +++
 # AI in operations
 
@@ -112,4 +112,4 @@ Item 1: an AI-augmented baseline is the only right pick: it learns each account'
 
 Item 2: predictive analysis is the only right pick: a date projected from the trend. An AI-augmented baseline is the tempting trap, but nothing is out of the ordinary today.
 
-Item 3: deleting the emails from every mailbox is the only right pick: wide and irreversible. The lookup, the ticket note and the reply change little and are easy to correct.
+Item 3: deleting the emails from every mailbox is the only right pick: wide and irreversible. The tempting traps each change something, but are either reversible (the quarantine, the 24-hour block) or narrow (the reporter's one copy).

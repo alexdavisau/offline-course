@@ -25,8 +25,8 @@ script_ready disable.sh || exit 0
 # swap N LAST: leavers.txt becomes check-data's list of N; disabled.txt is
 # removed, or (LAST = yes) holds last night's list.
 swap() {
-    s="cp '$D/leavers-$1.txt' leavers.txt; rm -f disabled.txt"
-    if [ "$2" = yes ]; then s="$s; cp '$D/last-night.txt' disabled.txt"; fi
+    s="put \"\$D/leavers-$1.txt\" leavers.txt; rm -f disabled.txt"
+    if [ "$2" = yes ]; then s="$s; put \"\$D/last-night.txt\" disabled.txt"; fi
     printf '%s' "$s"
 }
 
@@ -39,7 +39,7 @@ not_number() {
 allowed() {
     n=$1
     run_copy "$(swap "$n" yes)" disable.sh
-    if [ "$RUN_CODE" = 2 ] || grep -q 'refusing' "$RUN_OUT" "$RUN_ERR"; then
+    if [ "$RUN_CODE" = 2 ] || refusal_printed; then
         if [ -f "$RUN_DIR/5" ]; then
             fail "with $n accounts, disable.sh refused, and left a file called 5 behind: inside [ ], > is a redirect, not greater than, so the test always passes. Compare numbers with -gt"
         elif [ "$n" = 5 ]; then
@@ -81,7 +81,7 @@ refused() {
     c=$1
     shift
     run_copy "$(swap "$c" "$1")" disable.sh
-    if [ "$RUN_CODE" = 0 ] && ! grep -q 'refusing' "$RUN_OUT" "$RUN_ERR"; then
+    if [ "$RUN_CODE" = 0 ] && ! refusal_printed; then
         if not_number; then
             fail "with $c accounts, the test in disable.sh wasn't given a plain number, so it didn't refuse: on a Mac wc pads its count with spaces and adds the file name unless it reads from <. Count with wc -l < leavers.txt | tr -d ' '"
         else

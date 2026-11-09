@@ -30,6 +30,11 @@
 //! `fail <text>` passes when some fail line contains `<text>`; a bare `fail`, on any failure. Goals a variant
 //! doesn't name aren't asserted. Windows runners have no WSL, so this is unix only.
 //!
+//! Security Practitioner part 3's script checks also run each solution from
+//! folders whose names hold an apostrophe and a space, and with a symlink at
+//! every name a check swaps a hidden input into (the link's target must stay
+//! as it was).
+//!
 //! File modes: a working copy's starter files get the mode a download gets from
 //! the installer's umask, 644 (or 664 for `starter 664`), and files laid over
 //! them get 644, before any `.modes` list is applied. A lesson whose check reads
@@ -576,6 +581,134 @@ fn find_mtime_lessons_pass_on_an_aged_copy() {
                 Ok(f) if f.is_empty() => {}
                 Ok(f) => problems.push(format!("[{}] {rel} {goal}: {f:?}", shell.name)),
                 Err(e) => problems.push(format!("[{}] {rel} {goal}: check broke: {e}", shell.name)),
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// Security Practitioner part 3's script lessons, whose checks run the
+/// learner's script in a copy of the work folder with hidden inputs swapped
+/// in (`_lib/scriptrun.sh`).
+const SP3_SCRIPT_LESSONS: [&str; 3] = [
+    "05-automation-and-orchestration/02-desired-state-script",
+    "05-automation-and-orchestration/04-add-a-guardrail",
+    "05-automation-and-orchestration/08-automate-the-leaver",
+];
+
+/// Every goal of `lesson` on `work`, under each installed shell; the problems.
+fn solution_passes_everywhere(lesson: &Lesson, work: &Path, what: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for shell in installed(&SHELLS) {
+        for g in &lesson.goals {
+            match run_goal(shell, lesson, &g.arg, work) {
+                Ok(f) if f.is_empty() => {}
+                Ok(f) => problems.push(format!(
+                    "[{}] {} {what} {}: {f:?}",
+                    shell.name, lesson.rel, g.arg
+                )),
+                Err(e) => problems.push(format!(
+                    "[{}] {} {what} {}: check broke: {e}",
+                    shell.name, lesson.rel, g.arg
+                )),
+            }
+        }
+    }
+    problems
+}
+
+/// The solutions pass with the course installed, and the work folder kept,
+/// under folders whose names hold an apostrophe and a space (`Alex's
+/// course`, a WSL profile such as `Sean O'Brien`): no check splices a path
+/// into shell text it evaluates.
+#[test]
+fn sp3_script_checks_pass_from_paths_with_apostrophes() {
+    let src = root().join("modules/security-practitioner-3");
+    let top = tempfile::tempdir().unwrap();
+    let module = top.path().join("Alex's course/security practitioner 3");
+    let chapter = "05-automation-and-orchestration";
+    for rel in [
+        "_lib".to_string(),
+        chapter.to_string(),
+        format!("solutions/{chapter}"),
+    ] {
+        let dst = module.join(&rel);
+        fs::create_dir_all(&dst).unwrap();
+        copy_tree(&src.join(&rel), &dst);
+    }
+    let mut all = Vec::new();
+    module_lessons(&module, "security-practitioner-3", &mut all);
+    let mut problems = Vec::new();
+    for rel in SP3_SCRIPT_LESSONS {
+        let lesson = all
+            .iter()
+            .find(|l| l.rel == rel)
+            .unwrap_or_else(|| panic!("no lesson {rel}"));
+        let w = working_copy(lesson, &[&Overlay::solution(lesson)], 0o644);
+        let work = top
+            .path()
+            .join(format!("Sean O'Brien/{}", rel.replace('/', " ")));
+        fs::create_dir_all(&work).unwrap();
+        copy_tree(w.path(), &work);
+        problems.extend(solution_passes_everywhere(lesson, &work, "solution"));
+    }
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// A work folder holding a symlink at a name the check swaps a hidden input
+/// into: the solution still passes, and the file the link points to, outside
+/// the copy, is never written.
+#[test]
+fn sp3_script_checks_never_write_through_symlinks() {
+    // (lesson, the names its swaps write in the copy)
+    const CASES: [(&str, &[&str]); 3] = [
+        (
+            SP3_SCRIPT_LESSONS[0],
+            &["baseline.txt", "current.txt", "approved.txt", "tonight.txt"],
+        ),
+        (SP3_SCRIPT_LESSONS[1], &["leavers.txt", "disabled.txt"]),
+        (
+            SP3_SCRIPT_LESSONS[2],
+            &["export.csv", "directory.csv", "disabled.txt"],
+        ),
+    ];
+    let all = lessons();
+    let mut problems = Vec::new();
+    for (rel, names) in CASES {
+        let lesson = all
+            .iter()
+            .find(|l| l.rel == rel)
+            .unwrap_or_else(|| panic!("no lesson {rel}"));
+        let w = working_copy(lesson, &[&Overlay::solution(lesson)], 0o644);
+        let outside = tempfile::tempdir().unwrap();
+        for name in names {
+            let target = outside.path().join(name);
+            fs::write(&target, "outside the work folder\n").unwrap();
+            let link = w.path().join(name);
+            if link.exists() {
+                fs::remove_file(&link).unwrap();
+            }
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+        }
+        problems.extend(solution_passes_everywhere(
+            lesson,
+            w.path(),
+            "with symlinks",
+        ));
+        for name in names {
+            let got = fs::read_to_string(outside.path().join(name)).unwrap();
+            if got != "outside the work folder\n" {
+                problems.push(format!("{rel}: the check wrote through the symlink {name}"));
             }
         }
     }

@@ -4,8 +4,12 @@ work_area = "answer"
 
 [check]
 type = "answer"
-match = "number"
-expected = "3"
+match = "regex"
+# Hour 3, however it's written: 3, 03, three, "hour 3", "03:00", "3:00",
+# "3am", "3 am", "3 a.m.", with a lead-in such as "it's" or "about" allowed.
+# Not the afternoon ("3 pm", "15:00"), not another hour ("hour 13", "9"),
+# not the count or the threshold (63, 60), and not two hours ("3 or 9").
+expected = '''(?i)((i\s+think|the\s+answer\s+is|it[’']?s|it\s+is|about|around|exactly|at)\s+)*(hour\s+)?(0?3|three)(:00)?(\s*(am|a\.m\.?))?'''
 hint = "first add up all 24 hours and divide by 24. Then look for the hour that's more than three times that, not equal to it."
 +++
 # Spot the anomaly
@@ -55,4 +59,4 @@ If you have two hours, look again at the word "above". If you typed a count, the
 
 ## Check
 
-The answer must be 3 (number match: 3, 03, three and 3 am pass; "hour 3" and "03:00" don't, as number match reads a bare number). The 24 hours total 480, so the average is 20 and three times it is 60. Hour 03 has 63 attempts, above 60. Hour 09 has exactly 60, which isn't above, so 9 fails. 63 (the count, not the hour), 60 (the threshold), 20 (the average) and 4 (the fourth row, counting from 1) fail too, as do "3 or 9" and "3 and 9".
+The answer must be hour 3, written any usual way: 3, 03, three, hour 3, 03:00, 3:00, 3am, 3 am and 3 a.m. all pass; 3 pm, 15:00 and hour 13 don't. The 24 hours total 480, so the average is 20 and three times it is 60. Hour 03 has 63 attempts, above 60. Hour 09 has exactly 60, which isn't above, so 9 fails. 63 (the count, not the hour), 60 (the threshold), 20 (the average) and 4 (the fourth row, counting from 1) fail too, as do "3 or 9" and "3 and 9".

@@ -57,6 +57,13 @@ script_ready() {
     return 0
 }
 
+# put SRC NAME: copies SRC into the current folder as NAME, removing NAME
+# first, so a symlink the learner left there is replaced rather than written
+# through to a file outside the copy. For use in run_copy's swap text.
+put() {
+    rm -f "$2" && cp "$1" "$2"
+}
+
 _RUN_TOP=
 _RUN_N=0
 _run_broke() {
@@ -74,6 +81,12 @@ run_cleanup() {
 # PATH. Leaves RUN_DIR (the copy), RUN_OUT and RUN_ERR (files holding stdout
 # and stderr) and RUN_CODE (the exit code). Everything goes when the check
 # exits. Copies left by a check its timeout killed are swept after a day.
+#
+# SWAP is fixed text that never has a path spliced into it: it names the
+# check-data folder as "$D" (the check's own variable, which the eval sees)
+# and writes with put, never a bare cp. If any step of it fails, the check
+# stops with a set-up message, so a broken set-up never reads as a learner's
+# mistake.
 run_copy() {
     if [ -z "$_RUN_TOP" ]; then
         find "${TMPDIR:-/tmp}/" -maxdepth 1 -type d -name 'scriptrun.*' -mtime +0 \
@@ -81,7 +94,8 @@ run_copy() {
         _RUN_TOP=$(mktemp -d "${TMPDIR:-/tmp}/scriptrun.XXXXXX" 2>/dev/null) || _run_broke
         trap run_cleanup EXIT
         mkdir "$_RUN_TOP/bin" || _run_broke
-        _real_wc=$(command -v wc)
+        # The real wc's path, quoted for the shim's single quotes.
+        _real_wc=$(command -v wc | sed "s/'/'\\\\''/g")
         cat >"$_RUN_TOP/bin/wc" <<SHIM
 #!/bin/sh
 # The check's wc: the real one, with each count padded to 8 places, as
@@ -99,7 +113,13 @@ SHIM
     cp -pR . "$_rc/work" 2>/dev/null || _run_broke
     RUN_DIR=$_rc/work
     if [ -n "$_swap" ]; then
-        (cd "$RUN_DIR" && set +f && eval "$_swap") >/dev/null 2>&1
+        # Not in an if condition: there set -e would be ignored.
+        (cd "$RUN_DIR" || exit 1; set +f; set -e; eval "$_swap") >/dev/null 2>&1
+        _swap_code=$?
+        if [ "$_swap_code" != 0 ]; then
+            fail "couldn't set up the check's files in a copy of the work folder"
+            exit 0
+        fi
     fi
     RUN_OUT=$_rc/out
     RUN_ERR=$_rc/err
@@ -111,6 +131,15 @@ SHIM
     ) </dev/null >"$RUN_OUT" 2>"$RUN_ERR"
     RUN_CODE=$?
     return 0
+}
+
+# refusal_printed: the last run printed a whole line in the refusal's
+# format, "refusing: N accounts", on standard output or standard error. The
+# spaces around N may be padded, so a padded count is still read as a
+# refusal and gets its own message; any other text with "refusing" in it
+# isn't a refusal.
+refusal_printed() {
+    { norm "$RUN_OUT"; norm "$RUN_ERR"; } | grep -E -q '^refusing:[[:space:]]+[0-9]+[[:space:]]+accounts$'
 }
 
 # unbound: the last run stopped on a variable that was never set.

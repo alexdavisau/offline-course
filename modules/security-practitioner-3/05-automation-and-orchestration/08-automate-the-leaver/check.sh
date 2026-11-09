@@ -10,7 +10,8 @@
 #            two accounts for one leaver, a leaver with no account as the
 #            last left row) and c (no leavers): the printed list, exit 0
 #   dry      a dry run on export a, with and without last night's
-#            disabled.txt: the file not created, and byte for byte as it was
+#            disabled.txt: the file not created, and byte for byte as it was;
+#            a dry run on export b names every account in its list
 #   apply    --apply on export a (last night's file there: replaced) and b
 #            (no file: created): disabled.txt holds exactly the list
 #   refused  export d (three leavers with two accounts each, 6 in all): a
@@ -47,8 +48,8 @@ script_ready leaver.sh || exit 0
 # night's disabled.txt in the copy first.
 run() {
     k=$1
-    s="rm -f hr.csv accounts.csv disabled.txt; cp '$D/export-$k.csv' export.csv; cp '$D/directory-$k.csv' directory.csv"
-    if [ "$2" = yes ]; then s="$s; cp '$D/last-night.txt' disabled.txt"; fi
+    s="rm -f hr.csv accounts.csv disabled.txt; put \"\$D/export-$k.csv\" export.csv; put \"\$D/directory-$k.csv\" directory.csv"
+    if [ "$2" = yes ]; then s="$s; put \"\$D/last-night.txt\" disabled.txt"; fi
     shift 2
     run_copy "$s" leaver.sh export.csv directory.csv "$@"
 }
@@ -91,9 +92,9 @@ named_files() {
     return 1
 }
 
-# refusing: the last run printed a refusal.
+# refusing: the last run printed a refusal (see refusal_printed).
 refusing() {
-    grep -q 'refusing' "$RUN_OUT" "$RUN_ERR"
+    refusal_printed
 }
 
 # list_message K FILE: FILE (sorted output lines) isn't export K's list;
@@ -291,21 +292,40 @@ found)
 dry)
     for last in no yes; do
         run a "$last"
-        if named_files a; then break; fi
+        if named_files a; then exit 0; fi
         if [ "$RUN_CODE" != 0 ]; then
             if refusing; then
                 fail "in a dry run with the lesson's export, leaver.sh refused, but its leavers have fewer than 6 accounts"
             else
                 crashed a
             fi
-            break
+            exit 0
         fi
         if [ "$last" = no ]; then
-            untouched a no "in a dry run (no --apply)" || break
+            untouched a no "in a dry run (no --apply)" || exit 0
         else
-            untouched a yes "in a dry run (no --apply)" || break
+            untouched a yes "in a dry run (no --apply)" || exit 0
         fi
     done
+    # A dry run still does the job's looking: on another week's export it
+    # names every account that would go, so a script that changes nothing
+    # because it does nothing doesn't meet this goal.
+    run b no
+    if named_files b; then exit 0; fi
+    if [ "$RUN_CODE" != 0 ]; then
+        if refusing; then
+            fail "in a dry run $(export_name b), leaver.sh refused, but its leavers have fewer than 6 accounts"
+        else
+            crashed b
+        fi
+        exit 0
+    fi
+    norm "$RUN_OUT" | sort >"$RUN_OUT.s"
+    if [ -n "$(comm -23 "$D/want-b.txt" "$RUN_OUT.s")" ]; then
+        fail "a dry run should still print the list: $(export_name b), leaver.sh didn't name every account of the people who left. Without --apply it changes nothing, but still finds and prints them"
+        exit 0
+    fi
+    untouched b no "in a dry run (no --apply) $(export_name b)" || exit 0
     ;;
 apply)
     written a yes && written b no
