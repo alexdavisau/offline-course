@@ -13,4 +13,4 @@ to = "say-nothing"
 +++
 Tom updates `vpn-bne` to 9.4 and resets every account on it. Sam rebuilds the four servers from the gold image, restores the data from the 01:00 backups, and watches their connections all Sunday.
 
-On Sunday evening Tom checks the flow records for the night: at 02:52, before the encryption, `sync-bne` sent 61 MB to `203.0.113.230`. The only file that size is the delivery list: customers' names, addresses and phone numbers.
+On Sunday evening Tom checks the flow records for the night: at 02:52, while the servers were being encrypted, `sync-bne` sent 61 MB to `203.0.113.230`. The only file that size is the delivery list: customers' names, addresses and phone numbers.

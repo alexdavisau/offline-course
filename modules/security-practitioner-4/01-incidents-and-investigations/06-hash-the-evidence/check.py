@@ -19,8 +19,8 @@ The first wrong case gets one message, naming the likely mistake: text mode (cas
 5), MD5 or SHA-1, sizes (case 1 and the working copy), modification times (case 1),
 every name or every match printed, case-sensitive hex (case 4), stopping at the
 first difference or sorting (case 3), no blank-line skip (case 4), a name cut at its
-space, no missing-file check (case 6), typed-in names, and "all match" printed
-after names.
+space, no missing-file check or a missing file skipped (case 6), typed-in names,
+and "all match" printed after names.
 """
 
 import ast
@@ -131,9 +131,10 @@ def judge(case, folder):
     if code != 0:
         lines = err.strip().splitlines()
         last = lines[-1] if lines else f"exit code {code}"
-        cut = [n.split(" ")[0] for n in names if " " in n]
-        if "FileNotFoundError" in last and any(f"'{c}'" in last for c in cut):
-            return f"{where}, main.py tried to open a file named {cut[0]}: a name with a space was cut at the space. Split each line with .split(maxsplit=2) so the name stays whole"
+        cut = [p for n in names if " " in n for p in n.split()]
+        hit = [c for c in cut if f"'{c}'" in last]
+        if "FileNotFoundError" in last and hit:
+            return f"{where}, main.py tried to open a file named {hit[0]}: a name with a space was cut at the space. Split each line with .split(maxsplit=2) so the name stays whole"
         if case.get("missing") and "FileNotFoundError" in last:
             return f"{where}, main.py stopped with an error ({last}): a file listed in custody.txt isn't in the folder. Check os.path.isfile(name) first, and print a missing file's name as changed"
         if case.get("blank") and ("IndexError" in last or "ValueError" in last):
@@ -150,8 +151,14 @@ def judge(case, folder):
         return f"{where}, main.py printed all match as well as names: print all match only when no file changed"
     for g in got:
         for n in names:
-            if " " in n and g != n and n.startswith(g):
+            if " " in n and g != n and g in n.split():
                 return f"{where}, main.py printed {g!r}: a name with a space was cut at the space. Split each line with .split(maxsplit=2) so the name stays whole"
+    gone = case.get("missing")
+    if gone and gone in want and gone not in got:
+        odd = [g for g in got if gone in g]
+        if odd:
+            return f"{where}, main.py printed {odd[0]!r} for the missing file: print just its name, like any other changed file"
+        return f"{where}, main.py didn't report {gone}, which custody.txt lists but isn't in the folder: a missing file counts as changed, so print its name"
     if want != ["all match"] and len(want) < len(names) and sorted(got) == sorted(names):
         if case.get("upper"):
             return f"{where}, main.py reported every file: custody.txt's hashes here are in capitals, and hexdigest() gives lower case. Compare them with .lower() on both"

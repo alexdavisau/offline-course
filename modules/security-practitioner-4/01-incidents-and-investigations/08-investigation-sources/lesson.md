@@ -57,7 +57,7 @@ why = "Sign-in logs record who signed in, not how many bytes went where."
 label = "Item 3"
 question = """On Monday a supplier's bank details were changed in the finance system, after an email that looked like the supplier's. On Tuesday $38,000 went to the new account. Tom has the email and the system's audit log.
 
-Who should he bring in first, while the money might still be stopped?"""
+Who should he bring in first?"""
 hint = "which team deals with the bank every day, and can act on the payment this morning?"
 
 [[check.items.options]]

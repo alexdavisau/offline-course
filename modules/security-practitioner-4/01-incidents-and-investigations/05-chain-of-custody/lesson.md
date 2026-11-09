@@ -37,12 +37,12 @@ Which line belongs in the custody log?"""
 hint = "a hand-over entry says who gave it to whom, when, what (and how it was sealed), and why. Which line has all four?"
 
 [[check.items.options]]
-text = "14:20 3 Nov: T Ellery to J Park (courier), seal 004127, for imaging"
+text = "14:20 3 Nov: T Ellery to J Park (courier), seal 004127, for analysis"
 correct = true
 why = "It names who handed over and who took it, when, what (the drive by its seal number) and why."
 
 [[check.items.options]]
-text = "3 Nov: drive sent by courier to the forensic firm, for imaging, seal intact"
+text = "3 Nov: drive sent by courier to the forensic firm, for analysis, seal intact"
 why = "It says what and why, but not who handed it over or who received it, or at what time."
 
 [[check.items.options]]
@@ -50,7 +50,7 @@ text = "14:20 3 Nov: T Ellery to J Park, hash matched, all in order"
 why = "It has who and when, but not why it moved or which sealed item it was."
 
 [[check.items.options]]
-text = "14:20: drive in seal 004127 signed for by courier, sent for forensic imaging"
+text = "14:20: drive in seal 004127 signed for by courier, sent for forensic analysis"
 why = "It has no date and doesn't name who handed it over or which courier took it."
 
 [[check.items]]

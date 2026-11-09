@@ -90,6 +90,11 @@ fn the_quiet_weekend_answer() {
             "The VPN appliance (vpn-bne)",
             "It's the VPN appliance, because it was never patched",
             "I think the VPN appliance.",
+            "a VPN vulnerability",
+            "the VPN firmware flaw",
+            "unpatched firmware on vpn-bne",
+            "vpn-bne, the depot's VPN appliance",
+            "the unpatched VPN appliance at the depot",
         ],
         &[
             "phishing",
@@ -104,13 +109,20 @@ fn the_quiet_weekend_answer() {
             "sync-bne",
             "a stolen password",
             "remote desktop",
+            "head office VPN",
+            "the VPN at head office",
+            "unpatched firmware on vpn-gw",
+            "unpatched firmware",
+            "a vulnerability",
+            "vpn-bne, the head office VPN",
             "",
         ],
     );
 }
 
-/// incident-file, box 1: memory first, from Sam's list. The swap file, /tmp
-/// and the disk survive a crash; the logs and the backup are further down.
+/// incident-file, box 1: memory first, from Sam's list. The spool folder and
+/// the queue database survive a crash; the switch port's settings, the
+/// printers' logs and the backups are further down.
 #[test]
 fn incident_file_box_1() {
     box_trial(
@@ -137,6 +149,11 @@ fn incident_file_box_1() {
             "the backup",
             "the collector's logs",
             "cpu registers",
+            "the label spool folder",
+            "the switch port's settings",
+            "the printers' event logs",
+            "the queue database file",
+            "its archived backups",
         ],
     );
 }
@@ -191,6 +208,8 @@ fn incident_file_box_3() {
             "they differ",
             "different",
             "It's changed",
+            "no it doesn't",
+            "no - 51fb08c3 vs 51fb80c3",
         ],
         &[
             "yes",
@@ -203,6 +222,8 @@ fn incident_file_box_3() {
             "no idea",
             "not sure",
             "I don't know",
+            "yes - 51fb08c3",
+            "yes it does",
         ],
     );
 }
@@ -259,10 +280,31 @@ fn incident_file_box_5() {
             "Saturday 02:16",
             "17 October 2:16",
             "It's 02:16:52, because nobody signs in from the VPN appliance",
+            "02:16:52 adm-bne sign-in",
+            "02:16:52 adm-bne sign-in OK from 10.20.40.1",
+            "adm-bne at 02:16:52",
+            "the 02:16:52 sign-in",
+            "02:16:52, the adm-bne sign-in",
         ],
         &[
-            "01:47:12", "01:47", "1:47:20", "02:05", "02:05:00", "02:40", "02:40:02", "02:52:44",
-            "02:14", "02:14:07", "01:00:12", "02:16:40", "2:17",
+            "01:47:12",
+            "01:47",
+            "1:47:20",
+            "02:05",
+            "02:05:00",
+            "02:40",
+            "02:40:02",
+            "02:52:44",
+            "02:14",
+            "02:14:07",
+            "01:00:12",
+            "02:16:40",
+            "2:17",
+            "01:47:12 lmorris sign-in",
+            "the 02:14 sign-in",
+            "adm-bne at 02:40",
+            "02:40:02 new process started",
+            "the adm-bne sign-in",
         ],
     );
 }
@@ -316,6 +358,9 @@ fn incident_file_stretch() {
             "Office of the Australian Information Commissioner",
             "the Australian Information Commissioner",
             "It's the NDB scheme, because serious harm is likely",
+            "the NDB scheme and the OAIC",
+            "the OAIC, under the NDB scheme",
+            "the Notifiable Data Breaches scheme under the Privacy Act",
         ],
         &[
             "GDPR",
@@ -324,6 +369,9 @@ fn incident_file_stretch() {
             "the Privacy Act",
             "Privacy Act 1988",
             "the police",
+            "under the Privacy Act",
+            "the OAIC under GDPR",
+            "the ASD and the OAIC",
         ],
     );
 }

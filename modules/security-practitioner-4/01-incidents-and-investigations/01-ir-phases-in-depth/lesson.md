@@ -31,31 +31,31 @@ why = "The alert was identification, and it came first. Sam's change is the next
 
 [[check.items]]
 label = "Item 2"
-question = """Three days later Sam builds a fresh `bkg-02` from the gold image, so none of the old disk survives. He then puts Thursday night's booking data back on it, and for two weeks Tom reads its outbound connections every morning.
+question = """Three days later Sam deletes the contained `bkg-02` and builds a fresh one from the gold image, so none of the old disk survives. He also resets the password of every service account the old server used. Nothing is back in service yet.
 
-Which part of the response are the data and the two weeks of reading?"""
-hint = "the fresh build removed the cause. What comes after that, and what is Tom watching for?"
-
-[[check.items.options]]
-text = "eradication, not over until every file is clean"
-why = "The fresh build from the gold image was the eradication. Putting the data back and watching come after it."
+Which phase are the rebuild and the resets?"""
+hint = "nothing is serving bookings yet. Has the cause been removed, or the service brought back?"
 
 [[check.items.options]]
-text = "post-incident activity, as the response itself has ended"
-why = "The service is still coming back and being watched. The post-incident review comes once that's done."
+text = "recovery: a fresh server is built and ready for service"
+why = "Recovery brings the service back and watches it. Nothing is serving bookings yet: the rebuild and the resets remove the cause first."
 
 [[check.items.options]]
-text = "recovery: the service is back, and watched for relapse"
+text = "containment: the old server can no longer reach anything"
+why = "Containment came earlier, when Sam cut the old server off. Deleting it and resetting the passwords goes further: it removes the cause."
+
+[[check.items.options]]
+text = "eradication: the malware and any stolen passwords are gone"
 correct = true
-why = "Restoring the data brings the service back, and the weeks of watching confirm the attacker hasn't returned: recovery."
+why = "A gold-image rebuild leaves none of the malware, and the resets make any password the attacker took useless. Removing the cause is eradication."
 
 [[check.items.options]]
-text = "identification, since Tom is looking for signs of attack"
-why = "Tom is confirming a known clean server stays clean, not discovering a new incident."
+text = "post-incident activity, since the attacker is now locked out"
+why = "Post-incident activity comes after recovery, once the service is back. This is still the response."
 
 [[check.items]]
 label = "Item 3"
-question = """Three weeks on, the team knows the malware arrived in a lookalike library pulled into a booking build. Tom asks why the build accepted it: the dependency scanner was off. Why was it off? Someone disabled it in March to speed up builds. Why did nobody notice? Disabling it needed no approval. He stops there, at a gap the team can close.
+question = """A week on, the team knows the malware arrived in a lookalike library pulled into a booking build. Tom asks why the build accepted it: the dependency scanner was off. Why was it off? Someone disabled it in March to speed up builds. Why did nobody notice? Disabling it needed no approval. He stops there, at a gap the team can close.
 
 What is Tom doing?"""
 hint = "he's not reviewing how the response went; he keeps asking why until there's something to fix."
@@ -109,11 +109,11 @@ Three questions, four options each.
 | Item | Asks about |
 |---|---|
 | 1 | Cutting off a server that still has its malware |
-| 2 | The data put back, and two weeks of watching |
+| 2 | A rebuild and password resets, before the service is back |
 | 3 | Asking why until there's a gap to close |
 
 Item 1: containment is the only right pick. Investigation is the tempting trap: the server stays up to be examined, but the change limits what it can reach. Eradication would remove the malware; identification was the alert.
 
-Item 2: recovery is the only right pick. Eradication is the tempting trap, but the fresh build already removed the cause; post-incident comes once the service is back, and Tom isn't finding a new incident.
+Item 2: eradication is the only right pick. Recovery is the tempting trap, but nothing is back in service yet; containment came earlier, and post-incident comes once the service is back.
 
 Item 3: root cause analysis is the only right pick. A lessons-learned review is the tempting trap, but it looks at how the response went; the investigation found how it got in, and the report comes after.

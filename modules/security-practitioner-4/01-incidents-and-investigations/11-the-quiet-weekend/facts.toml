@@ -24,4 +24,4 @@ text = "Larkspur's incident response plan: nobody contacts an attacker until Mar
 
 [[facts]]
 id = "ndb"
-text = "At 02:52, before the encryption, sync-bne sent its delivery list to 203.0.113.230: customers' names, addresses and phone numbers."
+text = "At 02:52, while the servers were being encrypted, sync-bne sent its delivery list to 203.0.113.230: customers' names, addresses and phone numbers."

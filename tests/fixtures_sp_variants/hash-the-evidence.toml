@@ -163,3 +163,30 @@ else:
     print("all match")''', '''for name in changed:
     print(name)
 print("all match")''']]
+
+[[variant]]
+name = "a missing file skipped"
+verdict = "fail"
+message = "a missing file counts as changed"
+replace = [['''    if not os.path.isfile(name):
+        changed.append(name)
+        continue
+''', '''    if not os.path.isfile(name):
+        continue
+''']]
+
+[[variant]]
+name = "a missing file printed with a note"
+verdict = "fail"
+message = "print just its name"
+replace = [['''    if not os.path.isfile(name):
+        changed.append(name)
+''', '''    if not os.path.isfile(name):
+        changed.append(name + " (missing)")
+''']]
+
+[[variant]]
+name = "the name taken as the last field"
+verdict = "fail"
+message = "cut at the space"
+replace = [["name = parts[2].strip()", "name = line.split()[-1]"]]

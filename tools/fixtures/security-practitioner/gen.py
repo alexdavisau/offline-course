@@ -2851,7 +2851,10 @@ def part4_evidence():
 # (field 7) and proxy.log's field 3. Planted decoys: NAME2 and aNAME (other
 # people), NAME in a badge note and in a proxy URL on other users' lines.
 TL_HOMES = [206, 209, 212, 222, 223]
-TL_CROWD = CAST + ["cbrooks", "khale", "gchen", "swalsh", "imendes"]
+# btasker is Ben at Geelong, so he never badges in at head office; dflynn
+# takes his place in the crowd.
+TL_CROWD = [u for u in CAST if u != "btasker"] + ["dflynn", "cbrooks", "khale", "gchen", "swalsh",
+                                                 "imendes"]
 TL_DOORS = ["front", "front", "dock", "server-room", "level-2"]
 TL_HOSTS = ["fs-01", "jump-01", "bkg-01", "web-trk-01"]
 TL_SITES = ["https://booking.larkspur-freight.example/", "https://intranet.larkspur-freight.example/news",

@@ -120,3 +120,29 @@ fn checkkit_is_identical_in_every_copy() {
         );
     }
 }
+
+/// Part 4's `_lib/scriptrun.sh` is part 3's with its own header, its own
+/// temporary-folder name (`sp4` for `sp3`) and without `refusal_printed`,
+/// which only part 3's leaver project uses. Past those, a fix to one must be
+/// made in the other.
+#[test]
+fn scriptrun_is_shared_by_parts_3_and_4() {
+    fn normalised(path: &str) -> String {
+        let text = String::from_utf8(read(path)).unwrap();
+        let body: Vec<&str> = text.lines().skip(3).collect();
+        let mut body = body.join("\n").replace("trainer-sp3-", "trainer-spN-");
+        body = body.replace("trainer-sp4-", "trainer-spN-");
+        if let Some(start) = body.find("\n# refusal_printed:") {
+            let end = start + body[start..].find("\n}\n").expect("refusal_printed ends") + 3;
+            body.replace_range(start..end, "");
+        }
+        body
+    }
+    let three = normalised("modules/security-practitioner-3/_lib/scriptrun.sh");
+    let four = normalised("modules/security-practitioner-4/_lib/scriptrun.sh");
+    assert!(
+        !three.contains("refusal_printed") && three.contains("trainer-spN-check"),
+        "the normalising missed part 3's differences"
+    );
+    assert_eq!(three, four, "change scriptrun.sh in both parts 3 and 4");
+}

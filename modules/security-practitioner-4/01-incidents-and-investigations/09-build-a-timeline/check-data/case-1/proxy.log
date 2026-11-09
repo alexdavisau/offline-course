@@ -9,14 +9,14 @@
 2026-10-21T10:09:22+11:00 10.20.1.44 gchen GET https://intranet.larkspur-freight.example/news 200 28396
 2026-10-21T11:06:58+11:00 10.20.1.85 lferraro GET https://booking.larkspur-freight.example/ 200 34705
 2026-10-21T11:20:14+11:00 10.20.1.67 imendes GET https://intranet.larkspur-freight.example/news 200 19029
-2026-10-21T11:42:55+11:00 10.20.1.28 btasker GET https://maps.mapserve.example/tiles 200 22459
+2026-10-21T11:42:55+11:00 10.20.1.28 swhitlock GET https://maps.mapserve.example/tiles 200 22459
 2026-10-21T12:25:00+11:00 10.20.1.88 artan GET https://booking.larkspur-freight.example/ 200 2900
 2026-10-21T12:34:33+11:00 10.20.1.75 khale GET https://maps.mapserve.example/tiles 200 35920
 2026-10-21T13:10:21+11:00 10.20.1.61 rtan POST https://files.share-drop.example/upload 200 48211907
 2026-10-21T13:11:08+11:00 10.20.1.23 gchen GET https://booking.larkspur-freight.example/ 200 11812
-2026-10-21T14:06:01+11:00 10.20.1.37 hbrandt GET https://mail.larkspur-freight.example/ 200 29434
+2026-10-21T14:06:01+11:00 10.20.1.37 rdelgado GET https://mail.larkspur-freight.example/ 200 29434
 2026-10-21T14:41:44+11:00 10.20.1.30 kmori GET https://mail.larkspur-freight.example/ 200 3488
-2026-10-21T14:42:01+11:00 10.20.1.77 hbrandt GET https://booking.larkspur-freight.example/ 200 25657
+2026-10-21T14:42:01+11:00 10.20.1.77 rdelgado GET https://booking.larkspur-freight.example/ 200 25657
 2026-10-21T14:42:12+11:00 10.20.1.93 rtan2 GET https://intranet.larkspur-freight.example/news 200 3300
 2026-10-21T15:00:07+11:00 10.20.1.60 nkovac GET https://booking.larkspur-freight.example/ 200 3146
 2026-10-21T16:08:14+11:00 10.20.1.18 khale GET https://booking.larkspur-freight.example/ 200 4454

@@ -22,7 +22,7 @@ hint = "the rebuild removed the cause. What brings the service back and keeps an
 [[check.items]]
 label = "Does vpn.log match its hash at collection?"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(no(pe)?|it\s+(doesn[’']?t|does\s+not)(\s+match)?|they\s+(don[’']?t|do\s+not)(\s+match)?|(doesn[’']?t|does\s+not|don[’']?t|do\s+not)\s+match|(it\s+|they\s+)?(isn[’']?t|is\s+not|aren[’']?t|are\s+not)\s+(a\s+match|the\s+same|matching)|not\s+(a\s+match|the\s+same|matching)|no\s+match|(a\s+)?mismatch|(they\s+)?differ|(they[’']?re\s+|they\s+are\s+|it[’']?s\s+|it\s+is\s+)?(different|changed)|it\s+(has\s+)?changed)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|the|one|two|a|characters?|group|line|digits?|tom|sam|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|the|one|two|a|characters?|group|line|digits?)\b.*|\s+as\s+(it|its|the|they|their|this|that|there)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(no(pe)?|no\s+(it|they)\s+(doesn[’']?t|does\s+not|don[’']?t|do\s+not)(\s+match)?|it\s+(doesn[’']?t|does\s+not)(\s+match)?|they\s+(don[’']?t|do\s+not)(\s+match)?|(doesn[’']?t|does\s+not|don[’']?t|do\s+not)\s+match|(it\s+|they\s+)?(isn[’']?t|is\s+not|aren[’']?t|are\s+not)\s+(a\s+match|the\s+same|matching)|not\s+(a\s+match|the\s+same|matching)|no\s+match|(a\s+)?mismatch|(they\s+)?differ|(they[’']?re\s+|they\s+are\s+|it[’']?s\s+|it\s+is\s+)?(different|changed)|it\s+(has\s+)?changed)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|the|one|two|a|characters?|group|line|digits?|tom|sam|rosa|[0-9a-f]{8})\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|the|one|two|a|characters?|group|line|digits?)\b.*|\s+as\s+(it|its|the|they|their|this|that|there)\b.*)?'''
 hint = "compare every group of eight, not just the ends."
 
 [[check.items]]
@@ -34,7 +34,7 @@ hint = "a staff member broke a rule about passwords. Which team handles staff co
 [[check.items]]
 label = "Time of the first suspicious event on sync-bne"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((the\s+)?(adm-bne\s+)?(sign[\s-]?in|log[\s-]?in|login)\s+(at\s+)?)?((sat(urday)?\s*,?\s*)?(17(th)?\s+oct(ober)?\s*,?\s*)?(at\s+)?|2026-10-17[t\s])0?2[:.]16([:.]52)?(\s*(am|a\.m\.))?(\s*\(?\+11(:00)?\)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((the\s+)?(adm-bne\s+)?((sign[\s-]?in|log[\s-]?in|login)\s+)?(at\s+)?)?((sat(urday)?\s*,?\s*)?(17(th)?\s+oct(ober)?\s*,?\s*)?(at\s+)?|2026-10-17[t\s])0?2[:.]16([:.]52)?(\s*(am|a\.m\.))?(\s*\(?\+11(:00)?\)?)?((\s*,\s*|\s+)(the\s+)?(adm-bne(\s+(sign[\s-]?in|log[\s-]?in|login))?|(sign[\s-]?in|log[\s-]?in|login))(\s+ok)?(\s+from\s+10\.20\.40\.1)?)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "Lena was on shift, and the verify job runs every night. Which line has no innocent explanation?"
 
 [[check.items]]
@@ -47,7 +47,7 @@ hint = "its exam name has three letters."
 label = "Stretch: the Australian scheme, or its regulator, for the delivery list"
 match = "regex"
 optional = true
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?((the\s+)?(ndb(\s+scheme)?|notifiable\s+data\s+breach(es)?(\s+scheme)?(\s*\(ndb\))?|oaic|office\s+of\s+the\s+australian\s+information\s+commissioner(\s*\(oaic\))?|(the\s+)?(australian\s+)?information\s+commissioner))((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(((the\s+)?(ndb(\s+scheme)?|notifiable\s+data\s+breach(es)?(\s+scheme)?(\s*\(ndb\))?)(\s+(and|&)\s+(the\s+)?(oaic|office\s+of\s+the\s+australian\s+information\s+commissioner(\s*\(oaic\))?|(australian\s+)?information\s+commissioner))?|(the\s+)?(oaic|office\s+of\s+the\s+australian\s+information\s+commissioner(\s*\(oaic\))?|(australian\s+)?information\s+commissioner)(\s+(and|&)\s+(the\s+)?(ndb(\s+scheme)?|notifiable\s+data\s+breach(es)?(\s+scheme)?(\s*\(ndb\))?))?)((\s*,\s*|\s+)(under|in)\s+(the\s+)?((ndb(\s+scheme)?|notifiable\s+data\s+breach(es)?(\s+scheme)?(\s*\(ndb\))?)|privacy\s+act(\s+1988)?(\s*\(cth\))?))?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|margaret|tom|nadia|kenji|lucia|joy|ben|sam|ana|hugo|rosa)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "names, addresses and phone numbers, and serious harm likely. Which scheme, or which regulator?"
 +++
 # Project: the incident file
@@ -61,8 +61,8 @@ This is the chapter's project. There's no new idea in it. The quiet weekend is o
 One box from a council's file on a stolen laptop:
 
 ```
-laptop.img, SHA-256
-at collection:
+laptop.img, SHA-256, first
+16 hex digits, at collection:
 9c41e0b2 77d3a5f1
 now:
 9c41e0b2 77d3a5f1
@@ -79,9 +79,11 @@ Every group matches, so the image is unchanged since it was hashed. Compare ever
 **1. The label server.** `prn-bne-2`, Brisbane's label server, was still running when Sam reached it. His collection list for it, in no order:
 
 ```
-/tmp, the swap file, memory,
-the disk, the collector's logs,
-last night's backup
+the label spool folder on its disk,
+the switch port's settings,
+memory, the queue database file,
+the printers' own event logs,
+its archived backups
 ```
 
 **2. The queue database.** After `prn-bne-2` was rebuilt from the gold image, Sam put its print-queue database back from the immutable backup and watched its connections for a week.
@@ -134,14 +136,14 @@ Work through each artefact on its own: the order of volatility for the list, the
 |---|---|
 | Collected first | memory, RAM, a memory dump, volatile memory, the contents of its RAM |
 | Phase | recovery, recover, eradication and recovery, the recovery phase |
-| `vpn.log` matches? | no, it doesn't match, they differ, a mismatch, changed |
+| `vpn.log` matches? | no, no it doesn't, it doesn't match, they differ, a mismatch, changed |
 | Stakeholder | HR, human resources, the HR team, people and culture |
-| First suspicious event | 02:16:52, 2:16, 02:16 am, 2026-10-17T02:16:52, the adm-bne sign-in at 02:16 |
+| First suspicious event | 02:16:52, 2:16, 02:16 am, 2026-10-17T02:16:52, the adm-bne sign-in at 02:16, the line `02:16:52 adm-bne sign-in OK from 10.20.40.1` |
 | The report | post-incident report, post incident report, post-incident review, PIR |
-| Stretch | the Notifiable Data Breaches scheme, NDB, the OAIC, the Office of the Australian Information Commissioner |
+| Stretch | the Notifiable Data Breaches scheme, NDB, the OAIC, the Office of the Australian Information Commissioner, the NDB scheme and the OAIC |
 
 Each box also takes a short lead-in such as "It's" and a reason after it.
 
-Box 1: the swap file, `/tmp` and the disk fail: each survives a crash that memory doesn't. Box 2: eradication alone fails: the gold-image rebuild removed the cause, and putting the data back and watching is recovery. Box 3: yes fails: the second line's second group reads `51fb08c3` at collection and `51fb80c3` now. Box 4: legal and accounts fail: a staff member breaking a policy is for HR. Box 5: 01:47 fails (Lena mistyping her own password, from her own PC), and so does 02:05 (the scheduled job); 02:40 and 02:52 came after the sign-in from `vpn-bne`'s inside address. Box 6: incident report, lessons learned and root cause analysis fail. Stretch: GDPR, the Australian Signals Directorate and the Privacy Act fail: the Privacy Act is the law the scheme sits in, not the scheme.
+Box 1: the spool folder, the queue database, the switch port's settings and the printers' logs fail: each outlasts a crash that memory doesn't, and the switch and the printers aren't even on `prn-bne-2`. Box 2: eradication alone fails: the gold-image rebuild removed the cause, and putting the data back and watching is recovery. Box 3: yes fails: the second line's second group reads `51fb08c3` at collection and `51fb80c3` now. A mismatch means the copy can't be relied on as collected: go back to the sealed original, and log the discrepancy in the custody record. Box 4: legal and accounts fail: a staff member breaking a policy is for HR. Box 5: 01:47 fails (Lena mistyping her own password, from her own PC), and so does 02:05 (the scheduled job); 02:40 and 02:52 came after the sign-in from `vpn-bne`'s inside address. Box 6: incident report, lessons learned and root cause analysis fail. Stretch: GDPR, the Australian Signals Directorate and the Privacy Act fail: the Privacy Act is the law the scheme sits in, not the scheme.
 
 It draws on: **Incident response, phase by phase**, **The order of volatility**, **Chain of custody**, **Hash the evidence**, **Investigation sources**, **Build a timeline**, **Negotiation and notification** and **The quiet weekend**.

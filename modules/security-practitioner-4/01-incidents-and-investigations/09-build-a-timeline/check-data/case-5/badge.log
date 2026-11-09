@@ -1,16 +1,16 @@
 2026-10-25T22:34:02+11:00 door=front badge=7476 user=gchen result=granted
 2026-10-25T19:59:34+11:00 door=dock badge=4050 user=cbrooks result=granted
 2026-10-25T19:45:27+11:00 door=front badge=5277 user=tellery result=granted
-2026-10-25T19:26:40+11:00 door=front badge=5783 user=hbrandt result=granted
+2026-10-25T19:26:40+11:00 door=front badge=5783 user=rdelgado result=granted
 2026-10-25T18:55:33+11:00 door=level-2 badge=4050 user=cbrooks result=granted
 2026-10-25T18:55:00+11:00 door=server-room badge=5480 user=lferraro result=granted
-2026-10-25T18:53:15+11:00 door=front badge=8764 user=rdelgado result=granted
-2026-10-25T18:36:09+11:00 door=server-room badge=8972 user=btasker result=granted
+2026-10-25T18:53:15+11:00 door=front badge=8764 user=dflynn result=granted
+2026-10-25T18:36:09+11:00 door=server-room badge=8972 user=swhitlock result=granted
 2026-10-25T17:03:22+11:00 door=front badge=7756 user=bpatel result=granted
 2026-10-25T16:01:27+11:00 door=server-room badge=4050 user=cbrooks result=granted
 2026-10-25T15:42:25+11:00 door=front badge=4683 user=jadeyemi result=granted
 2026-10-25T15:07:59+11:00 door=level-2 badge=5277 user=tellery result=granted
-2026-10-25T14:04:17+11:00 door=dock badge=8972 user=btasker result=granted
+2026-10-25T14:04:17+11:00 door=dock badge=8972 user=swhitlock result=granted
 2026-10-25T12:58:40+11:00 door=server-room badge=7756 user=bpatel result=denied
 2026-10-25T12:00:51+11:00 door=dock badge=5166 user=bpatel2 result=granted
 2026-10-25T10:50:33+11:00 door=front badge=5480 user=lferraro result=granted
@@ -18,12 +18,12 @@
 2026-10-25T09:57:49+11:00 door=front badge=4683 user=jadeyemi result=granted
 2026-10-25T09:45:57+11:00 door=level-2 badge=7189 user=swalsh result=granted
 2026-10-25T09:45:06+11:00 door=server-room badge=8225 user=mosei result=granted note=escorting-bpatel
-2026-10-25T09:29:47+11:00 door=front badge=5783 user=hbrandt result=granted
-2026-10-25T09:20:01+11:00 door=server-room badge=8972 user=btasker result=granted
+2026-10-25T09:29:47+11:00 door=front badge=5783 user=rdelgado result=granted
+2026-10-25T09:20:01+11:00 door=server-room badge=8972 user=swhitlock result=granted
 2026-10-25T08:51:07+11:00 door=front badge=7756 user=bpatel result=granted
-2026-10-25T08:26:59+11:00 door=front badge=5783 user=hbrandt result=granted
+2026-10-25T08:26:59+11:00 door=front badge=5783 user=rdelgado result=granted
 2026-10-25T07:45:16+11:00 door=dock badge=5042 user=khale result=granted
-2026-10-25T07:07:00+11:00 door=front badge=8972 user=btasker result=granted
+2026-10-25T07:07:00+11:00 door=front badge=8972 user=swhitlock result=granted
 2026-10-25T07:06:44+11:00 door=front badge=4413 user=kmori result=granted
 2026-10-25T07:00:36+11:00 door=level-2 badge=5273 user=abpatel result=granted
 2026-10-25T06:49:05+11:00 door=dock badge=5277 user=tellery result=granted

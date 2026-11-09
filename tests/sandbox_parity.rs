@@ -67,8 +67,8 @@ fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
 /// seven pattern lessons, chapter 2's eight, chapter 3's seven and chapter
 /// 4's three, Security practitioner part 1's eight crypto lessons, part
 /// 3's two sshd_config lessons, two function lessons and three identity
-/// lessons, and part 4's hash-the-evidence among them) and 47 with `sql_rows` (part 3's five among them; no
-/// lesson has both).
+/// lessons, and part 4's hash-the-evidence among them) and 47 with
+/// `sql_rows` (part 3's five among them; no lesson has both).
 #[test]
 fn parity_covers_every_python_and_sql_lesson() {
     let ms = modules();
