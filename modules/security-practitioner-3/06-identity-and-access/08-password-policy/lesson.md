@@ -81,19 +81,19 @@ why = "More forced changes give him more reasons to loop back, not fewer."
 
 ## Concept
 
-Current guidance (NIST's SP 800-63B is the usual reference) has changed the old rules, which the exam still names:
+Current guidance (NIST SP 800-63B) has changed the old rules the exam still names:
 
 - **Length** matters most: at least 15 characters for a password used alone (8 alongside MFA), and long passphrases allowed.
 - **Complexity** rules (a capital, a digit, a symbol) are out: people meet them predictably.
 - **Expiration**, forced changes every 90 days, is out: change a password when there's evidence it's compromised.
 - **Reuse**: refuse known **breached** and common passwords, which catches one leaked from another site. A history of recent passwords is the older rule.
-- **Minimum age** stops someone cycling through changes back to an old password, where a history rule exists.
+- **Minimum age** stops someone cycling through changes back to an old password. It only matters alongside forced changes and a history rule, which current guidance drops.
 
-**Compromised credential monitoring** watches breach data for your users' passwords and forces a change when one turns up. **Passkeys** remove the password (**passwordless**). Policy reports and account audits show whether the rules really apply.
+**Compromised credential monitoring** watches breach data for your users' passwords and forces a change when one turns up. **Passkeys** remove the password (**passwordless**). Policy reports and account audits show whether the rules apply.
 
 ## Example
 
-A community radio station's volunteers used to change passwords every month. They went from `Studio2026!` to `Studio2026@`, then `Studio2027!`. The station dropped the monthly change, asked for passphrases of four or more words, and now checks each new one against a breached-password list. One volunteer's choice, `onair-onair`, is refused because it's in that list.
+A community radio station's volunteers used to change passwords every month. They went from `Studio2026!` to `Studio2026@`, then `Studio2027!`. The station dropped the monthly change, asked for passphrases of four or more words, and now checks each new one against a breached-password list. One volunteer's choice, `on-air-on-air`, is refused: four words, but it's in that list.
 
 ## Try it
 

@@ -90,7 +90,7 @@ Typical mistakes and what they give:
 - testing `a.owner_id IS NULL` instead of `s.id IS NULL` drops pmoreau;
 - `left_on <= t.day` adds tnakamura, whose last day is today;
 - `left_on IS NOT NULL` adds tnakamura and rkaur, whose last day is 13 November;
-- `date('now')` instead of `today` adds tnakamura on every day after 3 November 2026;
+- `date('now')` instead of `today` adds tnakamura on every day after 3 November 2026, and rkaur after the 13th;
 - leaving out `active`, or no brackets round the `OR`, adds disabled accounts such as mtang and lfarrell;
 - listing every service account adds svc-backup and svc-reports, whose owners still work here;
 - no `ORDER BY`, or the columns in another order or unnamed, fails too.

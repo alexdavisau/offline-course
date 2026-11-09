@@ -13,16 +13,16 @@ Which account should he use?"""
 hint = "which accounts still work when single sign-on doesn't?"
 
 [[check.items.options]]
-text = "the emergency access account, kept sealed for exactly this kind of outage"
+text = "the emergency access account, whose every use sends the team an alert"
 correct = true
 why = "Emergency access doesn't depend on single sign-on, so it works during this outage. Its use raises an alert, and afterwards it's reviewed and its password changed."
 
 [[check.items.options]]
-text = "his own global admin account, since it already holds every right he needs"
+text = "his own global admin account, which holds every right the console has"
 why = "It has the rights, but it signs in through single sign-on, which is down: the most powerful account is no use if it can't sign in."
 
 [[check.items.options]]
-text = "a local admin account on the booking server, which he can still reach directly"
+text = "the booking server's local admin account, which he can still reach"
 why = "Local admin reaches one machine, not the cloud console where the broken setting is."
 
 [[check.items.options]]

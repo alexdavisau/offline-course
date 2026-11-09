@@ -24,7 +24,7 @@ import checkkit  # noqa: E402
 path = os.path.join(os.environ["WORK_DIR"], "main.py")
 
 SECRET = b"12345678901234567890"
-OTHER = b"lsk_test_K4dP9wQ2mX7rT1vB8nF3"
+OTHER = b"lsk_test_K4dP9wQ2mX7rT1vB8nF3hZ6c"
 
 # RFC 6238 Appendix B, SHA-1 column (8 digits).
 RFC = [(59, "94287082"), (1111111109, "07081804"), (1234567890, "89005924"),

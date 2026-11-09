@@ -31,51 +31,51 @@ why = "Rule-based access applies the same condition to everyone's connections. T
 
 [[check.items]]
 label = "Item 2"
-question = """Larkspur's drivers can sign in to the delivery app only from 05:00 to 15:00 on weekdays. A driver who opens it at 16:00 is refused, though nothing about their role or account has changed, and nobody approves anything when they sign in at 06:00.
+question = """From Monday, Larkspur's drivers can sign in to the delivery app from 05:00 to 15:00 on weekdays, when their shifts run. A driver who opens it at 16:00 is refused; the same driver on the same phone gets straight in at 06:00 the next day.
 
-Which control is this?"""
-hint = "nobody asks for anything, and nobody approves anything. What decides whether a driver gets in?"
-
-[[check.items.options]]
-text = "just-in-time access, since drivers get in only when they need to work"
-why = "Just-in-time access is granted for a specific approved task and removed after it. Nobody requests or approves anything here."
+Which access model is this?"""
+hint = "what is different between the refused sign-in and the one that works?"
 
 [[check.items.options]]
-text = "role-based access, since only people in the driver role can sign in"
-why = "The role is the same at 06:00 and at 16:00, so the role isn't what refuses the driver."
+text = "just-in-time access, since each driver gets in only for a shift's work"
+why = "Just-in-time access is granted for one approved task and removed after it. Here nothing is requested or approved: the same window opens every weekday."
 
 [[check.items.options]]
-text = "mandatory access control, since drivers can't change the setting"
-why = "MAC is about labels on information, such as secret or public, that users can't change. Opening hours aren't labels."
+text = "attribute-based access, since the hour is an attribute of each request"
+why = "ABAC weighs several attributes of the person, the resource and the situation together in one policy. Here one thing decides, the clock, for every driver alike: the narrower model the exam names time-based."
 
 [[check.items.options]]
-text = "time-based access: one fixed window of hours and days for a group"
+text = "rule-based access, since one rule set centrally covers every driver"
+why = "Rule-based access checks conditions such as the network or country a connection comes from. When the condition is a window of hours and days, the exam calls it time-based access."
+
+[[check.items.options]]
+text = "time-based access, since one set window of the week decides it"
 correct = true
 why = "Time-based access allows sign-in only in set hours and days. It shrinks the time a stolen account can be used."
 
 [[check.items]]
 label = "Item 3"
-question = """The cold-room controllers accept admin connections only from addresses in `10.20.40.0/24`, the facilities network. Sam, Hugo and the refrigeration contractor are each refused from anywhere else, whatever their job.
+question = """The cold-room controllers accept admin connections only from addresses in `10.20.40.0/24`, the facilities network, day or night. Hugo, the facilities manager, is refused when he tries from head office; the refrigeration contractor gets in from a facilities desk.
 
 Which access model is this?"""
-hint = "the job title makes no difference to the answer the controllers give. What does?"
+hint = "Hugo's job didn't help him, and the contractor's didn't stop her. What changed between the two attempts?"
 
 [[check.items.options]]
-text = "rule-based access: one condition, set centrally, checked on each connection"
+text = "rule-based access: one condition, set centrally, for every connection"
 correct = true
 why = "Rule-based access applies an administrator's rules, here the network a connection comes from, the same way to every user."
 
 [[check.items.options]]
 text = "role-based access: the facilities role is what lets someone connect"
-why = "With RBAC the role would decide, but here the role makes no difference: a connection from the wrong network is refused for anyone. The two names are easy to mix up."
+why = "With RBAC the role would decide, but the facilities manager is refused and a contractor gets in: the network decides. The two names are easy to mix up."
 
 [[check.items.options]]
 text = "discretionary access: the controllers' owner chose who may connect to them"
 why = "DAC lets an owner pick named people. This rule names no people at all, only a network."
 
 [[check.items.options]]
-text = "just-in-time access: connections are allowed only at the moments they're needed"
-why = "Nothing is requested or granted for a task: the same network rule applies all the time."
+text = "time-based access: admin connections are allowed only in set windows"
+why = "The controllers accept the facilities network at any hour and refuse every other network at any hour, so the clock decides nothing."
 +++
 # More access models
 
@@ -83,9 +83,11 @@ why = "Nothing is requested or granted for a task: the same network rule applies
 
 **Security basics** taught four models (DAC, MAC, RBAC, ABAC) that decide who gets which permissions. Three more decide by a rule, or by when:
 
-- **Rule-based access control**: rules an administrator sets apply to every user, whatever their role, such as "only connections from the depot network" or "no sign-ins from overseas". A firewall's rule list is the classic case. RBAC, role-based, is a different thing.
+- **Rule-based access control**: rules an administrator sets apply to every user, whatever their role, such as "only connections from the depot network" or "no sign-ins from overseas". RBAC, role-based, is a different thing.
 - **Time-based access**: access only in set hours or days, such as working hours.
 - **Just-in-time** (**JIT**) access: privilege granted for a specific, approved piece of work, then removed automatically. Nobody holds standing admin rights, so a stolen account has little to take. A **privileged access management** (**PAM**) tool usually runs it, and records the session.
+
+ABAC can weigh the hour or network too, with other attributes. When one fixed condition decides for everyone, it's time-based (hours and days) or rule-based (anything else).
 
 ## Example
 

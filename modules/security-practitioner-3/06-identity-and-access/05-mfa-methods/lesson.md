@@ -21,13 +21,13 @@ text = "an eight-digit code from the key-fob hard token on her keyring"
 why = "Hardware makes the code, but Joy still reads it and types it, so the relay passes it on just the same."
 
 [[check.items.options]]
-text = "a code sent by SMS, which only arrives on Joy's own phone"
-why = "It arrives on her phone, and then she types it into the fake page. SMS is also open to SIM swaps."
+text = "a code sent by SMS to the phone in Joy's bag"
+why = "It arrives on her own phone, and then she types it into the fake page. SMS is also open to SIM swaps."
 
 [[check.items.options]]
-text = "the passkey on her laptop, which signs only for the real site"
+text = "a passkey on her laptop, unlocked with her fingerprint"
 correct = true
-why = "The passkey signs a challenge for the site's real name. On the look-alike page it has nothing to sign that Larkspur would accept, so the relay gets nothing."
+why = "The fingerprint only unlocks it; what matters is that the passkey signs a challenge for the site's real name. On the look-alike page it has nothing to sign that Larkspur would accept, so the relay gets nothing."
 
 [[check.items]]
 label = "Item 2"

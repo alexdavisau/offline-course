@@ -31,9 +31,9 @@ why = "Federation trusts a partner's sign-in for its own staff. Here nobody at t
 
 [[check.items]]
 label = "Item 2"
-question = """Ben runs the help desk. A caller says he's Kenji, on leave overseas with a new handset, and needs his MFA reset tonight to approve a depot roster. He knows Kenji's staff number and depot, and he's in a hurry.
+question = """Tom is on the help desk tonight. A caller says he's Kenji, on leave overseas with a new handset, and needs his MFA reset tonight to approve a payment run. He knows Kenji's staff number and office, and he's in a hurry.
 
-What should Ben do before he resets anything?"""
+What should Tom do before he resets anything?"""
 hint = "anything the caller can say could have been looked up. What can't a stranger on the phone control?"
 
 [[check.items.options]]

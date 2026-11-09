@@ -8,7 +8,8 @@ whose payload needs two. Each payload holds a "?" placed so that its Base64url h
 "_", which the standard alphabet's b64decode can't read. The likely mistakes get
 their own messages: the header or the signature decoded instead of the payload,
 bytes printed, the JSON rewritten by json.dumps or printed as a dict, the starter's
-payload typed in, and a decode that trips on the alphabet or the padding.
+payload typed in, and a decode that trips on the alphabet or the padding. The
+decode is strict about padding on every Python, as before 3.15 (see below).
 """
 
 import ast
@@ -24,9 +25,9 @@ import checkkit  # noqa: E402
 path = os.path.join(os.environ["WORK_DIR"], "main.py")
 
 HEADER = '{"alg":"HS256","typ":"JWT"}'
-SIGNATURE = "lsk_test_signature_placeholder00"
+SIGNATURE = "lsk_test_P1aceh0lderS1gnatureX9q2"
 STARTER = (
-    '{"sub":"kmori","name":"Kenji Mori","role":"team-leader",'
+    '{"sub":"kmori","name":"Kenji Mori","role":"finance-ops",'
     '"iss":"https://login.larkspur-freight.example","aud":"tracking-app",'
     '"picture":"https://larkspur-freight.example/staff?id=4",'
     '"iat":1793750400,"exp":1793754000,"jti":"a3f9"}'
@@ -72,6 +73,25 @@ def _report(failures):
 
 
 checkkit.report = _report
+
+# Python 3.15 made urlsafe_b64decode accept a part with its = padding missing;
+# every earlier Python, and b64decode on all of them, raises "Incorrect
+# padding". main.py runs in this interpreter, so the check decodes as the
+# older Pythons do: code that leaves the padding off fails here on every
+# Python, as it would under Run on 3.11 to 3.14.
+_urlsafe = base64.urlsafe_b64decode
+
+
+def _strict_urlsafe(s):
+    try:
+        return _urlsafe(s, padded=True)
+    except TypeError as e:
+        if "padded" not in str(e):
+            raise
+        return _urlsafe(s)
+
+
+base64.urlsafe_b64decode = _strict_urlsafe
 
 
 def same_json(text, payload):
