@@ -1,0 +1,2 @@
+ldap_filter=(memberOf=cn=booking-admins)
+tls_min_version=1.2

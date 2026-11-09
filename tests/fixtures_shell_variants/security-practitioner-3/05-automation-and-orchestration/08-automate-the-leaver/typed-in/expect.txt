@@ -1,0 +1,5 @@
+# cat > 'leaver.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# printf '%s\n' imarsh jdean lfarrell
+# SCRIPT
+found fail another week's export

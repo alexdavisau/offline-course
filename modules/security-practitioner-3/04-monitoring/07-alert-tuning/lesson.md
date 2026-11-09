@@ -49,7 +49,7 @@ text = "suppress it for Sam's account at all hours, since he's the platform engi
 why = "Then a thief using Sam's account at 03:00 on a Sunday raises nothing: a false negative."
 
 [[check.items.options]]
-text = "suppress it for Sam's account during the approved Tuesday change window only"
+text = "suppress it for Sam's account in the approved Tuesday change window only"
 correct = true
 why = "That removes exactly the known-good pattern, one account in one approved window, and every other night-time admin sign-in still alerts."
 

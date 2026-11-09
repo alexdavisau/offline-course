@@ -1082,8 +1082,9 @@ async fn sandbox_off_keeps_code_local() {
     // and part 3's two sshd_config lessons (harden-sshd and its chapter 12 project)
     // and its chapter 13's two Python function lessons (validate-with-regex, luhn-check)
     // and its chapter 14's three SQL lessons (asset-inventory, triage-findings and the
-    // remediation-queue project).
-    assert_eq!(seen, 158, "editor lessons");
+    // remediation-queue project), and its chapter 16's three script lessons
+    // (desired-state-script, add-a-guardrail and the automate-the-leaver project).
+    assert_eq!(seen, 161, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

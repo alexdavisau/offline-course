@@ -1,0 +1,2 @@
+# true
+- fail drift.sh has no commands yet

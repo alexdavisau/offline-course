@@ -35,3 +35,6 @@ tests/fixtures_shell_variants/security-practitioner-3/01-hardening-and-containme
 tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/04-filter-syslog/ok-crlf/urgent.log -text
 tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/06-top-talkers/ok-crlf/talkers.txt -text
 tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/06-top-talkers/ok-crlf/exfil.txt -text
+tests/fixtures_shell_variants/security-practitioner-3/05-automation-and-orchestration/02-desired-state-script/crlf/drift.sh -text
+tests/fixtures_shell_variants/security-practitioner-3/05-automation-and-orchestration/04-add-a-guardrail/crlf/disable.sh -text
+tests/fixtures_shell_variants/security-practitioner-3/05-automation-and-orchestration/08-automate-the-leaver/crlf/leaver.sh -text

@@ -69,26 +69,31 @@ fn part_3_choice_keys() {
         ("02-monitoring-activities", &["b", "d", "a"]),
         ("05-flows-and-snmp", &["c", "a", "a"]),
         ("07-alert-tuning", &["d", "b", "c"]),
+        ("01-why-automate", &["b", "d", "a"]),
+        ("03-guardrails-and-risks", &["c", "a", "d"]),
+        ("05-ci-cd-security", &["d", "b", "c"]),
+        ("06-ai-in-operations", &["a", "c", "b"]),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
     // Hardening and containment has sixteen items: four of each.
     // Protecting apps and email has ten: a 3, b 3, c 2, d 2. Assets and
     // vulnerabilities has thirteen: a 3, b 3, c 4, d 3. Monitoring has twelve:
-    // three of each. The part is within one of even, which sp_choice checks too.
+    // three of each. Automation and orchestration has twelve: three of each.
+    // The part is within one of even, which sp_choice checks too.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 13),
-            ("b".to_string(), 13),
-            ("c".to_string(), 13),
-            ("d".to_string(), 12)
+            ("a".to_string(), 16),
+            ("b".to_string(), 16),
+            ("c".to_string(), 16),
+            ("d".to_string(), 15)
         ]
     );
 }
 
 #[test]
 fn part_3_correct_option_is_never_the_longest() {
-    sp_choice::assert_never_longest(&module(), 51);
+    sp_choice::assert_never_longest(&module(), 63);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -96,7 +101,7 @@ fn part_3_correct_option_is_never_the_longest() {
 /// picking the shortest option doesn't pay either.
 #[test]
 fn part_3_correct_option_is_rarely_the_shortest() {
-    sp_choice::assert_rarely_shortest(&module(), 4);
+    sp_choice::assert_rarely_shortest(&module(), 5);
 }
 
 /// secure-cookies: U(prefs), the only cookie without HttpOnly. cart (no
@@ -733,4 +738,60 @@ fn syslog_answer() {
             "",
         ],
     );
+}
+
+/// anomaly-threshold: N(3). The 24 hours total 480, so three times the
+/// average is 60; hour 03 (63) is the only hour above it. Hour 09, at
+/// exactly 60, isn't above (9 fails); the count (63), the threshold (60),
+/// the average (20) and the fourth row counted from 1 (4) fail too. "03:00"
+/// isn't accepted: the Try it asks for the hour as a whole number. Number
+/// match also turns away "hour 3" and "it's 3" (no leading words), as in
+/// every N lesson; they're left unpinned.
+#[test]
+fn anomaly_threshold_answer() {
+    trial(
+        &module(),
+        "07-anomaly-threshold",
+        &[
+            "3",
+            "03",
+            "3.",
+            "three",
+            "Three",
+            "3 am",
+            "3am",
+            "03 am",
+            "about 3",
+            "exactly 3",
+        ],
+        &[
+            "9", "09", "63", "60", "20", "4", "2", "10", "3 or 9", "3 and 9", "03:00", "3:00",
+            "nine", "",
+        ],
+    );
+}
+
+/// The chapter 15 re-review's observation, tidied with chapter 16: in
+/// alert-tuning's item 2 the right option (72 characters) is now strictly
+/// shorter than the longest (76), and not the shortest (67).
+#[test]
+fn alert_tuning_item_2_lengths() {
+    use trainer::check::CheckSpec;
+    let m = module();
+    let l = sp_choice::lesson(&m, "07-alert-tuning");
+    let CheckSpec::Choice { items } = &l.check else {
+        panic!("alert-tuning is a choice lesson");
+    };
+    let lens = |want: bool| -> Vec<usize> {
+        items[1]
+            .options
+            .iter()
+            .filter(|o| o.correct == want)
+            .map(|o| o.text.chars().count())
+            .collect()
+    };
+    let right = lens(true)[0];
+    let wrong = lens(false);
+    assert!(right < *wrong.iter().max().unwrap(), "{right} {wrong:?}");
+    assert!(right > *wrong.iter().min().unwrap(), "{right} {wrong:?}");
 }

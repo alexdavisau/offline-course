@@ -1460,6 +1460,195 @@ VARIANTS += [
 ]
 
 
+# Security Practitioner part 3's chapter 16 script lessons (Automation and
+# orchestration). Each variant saves the learner's script, as the editor
+# would (sc above); the checks run it with bash on hidden inputs, with a wc
+# that pads its count as macOS's does.
+SP16 = "security-practitioner-3/05-automation-and-orchestration"
+DRIFT = f"{SP16}/02-desired-state-script"
+D_DIFF = """drift=$(diff <(sort "$1") <(sort "$2") | grep '^>' | sed 's/^> //' || true)"""
+DRIFT_LINES = [SB, "set -euo pipefail", D_DIFF, 'if [ -n "$drift" ]; then', '    echo "$drift"', "    exit 1", "fi", "exit 0"]
+
+
+def edit(lines, name, *edits):
+    """LINES with (old, new) line swaps (new None drops the line), saved as NAME."""
+    lines = list(lines)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc(name, *lines)
+
+
+def drift(*edits):
+    return edit(DRIFT_LINES, "drift.sh", *edits)
+
+
+VARIANTS += [
+    (DRIFT, "ok", "starter", drift(), ["- pass"]),
+    (DRIFT, "ok-cut", "starter",
+     drift((D_DIFF, """drift=$(diff <(sort "$1") <(sort "$2") | grep '^>' | cut -c 3- || true)""")), ["- pass"]),
+    (DRIFT, "ok-no-strict", "starter",
+     drift(("set -euo pipefail", None), (D_DIFF, """drift=$(diff <(sort "$1") <(sort "$2") | grep '^>' | sed 's/^> //')""")),
+     ["- pass"]),
+    (DRIFT, "ok-temp-files", "starter",
+     drift((D_DIFF, 'a=$(mktemp); b=$(mktemp); sort "$1" > "$a"; sort "$2" > "$b"\n'
+                    """drift=$(diff "$a" "$b" | grep '^>' | sed 's/^> //' || true); rm -f "$a" "$b\"""")),
+     ["- pass"]),
+    (DRIFT, "unsorted", "starter", drift((D_DIFF, D_DIFF.replace('<(sort "$1") <(sort "$2")', '"$1" "$2"'))),
+     ["- fail sort both before diff compares them"]),
+    (DRIFT, "baseline-values", "starter", drift((D_DIFF, D_DIFF.replace("'^>'", "'^<'").replace("s/^> //", "s/^< //"))),
+     ["- fail printed the baseline's values"]),
+    (DRIFT, "both-sides", "starter", drift((D_DIFF, D_DIFF.replace("'^>'", "'^[<>]'").replace("s/^> //", "s/^[<>] //"))),
+     ["- fail as well as the current ones"]),
+    (DRIFT, "always-0", "starter", drift(("    exit 1", "    exit 0")), ["- fail printed the right lines but exited 0"]),
+    (DRIFT, "prefix-left", "starter", drift((D_DIFF, D_DIFF.replace(" | sed 's/^> //'", ""))),
+     ["- fail still start with diff's > mark"]),
+    (DRIFT, "names-only", "starter",
+     drift((D_DIFF, D_DIFF.replace('<(sort "$1") <(sort "$2")', '<(cut -d = -f 1 "$1" | sort) <(cut -d = -f 1 "$2" | sort)'))),
+     ["- fail compare whole name=value lines"]),
+    (DRIFT, "names-printed", "starter", drift((D_DIFF, D_DIFF.replace("sed 's/^> //'", "sed 's/^> //' | cut -d = -f 1"))),
+     ["- fail printed only the settings' names"]),
+    (DRIFT, "no-or-true", "starter", drift((D_DIFF, D_DIFF.replace(" || true", ""))),
+     ["- fail diff exiting 1 (the files differ) stops the script"]),
+    (DRIFT, "grep-stops-clean", "starter",
+     drift((D_DIFF, """drift=$( { diff <(sort "$1") <(sort "$2") || true; } | grep '^>' | sed 's/^> //')""")),
+     ["- fail grep exits 1 when it finds nothing"]),
+    (DRIFT, "reversed", "starter", drift((D_DIFF, D_DIFF.replace(" || true", " | sort -r || true"))),
+     ["- fail in the wrong order"]),
+    (DRIFT, "case-blind", "starter", drift((D_DIFF, D_DIFF.replace("diff ", "diff -i "))),
+     ["- fail A change of capitals, or a space after the value, is drift too"]),
+    (DRIFT, "space-blind", "starter", drift((D_DIFF, D_DIFF.replace("diff ", "diff -b "))),
+     ["- fail A change of capitals, or a space after the value, is drift too"]),
+    (DRIFT, "split-at-equals", "starter",
+     drift((D_DIFF, D_DIFF.replace("sed 's/^> //'", "sed 's/^> //' | awk -F = '{ print $1 \"=\" $2 }'"))),
+     ["- fail a value can hold = itself"]),
+    (DRIFT, "file-names", "starter",
+     drift((D_DIFF, D_DIFF.replace('"$1"', "baseline.txt").replace('"$2"', "current.txt"))),
+     ["- fail still looked for baseline.txt or current.txt"]),
+    (DRIFT, "empty", "starter", "true", ["- fail drift.sh has no commands yet"]),
+    (DRIFT, "crlf", "starter", drift() + "\nsed \"s/$/$(printf '\\r')/\" drift.sh > crlf; mv crlf drift.sh",
+     ["- fail Windows line endings"]),
+]
+
+
+GUARD = f"{SP16}/04-add-a-guardrail"
+G_N = "n=$(wc -l < leavers.txt | tr -d ' ')"
+G_IF = 'if [ "$n" -gt 5 ]; then'
+G_MSG = '    echo "refusing: $n accounts" >&2'
+G_EXIT = "    exit 2"
+G_CAT = "cat leavers.txt > disabled.txt"
+GUARD_LINES = [SB, "set -euo pipefail", G_N, G_IF, G_MSG, G_EXIT, "fi", G_CAT,
+               """echo "queued for tonight's sync:\"""", "cat disabled.txt"]
+
+
+def guard(*edits):
+    return edit(GUARD_LINES, "disable.sh", *edits)
+
+
+VARIANTS += [
+    (GUARD, "ok", "starter", guard(), ["- pass"]),
+    (GUARD, "ok-arithmetic", "starter", guard((G_N, "n=$(( $(wc -l < leavers.txt) ))")), ["- pass"]),
+    (GUARD, "ok-awk-count", "starter", guard((G_N, "n=$(awk 'END { print NR }' leavers.txt)")), ["- pass"]),
+    (GUARD, "starter", "starter", "true", ["- fail disable.sh didn't refuse"]),
+    (GUARD, "ge", "starter", guard((G_IF, G_IF.replace("-gt", "-ge"))), ["- fail Use -gt 5, not -ge 5"]),
+    (GUARD, "redirect", "starter", guard((G_IF, 'if [ "$n" > 5 ]; then')), ["- fail left a file called 5 behind"]),
+    (GUARD, "padded", "starter", guard((G_N, "n=$(wc -l < leavers.txt)")), ["- fail has spaces before the 6"]),
+    (GUARD, "file-name-count", "starter", guard((G_N, "n=$(wc -l leavers.txt | cut -d ' ' -f 1)")),
+     ["- fail wasn't given a plain number"]),
+    (GUARD, "exit-1", "starter", guard((G_EXIT, "    exit 1")), ["- fail exit with code 2"]),
+    (GUARD, "stdout", "starter", guard((G_MSG, G_MSG.replace(" >&2", ""))), ["- fail went to standard output"]),
+    (GUARD, "typed-count", "starter", guard((G_MSG, G_MSG.replace("$n", "6"))), ["- fail read exactly refusing: 9 accounts"]),
+    (GUARD, "still-writes", "starter", guard((G_N, G_CAT + "\n" + G_N), (G_CAT, None)),
+     ["- fail still wrote disabled.txt"]),
+    (GUARD, "emptied-first", "starter", guard((G_N, ": > disabled.txt\n" + G_N), (G_CAT, "cat leavers.txt >> disabled.txt")),
+     ["- fail even > disabled.txt on its own creates the file"]),
+    (GUARD, "crlf", "starter", guard() + "\nsed \"s/$/$(printf '\\r')/\" disable.sh > crlf; mv crlf disable.sh",
+     ["- fail Windows line endings"]),
+]
+
+
+LEAVER = f"{SP16}/08-automate-the-leaver"
+L_ARGS = ["hr=$1", "accounts=$2", 'mode="${3:-}"']
+L_IDS = """list=$(for id in $(awk -F, '$3 == "left" { print $1 }' "$hr"); do"""
+L_GREP = """    grep ",$id\\$" "$accounts" | cut -d , -f 1 || true"""
+L_SORT = "done | sort)"
+L_N = """n=$(echo "$list" | wc -l | tr -d ' ')"""
+L_IF = 'if [ "$n" -gt 5 ]; then'
+L_MSG = '    echo "refusing: $n accounts" >&2'
+L_EXIT = "    exit 2"
+L_PRINT = 'if [ -n "$list" ]; then echo "$list"; fi'
+L_APPLY = 'if [ "$mode" = "--apply" ]; then'
+L_WRITE = """    if [ -n "$list" ]; then echo "$list" > disabled.txt; else : > disabled.txt; fi"""
+LEAVER_LINES = [SB, "set -euo pipefail"] + L_ARGS + [L_IDS, L_GREP, L_SORT, L_N, L_IF, L_MSG, L_EXIT, "fi",
+                                                      L_PRINT, L_APPLY, L_WRITE, "fi"]
+L_ALL = ["found pass", "dry pass", "apply pass", "refused pass", "blank pass"]
+
+
+def leaver(*edits):
+    return edit(LEAVER_LINES, "leaver.sh", *edits)
+
+
+VARIANTS += [
+    (LEAVER, "ok", "starter", leaver(), L_ALL),
+    (LEAVER, "ok-grep-status", "starter",
+     leaver((L_IDS, """list=$(for id in $(grep ',left,' "$hr" | cut -d , -f 1); do""")), L_ALL),
+    (LEAVER, "starter", "starter", "true",
+     ["found fail leaver.sh has no commands yet", "blank fail leaver.sh has no commands yet"]),
+    (LEAVER, "not-active", "starter", leaver((L_IDS, L_IDS.replace('$3 == "left"', '$3 != "active"'))),
+     ["found fail whose status isn't left", "dry pass", "blank fail a blank status isn't left"]),
+    (LEAVER, "last-day", "starter", leaver((L_IDS, L_IDS.replace('$3 == "left"', '$4 != ""'))),
+     ["found fail leaving (a last day still to come)"]),
+    (LEAVER, "blank-as-left", "starter", leaver((L_IDS, L_IDS.replace('$3 == "left"', '$3 == "left" || $3 == ""'))),
+     ["found pass", "apply pass", "refused pass", "blank fail a blank status isn't left"]),
+    (LEAVER, "id-prefix", "starter", leaver((L_GREP, L_GREP.replace(",$id\\$", ",$id"))),
+     ["found fail match the whole id, anchored"]),
+    (LEAVER, "id-suffix", "starter", leaver((L_GREP, L_GREP.replace(",$id\\$", "$id\\$"))),
+     ["found fail match the comma before the id"]),
+    (LEAVER, "no-or-true", "starter", leaver((L_GREP, L_GREP.replace(" || true", ""))),
+     ["found fail one leaver there has no account", "dry pass"]),
+    (LEAVER, "dollar-3", "starter", leaver(('mode="${3:-}"', 'mode="$3"')),
+     ["found fail Read it as \"${3:-}\"", "dry fail Read it as", "apply pass"]),
+    (LEAVER, "file-names", "starter", leaver(("hr=$1", "hr=hr.csv"), ("accounts=$2", "accounts=accounts.csv")),
+     ["found fail still looked for hr.csv or accounts.csv"]),
+    (LEAVER, "unsorted", "starter", leaver((L_SORT, "done)")),
+     ["found fail not sorted", "apply fail not sorted"]),
+    (LEAVER, "first-account-only", "starter", leaver((L_GREP, L_GREP.replace("cut -d , -f 1", "cut -d , -f 1 | head -n 1"))),
+     ["found fail misses an account"]),
+    (LEAVER, "typed-in", "starter", sc("leaver.sh", SB, "printf '%s\\n' imarsh jdean lfarrell"),
+     ["found fail another week's export"]),
+    (LEAVER, "people-counted", "starter",
+     leaver((L_N, """n=$(awk -F, '$3 == "left"' "$hr" | wc -l | tr -d ' ')""")),
+     ["found pass", "refused fail not the people who left"]),
+    (LEAVER, "ge", "starter", leaver((L_IF, L_IF.replace("-gt", "-ge"))),
+     ["refused fail refused exactly 5 accounts", "found pass"]),
+    (LEAVER, "exit-1", "starter", leaver((L_EXIT, "    exit 1")), ["refused fail refuse with exit code 2"]),
+    (LEAVER, "padded", "starter", leaver((L_N, """n=$(echo "$list" | wc -l)""")),
+     ["refused fail spaces before the 6", "found pass"]),
+    (LEAVER, "stdout", "starter", leaver((L_MSG, L_MSG.replace(" >&2", ""))), ["refused fail went to standard output"]),
+    (LEAVER, "typed-count", "starter", leaver((L_MSG, L_MSG.replace("$n", "6"))),
+     ["refused fail read exactly refusing: 7 accounts"]),
+    (LEAVER, "guard-only-apply", "starter",
+     leaver((L_IF, None), (L_MSG, None), (L_EXIT, None), ("fi", None),
+            (L_APPLY, L_APPLY + "\n" + L_IF + "\n" + L_MSG + "\n" + L_EXIT + "\nfi")),
+     ["found pass", "refused fail refuse before the dry run's list as well"]),
+    (LEAVER, "written-before-guard", "starter",
+     leaver((L_N, L_APPLY + "\n" + L_WRITE + "\nfi\n" + L_N)),
+     ["refused fail only after the guardrail", "dry pass"]),
+    (LEAVER, "always-written", "starter", leaver((L_APPLY, "if true; then")),
+     ["dry fail leaver.sh created disabled.txt", "apply pass"]),
+    (LEAVER, "appended", "starter", leaver((L_WRITE, L_WRITE.replace("> disabled.txt; else", ">> disabled.txt; else"))),
+     ["apply fail with >, not >>", "dry pass"]),
+    (LEAVER, "no-final-newline", "starter",
+     leaver((L_WRITE, L_WRITE.replace('echo "$list" > disabled.txt', "printf '%s' \"$list\" > disabled.txt"))),
+     ["apply fail has no newline after it"]),
+    (LEAVER, "crlf", "starter", leaver() + "\nsed \"s/$/$(printf '\\r')/\" leaver.sh > crlf; mv crlf leaver.sh",
+     ["found fail Windows line endings"]),
+]
+
+
 def module_of(lesson):
     """(module folder, lesson path inside it): `regex/...` is the Regex course's,
     `security-practitioner-1/...`, `security-practitioner-2/...` and

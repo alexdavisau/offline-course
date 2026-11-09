@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+drift=$(diff <(sort "$1") <(sort "$2") | grep '^>' | sed 's/^> //')
+if [ -n "$drift" ]; then
+    echo "$drift"
+    exit 1
+fi
+exit 0
