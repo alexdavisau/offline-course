@@ -1,0 +1,49 @@
+<24>2026-11-02T22:21:56+11:00 bkg-02 bookingd: database unreachable, stopping
+<13>2026-11-02T22:24:05+11:00 fs-01 quota: share ops at 69% full
+<4>2026-11-02T22:33:09+11:00 bkg-02 kernel: CPU temperature above threshold
+<8>2026-11-02T22:42:30+11:00 fs-01 raidmon: array md0 offline
+<13>2026-11-02T22:48:26+11:00 fs-01 quota: share depots at 73% full
+<2>2026-11-02T23:01:05+11:00 backup-01 kernel: disk sda I/O error
+<6>2026-11-02T23:07:46+11:00 backup-01 kernel: eth0 link up
+<4>2026-11-02T23:10:28+11:00 bkg-02 kernel: CPU temperature above threshold
+<2>2026-11-02T23:16:54+11:00 backup-01 kernel: disk sda I/O error
+<6>2026-11-02T23:23:42+11:00 backup-01 kernel: eth0 link up
+<6>2026-11-02T23:35:02+11:00 backup-01 kernel: eth0 link up
+<3>2026-11-02T23:36:36+11:00 fs-01 kernel: ext journal aborted
+<6>2026-11-02T23:43:55+11:00 backup-01 kernel: eth0 link up
+<6>2026-11-02T23:47:34+11:00 backup-01 kernel: eth0 link up
+<4>2026-11-03T00:02:37+11:00 bkg-02 kernel: CPU temperature above threshold
+<6>2026-11-03T00:17:10+11:00 backup-01 kernel: eth0 link up
+<13>2026-11-03T00:27:54+11:00 fs-01 quota: share finance at 48% full
+<4>2026-11-03T00:29:23+11:00 bkg-02 kernel: CPU temperature above threshold
+<6>2026-11-03T01:05:16+11:00 backup-01 kernel: eth0 link up
+<6>2026-11-03T01:10:07+11:00 backup-01 kernel: eth0 link up
+<6>2026-11-03T01:41:22+11:00 backup-01 kernel: eth0 link up
+<4>2026-11-03T01:45:13+11:00 bkg-02 kernel: CPU temperature above threshold
+<13>2026-11-03T01:46:23+11:00 fs-01 quota: share depots at 31% full
+<13>2026-11-03T01:53:48+11:00 fs-01 quota: share finance at 37% full
+<4>2026-11-03T02:02:13+11:00 bkg-02 kernel: CPU temperature above threshold
+<13>2026-11-03T02:06:36+11:00 fs-01 quota: share finance at 26% full
+<13>2026-11-03T02:17:54+11:00 fs-01 quota: share ops at 49% full
+<4>2026-11-03T02:19:49+11:00 bkg-02 kernel: CPU temperature above threshold
+<13>2026-11-03T02:56:16+11:00 fs-01 quota: share ops at 55% full
+<4>2026-11-03T03:00:30+11:00 bkg-02 kernel: CPU temperature above threshold
+<11>2026-11-03T03:02:03+11:00 fs-01 backup: share copy to backup-01 failed
+<6>2026-11-03T03:05:16+11:00 backup-01 kernel: eth0 link up
+<6>2026-11-03T03:13:54+11:00 backup-01 kernel: eth0 link up
+<11>2026-11-03T03:21:40+11:00 fs-01 backup: share copy to backup-01 failed
+<13>2026-11-03T03:25:17+11:00 fs-01 quota: share finance at 28% full
+<4>2026-11-03T03:34:01+11:00 bkg-02 kernel: CPU temperature above threshold
+<4>2026-11-03T03:43:34+11:00 bkg-02 kernel: CPU temperature above threshold
+<13>2026-11-03T03:49:58+11:00 fs-01 quota: share finance at 63% full
+<4>2026-11-03T04:00:41+11:00 bkg-02 kernel: CPU temperature above threshold
+<13>2026-11-03T04:02:52+11:00 fs-01 quota: share ops at 46% full
+<13>2026-11-03T04:25:51+11:00 fs-01 quota: share finance at 27% full
+<12>2026-11-03T04:30:46+11:00 fs-01 quota: share depots over 80% full
+<6>2026-11-03T04:41:42+11:00 backup-01 kernel: eth0 link up
+<6>2026-11-03T04:44:49+11:00 backup-01 kernel: eth0 link up
+<12>2026-11-03T04:52:35+11:00 fs-01 quota: share ops over 80% full
+<6>2026-11-03T05:14:27+11:00 backup-01 kernel: eth0 link up
+<4>2026-11-03T05:15:40+11:00 bkg-02 kernel: CPU temperature above threshold
+<4>2026-11-03T05:17:50+11:00 bkg-02 kernel: CPU temperature above threshold
+<6>2026-11-03T05:29:44+11:00 backup-01 kernel: eth0 link up

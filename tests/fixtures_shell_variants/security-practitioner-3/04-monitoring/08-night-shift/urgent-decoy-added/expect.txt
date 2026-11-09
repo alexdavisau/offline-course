@@ -1,0 +1,3 @@
+# grep -F '<7> of 12' syslog.txt >> urgent.log
+base solution
+urgent fail a number in angle brackets

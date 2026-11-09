@@ -1,0 +1,40 @@
+<24>2026-11-02T22:21:56+11:00 bkg-02 bookingd: database unreachable, stopping
+<8>2026-11-02T22:42:30+11:00 fs-01 raidmon: array md0 offline
+<2>2026-11-02T23:01:05+11:00 backup-01 kernel: disk sda I/O error
+<2>2026-11-02T23:16:54+11:00 backup-01 kernel: disk sda I/O error
+<3>2026-11-02T23:36:36+11:00 fs-01 kernel: ext journal aborted
+<27>2026-11-02T23:56:51+11:00 web-trk-01 trackd: queue depth > 900, dropping
+<27>2026-11-03T00:12:59+11:00 web-trk-01 trackd: upstream timeout
+<27>2026-11-03T00:34:32+11:00 web-trk-01 trackd: upstream timeout
+<34>2026-11-03T00:55:18+11:00 jump-01 su: FAILED su for root by svc-backup
+<83>2026-11-03T01:16:35+11:00 web-trk-01 sshd: maximum auth attempts for root from 203.0.113.48
+<83>2026-11-03T01:33:39+11:00 web-trk-01 sshd: maximum auth attempts for root from 203.0.113.48
+<83>2026-11-03T01:49:46+11:00 web-trk-01 sshd: maximum auth attempts for admin from 198.51.100.126
+<187>2026-11-03T02:09:09+11:00 fw-1 fw: rule table reload failed
+<163>2026-11-03T02:27:31+11:00 ips-01 ips: signature update failed
+<163>2026-11-03T02:44:58+11:00 ips-01 ips: signature update failed
+<11>2026-11-03T03:02:03+11:00 fs-01 backup: share copy to backup-01 failed
+<11>2026-11-03T03:21:40+11:00 fs-01 backup: share copy to backup-01 failed
+<25>2026-11-03T03:38:14+11:00 bkg-01 bookingd: disk 96% full
+<26>2026-11-03T03:55:10+11:00 bkg-03 bookingd: replica 2 behind by 900 s
+<131>2026-11-03T04:10:55+11:00 mon-01 checkd: bkg-03 sent <html>, expected json
+<24>2026-11-02T22:21:56+11:00 bkg-02 bookingd: database unreachable, stopping
+<8>2026-11-02T22:42:30+11:00 fs-01 raidmon: array md0 offline
+<2>2026-11-02T23:01:05+11:00 backup-01 kernel: disk sda I/O error
+<2>2026-11-02T23:16:54+11:00 backup-01 kernel: disk sda I/O error
+<3>2026-11-02T23:36:36+11:00 fs-01 kernel: ext journal aborted
+<27>2026-11-02T23:56:51+11:00 web-trk-01 trackd: queue depth > 900, dropping
+<27>2026-11-03T00:12:59+11:00 web-trk-01 trackd: upstream timeout
+<27>2026-11-03T00:34:32+11:00 web-trk-01 trackd: upstream timeout
+<34>2026-11-03T00:55:18+11:00 jump-01 su: FAILED su for root by svc-backup
+<83>2026-11-03T01:16:35+11:00 web-trk-01 sshd: maximum auth attempts for root from 203.0.113.48
+<83>2026-11-03T01:33:39+11:00 web-trk-01 sshd: maximum auth attempts for root from 203.0.113.48
+<83>2026-11-03T01:49:46+11:00 web-trk-01 sshd: maximum auth attempts for admin from 198.51.100.126
+<187>2026-11-03T02:09:09+11:00 fw-1 fw: rule table reload failed
+<163>2026-11-03T02:27:31+11:00 ips-01 ips: signature update failed
+<163>2026-11-03T02:44:58+11:00 ips-01 ips: signature update failed
+<11>2026-11-03T03:02:03+11:00 fs-01 backup: share copy to backup-01 failed
+<11>2026-11-03T03:21:40+11:00 fs-01 backup: share copy to backup-01 failed
+<25>2026-11-03T03:38:14+11:00 bkg-01 bookingd: disk 96% full
+<26>2026-11-03T03:55:10+11:00 bkg-03 bookingd: replica 2 behind by 900 s
+<131>2026-11-03T04:10:55+11:00 mon-01 checkd: bkg-03 sent <html>, expected json

@@ -65,26 +65,30 @@ fn part_3_choice_keys() {
         ("04-false-positives", &["c", "b"]),
         ("06-remediate-and-verify", &["d", "a", "c"]),
         ("08-reporting-and-disclosure", &["b", "c"]),
+        ("01-what-to-monitor", &["b", "d", "c"]),
+        ("02-monitoring-activities", &["b", "d", "a"]),
+        ("05-flows-and-snmp", &["c", "a", "a"]),
+        ("07-alert-tuning", &["d", "b", "c"]),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
     // Hardening and containment has sixteen items: four of each.
     // Protecting apps and email has ten: a 3, b 3, c 2, d 2. Assets and
-    // vulnerabilities has thirteen: a 3, b 3, c 4, d 3. The part is within one of
-    // even, which sp_choice checks too.
+    // vulnerabilities has thirteen: a 3, b 3, c 4, d 3. Monitoring has twelve:
+    // three of each. The part is within one of even, which sp_choice checks too.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 10),
-            ("b".to_string(), 10),
-            ("c".to_string(), 10),
-            ("d".to_string(), 9)
+            ("a".to_string(), 13),
+            ("b".to_string(), 13),
+            ("c".to_string(), 13),
+            ("d".to_string(), 12)
         ]
     );
 }
 
 #[test]
 fn part_3_correct_option_is_never_the_longest() {
-    sp_choice::assert_never_longest(&module(), 39);
+    sp_choice::assert_never_longest(&module(), 51);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
@@ -92,7 +96,7 @@ fn part_3_correct_option_is_never_the_longest() {
 /// picking the shortest option doesn't pay either.
 #[test]
 fn part_3_correct_option_is_rarely_the_shortest() {
-    sp_choice::assert_rarely_shortest(&module(), 3);
+    sp_choice::assert_rarely_shortest(&module(), 4);
 }
 
 /// secure-cookies: U(prefs), the only cookie without HttpOnly. cart (no
@@ -150,6 +154,11 @@ fn secure_cookies_answer() {
 
 /// read-dns-records: under p=none the record asks for nothing to be done
 /// (delivered, reported). Quarantine, reject, spam and the SPF results fail.
+/// The chapter 14 re-review's N3 forms pass (filler words before the verb,
+/// "the receiver sends a report", "then report it"), and N2's "so" clause
+/// must say delivered or reported. Not closed, as accepted residuals: a
+/// rival after a continuation word, "nothing, that is quarantined" and
+/// "nothing, it is delivered to spam".
 #[test]
 fn read_dns_records_answer() {
     trial(
@@ -208,6 +217,17 @@ fn read_dns_records_answer() {
             "deliver it, and the receiver reports it",
             "nothing, but the policy may change",
             "no action, and they are still delivered",
+            "nothing, they all get delivered",
+            "nothing, it is simply reported",
+            "deliver it and the receiver sends a report",
+            "deliver it and then report it",
+            "deliver it, then report it",
+            "nothing, they are also delivered",
+            "nothing, it's just reported",
+            "deliver it, and the receiver sends a report",
+            "nothing, so it's delivered",
+            "nothing, so it is only reported",
+            "nothing so they all get delivered",
         ],
         &[
             "quarantine",
@@ -242,6 +262,15 @@ fn read_dns_records_answer() {
             "nothing, then the receiver quarantines it",
             "nothing, and the receiver quarantines it",
             "nothing, and the message is quarantined",
+            "nothing, so it is rejected",
+            "nothing so it is rejected",
+            "nothing, and so it is rejected",
+            "nothing, so it's quarantined",
+            "nothing, so it goes to spam",
+            "nothing, they all get quarantined",
+            "nothing, it is simply rejected",
+            "deliver it and the receiver rejects it",
+            "deliver it and then quarantine it",
             "",
         ],
     );
@@ -667,5 +696,31 @@ fn fix_deadlines_answer() {
             "about 3",
         ],
         &["2", "4", "1", "5", "6", "0", "3 or 4", "two", "four", ""],
+    );
+}
+
+/// syslog: N(2). `<34>` is facility 4, severity 2 (34 = 4 x 8 + 2). The
+/// number only: 4 (the facility), 34 (the whole PRI) and 5 (the Example's
+/// `<13>`) fail, as do a name instead of the number and two numbers.
+#[test]
+fn syslog_answer() {
+    trial(
+        &module(),
+        "03-syslog",
+        &[
+            "2",
+            "2.",
+            "two",
+            "Two",
+            "2 critical",
+            "2 Critical",
+            "about 2",
+            "exactly 2",
+            "2.0",
+        ],
+        &[
+            "4", "34", "5", "6", "3", "0", "1", "7", "4.25", "42", "critical", "2 or 3", "4 and 2",
+            "",
+        ],
     );
 }

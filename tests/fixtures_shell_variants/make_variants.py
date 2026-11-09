@@ -1326,6 +1326,130 @@ VARIANTS += [
 ]
 
 
+SP15 = "security-practitioner-3/04-monitoring"
+FILTER = f"{SP15}/04-filter-syslog"
+URG = "awk -F'[<>]' '$2 % 8 <= 3' syslog.txt > urgent.log"
+CRLF = " | sed \"s/$/$(printf '\\r')/\""
+
+VARIANTS += [
+    (FILTER, "ok", "starter", URG, ["- pass"]),
+    (FILTER, "ok-below-4", "starter", URG.replace("<= 3", "< 4"), ["- pass"]),
+    (FILTER, "ok-print", "starter", URG.replace("<= 3'", "<= 3 { print }'"), ["- pass"]),
+    (FILTER, "ok-print-0", "starter", URG.replace("<= 3'", "<= 3 { print $0 }'"), ["- pass"]),
+    (FILTER, "ok-alternation", "starter", URG.replace("-F'[<>]'", "-F'<|>'"), ["- pass"]),
+    (FILTER, "ok-crlf", "starter", URG.replace(" > ", CRLF + " > "), ["- pass"]),
+    (FILTER, "by-pri", "starter", URG.replace("$2 % 8 <= 3", "$2 <= 3"), ["- fail the PRI holds the facility too"]),
+    (FILTER, "divided", "starter", URG.replace("$2 % 8", "$2 / 8"), ["- fail not $2 / 8"]),
+    (FILTER, "below-3", "starter", URG.replace("<= 3", "< 3"), ["- fail 0 to 3 includes 3"]),
+    (FILTER, "sorted", "starter", URG.replace(" > ", " | sort > "), ["- fail without sort"]),
+    (FILTER, "angles-dropped", "starter", URG.replace("'$2", "'NF == 3 && $2"),
+     ["- fail whose message holds a < or a >"]),
+    (FILTER, "third-field", "starter", URG.replace("<= 3'", "<= 3 { print $3 }'"), ["- fail whole lines of syslog.txt"]),
+    (FILTER, "twice", "starter", URG + "; " + URG.replace(" > ", " >> "), ["- fail more than once"]),
+    (FILTER, "not-saved", "starter", URG.replace(" > urgent.log", ""), ["- fail there's no urgent.log"]),
+    (FILTER, "nothing-kept", "starter", URG.replace("<= 3", "< 0"), ["- fail urgent.log is empty"]),
+    (FILTER, "decoy-added", "solution", "grep -F '<3> of 5' syslog.txt >> urgent.log",
+     ["- fail a number in angle brackets"]),
+    (FILTER, "warning-added", "solution", "grep -F 'share depots over 80%' syslog.txt >> urgent.log",
+     ["- fail severity 4 to 7"]),
+    (FILTER, "one-missing", "solution", "grep -v 'array md0 offline' urgent.log > rest; mv rest urgent.log",
+     ["- fail missing some urgent lines"]),
+]
+
+
+TOP = f"{SP15}/06-top-talkers"
+TT_SUM = "awk -F, 'NR > 1 { t[$3] += $5 } END { for (d in t) print t[d], d }' flows.csv"
+TT_RANK = " | grep -v ' 10\\.20\\.' | sort -rn > talkers.txt"
+TT_TOP = "head -n 1 talkers.txt | awk '{ print $2 }' > exfil.txt"
+TT = TT_SUM + TT_RANK + "; " + TT_TOP
+
+VARIANTS += [
+    (TOP, "ok", "starter", TT, ["- pass"]),
+    (TOP, "ok-address-first", "starter",
+     TT_SUM.replace("print t[d], d", "print d, t[d]") + " | grep -v '^10\\.20\\.' | sort -k 2 -rn > talkers.txt; "
+     "head -n 1 talkers.txt | cut -d ' ' -f 1 > exfil.txt", ["- pass"]),
+    (TOP, "ok-unescaped", "starter", TT.replace("' 10\\.20\\.'", "' 10.20.'"), ["- pass"]),
+    (TOP, "ok-crlf", "starter", TT.replace(" > talkers.txt", CRLF + " > talkers.txt").replace(" > exfil.txt", CRLF + " > exfil.txt"),
+     ["- pass"]),
+    (TOP, "flows-counted", "starter", TT.replace("t[$3] += $5", "t[$3]++"),
+     ["- fail counts each destination's flows", "- fail the most flows"]),
+    (TOP, "inside-kept", "starter", TT.replace(" | grep -v ' 10\\.20\\.'", ""),
+     ["- fail lists inside addresses too", "- fail names an inside address"]),
+    (TOP, "by-sender", "starter", TT.replace("t[$3]", "t[$2]"),
+     ["- fail totals the bytes by sender", "- fail sent Larkspur the most bytes"]),
+    (TOP, "header-counted", "starter", TT.replace("NR > 1 ", ""), ["- fail skip the header line with NR > 1"]),
+    (TOP, "not-ranked", "starter", TT.replace(" | sort -rn", " | sort"), ["- fail not largest first"]),
+    (TOP, "count-kept", "starter", TT.replace(" | awk '{ print $2 }'", ""), ["- fail only the address"]),
+    (TOP, "two-lines", "starter", TT.replace("head -n 1", "head -n 2"), ["- fail should hold one line"]),
+    (TOP, "no-talkers", "starter", TT_SUM + " | grep -v ' 10\\.20\\.' | sort -rn | head -n 1 | awk '{ print $2 }' > exfil.txt",
+     ["- fail there's no talkers.txt"]),
+    (TOP, "no-exfil", "starter", TT_SUM + TT_RANK, ["- fail there's no exfil.txt"]),
+    (TOP, "top-only", "starter", TT_SUM + TT_RANK + "; head -n 1 talkers.txt > top; mv top talkers.txt; " + TT_TOP,
+     ["- fail missing some outside destinations"]),
+    (TOP, "twice", "solution", "cat talkers.txt talkers.txt > both; mv both talkers.txt", ["- fail more than once"]),
+    (TOP, "wrong-pick", "solution", "echo 203.0.113.171 > exfil.txt", ["- fail names the wrong address"]),
+]
+
+
+SHIFT = f"{SP15}/08-night-shift"
+S_URG = URG
+S_EXF = TT_SUM + " | grep -v ' 10\\.20\\.' | sort -rn | head -n 1 | awk '{ print $2 }' > exfil.txt"
+S_NOI = "awk -F, 'NR > 1 { print $2 }' alerts.csv | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt"
+S_PRE = "awk -F, 'NR > 1 { n++ } $4 == \"true\" { t++ } END { print t * 100 / n }' alerts.csv > precision.txt"
+SHIFT_ALL = "; ".join([S_URG, S_EXF, S_NOI, S_PRE])
+S_PASS = ["urgent pass", "exfil pass", "noisy pass", "precision pass"]
+
+VARIANTS += [
+    (SHIFT, "ok", "starter", SHIFT_ALL, S_PASS),
+    (SHIFT, "ok-percent", "starter", SHIFT_ALL.replace("print t * 100 / n", "print t * 100 / n \"%\""), S_PASS),
+    (SHIFT, "ok-decimals", "solution", "echo '15.00 %' > precision.txt", ["precision pass"]),
+    (SHIFT, "ok-cut", "starter",
+     SHIFT_ALL.replace(S_NOI, "cut -d , -f 2 alerts.csv | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt"),
+     S_PASS),
+    (SHIFT, "urgent-by-pri", "starter", SHIFT_ALL.replace("$2 % 8 <= 3", "$2 <= 3"),
+     ["urgent fail the PRI holds the facility too", "exfil pass"]),
+    (SHIFT, "urgent-divided", "starter", SHIFT_ALL.replace("$2 % 8", "$2 / 8"), ["urgent fail not $2 / 8"]),
+    (SHIFT, "urgent-below-3", "starter", SHIFT_ALL.replace("<= 3", "< 3"), ["urgent fail 0 to 3 includes 3"]),
+    (SHIFT, "urgent-angles-dropped", "starter", SHIFT_ALL.replace("'$2 % 8", "'NF == 3 && $2 % 8"),
+     ["urgent fail whose message holds a < or a >"]),
+    (SHIFT, "urgent-sorted", "starter", SHIFT_ALL.replace("syslog.txt > urgent.log", "syslog.txt | sort > urgent.log"),
+     ["urgent fail without sort"]),
+    (SHIFT, "urgent-decoy-added", "solution", "grep -F '<7> of 12' syslog.txt >> urgent.log",
+     ["urgent fail a number in angle brackets"]),
+    (SHIFT, "exfil-flows", "starter", SHIFT_ALL.replace("t[$3] += $5", "t[$3]++"), ["exfil fail the most flows", "urgent pass"]),
+    (SHIFT, "exfil-inside", "starter", SHIFT_ALL.replace(" | grep -v ' 10\\.20\\.'", ""), ["exfil fail names an inside address"]),
+    (SHIFT, "exfil-sender", "starter", SHIFT_ALL.replace("t[$3]", "t[$2]"), ["exfil fail sent Larkspur the most bytes"]),
+    (SHIFT, "exfil-lesson-address", "solution", "echo 198.51.100.23 > exfil.txt", ["exfil fail names the wrong address"]),
+    (SHIFT, "exfil-count-kept", "starter", SHIFT_ALL.replace("head -n 1 | awk '{ print $2 }' > exfil.txt", "head -n 1 > exfil.txt"),
+     ["exfil fail only the address"]),
+    (SHIFT, "noisy-true", "starter",
+     SHIFT_ALL.replace(S_NOI, "grep ',true$' alerts.csv | cut -d , -f 2 | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt"),
+     ["noisy fail the most true alerts"]),
+    (SHIFT, "noisy-host", "starter", SHIFT_ALL.replace("{ print $2 }' alerts.csv", "{ print $3 }' alerts.csv"),
+     ["noisy fail names a host"]),
+    (SHIFT, "noisy-count-kept", "starter", SHIFT_ALL.replace("head -n 1 | awk '{ print $2 }' > noisy.txt", "head -n 1 > noisy.txt"),
+     ["noisy fail cut the count off"]),
+    (SHIFT, "noisy-unsorted", "starter",
+     SHIFT_ALL.replace(S_NOI, "awk -F, 'NR > 1 { print $2 }' alerts.csv | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt"),
+     ["noisy fail fired less than another"]),
+    (SHIFT, "noisy-header", "solution", "echo rule > noisy.txt", ["noisy fail the header's name"]),
+    (SHIFT, "noisy-two", "starter", SHIFT_ALL.replace("head -n 1 | awk '{ print $2 }' > noisy.txt", "head -n 2 | awk '{ print $2 }' > noisy.txt"),
+     ["noisy fail should hold one line"]),
+    (SHIFT, "precision-false", "starter", SHIFT_ALL.replace('$4 == "true"', '$4 == "false"'),
+     ["precision fail the share of false alerts", "urgent pass", "noisy pass"]),
+    (SHIFT, "precision-count", "starter", SHIFT_ALL.replace("print t * 100 / n", "print t"), ["precision fail how many alerts were true"]),
+    (SHIFT, "precision-fraction", "starter", SHIFT_ALL.replace("print t * 100 / n", "print t / n"), ["precision fail as a fraction"]),
+    (SHIFT, "precision-per-false", "starter",
+     SHIFT_ALL.replace("NR > 1 { n++ }", "$4 == \"false\" { n++ }"), ["precision fail divides the true alerts by the false ones"]),
+    (SHIFT, "precision-rounded-per-false", "solution", "echo 17.6 > precision.txt",
+     ["precision fail divides the true alerts by the false ones"]),
+    (SHIFT, "precision-header", "starter", SHIFT_ALL.replace("NR > 1 { n++ }", "{ n++ }"), ["precision fail (not the header)"]),
+    (SHIFT, "precision-words", "solution", "echo 'about 15 percent' > precision.txt", ["precision fail only a number"]),
+    (SHIFT, "nothing", "starter", "true", ["urgent fail there's no urgent.log", "exfil fail there's no exfil.txt",
+                                            "noisy fail there's no noisy.txt", "precision fail there's no precision.txt"]),
+]
+
+
 def module_of(lesson):
     """(module folder, lesson path inside it): `regex/...` is the Regex course's,
     `security-practitioner-1/...`, `security-practitioner-2/...` and

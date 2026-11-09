@@ -1,0 +1,3 @@
+# grep -F '<3> of 5' syslog.txt >> urgent.log
+base solution
+- fail a number in angle brackets

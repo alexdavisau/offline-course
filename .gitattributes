@@ -32,3 +32,5 @@ tests/fixtures_shell_variants/security-practitioner-2/01-reading-the-signs/12-wh
 tests/fixtures_shell_variants/security-practitioner-2/02-ai-threats/04-flag-injected-tickets/ok-crlf/flagged.txt -text
 tests/fixtures_shell_variants/security-practitioner-2/05-protecting-data/04-mask-with-sed/ok-crlf/customers-masked.csv -text
 tests/fixtures_shell_variants/security-practitioner-3/01-hardening-and-containment/03-risky-permissions/ok-crlf/world-writable.txt -text
+tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/04-filter-syslog/ok-crlf/urgent.log -text
+tests/fixtures_shell_variants/security-practitioner-3/04-monitoring/06-top-talkers/ok-crlf/talkers.txt -text

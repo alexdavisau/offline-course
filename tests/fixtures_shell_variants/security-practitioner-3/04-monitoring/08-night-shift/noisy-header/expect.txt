@@ -1,0 +1,3 @@
+# echo rule > noisy.txt
+base solution
+noisy fail the header's name

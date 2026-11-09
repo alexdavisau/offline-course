@@ -1,0 +1,2 @@
+# awk -F'[<>]' '$2 % 8 <= 3' syslog.txt | sort > urgent.log
+- fail without sort

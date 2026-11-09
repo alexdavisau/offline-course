@@ -2326,8 +2326,411 @@ def part3_hardening():
     part3_hardening_canary()
 
 
+# ---------------------------------------------------------------------------
+# Part 3, Monitoring: filter-syslog, top-talkers and night-shift.
+# ---------------------------------------------------------------------------
+
+CH15 = P3 + "/04-monitoring"
+SOL15 = P3 + "/solutions/04-monitoring"
+SYSLOG = "04-filter-syslog"
+TALKERS = "06-top-talkers"
+NIGHT_SHIFT = "08-night-shift"
+FLOW_HEADER = "start,src,dst,dport,bytes"
+ALERT_HEADER = "time,rule,host,verdict"
+# Every byte total stays below 2^31, so any awk prints it as a whole number
+# (some older awks print bigger totals as 2.1e+09, which sort -n misreads).
+AWK_INT_MAX = 2 ** 31 - 1
+
+
+def syslog_line(t, pri, host, prog, msg):
+    return f"<{pri}>{t.isoformat()} {host} {prog}: {msg}"
+
+
+def pri_of(line):
+    return int(line[1:line.index(">")])
+
+
+def urgent(lines):
+    """The lesson's rule, awk -F'[<>]' '$2 % 8 <= 3'."""
+    return [l for l in lines if pri_of(l) % 8 <= 3]
+
+
+def syslog_mistakes(lines):
+    """What each listed filter mistake keeps, by name."""
+    angle = [l for l in urgent(lines) if re.search(r"[<>]", l[l.index(">") + 1:])]
+    return {
+        "by-pri": [l for l in lines if pri_of(l) <= 3],  # $2 <= 3
+        "divided": [l for l in lines if pri_of(l) / 8 <= 3],  # $2 / 8 <= 3
+        "below-3": [l for l in lines if pri_of(l) % 8 < 3],  # < 3
+        "no-angle": [l for l in urgent(lines) if l not in angle],
+    }
+
+
+def syslog_night(rng, start, n, background, planted):
+    """n lines: background (pri, host, prog, message maker) picked at random,
+    with the planted (pri, host, prog, message) lines spread through."""
+    base = []
+    while len(base) < n - len(planted):
+        pri, host, prog, make = rng.pick(background)
+        base.append((pri, host, prog, make(rng)))
+    events = insert_spread(rng, base, planted)
+    return [syslog_line(t, *e) for t, e in timed(events, start, rng, (40, 110))]
+
+
+def staff_ip(rng, net):
+    return f"10.20.{net}.{11 + rng.below(80)}"
+
+
+LESSON_SYSLOG_BACKGROUND = [
+    (86, "jump-01", "sshd", lambda r: f"Accepted publickey for {r.pick(CAST)} from {staff_ip(r, 2)}"),
+    (86, "jump-01", "sshd", lambda r: f"Accepted publickey for {r.pick(CAST)} from {staff_ip(r, 2)}"),
+    (85, "jump-01", "sshd", lambda r: f"session closed for {r.pick(CAST)}"),
+    (84, "jump-01", "sshd", lambda r: f"Failed password for {r.pick(CAST)} from {staff_ip(r, 2)}"),
+    (78, "fs-01", "cron", lambda r: r.pick(["job nightly-export started", "job nightly-export done",
+                                             "job rotate-logs done"])),
+    (30, "bkg-01", "bookingd", lambda r: f"{5 + r.below(60)} bookings synced"),
+    (30, "bkg-02", "bookingd", lambda r: f"{5 + r.below(60)} bookings synced"),
+    (30, "bkg-03", "bookingd", lambda r: f"{5 + r.below(60)} bookings synced"),
+    (29, "web-trk-01", "trackd", lambda r: f"cache rebuilt in {40 + r.below(400)} ms"),
+    (31, "web-trk-01", "trackd", lambda r: f"request {r.hex(8)} done"),
+    (31, "web-trk-01", "trackd", lambda r: f"request {r.hex(8)} done"),
+    (165, "ips-01", "ips", lambda r: f"dropped probe from 203.0.113.{3 + r.below(240)}"),
+    (190, "fw-1", "fw", lambda r: f"allowed {staff_ip(r, 2)} to 443"),
+    (191, "fw-1", "fw", lambda r: f"rule {1 + r.below(40)} matched"),
+    (13, "fs-01", "quota", lambda r: f"share {r.pick(['ops', 'finance', 'depots'])} at {20 + r.below(55)}% full"),
+    (6, "backup-01", "kernel", lambda r: "eth0 link up"),
+    (4, "bkg-02", "kernel", lambda r: "CPU temperature above threshold"),
+    (46, "mon-01", "syslogd", lambda r: "restarted"),
+]
+
+LESSON_SYSLOG_PLANTED = [
+    # Urgent (severity 0 to 3).
+    (24, "bkg-02", "bookingd", "database unreachable, stopping"),  # daemon.emerg: severity 0
+    (8, "fs-01", "raidmon", "array md0 offline"),  # user.emerg: severity 0
+    (2, "backup-01", "kernel", "disk sda I/O error"),  # kern: $2 <= 3 keeps these
+    (2, "backup-01", "kernel", "disk sda I/O error"),
+    (3, "fs-01", "kernel", "ext journal aborted"),
+    (27, "web-trk-01", "trackd", "queue depth > 900, dropping"),  # a > in the message
+    (27, "web-trk-01", "trackd", "upstream timeout"),
+    (27, "web-trk-01", "trackd", "upstream timeout"),
+    (34, "jump-01", "su", "FAILED su for root by svc-backup"),
+    (83, "web-trk-01", "sshd", "maximum auth attempts for root from 203.0.113.48"),
+    (83, "web-trk-01", "sshd", "maximum auth attempts for root from 203.0.113.48"),
+    (83, "web-trk-01", "sshd", "maximum auth attempts for admin from 198.51.100.126"),
+    (187, "fw-1", "fw", "rule table reload failed"),
+    (163, "ips-01", "ips", "signature update failed"),
+    (163, "ips-01", "ips", "signature update failed"),
+    (11, "fs-01", "backup", "share copy to backup-01 failed"),
+    (11, "fs-01", "backup", "share copy to backup-01 failed"),
+    (25, "bkg-01", "bookingd", "disk 96% full"),
+    (26, "bkg-03", "bookingd", "replica 2 behind by 900 s"),
+    (131, "mon-01", "checkd", "bkg-03 sent <html>, expected json"),  # < and > in the message
+    # Not urgent: the edges.
+    (12, "fs-01", "quota", "share depots over 80% full"),  # user.warning: severity 4
+    (12, "fs-01", "quota", "share ops over 80% full"),
+    (191, "fw-1", "fw", "rule 7 matched"),  # local7.debug: the highest PRI
+    (30, "backup-01", "backupd", "step <3> of 5 done"),  # <3> in the message, severity 6
+    (28, "web-trk-01", "trackd", "slow reply from bkg-01"),  # daemon.warning: severity 4
+]
+
+SHIFT_SYSLOG_BACKGROUND = [
+    (86, "sync-bne", "sshd", lambda r: f"Accepted publickey for {r.pick(CAST)} from {staff_ip(r, 40)}"),
+    (85, "sync-bne", "sshd", lambda r: f"session closed for {r.pick(CAST)}"),
+    (30, "sync-bne", "syncd", lambda r: f"{3 + r.below(40)} scanners synced"),
+    (30, "sync-bne", "syncd", lambda r: f"{3 + r.below(40)} scanners synced"),
+    (31, "sync-bne", "syncd", lambda r: f"batch {r.hex(6)} stored"),
+    (190, "fw-bne", "fw", lambda r: f"allowed {staff_ip(r, 40)} to 443"),
+    (191, "fw-bne", "fw", lambda r: f"rule {1 + r.below(30)} matched"),
+    (189, "fw-bne", "fw", lambda r: "config saved"),
+    (14, "prn-bne-2", "lpd", lambda r: f"printed {1 + r.below(30)} labels"),
+    (13, "prn-bne-2", "lpd", lambda r: "ribbon at 30%"),
+    (134, "mon-01", "coldwatch", lambda r: f"cold-bne-1 at {2 + r.below(5)}.{r.below(10)}C"),
+    (134, "mon-01", "coldwatch", lambda r: f"cold-bne-1 at {2 + r.below(5)}.{r.below(10)}C"),
+    (78, "sync-bne", "cron", lambda r: "job purge-batches done"),
+    (6, "sync-bne", "kernel", lambda r: "eth1 link up"),
+]
+
+SHIFT_SYSLOG_PLANTED = [
+    (0, "sync-bne", "kernel", "out of memory, halting"),  # kern.emerg: PRI 0
+    (129, "mon-01", "coldwatch", "cold-bne-1 temp >8C for 10 min"),  # local0.alert, a > in it
+    (129, "mon-01", "coldwatch", "cold-bne-1 temp >8C for 20 min"),
+    (187, "fw-bne", "fw", "VPN tunnel to head office down"),  # local7.err: severity 3
+    (187, "fw-bne", "fw", "VPN tunnel to head office down"),
+    (27, "sync-bne", "syncd", "store write failed"),  # daemon.err
+    (27, "sync-bne", "syncd", "store write failed"),
+    (9, "prn-bne-2", "lpd", "cutter jammed, stopped"),  # user.alert: severity 1
+    (83, "sync-bne", "sshd", "maximum auth attempts for root from 10.20.40.77"),
+    (34, "sync-bne", "su", "FAILED su for root by syncd"),
+    (2, "sync-bne", "kernel", "disk sdb I/O error"),
+    (26, "sync-bne", "syncd", "store 98% full"),
+    # Not urgent: the edges.
+    (28, "sync-bne", "syncd", "store 85% full"),  # daemon.warning: severity 4
+    (188, "fw-bne", "fw", "VPN tunnel latency high"),  # local7.warning
+    (188, "fw-bne", "fw", "VPN tunnel latency high"),
+    (4, "sync-bne", "kernel", "CPU temperature above threshold"),
+    (135, "mon-01", "coldwatch", "reading <7> of 12 late"),  # <7> in the message, severity 7
+]
+
+
+def unused_address(ip, mine):
+    """ip appears in no module file but this chapter's own (mine, and its
+    solutions)."""
+    for top in ("modules/security-practitioner-1", "modules/security-practitioner-2",
+                "modules/security-practitioner-3", "modules/security-basics-1", "modules/security-basics-2"):
+        for dirpath, _, files in os.walk(os.path.join(ROOT, top)):
+            for name in files:
+                rel = os.path.relpath(os.path.join(dirpath, name), ROOT)
+                if rel.startswith(mine) or rel.startswith(mine.replace(P3 + "/", P3 + "/solutions/")):
+                    continue
+                with open(os.path.join(dirpath, name), encoding="utf-8", errors="replace") as f:
+                    if re.search(r"(?<![\d.])" + re.escape(ip) + r"(?![\d])", f.read()):
+                        return False
+    return True
+
+
+def flows_night(rng, start, n, plan):
+    """n flow lines over the night. plan: (src maker, dst, dport, flows,
+    (least, spread) bytes) rows; the rest are ordinary web traffic."""
+    events = []
+    for src, dst, dport, count, (least, spread) in plan:
+        for _ in range(count):
+            events.append((src(rng) if callable(src) else src, dst(rng) if callable(dst) else dst,
+                           dport, least + rng.below(spread)))
+    assert len(events) == n, len(events)
+    shuffle(rng, events)
+    return [f"{t.isoformat()},{s},{d},{p},{b}" for t, (s, d, p, b) in timed(events, start, rng, (8, 60))]
+
+
+def flow_rows(lines):
+    return [l.split(",") for l in lines]
+
+
+def sums(lines, key, value=lambda r: int(r[4])):
+    out = {}
+    for r in flow_rows(lines):
+        out[r[key]] = out.get(r[key], 0) + value(r)
+    return out
+
+
+def outside(totals):
+    return {k: v for k, v in totals.items() if not k.startswith("10.20.")}
+
+
+def ranked(totals, strict=True):
+    """[(address, total)], largest first. strict: no ties at all; otherwise
+    only the top must stand alone (ties below it in address order)."""
+    rows = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
+    vals = [v for _, v in rows]
+    if strict:
+        assert len(set(vals)) == len(vals), "tied totals"
+    else:
+        assert len(vals) < 2 or vals[0] != vals[1], "tied top"
+    return rows
+
+
+def talker_answers(lines):
+    """What the lesson's rule and each listed mistake give, as (top address,
+    ranked table)."""
+    by_dst = ranked(outside(sums(lines, 2)))
+    return {
+        "right": by_dst,
+        "flows": ranked(outside(sums(lines, 2, lambda r: 1)), False),  # t[$3]++
+        "inside": ranked(sums(lines, 2), False),  # no grep -v
+        "source": ranked(outside(sums(lines, 1)), False),  # $2 for $3
+    }
+
+
+def lesson_flows_plan(exfil_src, exfil_dst, frequent, mail, mirror):
+    pcs = lambda r: staff_ip(r, 2)
+    services = ["203.0.113.118", "203.0.113.143", "203.0.113.205", "198.51.100.65", "198.51.100.100",
+                "203.0.113.86", "198.51.100.146", "203.0.113.222"]
+    plan = [
+        (pcs, frequent, 443, 150, (2_000, 58_000)),  # a parcel-rate API: many small requests
+        (pcs, mail, 443, 46, (5_000_000, 7_000_000)),  # the office suite's mail
+        (exfil_src, exfil_dst, 443, 14, (120_000_000, 20_000_000)),  # one PC, all night
+        ("10.20.1.20", "10.20.3.10", 873, 16, (124_000_000, 4_000_000)),  # fs-01 to backup-01
+        (mirror, pcs, 443, 30, (40_000_000, 9_000_000)),  # updates downloaded: inbound
+        (pcs, "10.20.1.20", 445, 150, (50_000, 3_000_000)),  # PCs to the file server
+    ]
+    for ip, count in zip(services, [62, 58, 55, 51, 48, 44, 40, 36]):
+        plan.append((pcs, ip, 443, count, (3_000, 900_000)))
+    return plan
+
+
+def shift_flows_plan(exfil_src, exfil_dst, frequent, mail, mirror):
+    pcs = lambda r: staff_ip(r, 40)
+    services = ["198.51.100.37", "203.0.113.187", "198.51.100.220", "203.0.113.133", "198.51.100.104",
+                "203.0.113.68"]
+    plan = [
+        (pcs, frequent, 443, 130, (1_500_000, 2_000_000)),  # the scanners' cloud map tiles
+        (pcs, mail, 443, 30, (4_000_000, 6_000_000)),
+        (exfil_src, exfil_dst, 22, 9, (150_000_000, 15_000_000)),  # copied out over SSH
+        ("10.20.40.10", "10.20.3.10", 873, 14, (138_000_000, 3_000_000)),  # sync-bne to backup-01
+        (mirror, pcs, 443, 28, (52_000_000, 6_000_000)),
+        (pcs, "10.20.40.10", 443, 100, (20_000, 900_000)),  # scanners and PCs to sync-bne
+    ]
+    for ip, count in zip(services, [60, 55, 50, 45, 42, 37]):
+        plan.append((pcs, ip, 443, count, (2_000, 700_000)))
+    return plan
+
+
+def alerts_rows(rng, start, counts, trues):
+    """(time, rule, host, verdict) rows: counts {rule: fired}, trues {rule: true ones}."""
+    hosts = {"vpn-new-country": ["vpn-gw"], "admin-after-hours": ["jump-01", "fs-01", "bkg-01"],
+             "large-upload": ["fw-1", "fw-bne"], "dns-long-query": ["dns-01"],
+             "usb-on-server": ["fs-01", "sync-bne", "backup-01"], "many-failed-logins": ["jump-01", "vpn-gw"]}
+    rows = []
+    for rule, n in counts.items():
+        for i in range(n):
+            rows.append((rule, rng.pick(hosts[rule]), "true" if i < trues[rule] else "false"))
+    shuffle(rng, rows)
+    return [f"{t.isoformat()},{r},{h},{v}" for t, (r, h, v) in timed(rows, start, rng, (600, 2400))]
+
+
+def part3_monitoring_syslog():
+    rng = Lcg(1501)
+    lines = syslog_night(rng, datetime(2026, 11, 2, 22, 0, 0, tzinfo=AEDT), 300, LESSON_SYSLOG_BACKGROUND,
+                         LESSON_SYSLOG_PLANTED)
+    keep = urgent(lines)
+    wrong = syslog_mistakes(lines)
+    pris = [pri_of(l) for l in lines]
+    # The edges are there, and every listed mistake keeps other lines.
+    for edge in (24, 12, 8, 191):
+        assert edge in pris, edge
+    assert len(lines) == 300 and max(pris) <= 191
+    decoy = [l for l in lines if "<3>" in l[1:]]
+    assert len(decoy) == 1 and decoy[0] not in keep
+    for name, got in wrong.items():
+        assert got != keep, name
+    assert wrong["by-pri"] and set(wrong["by-pri"]) < set(keep)
+    assert sorted(keep) != keep
+    assert all(len(l) <= 100 for l in lines)
+    write(f"{CH15}/{SYSLOG}/syslog.txt", text(lines))
+    write(f"{CH15}/{SYSLOG}/check-data/urgent.txt", text(keep))
+    for name, got in wrong.items():
+        write(f"{CH15}/{SYSLOG}/check-data/{name}.txt", text(got))
+    write_want(f"{CH15}/{SYSLOG}/check-data/want.sh",
+               ["# The line whose message holds <3> (severity 6), for check.sh, sourced",
+                "# from it. The urgent lines, and what each listed mistake keeps, are",
+                "# beside it."],
+               [("decoy", decoy[0])])
+    write(f"{SOL15}/{SYSLOG}/urgent.log", text(keep))
+    sev = {s: sum(1 for p in pris if p % 8 == s) for s in range(8)}
+    FACTS.append(f"filter-syslog: {len(keep)} urgent of {len(lines)}; by severity {sev}")
+    return lines
+
+
+def talkers_text(rows):
+    return [f"{v} {k}" for k, v in rows]
+
+
+def part3_monitoring_talkers():
+    rng = Lcg(1502)
+    exfil, frequent, mail, mirror = "198.51.100.23", "203.0.113.39", "203.0.113.171", "203.0.113.153"
+    lines = flows_night(rng, datetime(2026, 11, 2, 22, 0, 0, tzinfo=AEDT), 800,
+                        lesson_flows_plan("10.20.2.57", exfil, frequent, mail, mirror))
+    ans = talker_answers(lines)
+    assert len(lines) == 800, len(lines)
+    assert ans["right"][0][0] == exfil
+    assert ans["flows"][0][0] == frequent
+    assert ans["inside"][0][0] == "10.20.3.10"
+    assert ans["source"][0][0] == mirror
+    assert all(v <= AWK_INT_MAX for _, v in ans["inside"])
+    for ip in (frequent, mail, mirror, "203.0.113.48", "198.51.100.126"):
+        assert unused_address(ip, CH15), ip
+    write(f"{CH15}/{TALKERS}/flows.csv", text([FLOW_HEADER] + lines))
+    write(f"{CH15}/{TALKERS}/check-data/talkers.txt", text(talkers_text(ans["right"])))
+    write(f"{CH15}/{TALKERS}/check-data/flows.txt", text(talkers_text(ans["flows"])))
+    write(f"{CH15}/{TALKERS}/check-data/inside.txt", text(talkers_text(ans["inside"])))
+    write(f"{CH15}/{TALKERS}/check-data/source.txt", text(talkers_text(ans["source"])))
+    write_want(f"{CH15}/{TALKERS}/check-data/want.sh",
+               ["# The planted answers for check.sh, sourced from it. The ranked",
+                "# tables (the right one and each listed mistake's) are beside it."],
+               [("exfil", exfil), ("exfil_flows", frequent), ("exfil_inside", "10.20.3.10"),
+                ("exfil_source", mirror)])
+    write(f"{SOL15}/{TALKERS}/talkers.txt", text(talkers_text(ans["right"])))
+    write(f"{SOL15}/{TALKERS}/exfil.txt", exfil + "\n")
+    FACTS.append(f"top-talkers: {exfil} {ans['right'][0][1]} bytes; flows {frequent}; inside 10.20.3.10 "
+                 f"{ans['inside'][0][1]}; source {mirror}; {len(ans['right'])} outside destinations")
+
+
+def part3_monitoring_shift(lesson_syslog):
+    rng = Lcg(1503)
+    lines = syslog_night(rng, datetime(2026, 11, 1, 22, 0, 0, tzinfo=AEDT), 240, SHIFT_SYSLOG_BACKGROUND,
+                         SHIFT_SYSLOG_PLANTED)
+    keep = urgent(lines)
+    wrong = syslog_mistakes(lines)
+    pris = [pri_of(l) for l in lines]
+    lesson_pris = {pri_of(l) for l in lesson_syslog}
+    # Other edges than the lesson's: PRI 0, a three-digit urgent PRI, and a
+    # <7> in a message.
+    for edge in (0, 187, 129, 9, 28, 188):
+        assert edge in pris, edge
+    assert 0 not in lesson_pris and 129 not in lesson_pris and 9 not in lesson_pris
+    decoy = [l for l in lines if "<7>" in l[1:]]
+    assert len(decoy) == 1 and decoy[0] not in keep
+    for name, got in wrong.items():
+        assert got != keep, name
+    write(f"{CH15}/{NIGHT_SHIFT}/syslog.txt", text(lines))
+    write(f"{CH15}/{NIGHT_SHIFT}/check-data/urgent.txt", text(keep))
+    for name, got in wrong.items():
+        write(f"{CH15}/{NIGHT_SHIFT}/check-data/{name}.txt", text(got))
+    write(f"{SOL15}/{NIGHT_SHIFT}/urgent.log", text(keep))
+
+    exfil, frequent, mail, mirror = "203.0.113.210", "198.51.100.163", "203.0.113.171", "198.51.100.75"
+    flows = flows_night(rng, datetime(2026, 11, 1, 22, 0, 0, tzinfo=AEDT), 600,
+                        shift_flows_plan("10.20.40.33", exfil, frequent, mail, mirror))
+    ans = talker_answers(flows)
+    assert ans["right"][0][0] == exfil and exfil != "198.51.100.23"
+    assert ans["flows"][0][0] == frequent
+    assert ans["inside"][0][0] == "10.20.3.10"
+    assert ans["source"][0][0] == mirror
+    assert all(v <= AWK_INT_MAX for _, v in ans["inside"])
+    for ip in (exfil, frequent, mirror):
+        assert unused_address(ip, CH15), ip
+    write(f"{CH15}/{NIGHT_SHIFT}/flows.csv", text([FLOW_HEADER] + flows))
+    write(f"{SOL15}/{NIGHT_SHIFT}/exfil.txt", exfil + "\n")
+
+    counts = {"vpn-new-country": 52, "admin-after-hours": 41, "large-upload": 35, "dns-long-query": 30,
+              "usb-on-server": 24, "many-failed-logins": 18}
+    trues = {"vpn-new-country": 2, "admin-after-hours": 5, "large-upload": 9, "dns-long-query": 3,
+             "usb-on-server": 4, "many-failed-logins": 7}
+    alerts = alerts_rows(rng, datetime(2026, 10, 27, 0, 0, 0, tzinfo=AEDT), counts, trues)
+    total, true_n = len(alerts), sum(1 for a in alerts if a.endswith(",true"))
+    assert total == 200 and true_n == 30
+    assert len(set(counts.values())) == len(counts)
+    noisy = max(counts, key=counts.get)
+    most_true = max(trues, key=trues.get)
+    assert most_true != noisy
+    hosts = {}
+    for a in alerts:
+        h = a.split(",")[2]
+        hosts[h] = hosts.get(h, 0) + 1
+    busiest_host = max(hosts, key=hosts.get)
+    write(f"{CH15}/{NIGHT_SHIFT}/alerts.csv", text([ALERT_HEADER] + alerts))
+    write(f"{SOL15}/{NIGHT_SHIFT}/noisy.txt", noisy + "\n")
+    write(f"{SOL15}/{NIGHT_SHIFT}/precision.txt", "15\n")
+    write_want(f"{CH15}/{NIGHT_SHIFT}/check-data/want.sh",
+               ["# The planted answers for check.sh, sourced from it. The urgent lines,",
+                "# and what each listed filter mistake keeps, are beside it."],
+               [("decoy", decoy[0]), ("exfil", exfil), ("exfil_flows", frequent), ("exfil_inside", "10.20.3.10"),
+                ("exfil_source", mirror), ("noisy", noisy), ("noisy_true", most_true),
+                ("noisy_rules", sorted(counts)), ("busiest_host", busiest_host),
+                ("hosts", sorted(hosts)), ("alerts", total), ("true_alerts", true_n)])
+    FACTS.append(f"night-shift: {len(keep)} urgent of {len(lines)}; exfil {exfil} {ans['right'][0][1]}; "
+                 f"noisy {noisy}; most true {most_true}; busiest host {busiest_host}; precision "
+                 f"{true_n}/{total} = 15%")
+
+
+def part3_monitoring():
+    lesson_syslog = part3_monitoring_syslog()
+    part3_monitoring_talkers()
+    part3_monitoring_shift(lesson_syslog)
+
+
+
 CHAPTERS = [part1_hashes, part1_weaknesses_secrets, part1_weaknesses_review, part2_signs, part2_ai, part2_data,
-            part3_hardening]
+            part3_hardening, part3_monitoring]
 
 
 def main(argv):

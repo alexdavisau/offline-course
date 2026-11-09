@@ -1,0 +1,7 @@
+<24>2026-11-02T22:21:56+11:00 bkg-02 bookingd: database unreachable, stopping
+<8>2026-11-02T22:42:30+11:00 fs-01 raidmon: array md0 offline
+<2>2026-11-02T23:01:05+11:00 backup-01 kernel: disk sda I/O error
+<2>2026-11-02T23:16:54+11:00 backup-01 kernel: disk sda I/O error
+<34>2026-11-03T00:55:18+11:00 jump-01 su: FAILED su for root by svc-backup
+<25>2026-11-03T03:38:14+11:00 bkg-01 bookingd: disk 96% full
+<26>2026-11-03T03:55:10+11:00 bkg-03 bookingd: replica 2 behind by 900 s
