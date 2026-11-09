@@ -84,7 +84,7 @@ why = "A measurable must for every database, checked each quarter: Larkspur's en
 **Policies, standards, procedures and guidelines**, in Security basics, gave four kinds of document. The exam names what goes in each:
 
 - **Guidelines** advise: **benchmarks** (**Hardening to a benchmark**), **advisories** (a vendor's or an agency's warning), **implementation guides** (how to set a product up securely) and **reference architecture** (a proven design to model yours on).
-- **Standards** are measurable musts: **baselines**, and rules for passwords, physical security and encryption. An **RFC** (request for comments) publishes an internet standard, such as how TLS works.
+- **Standards** are measurable musts: **baselines**, and rules for passwords, physical security and encryption. **RFCs** (requests for comments) publish the internet's standards, such as how TLS works.
 - **Procedures** are steps. An **SOP** (standard operating procedure) makes a routine task come out the same whoever does it; a **runbook** is the steps for one system's task or fault, often partly scripted. A **playbook** is for a kind of security incident.
 - **Plans**: business continuity and disaster recovery (**Business continuity and disaster recovery**).
 

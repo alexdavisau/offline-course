@@ -13,9 +13,10 @@ question = """An entry in Larkspur's risk register:
 RISK 17  staff pay a fake
          supplier's invoice
 Owner    Kenji Mori, finance
-Current  two people approve any
-         change of bank details
-Score    L2 × I4 = 8, medium
+Current  bank-detail changes
+         confirmed by phone, on a
+         number on file
+Score    L2 × I5 = 10, medium
 KRI      awareness emails sent
          to finance each month
 Review   quarterly, last 6 Oct
@@ -25,17 +26,17 @@ What is wrong with it?"""
 hint = "if fake invoices started arriving twice as often, which line would show it?"
 
 [[check.items.options]]
-text = "the KRI counts effort, not rising danger"
+text = "the KRI counts effort, not rising risk"
 correct = true
 why = "The emails go out whether fraud attempts rise or fall. A KRI such as fake invoices caught each month would warn that the risk is growing."
 
 [[check.items.options]]
 text = "a finance officer can't own a fraud risk"
-why = "Kenji runs the payments the risk is about and can change how they're approved. He's a sound owner."
+why = "Kenji runs the payments the risk is about and can change how they're checked. He's a sound owner."
 
 [[check.items.options]]
-text = "its score leaves out the two-person check"
-why = "Likelihood 2, unlikely, already reflects the two approvers. The score and the mitigation agree."
+text = "its score leaves out the phone check"
+why = "Likelihood 2, unlikely, already reflects the phone check. The score and the mitigation agree."
 
 [[check.items.options]]
 text = "a quarterly review is too rare for it"
@@ -103,7 +104,7 @@ text = "Tom isn't senior enough to accept it"
 why = "As IT and security lead, Tom can answer for a risk to depot laptops. The question is what his acceptance rests on."
 
 [[check.items.options]]
-text = "its score rests on unrecorded controls"
+text = "its rare rating has no control listed"
 correct = true
 why = "Rare, for laptops in trucks, with no control listed: nobody can check the score, or notice when whatever made it rare lapses."
 
@@ -122,12 +123,12 @@ why = "Every entry is reviewed on a cycle. Quarterly, last in October, is on tim
 Security basics' **Project: Larkspur's risk register** kept the list. The exam asks where its entries come from, and what makes one sound:
 
 - **Asset identification** comes first: you can't see risks to things you don't know you have (**Query the inventory**).
-- **Stakeholder ownership**: each risk has an owner with the authority and budget to treat it, not just the person nearest to it.
+- **Stakeholder ownership**: each risk has an owner with the authority and budget to treat it, not just the person nearest it.
 - The **current mitigations** are the controls already in place. They're recorded so the score can be checked against them, and noticed if they lapse.
 - A **key risk indicator** (Security basics' **Measuring security**) must track the risk itself rising, not how busy the team is.
 - The register is **communicated** to the people it affects, and **reviewed** on a set cycle and after any big change.
 
-An entry can have every field filled in and still be unsound.
+An entry can have every field filled in and still be unsound. (Amounts in this chapter are Australian dollars.)
 
 ## Example
 
@@ -149,7 +150,7 @@ Three questions, four options each.
 | 2 | A fire panel entry |
 | 3 | A stolen laptop entry |
 
-Item 1: the KRI is the only right pick: emails sent measure effort. The score is the tempting trap, but likelihood 2 already reflects the two approvers. Kenji is a sound owner, and the review is on time.
+Item 1: the KRI is the only right pick: emails sent measure effort. The score is the tempting trap, but likelihood 2 already reflects the phone check. Kenji is a sound owner, and the review is on time.
 
 Item 2: the owner is the only right pick: a night supervisor can't commit $40,000. The KRI is the tempting trap, but faults logged do track the risk; drills held would be effort. The entry has a monthly review and a recorded mitigation.
 

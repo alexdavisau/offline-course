@@ -561,7 +561,8 @@ fn exposure_factor_answer() {
 /// control-value: N(10000). The yearly cost is 15,000 ÷ 5 + 5,000 = 8,000,
 /// so 30,000 - 12,000 - 8,000 = 10,000. The saving alone, either part of
 /// the yearly cost left out, the whole installation in one year (with and
-/// without the upkeep), the wrong sign and the cost added fail.
+/// without the upkeep), before and after swapped (-26,000), the whole sum
+/// the wrong way round (-10,000) and the cost added fail.
 #[test]
 fn control_value_answer() {
     trial(
@@ -616,11 +617,13 @@ fn business_case_sums() {
         dir,
         3,
         &["9000", "$9,000", "$9,000 a year"],
-        &["15000", "14000", "21000", "-9000", "54000", "6000", "3000"],
+        &[
+            "15000", "14000", "21000", "-9000", "54000", "6000", "3000", "-21000",
+        ],
     );
 }
 
-/// Box 5: insurance transfers the risk. V8 says "transferring"; Security
+/// Box 5: insurance transfers the loss above the excess. V8 says "transferring"; Security
 /// basics' Four ways to treat a risk taught "transfer (or share)", so share
 /// and sharing pass too. The other three treatments, and "insurance" (the
 /// means, not the treatment), fail.
@@ -647,6 +650,13 @@ fn business_case_treatment() {
             "transfer (insurance)",
             "transfer - insurance",
             "transfer, via the insurer",
+            "transfer the risk to an insurance company",
+            "transfer it to the insurance company",
+            "transfer via insurance",
+            "risk transfer via insurance",
+            "transferring the risk to insurance",
+            "transfer: the insurer pays",
+            "transfer to a third party",
         ],
         &[
             "avoid",
@@ -661,15 +671,21 @@ fn business_case_treatment() {
             "transfer or accept",
             "residual",
             "deflect",
+            "accept the excess",
+            "insurance company",
+            "a third party",
+            "transfer, accept",
         ],
     );
 }
 
 /// Box 6, the judgement the lessons didn't ask: with insurance Larkspur
-/// still pays the $10,000 excess per flood (ALE 2,500), so the insurance's
-/// value is 20,000 - 2,500 - 18,000 = -500 a year against the racks' 9,000.
-/// The racks pass, with a comparison after them; insurance, both, neither
-/// and either-or fail.
+/// still pays the $60,000 excess per flood (ALE 15,000), so the insurance's
+/// value is 20,000 - 15,000 - 5,500 = -500 a year against the racks' 9,000.
+/// The insurance is the cheaper buy ($5,500 against $6,000), and leaving
+/// the excess out gives it 14,500, so both shortcuts point the wrong way.
+/// The racks pass, with a comparison after them; insurance (for either
+/// shortcut's reason), both, neither and either-or fail.
 #[test]
 fn business_case_better_value() {
     box_trial(
@@ -691,6 +707,12 @@ fn business_case_better_value() {
             "racks: $9,000 against -$500",
             "the racks (9000 vs -500)",
             "It's the racks, because the insurance costs more than it saves",
+            "racks; the insurance is worth -500",
+            "the racks, the insurance loses $500",
+            "racks, insurance loses money",
+            "racks - insurance is negative",
+            "the racks, insurance is worth less",
+            "the racks win",
         ],
         &[
             "insurance",
@@ -704,6 +726,13 @@ fn business_case_better_value() {
             "not the racks",
             "the insurance, not the racks",
             "9000",
+            "insurance, it's cheaper",
+            "the insurance, because it's cheaper",
+            "insurance - it costs less",
+            "the insurance, worth 14,500 a year",
+            "racks, insurance",
+            "racks, the insurance",
+            "the insurance wins",
         ],
     );
 }
@@ -733,6 +762,13 @@ fn business_case_document() {
             "Ben's flood procedure",
             "It's a runbook, because it's numbered steps",
             "an emergency procedure",
+            "flood response procedure",
+            "emergency response procedure",
+            "step-by-step procedure",
+            "standard procedure",
+            "the flood response runbook",
+            "a runbook for the cold room",
+            "SOP for floods",
         ],
         &[
             "playbook",
@@ -750,6 +786,9 @@ fn business_case_document() {
             "a standard",
             "checklist",
             "incident response plan",
+            "standard",
+            "a response plan",
+            "standard policy",
         ],
     );
 }
@@ -770,6 +809,8 @@ fn business_case_stretch() {
             "It's residual risk, because the racks don't stop floods",
             "residual risk (about $5,000 a year)",
             "residual risk, $5,000 a year",
+            "residual risk, about 5000 a year",
+            "residual risk of $5,000",
         ],
         &[
             "inherent",

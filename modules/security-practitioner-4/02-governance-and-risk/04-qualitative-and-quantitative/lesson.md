@@ -9,29 +9,29 @@ type = "choice"
 label = "Item 1"
 question = """Kenji's finance team uses Larkspur's scale with a dollar band on each impact level: 4, major, is $100,000 to $500,000. He rates a payroll error that pays every driver twice in one run at likelihood 2 and impact 4, a score of 8.
 
-What kind of analysis is Kenji's?"""
+What has Kenji done?"""
 hint = "a dollar figure appears, but how did he arrive at the 4?"
 
 [[check.items.options]]
-text = "quantitative: the impact is in dollars"
+text = "analysed it quantitatively, in dollars"
 why = "The band is labelled in dollars, but Kenji still picked a band and multiplied two ratings. Nothing was measured."
 
 [[check.items.options]]
-text = "categorisation, as it's a finance risk"
+text = "categorised it as a finance risk"
 why = "Categorising would give the risk a kind, such as financial. Kenji has scored it."
 
 [[check.items.options]]
-text = "a key risk indicator for payroll errors"
+text = "set a key risk indicator for payroll"
 why = "A KRI tracks a risk rising over time. A one-off score isn't one."
 
 [[check.items.options]]
-text = "qualitative: he chose a band on a scale"
+text = "rated it qualitatively, on a scale"
 correct = true
 why = "Choosing a rating band, then multiplying ratings, is qualitative, even when the bands are labelled in dollars."
 
 [[check.items]]
 label = "Item 2"
-question = """Rosa is preparing for Hollin's first audit. To find every risk that touches the contract's rules on health data, she has to read all 46 entries in the register, because nothing in an entry says which ones they are.
+question = """Rosa is preparing for Hollin's next audit. To find every risk that touches the contract's rules on health data, she has to read all 46 entries in the register, because nothing in an entry says which ones they are.
 
 What would fix that?"""
 hint = "she doesn't need the risks scored differently. She needs to find a kind of risk quickly."
@@ -81,7 +81,7 @@ why = "Waiting for the loss before rating the risk leaves it untreated. Qualitat
 
 ## Concept
 
-Security basics' 1 to 5 scale is **qualitative** analysis: likelihood and impact are judged and given a rating. **Quantitative** analysis measures them instead: how many times a year, and how many dollars each time, from records and prices. (Every amount in this chapter is in Australian dollars.)
+Security basics' 1 to 5 scale is **qualitative** analysis: likelihood and impact are judged and given a rating. **Quantitative** analysis measures them instead: how many times a year, and how many dollars each time, from records and prices.
 
 - Qualitative is quick, compares any kinds of risk, and covers harm that's hard to price, such as reputation or safety.
 - Quantitative supports spending decisions, but only where there's something to measure from.

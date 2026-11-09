@@ -47,7 +47,7 @@ What should Ben tell Margaret?"""
 hint = "compare the residual with the line that has a number in it, not with the score's band."
 
 [[check.items.options]]
-text = "it's past tolerance: treat it more, or she signs it off"
+text = "past tolerance: treat it more, or she signs it off"
 correct = true
 why = "50 minutes a year is beyond the 30 Margaret tolerates. Management decides: another control, or a recorded acceptance by the person who can give it."
 
@@ -91,7 +91,7 @@ why = "With one server and no copy, nothing reduces the risk. And a low score wo
 
 ## Concept
 
-A **business impact analysis** (**BIA**, from **Business continuity and disaster recovery**) also finds, for each activity, the longest it can stop before the harm is serious. Many plans call that the **maximum tolerable downtime** (**MTD**); it's a teaching aid here, not an exam term. The RTO must fit inside it, with time to notice the outage before and to catch up after.
+A **business impact analysis** (**BIA**, from **Business continuity and disaster recovery**) also finds, for each activity, the longest it can stop before the harm is serious. Many plans call that the **maximum tolerable downtime** (**MTD**); it's a teaching aid here, not an exam term. The RTO is counted from the failure, noticing it included, and must fit inside the MTD with time left after to catch up.
 
 - **Risk appetite**: how much risk leadership will take on to reach its goals ("low for anything that harms medicines").
 - **Risk tolerance**: the measurable limit for one risk ("at most 2 hours down a month"). It isn't on the exam's list either, but appetite questions turn on it.
@@ -103,7 +103,7 @@ A **business impact analysis** (**BIA**, from **Business continuity and disaster
 
 A vet clinic's BIA says its phone line can be down for at most 6 hours. Staff need 1 hour after it's back to ring the missed callers.
 
-So the RTO must be at most 6 − 1 = **5 hours**, and only if the clinic can really restore the line that fast.
+So the RTO, counted from the moment the line fails, must be at most 6 − 1 = **5 hours**, and only if the clinic can really notice, fix and restore it that fast.
 
 ## Try it
 
