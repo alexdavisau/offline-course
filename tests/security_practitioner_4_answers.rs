@@ -34,33 +34,43 @@ fn part_4_choice_keys() {
         ("03-risk-identification", &["a", "c", "b"]),
         ("04-qualitative-and-quantitative", &["d", "b", "c"]),
         ("07-bia-and-appetite", &["b", "a", "c"]),
+        ("01-vendor-selection", &["d", "a", "c"]),
+        ("02-agreement-types", &["b", "d", "a"]),
+        ("04-vendor-monitoring", &["c", "b", "d"]),
+        ("05-vendor-constraints", &["a", "d", "b"]),
+        ("06-compliance-programme", &["c", "a", "d"]),
+        ("07-privacy-rights", &["b", "c", "a"]),
+        ("08-legal-hold-and-retention", &["d", "b", "c"]),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
     // Incidents and investigations has twenty-four items, six of each;
-    // Governance and risk fifteen, four each of a to c and three of d.
+    // Governance and risk fifteen, four each of a to c and three of d;
+    // Third parties and compliance twenty-one, five each of a to c and six
+    // of d, which brings the part back to even.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 10),
-            ("b".to_string(), 10),
-            ("c".to_string(), 10),
-            ("d".to_string(), 9)
+            ("a".to_string(), 15),
+            ("b".to_string(), 15),
+            ("c".to_string(), 15),
+            ("d".to_string(), 15)
         ]
     );
 }
 
 #[test]
 fn part_4_correct_option_is_never_the_longest() {
-    sp_choice::assert_never_longest(&module(), 39);
+    sp_choice::assert_never_longest(&module(), 60);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
 /// shortest in at most a third of its choice items (rounded down), so
 /// picking the shortest option doesn't pay either. Incidents and
-/// investigations: 1 of 24; Governance and risk: 2 of 15.
+/// investigations: 1 of 24; Governance and risk: 2 of 15; Third parties
+/// and compliance: 2 of 21.
 #[test]
 fn part_4_correct_option_is_rarely_the_shortest() {
-    sp_choice::assert_rarely_shortest(&module(), 2);
+    sp_choice::assert_rarely_shortest(&module(), 3);
 }
 
 /// the-quiet-weekend's final question: the way in was vpn-bne, the depot's
@@ -657,6 +667,7 @@ fn business_case_treatment() {
             "transferring the risk to insurance",
             "transfer: the insurer pays",
             "transfer to a third party",
+            "transfer the risk to a third-party insurer",
         ],
         &[
             "avoid",
@@ -685,7 +696,10 @@ fn business_case_treatment() {
 /// The insurance is the cheaper buy ($5,500 against $6,000), and leaving
 /// the excess out gives it 14,500, so both shortcuts point the wrong way.
 /// The racks pass, with a comparison after them; insurance (for either
-/// shortcut's reason), both, neither and either-or fail.
+/// shortcut's reason), both, neither and either-or fail. A tail that names
+/// the insurance after a separator must say something true of it ("loses
+/// money", "is worth -500", "is cheaper"), so "racks, insurance is better"
+/// and "racks; insurance is the better value" fail.
 #[test]
 fn business_case_better_value() {
     box_trial(
@@ -713,6 +727,8 @@ fn business_case_better_value() {
             "racks - insurance is negative",
             "the racks, insurance is worth less",
             "the racks win",
+            "definitely the racks",
+            "racks, insurance would lose money",
         ],
         &[
             "insurance",
@@ -733,6 +749,13 @@ fn business_case_better_value() {
             "racks, insurance",
             "racks, the insurance",
             "the insurance wins",
+            "racks, insurance is better",
+            "racks; insurance is the better value",
+            "racks, the insurance is better",
+            "racks, insurance is worth more",
+            "racks, insurance would be better",
+            "racks, insurance has more value",
+            "definitely the insurance",
         ],
     );
 }
@@ -769,6 +792,7 @@ fn business_case_document() {
             "the flood response runbook",
             "a runbook for the cold room",
             "SOP for floods",
+            "a runbook for floods in the cold room",
         ],
         &[
             "playbook",
@@ -789,6 +813,8 @@ fn business_case_document() {
             "standard",
             "a response plan",
             "standard policy",
+            "a playbook for floods in the cold room",
+            "a plan for floods in the cold room",
         ],
     );
 }
@@ -811,6 +837,10 @@ fn business_case_stretch() {
             "residual risk, $5,000 a year",
             "residual risk, about 5000 a year",
             "residual risk of $5,000",
+            "residual risk $5,000 a year",
+            "residual risk about $5,000",
+            "residual risk is $5,000",
+            "residual risk around $5,000 a year",
         ],
         &[
             "inherent",
@@ -821,8 +851,400 @@ fn business_case_stretch() {
             "remaining risk",
             "the risk appetite",
             "tolerance",
+            "inherent risk $5,000",
+            "residual risk is inherent",
+            "accepted risk about $5,000",
             "5000",
             "$5,000",
+        ],
+    );
+}
+
+/// sla-maths, box 1: 30 × 24 × 60 = 43,200 minutes × 0.001 = 43.2. A
+/// 31-day month (44.64), a 365-day year (525.6), the time up (43156.8),
+/// 0.01 for 99.9% (432), hours (0.72), hours rounded early then turned
+/// into minutes (42), a whole number (43), 99.5%'s figure (216) and a
+/// decimal slip (4.32) fail.
+#[test]
+fn sla_maths_allowed_downtime() {
+    box_trial(
+        &module(),
+        "03-sla-maths",
+        0,
+        &["43.2", "43.20", "43.2 minutes", "about 43.2", "43.2 mins"],
+        &[
+            "44.64", "525.6", "43156.8", "43,156.8", "432", "0.72", "42", "43", "216", "4.32",
+            "0.1", "",
+        ],
+    );
+}
+
+/// Box 2: the maintenance announced nine days ahead is left out, so 40
+/// minutes count: (43,200 - 40) ÷ 43,200 = 99.907%. Counting the
+/// maintenance (99.838), rounding too far (99.9, 99.91, which a 31-day
+/// month also gives), not rounding (99.907407), the fraction and the time
+/// down fail.
+#[test]
+fn sla_maths_availability() {
+    box_trial(
+        &module(),
+        "03-sla-maths",
+        1,
+        &["99.907", "99.907%", "99.907 %", "about 99.907"],
+        &[
+            "99.838",
+            "99.9",
+            "99.91",
+            "99.907407",
+            "0.999",
+            "0.99907",
+            "0.093",
+            "99.84",
+            "100",
+        ],
+    );
+}
+
+/// Box 3: 99.907% meets 99.9%, so no credit. Kenji's 10% (the announced
+/// maintenance counted), the 25% tier and any other amount fail.
+#[test]
+fn sla_maths_credit() {
+    box_trial(
+        &module(),
+        "03-sla-maths",
+        2,
+        &[
+            "0",
+            "0%",
+            "zero",
+            "none",
+            "nil",
+            "no credit",
+            "no credit owed",
+            "nothing",
+            "0, because the maintenance doesn't count",
+            "none: the target was met",
+            "0 percent",
+            "It's 0",
+            "0 (the target was met)",
+            "No.",
+        ],
+        &[
+            "10",
+            "10%",
+            "25",
+            "25%",
+            "5",
+            "100",
+            "0.5",
+            "1",
+            "10, as it was below",
+            "not sure",
+        ],
+    );
+}
+
+/// onboard-the-vendor, box 1: a finished specification sent out for
+/// prices only is an RFQ. RFP (no approach was asked for), RFI, EOI,
+/// tender and a quote fail, and so does naming two.
+#[test]
+fn onboard_the_vendor_document() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        0,
+        &[
+            "RFQ",
+            "an RFQ",
+            "rfq",
+            "request for quote",
+            "request for quotation",
+            "a request for quotes",
+            "Request for quotation (RFQ)",
+            "It's an RFQ, because only prices were asked",
+            "RFQ - only prices were asked",
+            "an RFQ, not an RFP",
+            "I'd say RFQ.",
+        ],
+        &[
+            "RFP",
+            "an RFP",
+            "RFI",
+            "EOI",
+            "tender",
+            "request for proposal",
+            "request for information",
+            "quote",
+            "a quote",
+            "RFQ or RFP",
+            "RFP, RFQ",
+            "RFQ and RFP",
+            "",
+        ],
+    );
+}
+
+/// Box 2: one depot's work under the master terms is a SOW (a work order
+/// is the same thing). The MSA itself, an SLA and "contract" fail.
+#[test]
+fn onboard_the_vendor_clause_4() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        1,
+        &[
+            "SOW",
+            "a SOW",
+            "an SOW",
+            "statement of work",
+            "a statement of work",
+            "a separate SOW for each depot",
+            "SOW per depot",
+            "work order",
+            "statement of work (SOW)",
+            "It's a SOW, because it's one piece of work",
+            "a SOW, not an MSA",
+        ],
+        &[
+            "MSA",
+            "the MSA",
+            "SLA",
+            "contract",
+            "a contract",
+            "master services agreement",
+            "NDA",
+            "SOW and MSA",
+            "MOU",
+        ],
+    );
+}
+
+/// Box 3: 43,200 × 0.005 = 216 minutes. 99.9%'s 43.2, a 31-day month
+/// (223.2), a 365-day year (2628), the time up (42984), 0.01 (432) and
+/// hours (3.6) fail.
+#[test]
+fn onboard_the_vendor_allowed_downtime() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        2,
+        &["216", "216 minutes", "216.0", "about 216"],
+        &[
+            "43.2", "223.2", "2628", "42984", "42,984", "432", "3.6", "21.6", "225", "",
+        ],
+    );
+}
+
+/// Box 4, the judgement no lesson asked: the vendor's own report says
+/// "SLA met". The planned work announced a week ahead is left out, but the
+/// urgent patch announced 2 hours ahead counts, so 225 minutes against
+/// 216 allowed (99.479%): a 10% credit. Kelvin Bay's figure (0, the patch
+/// left out) and counting the announced work too (25%, 99.271%) fail.
+#[test]
+fn onboard_the_vendor_credit() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        3,
+        &["10", "10%", "10 %", "ten", "10 percent"],
+        &["0", "25", "25%", "5", "100", "99.479", "9", ""],
+    );
+}
+
+/// Box 5: clause 9 is a right to audit; "audit rights" and "right to
+/// inspect" name the same clause and pass. What Kelvin Bay offers instead
+/// (an attestation), the clause number alone and other agreements fail.
+#[test]
+fn onboard_the_vendor_struck_clause() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        4,
+        &[
+            "right to audit",
+            "the right to audit",
+            "right-to-audit",
+            "right-to-audit clause",
+            "a right to audit clause",
+            "audit clause",
+            "the audit clause",
+            "audit rights",
+            "right to inspect",
+            "Clause 9, the right to audit",
+            "right to audit (clause 9)",
+            "It's the right to audit, because Larkspur inspects them",
+            "inspection clause",
+        ],
+        &[
+            "attestation",
+            "compliance attestation",
+            "NDA",
+            "SLA",
+            "questionnaire",
+            "clause 9",
+            "audit",
+            "audit report",
+            "the right to be forgotten",
+            "right to audit or attestation",
+            "inspection",
+        ],
+    );
+}
+
+/// Box 6: under clause 11 as drafted, Kelvin Bay uses the list and the
+/// recordings only as Larkspur instructs: a processor. Controller,
+/// subprocessor, owner, custodian and either-or fail.
+#[test]
+fn onboard_the_vendor_processor() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        5,
+        &[
+            "processor",
+            "data processor",
+            "the processor",
+            "a processor",
+            "Larkspur's processor",
+            "processor for clause 11",
+            "processor, as Larkspur instructs it",
+            "It's the processor, because it only follows Larkspur's instructions",
+            "processor, not a controller",
+            "the processor (clause 11)",
+        ],
+        &[
+            "controller",
+            "data controller",
+            "subprocessor",
+            "sub-processor",
+            "owner",
+            "data owner",
+            "custodian",
+            "processor and controller",
+            "processor or controller",
+            "controller, processor",
+            "joint controller",
+        ],
+    );
+}
+
+/// Box 7: Kelvin Bay chose the training use itself, so for that use it is a
+/// controller. Processor, joint controller (Larkspur takes no part in the
+/// decision), subprocessor and owner fail.
+#[test]
+fn onboard_the_vendor_controller() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        6,
+        &[
+            "controller",
+            "a controller",
+            "data controller",
+            "the controller",
+            "a controller for that use",
+            "controller for the training",
+            "controller of the recordings",
+            "a controller in its own right",
+            "controller, it chose that use",
+            "It's a controller, because it decides the purpose",
+            "controller (for training)",
+            "controller, not a processor",
+        ],
+        &[
+            "processor",
+            "data processor",
+            "subprocessor",
+            "joint controller",
+            "a joint controller",
+            "owner",
+            "controller and processor",
+            "controller or processor",
+            "still a processor",
+            "co-controller",
+            "processor, controller",
+        ],
+    );
+}
+
+/// Box 8: a likely lawsuit calls for a legal hold, which beats Kelvin
+/// Bay's 90-day deletion. Retention, restriction, backups, e-discovery
+/// and "hold" alone fail.
+#[test]
+fn onboard_the_vendor_legal_hold() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        7,
+        &[
+            "legal hold",
+            "a legal hold",
+            "litigation hold",
+            "a litigation hold",
+            "Legal hold.",
+            "a legal hold on them",
+            "a legal hold on the readings and calls",
+            "legal hold, including Kelvin Bay's copies",
+            "It's a legal hold, because Hollin may sue",
+            "legal hold - tell Kelvin Bay",
+            "legal hold (stop the 90-day deletion)",
+        ],
+        &[
+            "retention",
+            "retention policy",
+            "a retention policy",
+            "hold",
+            "a hold",
+            "processing restriction",
+            "restriction",
+            "backup",
+            "archive",
+            "e-discovery",
+            "retention, legal hold",
+            "legal hold or retention",
+            "deletion",
+        ],
+    );
+}
+
+/// Stretch: an independent auditor's report or a certificate is a
+/// compliance attestation; both forms pass, as Kelvin Bay offers one of
+/// each. The right to audit, a questionnaire, an acknowledgement and
+/// "report" alone fail.
+#[test]
+fn onboard_the_vendor_stretch() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        8,
+        &[
+            "attestation",
+            "an attestation",
+            "compliance attestation",
+            "a compliance attestation",
+            "audit report",
+            "an audit report",
+            "independent audit report",
+            "the independent auditor's report",
+            "auditor's report and certificate",
+            "certification",
+            "certificate",
+            "independent report",
+            "third-party attestation",
+            "It's an attestation, because an outside auditor vouches",
+        ],
+        &[
+            "right to audit",
+            "questionnaire",
+            "acknowledgement",
+            "NDA",
+            "report",
+            "a report",
+            "SLA",
+            "self-assessment",
+            "audit",
+            "attestation or audit",
+            "vendor assessment",
         ],
     );
 }
