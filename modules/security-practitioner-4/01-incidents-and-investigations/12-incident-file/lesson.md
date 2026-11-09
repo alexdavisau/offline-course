@@ -22,7 +22,7 @@ hint = "the rebuild removed the cause. What brings the service back and keeps an
 [[check.items]]
 label = "Does vpn.log match its hash at collection?"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(no(pe)?|no\s+(it|they)\s+(doesn[’']?t|does\s+not|don[’']?t|do\s+not)(\s+match)?|it\s+(doesn[’']?t|does\s+not)(\s+match)?|they\s+(don[’']?t|do\s+not)(\s+match)?|(doesn[’']?t|does\s+not|don[’']?t|do\s+not)\s+match|(it\s+|they\s+)?(isn[’']?t|is\s+not|aren[’']?t|are\s+not)\s+(a\s+match|the\s+same|matching)|not\s+(a\s+match|the\s+same|matching)|no\s+match|(a\s+)?mismatch|(they\s+)?differ|(they[’']?re\s+|they\s+are\s+|it[’']?s\s+|it\s+is\s+)?(different|changed)|it\s+(has\s+)?changed)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|the|one|two|a|characters?|group|line|digits?|tom|sam|rosa|[0-9a-f]{8})\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|the|one|two|a|characters?|group|line|digits?)\b.*|\s+as\s+(it|its|the|they|their|this|that|there)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(the\s+|a\s+|an\s+)?(no(pe)?|no\s+(it|they)\s+(doesn[’']?t|does\s+not|don[’']?t|do\s+not)(\s+match)?|no\s+(it[’']?s|it\s+is|it\s+has|it|they[’']?re|they\s+are|they\s+have|they)\s+(different|changed)|it\s+(doesn[’']?t|does\s+not)(\s+match)?|they\s+(don[’']?t|do\s+not)(\s+match)?|(doesn[’']?t|does\s+not|don[’']?t|do\s+not)\s+match|(it\s+|they\s+)?(isn[’']?t|is\s+not|aren[’']?t|are\s+not)\s+(a\s+match|the\s+same|matching)|not\s+(a\s+match|the\s+same|matching)|no\s+match|(a\s+)?mismatch|(they\s+)?differ|(they[’']?re\s+|they\s+are\s+|it[’']?s\s+|it\s+is\s+)?(different|changed)|it\s+(has\s+)?changed)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|the|one|two|a|characters?|group|line|digits?|tom|sam|rosa|[0-9a-f]{8})\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since|the|one|two|a|characters?|group|line|digits?)\b.*|\s+as\s+(it|its|the|they|their|this|that|there)\b.*)?'''
 hint = "compare every group of eight, not just the ends."
 
 [[check.items]]
@@ -136,7 +136,7 @@ Work through each artefact on its own: the order of volatility for the list, the
 |---|---|
 | Collected first | memory, RAM, a memory dump, volatile memory, the contents of its RAM |
 | Phase | recovery, recover, eradication and recovery, the recovery phase |
-| `vpn.log` matches? | no, no it doesn't, it doesn't match, they differ, a mismatch, changed |
+| `vpn.log` matches? | no, no it doesn't, no it's different, it doesn't match, they differ, a mismatch, changed |
 | Stakeholder | HR, human resources, the HR team, people and culture |
 | First suspicious event | 02:16:52, 2:16, 02:16 am, 2026-10-17T02:16:52, the adm-bne sign-in at 02:16, the line `02:16:52 adm-bne sign-in OK from 10.20.40.1` |
 | The report | post-incident report, post incident report, post-incident review, PIR |

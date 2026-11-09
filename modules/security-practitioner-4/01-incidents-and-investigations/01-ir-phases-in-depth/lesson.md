@@ -55,7 +55,7 @@ why = "Post-incident activity comes after recovery, once the service is back. Th
 
 [[check.items]]
 label = "Item 3"
-question = """A week on, the team knows the malware arrived in a lookalike library pulled into a booking build. Tom asks why the build accepted it: the dependency scanner was off. Why was it off? Someone disabled it in March to speed up builds. Why did nobody notice? Disabling it needed no approval. He stops there, at a gap the team can close.
+question = """Days on, the team knows the malware arrived in a lookalike library pulled into a booking build. Tom asks why the build accepted it: the dependency scanner was off. Why was it off? Someone disabled it in March to speed up builds. Why did nobody notice? Disabling it needed no approval. He stops there, at a gap the team can close.
 
 What is Tom doing?"""
 hint = "he's not reviewing how the response went; he keeps asking why until there's something to fix."

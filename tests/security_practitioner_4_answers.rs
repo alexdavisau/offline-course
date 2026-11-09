@@ -29,32 +29,38 @@ fn part_4_choice_keys() {
         ("07-system-images", &["b", "d", "a"]),
         ("08-investigation-sources", &["c", "b", "d"]),
         ("10-log-integrity", &["a", "c", "b"]),
+        ("01-governance-documents", &["c", "a", "d"]),
+        ("02-policies-to-know", &["b", "d", "a"]),
+        ("03-risk-identification", &["a", "c", "b"]),
+        ("04-qualitative-and-quantitative", &["d", "b", "c"]),
+        ("07-bia-and-appetite", &["b", "a", "c"]),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
-    // Incidents and investigations has twenty-four items: six of each.
+    // Incidents and investigations has twenty-four items, six of each;
+    // Governance and risk fifteen, four each of a to c and three of d.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 6),
-            ("b".to_string(), 6),
-            ("c".to_string(), 6),
-            ("d".to_string(), 6)
+            ("a".to_string(), 10),
+            ("b".to_string(), 10),
+            ("c".to_string(), 10),
+            ("d".to_string(), 9)
         ]
     );
 }
 
 #[test]
 fn part_4_correct_option_is_never_the_longest() {
-    sp_choice::assert_never_longest(&module(), 24);
+    sp_choice::assert_never_longest(&module(), 39);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
 /// shortest in at most a third of its choice items (rounded down), so
 /// picking the shortest option doesn't pay either. Incidents and
-/// investigations: 1 of 24.
+/// investigations: 1 of 24; Governance and risk: 2 of 15.
 #[test]
 fn part_4_correct_option_is_rarely_the_shortest() {
-    sp_choice::assert_rarely_shortest(&module(), 1);
+    sp_choice::assert_rarely_shortest(&module(), 2);
 }
 
 /// the-quiet-weekend's final question: the way in was vpn-bne, the depot's
@@ -95,6 +101,10 @@ fn the_quiet_weekend_answer() {
             "unpatched firmware on vpn-bne",
             "vpn-bne, the depot's VPN appliance",
             "the unpatched VPN appliance at the depot",
+            "the depot VPN's firmware",
+            "vpn-bne's firmware",
+            "firmware flaw in vpn-bne",
+            "an exploit in the Brisbane VPN",
         ],
         &[
             "phishing",
@@ -115,6 +125,9 @@ fn the_quiet_weekend_answer() {
             "unpatched firmware",
             "a vulnerability",
             "vpn-bne, the head office VPN",
+            "firmware flaw in vpn-gw",
+            "an exploit in head office's VPN",
+            "vpn-gw's firmware",
             "",
         ],
     );
@@ -210,6 +223,8 @@ fn incident_file_box_3() {
             "It's changed",
             "no it doesn't",
             "no - 51fb08c3 vs 51fb80c3",
+            "no it's different",
+            "no it changed",
         ],
         &[
             "yes",
@@ -224,6 +239,8 @@ fn incident_file_box_3() {
             "I don't know",
             "yes - 51fb08c3",
             "yes it does",
+            "no it's the same",
+            "yes it changed",
         ],
     );
 }
@@ -489,4 +506,282 @@ fn the_quiet_weekend_plays_to_every_ending() {
     for fact in ["memory-first", "unpatched", "legal-insurer", "ndb"] {
         assert!(st.facts.contains(&fact.to_string()), "{fact}");
     }
+}
+
+/// sle-aro-ale: N(12000), dollars as a whole number. 15 thefts over 3 years
+/// is an ARO of 5, and 2,400 × 5 = 12,000. The SLE given as the ALE, the
+/// three years' total, multiplying by the years instead of the ARO,
+/// dividing instead of multiplying and one theft's cost shared over the
+/// count fail.
+#[test]
+fn sle_aro_ale_answer() {
+    trial(
+        &module(),
+        "05-sle-aro-ale",
+        &[
+            "12000",
+            "12,000",
+            "$12,000",
+            "$12000",
+            "12000 dollars",
+            "$12,000 a year",
+            "12000.00",
+            "about 12000",
+        ],
+        &[
+            "2400", "2,400", "36000", "$36,000", "7200", "800", "480", "160", "12", "1200",
+            "120000", "-12000", "",
+        ],
+    );
+}
+
+/// exposure-factor: N(30000). 500,000 × 30% = 150,000 a flood; once in 5
+/// years is 0.2; 150,000 × 0.2 = 30,000. The SLE given as the ALE, × 5 for
+/// "once in 5 years", the exposure factor left out (with and without the
+/// × 5), the 30% used again for the ARO and the EF itself fail.
+#[test]
+fn exposure_factor_answer() {
+    trial(
+        &module(),
+        "06-exposure-factor",
+        &[
+            "30000",
+            "30,000",
+            "$30,000",
+            "$30,000 a year",
+            "30000 dollars",
+        ],
+        &[
+            "150000", "$150,000", "750000", "100000", "2500000", "45000", "30", "30%", "0.3",
+            "6000", "300000", "",
+        ],
+    );
+}
+
+/// control-value: N(10000). The yearly cost is 15,000 ÷ 5 + 5,000 = 8,000,
+/// so 30,000 - 12,000 - 8,000 = 10,000. The saving alone, either part of
+/// the yearly cost left out, the whole installation in one year (with and
+/// without the upkeep), the wrong sign and the cost added fail.
+#[test]
+fn control_value_answer() {
+    trial(
+        &module(),
+        "08-control-value",
+        &[
+            "10000",
+            "10,000",
+            "$10,000",
+            "$10,000 a year",
+            "10000 dollars per year",
+        ],
+        &[
+            "18000", "13000", "15000", "-2000", "3000", "-10000", "26000", "8000", "-26000", "",
+        ],
+    );
+}
+
+/// business-case, boxes 1 to 4: the plan's numbers. SLE 200,000 × 40% =
+/// 80,000; ALE 80,000 × 0.25 = 20,000; with the racks 200,000 × 10% × 0.25
+/// = 5,000; the racks' value 20,000 - 5,000 - 6,000 = 9,000. Each box
+/// rejects the asset value or the SLE given for the ALE, × 4 for "once in 4
+/// years", and the control-value mistakes (cost left out, ALE after left
+/// out, cost added, wrong sign, SLEs used instead of ALEs).
+#[test]
+fn business_case_sums() {
+    let m = module();
+    let dir = "09-business-case";
+    box_trial(
+        &m,
+        dir,
+        0,
+        &["80000", "80,000", "$80,000", "$80,000 a flood"],
+        &["200000", "40", "8000", "20000", "120000", ""],
+    );
+    box_trial(
+        &m,
+        dir,
+        1,
+        &["20000", "$20,000", "$20,000 a year"],
+        &["80000", "320000", "50000", "200000", "5000"],
+    );
+    box_trial(
+        &m,
+        dir,
+        2,
+        &["5000", "$5,000", "5,000 dollars a year"],
+        &["20000", "80000", "2000", "15000", "50000"],
+    );
+    box_trial(
+        &m,
+        dir,
+        3,
+        &["9000", "$9,000", "$9,000 a year"],
+        &["15000", "14000", "21000", "-9000", "54000", "6000", "3000"],
+    );
+}
+
+/// Box 5: insurance transfers the risk. V8 says "transferring"; Security
+/// basics' Four ways to treat a risk taught "transfer (or share)", so share
+/// and sharing pass too. The other three treatments, and "insurance" (the
+/// means, not the treatment), fail.
+#[test]
+fn business_case_treatment() {
+    box_trial(
+        &module(),
+        "09-business-case",
+        4,
+        &[
+            "transfer",
+            "Transfer.",
+            "transferring",
+            "risk transfer",
+            "transfer the risk",
+            "transfer the risk to the insurer",
+            "transferring it to an insurer",
+            "risk transference",
+            "share",
+            "sharing",
+            "risk sharing",
+            "share it with the insurer",
+            "It's transfer, because the insurer pays",
+            "transfer (insurance)",
+            "transfer - insurance",
+            "transfer, via the insurer",
+        ],
+        &[
+            "avoid",
+            "avoiding",
+            "accept",
+            "accepting the risk",
+            "mitigate",
+            "mitigating",
+            "reduce",
+            "insurance",
+            "flood insurance",
+            "transfer or accept",
+            "residual",
+            "deflect",
+        ],
+    );
+}
+
+/// Box 6, the judgement the lessons didn't ask: with insurance Larkspur
+/// still pays the $10,000 excess per flood (ALE 2,500), so the insurance's
+/// value is 20,000 - 2,500 - 18,000 = -500 a year against the racks' 9,000.
+/// The racks pass, with a comparison after them; insurance, both, neither
+/// and either-or fail.
+#[test]
+fn business_case_better_value() {
+    box_trial(
+        &module(),
+        "09-business-case",
+        5,
+        &[
+            "the racks",
+            "racks",
+            "Racks.",
+            "raised racks",
+            "the raised racks",
+            "buy the racks",
+            "go with the racks",
+            "the racks are better value",
+            "the racks, not the insurance",
+            "racks over insurance",
+            "the racks rather than insurance",
+            "racks: $9,000 against -$500",
+            "the racks (9000 vs -500)",
+            "It's the racks, because the insurance costs more than it saves",
+        ],
+        &[
+            "insurance",
+            "the insurance",
+            "flood insurance",
+            "both",
+            "neither",
+            "racks and insurance",
+            "racks or insurance",
+            "insurance, it covers more",
+            "not the racks",
+            "the insurance, not the racks",
+            "9000",
+        ],
+    );
+}
+
+/// Box 7: Lena's numbered steps for a flood are a procedure: a runbook or
+/// an SOP. A playbook fails (it's for a kind of security incident, and a
+/// flood is an operations event), and so do a policy, a guideline, a
+/// standard and the plans the steps carry out.
+#[test]
+fn business_case_document() {
+    box_trial(
+        &module(),
+        "09-business-case",
+        6,
+        &[
+            "runbook",
+            "a runbook",
+            "the flood runbook",
+            "run book",
+            "SOP",
+            "an SOP",
+            "standard operating procedure",
+            "a standard operating procedure (SOP)",
+            "procedure",
+            "a procedure",
+            "the cold-room procedure",
+            "Ben's flood procedure",
+            "It's a runbook, because it's numbered steps",
+            "an emergency procedure",
+        ],
+        &[
+            "playbook",
+            "a playbook",
+            "the flood playbook",
+            "policy",
+            "a policy",
+            "guideline",
+            "a guideline",
+            "plan",
+            "a plan",
+            "business continuity plan",
+            "the BCP",
+            "disaster recovery plan",
+            "a standard",
+            "checklist",
+            "incident response plan",
+        ],
+    );
+}
+
+/// Stretch: the risk left after the racks is residual risk. Inherent,
+/// accepted and "remaining" risk, and the amount, fail.
+#[test]
+fn business_case_stretch() {
+    box_trial(
+        &module(),
+        "09-business-case",
+        7,
+        &[
+            "residual",
+            "residual risk",
+            "the residual risk",
+            "Residual risk.",
+            "It's residual risk, because the racks don't stop floods",
+            "residual risk (about $5,000 a year)",
+            "residual risk, $5,000 a year",
+        ],
+        &[
+            "inherent",
+            "inherent risk",
+            "accepted",
+            "accepted risk",
+            "remaining",
+            "remaining risk",
+            "the risk appetite",
+            "tolerance",
+            "5000",
+            "$5,000",
+        ],
+    );
 }
