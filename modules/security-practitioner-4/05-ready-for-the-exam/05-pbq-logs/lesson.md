@@ -8,25 +8,25 @@ type = "answers"
 [[check.items]]
 label = "The attack the directory log shows"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(a\s+|an\s+)?(((vertical|admin(istrator)?)\s+)?privileges?\s+(escalation|elevation)(\s*\(\s*vertical\s*\))?|(escalation|elevation)\s+of\s+privileges?|privesc|vertical\s+escalation)(\s+(by|via|through|using)\s.+|\s*[,;:—–]\s*(by|via|through|using|adding|it\s+added|kb[-_\s]?mreid)\b.*)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(a\s+|an\s+)?(((vertical|admin(istrator)?)\s+)?privileges?\s+(escalation|elevation)(\s*\(\s*vertical\s*\))?|(escalation|elevation)\s+of\s+privileges?|privesc|vertical\s+escalation)(\s+(by|via|through|using)\s.+|\s*[,;:—–]\s*(by|via|through|using|adding|it\s+added|kb[-_\s]?mreid)\b.*)?((\s*[,;—–]\s*|\s+-+\s*)not\s+((a\s+|an\s+)?(horizontal(\s+privilege)?(\s+escalation)?|lateral\s+movement|account\s+takeover|brute[\s-]?force|credential\s+stuffing|password\s+spray(ing)?|phishing))(\P{L}.*)?)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "what did the account do to its own rights?"
 
 [[check.items]]
 label = "The address the attacker came from"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((from\s+)?(the\s+)?((ip|source)\s+)?(address\s+)?203\.0\.113\.91)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((from\s+)?(the\s+)?((ip|source)\s+)?(address\s+)?203\.0\.113\.91)((\s*[,;—–]\s*|\s+-+\s*)not\s+((the\s+)?(198\.51\.100\.17|monday[’']?s(\s+(address|one|sign[\s-]?in|login))?))(\P{L}.*)?|\s*,\s*the\s+((tuesday|13\s+oct(ober)?|0?1[:.]12)([’']s)?\s+)?(vpn\s+)?(sign[\s-]?in|log[\s-]?in|login|session|connection)(\P{L}.*)?)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "one VPN sign-in doesn't look like Kelvin Bay's usual ones. Which?"
 
 [[check.items]]
 label = "The account the attacker used"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?((user|account|vpn\s+account|kelvin\s+bay(['’]s)?\s+account)(\s*,\s*|\s+))?kb[-_\s]?mreid(['’]s(\s+vpn)?\s+account|\s+account)?(\s*\(\s*kelvin\s+bay\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((kelvin\s+bay['’]s\s+)?(the\s+vendor(['’]s)?\s+account\s+)?(the\s+)?((user|account|vpn\s+account|kelvin\s+bay(['’]s)?\s+account)(\s*,\s*|\s+))?kb[-_\s]?mreid(['’]s(\s+vpn)?\s+account|\s+account)?(\s*\(\s*kelvin\s+bay\s*\))?)((\s*[,;—–]\s*|\s+-+\s*)not\s+((the\s+)?(swhitlock|ltran))(\P{L}.*)?)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the same name runs through all three logs."
 
 [[check.items]]
 label = "When the account gained admin rights, Larkspur time"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((at\s+)?((2026-10-13|13\s+oct(ober)?(\s+2026)?|oct(ober)?\s+13(th)?(,?\s+2026)?|tuesday(\s+13\s+oct(ober)?)?|tue)(\s*t\s*|\s+at\s+|,\s*|\s+))?0?1[:.]16([:.]45)?(\s*a\.?m\.?)?(\s*\(?\s*\+11(:?00)?\s*\)?|\s+aedt|\s+larkspur\s+time)?(\s+(on\s+)?(2026-10-13|13\s+oct(ober)?(\s+2026)?|oct(ober)?\s+13(th)?(,?\s+2026)?|tuesday(\s+13\s+oct(ober)?)?|tue))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((at\s+)?((2026-10-13|13\s+oct(ober)?(\s+2026)?|oct(ober)?\s+13(th)?(,?\s+2026)?|tuesday(\s+13\s+oct(ober)?)?|tue)(\s*t\s*|\s+at\s+|,\s*|\s+))?0?1[:.]16([:.]45)?(\s*a\.?m\.?)?(\s*\(?\s*\+11(:?00)?\s*\)?|\s+aedt|\s+larkspur\s+time)?(\s+(on\s+)?(2026-10-13|13\s+oct(ober)?(\s+2026)?|oct(ober)?\s+13(th)?(,?\s+2026)?|tuesday(\s+13\s+oct(ober)?)?|tue))?)((\s*[,;—–]\s*|\s+-+\s*)not\s+((the\s+)?(0?1[:.](12|24|25)([:.]\d\d)?|0?9[:.]14([:.]\d\d)?|13[:.]05([:.]\d\d)?|0?7[:.]40([:.]\d\d)?|1[:.]16([:.]\d\d)?\s*p\.?m\.?|(the\s+)?(vpn\s+)?(sign[\s-]?in|log[\s-]?in|login)))(\P{L}.*)?)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the directory log, not the VPN or file server log."
 
 [[check.items]]
@@ -54,7 +54,7 @@ The odd line is the 02:00 sign-in. Containment first: **disable the account**, s
 
 ## Try it
 
-Tom has built you a practice PBQ from last month's drill, run during Kelvin Bay's pilot, in which a hired tester played an attacker. Kelvin Bay, Larkspur's on-call vendor, has one VPN account, `kb-mreid`, for its monitoring server; it has never held admin rights. Read the logs as if it's 07:40 on the drill's Tuesday, 13 October. All times are Larkspur time (+11:00).
+Tom has built you a practice PBQ from last month's drill, run during Kelvin Bay's pilot, in which a hired tester played an attacker. Kelvin Bay, Larkspur's pilot monitoring vendor, has one VPN account, `kb-mreid`, for its monitoring server; it has never held admin rights. Read the logs as if it's 07:40 on the drill's Tuesday, 13 October. All times are Larkspur time (+11:00).
 
 ```
 vpn.log
@@ -96,11 +96,11 @@ Monday's lines are the decoys: a ticket, a working afternoon, an address Kelvin 
 |---|---|
 | Attack | privilege escalation, vertical privilege escalation, escalation of privilege, elevation of privilege, privesc, privilege escalation by adding itself to it-admins |
 | Address | 203.0.113.91, from 203.0.113.91, the address 203.0.113.91 |
-| Account | kb-mreid, the kb-mreid account, kb-mreid's account, user kb-mreid, Kelvin Bay's account, kb-mreid |
+| Account | kb-mreid, the kb-mreid account, kb-mreid's account, user kb-mreid, Kelvin Bay's account kb-mreid, Kelvin Bay's kb-mreid account, the vendor account kb-mreid |
 | Time | 01:16:45, 1:16:45, 01:16, 1:16 am, 2026-10-13T01:16:45, 01:16:45 on 13 October, 01:16:45 +11:00, 01:16:45 Larkspur time |
 | Containment | disable the account, disable kb-mreid, disable kb-mreid's account, disable the vendor account, lock kb-mreid out, end its VPN session, kill the session, disconnect kb-mreid from the VPN, kick them off the VPN, revoke its access, both together, and either with a password reset or the removal from it-admins |
 
-Each box also passes a reason after because, since or as (the reason isn't marked).
+Each box also passes a reason after because, since or as (the reason isn't marked). The first four also pass a contrast naming a wrong option, such as "203.0.113.91, not 198.51.100.17".
 
 Attack: `kb-mreid` added **itself** to `it-admins`, an account given rights it was never meant to have: **vertical privilege escalation** (part 2's **Privilege escalation**). Horizontal fails: it went up to admin, not sideways. Lateral movement, account takeover and brute force fail: nothing shows a guessed password or a hop between machines; the directory line is the escalation.
 

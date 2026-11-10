@@ -20,7 +20,7 @@ hint = "count only the downtime the SLA counts. Clause 6 says which maintenance 
 [[check.items]]
 label = "Service credit owed for September, as a percentage of the fee"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?|(the\s+)?(service\s+)?credit(\s+owed)?(\s+(is|=)|\s*[:=]))[\s,]+)*((0+(\.0+)?\s*(%|per\s*cent|percent)?|zero(\s*(%|per\s*cent|percent))?)(\s+of\s+(the|its|september[’']?s)(\s+month[’']?s)?\s+fee)?|(none|nil|nothing)(\s+(is\s+)?(owed|due))?(\s+at\s+all)?|not\s+(owed|due)|no(\s+service)?(\s+credits?)?(\s+(is\s+)?(owed|due))?(\s+at\s+all)?)((\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|the|september|availability|target|sla|met|maintenance|planned|only|kenji|tom|hugo|rosa|margaret)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?|(the\s+)?(service\s+)?credit(\s+owed)?(\s+(is|=)|\s*[:=]))[\s,]+)*((0+(\.0+)?\s*(%|per\s*cent|percent)?|zero(\s*(%|per\s*cent|percent))?)(\s+of\s+(the|its|september[’']?s)(\s+month[’']?s)?\s+fee)?|(none|nil|nothing)(\s+(is\s+)?(owed|due))?(\s+at\s+all)?|not\s+(owed|due)|no(\s+service)?(\s+credits?)?(\s+(is\s+)?(owed|due))?(\s+at\s+all)?)((\s*[,;—–]\s*|\s+-+\s*)not\s+(([$]?[1-9]\d*(\.\d+)?\s*(%|per\s*cent|percent)?|(a\s+)?(5|10|15|20|25)(\s*(%|per\s*cent|percent))?\s+credit))(\P{L}.*)?|(\s*[,;:.]+\s*|\s*[—–]+\s*|\s+-+\s*)((i|because|since|as|so|it|its|it[’']s|this|that|they|there|my|which|when|where|he|she|the|september|availability|target|sla|met|maintenance|planned|only|kenji|tom|hugo|rosa|margaret)\b(\P{L}.*)?)?|\s*\(.*|\s+(because|since)\b.*|\s+as\s+(it|its|the|they|their|she|he|this|that|there|her|his)\b.*)?'''
 hint = "compare your availability with the target before you look at the credit table."
 +++
 # SLA maths
@@ -102,7 +102,7 @@ Read clause 6's Excluded line before adding up the log.
 |---|---|
 | Allowed downtime | 43.2, 43.20, 43.2 minutes |
 | September's availability | 99.907, 99.907% |
-| Credit | 0, 0%, 0% of the fee, zero, none, nothing owed, not owed, no credit, and a reason after it |
+| Credit | 0, 0%, 0% of the fee, zero, none, nothing owed, not owed, no credit, and a reason or a contrast ("0%, not 10%") after it |
 
 Allowed downtime: 30 × 24 × 60 = 43,200 minutes, × (1 − 0.999) = 43,200 × 0.001 = 43.2.
 

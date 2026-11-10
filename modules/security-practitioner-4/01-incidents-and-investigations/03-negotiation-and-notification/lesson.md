@@ -81,7 +81,7 @@ why = "The 72-hour report to the Australian Signals Directorate is for ransomwar
 
 ## Concept
 
-**Negotiation** is any contact with the attacker, such as answering a ransom demand. Executives decide, with **legal counsel** and the **cyber insurer** (whose policy may set who negotiates), never IT alone. Paying funds crime and guarantees nothing: the data may leak anyway. Paying a **sanctioned** person or group can itself be an offence. Since May 2025, an Australian business with turnover over $3 million that pays a ransom must report it to the Australian Signals Directorate within 72 hours.
+**Negotiation** is any contact with the attacker, such as answering a ransom demand. Executives decide, with **legal counsel** and the **cyber insurer** (whose policy may set who negotiates), never IT alone. Paying funds crime and guarantees nothing: the data may leak anyway. Paying a **sanctioned** person or group can itself be an offence. Since mid-2025, an Australian business with turnover over $3 million that pays a ransom must report it to the Australian Signals Directorate (ASD) within 72 hours (check the current rules with ASD).
 
 **Notification** tells staff, customers, partners and, for a crime, **law enforcement**. Some notice is **mandatory**:
 

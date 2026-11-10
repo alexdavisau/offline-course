@@ -160,6 +160,9 @@ fn the_quiet_weekend_answer() {
             "vpn-bne's firmware",
             "firmware flaw in vpn-bne",
             "an exploit in the Brisbane VPN",
+            "the VPN, not phishing",
+            "vpn-bne, not vpn-gw",
+            "vpn-bne, firmware 9.1",
         ],
         &[
             "phishing",
@@ -184,6 +187,9 @@ fn the_quiet_weekend_answer() {
             "an exploit in head office's VPN",
             "vpn-gw's firmware",
             "",
+            "the VPN, not vpn-bne",
+            "the VPN, not really",
+            "vpn-bne, firmware on vpn-gw",
         ],
     );
 }
@@ -207,6 +213,8 @@ fn incident_file_box_1() {
             "its memory",
             "Memory first",
             "It's memory, because it's lost at power-off",
+            "memory, not the disk",
+            "RAM, not the swap file",
         ],
         &[
             "the disk",
@@ -222,6 +230,9 @@ fn incident_file_box_1() {
             "the printers' event logs",
             "the queue database file",
             "its archived backups",
+            "memory, not RAM",
+            "memory, not sure",
+            "the disk, not memory",
         ],
     );
 }
@@ -242,6 +253,7 @@ fn incident_file_box_2() {
             "recover",
             "the recovery phase",
             "It's recovery, since the cause was already removed",
+            "recovery, not eradication",
         ],
         &[
             "eradication",
@@ -250,11 +262,16 @@ fn incident_file_box_2() {
             "lessons learned",
             "post-incident",
             "preparation",
+            "recovery, not recovery",
+            "eradication, not recovery",
         ],
     );
 }
 
-/// Box 3: the hashes differ in the second line's second group, so no.
+/// Box 3: the hashes differ in the second line's second group, so no. A
+/// reason after no is a closed set of fact forms (because or since, a line,
+/// group or digits, a hash group, "it changed", "they differ"), so "no, it
+/// matches" and "no, they're the same" fail.
 #[test]
 fn incident_file_box_3() {
     box_trial(
@@ -280,6 +297,12 @@ fn incident_file_box_3() {
             "no - 51fb08c3 vs 51fb80c3",
             "no it's different",
             "no it changed",
+            "no, it changed",
+            "no, they differ",
+            "no, the hashes differ",
+            "no, line 2 differs",
+            "no, a hash group changed",
+            "no (the second line differs)",
         ],
         &[
             "yes",
@@ -296,6 +319,12 @@ fn incident_file_box_3() {
             "yes it does",
             "no it's the same",
             "yes it changed",
+            "no, it matches",
+            "no, they match",
+            "no, they're the same",
+            "no, the hashes are the same",
+            "no (they're the same)",
+            "no, so it matches",
         ],
     );
 }
@@ -315,6 +344,7 @@ fn incident_file_box_4() {
             "HR department",
             "People and Culture",
             "It's HR, because it's staff conduct",
+            "HR, not legal",
         ],
         &[
             "legal",
@@ -325,6 +355,8 @@ fn incident_file_box_4() {
             "Tom",
             "management",
             "the insurer",
+            "HR, not human resources",
+            "legal, not HR",
         ],
     );
 }
@@ -357,6 +389,9 @@ fn incident_file_box_5() {
             "adm-bne at 02:16:52",
             "the 02:16:52 sign-in",
             "02:16:52, the adm-bne sign-in",
+            "02:16, not 01:47",
+            "02:16:52, the sign-in from vpn-bne's address",
+            "02:16:52, from 10.20.40.1",
         ],
         &[
             "01:47:12",
@@ -377,6 +412,9 @@ fn incident_file_box_5() {
             "adm-bne at 02:40",
             "02:40:02 new process started",
             "the adm-bne sign-in",
+            "02:16, not 02:16:52",
+            "02:16:52, the 02:14 sign-in",
+            "01:47, not 02:16",
         ],
     );
 }
@@ -396,6 +434,7 @@ fn incident_file_box_6() {
             "the post-incident report",
             "It's the PIR",
             "Post-incident report (PIR)",
+            "PIR, not lessons learned",
         ],
         &[
             "incident report",
@@ -405,6 +444,8 @@ fn incident_file_box_6() {
             "after-action report",
             "the report",
             "post-mortem",
+            "PIR, not the post-incident report",
+            "lessons learned, not PIR",
         ],
     );
 }
@@ -433,6 +474,7 @@ fn incident_file_stretch() {
             "the NDB scheme and the OAIC",
             "the OAIC, under the NDB scheme",
             "the Notifiable Data Breaches scheme under the Privacy Act",
+            "the NDB scheme, not GDPR",
         ],
         &[
             "GDPR",
@@ -444,6 +486,8 @@ fn incident_file_stretch() {
             "under the Privacy Act",
             "the OAIC under GDPR",
             "the ASD and the OAIC",
+            "the NDB scheme, not the NDB",
+            "GDPR, not the NDB",
         ],
     );
 }
@@ -713,6 +757,7 @@ fn business_case_treatment() {
             "transfer: the insurer pays",
             "transfer to a third party",
             "transfer the risk to a third-party insurer",
+            "transfer, not acceptance",
         ],
         &[
             "avoid",
@@ -731,6 +776,8 @@ fn business_case_treatment() {
             "insurance company",
             "a third party",
             "transfer, accept",
+            "transfer, not sharing",
+            "accept, not transfer",
         ],
     );
 }
@@ -873,6 +920,7 @@ fn business_case_document() {
             "a runbook for the cold room",
             "SOP for floods",
             "a runbook for floods in the cold room",
+            "runbook, not a playbook",
         ],
         &[
             "playbook",
@@ -895,6 +943,8 @@ fn business_case_document() {
             "standard policy",
             "a playbook for floods in the cold room",
             "a plan for floods in the cold room",
+            "runbook, not an SOP",
+            "a playbook, not a runbook",
         ],
     );
 }
@@ -921,6 +971,7 @@ fn business_case_stretch() {
             "residual risk about $5,000",
             "residual risk is $5,000",
             "residual risk around $5,000 a year",
+            "residual risk, not inherent",
         ],
         &[
             "inherent",
@@ -936,6 +987,8 @@ fn business_case_stretch() {
             "accepted risk about $5,000",
             "5000",
             "$5,000",
+            "residual, not residual risk",
+            "inherent, not residual",
         ],
     );
 }
@@ -1027,6 +1080,8 @@ fn sla_maths_credit() {
             "the service credit is 0",
             "credit owed is none",
             "the credit is 0% of the fee",
+            "0%, not 10%",
+            "none, not a 10% credit",
         ],
         &[
             "10",
@@ -1046,6 +1101,8 @@ fn sla_maths_credit() {
             "the credit is 10%",
             "credit: 25%",
             "the credit is",
+            "0%, not zero",
+            "10%, not 0",
         ],
     );
 }
@@ -1326,6 +1383,7 @@ fn onboard_the_vendor_legal_hold() {
             "a legal hold on everything",
             "legal hold on all of them",
             "a legal hold on all records from 21 October",
+            "legal hold, Hollin may sue",
         ],
         &[
             "retention",
@@ -1436,8 +1494,10 @@ fn measure_awareness_report_rate() {
 
 /// Box 3: Kenji isn't right. Clicks fell, but reports halved and the first
 /// report took nearly seven times as long. A closed list of natural noes, with a
-/// reason only after because or since; yes, not sure, partly and "no
-/// idea" fail.
+/// reason only after because, since or as, or a closed tail after the fact
+/// verb (a figure such as "from 40% to 20%", or "and were slower"); so "no,
+/// reports fell, so it works" fails, as do yes, not sure, partly and "no
+/// idea".
 #[test]
 fn measure_awareness_kenji() {
     box_trial(
@@ -1490,6 +1550,11 @@ fn measure_awareness_kenji() {
             "the training hasn't worked",
             "no, the training has not worked",
             "no, it's not working",
+            "No, the report rate fell from 40% to 20%",
+            "no, the report rate fell from 40 to 20 per cent",
+            "no, reporting got worse",
+            "no, reports got worse",
+            "no, reports dropped and were slower",
         ],
         &[
             "yes",
@@ -1512,6 +1577,9 @@ fn measure_awareness_kenji() {
             "no, clicks fell",
             "no, it is working",
             "not quite yes",
+            "no, reports fell, so it works",
+            "no, reports fell from 40% to 20% so it works",
+            "no, reports got better",
         ],
     );
 }
@@ -1612,6 +1680,7 @@ fn assurance_plan_environment() {
             "an unknown environment penetration test",
             "unknown, black box",
             "unknown environment / black box",
+            "unknown, they only get the name",
         ],
         &[
             "known",
@@ -1632,6 +1701,7 @@ fn assurance_plan_environment() {
             "offensive",
             "unknown, grey box",
             "known, black box",
+            "known, they only get the name",
         ],
     );
 }
@@ -1664,6 +1734,7 @@ fn assurance_plan_passive() {
             "they're passive",
             "they are all passive",
             "it's all passive",
+            "passive, nothing reaches Larkspur",
         ],
         &[
             "active",
@@ -1679,6 +1750,7 @@ fn assurance_plan_passive() {
             "not passive",
             "they're active",
             "they're passive and active",
+            "active, nothing reaches Larkspur",
         ],
     );
 }
@@ -1786,6 +1858,7 @@ fn assurance_plan_blank_corner() {
             "the adversary's corner",
             "It's the adversary",
             "the adversary, because they still don't know who",
+            "adversary, they don't know who",
         ],
         &[
             "capability",
@@ -1798,6 +1871,7 @@ fn assurance_plan_blank_corner() {
             "capability or adversary",
             "the server",
             "nothing",
+            "victim, they don't know who",
         ],
     );
 }
@@ -1824,6 +1898,7 @@ fn assurance_plan_training() {
             "It's corrective",
             "corrective, because each fell for it",
             "corrective coaching",
+            "corrective, they each failed",
         ],
         &[
             "targeted",
@@ -1837,6 +1912,7 @@ fn assurance_plan_training() {
             "targeted corrective",
             "targeted and corrective",
             "ongoing training",
+            "general, they each failed",
         ],
     );
 }
@@ -1878,6 +1954,7 @@ fn assurance_plan_gap_analysis() {
             "gap analysis (against the schedule)",
             "gap analysis of the schedule",
             "a gap analysis of Hollin's schedule",
+            "gap analysis, against Hollin's schedule",
         ],
         &[
             "benchmarking",
@@ -1892,6 +1969,7 @@ fn assurance_plan_gap_analysis() {
             "gap",
             "benchmarking of the schedule",
             "gap analysis (or benchmarking)",
+            "audit, against Hollin's schedule",
         ],
     );
 }
@@ -2230,6 +2308,7 @@ fn pbq_logs_attack() {
             "privilege escalation, adding itself to it-admins",
             "privilege escalation by adding itself to it-admins",
             "privilege escalation because it added itself to it-admins",
+            "privilege escalation, not lateral movement",
         ],
         &[
             "horizontal privilege escalation",
@@ -2242,6 +2321,8 @@ fn pbq_logs_attack() {
             "privilege escalation or lateral movement",
             "ransomware",
             "",
+            "privilege escalation, not vertical escalation",
+            "lateral movement, not privilege escalation",
         ],
     );
 }
@@ -2260,6 +2341,8 @@ fn pbq_logs_address() {
             "the address 203.0.113.91",
             "IP 203.0.113.91",
             "203.0.113.91 because it's new",
+            "203.0.113.91, the Tuesday login",
+            "203.0.113.91, not 198.51.100.17",
         ],
         &[
             "198.51.100.17",
@@ -2268,6 +2351,9 @@ fn pbq_logs_address() {
             "10.20.5.10",
             "203.0.113.91 and 198.51.100.17",
             "",
+            "203.0.113.91, the Monday login",
+            "203.0.113.91, not 203.0.113.91",
+            "198.51.100.17, not 203.0.113.91",
         ],
     );
 }
@@ -2293,6 +2379,9 @@ fn pbq_logs_account() {
             "kb-mreid because it added itself",
             "kb-mreid's account",
             "Kelvin Bay's account, kb-mreid",
+            "kb-mreid, not swhitlock",
+            "Kelvin Bay's kb-mreid account",
+            "the vendor account kb-mreid",
         ],
         &[
             "swhitlock",
@@ -2303,6 +2392,9 @@ fn pbq_logs_account() {
             "Kelvin Bay",
             "kb-mreid's",
             "",
+            "kb-mreid, not Kelvin Bay's account",
+            "the vendor account ltran",
+            "Kelvin Bay's swhitlock account",
         ],
     );
 }
@@ -2335,6 +2427,7 @@ fn pbq_logs_time() {
             "01:16 because the dir log shows it",
             "01:16:45 Larkspur time",
             "Tuesday 13 October at 1:16 am",
+            "01:16:45, not 01:12",
         ],
         &[
             "01:12",
@@ -2351,6 +2444,8 @@ fn pbq_logs_time() {
             "01:17",
             "1:16:46",
             "",
+            "01:16:45, not 01:16",
+            "01:12, not 01:16:45",
         ],
     );
 }
